@@ -25,7 +25,7 @@ pub(super) fn methods(page: DocsPage) -> View {
             .child(code_panel(
                 format!("npx shadcn@latest add ./registry/foundation.json ./registry/components/{slug}.json"),
                 "bash",
-                false,
+                true,
             ))
             .child(view().flex_row().flex_wrap().gap_2()
                 .child(artifact_link("Download registry ZIP", ButtonVariant::Outline, "/r/components-registry.zip".to_owned(), origin))
@@ -39,7 +39,7 @@ pub(super) fn methods(page: DocsPage) -> View {
             .child(code_panel(
                 format!("cargo check --manifest-path nsh-foundation/Cargo.toml --example {slug}"),
                 "bash",
-                false,
+                true,
             ))
             .child(view().items_start().child(artifact_link(
                 "Download Cargo workspace",
