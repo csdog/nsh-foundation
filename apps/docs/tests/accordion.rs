@@ -41,6 +41,28 @@ fn keyboard_navigation_skips_disabled_items_and_activates_focused_trigger() {
 }
 
 #[test]
+fn basic_variant_copies_its_rsx_implementation_and_runs_it() {
+    let mut app = Headless::start_at_page(
+        EngineConfig::new(Root::of::<App>()),
+        "https://foundation.test/docs/components/accordion",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let card = "role:region[Basic]";
+    let panel = "role:region[Basic] >> role:region[RSX]";
+    app.press(&format!("{card} >> RSX")).unwrap();
+    app.press(&format!("{panel} >> Copy")).unwrap();
+    let code = app.screen().clipboard().unwrap();
+    assert!(code.contains("rsx!"));
+    assert!(code.contains(include_str!("../src/examples/accordion_examples/basic.rs")));
+    app.press(&format!("{panel} >> Run example")).unwrap();
+    app.press(&format!("{panel} >> Can I change my subscription plan?"))
+        .unwrap();
+    app.wait_for(&format!("{panel} >> Yes, you can upgrade or downgrade your plan at any time from your account settings. Changes will be reflected in your next billing cycle."))
+        .unwrap();
+}
+
+#[test]
 fn mobile_docs_link_to_accordion_and_back_to_drawer() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(390.0), px(844.0));

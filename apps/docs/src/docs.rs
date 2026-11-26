@@ -69,7 +69,7 @@ const TSX_SNAP: &str = include_str!("../../../references/drawer-tsx/drawer-snap-
 const TSX_RESPONSIVE: &str = include_str!("../../../references/drawer-tsx/drawer-dialog.tsx");
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum DocsPage {
+pub(crate) enum DocsPage {
     #[default]
     Drawer,
     Blocks,
@@ -378,6 +378,7 @@ fn accordion_page() -> View {
     macro_rules! demo {
         ($name:ident, $title:literal) => {
             example(
+                DocsPage::Accordion,
                 $title,
                 view()
                     .w_full()
@@ -422,6 +423,7 @@ fn alert_page() -> View {
     macro_rules! demo {
         ($name:ident, $title:literal) => {
             example(
+                DocsPage::Alert,
                 $title,
                 view()
                     .w_full()
@@ -479,6 +481,7 @@ fn alert_dialog_page() -> View {
     macro_rules! demo {
         ($module:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::AlertDialog,
                 $title,
                 alert_dialog_examples::$module::preview(),
                 include_str!(concat!(
@@ -523,6 +526,7 @@ fn aspect_ratio_page() -> View {
     macro_rules! demo {
         ($name:ident, $title:literal) => {
             example(
+                DocsPage::AspectRatio,
                 $title,
                 aspect_ratio_examples::$name::preview(),
                 include_str!(concat!(
@@ -560,6 +564,7 @@ fn attachment_page() -> View {
     macro_rules! demo {
         ($name:ident, $title:literal) => {
             example(
+                DocsPage::Attachment,
                 $title,
                 attachment_examples::$name::preview(),
                 include_str!(concat!(
@@ -654,6 +659,7 @@ fn badge_page() -> View {
     macro_rules! demo {
         ($module:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Badge,
                 $title,
                 badge_examples::$module::preview(),
                 include_str!(concat!(
@@ -705,6 +711,7 @@ fn breadcrumb_page() -> View {
     macro_rules! demo {
         ($module:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Breadcrumb,
                 $title,
                 breadcrumb_examples::$module::preview(),
                 include_str!(concat!(
@@ -749,6 +756,7 @@ fn bubble_page() -> View {
     macro_rules! demo {
         ($module:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Bubble,
                 $title,
                 bubble_examples::$module::preview(),
                 include_str!(concat!(
@@ -797,6 +805,7 @@ fn button_page() -> View {
     macro_rules! demo {
         ($module:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Button,
                 $title,
                 button_examples::$module::preview(),
                 include_str!(concat!(
@@ -867,6 +876,7 @@ fn button_group_page() -> View {
     macro_rules! demo {
         ($module:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::ButtonGroup,
                 $title,
                 button_group_examples::$module::preview(),
                 include_str!(concat!(
@@ -887,7 +897,7 @@ fn button_group_page() -> View {
         "Join related buttons, inputs, and menu triggers in one labelled control group.",
         "https://ui.shadcn.com/docs/components/base/button-group",
     )
-    .child(example(
+    .child(example(DocsPage::ButtonGroup,
         "Button Group demo",
         button_examples::group_demo::preview(),
         include_str!("examples/button_examples/group_demo.rs"),
@@ -926,6 +936,7 @@ fn calendar_page() -> View {
     macro_rules! demo {
         ($module:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Calendar,
                 $title,
                 calendar_examples::$module::preview(),
                 include_str!(concat!(
@@ -980,6 +991,7 @@ fn card_page() -> View {
     macro_rules! demo {
         ($module:ident, $function:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Card,
                 $title,
                 card_examples::$module::$function(),
                 include_str!(concat!(
@@ -1026,6 +1038,7 @@ fn carousel_page() -> View {
     macro_rules! demo {
         ($example:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Carousel,
                 $title,
                 carousel_examples::$example(),
                 include_str!("examples/carousel_examples.rs"),
@@ -1078,6 +1091,7 @@ fn chart_page() -> View {
     macro_rules! demo {
         ($example:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Chart,
                 $title,
                 chart_examples::$example(),
                 include_str!("examples/chart_examples.rs"),
@@ -1096,14 +1110,14 @@ fn chart_page() -> View {
     )
     .child(demo!(demo, "demo", "Interactive Bar Chart"))
     .child(heading("Line Chart"))
-    .child(example(
+    .child(example(DocsPage::Chart,
         "Line Chart",
         chart_trends::line(),
         include_str!("examples/chart_trends.rs"),
         include_str!("../../../references/chart-tsx/chart-line-default.tsx"),
     ))
     .child(heading("Area Chart"))
-    .child(example(
+    .child(example(DocsPage::Chart,
         "Area Chart",
         chart_trends::area(),
         include_str!("examples/chart_trends.rs"),
@@ -1136,6 +1150,7 @@ fn checkbox_page() -> View {
     macro_rules! demo {
         ($example:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Checkbox,
                 $title,
                 checkbox_examples::$example(),
                 include_str!("examples/checkbox_examples.rs"),
@@ -1176,7 +1191,7 @@ fn checkbox_page() -> View {
 fn code_block_page() -> View {
     macro_rules! demos {
         ($page:expr; $(($function:ident, $name:literal, $title:literal)),+ $(,)?) => {
-            $page$(.child(heading($title)).child(example(
+            $page$(.child(heading($title)).child(example(DocsPage::CodeBlock,
                 $title,
                 code_block_examples::$function(),
                 include_str!("examples/code_block_examples/mod.rs"),
@@ -1189,7 +1204,7 @@ fn code_block_page() -> View {
         "Display source code, terminal output, and diffs.",
         "https://ui.shadcn.com/docs/components/base/code-block",
     )
-    .child(example(
+    .child(example(DocsPage::CodeBlock,
         "Code Block demo",
         code_block_examples::demo(),
         include_str!("examples/code_block_examples/mod.rs"),
@@ -1234,6 +1249,7 @@ fn collapsible_page() -> View {
     macro_rules! demo {
         ($example:ident, $name:literal, $title:literal) => {
             example(
+                DocsPage::Collapsible,
                 $title,
                 collapsible_examples::$example(),
                 include_str!("examples/collapsible_examples.rs"),
@@ -1270,7 +1286,7 @@ fn collapsible_page() -> View {
 fn combobox_page() -> View {
     macro_rules! demos {
         ($page:expr; $(($function:ident, $name:literal, $title:literal)),+ $(,)?) => {
-            $page$(.child(heading($title)).child(example(
+            $page$(.child(heading($title)).child(example(DocsPage::Combobox,
                 $title,
                 combobox_examples::$function(),
                 include_str!("examples/combobox_examples.rs"),
@@ -1283,7 +1299,7 @@ fn combobox_page() -> View {
         "Filter a list and select one or more options.",
         "https://ui.shadcn.com/docs/components/base/combobox",
     )
-    .child(example(
+    .child(example(DocsPage::Combobox,
         "Combobox demo",
         combobox_examples::demo(),
         include_str!("examples/combobox_examples.rs"),
@@ -1316,6 +1332,7 @@ fn command_page() -> View {
     macro_rules! demo {
         ($example:ident, $title:literal) => {
             example(
+                DocsPage::Command,
                 $title,
                 command_examples::$example(),
                 include_str!("examples/command_examples.rs"),
@@ -1357,6 +1374,7 @@ fn context_menu_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::ContextMenu,
                 $title,
                 context_menu_examples::$example(),
                 include_str!("examples/context_menu_examples.rs"),
@@ -1411,7 +1429,7 @@ fn data_table_page() -> View {
         "Build interactive tables with typed rows, sorting, filtering, and pagination.",
         "https://ui.shadcn.com/docs/components/base/data-table",
     )
-    .child(example(
+    .child(example(DocsPage::DataTable,
         "Data Table demo",
         data_table_examples::demo(),
         RUST,
@@ -1427,7 +1445,7 @@ fn data_table_page() -> View {
     .child(muted("Render an action menu in a column. The sample menu copies the payment ID and displays customer or payment details inline."))
     .child(heading("Pagination"))
     .child(muted("This preview uses two rows per page so you can try Previous, Next, and page-level selection."))
-    .child(example(
+    .child(example(DocsPage::DataTable,
         "Pagination",
         data_table_examples::pagination(),
         RUST,
@@ -1444,7 +1462,7 @@ fn data_table_page() -> View {
     .child(heading("Reusable Components"))
     .child(muted("Use the same typed column definitions in multiple tables. Each table keeps its own sort order, pagination, and column visibility."))
     .child(heading("RTL"))
-    .child(example(
+    .child(example(DocsPage::DataTable,
         "RTL",
         data_table_examples::rtl(),
         RUST,
@@ -1456,6 +1474,7 @@ fn date_picker_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::DatePicker,
                 $title,
                 date_picker_examples::$example(),
                 include_str!("examples/date_picker_examples.rs"),
@@ -1499,6 +1518,7 @@ fn dialog_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::Dialog,
                 $title,
                 dialog_examples::$example(),
                 include_str!("examples/dialog_examples.rs"),
@@ -1543,6 +1563,7 @@ fn direction_page() -> View {
         "https://ui.shadcn.com/docs/components/base/direction",
     )
     .child(example(
+        DocsPage::Direction,
         "Direction demo",
         card_examples::login::direction(),
         include_str!("examples/card_examples/login.rs"),
@@ -1560,6 +1581,7 @@ fn dropdown_menu_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::DropdownMenu,
                 $title,
                 dropdown_menu_examples::$example(),
                 include_str!("examples/dropdown_menu_examples.rs"),
@@ -1615,6 +1637,7 @@ fn empty_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::Empty,
                 $title,
                 empty_examples::$example(),
                 include_str!("examples/empty_examples.rs"),
@@ -1661,6 +1684,7 @@ fn field_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::Field,
                 $title,
                 field_examples::$example(),
                 include_str!("examples/field_examples.rs"),
@@ -1726,6 +1750,7 @@ fn hover_card_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::HoverCard,
                 $title,
                 hover_card_examples::$example(),
                 include_str!("examples/hover_card_examples.rs"),
@@ -1770,6 +1795,7 @@ fn input_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::Input,
                 $title,
                 input_examples::$example(),
                 include_str!("examples/input_examples.rs"),
@@ -1832,6 +1858,7 @@ fn input_group_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::InputGroup,
                 $title,
                 input_group_examples::$example(),
                 include_str!("examples/input_group_examples.rs"),
@@ -1889,6 +1916,7 @@ fn input_otp_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::InputOtp,
                 $title,
                 input_otp_examples::$example(),
                 include_str!("examples/input_otp_examples.rs"),
@@ -1941,6 +1969,7 @@ fn item_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::Item,
                 $title,
                 item_examples::$example(),
                 include_str!("examples/item_examples.rs"),
@@ -2001,6 +2030,7 @@ fn kbd_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::Kbd,
                 $title,
                 kbd_examples::$example(),
                 include_str!("examples/kbd_examples.rs"),
@@ -2041,7 +2071,7 @@ fn label_page() -> View {
         "Name a control and let users focus or activate it through its visible label.",
         "https://ui.shadcn.com/docs/components/base/label",
     )
-    .child(example(
+    .child(example(DocsPage::Label,
         "Label demo",
         label_examples::demo(),
         include_str!("examples/label_examples.rs"),
@@ -2054,14 +2084,14 @@ view()
     .child(input().label("Email").element_ref(&target))"#))
     .child(heading("Label in Field"))
     .child(muted("Use FieldLabel with FieldDescription and FieldError when a form control needs help or validation messages."))
-    .child(example(
+    .child(example(DocsPage::Label,
         "Label in Field",
         field_examples::demo(),
         include_str!("examples/field_examples.rs"),
         include_str!("../../../references/field-tsx/field-demo.tsx"),
     ))
     .child(heading("RTL"))
-    .child(example(
+    .child(example(DocsPage::Label,
         "RTL",
         label_examples::rtl(),
         include_str!("examples/label_examples.rs"),
@@ -2077,6 +2107,7 @@ fn marker_page() -> View {
     macro_rules! demo {
         ($name:ident, $source:literal, $label:literal) => {
             example(
+                DocsPage::Marker,
                 $label,
                 marker_examples::$name(),
                 include_str!("examples/marker_examples.rs"),
@@ -2121,6 +2152,7 @@ fn menubar_page() -> View {
     macro_rules! demo {
         ($name:ident, $source:literal, $label:literal) => {
             example(
+                DocsPage::Menubar,
                 $label,
                 menubar_examples::$name(),
                 include_str!("examples/menubar_examples.rs"),
@@ -2165,6 +2197,7 @@ fn message_page() -> View {
     macro_rules! demo {
         ($name:ident, $source:literal, $label:literal) => {
             example(
+                DocsPage::Message,
                 $label,
                 message_examples::$name(),
                 include_str!("examples/message_examples.rs"),
@@ -2212,6 +2245,7 @@ fn message_scroller_page() -> View {
     macro_rules! demo {
         ($name:ident, $source:literal, $label:literal) => {
             example(
+                DocsPage::MessageScroller,
                 $label,
                 message_scroller_examples::$name(),
                 include_str!("examples/message_scroller_examples.rs"),
@@ -2266,6 +2300,7 @@ fn native_select_page() -> View {
     macro_rules! demo {
         ($name:ident, $source:literal, $label:literal) => {
             example(
+                DocsPage::NativeSelect,
                 $label,
                 native_select_examples::$name(),
                 include_str!("examples/native_select_examples.rs"),
@@ -2309,7 +2344,7 @@ fn navigation_menu_page() -> View {
         "Group direct links and dropdown link collections in a site navigation bar.",
         "https://ui.shadcn.com/docs/components/base/navigation-menu",
     )
-    .child(example(
+    .child(example(DocsPage::NavigationMenu,
         "Navigation Menu demo",
         navigation_menu_examples::demo(),
         include_str!("examples/navigation_menu_examples.rs"),
@@ -2331,7 +2366,7 @@ fn navigation_menu_page() -> View {
     .child(heading("Link Component"))
     .child(muted("Direct links and links inside a panel both accept a destination, optional icon, description, and current-page state."))
     .child(heading("RTL"))
-    .child(example(
+    .child(example(DocsPage::NavigationMenu,
         "RTL",
         navigation_menu_examples::rtl(),
         include_str!("examples/navigation_menu_examples.rs"),
@@ -2347,6 +2382,7 @@ fn pagination_page() -> View {
     macro_rules! demo {
         ($function:ident, $reference:literal, $name:literal) => {
             example(
+                DocsPage::Pagination,
                 $name,
                 pagination_examples::$function(),
                 include_str!("examples/pagination_examples.rs"),
@@ -2391,6 +2427,7 @@ fn popover_page() -> View {
     macro_rules! demo {
         ($function:ident, $reference:literal, $name:literal) => {
             example(
+                DocsPage::Popover,
                 $name,
                 popover_examples::$function(),
                 include_str!("examples/popover_examples.rs"),
@@ -2436,6 +2473,7 @@ fn progress_page() -> View {
     macro_rules! demo {
         ($function:ident, $reference:literal, $name:literal) => {
             example(
+                DocsPage::Progress,
                 $name,
                 progress_examples::$function(),
                 include_str!("examples/progress_examples.rs"),
@@ -2473,6 +2511,7 @@ fn questionnaire_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $name:literal) => {
             example(
+                DocsPage::Questionnaire,
                 $name,
                 questionnaire_examples::$function(),
                 include_str!("examples/questionnaire_examples.rs"),
@@ -2529,6 +2568,7 @@ fn radio_group_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $name:literal) => {
             example(
+                DocsPage::RadioGroup,
                 $name,
                 radio_group_examples::$function(),
                 include_str!("examples/radio_group_examples.rs"),
@@ -2574,6 +2614,7 @@ fn resizable_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $name:literal) => {
             example(
+                DocsPage::Resizable,
                 $name,
                 resizable_examples::$function(),
                 include_str!("examples/resizable_examples.rs"),
@@ -2612,6 +2653,7 @@ fn scroll_area_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $name:literal) => {
             example(
+                DocsPage::ScrollArea,
                 $name,
                 scroll_area_examples::$function(),
                 include_str!("examples/scroll_area_examples.rs"),
@@ -2648,6 +2690,7 @@ fn select_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $name:literal) => {
             example(
+                DocsPage::Select,
                 $name,
                 select_examples::$function(),
                 include_str!("examples/select_examples.rs"),
@@ -2697,6 +2740,7 @@ fn separator_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $name:literal) => {
             example(
+                DocsPage::Separator,
                 $name,
                 separator_examples::$function(),
                 include_str!("examples/separator_examples.rs"),
@@ -2735,6 +2779,7 @@ fn sheet_page() -> View {
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example(
+                DocsPage::Sheet,
                 $title,
                 sheet_examples::$example(),
                 include_str!("examples/sheet_examples.rs"),
@@ -2779,6 +2824,7 @@ fn sidebar_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Sidebar,
                 $label,
                 sidebar_examples::$function(),
                 include_str!("examples/sidebar_examples.rs"),
@@ -2823,6 +2869,7 @@ fn skeleton_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Skeleton,
                 $label,
                 skeleton_examples::$function(),
                 include_str!("examples/skeleton_examples.rs"),
@@ -2867,6 +2914,7 @@ fn slider_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Slider,
                 $label,
                 slider_examples::$function(),
                 include_str!("examples/slider_examples.rs"),
@@ -2910,6 +2958,7 @@ fn spinner_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Spinner,
                 $label,
                 spinner_examples::$function(),
                 include_str!("examples/spinner_examples.rs"),
@@ -2954,6 +3003,7 @@ fn switch_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Switch,
                 $label,
                 switch_examples::$function(),
                 include_str!("examples/switch_examples.rs"),
@@ -3002,6 +3052,7 @@ fn table_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Table,
                 $label,
                 table_examples::$function(),
                 include_str!("examples/table_examples.rs"),
@@ -3047,6 +3098,7 @@ fn tabs_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Tabs,
                 $label,
                 tabs_examples::$function(),
                 include_str!("examples/tabs_examples.rs"),
@@ -3128,6 +3180,7 @@ fn toast_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Toast,
                 $label,
                 toast_examples::$function(toaster),
                 include_str!("examples/toast_examples.rs"),
@@ -3171,6 +3224,7 @@ fn toggle_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::Toggle,
                 $label,
                 toggle_examples::$function(),
                 include_str!("examples/toggle_examples.rs"),
@@ -3214,6 +3268,7 @@ fn toggle_group_page() -> View {
     macro_rules! demo {
         ($function:ident, $file:literal, $label:literal) => {
             example(
+                DocsPage::ToggleGroup,
                 $label,
                 toggle_group_examples::$function(),
                 include_str!("examples/toggle_group_examples.rs"),
@@ -3266,6 +3321,7 @@ fn tooltip_page() -> View {
     macro_rules! demo {
         ($function:ident, $label:literal) => {
             example(
+                DocsPage::Tooltip,
                 $label,
                 tooltip_examples::$function(),
                 include_str!("examples/tooltip_examples.rs"),
@@ -3306,6 +3362,7 @@ fn trace_page() -> View {
     macro_rules! demo {
         ($function:ident, $name:literal, $label:literal, $file:literal) => {
             example(
+                DocsPage::Trace,
                 $label,
                 trace_examples::$function(),
                 include_str!($file),
@@ -3374,6 +3431,7 @@ fn typography_page() -> View {
     macro_rules! demo {
         ($function:ident, $name:literal, $label:literal) => {
             example(
+                DocsPage::Typography,
                 $label,
                 typography_examples::$function(),
                 include_str!("examples/typography_examples.rs"),
@@ -3784,35 +3842,35 @@ fn drawer_page(sections: DrawerSections, non_modal: Drawer) -> View {
             .child(code_panel("DrawerRoot\n├── DrawerTrigger\n└── DrawerContent\n    ├── DrawerPortal + DrawerOverlay\n    ├── DrawerHeader\n    │   ├── DrawerTitle\n    │   └── DrawerDescription\n    └── DrawerFooter\n        └── DrawerClose", "", false)))
         .child(section("Custom Sizes", 3, locations)
             .child(muted("Use height for vertical drawers and width for side drawers. Put long content in a scroll view."))
-            .child(example("Custom Sizes", custom_size, DRAWER_SOURCE, TSX_SIZED))
+            .child(example(DocsPage::Drawer, "Custom Sizes", custom_size, DRAWER_SOURCE, TSX_SIZED))
             .child(custom_size_panel))
         .child(section("Styling", 4, locations)
             .child(muted("Edge drawers sit 8 points from the viewport by default. Set inset to override the gap. The header and footer add 16 points of padding at the panel edges. Use p_4() on the body for matching spacing or set its own padding for edge-to-edge content."))
-            .child(example("Styling", floating, DRAWER_SOURCE, TSX_FLOATING))
+            .child(example(DocsPage::Drawer, "Styling", floating, DRAWER_SOURCE, TSX_FLOATING))
             .child(floating_panel))
         .child(section("Examples", 5, locations))
         .child(section("Position", 6, locations)
             .child(muted("Open the drawer from any of the four screen edges."))
-            .child(example("Position", positions, DRAWER_SOURCE, TSX_POSITION))
+            .child(example(DocsPage::Drawer, "Position", positions, DRAWER_SOURCE, TSX_POSITION))
             .child(position_panels))
         .child(section("Swipe Handle", 7, locations)
             .child(muted("Drag the handle toward the edge to dismiss the drawer."))
-            .child(example("Swipe Handle", swipe, DRAWER_SOURCE, TSX_HANDLE))
+            .child(example(DocsPage::Drawer, "Swipe Handle", swipe, DRAWER_SOURCE, TSX_HANDLE))
             .child(swipe_panel))
         .child(section("Nested", 8, locations)
             .child(muted("Open up to four drawers. Close the topmost drawer to return to the previous one."))
-            .child(example("Nested", nested, DRAWER_SOURCE, TSX_NESTED))
+            .child(example(DocsPage::Drawer, "Nested", nested, DRAWER_SOURCE, TSX_NESTED))
             .child(nested_panel))
         .child(section("Non Modal", 9, locations)
             .child(muted("Scroll and interact with this page while the drawer stays open."))
-            .child(example("Non Modal", non_modal, DRAWER_SOURCE, TSX_NON_MODAL)))
+            .child(example(DocsPage::Drawer, "Non Modal", non_modal, DRAWER_SOURCE, TSX_NON_MODAL)))
         .child(section("Snap Points", 10, locations)
             .child(muted("Drag the drawer between a compact peek and its full height."))
-            .child(example("Snap Points", snap, DRAWER_SOURCE, TSX_SNAP))
+            .child(example(DocsPage::Drawer, "Snap Points", snap, DRAWER_SOURCE, TSX_SNAP))
             .child(snap_panel))
         .child(section("Responsive", 11, locations)
             .child(muted("Edit the profile in a desktop dialog or a mobile drawer."))
-            .child(example("Responsive", responsive, DRAWER_SOURCE, TSX_RESPONSIVE))
+            .child(example(DocsPage::Drawer, "Responsive", responsive, DRAWER_SOURCE, TSX_RESPONSIVE))
             .child(responsive_panel))
         .child(section("API Reference", 12, locations)
             .child(muted("Use Drawer::new with an open signal. Drawer::nested links a child to a parent that remains mounted."))
@@ -4017,11 +4075,21 @@ fn sidebar(
 }
 
 fn example(
+    page: DocsPage,
     label: &'static str,
     contents: impl IntoElement,
     rust: &'static str,
     _upstream: &'static str,
 ) -> View {
+    if let Some(source) = crate::native_variants::source(page, label) {
+        return example_with_rsx(
+            label,
+            contents,
+            source.rust,
+            Some(source.tsx),
+            Some(source.rsx),
+        );
+    }
     let source = crate::native_examples::source(label);
     example_with_rsx(
         label,
@@ -4182,30 +4250,33 @@ mod language_coverage {
     use nsh_testing::Headless;
 
     #[test]
-    fn every_component_pages_first_example_offers_rust_rsx_and_native_tsx() {
-        for route in std::iter::once("#drawer").chain(COMPONENTS.iter().map(|route| route.2)) {
+    fn all_component_examples_offer_rust_rsx_and_native_tsx() {
+        for route in std::iter::once(DRAWER_PATH).chain(COMPONENTS.iter().map(|route| route.2)) {
             let mut config = EngineConfig::new(Root::of::<crate::App>());
             config.viewport = Size::new(px(390.0), px(844.0));
             let mut app =
-                Headless::start_at_page(config, &format!("https://foundation.test/{route}"))
+                Headless::start_at_page(config, &format!("https://foundation.test{route}"))
                     .unwrap();
             app.first_render().unwrap();
             let tree = app.screen().accessibility(None).unwrap().unwrap();
             let mut nodes = vec![&tree];
-            let tabs = loop {
-                let node = nodes
-                    .pop()
-                    .unwrap_or_else(|| panic!("{route} has no example tabs"));
-                if node.role == Some(AccessibilityRole::Tablist) {
-                    break node;
+            let mut cards = Vec::new();
+            while let Some(node) = nodes.pop() {
+                if node.role == Some(AccessibilityRole::Tablist) && node.name.ends_with(" views") {
+                    let tabs: Vec<_> = node.children.iter().map(|tab| tab.name.as_str()).collect();
+                    assert_eq!(
+                        tabs,
+                        ["Preview", "Rust", "RSX", "TSX"],
+                        "{route} {}",
+                        node.name
+                    );
+                    cards.push(node);
                 }
                 nodes.extend(node.children.iter().rev());
-            };
-            let first_tabs: Vec<_> = tabs.children.iter().map(|tab| tab.name.as_str()).collect();
-            assert!(
-                first_tabs == ["Preview", "Rust", "RSX", "TSX"],
-                "{route} first example tabs: {first_tabs:?}"
-            );
+            }
+            let tabs = cards
+                .first()
+                .unwrap_or_else(|| panic!("{route} has no example tabs"));
             assert_eq!(app.screen().count("role:tab[shadcn/ui]"), Ok(0), "{route}");
             let label = tabs.name.strip_suffix(" views").unwrap();
             let region = format!("role:region[{label}]");

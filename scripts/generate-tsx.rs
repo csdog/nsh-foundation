@@ -3,6 +3,7 @@
 use std::{env, fs, io, path::Path};
 
 include!("../apps/docs/src/gallery_tsx.in");
+include!("../apps/docs/src/variant_tsx.in");
 
 fn main() -> io::Result<()> {
     if let Some(site_dir) = env::args_os().nth(1) {
@@ -45,6 +46,22 @@ fn main() -> io::Result<()> {
 
     include!("../apps/docs/src/tsx_examples.in");
     include!("../apps/docs/src/gallery_examples.in");
+    macro_rules! gallery_variants {
+        ($($page:ident $id:ident $title:literal => $module:path, $file:literal, $body:expr;)*) => {{
+            $(
+                fs::write(
+                    wrappers.join(concat!(stringify!($id), ".tsx")),
+                    variant_tsx!($id),
+                )?;
+                imports.push_str(concat!(
+                    "import { Example as ", stringify!($id),
+                    " } from \"./gallery-examples/", stringify!($id), "\";\n",
+                ));
+                entries.push_str(concat!("  ", stringify!($id), ",\n"));
+            )*
+        }};
+    }
+    include!("../apps/docs/src/gallery_variants.in");
     fs::write(
         output.join("examples.generated.ts"),
         format!("{imports}\nexport const examples = new Map(Object.entries({{\n{entries}}}));\n"),
