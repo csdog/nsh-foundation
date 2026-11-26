@@ -84,7 +84,10 @@ fn accordion_deep_link_and_history_restore_the_correct_page() {
     app.first_render().unwrap();
     app.wait_for("id:accordion-docs-scroll").unwrap();
     app.press("role:button[Components]").unwrap();
-    assert_eq!(app.browser().url(), Some("https://foundation.test/#drawer"));
+    assert_eq!(
+        app.browser().url(),
+        Some("https://foundation.test/docs/components/drawer")
+    );
     app.browser().back().unwrap();
     assert_eq!(app.screen().count("id:accordion-docs-scroll"), Ok(1));
 }

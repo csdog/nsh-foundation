@@ -11,7 +11,7 @@ fn actions_and_card_trigger_are_independently_operable() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(390.0), px(844.0));
     config.environment.reduce_motion = true;
-    let url = "https://foundation.test/#attachment";
+    let url = "https://foundation.test/docs/components/attachment";
     let mut app = Headless::start_at_page(config, url).unwrap();
     app.first_render().unwrap();
     app.wait_for("id:attachment-docs-scroll").unwrap();

@@ -148,457 +148,16 @@ type ComponentRoute = (
     fn() -> View,
 );
 
-const COMPONENTS: &[ComponentRoute] = &[
-    (
-        DocsPage::Accordion,
-        "Accordion",
-        "#accordion",
-        "accordion-docs-scroll",
-        accordion_page,
-    ),
-    (
-        DocsPage::Alert,
-        "Alert",
-        "#alert",
-        "alert-docs-scroll",
-        alert_page,
-    ),
-    (
-        DocsPage::AlertDialog,
-        "Alert Dialog",
-        "#alert-dialog",
-        "alert-dialog-docs-scroll",
-        alert_dialog_page,
-    ),
-    (
-        DocsPage::AspectRatio,
-        "Aspect Ratio",
-        "#aspect-ratio",
-        "aspect-ratio-docs-scroll",
-        aspect_ratio_page,
-    ),
-    (
-        DocsPage::Attachment,
-        "Attachment",
-        "#attachment",
-        "attachment-docs-scroll",
-        attachment_page,
-    ),
-    (
-        DocsPage::Avatar,
-        "Avatar",
-        "#avatar",
-        "avatar-docs-scroll",
-        avatar_page,
-    ),
-    (
-        DocsPage::Badge,
-        "Badge",
-        "#badge",
-        "badge-docs-scroll",
-        badge_page,
-    ),
-    (
-        DocsPage::Breadcrumb,
-        "Breadcrumb",
-        "#breadcrumb",
-        "breadcrumb-docs-scroll",
-        breadcrumb_page,
-    ),
-    (
-        DocsPage::Bubble,
-        "Bubble",
-        "#bubble",
-        "bubble-docs-scroll",
-        bubble_page,
-    ),
-    (
-        DocsPage::Button,
-        "Button",
-        "#button",
-        "button-docs-scroll",
-        button_page,
-    ),
-    (
-        DocsPage::ButtonGroup,
-        "Button Group",
-        "#button-group",
-        "button-group-docs-scroll",
-        button_group_page,
-    ),
-    (
-        DocsPage::Calendar,
-        "Calendar",
-        "#calendar",
-        "calendar-docs-scroll",
-        calendar_page,
-    ),
-    (
-        DocsPage::Card,
-        "Card",
-        "#card",
-        "card-docs-scroll",
-        card_page,
-    ),
-    (
-        DocsPage::Carousel,
-        "Carousel",
-        "#carousel",
-        "carousel-docs-scroll",
-        carousel_page,
-    ),
-    (
-        DocsPage::Chart,
-        "Chart",
-        "#chart",
-        "chart-docs-scroll",
-        chart_page,
-    ),
-    (
-        DocsPage::Checkbox,
-        "Checkbox",
-        "#checkbox",
-        "checkbox-docs-scroll",
-        checkbox_page,
-    ),
-    (
-        DocsPage::CodeBlock,
-        "Code Block",
-        "#code-block",
-        "code-block-docs-scroll",
-        code_block_page,
-    ),
-    (
-        DocsPage::Collapsible,
-        "Collapsible",
-        "#collapsible",
-        "collapsible-docs-scroll",
-        collapsible_page,
-    ),
-    (
-        DocsPage::Combobox,
-        "Combobox",
-        "#combobox",
-        "combobox-docs-scroll",
-        combobox_page,
-    ),
-    (
-        DocsPage::Command,
-        "Command",
-        "#command",
-        "command-docs-scroll",
-        command_page,
-    ),
-    (
-        DocsPage::ContextMenu,
-        "Context Menu",
-        "#context-menu",
-        "context-menu-docs-scroll",
-        context_menu_page,
-    ),
-    (
-        DocsPage::DataTable,
-        "Data Table",
-        "#data-table",
-        "data-table-docs-scroll",
-        data_table_page,
-    ),
-    (
-        DocsPage::DatePicker,
-        "Date Picker",
-        "#date-picker",
-        "date-picker-docs-scroll",
-        date_picker_page,
-    ),
-    (
-        DocsPage::Dialog,
-        "Dialog",
-        "#dialog",
-        "dialog-docs-scroll",
-        dialog_page,
-    ),
-    (
-        DocsPage::Direction,
-        "Direction",
-        "#direction",
-        "direction-docs-scroll",
-        direction_page,
-    ),
-    (
-        DocsPage::DropdownMenu,
-        "Dropdown Menu",
-        "#dropdown-menu",
-        "dropdown-menu-docs-scroll",
-        dropdown_menu_page,
-    ),
-    (
-        DocsPage::Empty,
-        "Empty",
-        "#empty",
-        "empty-docs-scroll",
-        empty_page,
-    ),
-    (
-        DocsPage::Field,
-        "Field",
-        "#field",
-        "field-docs-scroll",
-        field_page,
-    ),
-    (
-        DocsPage::HoverCard,
-        "Hover Card",
-        "#hover-card",
-        "hover-card-docs-scroll",
-        hover_card_page,
-    ),
-    (
-        DocsPage::Input,
-        "Input",
-        "#input",
-        "input-docs-scroll",
-        input_page,
-    ),
-    (
-        DocsPage::InputGroup,
-        "Input Group",
-        "#input-group",
-        "input-group-docs-scroll",
-        input_group_page,
-    ),
-    (
-        DocsPage::InputOtp,
-        "Input OTP",
-        "#input-otp",
-        "input-otp-docs-scroll",
-        input_otp_page,
-    ),
-    (
-        DocsPage::Item,
-        "Item",
-        "#item",
-        "item-docs-scroll",
-        item_page,
-    ),
-    (DocsPage::Kbd, "Kbd", "#kbd", "kbd-docs-scroll", kbd_page),
-    (
-        DocsPage::Label,
-        "Label",
-        "#label",
-        "label-docs-scroll",
-        label_page,
-    ),
-    (
-        DocsPage::Marker,
-        "Marker",
-        "#marker",
-        "marker-docs-scroll",
-        marker_page,
-    ),
-    (
-        DocsPage::Menubar,
-        "Menubar",
-        "#menubar",
-        "menubar-docs-scroll",
-        menubar_page,
-    ),
-    (
-        DocsPage::Message,
-        "Message",
-        "#message",
-        "message-docs-scroll",
-        message_page,
-    ),
-    (
-        DocsPage::MessageScroller,
-        "Message Scroller",
-        "#message-scroller",
-        "message-scroller-docs-scroll",
-        message_scroller_page,
-    ),
-    (
-        DocsPage::NativeSelect,
-        "Native Select",
-        "#native-select",
-        "native-select-docs-scroll",
-        native_select_page,
-    ),
-    (
-        DocsPage::NavigationMenu,
-        "Navigation Menu",
-        "#navigation-menu",
-        "navigation-menu-docs-scroll",
-        navigation_menu_page,
-    ),
-    (
-        DocsPage::Pagination,
-        "Pagination",
-        "#pagination",
-        "pagination-docs-scroll",
-        pagination_page,
-    ),
-    (
-        DocsPage::Popover,
-        "Popover",
-        "#popover",
-        "popover-docs-scroll",
-        popover_page,
-    ),
-    (
-        DocsPage::Progress,
-        "Progress",
-        "#progress",
-        "progress-docs-scroll",
-        progress_page,
-    ),
-    (
-        DocsPage::Questionnaire,
-        "Questionnaire",
-        "#questionnaire",
-        "questionnaire-docs-scroll",
-        questionnaire_page,
-    ),
-    (
-        DocsPage::RadioGroup,
-        "Radio Group",
-        "#radio-group",
-        "radio-group-docs-scroll",
-        radio_group_page,
-    ),
-    (
-        DocsPage::Resizable,
-        "Resizable",
-        "#resizable",
-        "resizable-docs-scroll",
-        resizable_page,
-    ),
-    (
-        DocsPage::ScrollArea,
-        "Scroll Area",
-        "#scroll-area",
-        "scroll-area-docs-scroll",
-        scroll_area_page,
-    ),
-    (
-        DocsPage::Select,
-        "Select",
-        "#select",
-        "select-docs-scroll",
-        select_page,
-    ),
-    (
-        DocsPage::Separator,
-        "Separator",
-        "#separator",
-        "separator-docs-scroll",
-        separator_page,
-    ),
-    (
-        DocsPage::Sheet,
-        "Sheet",
-        "#sheet",
-        "sheet-docs-scroll",
-        sheet_page,
-    ),
-    (
-        DocsPage::Sidebar,
-        "Sidebar",
-        "#sidebar",
-        "sidebar-docs-scroll",
-        sidebar_page,
-    ),
-    (
-        DocsPage::Skeleton,
-        "Skeleton",
-        "#skeleton",
-        "skeleton-docs-scroll",
-        skeleton_page,
-    ),
-    (
-        DocsPage::Slider,
-        "Slider",
-        "#slider",
-        "slider-docs-scroll",
-        slider_page,
-    ),
-    (
-        DocsPage::Spinner,
-        "Spinner",
-        "#spinner",
-        "spinner-docs-scroll",
-        spinner_page,
-    ),
-    (
-        DocsPage::Switch,
-        "Switch",
-        "#switch",
-        "switch-docs-scroll",
-        switch_page,
-    ),
-    (
-        DocsPage::Table,
-        "Table",
-        "#table",
-        "table-docs-scroll",
-        table_page,
-    ),
-    (
-        DocsPage::Tabs,
-        "Tabs",
-        "#tabs",
-        "tabs-docs-scroll",
-        tabs_page,
-    ),
-    (
-        DocsPage::Textarea,
-        "Textarea",
-        "#textarea",
-        "textarea-docs-scroll",
-        textarea_page,
-    ),
-    (
-        DocsPage::Toast,
-        "Toast",
-        "#toast",
-        "toast-docs-scroll",
-        toast_page,
-    ),
-    (
-        DocsPage::Toggle,
-        "Toggle",
-        "#toggle",
-        "toggle-docs-scroll",
-        toggle_page,
-    ),
-    (
-        DocsPage::ToggleGroup,
-        "Toggle Group",
-        "#toggle-group",
-        "toggle-group-docs-scroll",
-        toggle_group_page,
-    ),
-    (
-        DocsPage::Tooltip,
-        "Tooltip",
-        "#tooltip",
-        "tooltip-docs-scroll",
-        tooltip_page,
-    ),
-    (
-        DocsPage::Trace,
-        "Trace",
-        "#trace",
-        "trace-docs-scroll",
-        trace_page,
-    ),
-    (
-        DocsPage::Typography,
-        "Typography",
-        "#typography",
-        "typography-docs-scroll",
-        typography_page,
-    ),
-];
+macro_rules! docs_routes {
+    ($($name:ident = $path:literal;)* $(($page:path, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
+        $(const $name: &str = $path;)*
+        const COMPONENTS: &[ComponentRoute] = &[
+            $(($page, $label, $route, $scroll, $article),)*
+        ];
+    };
+}
+
+include!("docs_routes.in");
 
 impl DocsPage {
     fn label(self) -> &'static str {
@@ -608,25 +167,53 @@ impl DocsPage {
             .map_or("Drawer", |route| route.1)
     }
 
-    fn anchor(self) -> &'static str {
+    fn path(self) -> &'static str {
         if self == Self::Blocks {
-            return "#blocks";
+            return BLOCKS_PATH;
         }
         COMPONENTS
             .iter()
             .find(|route| route.0 == self)
-            .map_or("#drawer", |route| route.2)
+            .map_or(DRAWER_PATH, |route| route.2)
     }
 
-    fn from_url(url: &str) -> Self {
-        if url.ends_with(Self::Blocks.anchor()) {
-            return Self::Blocks;
+    fn from_path(path: &str) -> Option<Self> {
+        match path.trim_end_matches('/') {
+            "" | COMPONENTS_PATH | DRAWER_PATH => Some(Self::Drawer),
+            BLOCKS_PATH => Some(Self::Blocks),
+            path => COMPONENTS
+                .iter()
+                .find(|route| route.2 == path)
+                .map(|route| route.0),
         }
-        COMPONENTS
-            .iter()
-            .find(|route| url.ends_with(route.2))
-            .map_or(Self::Drawer, |route| route.0)
     }
+}
+
+/// Reads both relative addresses and absolute URLs supplied by the Web host.
+fn docs_location(url: &str) -> (DocsPage, Option<String>) {
+    let address = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .map_or(url, |rest| {
+            rest.find(['/', '?', '#'])
+                .map_or("/", |start| &rest[start..])
+        });
+    let (address, fragment) = address.split_once('#').unwrap_or((address, ""));
+    let path = address.split_once('?').map_or(address, |(path, _)| path);
+    if path.is_empty() || path == "/" {
+        let legacy_path = if fragment == "blocks" {
+            BLOCKS_PATH.to_owned()
+        } else {
+            format!("{COMPONENTS_PATH}/{fragment}")
+        };
+        if !fragment.is_empty()
+            && let Some(page) = DocsPage::from_path(&legacy_path)
+        {
+            let query = &address[path.len()..];
+            return (page, Some(format!("{}{query}", page.path())));
+        }
+    }
+    (DocsPage::from_path(path).unwrap_or_default(), None)
 }
 
 pub(crate) fn page() -> View {
@@ -635,20 +222,23 @@ pub(crate) fn page() -> View {
     let page = signal(None::<DocsPage>);
     let sidebar_offset = stored(Point::<Points>::default());
     spawn(async move {
+        let show = |url: &str| {
+            let (target, canonical) = docs_location(url);
+            page.set(Some(target));
+            if let Some(canonical) = canonical {
+                let _ = set_app_url_with(canonical, HistoryBehavior::Replace);
+            }
+        };
         let initial = app_url().await;
-        page.set(Some(
-            initial
-                .as_deref()
-                .map_or(DocsPage::Drawer, DocsPage::from_url),
-        ));
+        show(initial.as_deref().unwrap_or("/"));
         loop {
-            page.set(Some(DocsPage::from_url(&next_app_url_change().await.url)));
+            show(&next_app_url_change().await.url);
         }
     });
     let navigate = move |target: DocsPage| {
         if page.get_untracked() != Some(target) {
             page.set(Some(target));
-            let _ = set_app_url_with(target.anchor(), HistoryBehavior::Push);
+            let _ = set_app_url_with(target.path(), HistoryBehavior::Push);
         }
     };
     let toggle_theme = move || {
@@ -740,15 +330,19 @@ fn docs_layout(
 fn component_search(navigate: impl Fn(DocsPage) + 'static) -> Command {
     let items = COMPONENTS
         .iter()
-        .map(|&(_, label, anchor, _, _)| CommandItem::new(anchor, label))
+        .map(|&(_, label, path, _, _)| CommandItem::new(path, label))
         .chain(std::iter::once(CommandItem::new(
-            DocsPage::Drawer.anchor(),
+            DocsPage::Drawer.path(),
             DocsPage::Drawer.label(),
         )));
     Command::new("Search components", items)
         .placeholder("Search components…")
         .empty("No components found.")
-        .on_select(move |anchor| navigate(DocsPage::from_url(anchor)))
+        .on_select(move |path| {
+            if let Some(page) = DocsPage::from_path(path) {
+                navigate(page);
+            }
+        })
 }
 
 fn component_article(page: DocsPage, description: &'static str, reference: &'static str) -> View {

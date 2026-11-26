@@ -1,10 +1,13 @@
 //! Generate the Native Shell entry's imports from the same tables as the code tabs.
 
-use std::{fs, io, path::Path};
+use std::{env, fs, io, path::Path};
 
 include!("../apps/docs/src/gallery_tsx.in");
 
 fn main() -> io::Result<()> {
+    if let Some(site_dir) = env::args_os().nth(1) {
+        return write_route_pages(Path::new(&site_dir));
+    }
     let output = Path::new(".nsh");
     let wrappers = output.join("gallery-examples");
     fs::create_dir_all(&wrappers)?;
@@ -46,4 +49,23 @@ fn main() -> io::Result<()> {
         output.join("examples.generated.ts"),
         format!("{imports}\nexport const examples = new Map(Object.entries({{\n{entries}}}));\n"),
     )
+}
+
+fn write_route_pages(site: &Path) -> io::Result<()> {
+    macro_rules! docs_routes {
+        ($($name:ident = $path:literal;)* $(($page:path, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
+            &[$($path,)* $($route,)*]
+        };
+    }
+
+    let routes = include!("../apps/docs/src/docs_routes.in");
+    let index = site.join("index.html");
+    for route in routes {
+        let page = site.join(&route[1..]).with_extension("html");
+        if let Some(parent) = page.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&index, page)?;
+    }
+    Ok(())
 }
