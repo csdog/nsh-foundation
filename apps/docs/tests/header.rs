@@ -31,20 +31,40 @@ fn narrow_header_keeps_search_and_external_actions_available() {
     let mut app = docs(320.0);
     app.press("role:link[GitHub]").unwrap();
     app.press("role:link[NSH Shell]").unwrap();
-    app.press("role:link[New]").unwrap();
-    app.press("id:docs-menu-trigger").unwrap();
-    app.press("role:link[Create]").unwrap();
     assert_eq!(
         app.screen().opened_urls(),
         [
             "https://github.com/csdog/nsh-foundation",
-            "https://nsh.dev/",
-            "https://ui.shadcn.com/create",
-            "https://ui.shadcn.com/create",
+            "https://nsh.dev/"
         ]
     );
+    app.press("role:button[New]").unwrap();
+    app.wait_for("id:create-scroll").unwrap();
+    assert_eq!(app.browser().url(), Some("https://foundation.test/create"));
+    app.browser().back().unwrap();
+    app.wait_for("id:avatar-docs-scroll").unwrap();
     app.press("id:docs-menu-trigger").unwrap();
+    app.press("role:button[Create]").unwrap();
+    app.wait_for("id:create-scroll").unwrap();
+    assert_eq!(app.browser().url(), Some("https://foundation.test/create"));
     app.press("role:button[Search components]").unwrap();
     app.type_text(SEARCH_INPUT, "drawer").unwrap();
     app.wait_for("role:option[Drawer]").unwrap();
+}
+
+#[test]
+fn desktop_create_opens_selected_starter_files_on_the_same_origin() {
+    let mut app = docs(1280.0);
+    app.press("role:button[Create]").unwrap();
+    app.wait_for("id:create-scroll").unwrap();
+    app.press("role:tab[Textarea]").unwrap();
+    app.press("role:link[Download starter]").unwrap();
+    app.press("role:link[Registry item]").unwrap();
+    assert_eq!(
+        app.screen().opened_urls(),
+        [
+            "https://foundation.test/starters/textarea.zip",
+            "https://foundation.test/r/textarea.json",
+        ]
+    );
 }

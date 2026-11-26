@@ -1,0 +1,6 @@
+starters! {
+    "button", "Button", button;
+    "badge", "Badge", badge;
+    "switch", "Switch", switch;
+    "textarea", "Textarea", textarea_demo;
+}

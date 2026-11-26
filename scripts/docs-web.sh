@@ -7,6 +7,7 @@ rustc --edition=2024 scripts/generate-tsx.rs -o .nsh/generate-tsx
 .nsh/generate-tsx
 if [ "$#" -eq 0 ]; then
     nsh package --target web --out dist
-    exec .nsh/generate-tsx dist/nsh-foundation
+    .nsh/generate-tsx dist/nsh-foundation
+    exec python3 scripts/generate-registry.py dist/nsh-foundation
 fi
 exec nsh "$@"

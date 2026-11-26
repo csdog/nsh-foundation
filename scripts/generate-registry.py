@@ -1,0 +1,164 @@
+"""Build shadcn registry items and downloadable Native Shell starters."""
+
+import json
+import re
+import sys
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "apps/docs/src"
+SCHEMA = "https://ui.shadcn.com/schema"
+HOMEPAGE = "https://nsh-foundation.r8smtvbm6v.chatgpt.site"
+TSX_README = """# {label} Native Shell starter
+
+Install [Native Shell CLI 0.7.0](https://nsh.dev/docs/installation/).
+From this directory:
+
+    nsh check
+    nsh run --target web
+
+Edit `Example.tsx` to change the example. The native components are
+in `crates/components` and their TSX registration is in `app/src/lib.rs`.
+"""
+
+
+def read_rows(path, pattern):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for line in lines[1:-1]:
+        match = re.fullmatch(pattern, line.strip())
+        if not match:
+            raise ValueError(f"Unexpected declaration in {path}: {line}")
+        yield match.groups()
+
+
+def library_files():
+    files = {"rust-toolchain.toml": (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")}
+    for crate in ("crates/components", "crates/rsx-macro"):
+        directory = ROOT / crate
+        paths = [directory / "Cargo.toml", *sorted((directory / "src").rglob("*"))]
+        for path in paths:
+            if path.is_file():
+                files[path.relative_to(ROOT).as_posix()] = path.read_text(encoding="utf-8")
+    return files
+
+
+def workspace(app=None):
+    manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    members = ["crates/components", "crates/rsx-macro"]
+    if app:
+        members.append(app)
+    return re.sub(r"^members = .*", f"members = {json.dumps(members)}", manifest, count=1, flags=re.M)
+
+
+def starter_files(id, label, source, export):
+    prefix = f"nsh-foundation-{id}"
+    config = {
+        "name": prefix,
+        "id": f"com.example.nshfoundation.{id}",
+        "version": "1.0.0",
+        "build": 1,
+        "rust": "app",
+        "entry": "App.tsx",
+        "appearance": "light",
+    }
+    return {
+        "Cargo.toml": workspace("app"),
+        "app/Cargo.toml": f"""[package]
+name = "{prefix}"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+components.workspace = true
+nsh-core.workspace = true
+""",
+        "app/src/lib.rs": f"""use nsh_core::prelude::*;
+
+#[native_module("nsh-foundation/native")]
+fn native(registry: &mut Registry) {{
+    components::{id}::tsx::register(registry);
+}}
+""",
+        "nsh.json": json.dumps(config, indent=2) + "\n",
+        "tsconfig.json": (ROOT / "tsconfig.json").read_text(encoding="utf-8"),
+        "App.tsx": f"""import {{ mount, View }} from "nsh";
+import {{ {export} }} from "./Example";
+
+function App() {{
+  return (
+    <View style={{{{ flex: 1, padding: 24, alignItems: "center", justifyContent: "center" }}}}>
+      <{export} />
+    </View>
+  );
+}}
+
+mount(App);
+""",
+        "Example.tsx": source,
+        "README.md": TSX_README.format(label=label),
+    }
+
+
+def registry_entry(name, title, description, files, directory):
+    return {
+        "name": name,
+        "type": "registry:item",
+        "title": title,
+        "description": description,
+        "files": [
+            {"path": path, "target": f"{directory}/{path}", "type": "registry:file", "content": text}
+            for path, text in files.items()
+        ],
+    }
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def build(site):
+    registry = site / "r"
+    starters = site / "starters"
+    registry.mkdir(parents=True, exist_ok=True)
+    starters.mkdir(parents=True, exist_ok=True)
+    source = library_files()
+    items = [
+        registry_entry(
+            "foundation",
+            "NSH Foundation",
+            "Native Shell Rust components and the RSX macro in a Cargo workspace.",
+            {**source, "Cargo.toml": workspace()},
+            "nsh-foundation",
+        )
+    ]
+    examples = {
+        id: ((DOCS / path).read_text(encoding="utf-8"), export)
+        for id, path, export in read_rows(DOCS / "tsx_examples.in", r'(\w+) => "([^"]+)", (\w+);')
+    }
+    for id, label, example in read_rows(DOCS / "docs/starters.in", r'"([\w-]+)", "([^"]+)", (\w+);'):
+        directory = f"nsh-foundation-{id}"
+        files = {**source, **starter_files(id, label, *examples[example])}
+        items.append(
+            registry_entry(id, f"{label} starter", f"A Native Shell TSX app with {label}.", files, directory)
+        )
+        with ZipFile(starters / f"{id}.zip", "w", compression=ZIP_DEFLATED) as archive:
+            for path, content in files.items():
+                archive.writestr(f"{directory}/{path}", content)
+
+    index = []
+    for item in items:
+        write_json(
+            registry / f"{item['name']}.json",
+            {"$schema": f"{SCHEMA}/registry-item.json", **item},
+        )
+        index.append({key: value for key, value in item.items() if key != "files"})
+    write_json(
+        registry / "registry.json",
+        {"$schema": f"{SCHEMA}/registry.json", "name": "nsh-foundation", "homepage": HOMEPAGE, "items": index},
+    )
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1]))
