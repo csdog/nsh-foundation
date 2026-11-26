@@ -108,7 +108,7 @@ def registry_entry(name, title, description, files, directory):
         "title": title,
         "description": description,
         "files": [
-            {"path": path, "target": f"{directory}/{path}", "type": "registry:file", "content": text}
+            {"path": path, "target": f"~/{directory}/{path}", "type": "registry:file", "content": text}
             for path, text in files.items()
         ],
     }
