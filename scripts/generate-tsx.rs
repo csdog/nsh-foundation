@@ -77,6 +77,21 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
 
     let routes = include!("../apps/docs/src/docs_routes.in");
     let index = site.join("index.html");
+    let html = fs::read_to_string(&index)?;
+    // Use the canonical Site asset URL without an authentication redirect.
+    let normalized = html.replace(
+        "/assets/@docs/nsh-shell-favicon.",
+        "/assets/%40docs/nsh-shell-favicon.",
+    );
+    if html != normalized {
+        fs::write(&index, &normalized)?;
+        for suffix in ["gz", "br"] {
+            let compressed = index.with_extension(format!("html.{suffix}"));
+            if compressed.exists() {
+                fs::remove_file(compressed)?;
+            }
+        }
+    }
     for route in routes {
         let page = site.join(&route[1..]).with_extension("html");
         if let Some(parent) = page.parent() {
