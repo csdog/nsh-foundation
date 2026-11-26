@@ -18,6 +18,7 @@ fn native(registry: &mut Registry) {
     components::badge::tsx::register(registry);
     components::button::tsx::register(registry);
     components::switch::tsx::register(registry);
+    components::textarea::tsx::register(registry);
     native_examples::register(registry);
     registry.assets(assets!());
 }

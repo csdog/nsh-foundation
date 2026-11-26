@@ -3493,16 +3493,15 @@ fn tabs_page() -> View {
 
 fn textarea_page() -> View {
     macro_rules! demo {
-        ($function:ident, $file:literal, $title:literal) => {
-            example(
+        ($function:ident, $rsx:ident, $tsx:ident, $title:literal) => {
+            example_with_rsx(
                 $title,
                 textarea_examples::$function(),
-                include_str!("examples/textarea_examples.rs"),
-                include_str!(concat!(
-                    "../../../references/textarea-tsx/textarea-",
-                    $file,
-                    ".tsx"
-                )),
+                DemoSource::compiled(include_str!("examples/textarea_examples.rs"), || {
+                    textarea_examples::$function().into_element()
+                }),
+                Some(tsx_examples::$tsx::EXAMPLE),
+                Some(textarea_examples::$rsx::CODE),
             )
         };
     }
@@ -3512,19 +3511,19 @@ fn textarea_page() -> View {
         "Collect and edit multiline text.",
         "https://ui.shadcn.com/docs/components/base/textarea",
     )
-    .child(demo!(demo, "demo", "Textarea demo"))
+    .child(demo!(demo, demo_rsx, textarea_demo, "Textarea demo"))
     .child(heading("Usage"))
     .child(code_block(r#"textarea().label("Message").placeholder("Type your message here.")"#))
     .child(heading("Field"))
-    .child(demo!(field, "field", "Field"))
+    .child(demo!(field, field_rsx, textarea_field, "Field"))
     .child(heading("Disabled"))
-    .child(demo!(disabled, "disabled", "Disabled"))
+    .child(demo!(disabled, disabled_rsx, textarea_disabled, "Disabled"))
     .child(heading("Invalid"))
-    .child(demo!(invalid, "invalid", "Invalid"))
+    .child(demo!(invalid, invalid_rsx, textarea_invalid, "Invalid"))
     .child(heading("Button"))
-    .child(demo!(button, "button", "Button"))
+    .child(demo!(button, button_rsx, textarea_button, "Button"))
     .child(heading("RTL"))
-    .child(demo!(rtl, "rtl", "RTL"))
+    .child(demo!(rtl, rtl_rsx, textarea_rtl, "RTL"))
     .child(heading("API Reference"))
     .child(api_row("textarea()", "Use Native Shell's Input methods to set a placeholder, initial or bound text, and change events. Enter inserts a new line and the textarea grows with its content."))
     .child(api_row("invalid_textarea(invalid)", "Bind a validation condition to both the focus ring and the accessible invalid state. Use FieldDescription to associate instructions or error text."))

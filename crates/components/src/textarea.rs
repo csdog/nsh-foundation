@@ -1,5 +1,7 @@
 //! Rhea-styled multiline Native Shell input.
 
+pub mod tsx;
+
 use nsh_base::theme;
 use nsh_core::{element::Input, prelude::*};
 
