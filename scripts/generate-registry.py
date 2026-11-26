@@ -114,8 +114,55 @@ def registry_entry(name, title, description, files, directory):
     }
 
 
+def json_text(value):
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+
+
 def write_json(path, value):
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json_text(value), encoding="utf-8")
+
+
+def component_items(registry, foundation):
+    output = registry / "components"
+    output.mkdir(exist_ok=True)
+    cargo_files = {}
+    index = []
+    overrides = {
+        "badge": "composition/badge_rsx.rs",
+        "button": "composition/button_rsx.rs",
+        "card": "composition/card_rsx.rs",
+        "carousel": "composition/carousel_rsx.rs",
+        "drawer": "drawer_rsx.rs",
+        "switch": "composition/switch_rsx.rs",
+    }
+    routes = (DOCS / "docs_routes.in").read_text(encoding="utf-8")
+    components = re.findall(r'DocsPage::\w+,\s+"([^"]+)",\s+"/docs/components/([\w-]+)"', routes)
+    components.append(("Drawer", "drawer"))
+    with ZipFile(registry / "components-registry.zip", "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("registry/foundation.json", json_text(foundation))
+        for label, name in sorted(components):
+            example = overrides.get(name, f"rsx/{name.replace('-', '_')}.rs")
+            source = (DOCS / "examples" / example).read_text(encoding="utf-8")
+            files = {f"crates/components/examples/{name}.rs": source.rstrip() + "\n\nfn main() {}\n"}
+            cargo_files.update(files)
+            item = registry_entry(
+                name, label,
+                "Native Shell RSX example. Install with the NSH Foundation registry item.",
+                files, "nsh-foundation",
+            )
+            manifest = {"$schema": f"{SCHEMA}/registry-item.json", **item}
+            write_json(output / f"{name}.json", manifest)
+            archive.writestr(f"registry/components/{name}.json", json_text(manifest))
+            index.append({key: value for key, value in item.items() if key != "files"})
+    with ZipFile(registry / "components-workspace.zip", "w", compression=ZIP_DEFLATED) as archive:
+        for file in foundation["files"]:
+            archive.writestr(file["target"].removeprefix("~/"), file["content"])
+        for path, source in cargo_files.items():
+            archive.writestr(f"nsh-foundation/{path}", source)
+    write_json(
+        output / "registry.json",
+        {"$schema": f"{SCHEMA}/registry.json", "name": "nsh-components", "homepage": HOMEPAGE, "items": index},
+    )
 
 
 def build(site):
@@ -133,6 +180,7 @@ def build(site):
             "nsh-foundation",
         )
     ]
+    component_items(registry, {"$schema": f"{SCHEMA}/registry-item.json", **items[0]})
     examples = {
         id: ((DOCS / path).read_text(encoding="utf-8"), export)
         for id, path, export in read_rows(DOCS / "tsx_examples.in", r'(\w+) => "([^"]+)", (\w+);')

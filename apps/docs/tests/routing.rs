@@ -44,3 +44,32 @@ fn a_legacy_hash_replaces_the_address_and_preserves_its_query() {
         Some("https://foundation.test/docs/components/textarea?example=field")
     );
 }
+
+#[test]
+fn accordion_installation_copies_the_matching_cli_and_cargo_commands() {
+    let mut app = Headless::start_at_page(
+        EngineConfig::new(Root::of::<App>()),
+        "https://foundation.test/docs/components/accordion",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.press("role:region[CLI] >> role:button[Copy]").unwrap();
+    assert_eq!(
+        app.screen().clipboard(),
+        Some(
+            "npx shadcn@latest add ./registry/foundation.json ./registry/components/accordion.json"
+        )
+    );
+    app.press("role:link[Component JSON]").unwrap();
+    assert_eq!(
+        app.screen().opened_urls(),
+        ["https://foundation.test/r/components/accordion.json"]
+    );
+    app.press("role:tab[Manual]").unwrap();
+    app.press("role:region[Manual] >> role:button[Copy]")
+        .unwrap();
+    assert_eq!(
+        app.screen().clipboard(),
+        Some("cargo check --manifest-path nsh-foundation/Cargo.toml --example accordion")
+    );
+}

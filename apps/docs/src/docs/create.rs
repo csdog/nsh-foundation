@@ -11,16 +11,7 @@ macro_rules! starters {
 include!("starters.in");
 
 pub(super) fn page() -> View {
-    let origin = signal(None::<String>);
-    spawn(async move {
-        if let Some(url) = app_url().await
-            && let Some((scheme, address)) = url.split_once("://")
-            && matches!(scheme, "http" | "https")
-            && let Some(host) = address.split(['/', '?', '#']).next()
-        {
-            origin.set(Some(format!("{scheme}://{host}")));
-        }
-    });
+    let origin = site_origin();
 
     let mut list = TabsList::new("Starter templates");
     for &(id, label, _) in STARTERS {
@@ -99,21 +90,4 @@ pub(super) fn page() -> View {
             .test_id("create-scroll")
             .child(view().items_center().child(body)),
     )
-}
-
-fn artifact_link(
-    label: &'static str,
-    variant: ButtonVariant,
-    path: String,
-    origin: Signal<Option<String>>,
-) -> View {
-    Button::new(label)
-        .variant(variant)
-        .disabled(move || origin.get().is_none())
-        .on_press(move || {
-            if let Some(origin) = origin.get_untracked() {
-                let _ = open_url(format!("{origin}{path}"));
-            }
-        })
-        .role(AccessibilityRole::Link)
 }
