@@ -165,6 +165,8 @@ fn choices(
 fn preview(palette: &Theme, dark: bool) -> View {
     let color = |color: AdaptiveColor| -> Hsla { if dark { color.dark } else { color.light } };
     let saved = signal(false);
+    let primary = color(palette.primary);
+    let ring = color(palette.ring);
     view()
         .w_full()
         .test_id("create-theme-preview")
@@ -201,13 +203,7 @@ fn preview(palette: &Theme, dark: bool) -> View {
                     view()
                         .flex_row()
                         .gap_2()
-                        .child(
-                            view()
-                                .flex_1()
-                                .h(px(36.0))
-                                .rounded(px(8.0))
-                                .bg(color(palette.primary)),
-                        )
+                        .child(view().flex_1().h(px(36.0)).rounded(px(8.0)).bg(primary))
                         .child(
                             view()
                                 .flex_1()
@@ -224,10 +220,24 @@ fn preview(palette: &Theme, dark: bool) -> View {
                         ),
                 )
                 .child(
-                    Button::new("Save changes")
+                    view()
+                        .role(AccessibilityRole::Button)
+                        .focusable(true)
+                        .cursor_pointer()
+                        .items_center()
+                        .justify_center()
+                        .min_h(px(44.0))
+                        .rounded(px(8.0))
+                        .bg(primary)
+                        .text_color(color(palette.primary_foreground))
+                        .hover(|style| style.opacity(0.88))
+                        .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
                         .on_press(move || saved.set(true))
-                        .bg(color(palette.primary))
-                        .text_color(color(palette.primary_foreground)),
+                        .child(
+                            text("Save changes")
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM),
+                        ),
                 )
                 .child(when(move || saved.get(), move || text("Settings saved."))),
         )
