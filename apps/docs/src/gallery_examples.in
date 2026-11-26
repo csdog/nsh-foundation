@@ -55,7 +55,7 @@ gallery_examples! {
     Table TableExample table_example "Table demo" => table_examples::demo, "examples/rsx/table.rs";
     Tabs TabsExample tabs_example "Tabs demo" => tabs_examples::demo, "examples/rsx/tabs.rs";
     Textarea TextareaExample textarea_example "Textarea demo" => textarea_examples::demo, "examples/rsx/textarea.rs";
-    Toast ToastExample toast_example "Toast demo" => toast_preview, "examples/rsx/toast.rs";
+    Toast ToastExample toast_example "Toast demo" => toast_examples::preview, "examples/rsx/toast.rs";
     Toggle ToggleExample toggle_example "Toggle demo" => toggle_examples::demo, "examples/rsx/toggle.rs";
     ToggleGroup ToggleGroupExample toggle_group_example "Toggle Group demo" => toggle_group_examples::demo, "examples/rsx/toggle_group.rs";
     Tooltip TooltipExample tooltip_example "Tooltip demo" => tooltip_examples::demo, "examples/rsx/tooltip.rs";

@@ -4173,7 +4173,7 @@ fn drawer_page(sections: DrawerSections, non_modal: Drawer) -> View {
                     .child(button("Base UI reference", Variant::Outline, || { let _ = open_url(REFERENCE); }))
                     .child(button("Source", Variant::Ghost, || { let _ = open_url(SOURCE); }))),
         )
-        .child(example_with_rsx("Delivery time", delivery, DemoSource::text(DRAWER_SOURCE), Some(tsx_examples::drawer::EXAMPLE), Some(drawer_rsx::CODE)))
+        .child(example_with_rsx("Delivery time", delivery, drawer_rust::CODE, Some(tsx_examples::drawer::EXAMPLE), Some(drawer_rsx::CODE)))
         .child(
             section("Installation", 0, locations)
                 .child(muted("Build the Native Shell Rust project for the Web target."))
@@ -4433,7 +4433,9 @@ fn example(
     example_with_rsx(
         label,
         contents,
-        DemoSource::text(rust),
+        source.as_ref().map_or(DemoSource::text(rust), |source| {
+            DemoSource::compiled(rust, source.render_rust)
+        }),
         source.as_ref().map(|source| source.tsx),
         source.map(|source| source.rsx),
     )

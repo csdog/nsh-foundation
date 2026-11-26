@@ -9,15 +9,9 @@ use crate::tsx_examples::TsxExample;
 include!("gallery_tsx.in");
 
 pub(crate) struct ExampleSource {
+    pub render_rust: fn() -> AnyElement,
     pub rsx: DemoSource,
     pub tsx: TsxExample,
-}
-
-fn toast_preview() -> impl IntoElement {
-    let toaster = components::toast::Toaster::new();
-    view()
-        .child(toast_examples::demo(toaster))
-        .child(toaster.viewport())
 }
 
 macro_rules! gallery_examples {
@@ -52,6 +46,7 @@ macro_rules! gallery_examples {
             match label {
                 $(
                     $label => Some(ExampleSource {
+                        render_rust: || $factory().into_element(),
                         rsx: $factory::CODE,
                         tsx: TsxExample::gallery(stringify!($component), gallery_tsx!($component)),
                     }),

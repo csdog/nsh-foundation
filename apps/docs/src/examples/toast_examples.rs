@@ -7,6 +7,11 @@ use components::{
     toast::{Toast, ToastKind, Toaster},
 };
 
+pub fn preview() -> View {
+    let toaster = Toaster::new();
+    view().child(demo(toaster)).child(toaster.viewport())
+}
+
 pub fn demo(toaster: Toaster) -> View {
     Button::new("Show Toast")
         .variant(ButtonVariant::Outline)
