@@ -1,7 +1,7 @@
 use crate::tsx_examples::{self, TsxExample};
 use nsh_base::{PopoverEvent, popover, theme};
 use nsh_core::{
-    RevealOptions, ScrollAlignment,
+    RevealOptions, ScrollAlignment, SvgPaint,
     element::{app_url, next_app_url_change, set_app_url_with, set_color_scheme},
     platform::Appearance,
     prelude::*,
@@ -32,6 +32,7 @@ use components::{
         CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader,
     },
     collapsible::{Collapsible, CollapsibleContent, CollapsibleTrigger},
+    command::{Command, CommandDialog, CommandItem},
     drawer::Drawer,
     tabs::{Tabs, TabsContent, TabsList, TabsTrigger},
     toast::Toaster,
@@ -682,6 +683,7 @@ fn docs_layout(
         selected: signal(None),
     };
     let non_modal = Drawer::new(signal(false));
+    let search_open = signal(false);
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
     let mut articles = view()
         .flex_1()
@@ -707,7 +709,7 @@ fn docs_layout(
         .child(dynamic(move || {
             let current = page.get().unwrap_or(DocsPage::Drawer);
             if current == DocsPage::Drawer {
-                drawer_header(navigate, toggle_theme, sections)
+                drawer_header(navigate, toggle_theme, sections, search_open)
             } else {
                 docs_header(
                     move || mobile_navigation(current, navigate, |_| None),
@@ -715,6 +717,7 @@ fn docs_layout(
                     move || navigate(DocsPage::Drawer),
                     move || navigate(DocsPage::Blocks),
                     toggle_theme,
+                    search_open,
                 )
             }
         }))
@@ -729,6 +732,23 @@ fn docs_layout(
                 .child(articles),
         )
         .child(when(is_drawer, move || drawer::non_modal_panel(non_modal)))
+        .child(
+            CommandDialog::new(search_open, move || component_search(navigate)).shortcut("mod+k"),
+        )
+}
+
+fn component_search(navigate: impl Fn(DocsPage) + 'static) -> Command {
+    let items = COMPONENTS
+        .iter()
+        .map(|&(_, label, anchor, _, _)| CommandItem::new(anchor, label))
+        .chain(std::iter::once(CommandItem::new(
+            DocsPage::Drawer.anchor(),
+            DocsPage::Drawer.label(),
+        )));
+    Command::new("Search components", items)
+        .placeholder("Search components…")
+        .empty("No components found.")
+        .on_select(move |anchor| navigate(DocsPage::from_url(anchor)))
 }
 
 fn component_article(page: DocsPage, description: &'static str, reference: &'static str) -> View {
@@ -3816,6 +3836,18 @@ fn desktop_navigation() -> bool {
 const DOCS_HEADER_HEIGHT: f32 = 58.0;
 const WIDE_DOCS_WIDTH: f32 = 1220.0;
 const THEME_ICON: &str = "M8 1.5v1.25M8 13.25v1.25M1.5 8h1.25M13.25 8h1.25M3.4 3.4l.9.9m7.4 7.4.9.9m0-9.2-.9.9m-7.4 7.4-.9.9M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z";
+const SEARCH_ICON: &str = "M11 11l3 3M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z";
+const TERMINAL_ICON: &str = "M2 4l4 4-4 4m6 0h6";
+const PLUS_ICON: &str = "M8 3v10M3 8h10";
+const GITHUB_ICON: &str = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
+const CREATE_URL: &str = "https://ui.shadcn.com/create";
+
+fn header_icon(label: &'static str, icon: impl IntoElement) -> Button {
+    Button::new(label)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Icon)
+        .icon_start(icon)
+}
 
 fn docs_header(
     mobile_menu: impl Fn() -> AnyElement + Copy + 'static,
@@ -3823,7 +3855,10 @@ fn docs_header(
     open_components: impl Fn() + Copy + 'static,
     open_blocks: impl Fn() + Copy + 'static,
     toggle_theme: impl Fn() + 'static,
+    search_open: Signal<bool>,
 ) -> View {
+    use crate::examples::toggle_examples::icon;
+
     view()
         .flex_row()
         .items_center()
@@ -3841,17 +3876,25 @@ fn docs_header(
                 .gap_2()
                 .min_w(px(0.0))
                 .child(when(|| !desktop_navigation(), mobile_menu))
-                .child(
-                    text("nsh-foundation")
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .truncate(),
-                )
+                .child(when(
+                    || window().width.0 >= 400.0,
+                    || {
+                        text("nsh-foundation")
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                    },
+                ))
                 .child(when(desktop_navigation, move || {
                     view()
                         .flex_row()
                         .gap_1()
                         .child(button("Components", Variant::Ghost, open_components))
                         .child(button("Blocks", Variant::Ghost, open_blocks))
+                        .child(
+                            Button::new("Create")
+                                .variant(ButtonVariant::Ghost)
+                                .href(CREATE_URL),
+                        )
                 })),
         )
         .child(
@@ -3861,27 +3904,63 @@ fn docs_header(
                 .flex_shrink_0()
                 .gap_1()
                 .child(when(desktop_navigation, move || dynamic(desktop_sections)))
+                .child(dynamic(move || {
+                    if desktop_navigation() {
+                        Button::new("Search components…")
+                            .accessibility_label("Search components")
+                            .variant(ButtonVariant::Outline)
+                            .icon_start(icon(SEARCH_ICON, false))
+                            .icon_end(
+                                text(if nsh_core::element::apple_keys() {
+                                    "⌘K"
+                                } else {
+                                    "Ctrl+K"
+                                })
+                                .text_xs()
+                                .text_color(|| theme().muted_foreground),
+                            )
+                            .on_press(move || search_open.set(true))
+                    } else {
+                        header_icon("Search components", icon(SEARCH_ICON, false))
+                            .on_press(move || search_open.set(true))
+                            .size(px(44.0))
+                    }
+                }))
                 .child(
-                    Button::new("NSH Shell")
-                        .variant(ButtonVariant::Ghost)
+                    header_icon("NSH Shell", icon(TERMINAL_ICON, false))
                         .href("https://nsh.dev/")
-                        .h(px(44.0)),
+                        .size(px(44.0)),
                 )
                 .child(
-                    Button::new("GitHub")
-                        .variant(ButtonVariant::Ghost)
-                        .href("https://github.com/csdog/nsh-foundation")
-                        .h(px(44.0)),
+                    header_icon(
+                        "GitHub",
+                        canvas(
+                            Painter::new()
+                                .fill_style_from_view(SvgPaint::CurrentColor)
+                                .fill_svg(GITHUB_ICON),
+                        )
+                        .size(px(16.0)),
+                    )
+                    .href("https://github.com/csdog/nsh-foundation")
+                    .size(px(44.0)),
                 )
                 .child(view().w(px(1.0)).h(px(16.0)).bg(|| theme().border))
                 .child(
-                    Button::new("Theme")
-                        .size(ButtonSize::Icon)
-                        .variant(ButtonVariant::Ghost)
-                        .icon_start(crate::examples::toggle_examples::icon(THEME_ICON, false))
+                    header_icon("Theme", icon(THEME_ICON, false))
                         .on_press(toggle_theme)
                         .size(px(44.0)),
-                ),
+                )
+                .child(dynamic(|| {
+                    if desktop_navigation() {
+                        Button::new("New")
+                            .icon_start(icon(PLUS_ICON, false))
+                            .href(CREATE_URL)
+                    } else {
+                        header_icon("New", icon(PLUS_ICON, false))
+                            .href(CREATE_URL)
+                            .size(px(44.0))
+                    }
+                })),
         )
 }
 
@@ -3914,6 +3993,11 @@ fn docs_menu(label: &'static str, content: impl Fn(Signal<bool>) -> View + 'stat
         .trigger(
             Button::new(label)
                 .variant(ButtonVariant::Ghost)
+                .size(if label == "Menu" {
+                    ButtonSize::Icon
+                } else {
+                    ButtonSize::Default
+                })
                 .icon_start(
                     text(move || SharedString::from(if open.get() { "×" } else { "☰" }))
                         .text_lg()
@@ -3921,6 +4005,7 @@ fn docs_menu(label: &'static str, content: impl Fn(Signal<bool>) -> View + 'stat
                 )
                 .surface()
                 .h(px(44.0))
+                .when(label == "Menu", |trigger| trigger.w(px(44.0)))
                 .test_id("docs-menu-trigger"),
         )
         .child(dynamic(move || {
@@ -3956,6 +4041,13 @@ fn mobile_navigation(
                         })
                         .items_start()
                         .h(px(44.0)),
+                    )
+                    .child(
+                        Button::new("Create")
+                            .variant(ButtonVariant::Ghost)
+                            .href(CREATE_URL)
+                            .items_start()
+                            .h(px(44.0)),
                     ),
             )
             .child(local_sections(open))
@@ -4211,6 +4303,7 @@ fn drawer_header(
     navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + 'static,
     sections: DrawerSections,
+    search_open: Signal<bool>,
 ) -> View {
     let selected = sections.selected;
     let go = move |index| sections.go(index);
@@ -4254,6 +4347,7 @@ fn drawer_header(
         move || go(5),
         move || navigate(DocsPage::Blocks),
         toggle_theme,
+        search_open,
     )
 }
 
