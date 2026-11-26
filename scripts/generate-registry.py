@@ -88,7 +88,7 @@ import {{ {export} }} from "./Example";
 
 function App() {{
   return (
-    <View style={{{{ flex: 1, padding: 24, alignItems: "center", justifyContent: "center" }}}}>
+    <View class="bg-background text-foreground" style={{{{ flex: 1, padding: 24, alignItems: "center", justifyContent: "center" }}}}>
       <{export} />
     </View>
   );
@@ -120,6 +120,13 @@ def json_text(value):
 
 def write_json(path, value):
     path.write_text(json_text(value), encoding="utf-8")
+
+
+def write_starter(path, directory, files):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(f"{directory}/{name}", content)
 
 
 def component_items(registry, foundation):
@@ -185,15 +192,26 @@ def build(site):
         id: ((DOCS / path).read_text(encoding="utf-8"), export)
         for id, path, export in read_rows(DOCS / "tsx_examples.in", r'(\w+) => "([^"]+)", (\w+);')
     }
+    palettes = {
+        name: json.loads((DOCS / "docs/themes" / f"{name}.json").read_text(encoding="utf-8"))
+        for name, _ in read_rows(DOCS / "docs/palettes.in", r'"([\w-]+)", "([^"]+)";')
+    }
     for id, label, example in read_rows(DOCS / "docs/starters.in", r'"([\w-]+)", "([^"]+)", (\w+);'):
         directory = f"nsh-foundation-{id}"
         files = {**source, **starter_files(id, label, *examples[example])}
         items.append(
             registry_entry(id, f"{label} starter", f"A Native Shell TSX app with {label}.", files, directory)
         )
-        with ZipFile(starters / f"{id}.zip", "w", compression=ZIP_DEFLATED) as archive:
-            for path, content in files.items():
-                archive.writestr(f"{directory}/{path}", content)
+        write_starter(starters / f"{id}.zip", directory, files)
+        for name, palette in palettes.items():
+            for appearance in ("light", "dark"):
+                config = json.loads(files["nsh.json"])
+                config.update(theme=palette, appearance=appearance)
+                write_starter(
+                    starters / name / appearance / f"{id}.zip",
+                    directory,
+                    {**files, "nsh.json": json_text(config)},
+                )
 
     index = []
     for item in items:

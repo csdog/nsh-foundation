@@ -77,6 +77,7 @@ pub(crate) enum DocsPage {
     Drawer,
     Blocks,
     Create,
+    Installation,
     Accordion,
     Alert,
     AlertDialog,
@@ -175,6 +176,7 @@ impl DocsPage {
         match self {
             Self::Blocks => return BLOCKS_PATH,
             Self::Create => return CREATE_PATH,
+            Self::Installation => return INSTALLATION_PATH,
             _ => (),
         }
         COMPONENTS
@@ -188,6 +190,7 @@ impl DocsPage {
             "" | COMPONENTS_PATH | DRAWER_PATH => Some(Self::Drawer),
             BLOCKS_PATH => Some(Self::Blocks),
             CREATE_PATH => Some(Self::Create),
+            INSTALLATION_PATH => Some(Self::Installation),
             path => COMPONENTS
                 .iter()
                 .find(|route| route.2 == path)
@@ -319,7 +322,11 @@ fn docs_layout(
         .min_h(px(0.0))
         .min_w(px(0.0))
         .child(when(is_drawer, move || drawer_page(sections, non_modal)))
-        .child(when(is_create, create::page));
+        .child(when(is_create, create::page))
+        .child(when(
+            move || page.get() == Some(DocsPage::Installation),
+            create::installation,
+        ));
     for &(target, _, _, scroll_id, article) in COMPONENTS {
         articles = articles.child(when(
             move || page.get() == Some(target),
@@ -3647,11 +3654,6 @@ fn docs_header(
                         .gap_1()
                         .child(button("Components", Variant::Ghost, open_components))
                         .child(button("Blocks", Variant::Ghost, open_blocks))
-                        .child(
-                            Button::new("Create")
-                                .variant(ButtonVariant::Ghost)
-                                .on_press(open_create),
-                        )
                 })),
         )
         .child(
@@ -3806,16 +3808,14 @@ fn mobile_navigation(
                         .items_start()
                         .h(px(44.0)),
                     )
-                    .child(
-                        Button::new("Create")
-                            .variant(ButtonVariant::Ghost)
-                            .on_press(move || {
-                                open.set(false);
-                                navigate(DocsPage::Create);
-                            })
-                            .items_start()
-                            .h(px(44.0)),
-                    ),
+                    .child(installation_link(
+                        move || Some(page),
+                        44.0,
+                        move || {
+                            open.set(false);
+                            navigate(DocsPage::Installation);
+                        },
+                    )),
             )
             .child(local_sections(open))
             .child(component_links(
@@ -4165,28 +4165,66 @@ fn section_links(
     links
 }
 
+fn installation_link(
+    page: impl Fn() -> Option<DocsPage> + Copy + 'static,
+    height: f32,
+    open: impl Fn() + 'static,
+) -> View {
+    let selected = move || page() == Some(DocsPage::Installation);
+    button("Installation", Variant::Ghost, open)
+        .items_start()
+        .h(px(height))
+        .style_when(selected, |style| style.bg(|| theme().secondary))
+        .accessibility_state(move || AccessibilityState {
+            selected: selected(),
+            ..Default::default()
+        })
+}
+
 fn sidebar(
     page: Signal<Option<DocsPage>>,
     navigate: impl Fn(DocsPage) + Copy + 'static,
     offset: Stored<Point<Points>>,
 ) -> impl IntoElement {
     let ready = signal(false);
-    scroll()
+    view()
         .w(px(216.0))
         .flex_shrink_0()
         .min_h(px(0.0))
         .border_r(px(1.0))
         .border_color(|| theme().border)
-        .test_id("docs-sidebar")
-        .content_offset(offset.get())
-        .on_layout(move |_: &Bounds<Points>| ready.set(true))
-        .on_scroll(move |event: &ScrollEvent| {
-            offset.replace(event.offset);
-        })
         .child(
-            component_links(move || page.get(), navigate, 34.0, Some(ready))
+            view()
+                .role(AccessibilityRole::Navigation)
+                .label("Getting Started")
+                .child(muted("Getting Started").px_3().pb_1())
+                .child(installation_link(
+                    move || page.get(),
+                    34.0,
+                    move || {
+                        navigate(DocsPage::Installation);
+                    },
+                ))
                 .px_3()
-                .py_5(),
+                .pt_5()
+                .pb_2(),
+        )
+        .child(
+            scroll()
+                .flex_1()
+                .min_h(px(0.0))
+                .test_id("docs-sidebar")
+                .content_offset(offset.get())
+                .on_layout(move |_: &Bounds<Points>| ready.set(true))
+                .on_scroll(move |event: &ScrollEvent| {
+                    offset.replace(event.offset);
+                })
+                .child(
+                    component_links(move || page.get(), navigate, 34.0, Some(ready))
+                        .px_3()
+                        .pt_2()
+                        .pb_5(),
+                ),
         )
 }
 

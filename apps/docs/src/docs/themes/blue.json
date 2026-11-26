@@ -1,0 +1,22 @@
+{
+  "cssVars": {
+    "light": {
+      "primary": "#1d4ed8",
+      "primary-foreground": "#ffffff",
+      "secondary": "#dbeafe",
+      "secondary-foreground": "#1e3a8a",
+      "accent": "#bfdbfe",
+      "accent-foreground": "#172554",
+      "ring": "#2563eb"
+    },
+    "dark": {
+      "primary": "#93c5fd",
+      "primary-foreground": "#172554",
+      "secondary": "#172554",
+      "secondary-foreground": "#dbeafe",
+      "accent": "#1e3a8a",
+      "accent-foreground": "#eff6ff",
+      "ring": "#60a5fa"
+    }
+  }
+}

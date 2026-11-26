@@ -3,6 +3,7 @@ docs_routes! {
     DRAWER_PATH = "/docs/components/drawer";
     BLOCKS_PATH = "/blocks";
     CREATE_PATH = "/create";
+    INSTALLATION_PATH = "/docs/installation";
     (
         DocsPage::Accordion,
         "Accordion",

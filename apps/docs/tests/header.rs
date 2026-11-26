@@ -44,19 +44,23 @@ fn narrow_header_keeps_search_and_external_actions_available() {
     app.browser().back().unwrap();
     app.wait_for("id:avatar-docs-scroll").unwrap();
     app.press("id:docs-menu-trigger").unwrap();
-    app.press("role:button[Create]").unwrap();
-    app.wait_for("id:create-scroll").unwrap();
-    assert_eq!(app.browser().url(), Some("https://foundation.test/create"));
+    app.press("role:button[Installation]").unwrap();
+    app.wait_for("id:installation-scroll").unwrap();
+    assert_eq!(
+        app.browser().url(),
+        Some("https://foundation.test/docs/installation")
+    );
     app.press("role:button[Search components]").unwrap();
     app.type_text(SEARCH_INPUT, "drawer").unwrap();
     app.wait_for("role:option[Drawer]").unwrap();
 }
 
 #[test]
-fn desktop_create_opens_selected_starter_files_on_the_same_origin() {
+fn desktop_docs_installation_keeps_the_starter_examples() {
     let mut app = docs(1280.0);
-    app.press("role:button[Create]").unwrap();
-    app.wait_for("id:create-scroll").unwrap();
+    app.press("role:navigation[Getting Started] >> role:button[Installation]")
+        .unwrap();
+    app.wait_for("id:installation-scroll").unwrap();
     app.press("role:tab[Textarea]").unwrap();
     app.press("role:link[Download starter]").unwrap();
     app.press("role:link[Registry item]").unwrap();
@@ -66,5 +70,20 @@ fn desktop_create_opens_selected_starter_files_on_the_same_origin() {
             "https://foundation.test/starters/textarea.zip",
             "https://foundation.test/r/textarea.json",
         ]
+    );
+}
+
+#[test]
+fn desktop_new_exports_the_selected_theme_and_appearance() {
+    let mut app = docs(1280.0);
+    app.press("role:button[New]").unwrap();
+    app.wait_for("id:create-scroll").unwrap();
+    app.press("role:button[Blue]").unwrap();
+    app.press("role:button[Dark]").unwrap();
+    app.press("role:link[Download project]").unwrap();
+    assert_eq!(app.browser().url(), Some("https://foundation.test/create"));
+    assert_eq!(
+        app.screen().opened_urls(),
+        ["https://foundation.test/starters/blue/dark/button.zip"]
     );
 }
