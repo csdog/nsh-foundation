@@ -475,18 +475,22 @@ def main():
     references, upstream = snapshot_shadcn(args, captures, output, baseline_commit)
     renderer = f"{host.system()} {host.release()} · {args.device or 'default device'}"
     issues = []
-    try:
-        passes = [captures]
-        if args.mode in ("review", "record"):
-            passes.append([(case, profile, theme, output / "repeat" / path.name) for case, profile, theme, path in captures])
-        for capture_pass in passes:
+    passes = [("actual", captures)]
+    if args.mode in ("review", "record"):
+        passes.append(("repeat", [(case, profile, theme, output / "repeat" / path.name)
+                                  for case, profile, theme, path in captures]))
+    for phase, capture_pass in passes:
+        try:
             if args.platform == "web":
                 renderer = asyncio.run(capture_web(args.site.resolve(), capture_pass, output))
             else:
                 capture_native(args.platform, capture_pass, args.device)
-    except Exception as error:
-        log.write_text(traceback.format_exc(), encoding="utf-8")
-        issues.append(f"采集异常 · {error}")
+        except Exception as error:
+            with log.open("a", encoding="utf-8") as diagnostics:
+                diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
+            issues.append(f"采集异常 · {phase} · {error}")
+            if not any(path.is_file() for _, _, _, path in capture_pass):
+                break
     rows = evaluate(output, captures, references, args.mode, args.platform)
     if args.mode == "verify" and not args.case and args.platform == "web":
         names = {path.name for _, _, _, path in captures}
