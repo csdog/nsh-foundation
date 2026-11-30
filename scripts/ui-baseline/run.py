@@ -230,7 +230,10 @@ def capture_native(platform, captures, device):
         command += ["--device", device]
     environment = os.environ.copy()
     if platform == "linux":
-        environment.update(GSK_RENDERER="cairo", GDK_SCALE="1", GDK_DPI_SCALE="1")
+        environment.update(
+            GSK_RENDERER="cairo", GDK_SCALE="1", GDK_DPI_SCALE="1",
+            FONTCONFIG_FILE=str(HERE / "fonts.conf"),
+        )
     subprocess.run(command, cwd=ROOT, env=environment, check=True)
 
 
