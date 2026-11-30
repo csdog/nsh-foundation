@@ -72,7 +72,8 @@ for (const fixture of cases) {
         break;
       }
     }
-    await app.wait(150);
+    // Native Shell's scroll indicator holds for 700ms and fades for 300ms.
+    await app.wait(1200);
     await app.screenshot(fixture.output);
   }, fixture.state.includes("swipe") ? 60000 : 30000);
 }

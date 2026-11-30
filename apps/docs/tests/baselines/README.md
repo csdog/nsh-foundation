@@ -66,8 +66,8 @@ Use `--case '*'` to capture every gallery route on a native host.
 The Linux reference environment uses Debian 13, GTK 4.18.6, GStreamer
 1.26.2, the DejaVu core and extra font packages, and a 96 DPI Xvfb display.
 The runner fixes GTK to Cairo and 1× scaling, isolates the Fontconfig setup,
-and selects DejaVu Sans as GTK's default. It uses persistent scrollbars so
-fade timing cannot change the screenshots. A matching headless Linux command is
+and selects DejaVu Sans as GTK's default. Native capture waits for the scroll
+indicators to finish fading. A matching headless Linux command is
 `xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"`.
 
 ## Review and update
