@@ -55,9 +55,10 @@ python scripts/ui-baseline/run.py review --platform ios --device 'iPhone 17' --c
 ```
 
 Use `review` on the relevant host for first-time or intentional baseline
-updates. Dispatch the private UI baseline workflow on a prepared self-hosted
-runner labeled `nsh-baseline-<platform>` to capture, review, or verify a native
-platform. Start Windows with `--case accordion`. Start Android and iOS with
+updates. Dispatch the private UI baseline workflow to capture, review, or
+verify a native platform. GitHub-hosted jobs use Debian 13 with Xvfb, the
+Windows desktop host, an Android API 35 emulator, or the Xcode simulator.
+Start Windows with `--case accordion`. Start Android and iOS with
 `--case '*swipe*'` to check Drawer dismissal and Carousel advancement through
 the platform's native drag input.
 Use `--case '*'` to capture every gallery route on a native host.

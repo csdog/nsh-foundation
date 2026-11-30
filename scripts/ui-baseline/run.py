@@ -224,7 +224,8 @@ def capture_native(platform, captures, device):
     )
     entry = folder / "ui-baseline-native.test.ts"
     shutil.copyfile(ROOT / "apps/docs/tests/ui-baseline.native.ts", entry)
-    command = ["bash", "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
+    bash = os.environ.get("NSH_BASELINE_BASH", "bash")
+    command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
     if device:
         command += ["--device", device]
     environment = os.environ.copy()
