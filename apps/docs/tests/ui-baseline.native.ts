@@ -21,6 +21,15 @@ for (const fixture of cases) {
     } else if (fixture.page === "installation") {
       if (fixture.mobile) await app.press("id:docs-menu-trigger");
       await app.press("role:button[Installation]");
+    } else if (fixture.platform === "ios" && fixture.page === "textarea") {
+      // The native search sheet can dismiss without navigating to Textarea.
+      const menu = "id:docs-menu-panel";
+      const textarea = `${menu} >> role:button[Textarea]`;
+      await app.press("id:docs-menu-trigger");
+      await app.waitFor(menu);
+      await app.scroll(menu, 5000);
+      await app.waitFor(textarea);
+      await app.press(textarea);
     } else if (fixture.page !== "drawer") {
       const search = "role:dialog[Command Palette] >> label:Search components";
       const option = `role:option[${fixture.label}]`;
