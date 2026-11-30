@@ -117,8 +117,11 @@ def write_report(output, metadata, rows, issues):
     )
     overview(output, rows)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        evidence = "下载本平台报告附件，打开 `report.md` 或 `overview.png`。"
+        if metadata["mode"] == "verify" and not failure_count:
+            evidence = "本次复验无失败，比较结果已记录在摘要中。"
         with Path(summary).open("a", encoding="utf-8") as stream:
-            stream.write("\n".join([*header, "下载本平台 UI report artifact，打开 `report.md` 或 `overview.png`。", ""]))
+            stream.write("\n".join([*header, evidence, ""]))
     print(f"Report: {output / 'report.md'}")
     return bool(failure_count)
 

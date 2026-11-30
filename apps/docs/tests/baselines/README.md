@@ -11,6 +11,31 @@ covers Accordion, Textarea, and those six states and screens. Every case
 runs in light and dark mode. The screenshots capture settled states. The
 existing gesture and animation tests cover transitions and input behavior.
 
+## Select screenshot cases
+
+`scripts/ui-baseline/plan.json` lists the native defaults and extra Web
+cases for nested Drawer, Carousel boundaries and RTL, focused and disabled
+Switch, and open Popover. Print the selected component, variant, state,
+platform, viewport and theme with `python scripts/ui-baseline/run.py list`.
+Use `review --case <name>` to generate an extra case's first candidate.
+Pinned Web screenshots are picked up by routine verification. Set `required`
+to `true` once every viewport and theme for a case is approved. A missing
+required baseline fails verification. An explicitly selected planned case
+without a baseline is reported as pending.
+
+## Web motion
+
+Run `python scripts/ui-baseline/motion.py` after building the Web gallery.
+Repeat `--case drawer`, `--case switch`, or `--case carousel` to target the
+motion check. Drawer uses the Playwright clock to capture entry and reversal
+frames. Switch freezes the browser transition timeline and samples its
+track and thumb. Both run with normal and reduced motion. Carousel uses
+a touch input sequence and captures held and settled frames. Cases with a
+pending held gesture still assert that releasing settles at the next slide.
+Inspect the frame PNGs, `report.md` and measurements in `result.json` under
+`target/ui-motion/web/`. Run the private workflow with Web and `mode=motion`
+to retain the same evidence in CI.
+
 ## Web
 
 Use Python 3.11 or newer, the Native Shell prerequisites from the project
@@ -90,8 +115,9 @@ python scripts/ui-baseline/run.py verify --platform web --case 'drawer*' "${base
 sessions and saves identical pairs to `candidate/`. `record` uses the same
 repeatability check and saves the result to this repository's local baseline
 only after every selected case passes. Use it after reviewing an intentional
-change. GitHub Actions offers capture, review, and verify. It uploads the
-report bundle and adds counts and provenance to the run summary.
+change. GitHub Actions offers capture, review, verify, and Web motion. It
+adds counts and provenance to the run summary and retains report bundles
+for failures, captures, candidate reviews, and motion checks.
 
 ## Published baselines and shadcn references
 
@@ -122,8 +148,9 @@ branches and pushes to `main`. Set the repository secret
 `COMPONENT_BASELINES_WRITE_TOKEN` to a credential with Actions write access to
 `csdog/nsh-foundation-baselines`. For a fork PR, a maintainer can review the
 source and dispatch the private workflow with its full commit SHA. The
-private workflow uploads the complete report, including the baseline images,
-even if the screenshot comparison fails.
+private workflow uploads the complete report for failures, captures and
+candidate reviews. Successful verification records its counts and pin in the
+job summary. Report artifacts are retained for seven days.
 
 ## Read the report
 

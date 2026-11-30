@@ -29,12 +29,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 GOLDENS = ROOT / "apps/docs/tests/baselines"
 OUTPUT = ROOT / "target/ui-baseline"
-PLATFORMS = ("web", "linux", "windows", "android", "ios")
-NATIVE_CASES = {
-    "accordion", "blocks", "carousel-next", "create", "drawer-open",
-    "installation", "switch-on", "textarea",
-}
-MOBILE_CASES = {"drawer-swipe-dismissed", "carousel-swipe-next"}
+PLAN = json.loads((HERE / "plan.json").read_text(encoding="utf-8"))
+PLATFORMS = tuple(PLAN["platforms"])
 DESKTOP = (1280, 900)
 PHONE = (390, 844)
 FIXED_TIME = datetime(2026, 5, 12, 12, tzinfo=timezone.utc)
@@ -48,6 +44,10 @@ class Case:
     ready: str
     state: str = ""
     full_page: bool = False
+    variant: str = "default"
+    preview: str = ""
+    required: bool = True
+    reference_state: str = ""
 
     @property
     def component(self):
@@ -55,7 +55,7 @@ class Case:
 
     @property
     def screenshot_state(self):
-        return self.state.removeprefix(f"{self.component}-") or "initial"
+        return self.reference_state or self.state.removeprefix(f"{self.component}-") or "initial"
 
 
 def cases():
@@ -115,6 +115,8 @@ async def web_case(page, origin, case, theme, destination):
         await page.get_by_role("button", name="Theme", exact=True).click()
         await page.locator(".nsh-scheme-dark").first.wait_for(state="attached")
     card = page.get_by_role("tab", name="Preview", exact=True).first.locator("xpath=ancestor::*[@role='region'][1]")
+    if case.preview:
+        card = page.get_by_role("region", name=case.preview, exact=True)
     if case.state == "drawer-open":
         await card.get_by_role("button", name="Open Drawer", exact=True).click()
         await page.get_by_role("dialog", name="Pick a delivery time").wait_for()
@@ -125,6 +127,31 @@ async def web_case(page, origin, case, theme, destination):
     elif case.state == "carousel-next":
         await card.get_by_role("button", name="Next slide").click()
         await card.get_by_role("group", name="Slide 2 of 3", exact=True).wait_for()
+    elif case.state == "drawer-nested":
+        await page.get_by_test_id("nested-trigger").click()
+        await page.get_by_role("button", name="Open Nested Drawer", exact=True).click()
+        await expect(page.get_by_test_id("drawer-panel")).to_have_count(2)
+    elif case.state in ("carousel-first", "carousel-last", "carousel-rtl"):
+        if case.state == "carousel-last":
+            next_slide = card.get_by_role("button", name="Next slide", exact=True)
+            for _ in range(4):
+                await next_slide.click()
+            await expect(next_slide).to_be_disabled()
+        else:
+            label = "الشريحة السابقة" if case.state == "carousel-rtl" else "Previous slide"
+            await expect(card.get_by_role("button", name=label, exact=True)).to_be_disabled()
+    elif case.state == "switch-focus":
+        control = card.get_by_role("switch", name="Notifications", exact=True)
+        await page.keyboard.press("Tab")
+        await control.focus()
+        await expect(control).to_be_focused()
+        if not await control.evaluate("node => node.matches(':focus-visible')"):
+            raise AssertionError("The switch must show keyboard focus")
+    elif case.state == "switch-disabled":
+        await expect(card.get_by_role("switch", name="Disabled", exact=True)).to_be_disabled()
+    elif case.state == "popover-open":
+        await card.get_by_role("button", name="Open popover", exact=True).click()
+        await expect(page.get_by_role("dialog", name="Dimensions", exact=True)).to_be_visible()
     clip = None
     if not case.full_page:
         await card.scroll_into_view_if_needed()
@@ -271,6 +298,13 @@ def revision(repo, requested=None):
     return git(repo, "rev-parse", "--verify", f"{requested or 'HEAD'}^{{commit}}")
 
 
+def baseline_files(args, baseline_commit):
+    platform = args.platform
+    if baseline_commit:
+        return set(git(args.baselines, "ls-tree", "-r", "--name-only", baseline_commit, "--", platform).splitlines())
+    return {f"{platform}/{path.name}" for path in (GOLDENS / platform).glob("*.png")}
+
+
 def copy_git_files(repo, commit, files, output):
     tracked = set(git(repo, "ls-tree", "-r", "--name-only", commit).splitlines())
     chosen = sorted(tracked.intersection(files))
@@ -320,7 +354,7 @@ def snapshot_shadcn(args, captures, output, baseline_commit):
         if not case.label:
             continue
         component = case.component
-        screenshot = f"{component}/{component}-default-{case.screenshot_state}-{theme}.png"
+        screenshot = f"{component}/{component}-{case.variant}-{case.screenshot_state}-{theme}.png"
         source = f"{component}/coverage.json"
         files[screenshot] = f"shadcn/{screenshot}"
         files[source] = f"shadcn/{source}"
@@ -358,14 +392,14 @@ def evaluate(output, captures, references, mode, platform):
             elif mode == "capture":
                 status, detail = "pending", "已采集"
             elif not expected.is_file():
-                status, detail = "failed", "缺少已批准基准"
+                status, detail = ("failed" if case.required else "pending"), "缺少已批准基准"
             else:
                 change = compare(expected, actual, diff)
                 status, detail = ("failed", change) if change else ("passed", "基准校验通过")
         except (OSError, ValueError) as error:
             status, detail = "failed", f"截图读取或比对失败 · {error}"
         rows.append({
-            "name": actual.stem, "case": f"{case.component}/default/{case.screenshot_state}", "profile": profile, "platform": platform,
+            "name": actual.stem, "case": f"{case.component}/{case.variant}/{case.screenshot_state}", "profile": profile, "platform": platform,
             "theme": theme, "status": status, "detail": detail,
             "files": {kind: path.relative_to(output).as_posix() for kind, path in paths.items() if path.is_file()},
         })
@@ -374,7 +408,7 @@ def evaluate(output, captures, references, mode, platform):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("capture", "review", "record", "verify"))
+    parser.add_argument("mode", choices=("capture", "review", "record", "verify", "list"))
     parser.add_argument("--platform", choices=PLATFORMS, default="web")
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
@@ -392,24 +426,38 @@ def main():
         parser.error("Use review to prepare candidates for an external baseline checkout")
     baseline_commit = revision(args.baselines, args.baseline_revision) if args.baselines else None
     all_cases = cases()
+    profiles = PLAN["platforms"][args.platform]
+    themes = PLAN["themes"]
     mobile = args.platform in ("android", "ios")
     if mobile:
         for component, state in (("drawer", "swipe-dismissed"), ("carousel", "swipe-next")):
             route = next(case for case in all_cases if case.name == component)
             name = f"{component}-{state}"
             all_cases.append(Case(name, route.path, route.label, route.ready, name, True))
+    if args.platform == "web":
+        routes = {case.name: case for case in all_cases}
+        for fixture in PLAN["web_cases"]:
+            route = routes[fixture["component"]]
+            all_cases.append(Case(fixture["name"], route.path, route.label, route.ready, state=fixture["name"],
+                                  full_page=fixture.get("full_page", False), variant=fixture["variant"],
+                                  preview=fixture.get("preview", ""), required=fixture.get("required", False),
+                                  reference_state=fixture.get("state", "")))
     if args.case:
         selected = [case for case in all_cases if any(fnmatch(case.name, pattern) for pattern in args.case)]
     elif args.platform == "web":
-        selected = all_cases
+        stored_files = baseline_files(args, baseline_commit)
+        selected = [case for case in all_cases if args.mode == "list" or case.required or any(
+            f"web/{case.name}-{profile}-{theme}.png" in stored_files for profile in profiles for theme in themes)]
     else:
-        defaults = NATIVE_CASES | MOBILE_CASES if mobile else NATIVE_CASES
+        defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
         selected = [case for case in all_cases if case.name in defaults]
     if not selected:
         parser.error("No cases match --case")
-    profiles = ("desktop", "phone") if args.platform == "web" else (
-        "phone" if args.platform in ("android", "ios") else "desktop",
-    )
+    if args.mode == "list":
+        print(json.dumps([{"name": case.name, "component": case.component, "variant": case.variant,
+                           "state": case.screenshot_state, "platform": args.platform, "profiles": profiles,
+                           "themes": themes, "required": case.required} for case in selected], indent=2))
+        return 0
     output = args.output.resolve() / args.platform
     for name in ("actual", "repeat", "expected", "diff", "candidate", "shadcn"):
         folder = output / name
@@ -420,7 +468,7 @@ def main():
     log.unlink(missing_ok=True)
     captures = [
         (case, profile, theme, output / "actual" / f"{case.name}-{profile}-{theme}.png")
-        for case in selected for profile in profiles for theme in ("light", "dark")
+        for case in selected for profile in profiles for theme in themes
     ]
     baseline = snapshot_baselines(args, captures, output, baseline_commit)
     references, upstream = snapshot_shadcn(args, captures, output, baseline_commit)
@@ -441,8 +489,7 @@ def main():
     rows = evaluate(output, captures, references, args.mode, args.platform)
     if args.mode == "verify" and not args.case and args.platform == "web":
         names = {path.name for _, _, _, path in captures}
-        files = (set(git(args.baselines, "ls-tree", "-r", "--name-only", baseline_commit, "--", "web").splitlines())
-                 if baseline_commit else {f"web/{path.name}" for path in (GOLDENS / "web").glob("*.png")})
+        files = baseline_files(args, baseline_commit)
         issues.extend(f"未使用的基准 · {path}" for path in sorted(files) if path.endswith(".png") and Path(path).name not in names)
     if args.mode == "record" and not issues and all(row["status"] == "review" for row in rows):
         destination = GOLDENS / args.platform
