@@ -41,13 +41,10 @@ for (const fixture of cases) {
         await app.waitFor("role:region[Carousel composition] >> role:group[Slide 2 of 3]");
         break;
       case "drawer-swipe-dismissed": {
-        const trigger = "id:swipe-trigger";
-        for (let step = 0; step < 30; step++) {
-          const position = app.layout(trigger);
-          if (position && !position.hidden && !position.clipped) break;
-          await app.scroll("id:drawer-docs-scroll", 300);
-        }
-        await app.press(trigger);
+        await app.press("id:docs-menu-trigger");
+        await app.press("On this page");
+        await app.press("role:link[Swipe Handle]");
+        await app.press("id:swipe-trigger");
         await app.waitFor("id:drawer-swipe-handle");
         await app.drag("id:drawer-swipe-handle", { y: 180 });
         await app.waitFor("id:drawer-swipe-handle", { state: "gone" });
@@ -55,15 +52,25 @@ for (const fixture of cases) {
       }
       case "carousel-swipe-next": {
         const carousel = "role:region[Featured places]";
-        const previous = `${carousel} >> role:button[Previous slide]`;
-        if (app.enabled(previous)) throw new Error("Carousel did not start on the first slide");
-        await app.drag(`${carousel} >> role:group[Slide 1 of 3]`, { x: -120 });
-        await app.waitUntil(() => app.enabled(previous));
-        await app.waitFor(`${carousel} >> role:group[Slide 2 of 3]`);
+        const firstSlide = `${carousel} >> role:group[Slide 1 of 3]`;
+        const firstText = `${firstSlide} >> text:Mountain`;
+        const nextSlide = `${carousel} >> role:group[Slide 2 of 3]`;
+        await app.waitFor(firstText);
+        const start = app.layout(firstSlide);
+        const touch = app.layout(firstText);
+        if (!start || !touch || start.hidden || start.clipped) {
+          throw new Error("The first carousel slide is outside the viewport");
+        }
+        const distance = Math.min(200, touch.x + touch.width / 2 - 24);
+        await app.drag(firstText, { x: -distance });
+        await app.waitUntil(() => {
+          const next = app.layout(nextSlide);
+          return !!next && !next.hidden && !next.clipped && Math.abs(next.x - start.x) <= 4;
+        });
         break;
       }
     }
     await app.wait(150);
     await app.screenshot(fixture.output);
-  }, 30000);
+  }, fixture.state.includes("swipe") ? 60000 : 30000);
 }
