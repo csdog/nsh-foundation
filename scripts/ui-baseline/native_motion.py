@@ -40,7 +40,7 @@ def record(platform, device, folder, capture):
     try:
         pid = int(recorder.stdout.readline()) if platform == "android" else None
         settled = folder / "settled.png"
-        deadline = time.monotonic() + 40
+        deadline = time.monotonic() + (60 if platform == "ios" else 40)
         while not settled.is_file() and capture.poll() is None and time.monotonic() < deadline:
             if recorder.poll() is not None:
                 raise RuntimeError("Simulator recording ended before the gesture settled")
@@ -64,6 +64,8 @@ def record(platform, device, folder, capture):
         subprocess.run([*adb, "shell", "rm", remote], check=True)
     if not settled.is_file():
         raise RuntimeError(f"Missing settled frame for {folder.name}")
+    if not raw.is_file() or raw.stat().st_size == 0:
+        raise RuntimeError(f"Simulator did not write a recording for {folder.name}")
     return raw, start
 
 

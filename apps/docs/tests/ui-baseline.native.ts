@@ -50,7 +50,8 @@ for (const fixture of cases) {
     const beginGesture = async () => {
       if (!fixture.motion) return;
       await frame("ready");
-      await app.wait(2500);
+      // The iOS simulator can take several seconds to start its video encoder.
+      await app.wait(fixture.platform === "ios" ? 15000 : 2500);
       await frame("before");
     };
     const gesture = async (selector: string, by: { x?: number; y?: number }) => {
@@ -118,5 +119,5 @@ for (const fixture of cases) {
     }
     await app.wait(settleMs);
     await app.screenshot(fixture.output);
-  }, fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
+  }, fixture.motion ? 90000 : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
 }
