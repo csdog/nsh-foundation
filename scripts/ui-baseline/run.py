@@ -229,7 +229,7 @@ async def capture_web(site, captures, cache):
             return renderer
 
 
-def capture_native(platform, captures, device):
+def capture_native(platform, captures, device, *, motion=False):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -237,6 +237,7 @@ def capture_native(platform, captures, device):
         {
             "name": path.stem, "output": path.as_posix(), "theme": theme, "mobile": mobile,
             "platform": platform,
+            "motion": motion,
             "page": case.component, "label": case.label,
             "ready": case.ready, "state": case.state,
         }
@@ -414,6 +415,7 @@ def main():
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
+    parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
     parser.add_argument("--baseline-revision", help="Full baseline commit SHA, defaulting to the checkout HEAD")
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
@@ -447,13 +449,15 @@ def main():
         selected = [case for case in all_cases if any(fnmatch(case.name, pattern) for pattern in args.case)]
     elif args.platform == "web":
         stored_files = baseline_files(args, baseline_commit)
-        selected = [case for case in all_cases if args.mode == "list" or case.required or any(
+        selected = [case for case in all_cases if args.mode == "list" or args.component or case.required or any(
             f"web/{case.name}-{profile}-{theme}.png" in stored_files for profile in profiles for theme in themes)]
     else:
         defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
         selected = [case for case in all_cases if case.name in defaults]
-    if not selected:
-        parser.error("No cases match --case")
+    if args.component:
+        selected = [case for case in selected if case.component == args.component]
+    if not selected and (args.mode != "list" or not args.component):
+        parser.error("No cases match the selection")
     if args.mode == "list":
         print(json.dumps([{"name": case.name, "component": case.component, "variant": case.variant,
                            "state": case.screenshot_state, "platform": args.platform, "profiles": profiles,
@@ -492,7 +496,7 @@ def main():
             if not any(path.is_file() for _, _, _, path in capture_pass):
                 break
     rows = evaluate(output, captures, references, args.mode, args.platform)
-    if args.mode == "verify" and not args.case and args.platform == "web":
+    if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
         names = {path.name for _, _, _, path in captures}
         files = baseline_files(args, baseline_commit)
         issues.extend(f"未使用的基准 · {path}" for path in sorted(files) if path.endswith(".png") and Path(path).name not in names)

@@ -115,21 +115,27 @@ async def carousel(page, capture, reduced):
     await first.scroll_into_view_if_needed()
     start = await first.bounding_box()
     x, y = start["x"] + start["width"] / 2, start["y"] + start["height"] / 2
+    distance = start["width"] * 0.7
     cdp = await page.context.new_cdp_session(page)
     await capture("before", None, {"x": start["x"]})
     await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
     for step in range(1, 11):
-        await cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x - step * 12, "y": y}]})
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x - step * distance / 10, "y": y}]})
+        if step == 5:
+            await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            early = (await first.bounding_box())["x"]
+            await capture("held-first", None, {"x": early})
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     held = (await first.bounding_box())["x"]
-    await capture("held", None, {"x": held})
+    await capture("held-later", None, {"x": held})
     await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     await page.wait_for_function("""expected => {
         const slide = document.querySelector('[aria-label="Featured places"] [aria-label="Slide 2 of 3"]');
         return slide && Math.abs(slide.getBoundingClientRect().x - expected) < 2;
     }""", arg=start["x"], timeout=5000)
     await capture("settled", None, {"x": (await second.bounding_box())["x"]})
-    if start["x"] - held < 4:
-        return "释放后吸附通过；按住移动期间位置未变化，跟手行为待修复"
+    if not (start["x"] - early >= 4 and early - held >= 4):
+        raise AssertionError(f"Carousel must follow the finger before release: {start['x']}, {early}, {held}")
     return None
 
 

@@ -5,7 +5,7 @@ for (const fixture of cases) {
   test(fixture.name, async () => {
     const app = await open("../App.tsx", {
       ...windowSize,
-      reducedMotion: true,
+      reducedMotion: !fixture.motion,
       locale: "en-US",
       clock: { time: clockTime },
     });
@@ -44,6 +44,28 @@ for (const fixture of cases) {
       }
     }
     await app.waitFor(`id:${fixture.ready}`);
+    const frame = async (phase: string) => {
+      await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
+    };
+    const beginGesture = async () => {
+      if (!fixture.motion) return;
+      await frame("ready");
+      await app.wait(2500);
+      await frame("before");
+    };
+    const gesture = async (selector: string, by: { x?: number; y?: number }) => {
+      if (fixture.motion && fixture.platform === "ios") {
+        await app.dragAndHold(selector, by);
+        try {
+          await frame("held");
+        } finally {
+          await app.drop();
+        }
+      } else {
+        await app.drag(selector, by);
+      }
+      if (fixture.motion) await frame("released");
+    };
     switch (fixture.state) {
       case "drawer-open":
         await app.press("id:delivery-trigger");
@@ -63,7 +85,8 @@ for (const fixture of cases) {
         await app.press("role:link[Swipe Handle]");
         await app.press("id:swipe-trigger");
         await app.waitFor("id:drawer-swipe-handle");
-        await app.drag("id:drawer-swipe-handle", { y: 180 });
+        await beginGesture();
+        await gesture("id:drawer-swipe-handle", { y: 180 });
         await app.waitFor("id:drawer-swipe-handle", { state: "gone" });
         break;
       }
@@ -79,7 +102,8 @@ for (const fixture of cases) {
         const touch = app.layout(firstText);
         const textDistance = touch ? Math.min(200, touch.x + touch.width / 2 - 24) : 0;
         const targetText = start && !start.clipped && !start.hidden && textDistance >= 120;
-        await app.drag(targetText ? firstText : firstSlide, { x: targetText ? -textDistance : -120 });
+        await beginGesture();
+        await gesture(targetText ? firstText : firstSlide, { x: targetText ? -textDistance : -120 });
         await app.waitUntil(() => {
           if (app.enabled(previous)) return true;
           const next = app.layout(nextSlide);

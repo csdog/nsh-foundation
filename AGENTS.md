@@ -249,8 +249,9 @@ the Rust demo as a whole.
   fails a required case and leaves a planned case pending.
 - Run `scripts/ui-baseline/motion.py` for Web Drawer, Switch, or Carousel
   changes. Read the sampled positions and colors in `result.json` alongside
-  the frame images. The motion run records any unverified held gesture as
-  pending. Verify native gestures separately on the applicable device.
+  the frame images. For native Drawer or Carousel changes, run the Android
+  and iOS motion workflows. Review the video and presentation timestamps
+  around the input checkpoints, including the held frame on iOS.
 - Follow Compose Foundation's component parity process. Identify component,
   variant, state, theme, viewport, and platform before capture. Record the
   source commit, rendered build, OS or browser, device, scale, locale, and
@@ -279,3 +280,7 @@ the Rust demo as a whole.
   a separate baseline commit with source SHA, environment, and review
   evidence. Verify a fresh capture against that exact commit after
   publication. [Commands and artifacts](apps/docs/tests/baselines/README.md)
+- Run component publication in review mode first. Once all target platform
+  candidates have been approved, use `publish:<component>` or
+  `publish:<platform>:<component>` on the source PR. Review the publication
+  result and published SHA in the private workflow summary.

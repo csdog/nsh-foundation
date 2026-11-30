@@ -1,0 +1,194 @@
+"""Record the real Drawer and Carousel touch gestures on Android and iOS."""
+
+import argparse
+import csv
+import json
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+from PIL import Image, ImageChops
+
+from run import Case, ROOT, capture_native, cases, revision
+
+
+GESTURES = {
+    "drawer": "drawer-swipe-dismissed",
+    "carousel": "carousel-swipe-next",
+}
+PHASES = ("before", "held", "released", "settled")
+
+
+def record(platform, device, folder, capture):
+    raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
+    remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
+    adb = ["adb", "-s", device]
+    folder.mkdir(parents=True, exist_ok=True)
+    start = time.time()
+    if platform == "ios":
+        recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(raw)])
+    else:
+        recorder = subprocess.Popen(
+            [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
+            stdout=subprocess.PIPE, text=True,
+        )
+    pid = None
+    try:
+        pid = int(recorder.stdout.readline()) if platform == "android" else None
+        settled = folder / "settled.png"
+        deadline = time.monotonic() + 40
+        while not settled.is_file() and capture.poll() is None and time.monotonic() < deadline:
+            if recorder.poll() is not None:
+                raise RuntimeError("Simulator recording ended before the gesture settled")
+            time.sleep(0.05)
+    finally:
+        if recorder.poll() is None:
+            if platform == "ios":
+                recorder.send_signal(signal.SIGINT)
+            elif pid is not None:
+                subprocess.run([*adb, "shell", "kill", "-2", str(pid)], check=False)
+            else:
+                recorder.terminate()
+        try:
+            recorder.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            recorder.kill()
+            recorder.wait()
+            raise
+    if platform == "android":
+        subprocess.run([*adb, "pull", remote, str(raw)], check=True)
+        subprocess.run([*adb, "shell", "rm", remote], check=True)
+    if not settled.is_file():
+        raise RuntimeError(f"Missing settled frame for {folder.name}")
+    return raw, start
+
+
+def frames(raw, start):
+    folder = raw.parent
+    target = folder / "frames"
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir()
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-i", str(raw),
+        "-fps_mode", "passthrough", str(target / "%05d.png"),
+    ], check=True)
+    timestamps = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(raw),
+    ])
+    samples = json.loads(timestamps)["frames"]
+    names = sorted(target.glob("*.png"))
+    if len(names) != len(samples) or len(names) < 2:
+        raise RuntimeError(f"Invalid video timeline for {folder.name}")
+    with (folder / "frame-times.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("frame", "presentation_seconds"))
+        writer.writerows((name.name, stamp["best_effort_timestamp_time"]) for name, stamp in zip(names, samples))
+    phases = {}
+    with (folder / "gesture-events.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("observed_phase", "host_seconds_after_recorder_start"))
+        for phase in PHASES:
+            marker = folder / f"{phase}.png"
+            if marker.is_file():
+                phases[phase] = marker.stat().st_mtime - start
+                writer.writerow((phase, f"{phases[phase]:.3f}"))
+
+    # Count visually distinct intermediate states around input, omitting the
+    # device status bar. Use the recording for the directional review.
+    before, released = phases["before"], phases["released"]
+    first_pts = float(samples[0]["best_effort_timestamp_time"])
+    previous = None
+    changes = 0
+    for name, sample in zip(names, samples):
+        seconds = float(sample["best_effort_timestamp_time"]) - first_pts
+        if not before - 0.25 <= seconds <= released + 0.10:
+            continue
+        with Image.open(name) as image:
+            crop = image.crop((0, image.height // 12, image.width, image.height * 11 // 12))
+            frame = crop.resize((96, 160)).convert("L")
+        if previous is None:
+            previous = frame
+        elif sum(ImageChops.difference(previous, frame).histogram()[17:]) >= 24:
+            changes += 1
+            previous = frame
+    return len(names), changes
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", required=True, choices=("android", "ios"))
+    parser.add_argument("--device", required=True)
+    parser.add_argument("--case", choices=tuple(GESTURES))
+    parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
+    args = parser.parse_args()
+    output = args.output.resolve() / args.platform
+    output.mkdir(parents=True, exist_ok=True)
+
+    components = (args.case,) if args.case else GESTURES.keys()
+    for component in components:
+        folder = output / component
+        folder.mkdir(exist_ok=True)
+        for phase in (*PHASES, "ready"):
+            (folder / f"{phase}.png").unlink(missing_ok=True)
+
+    # Run separately so a simulator recording can start after the native test app is ready
+    # without recording a cold build or the previous test.
+    runner = subprocess.Popen([
+        sys.executable, str(Path(__file__).resolve()), "--capture",
+        json.dumps([args.platform, args.device, str(output), list(components)]),
+    ], cwd=ROOT)
+    recorded = []
+    try:
+        for component in components:
+            folder = output / component
+            ready = folder / "ready.png"
+            while not ready.is_file():
+                if runner.poll() is not None:
+                    raise RuntimeError(f"Native test stopped before {component} was ready")
+                time.sleep(0.05)
+            raw, start = record(args.platform, args.device, folder, runner)
+            recorded.append((component, raw, start))
+        if runner.wait(timeout=30):
+            raise RuntimeError("Native gesture assertions failed")
+    finally:
+        if runner.poll() is None:
+            runner.terminate()
+            runner.wait(timeout=30)
+
+    report = [f"# Native gesture motion · {args.platform}", "", f"Device: {args.device}",
+              f"Source: `{revision(ROOT)}`", "", "| Gesture | Video | Frames | Input phases | Distinct changes |",
+              "| --- | --- | --- | --- | --- |"]
+    failures = []
+    for component, raw, start in recorded:
+        total, changes = frames(raw, start)
+        report.append(f"| {component} | [Video]({component}/{raw.name}) | "
+                      f"[{total} timestamped frames]({component}/frame-times.csv) | "
+                      f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} |")
+        if changes < 2:
+            failures.append(component)
+    report += ["", "Review the recording from the before checkpoint through release and settlement.",
+               "Frame CSV times are video presentation timestamps. Phase CSV times are host observations.",
+               "Android exposes the continuous input in the recording. iOS also records a held screenshot."]
+    if failures:
+        report += ["", f"Insufficient intermediate changes: {', '.join(failures)}."]
+    (output / "report.md").write_text("\n".join(report) + "\n")
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--capture"]:
+        platform, device, root, components = json.loads(sys.argv[2])
+        captures = []
+        for component in components:
+            route = next(case for case in cases() if case.component == component)
+            state = GESTURES[component]
+            captures.append((Case(state, route.path, route.label, route.ready, state, True), "phone", "light",
+                             Path(root) / component / "settled.png"))
+        capture_native(platform, captures, device, motion=True)
+    else:
+        raise SystemExit(main())

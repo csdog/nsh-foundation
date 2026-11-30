@@ -36,6 +36,23 @@ Inspect the frame PNGs, `report.md` and measurements in `result.json` under
 `target/ui-motion/web/`. Run the private workflow with Web and `mode=motion`
 to retain the same evidence in CI.
 
+## Native motion
+
+Run the private workflow with Android or iOS and `mode=motion` to record
+Drawer dismissal and Carousel swipe on the actual host. Use `case=drawer`
+or `case=carousel` to target one gesture. Each recording includes video,
+PNG frames, video presentation timestamps, and host timestamps for the
+input checkpoints. The iOS test also captures a held screenshot before
+releasing the finger. Android records the continuous swipe in the video.
+Review movement across the input interval and the final state separately.
+
+To run this locally with FFmpeg and a supported simulator or emulator:
+
+```sh
+python scripts/ui-baseline/native_motion.py --platform android --device emulator-5554
+python scripts/ui-baseline/native_motion.py --platform ios --device 'iPhone 16 Pro Max'
+```
+
 ## Web
 
 Use Python 3.11 or newer, the Native Shell prerequisites from the project
@@ -50,7 +67,7 @@ Drawer's open state and the standalone screens keep the entire viewport.
 python -m pip install -r scripts/ui-baseline/requirements.txt
 python -m playwright install --only-shell chromium
 git clone --recurse-submodules https://github.com/csdog/nsh-foundation-baselines.git ../nsh-foundation-baselines
-baseline_sha=$(git -C ../nsh-foundation-baselines show origin/main:.github/workflows/ui-baseline.yml | awk '$1 == "BASELINE_SHA:" {print $2}')
+baseline_sha=$(git -C ../nsh-foundation-baselines rev-parse origin/main)
 baseline_args=(--baselines ../nsh-foundation-baselines --baseline-revision "$baseline_sha")
 scripts/docs-web.sh
 python scripts/ui-baseline/run.py verify --platform web "${baseline_args[@]}"
@@ -135,7 +152,7 @@ python scripts/ui-baseline/run.py verify --platform web \
   --baselines ../nsh-foundation-baselines --baseline-revision "$baseline_sha"
 ```
 
-Set `baseline_sha` to the `BASELINE_SHA` pinned by the private workflow.
+Set `baseline_sha` to the full approved commit from the private repository.
 The runner reads the approved PNGs and upstream submodule pointer directly
 from that commit.
 Use `--shadcn-references ../nsh-foundation-baselines/shadcn-baselines` to add
@@ -153,6 +170,16 @@ source and dispatch the private workflow with its full commit SHA. The
 private workflow uploads the complete report for failures, captures and
 candidate reviews. Successful verification records its counts and pin in the
 job summary. Report artifacts are retained for seven days.
+
+In the private repository, run **Publish NSH UI baselines** with the source
+SHA, exact component slug, and the desired platform. Leave `publish` off to
+review candidates and download the reports. After approval, add
+`publish:<component>` to the source PR for all planned platforms, or
+`publish:<platform>:<component>` for one. Merging the PR to `main` dispatches
+publication using its merged commit. The private job repeats the capture,
+checks candidate provenance and completeness, and commits the PNGs and
+platform indexes before updating the pin. Publication requires write access
+to the baseline repository's `main` branch.
 
 ## Read the report
 

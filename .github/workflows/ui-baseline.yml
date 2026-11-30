@@ -2,6 +2,8 @@ name: Request private UI baseline report
 
 on:
   pull_request:
+  pull_request_target:
+    types: [closed]
   push:
     branches: [main]
 
@@ -9,7 +11,7 @@ permissions: {}
 
 jobs:
   dispatch:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     steps:
       - name: Request the Web verification
@@ -24,3 +26,27 @@ jobs:
           gh workflow run ui-baseline.yml --repo csdog/nsh-foundation-baselines --ref main \
             -f source_sha="$SOURCE_SHA" -f platform=web -f mode=verify
           echo '[Open the private UI baseline runs](https://github.com/csdog/nsh-foundation-baselines/actions/workflows/ui-baseline.yml)' >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged && github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Request publication for approved component labels
+        env:
+          GH_TOKEN: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+          SOURCE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          mapfile -t labels < <(jq -r '.pull_request.labels[].name | select(test("^publish:(?:(web|linux|windows|android|ios):)?[a-z0-9]+(-[a-z0-9]+)*$"))' "$GITHUB_EVENT_PATH")
+          if (( ${#labels[@]} == 0 )); then exit 0; fi
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Actions write access to csdog/nsh-foundation-baselines.'
+            exit 1
+          fi
+          for label in "${labels[@]}"; do
+            scope=${label#publish:}
+            platform=all
+            if [[ "$scope" == *:* ]]; then platform=${scope%%:*}; fi
+            component=${scope##*:}
+            gh workflow run publish-baselines.yml --repo csdog/nsh-foundation-baselines --ref main \
+              -f source_sha="$SOURCE_SHA" -f component="$component" -f platform="$platform" -f publish=true
+          done
