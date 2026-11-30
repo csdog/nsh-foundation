@@ -231,6 +231,7 @@ the Rust demo as a whole.
 
 ### 5. Record the result
 
+- Follow the baseline review and reporting process below for visual changes.
 - Run the workspace checks listed above for code changes. Use the Web build
   under review for browser acceptance. Reuse the repository's regression
   patterns. [Drawer](apps/docs/tests/drawer.rs) ·
@@ -239,3 +240,31 @@ the Rust demo as a whole.
   test outcome, and any frame evidence relevant to the change. Mark each case
   as passed, failed, or unverified. List an unavailable browser or device
   separately from completed headless checks.
+
+## UI baselines and reports
+
+- Follow Compose Foundation's component parity process. Identify component,
+  variant, state, theme, viewport, and platform before capture. Record the
+  source commit, rendered build, OS or browser, device, scale, locale, and
+  motion settings. Compare the same state under matching conditions. Keep
+  interaction, accessibility, and animation evidence with the acceptance
+  record. [Compose Foundation SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md#L27-L74)
+- Use the same approved NSH baseline commit SHA for every platform in a
+  cross-platform run. Published NSH references belong in
+  `csdog/nsh-foundation-baselines` under the platform directory. Use its
+  pinned `shadcn-baselines` submodule for upstream visual review. Run local
+  verification against that checkout and the SHA pinned by the private
+  workflow.
+- Run `scripts/ui-baseline/run.py verify` for comparison. Examine `report.md`,
+  `failures.md`, and `overview.png`. Preserve the full report bundle so the
+  links to original captures, expected images, differences, and upstream
+  provenance still resolve. Mark missing or unavailable platform coverage
+  explicitly. Same-repository PRs dispatch Web verification to the private
+  baseline repository, where complete reports are uploaded. Native evidence
+  comes from the corresponding host or simulator. [Compose Foundation report](https://github.com/csdog/compose-foundation/blob/main/shadcn/validation/report.py)
+- Use `review` to capture twice in the fixed environment. Only an identical
+  pair qualifies as a candidate. Review the actual images against the saved
+  baseline and the matching shadcn example, then document the intended
+  change. Publish approved candidates in a separate baseline commit with
+  source SHA, environment, and review evidence. Compare a fresh capture
+  against that exact commit after publication. [Commands and artifacts](apps/docs/tests/baselines/README.md)

@@ -1,0 +1,26 @@
+name: Request private UI baseline report
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Request the Web verification
+        env:
+          GH_TOKEN: ${{ secrets.NSH_BASELINE_DISPATCH_TOKEN }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::error::Configure NSH_BASELINE_DISPATCH_TOKEN with Actions write access to csdog/nsh-foundation-baselines.'
+            exit 1
+          fi
+          gh workflow run ui-baseline.yml --repo csdog/nsh-foundation-baselines --ref main \
+            -f source_sha="$SOURCE_SHA" -f platform=web -f mode=verify
+          echo '[Open the private UI baseline runs](https://github.com/csdog/nsh-foundation-baselines/actions/workflows/ui-baseline.yml)' >> "$GITHUB_STEP_SUMMARY"

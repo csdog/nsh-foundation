@@ -1,0 +1,137 @@
+# UI baselines
+
+The baselines use the same gallery and interaction paths as the docs app.
+Like Compose Foundation's Roborazzi tests, recording is an explicit step.
+Verification compares a fresh capture against the saved PNGs.
+
+The Web matrix follows the gallery's component routes. It includes each
+component's main preview, Drawer open, Switch on, Carousel advanced, and
+the Blocks, Installation, and Create screens. The native default matrix
+covers Accordion, Textarea, and those six states and screens. Every case
+runs in light and dark mode. The screenshots capture settled states. The
+existing gesture and animation tests cover transitions and input behavior.
+
+## Web
+
+Use Python 3.11 or newer, the Native Shell prerequisites from the project
+README, and the Linux DejaVu core and extra font packages. The runner uses
+Playwright's pinned Chromium, the DejaVu font configuration, UTC, an
+English locale, and fixed calendar time. Desktop uses 1280 × 900 and
+phone uses 390 × 844 with touch enabled. Component captures crop to the
+main preview card, or its visible top when it is taller than the viewport.
+Drawer's open state and the standalone screens keep the entire viewport.
+
+```sh
+python -m pip install -r scripts/ui-baseline/requirements.txt
+python -m playwright install --only-shell chromium
+git clone --recurse-submodules https://github.com/csdog/nsh-foundation-baselines.git ../nsh-foundation-baselines
+baseline_sha=551cda20ed0ea3b80421544ba053b1f6af1a2ab3
+baseline_args=(--baselines ../nsh-foundation-baselines --baseline-revision "$baseline_sha")
+scripts/docs-web.sh
+python scripts/ui-baseline/run.py verify --platform web "${baseline_args[@]}"
+```
+
+## Linux, Windows, Android, and iOS
+
+Use the pinned Native Shell CLI and the actual host listed below. For
+native screenshots the runner drives the gallery using `nsh test --target`
+and captures the native window. Keep the device, OS image, font scale,
+display scale, and system settings consistent between record and verify.
+
+| Target | Capture host |
+| --- | --- |
+| Linux | Linux with GTK 4.14+ and GStreamer development packages, a 1× display, and a 1280 × 900 app window |
+| Windows | Windows desktop session with the Native Shell Windows host, Git Bash, and a 1280 × 900 app window at 100% scaling |
+| Android | Native Shell Android toolchain and a booted emulator selected by ADB serial |
+| iOS | macOS with Xcode and a booted iPhone simulator selected by name or UDID |
+
+Use the command for your host with the `baseline_args` from the Web setup.
+
+```sh
+python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"
+python scripts/ui-baseline/run.py review --platform windows --case accordion "${baseline_args[@]}"
+python scripts/ui-baseline/run.py review --platform android --device emulator-5554 --case '*swipe*' "${baseline_args[@]}"
+python scripts/ui-baseline/run.py review --platform ios --device 'iPhone 17' --case '*swipe*' "${baseline_args[@]}"
+```
+
+Use `review` on the relevant host for first-time or intentional baseline
+updates. Dispatch the private UI baseline workflow on a prepared self-hosted
+runner labeled `nsh-baseline-<platform>` to capture, review, or verify a native
+platform. Start Windows with `--case accordion`. Start Android and iOS with
+`--case '*swipe*'` to check Drawer dismissal and Carousel advancement through
+the platform's native drag input.
+Use `--case '*'` to capture every gallery route on a native host.
+
+The Linux reference environment uses Debian 13, GTK 4.18.6, GStreamer
+1.26.2, and a 96 DPI Xvfb display. The runner fixes GTK to Cairo and 1×
+scaling. A matching headless Linux command is
+`xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"`.
+
+## Review and update
+
+Use `--case` more than once to target a subset, or use a glob such as
+`--case 'drawer*'`. Verification fails on a missing reference, an image
+size mismatch, or more than 1% of pixels differing by more than eight
+levels in any RGB channel. The diff shows the expected image, actual
+image, and changes highlighted in magenta. Size mismatches show the
+expected and actual images side by side.
+
+```sh
+python scripts/ui-baseline/run.py review --platform web --case 'drawer*' "${baseline_args[@]}"
+python scripts/ui-baseline/run.py verify --platform web --case 'drawer*' "${baseline_args[@]}"
+```
+
+`capture` renders once for inspection. `review` renders twice in independent
+sessions and saves identical pairs to `candidate/`. `record` uses the same
+repeatability check and saves the result to this repository's local baseline
+only after every selected case passes. Use it after reviewing an intentional
+change. GitHub Actions offers capture, review, and verify. It uploads the
+report bundle and adds counts and provenance to the run summary.
+
+## Published baselines and shadcn references
+
+Check out `csdog/nsh-foundation-baselines` with its `shadcn-baselines`
+submodule initialized. Store approved NSH PNGs under `web/`, `linux/`,
+`windows/`, `android/`, or `ios/` using the filenames from `candidate/`.
+Record the source commit, device or renderer, and review evidence in the
+baseline commit. Use the same full commit SHA for every platform when
+verifying that set.
+
+```sh
+python scripts/ui-baseline/run.py verify --platform web \
+  --baselines ../nsh-foundation-baselines --baseline-revision "$baseline_sha"
+```
+
+Set `baseline_sha` to the `BASELINE_SHA` pinned by the private workflow.
+The runner reads the approved PNGs and upstream submodule pointer directly
+from that commit.
+Use `--shadcn-references ../nsh-foundation-baselines/shadcn-baselines` to add
+upstream screenshots to a local run. The report links the upstream sample
+and its coverage metadata. Upstream screenshots support visual review.
+The regression check compares the same NSH case and platform.
+
+## GitHub Actions
+
+The public NSH repository dispatches Web verification for PRs from its own
+branches and pushes to `main`. Set the repository secret
+`NSH_BASELINE_DISPATCH_TOKEN` to a credential with Actions write access to
+`csdog/nsh-foundation-baselines`. For a fork PR, a maintainer can review the
+source and dispatch the private workflow with its full commit SHA. The
+private workflow uploads the complete report, including the baseline images,
+even if the screenshot comparison fails.
+
+## Read the report
+
+Under `target/ui-baseline/<platform>/`, open `report.md` for the case table,
+`failures.md` for diagnosis, `overview.png` for side-by-side images, and
+`result.json` for machine-readable evidence. Use `--output` to retain
+several independent runs. Place reports from the same revision in a shared
+output directory and generate the cross-platform summary there.
+
+```sh
+python scripts/ui-baseline/report.py target/ui-baseline
+```
+
+Keep the full directory with the report so all image links resolve. The
+summary lists platforms that are still pending and checks the source
+checkout and approved baseline SHA across the collected reports.
