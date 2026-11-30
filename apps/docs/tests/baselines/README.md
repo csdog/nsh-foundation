@@ -68,6 +68,7 @@ The Linux reference environment uses Debian 13, GTK 4.18.6, GStreamer
 The runner fixes GTK to Cairo and 1× scaling, isolates the Fontconfig setup,
 and selects DejaVu Sans as GTK's default. GTK caret blinking is disabled for
 captures, and native capture waits for scroll indicators to finish fading.
+A longer settling interval on Android accommodates delayed emulator frames.
 A matching headless Linux command is
 `xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"`.
 

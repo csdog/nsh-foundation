@@ -1,5 +1,5 @@
 import { open, test } from "nsh/test";
-import { cases, clockTime, windowSize } from "./ui-baseline-cases";
+import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 for (const fixture of cases) {
   test(fixture.name, async () => {
@@ -72,8 +72,7 @@ for (const fixture of cases) {
         break;
       }
     }
-    // Native Shell's scroll indicator holds for 700ms and fades for 300ms.
-    await app.wait(1200);
+    await app.wait(settleMs);
     await app.screenshot(fixture.output);
   }, fixture.state.includes("swipe") ? 60000 : 30000);
 }

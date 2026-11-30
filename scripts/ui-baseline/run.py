@@ -219,7 +219,8 @@ def capture_native(platform, captures, device):
     config.write_text(
         f"export const cases = {json.dumps(fixtures)};\n"
         f"export const windowSize = {json.dumps(window_size)};\n"
-        f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n",
+        f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
+        f"export const settleMs = {3000 if platform == 'android' else 1200};\n",
         encoding="utf-8",
     )
     entry = folder / "ui-baseline-native.test.ts"
