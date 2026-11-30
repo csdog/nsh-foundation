@@ -270,9 +270,12 @@ the Rust demo as a whole.
   explicitly. Same-repository PRs dispatch Web verification to the private
   baseline repository, where complete reports are uploaded. Native evidence
   comes from the corresponding host or simulator. [Compose Foundation report](https://github.com/csdog/compose-foundation/blob/main/shadcn/validation/report.py)
-- Use `review` to capture twice in the fixed environment. Only an identical
-  pair qualifies as a candidate. Review the actual images against the saved
-  baseline and the matching shadcn example, then document the intended
-  change. Publish approved candidates in a separate baseline commit with
-  source SHA, environment, and review evidence. Compare a fresh capture
-  against that exact commit after publication. [Commands and artifacts](apps/docs/tests/baselines/README.md)
+- Use `review` to capture twice in the fixed environment. It produces a
+  candidate when both images are pixel-identical. If capture order affects
+  rendering, repeat the same capture phase in two independent jobs and
+  retain both reports. Require pixel-identical images from those jobs and
+  document the capture-order difference. Review the selected capture against
+  the saved baseline and matching shadcn example. Publish approved images in
+  a separate baseline commit with source SHA, environment, and review
+  evidence. Verify a fresh capture against that exact commit after
+  publication. [Commands and artifacts](apps/docs/tests/baselines/README.md)

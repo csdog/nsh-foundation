@@ -50,7 +50,7 @@ Drawer's open state and the standalone screens keep the entire viewport.
 python -m pip install -r scripts/ui-baseline/requirements.txt
 python -m playwright install --only-shell chromium
 git clone --recurse-submodules https://github.com/csdog/nsh-foundation-baselines.git ../nsh-foundation-baselines
-baseline_sha=551cda20ed0ea3b80421544ba053b1f6af1a2ab3
+baseline_sha=$(git -C ../nsh-foundation-baselines show origin/main:.github/workflows/ui-baseline.yml | awk '$1 == "BASELINE_SHA:" {print $2}')
 baseline_args=(--baselines ../nsh-foundation-baselines --baseline-revision "$baseline_sha")
 scripts/docs-web.sh
 python scripts/ui-baseline/run.py verify --platform web "${baseline_args[@]}"
@@ -66,7 +66,7 @@ display scale, and system settings consistent between record and verify.
 | Target | Capture host |
 | --- | --- |
 | Linux | Linux with GTK 4.14+ and GStreamer development packages, a 1× display, and a 1280 × 900 app window |
-| Windows | Windows desktop session with the Native Shell Windows host, Git Bash, and a 1280 × 900 app window at 100% scaling |
+| Windows | Windows desktop session with the Native Shell Windows host and Git Bash at 100% scaling. The runner requests 1280 × 900. The Windows Server 2025 reference captures are 1028 × 749. |
 | Android | Native Shell Android toolchain and a booted emulator selected by ADB serial |
 | iOS | macOS with Xcode and a booted iPhone simulator selected by name or UDID |
 
@@ -76,7 +76,7 @@ Use the command for your host with the `baseline_args` from the Web setup.
 python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"
 python scripts/ui-baseline/run.py review --platform windows --case accordion "${baseline_args[@]}"
 python scripts/ui-baseline/run.py review --platform android --device emulator-5554 --case '*swipe*' "${baseline_args[@]}"
-python scripts/ui-baseline/run.py review --platform ios --device 'iPhone 17' --case '*swipe*' "${baseline_args[@]}"
+python scripts/ui-baseline/run.py review --platform ios --device 'iPhone 16 Pro Max' --case '*swipe*' "${baseline_args[@]}"
 ```
 
 Use `review` on the relevant host for first-time or intentional baseline
@@ -115,7 +115,9 @@ python scripts/ui-baseline/run.py verify --platform web --case 'drawer*' "${base
 sessions and saves identical pairs to `candidate/`. `record` uses the same
 repeatability check and saves the result to this repository's local baseline
 only after every selected case passes. Use it after reviewing an intentional
-change. GitHub Actions offers capture, review, verify, and Web motion. It
+change. If capture order affects rendering, compare the same capture phase
+from two independent jobs pixel-for-pixel and keep both reports with the
+approval. GitHub Actions offers capture, review, verify, and Web motion. It
 adds counts and provenance to the run summary and retains report bundles
 for failures, captures, candidate reviews, and motion checks.
 
