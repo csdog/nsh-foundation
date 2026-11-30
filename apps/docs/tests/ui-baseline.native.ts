@@ -83,6 +83,8 @@ for (const fixture of cases) {
         await app.press("id:docs-menu-trigger");
         await app.press("On this page");
         await app.press("role:link[Swipe Handle]");
+        if (fixture.motion) await app.wait(700);
+        await app.waitFor("id:swipe-trigger");
         await app.press("id:swipe-trigger");
         await app.waitFor("id:drawer-swipe-handle");
         await beginGesture();

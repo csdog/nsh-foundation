@@ -144,18 +144,26 @@ def main():
         json.dumps([args.platform, args.device, str(output), list(components)]),
     ], cwd=ROOT)
     recorded = []
+    failures = []
     try:
-        for component in components:
-            folder = output / component
-            ready = folder / "ready.png"
-            while not ready.is_file():
+        pending = set(components)
+        while pending:
+            ready = sorted(component for component in pending if (output / component / "ready.png").is_file())
+            if not ready:
                 if runner.poll() is not None:
-                    raise RuntimeError(f"Native test stopped before {component} was ready")
+                    failures.extend(f"{component} never reached its input checkpoint" for component in sorted(pending))
+                    break
                 time.sleep(0.05)
-            raw, start = record(args.platform, args.device, folder, runner)
-            recorded.append((component, raw, start))
+                continue
+            for component in ready:
+                pending.remove(component)
+                try:
+                    raw, start = record(args.platform, args.device, output / component, runner)
+                    recorded.append((component, raw, start))
+                except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+                    failures.append(f"{component} recording: {error}")
         if runner.wait(timeout=30):
-            raise RuntimeError("Native gesture assertions failed")
+            failures.append("Native gesture assertions failed")
     finally:
         if runner.poll() is None:
             runner.terminate()
@@ -164,19 +172,23 @@ def main():
     report = [f"# Native gesture motion · {args.platform}", "", f"Device: {args.device}",
               f"Source: `{revision(ROOT)}`", "", "| Gesture | Video | Frames | Input phases | Distinct changes |",
               "| --- | --- | --- | --- | --- |"]
-    failures = []
     for component, raw, start in recorded:
-        total, changes = frames(raw, start)
+        try:
+            total, changes = frames(raw, start)
+        except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            failures.append(f"{component} frame analysis: {error}")
+            continue
         report.append(f"| {component} | [Video]({component}/{raw.name}) | "
                       f"[{total} timestamped frames]({component}/frame-times.csv) | "
                       f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} |")
         if changes < 2:
-            failures.append(component)
+            failures.append(f"{component} has fewer than two distinct intermediate changes")
     report += ["", "Review the recording from the before checkpoint through release and settlement.",
                "Frame CSV times are video presentation timestamps. Phase CSV times are host observations.",
                "Android exposes the continuous input in the recording. iOS also records a held screenshot."]
     if failures:
-        report += ["", f"Insufficient intermediate changes: {', '.join(failures)}."]
+        report += ["", "## Failures", "", *[f"- {failure}" for failure in failures]]
+        print("\n".join(failures), file=sys.stderr)
     (output / "report.md").write_text("\n".join(report) + "\n")
     return int(bool(failures))
 

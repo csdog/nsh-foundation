@@ -235,7 +235,8 @@ def capture_native(platform, captures, device, *, motion=False):
     mobile = platform in ("android", "ios")
     fixtures = [
         {
-            "name": path.stem, "output": path.as_posix(), "theme": theme, "mobile": mobile,
+            "name": f"{case.name}-{theme}-motion" if motion else path.stem,
+            "output": path.as_posix(), "theme": theme, "mobile": mobile,
             "platform": platform,
             "motion": motion,
             "page": case.component, "label": case.label,
