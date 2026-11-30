@@ -22,9 +22,17 @@ for (const fixture of cases) {
       if (fixture.mobile) await app.press("id:docs-menu-trigger");
       await app.press("role:button[Installation]");
     } else if (fixture.page !== "drawer") {
+      const search = "role:dialog[Command Palette] >> label:Search components";
+      const option = `role:option[${fixture.label}]`;
       await app.press("role:button[Search components]");
-      await app.type("role:dialog[Command Palette] >> label:Search components", fixture.label);
-      await app.press(`role:option[${fixture.label}]`);
+      await app.type(search, fixture.label);
+      await app.waitFor(option);
+      if (fixture.platform === "ios") {
+        // The search field's native Return action selects the filtered result.
+        await app.submit(search);
+      } else {
+        await app.press(option);
+      }
     }
     await app.waitFor(`id:${fixture.ready}`);
     switch (fixture.state) {
@@ -74,5 +82,5 @@ for (const fixture of cases) {
     }
     await app.wait(settleMs);
     await app.screenshot(fixture.output);
-  }, fixture.state.includes("swipe") ? 60000 : 30000);
+  }, fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
 }

@@ -236,6 +236,7 @@ def capture_native(platform, captures, device):
     fixtures = [
         {
             "name": path.stem, "output": path.as_posix(), "theme": theme, "mobile": mobile,
+            "platform": platform,
             "page": case.component, "label": case.label,
             "ready": case.ready, "state": case.state,
         }
