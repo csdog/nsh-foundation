@@ -233,6 +233,7 @@ def capture_native(platform, captures, device):
         environment.update(
             GSK_RENDERER="cairo", GDK_SCALE="1", GDK_DPI_SCALE="1",
             FONTCONFIG_FILE=str(HERE / "fonts.conf"),
+            XDG_CONFIG_HOME=str(HERE / "linux-config"),
         )
     subprocess.run(command, cwd=ROOT, env=environment, check=True)
 
