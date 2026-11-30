@@ -171,14 +171,14 @@ private workflow uploads the complete report for failures, captures and
 candidate reviews. Successful verification records its counts and pin in the
 job summary. Report artifacts are retained for seven days.
 
-In the private repository, run **Publish NSH UI baselines** with the source
-SHA, exact component slug, and the desired platform. Leave `publish` off to
-review candidates and download the reports. After approval, add
+In the private repository, run **NSH UI baseline** with
+`mode=component-review`, the source SHA, exact component slug, and the
+desired platform. Download the candidate reports for approval. After approval, add
 `publish:<component>` to the source PR for all planned platforms, or
 `publish:<platform>:<component>` for one. Merging the PR to `main` dispatches
 publication using its merged commit. The private job repeats the capture,
 checks candidate provenance and completeness, and commits the PNGs and
-platform indexes before updating the pin. Publication requires write access
+platform indexes. Subsequent verification resolves the merged baseline SHA. Publication requires write access
 to the baseline repository's `main` branch.
 
 ## Read the report

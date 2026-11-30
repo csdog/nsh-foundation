@@ -47,6 +47,6 @@ jobs:
             platform=all
             if [[ "$scope" == *:* ]]; then platform=${scope%%:*}; fi
             component=${scope##*:}
-            gh workflow run publish-baselines.yml --repo csdog/nsh-foundation-baselines --ref main \
-              -f source_sha="$SOURCE_SHA" -f component="$component" -f platform="$platform" -f publish=true
+            gh workflow run ui-baseline.yml --repo csdog/nsh-foundation-baselines --ref main \
+              -f source_sha="$SOURCE_SHA" -f component="$component" -f platform="$platform" -f mode=publish
           done

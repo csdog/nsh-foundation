@@ -24,6 +24,7 @@ PHASES = ("before", "held", "released", "settled")
 
 def record(platform, device, folder, capture):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
+    raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
     adb = ["adb", "-s", device]
     folder.mkdir(parents=True, exist_ok=True)
