@@ -75,6 +75,7 @@ def frames(raw, start):
     target.mkdir()
     subprocess.run([
         "ffmpeg", "-v", "error", "-y", "-i", str(raw),
+        "-vf", "scale='min(660,iw)':-2,settb=1/60,setpts=N", "-enc_time_base", "1:60",
         "-fps_mode", "passthrough", str(target / "%05d.png"),
     ], check=True)
     timestamps = subprocess.check_output([
@@ -99,19 +100,35 @@ def frames(raw, start):
                 phases[phase] = marker.stat().st_mtime - start
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
-    # Count visually distinct intermediate states around input, omitting the
-    # device status bar. Use the recording for the directional review.
-    before, released = phases["before"], phases["released"]
-    first_pts = float(samples[0]["best_effort_timestamp_time"])
+    def comparable(path):
+        with Image.open(path) as image:
+            crop = image.crop((0, image.height // 12, image.width, image.height * 11 // 12))
+            return crop.resize((96, 160)).convert("L")
+
+    def distance(a, b):
+        return sum(level * count for level, count in enumerate(ImageChops.difference(a, b).histogram()))
+
+    # The iOS recorder's presentation clock can start after the host launch.
+    # Match its actual before/held screenshots to video frames so release
+    # motion never counts toward the held interval.
+    if "held" in phases:
+        decoded = [comparable(name) for name in names]
+        before, held = comparable(folder / "before.png"), comparable(folder / "held.png")
+        if sum(ImageChops.difference(before, held).histogram()[17:]) < 24:
+            selected = [before, held]
+        else:
+            end = min(range(1, len(decoded)), key=lambda i: distance(held, decoded[i]))
+            begin = min(range(end), key=lambda i: distance(before, decoded[i]))
+            selected = decoded[begin:end + 1]
+    else:
+        first_pts = float(samples[0]["best_effort_timestamp_time"])
+        selected = [comparable(name) for name, sample in zip(names, samples)
+                    if phases["before"] - 0.25 <= float(sample["best_effort_timestamp_time"]) - first_pts
+                    <= phases["released"] + 0.10]
+
     previous = None
     changes = 0
-    for name, sample in zip(names, samples):
-        seconds = float(sample["best_effort_timestamp_time"]) - first_pts
-        if not before - 0.25 <= seconds <= released + 0.10:
-            continue
-        with Image.open(name) as image:
-            crop = image.crop((0, image.height // 12, image.width, image.height * 11 // 12))
-            frame = crop.resize((96, 160)).convert("L")
+    for frame in selected:
         if previous is None:
             previous = frame
         elif sum(ImageChops.difference(previous, frame).histogram()[17:]) >= 24:

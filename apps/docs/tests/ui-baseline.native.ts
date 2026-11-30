@@ -58,6 +58,7 @@ for (const fixture of cases) {
         await app.dragAndHold(selector, by);
         try {
           await frame("held");
+          await app.wait(200);
         } finally {
           await app.drop();
         }
