@@ -115,7 +115,7 @@ The regression check compares the same NSH case and platform.
 
 The public NSH repository dispatches Web verification for PRs from its own
 branches and pushes to `main`. Set the repository secret
-`NSH_BASELINE_DISPATCH_TOKEN` to a credential with Actions write access to
+`COMPONENT_BASELINES_WRITE_TOKEN` to a credential with Actions write access to
 `csdog/nsh-foundation-baselines`. For a fork PR, a maintainer can review the
 source and dispatch the private workflow with its full commit SHA. The
 private workflow uploads the complete report, including the baseline images,

@@ -14,11 +14,11 @@ jobs:
     steps:
       - name: Request the Web verification
         env:
-          GH_TOKEN: ${{ secrets.NSH_BASELINE_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ secrets.COMPONENT_BASELINES_WRITE_TOKEN }}
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
-            echo '::error::Configure NSH_BASELINE_DISPATCH_TOKEN with Actions write access to csdog/nsh-foundation-baselines.'
+            echo '::error::Configure COMPONENT_BASELINES_WRITE_TOKEN with Actions write access to csdog/nsh-foundation-baselines.'
             exit 1
           fi
           gh workflow run ui-baseline.yml --repo csdog/nsh-foundation-baselines --ref main \
