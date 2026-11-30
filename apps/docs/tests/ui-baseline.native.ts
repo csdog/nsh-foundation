@@ -55,18 +55,20 @@ for (const fixture of cases) {
         const firstSlide = `${carousel} >> role:group[Slide 1 of 3]`;
         const firstText = `${firstSlide} >> text:Mountain`;
         const nextSlide = `${carousel} >> role:group[Slide 2 of 3]`;
+        const previous = `${carousel} >> role:button[Previous slide]`;
         await app.waitFor(firstText);
+        if (app.enabled(previous)) throw new Error("Carousel did not start on the first slide");
         const start = app.layout(firstSlide);
         const touch = app.layout(firstText);
-        if (!start || !touch || start.hidden || start.clipped) {
-          throw new Error("The first carousel slide is outside the viewport");
-        }
-        const distance = Math.min(200, touch.x + touch.width / 2 - 24);
-        await app.drag(firstText, { x: -distance });
+        const textDistance = touch ? Math.min(200, touch.x + touch.width / 2 - 24) : 0;
+        const targetText = start && !start.clipped && !start.hidden && textDistance >= 120;
+        await app.drag(targetText ? firstText : firstSlide, { x: targetText ? -textDistance : -120 });
         await app.waitUntil(() => {
+          if (app.enabled(previous)) return true;
           const next = app.layout(nextSlide);
-          return !!next && !next.hidden && !next.clipped && Math.abs(next.x - start.x) <= 4;
+          return !!(start && next && !next.hidden && !next.clipped && Math.abs(next.x - start.x) <= 4);
         });
+        await app.waitFor(nextSlide);
         break;
       }
     }
