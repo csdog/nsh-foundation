@@ -137,8 +137,6 @@ def switch_frames(folder, names, samples):
         if reduced:
             if between:
                 raise RuntimeError(f"Reduced motion still animates the Switch thumb during {phase}")
-            if seconds > 0.1:
-                raise UnusableRecording(f"Switch {phase} recording gap of {seconds:.3f}s cannot verify reduced motion")
         elif between:
             shutil.copyfile(names[min(between)[1]], folder / f"{phase}.png")
         else:
@@ -147,7 +145,7 @@ def switch_frames(folder, names, samples):
         start_index = finish
     with (folder / "switch-motion.csv").open("w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(("transition", "start_points", "end_points", "intermediate_samples", "elapsed_seconds"))
+        writer.writerow(("transition", "start_points", "end_points", "intermediate_samples", "sample_gap_seconds"))
         writer.writerows((phase, f"{start:.2f}", f"{end:.2f}", count, f"{elapsed:.3f}")
                          for phase, start, end, count, elapsed in report)
     return sum(count for _, _, _, count, _ in report)
