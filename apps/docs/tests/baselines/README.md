@@ -36,6 +36,9 @@ Inspect the frame PNGs, `report.md` and measurements in `result.json` under
 `target/ui-motion/web/`. Run the source repository workflow with Web and `mode=motion`
 to retain the same evidence in CI.
 
+See the [animation baseline SOP](../../../../docs/animation-baseline-sop.md)
+for CI verification, candidate review, and publishing.
+
 ## Native motion
 
 Run the source repository workflow with Android or iOS and `mode=motion` to record

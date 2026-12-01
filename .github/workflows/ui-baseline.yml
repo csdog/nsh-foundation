@@ -113,6 +113,7 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
           path: baselines
+          submodules: true
       - uses: actions/download-artifact@v4
         with:
           pattern: '*-ui-report-*'
@@ -120,7 +121,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install pillow
+      - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
       - name: Validate and publish the approved candidates
         env:
           REPORTS: ${{ runner.temp }}/baseline-reports
@@ -129,15 +130,4 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           python ../source/scripts/ui-baseline/publish.py publish
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m 'Publish NSH UI baselines' \
-            -m "Source: $SOURCE_SHA" -m "Review: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          branch="automation/ui-baselines-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          git push origin HEAD:"refs/heads/$branch"
-          pr=$(gh pr create --repo "$BASELINE_REPO" --base main --head "$branch" --title 'Publish NSH UI baselines' \
-            --body "Reviewed source: $SOURCE_SHA. [Capture and review]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).")
-          echo "Baseline publication PR: $pr" >> "$GITHUB_STEP_SUMMARY"
-          gh pr merge "$pr" --repo "$BASELINE_REPO" --merge --match-head-commit "$(git rev-parse HEAD)"
-          pin=$(gh pr view "$pr" --repo "$BASELINE_REPO" --json mergeCommit --jq '.mergeCommit.oid')
-          [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
-          echo "Approved baseline revision: $pin" >> "$GITHUB_STEP_SUMMARY"
+          bash ../source/scripts/ui-baseline/open_baseline_pr.sh 'Publish NSH UI baselines'

@@ -1,0 +1,174 @@
+name: Animation baselines
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/*baseline*.yml'
+      - 'apps/docs/**'
+      - 'crates/components/**'
+      - 'scripts/ui-baseline/**'
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify approved frames, review two captures, or publish
+        type: choice
+        options: [verify, review, publish]
+        default: verify
+      platform:
+        description: Capture platform
+        type: choice
+        options: [all, web, android, ios]
+        default: all
+      component:
+        description: Optional component slug (drawer, switch, carousel)
+        type: string
+      baseline_revision:
+        description: Approved baseline commit SHA (defaults to baseline main)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
+    runs-on: ubuntu-24.04
+    outputs:
+      source: ${{ steps.source.outputs.sha }}
+      baseline: ${{ steps.plan.outputs.resolve }}
+      count: ${{ steps.plan.outputs.count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      cases: ${{ steps.plan.outputs.cases }}
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
+          persist-credentials: false
+      - id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/ui-baseline/requirements.txt
+      - id: plan
+        env:
+          MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.mode || 'verify' }}
+          PLATFORM: ${{ inputs.platform || 'all' }}
+          COMPONENT: ${{ inputs.component }}
+          BASELINE_REVISION: ${{ inputs.baseline_revision }}
+        run: python scripts/ui-baseline/animation.py plan
+
+  capture:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/capture-ui-baselines.yml
+    with:
+      source_sha: ${{ needs.plan.outputs.source }}
+      baseline_revision: ${{ needs.plan.outputs.baseline }}
+      platform: ${{ matrix.platform }}
+      mode: motion
+      case: ${{ matrix.component }}
+      artifact_name: ${{ format('{0}-motion-report-{1}', matrix.tag, matrix.capture) }}
+
+  compare:
+    needs: [plan, capture]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.cases) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.source }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: needs.plan.outputs.mode == 'verify'
+        with:
+          repository: csdog/nsh-foundation-baselines
+          ref: ${{ needs.plan.outputs.baseline }}
+          path: baseline
+          persist-credentials: false
+          sparse-checkout: animations
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ format('{0}-motion-report-first', matrix.tag) }}
+          path: first
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.mode != 'verify'
+        with:
+          name: ${{ format('{0}-motion-report-repeat', matrix.tag) }}
+          path: repeat
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/ui-baseline/requirements.txt
+      - name: Compare animation checkpoints
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          PLATFORM: ${{ matrix.platform }}
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          reference="baseline/animations/$PLATFORM"
+          candidate=first
+          if [[ "$MODE" != verify ]]; then reference=first; candidate=repeat; fi
+          python scripts/ui-baseline/animation.py compare --platform "$PLATFORM" --component "$COMPONENT" \
+            --reference "$reference" --candidate "$candidate" --output comparison
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ format('{0}-animation-diffs', matrix.tag) }}
+          path: comparison
+          if-no-files-found: ignore
+
+  publish:
+    needs: [plan, compare]
+    if: needs.plan.outputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+      BASELINE_REPO: csdog/nsh-foundation-baselines
+      SOURCE_SHA: ${{ needs.plan.outputs.source }}
+      REVISION: ${{ needs.plan.outputs.baseline }}
+      CASES: ${{ needs.plan.outputs.cases }}
+    steps:
+      - run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Contents and Pull requests write access to csdog/nsh-foundation-baselines.'
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.source }}
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation-baselines
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+          path: baselines
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-motion-report-first'
+          path: reports
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
+      - name: Publish approved animation frames
+        working-directory: baselines
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export PROVENANCE="Source commit: $SOURCE_SHA. [Capture and review]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          python ../source/scripts/ui-baseline/animation.py publish --reports ../reports
+          bash ../source/scripts/ui-baseline/open_baseline_pr.sh 'Publish NSH animation baselines'

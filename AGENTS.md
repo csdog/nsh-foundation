@@ -283,3 +283,8 @@ the Rust demo as a whole.
   candidates have been approved, use `publish:<component>` or
   `publish:<platform>:<component>` on the source PR. Review the publication
   result and published SHA in the source workflow summary.
+
+- Follow the [animation baseline SOP](docs/animation-baseline-sop.md) for
+  frame review, two independent captures, and animation publication. Read
+  visual references through the baseline repository's root, platform, and
+  component indexes.

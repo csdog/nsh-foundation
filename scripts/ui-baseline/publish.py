@@ -125,13 +125,9 @@ def publish():
     for destination, candidate in candidates.items():
         destination.parent.mkdir(exist_ok=True)
         shutil.copyfile(candidate, destination)
-    for platform in sorted(platforms):
-        folder = Path(platform)
-        images = sorted(folder.glob("*.png"))
-        lines = [f"# {platform} UI baselines", "", *[f"- [{image.stem}]({image.name})" for image in images], ""]
-        index = folder / "Index.md"
-        index.write_text("\n".join(lines))
-        paths.append(str(index))
+    from index import generate
+
+    paths.extend(str(path.relative_to(Path.cwd())) for path in generate(Path.cwd(), sorted(platforms)))
     subprocess.run(["git", "add", "--", *paths], check=True)
 
 

@@ -23,6 +23,8 @@ on:
         type: string
       artifact_suffix:
         type: string
+      artifact_name:
+        type: string
 
 permissions:
   contents: read
@@ -212,7 +214,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && (failure() || inputs.mode != 'verify') }}
         with:
-          name: ${{ inputs.platform }}-${{ inputs.mode == 'motion' && 'motion' || 'ui' }}-report${{ inputs.artifact_suffix }}
+          name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
           if-no-files-found: ignore
           retention-days: 7
