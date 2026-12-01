@@ -110,7 +110,17 @@ for (const fixture of cases) {
         throw new Error(`The inner swipe did not stay in the Carousel: ${JSON.stringify(inner)}`);
       }
       await frame("inner-settled");
-      await app.drag(pageTarget, { y: -80 });
+      if (fixture.platform === "ios") {
+        // The iOS driver releases a held touch at rest, keeping the scroll from flinging.
+        await app.dragAndHold(pageTarget, { y: -80 });
+        try {
+          await app.wait(200);
+        } finally {
+          await app.drop();
+        }
+      } else {
+        await app.drag(pageTarget, { y: -80 });
+      }
       await app.waitUntil(() => (metrics()?.pageY ?? 0) >= 24);
       await app.wait(500);
       const outer = metrics();
