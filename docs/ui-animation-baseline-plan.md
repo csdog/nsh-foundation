@@ -38,7 +38,7 @@
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
 | P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已通过两轮比对，待入库。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 及 Android 入场已通过两轮比对。Windows 入场和 Android 关闭均需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
-| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。纵向嵌套轮播与 Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
+| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播与 Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
 | P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 的 Dialog 和 Dropdown Menu 四个用例通过双主题复拍，八张待入库。Windows 和 Android 已启动，iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
 
@@ -51,6 +51,8 @@ P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补�
 | Checkbox、Input | Checkbox 勾选、未选、禁用和焦点。Input 空值、输入后、禁用、错误和焦点。共用表单预览检查窄视口。 [Compose Android 表单预览](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/androidApp/src/screenshotTest/kotlin/com/toutiaoyan/compose/ui/screenshots/FoundationPreviewTests.kt) | 断言触屏和键盘输入能触发预期状态，并验证禁用态。实际存在可见过渡的状态再纳入动画采集。 |
 
 原生首批候选用例为 `dialog-open`、`dropdown-menu-open`，以及仅桌面的 `dialog-close-focused`、`dropdown-menu-edge`。Dialog 核对表单初始值及关闭结果，Dropdown Menu 核对禁用项和子菜单选择结果。桌面用关闭后按 Enter 重新打开的结果验证焦点回到触发器，边缘菜单同时断言翻转与视口内定位。每个桌面平台每轮八张，每个移动平台每轮四张。先按平台用同一批用例做两轮采集，待逐像素复验通过后入库。
+
+原生第二批计划把 Checkbox、Input 和 Select 放入同一平台构建。四个原生平台的公共用例补 `checkbox-checked`、`input-value`、`input-error`、`select-selected`，每主题核对选中状态、输入值、验证提示和菜单收起后的值。桌面另补 `select-aligned`，核对选中项与触发器重叠，以及关闭对齐时菜单位于触发器下方。Input 焦点截图等光标可稳定复拍后再加。
 
 移动端 Sheet 的中途反向和减少动态效果都需要先验证采样密度。Android 的入场实录在 200 毫秒的面板过渡附近出现过 338 和 409.1 毫秒的相邻帧间隔。另一次从关闭参考到首个中间姿态共 488 毫秒，跨两段原始间隔。下一批应在相同录屏设置下先用普通动画验证能捕捉中间帧。反向场景由应用中途关闭真实 Sheet，再逐帧检查面板入场、转向和退回。原始帧时间戳有覆盖缺口时，记录为待验证。 [Android 原始录屏](https://github.com/csdog/nsh-foundation/actions/runs/46661798962)
 
@@ -151,5 +153,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 嵌套 Carousel 第二轮 | 录屏确认外层锚点上移 159.10 点，第二轮四个嵌套检查点与首轮逐像素一致。既有常规切页和外滑检查点也全部一致，嵌套候选留在下一批 | `1912e47` / `761466e` 基准草稿 | [Android 独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46700433413/job/142832450429) |
 | 2026-12-01 | Android Sheet 录屏采样控制 | Sheet 和计数控制共用一次构建。探针以原始输入色块和计数条判定 PTS 覆盖，保留原始录屏和 CSV。探针未确认会独立报告，普通 Sheet 断言保持有效。已启动实际 Android 采集 | `400fbb5` / `761466e` 基准草稿 | [Android 采样控制](https://github.com/csdog/nsh-foundation/actions/runs/46705205364) |
 | 2026-12-01 | Windows Sheet WGC 连续采集 | 独立任务开始用同一会话覆盖入场和关闭，保留原始 BGRA、合成器 PTS、重复帧时间戳和读取时间。端点、选帧与像素阈值保持原样 | `976b798` / `eed2acf` | [连续帧实拍](https://github.com/csdog/nsh-foundation/actions/runs/46705352523) |
+| 2026-12-01 | Android 嵌套 Carousel 候选整理 | 四张检查点和索引已提交到本地独立基准分支。随对应源码审核后再发布，首批基准草稿保持原有范围 | `1912e47` / `775634a` 本地候选 | [Android 独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46700433413/job/142832450429) |
+| 2026-12-01 | 最新源码 PR 的 Windows 动画 | Drawer、Switch、Carousel 的 13 个已发布检查点通过回放，最大差异 0.590%，三个 Drawer 端点逐像素一致 | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827214076) |
+| 2026-12-01 | Checkbox、Input、Select 静态候选 | Linux 和 Windows 每轮各十张，Android 和 iOS 每轮各八张。36 个模拟驱动场景及三项失败分支检查通过。真实选项选择、软键盘收起和桌面弹层对齐仍待实拍 | `4f70791` 本地源码候选 | 与当前静态批次分阶段实拍 |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
