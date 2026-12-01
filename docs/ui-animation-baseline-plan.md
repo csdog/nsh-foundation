@@ -26,7 +26,7 @@
 | Web | 初轮 36 个场景和主题组合逐像素一致，其中 20 张待入库。另有四张 Button 按住态通过定向复拍 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
 | Windows | 18 张两轮逐像素一致，待入库。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | 三轮端点一致。采集到的中间姿态仍无法重复，入场关键处一次窗口抓取约耗时 110 毫秒 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
-| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式及 Carousel 末张外滑已加入草稿。Carousel 嵌套首轮通过，等待独立复拍 |
+| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式及 Carousel 末张外滑已加入草稿。Carousel 嵌套通过两轮，四个检查点待后续批次入库 |
 | iOS | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 复拍采到有效入场中间帧。首轮入场及两轮关闭都缺有效中间帧 | Switch 两种模式和 Carousel 末张外滑通过两轮，十个检查点已加入草稿 |
 
 基准草稿 PR 已收录五端的 92 张静态截图，以及 Web、Linux、Android、iOS 的 38 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [iOS 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093)
@@ -148,5 +148,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 最新源码 PR 的 Android 动画 | Drawer 与 Carousel 原生断言首轮通过，实拍观察到五次和八次变化。六个检查点逐像素一致，未触发恢复 | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827213892) |
 | 2026-12-01 | Windows Sheet WGC 端点通过 | 硬件 D3D11 捕获同一窗口，将 1030×781 原始画面按真实客户区裁成 1028×749。三张端点全 RGB 逐像素一致。下一步是用连续采集验证实际中间帧与可复拍性 | `94cf6e0` / `eed2acf` | [三端点实拍与坐标](https://github.com/csdog/nsh-foundation/actions/runs/46697363426/artifacts/15515938690) |
 | 2026-12-01 | Linux Dialog 和 Dropdown Menu 两轮通过 | 加入 XTEST 后，四个用例两个主题的全部断言通过，八张截图逐像素一致。Windows 和 Android 各启动一次构建、两轮复拍，结果归入后续静态批次 | `3292e26` / `761466e` 基准草稿 | [Linux](https://github.com/csdog/nsh-foundation/actions/runs/46700608492) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/46704436196) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/46704436096) |
+| 2026-12-01 | Android 嵌套 Carousel 第二轮 | 录屏确认外层锚点上移 159.10 点，第二轮四个嵌套检查点与首轮逐像素一致。既有常规切页和外滑检查点也全部一致，嵌套候选留在下一批 | `1912e47` / `761466e` 基准草稿 | [Android 独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46700433413/job/142832450429) |
+| 2026-12-01 | Android Sheet 录屏采样控制 | Sheet 和计数控制共用一次构建。探针以原始输入色块和计数条判定 PTS 覆盖，保留原始录屏和 CSV。探针未确认会独立报告，普通 Sheet 断言保持有效。已启动实际 Android 采集 | `400fbb5` / `761466e` 基准草稿 | [Android 采样控制](https://github.com/csdog/nsh-foundation/actions/runs/46705205364) |
+| 2026-12-01 | Windows Sheet WGC 连续采集 | 独立任务开始用同一会话覆盖入场和关闭，保留原始 BGRA、合成器 PTS、重复帧时间戳和读取时间。端点、选帧与像素阈值保持原样 | `976b798` / `eed2acf` | [连续帧实拍](https://github.com/csdog/nsh-foundation/actions/runs/46705352523) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
