@@ -1,4 +1,4 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 for (const fixture of cases) {
@@ -10,7 +10,8 @@ for (const fixture of cases) {
     const carouselLastEdge = fixture.state === "carousel-last-edge";
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
-    const staticFixture = popoverEdge || buttonDisabled;
+    const dropdownMenuEdge = fixture.state === "dropdown-menu-edge";
+    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : staticFixture || carouselLastEdge ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
@@ -126,6 +127,30 @@ for (const fixture of cases) {
       await app.screenshot(fixture.output);
       return;
     }
+    if (dropdownMenuEdge) {
+      const root = `id:dropdown-menu-edge-${fixture.theme}`;
+      const trigger = `${root} >> role:button[Open]`;
+      const menu = "role:menu";
+      await app.waitFor(trigger);
+      await app.keyboard.press("tab");
+      await app.keyboard.press("down");
+      await app.waitFor(`${menu} >> role:menuitem[Profile]`);
+      const viewport = app.layout(root);
+      const anchor = app.layout(trigger);
+      const popup = app.layout(menu);
+      if (!viewport || !anchor || anchor.hidden || anchor.clipped || !popup || popup.hidden || popup.clipped
+        || popup.y + popup.height > anchor.y || popup.y < viewport.y
+        || popup.x < viewport.x || popup.x + popup.width > viewport.x + viewport.width) {
+        throw new Error(`The edge menu must flip above its trigger and stay in the viewport: ${JSON.stringify({ viewport, anchor, popup })}`);
+      }
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      await app.keyboard.press("escape");
+      await app.waitFor(menu, { state: "gone" });
+      await app.keyboard.press("enter");
+      await app.waitFor(`${menu} >> role:menuitem[Profile]`);
+      return;
+    }
     await app.waitFor("id:drawer-docs-scroll");
     if (fixture.theme === "dark") {
       await app.press("role:button[Theme]");
@@ -138,15 +163,15 @@ for (const fixture of cases) {
     } else if (fixture.page === "installation") {
       if (fixture.mobile) await app.press("id:docs-menu-trigger");
       await app.press("role:button[Installation]");
-    } else if (fixture.platform === "ios" && fixture.page === "textarea") {
-      // The native search sheet can dismiss without navigating to Textarea.
+    } else if (fixture.platform === "ios" && (fixture.page === "textarea" || fixture.page === "dialog")) {
+      // Use the exact catalogue entry. Native Return can select Alert Dialog or miss Textarea.
       const menu = "id:docs-menu-panel";
-      const textarea = `${menu} >> role:button[Textarea]`;
+      const target = `${menu} >> role:button[${fixture.label}]`;
       await app.press("id:docs-menu-trigger");
       await app.waitFor(menu);
-      await app.scroll(menu, 5000);
-      await app.waitFor(textarea);
-      await app.press(textarea);
+      if (fixture.page === "textarea") await app.scroll(menu, 5000);
+      await app.waitFor(target);
+      await app.press(target);
     } else if (fixture.page !== "drawer") {
       const search = "role:dialog[Command Palette] >> label:Search components";
       const option = `role:option[${fixture.label}]`;
@@ -309,6 +334,52 @@ for (const fixture of cases) {
         await app.press(`${card} >> role:button[Save]`);
         await app.waitFor(`${card} >> text:Saved.`);
         break;
+      case "dialog-open":
+      case "dialog-close-focused": {
+        const dialog = "role:dialog[Edit profile]";
+        await app.press(`${card} >> id:profile-dialog-trigger`);
+        await app.waitFor(dialog);
+        const name = `${dialog} >> label:Name`;
+        const username = `${dialog} >> label:Username`;
+        await app.waitFor(name);
+        await app.waitFor(username);
+        expect(app.value(name)).toBe("Pedro Duarte");
+        expect(app.value(username)).toBe("@peduarte");
+        const keyboard = fixture.state === "dialog-close-focused";
+        if (keyboard) {
+          await app.waitFor(`${dialog} >> id:dialog-corner-close`);
+          await app.keyboard.press("shift+tab");
+        }
+        await app.wait(settleMs);
+        await app.screenshot(fixture.output);
+        if (keyboard) {
+          await app.keyboard.press("enter");
+          await app.waitFor(dialog, { state: "gone" });
+          await app.keyboard.press("enter");
+          await app.waitFor(dialog);
+        } else {
+          await app.press(`${dialog} >> role:button[Cancel]`);
+          await app.waitFor(dialog, { state: "gone" });
+        }
+        return;
+      }
+      case "dropdown-menu-open": {
+        const menu = "role:menu";
+        const api = `${menu} >> role:menuitem[API]`;
+        const email = "role:menuitem[Email]";
+        await app.press(`${card} >> id:dropdown-menu-demo-trigger`);
+        await app.waitFor(api);
+        expect(app.enabled(api)).toBe(false);
+        await expect(app.press(api)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+        await app.wait(settleMs);
+        await app.screenshot(fixture.output);
+        await app.press(`${menu} >> role:menuitem[Invite users]`);
+        await app.waitFor(email);
+        await app.press(email);
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(`${card} >> text:Selected in this preview: Email`);
+        return;
+      }
       case "tabs-analytics":
         await app.press(`${card} >> role:tab[Analytics]`);
         await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);

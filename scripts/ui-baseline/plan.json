@@ -18,13 +18,17 @@
     {"name": "switch-disabled", "component": "switch", "variant": "disabled", "state": "initial", "preview": "Disabled"},
     {"name": "button-held", "component": "button", "variant": "default", "preview": "Button composition"}
   ],
-  "alignment_components": ["button", "tabs", "popover"],
+  "alignment_components": ["button", "tabs", "popover", "dialog", "dropdown-menu"],
   "alignment_cases": [
     {"name": "button-activated", "component": "button", "variant": "default", "preview": "Button composition"},
     {"name": "button-disabled", "component": "button", "variant": "default", "preview": "Default"},
     {"name": "tabs-analytics", "component": "tabs", "variant": "demo", "preview": "Tabs demo"},
     {"name": "tabs-focused", "component": "tabs", "variant": "demo", "state": "keyboard-focused", "preview": "Tabs demo", "platforms": ["web", "linux", "windows"]},
     {"name": "popover-open", "component": "popover", "variant": "default", "preview": "Popover demo", "full_page": true},
-    {"name": "popover-edge", "component": "popover", "variant": "alignments", "state": "open", "preview": "Align", "full_page": true}
+    {"name": "popover-edge", "component": "popover", "variant": "alignments", "state": "open", "preview": "Align", "full_page": true},
+    {"name": "dialog-open", "component": "dialog", "variant": "default", "preview": "Dialog demo", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "dialog-close-focused", "component": "dialog", "variant": "default", "preview": "Dialog demo", "platforms": ["linux", "windows"]},
+    {"name": "dropdown-menu-open", "component": "dropdown-menu", "variant": "default", "preview": "Dropdown Menu demo", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "dropdown-menu-edge", "component": "dropdown-menu", "variant": "basic", "platforms": ["linux", "windows"]}
   ]
 }
