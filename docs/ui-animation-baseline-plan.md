@@ -243,5 +243,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux Input 完整画面通过 | 使用独立 Field Group 复拍，四张浅色、深色截图两轮完全一致。人工确认完整输入值、Reset、Submit 和反馈，四张补入本地候选，合计四十七张 | `90d1f58` / `7f10de3`，本地基准 `aa1a65f` | [Linux 审核](https://github.com/csdog/nsh-foundation/actions/runs/46729113158/artifacts/15533363759) |
 | 2026-12-01 | Windows 同宿主结果 | 零测试预构建后，两轮前后宿主 SHA-256 一致，两轮原生断言均通过。浅色 My Account 仍在同一矩形出现 7 个像素差异。排除预构建作为单独修复，保留未批准状态和门槛 | `d81da48` | [预构建与对比报告](https://github.com/csdog/nsh-foundation/actions/runs/46727541959/artifacts/15532558937) |
 | 2026-12-01 | iOS 六张静态候选整理 | 核对 Dialog、Checkbox、Select 的六个具名用例均在两次原生采集中通过，逐像素一致，画面与对应状态相符。分别保留，Input 和 Dropdown Menu 仍待单独复验。候选累计五十三张 | `bdeac26` / `7f10de3`，本地基准 `2cd0253` | [原始审核](https://github.com/csdog/nsh-foundation/actions/runs/46723572136/artifacts/15532749649) |
+| 2026-12-01 | 嵌套 Carousel 源码本地集成 | 四个 Android、iOS 嵌套用例提交与修复 PR 进行了本地集成。保留原始 PTS 和 Sheet 补拍；合成录屏及默认计划验证通过。iOS 独立实拍仍待验。后续加入默认 Android 批次时须同时覆盖新增用例与 Sheet 补拍的批次匹配 | `0cb9b35` 本地候选 | [iOS 独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46726336578) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
