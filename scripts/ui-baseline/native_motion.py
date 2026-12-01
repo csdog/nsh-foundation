@@ -136,7 +136,7 @@ def carousel_last_edge(folder, decoded):
     return distinct_changes(decoded)
 
 
-def nested_track_reader(folder):
+def nested_track_readers(folder):
     marker = next(folder.glob("region_*.png"), None)
     if marker is None:
         raise RuntimeError("Missing nested Carousel track bounds")
@@ -155,7 +155,54 @@ def nested_track_reader(folder):
                 raise RuntimeError("Nested Carousel track is outside the recorded image")
             return image.crop((left, top, right, bottom)).resize((96, 160)).convert("L")
 
-    return track
+    def forest_anchor(path):
+        with Image.open(path) as image:
+            scale = image.width / viewport
+            left, right = (round(value * scale) for value in (x + width / 2, x + width))
+            red, green, blue = image.crop((left, 0, right, image.height)).convert("RGB").split()
+        magenta = ImageChops.multiply(red.point(lambda value: 255 if value >= 170 else 0),
+                                     blue.point(lambda value: 255 if value >= 150 else 0))
+        magenta = ImageChops.multiply(magenta, green.point(lambda value: 255 if value <= 95 else 0))
+        bounds = magenta.getbbox()
+        if bounds is None:
+            return None
+        x0, y0, x1, y1 = bounds
+        if (not 20 <= (x1 - x0) / scale <= 28 or not 6 <= (y1 - y0) / scale <= 14
+                or magenta.histogram()[255] < (x1 - x0) * (y1 - y0) * 0.75):
+            return None
+        return (left + (x0 + x1) / 2) / scale, (y0 + y1) / 2 / scale
+
+    return track, forest_anchor
+
+
+def nested_outer_motion(folder, names, samples, anchor):
+    inner = anchor(folder / "inner-settled.png")
+    outer = anchor(folder / "settled.png")
+    if inner is None or outer is None:
+        raise RuntimeError("Nested Carousel outer motion unverified: a Forest screenshot anchor is missing or clipped")
+    if abs(inner[0] - outer[0]) > 2 or inner[1] - outer[1] < 24:
+        raise RuntimeError("Nested Carousel outer motion unverified: the Forest screenshot did not move up 24 points")
+
+    def matches(observed, expected):
+        return observed is not None and max(abs(a - b) for a, b in zip(observed, expected)) <= 2
+
+    final = anchor(names[-1])
+    if not matches(final, outer):
+        raise UnusableRecording("Nested Carousel outer motion unverified: final video frame does not match the Forest anchor")
+    candidates = ((index, anchor(name)) for index, name in enumerate(names[:-1]))
+    start = next(((index, pose) for index, pose in candidates
+                  if matches(pose, inner) and pose[1] - final[1] >= 24), None)
+    if start is None:
+        raise UnusableRecording("Nested Carousel outer motion unverified: no inner-settled Forest pose before the outer one")
+    index, initial = start
+    if float(samples[index]["best_effort_timestamp_time"]) >= float(samples[-1]["best_effort_timestamp_time"]):
+        raise UnusableRecording("Nested Carousel outer motion unverified: the two poses lack ordered video timestamps")
+    with (folder / "nested-outer-motion.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("phase", "video_frame", "presentation_seconds", "anchor_x_points", "anchor_y_points"))
+        for phase, i, pose in (("inner-settled", index, initial), ("settled", len(names) - 1, final)):
+            x, y = pose
+            writer.writerow((phase, names[i].name, samples[i]["best_effort_timestamp_time"], f"{x:.2f}", f"{y:.2f}"))
 
 
 def sheet_transition(folder, names, decoded, samples, phase):
@@ -378,7 +425,9 @@ def frames(raw, start):
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
     nested = folder.name == "carousel-nested"
-    read_frame = nested_track_reader(folder) if nested else comparable
+    read_frame = comparable
+    if nested:
+        read_frame, forest_anchor = nested_track_readers(folder)
     decoded = [read_frame(name) for name in names]
     if nested:
         before, inner = (read_frame(folder / f"{phase}.png") for phase in ("before", "inner-settled"))
@@ -417,6 +466,8 @@ def frames(raw, start):
                     if phases["before"] - 0.25 <= float(sample["best_effort_timestamp_time"]) - first_pts
                     <= phases["released"] + 0.10]
 
+    if nested:
+        nested_outer_motion(folder, names, samples, forest_anchor)
     return len(names), {folder.name: distinct_changes(selected)}
 
 
@@ -443,6 +494,8 @@ def main():
             marker.unlink()
         for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
             (folder / f"{phase}.png").unlink(missing_ok=True)
+        if case == "carousel-nested":
+            (folder / "nested-outer-motion.csv").unlink(missing_ok=True)
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
@@ -513,7 +566,7 @@ def main():
             elif case == "carousel-nested":
                 region = next((output / case).glob("region_*.png"))
                 measurements = (f"[Track bounds]({case}/{region.name}) · [Inner swipe]({case}/inner-settled.png)"
-                                f" · [Outer swipe]({case}/settled.png)")
+                                f" · [Outer swipe]({case}/settled.png) · [Outer motion]({case}/nested-outer-motion.csv)")
             report.append(f"| {case} | [Video]({component}/{raw.name}) | "
                           f"[{total} timestamped frames]({component}/frame-times.csv) | "
                           f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")

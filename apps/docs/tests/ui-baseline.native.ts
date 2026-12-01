@@ -107,6 +107,8 @@ for (const fixture of cases) {
       }
       console.log(`Nested Carousel offsets: ${JSON.stringify({ before, inner, outer })}`);
       await app.screenshot(fixture.output);
+      // Let the recorder see the final viewport before the test host exits.
+      await app.wait(350);
       return;
     }
     if (carouselLastEdge) {

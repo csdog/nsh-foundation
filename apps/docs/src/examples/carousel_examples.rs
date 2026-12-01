@@ -43,6 +43,7 @@ pub(crate) fn nested_baseline() -> impl IntoElement {
     {
         let shaded = i % 2 == 0;
         let slide = view()
+            .relative()
             .flex_1()
             .items_center()
             .justify_center()
@@ -59,6 +60,16 @@ pub(crate) fn nested_baseline() -> impl IntoElement {
                 } else {
                     theme().muted_foreground
                 }
+            }))
+            .child((name == "Forest").then(|| {
+                // A visible anchor that moves with this slide, outside the track sampling strip.
+                view()
+                    .absolute()
+                    .top(px(28.0))
+                    .right(px(20.0))
+                    .w(px(24.0))
+                    .h(px(10.0))
+                    .bg(rgb(0xff00ff))
             }));
         content = content.item(CarouselItem::new(slide));
     }
