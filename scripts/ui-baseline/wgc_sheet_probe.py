@@ -21,6 +21,7 @@ from run import ROOT, capture_native, cases, revision
 
 
 PHASES = ("before", "open", "settled")
+CLOSE_WAITS = (800, 808, 816, 824)
 
 
 def check_frame(folder, phase):
@@ -64,55 +65,54 @@ def request_stream_frame(process, folder, phase):
         request.unlink(missing_ok=True)
 
 
-def capture_endpoints(probe, folder, title, motion=False):
-    route = next(route for route in cases() if route.name == "sheet")
-    fixture = replace(route, state="sheet-desktop-wgc-probe")
-    acknowledgements = {phase: ROOT / ".nsh" / f"ui-motion-wgc-{phase}.txt" for phase in PHASES}
-    for ack in acknowledgements.values():
+def acknowledgements_for(close_wait):
+    prefix = "" if close_wait is None else f"{close_wait}-"
+    return {phase: ROOT / ".nsh" / f"ui-motion-wgc-{prefix}{phase}.txt" for phase in PHASES}
+
+
+def clear_acknowledgements(close_wait):
+    for ack in acknowledgements_for(close_wait).values():
         ack.unlink(missing_ok=True)
+
+
+def capture_trial(probe, folder, title, motion, running, close_wait=None, following=()):
+    acknowledgements = acknowledgements_for(close_wait)
     rows = []
     boundaries = []
     stream = None
     stream_log = None
     try:
-        with ThreadPoolExecutor(max_workers=1) as worker:
-            running = worker.submit(
-                capture_native, "windows", [(fixture, "desktop", "light", folder / "settled.png")],
-                None, motion=True,
-            )
-            for phase, ack in acknowledgements.items():
-                while not (folder / f"{phase}.png").exists():
-                    if running.done():
-                        running.result()
-                        raise RuntimeError(f"Native Sheet did not produce {phase}.png")
-                    time.sleep(0.05)
-                observed = time.perf_counter_ns()
-                try:
-                    if motion:
-                        if stream is None:
-                            stream_log = (folder / "wgc-stream.log").open("w", encoding="utf-8")
-                            stream = subprocess.Popen([str(probe), "--stream", title, str(folder)],
-                                                      stdout=stream_log, stderr=subprocess.STDOUT)
-                        request_stream_frame(stream, folder, phase)
-                    else:
-                        with (folder / f"{phase}-wgc.log").open("w", encoding="utf-8") as log:
-                            subprocess.run([
-                                str(probe), "--capture", title, str(folder / f"{phase}-window.bgra"),
-                                str(folder / f"{phase}-frame.json"),
-                            ], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
-                    window, presented, difference = check_frame(folder, phase)
-                    if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
-                        raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
-                    rows.append((phase, window, presented, difference))
-                except Exception:
-                    boundaries.append((phase, observed, time.perf_counter_ns(), "failed"))
-                    ack.write_text("failed", encoding="utf-8")
-                    raise
-                boundaries.append((phase, observed, time.perf_counter_ns(), "captured"))
-                ack.write_text("captured", encoding="utf-8")
-            running.result()
-            if stream is not None and stream.wait(timeout=15):
-                raise RuntimeError("WGC stream failed. Read sheet/wgc-stream.log.")
+        for phase, ack in acknowledgements.items():
+            while not (folder / f"{phase}.png").exists():
+                if running.done() or any((other / "before.png").exists() for other in following):
+                    raise RuntimeError(f"Native Sheet did not produce {phase}.png")
+                time.sleep(0.05)
+            observed = time.perf_counter_ns()
+            try:
+                if motion:
+                    if stream is None:
+                        stream_log = (folder / "wgc-stream.log").open("w", encoding="utf-8")
+                        stream = subprocess.Popen([str(probe), "--stream", title, str(folder)],
+                                                  stdout=stream_log, stderr=subprocess.STDOUT)
+                    request_stream_frame(stream, folder, phase)
+                else:
+                    with (folder / f"{phase}-wgc.log").open("w", encoding="utf-8") as log:
+                        subprocess.run([
+                            str(probe), "--capture", title, str(folder / f"{phase}-window.bgra"),
+                            str(folder / f"{phase}-frame.json"),
+                        ], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
+                window, presented, difference = check_frame(folder, phase)
+                if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
+                    raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
+                rows.append((phase, window, presented, difference))
+            except Exception:
+                boundaries.append((phase, observed, time.perf_counter_ns(), "failed"))
+                ack.write_text("failed", encoding="utf-8")
+                raise
+            boundaries.append((phase, observed, time.perf_counter_ns(), "captured"))
+            ack.write_text("captured", encoding="utf-8")
+        if stream is not None and stream.wait(timeout=15):
+            raise RuntimeError("WGC stream failed. Read sheet/wgc-stream.log.")
     finally:
         if stream is not None and stream.poll() is None:
             stream.kill()
@@ -124,8 +124,21 @@ def capture_endpoints(probe, folder, title, motion=False):
                 writer = csv.writer(file)
                 writer.writerow(("phase", "marker_observed_qpc_ns", "acknowledgement_qpc_ns", "status"))
                 writer.writerows(boundaries)
-        for ack in acknowledgements.values():
-            ack.unlink(missing_ok=True)
+    return rows
+
+
+def capture_endpoints(probe, folder, title, motion=False):
+    route = next(route for route in cases() if route.name == "sheet")
+    fixture = replace(route, state="sheet-desktop-wgc-probe")
+    clear_acknowledgements(None)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            running = worker.submit(capture_native, "windows", [(fixture, "desktop", "light", folder / "settled.png")],
+                                    None, motion=True)
+            rows = capture_trial(probe, folder, title, motion, running)
+            running.result()
+    finally:
+        clear_acknowledgements(None)
     return rows
 
 
@@ -168,14 +181,7 @@ def pack_streams(folder):
             source.unlink()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--probe", type=Path, required=True)
-    parser.add_argument("--motion", action="store_true", help="Also diagnose the real opening and closing streams")
-    args = parser.parse_args()
-    if sys.platform != "win32":
-        parser.error("This diagnostic requires a Windows desktop session")
-    folder = ROOT / "target" / "ui-motion" / "windows" / "sheet"
+def prepare_output(folder):
     folder.mkdir(parents=True, exist_ok=True)
     for phase in PHASES:
         for suffix in (".png", "-window.bgra", "-frame.json", "-captured-client.png", "-wgc.log"):
@@ -186,11 +192,92 @@ def main():
             (folder / f"{phase}{suffix}").unlink(missing_ok=True)
         for sample in (folder / "samples" / phase).glob("*.png"):
             sample.unlink()
+    for item in ("trial-status.json", "wgc-boundaries.csv", "wgc-stream.log"):
+        (folder / item).unlink(missing_ok=True)
+
+
+def capture_close_trials(probe, folder, title):
+    route = next(route for route in cases() if route.name == "sheet")
+    trials = [folder / "close-trials" / f"{delay}ms" / "sheet" for delay in CLOSE_WAITS]
+    captures = []
+    for delay, output in zip(CLOSE_WAITS, trials):
+        prepare_output(output)
+        clear_acknowledgements(delay)
+        fixture = replace(route, name=f"sheet-wgc-close-{delay}", state=f"sheet-desktop-wgc-probe-{delay}")
+        captures.append((fixture, "desktop", "light", output / "settled.png"))
+
+    results = []
+    windows = set()
+    native_error = None
+    capture_errors = (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            running = worker.submit(capture_native, "windows", captures, None, motion=True)
+            for i, (delay, output) in enumerate(zip(CLOSE_WAITS, trials)):
+                status = {"close_hold_ms": delay, "capture": "passed", "opening": "not checked", "closing": "not checked"}
+                results.append(status)
+                try:
+                    rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:])
+                    window = rows[0][1]
+                    if window in windows:
+                        raise RuntimeError("Native Sheet trials reused the same compositor window")
+                    windows.add(window)
+                    status.update(window=window, endpoints={phase: difference for phase, _, _, difference in rows})
+                except capture_errors as error:
+                    status["capture"] = f"failed: {error}"
+            try:
+                running.result()
+            except subprocess.CalledProcessError as error:
+                native_error = str(error)
+    finally:
+        for delay in CLOSE_WAITS:
+            clear_acknowledgements(delay)
+
+    report = ["# Windows Graphics Capture · Sheet close trials", "", f"Source: `{revision(ROOT)}`", "",
+              "Every scheduled trial is diagnostic evidence.", "",
+              "| Close hold | Capture | Opening | Closing | Evidence |", "| --- | --- | --- | --- | --- |"]
+    if native_error:
+        report.extend([f"| — | Native test runner failed | — | — | See job log |"])
+    for status, output in zip(results, trials):
+        try:
+            if status["capture"] == "passed":
+                for start, end, phase in (("before", "open", "opening"), ("open", "settled", "closing")):
+                    try:
+                        stream_checkpoints(output, start, end, phase)
+                        status[phase] = "passed"
+                    except capture_errors as error:
+                        status[phase] = f"failed: {error}"
+        finally:
+            pack_streams(output)
+            (output / "trial-status.json").write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
+        status_path = (output / "trial-status.json").relative_to(folder.parent).as_posix()
+        categories = (status[key].split(": ", 1)[0] for key in ("capture", "opening", "closing"))
+        report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}) |")
+    write(folder.parent / "report.md", report)
+    if native_error or any(s[key] != "passed" for s in results for key in ("capture", "opening", "closing")):
+        raise RuntimeError("One or more scheduled Windows Sheet trials failed. See the full trial report.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--probe", type=Path, required=True)
+    parser.add_argument("--motion", action="store_true", help="Also diagnose the real opening and closing streams")
+    parser.add_argument("--close-trials", action="store_true", help="Run all four fixed Windows Sheet close waits")
+    args = parser.parse_args()
+    if args.close_trials and not args.motion:
+        parser.error("--close-trials requires --motion")
+    if sys.platform != "win32":
+        parser.error("This diagnostic requires a Windows desktop session")
+    folder = ROOT / "target" / "ui-motion" / "windows" / "sheet"
+    prepare_output(folder)
     (folder.parent / "report.md").unlink(missing_ok=True)
     probe = args.probe.resolve(strict=True)
     with (folder / "wgc-preflight.log").open("w", encoding="utf-8") as log:
         subprocess.run([str(probe), "--check"], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
+    if args.close_trials:
+        capture_close_trials(probe, folder, title)
+        return
     try:
         rows = capture_endpoints(probe, folder, title, args.motion)
         if args.motion:
