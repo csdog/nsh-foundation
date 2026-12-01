@@ -219,5 +219,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | P5 两端合批复拍 | Android 第二轮画面完整显示表单反馈、Checkbox 禁用项与 Select 选中结果，首轮掉线后已在同一源码定向重跑。iOS 的两个弹层和四个表单相关用例共用一次构建，每轮十二张 | `bdeac26` / `7f10de3` | [Android 定向重跑](https://github.com/csdog/nsh-foundation/actions/runs/46723521746) · [iOS 合批](https://github.com/csdog/nsh-foundation/actions/runs/46723572136) |
 | 2026-12-01 | Linux Input 视口探测失败 | 首拍四个用例均在截图前找不到滚动容器，因无截图跳过复拍。Input 页的实际滚动容器由路由提供，原用例误用了 Drawer 的容器。四张图保持暂缓，改用 Input 路由 ID 与固定窗口高度后复拍 | `03d081b` | [失败与原生日志](https://github.com/csdog/nsh-foundation/actions/runs/46720488675/artifacts/15529575978) |
 | 2026-12-01 | Linux Input 路由修复复拍 | 使用 Input 路由提供的真实滚动 ID 和固定 1280×900 窗口核对可见性。失败报告包含目标边界与滚动量。模拟验证通过，新的双主题两轮比较已启动 | `aca1f04` / `7f10de3` | [Linux Input 定向复拍](https://github.com/csdog/nsh-foundation/actions/runs/46724321834) |
+| 2026-12-01 | 修复 PR 的 Android 同一提交重试 | Web、Linux、Windows、iOS 动画比对均通过，Web 静态通过。仅重试失败的 Android 作业，保持六个原生用例、原始门槛和已发布基准 SHA | `966d1b2` / `7f10de3` | [iOS 比对](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/job/142918666205) · [Android 重试](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/job/142919176434) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
