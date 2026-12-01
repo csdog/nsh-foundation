@@ -125,5 +125,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 当前 PR 五端已发布动画复验 | Web、Linux、Windows、Android、iOS 的采集及比对全部通过。下一批已整理 Button 按住和 Android 审查修复，待当前提交复验 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [五端复验](https://github.com/csdog/nsh-foundation/actions/runs/46684362619) |
 | 2026-12-01 | iOS Switch 与 Carousel 末张外滑复拍 | 十个检查点两轮均通过，最大差异为 0.174%，已加入草稿。第二轮 Sheet 入场捕获到有效中间帧，关闭仍缺帧，两项尚无可复拍基准 | `be44e13` / `eed2acf`，草稿 `761466e` | [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
 | 2026-12-01 | 纵向嵌套 Carousel 外层滑动 | 原生截图和录屏均须显示 Forest 锚点上移至少 24 点，且录屏时间顺序正确。反向测试和独立复审通过。已启动 Android 三用例的一次实拍以校准坐标，嵌套用例此次先验采集，首张切换与末张外滑按固定基准比对。iOS 松手帧仍待核验 | `1912e47` / `761466e` 基准草稿 | [Android 定向实拍](https://github.com/csdog/nsh-foundation/actions/runs/46694557650) |
+| 2026-12-01 | Button 链接按住反馈 | 对照 Nova 链接样式后，本地修复链接的 1 点位移。缓存浏览器验证桌面和手机松开后只触发一次原地址，四张已有按住图逐像素一致。独立复审通过，新构建已启动定向验证 | `9eb3c7f` / `761466e` 基准草稿 | [Cursor 复审](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4757518032) · [Web 定向验证](https://github.com/csdog/nsh-foundation/actions/runs/46694887829) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
