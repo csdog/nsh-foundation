@@ -192,5 +192,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android Carousel 取消探针候选 | 独立测试 APK 保持固定触摸起始时间，支持 `CANCEL`、`UP` 和无移动对照。模拟注入分支及打包通过。必须用目标窗口分发、输入通道记录和实际轨道画面共同核验，APK 安装和模拟器实测待完成 | `9ba0ec1` 本地源码候选 | [已注册的数据源](https://github.com/csdog/nsh-foundation/actions/runs/46712262255/artifacts/15524561854) |
 | 2026-12-01 | Windows 新发布静态基准复验 | 九个定向用例共 18 张截图及交互断言全部通过 | `487cab9` / `7f10de3` | [Windows 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177483) |
 | 2026-12-01 | Windows 表单通过并定位菜单重复差异 | 两轮合计 24 项原生断言通过，Checkbox、Input、Select 十张逐像素一致。两次任务的浅色菜单首拍彼此一致，复拍也彼此一致，首拍与复拍每次均仅标题同 7 个像素不同。该菜单未批准，继续核对两轮采集条件 | `bdeac26` / `7f10de3` | [Windows 合批报告](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) |
+| 2026-12-01 | iOS 嵌套 Carousel 底部锚点复拍 | 发布后动画和修复 PR 的 iOS 作业已分别分配 Runner。独立定向任务保持常规切页和外滑检查，同时复拍嵌套底部锚点 | `0776d6c` / `7f10de3` | [iOS 定向复拍](https://github.com/csdog/nsh-foundation/actions/runs/46719099351) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
