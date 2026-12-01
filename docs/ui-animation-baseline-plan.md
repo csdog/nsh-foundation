@@ -230,5 +230,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows 菜单共享宿主验证 | 用零匹配测试先构建同一原生宿主。两轮实拍沿用同一启动流程，逐轮记录宿主 SHA-256 与原始画面。仅运行该菜单的双主题，逐像素门槛保持原样 | `d81da48` / `7f10de3` | [同宿主复拍](https://github.com/csdog/nsh-foundation/actions/runs/46727541959) |
 | 2026-12-01 | Android 八张表单复拍通过 | 四个触屏用例的两轮原生断言通过，八张首拍、复拍及候选完全一致。人工核对反馈、按钮、Checkbox 和 Select 可见，已加入本地基准候选，共四十三张 | `bdeac26` / `7f10de3`，本地基准候选 `dd1ebd2` | [Android 双主题审核](https://github.com/csdog/nsh-foundation/actions/runs/46723521746/artifacts/15533045372) |
 | 2026-12-01 | Linux Input 路由复跑仍未取图 | 已使用真正的 Input 滚动容器，滚动后测试驱动仍报告 Email 位于 y=2177 且被裁切。首拍四个用例均保留失败，继续核对坐标来源和复用 Field Group 的独立夹具，不接受只看到部分表单的图 | `aca1f04` | [原生失败日志](https://github.com/csdog/nsh-foundation/actions/runs/46724321834/artifacts/15531631124) |
+| 2026-12-01 | Linux Input 独立 Field Group 复拍 | 测试夹具复用文档注册的同一 Rust Field Group，真实输入和 Enter 断言仍保留。Email、Submit 和反馈完整可见才截图，失败保留几何和诊断画面。四张候选图重新做双主题两轮审核 | `90d1f58` / `7f10de3` | [Linux 复拍](https://github.com/csdog/nsh-foundation/actions/runs/46729113158) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
