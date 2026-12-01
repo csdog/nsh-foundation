@@ -278,7 +278,9 @@ def capture_close_trials(probe, folder, title, presentmon=None):
     if collectors:
         report.extend(["", "The ETW sidecar reports additional display events inside guarded gaps in the original",
                        "WGC timeline. ETW reports display timestamps independently of pixel contents. Missing",
-                       "or inconclusive evidence leaves application and compositor frame cadence unverified."])
+                       "or inconclusive evidence leaves application and compositor frame cadence unverified.",
+                       "Windows can share a host PID. Attributed submissions are limited to each window's measured",
+                       "QPC range. Multiple swap chains within that range leave the result unverified."])
     write(folder.parent / "report.md", report)
     if native_error or any(s[key] != "passed" for s in results for key in ("capture", "opening", "closing")):
         raise RuntimeError("One or more scheduled Windows Sheet trials failed. See the full trial report.")

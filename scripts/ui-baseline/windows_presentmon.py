@@ -44,6 +44,11 @@ def correlate(folder, present_csv, trace_start_ns):
     if min(pid, hwnd, qpf) <= 0 or any((row["pid"], row["hwnd"], row["qpc_hz"]) != (pid, hwnd, qpf)
                                       for row in endpoints.values()):
         raise ValueError("WGC window owner or QPC frequency changed")
+    start_ms = trace_start_ns / 1e6
+    before_ms = initial["receive_qpc"] * 1000 / qpf
+    settled_ms = endpoints["settled"]["receive_qpc"] * 1000 / qpf
+    if not 0 < before_ms <= start_ms < settled_ms:
+        raise ValueError("Invalid WGC trace launch and settled checkpoint QPC bounds")
 
     presents = []
     dropped = 0
@@ -53,6 +58,10 @@ def correlate(folder, present_csv, trace_start_ns):
             continue
         ticks = int(row["QPCTime"])
         submit = ticks * 1000 / qpf
+        # A test host may create another HWND under the same PID while this
+        # timed trace is still active. Attribute only this window's time span.
+        if not start_ms <= submit <= settled_ms:
+            continue
         interval = int(row["SyncInterval"])
         off = float(row["msUntilDisplayed"])
         if row["Dropped"] not in ("0", "1") or ticks <= 0 or not math.isfinite(off) or off < 0:
@@ -61,10 +70,8 @@ def correlate(folder, present_csv, trace_start_ns):
         presents.append((submit, display, row["Application"], row["SwapChainAddress"], interval))
         dropped += row["Dropped"] == "1"
 
-    if not presents or min(row[0] for row in presents) < trace_start_ns / 1e6 - MARGIN_MS:
-        raise ValueError("No owner PID events on the bounded WGC QPC clock")
-    if min(row[0] for row in presents) > endpoints["settled"]["frame_100ns"] / 10_000:
-        raise ValueError("No owner PID events before the settled WGC checkpoint")
+    if not presents:
+        raise ValueError("No owner PID events between trace launch and the settled WGC checkpoint")
     apps = {row[2] for row in presents}
     chains = {row[3] for row in presents}
     if len(apps) != 1 or not all(apps) or len(chains) != 1 or int(next(iter(chains)), 16) == 0:
@@ -78,14 +85,17 @@ def correlate(folder, present_csv, trace_start_ns):
         rows = read_rows(folder / f"{phase}-pts.csv", {"frame_100ns", "raw_index", "receive_qpc"})
         times = [int(row["frame_100ns"]) for row in rows]
         indices = [int(row["raw_index"]) for row in rows]
-        receives = [int(row["receive_qpc"]) * 1000 / qpf for row in rows]
+        receives = [int(row["receive_qpc"]) for row in rows]
         if (len(rows) < 2 or times[0] != endpoints[start]["frame_100ns"]
                 or times[-1] != endpoints[end]["frame_100ns"] or indices[0] != 0
+                or receives[0] != endpoints[start]["receive_qpc"] or receives[-1] != endpoints[end]["receive_qpc"]
                 or any(b <= a for a, b in zip(times, times[1:]))
                 or any(b not in (a, a + 1) for a, b in zip(indices, indices[1:]))
-                or any(not -MARGIN_MS <= receive - wgc / 10_000 <= 250 for receive, wgc in zip(receives, times))):
+                or any(not -MARGIN_MS <= receive * 1000 / qpf - wgc / 10_000 <= 250
+                       for receive, wgc in zip(receives, times))):
             raise ValueError(f"Invalid WGC {phase} boundaries or QPC offsets")
 
+        phase_displays = [stamp for stamp in displays if times[0] / 10_000 <= stamp <= times[-1] / 10_000]
         gaps = []
         last_change = indices.index(indices[-1])
         for i in range(1, last_change):
@@ -94,9 +104,9 @@ def correlate(folder, present_csv, trace_start_ns):
             if indices[i + 1] == 0:
                 continue
             left, right = times[i] / 10_000, times[i + 1] / 10_000
-            inside = [stamp for stamp in displays if left + MARGIN_MS < stamp < right - MARGIN_MS]
-            left_stamps = [stamp for stamp in displays if abs(stamp - left) <= MARGIN_MS]
-            right_stamps = [stamp for stamp in displays if abs(stamp - right) <= MARGIN_MS]
+            inside = [stamp for stamp in phase_displays if left + MARGIN_MS < stamp < right - MARGIN_MS]
+            left_stamps = [stamp for stamp in phase_displays if abs(stamp - left) <= MARGIN_MS]
+            right_stamps = [stamp for stamp in phase_displays if abs(stamp - right) <= MARGIN_MS]
             if inside and left_stamps and right_stamps and max(left_stamps) < min(right_stamps):
                 gaps.append({"left_wgc_ms": left, "right_wgc_ms": right,
                              "left_display_ms": left_stamps, "right_display_ms": right_stamps,
@@ -106,6 +116,7 @@ def correlate(folder, present_csv, trace_start_ns):
                          "display_event_gaps": gaps}
     return {"pid": pid, "hwnd": hwnd, "qpc_hz": qpf, "application": next(iter(apps)),
             "swap_chain": next(iter(chains)), "present_rows": len(presents), "dropped_present_rows": dropped,
+            "submit_scope_qpc_ms": [start_ms, settled_ms],
             "attributed_display_timestamps": len(displays), "margin_ms": MARGIN_MS, "phases": phases}
 
 
@@ -167,6 +178,8 @@ class PresentMonCapture:
                 log = self.log.read_text(encoding="utf-8-sig", errors="replace").replace("\0", "")
                 self.state["etw_permission"] = ("denied" if "access denied" in log.lower() else
                                                 "session started" if result == 0 else "unverified")
+                # PresentMon reports ETW loss and buffer overflow after flush.
+                # Its CSV can omit failed/lost Presents even with no warnings.
                 self.state["etw_reported_loss"] = LOSS.findall(log)
                 if result or self.state["etw_reported_loss"]:
                     raise ValueError("PresentMon failed or reported trace loss; see presentmon.log")
