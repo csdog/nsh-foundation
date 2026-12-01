@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
 | P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已通过两轮比对，待入库。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
-| P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 及 Android 入场已通过两轮比对。Windows 入场和 Android 关闭均需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
+| P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 及 Android 入场已通过两轮比对。Windows WGC 单轮取得有效入场帧，关闭未通过中间帧门禁。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播与 Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
 | P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 的四个 Dialog 和 Dropdown Menu 用例、Android 的两个展开用例通过双主题复拍，共十二张待入库。Windows 采集中，iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
@@ -162,5 +162,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Checkbox、Input、Select 静态候选 | Linux 和 Windows 每轮各十张，Android 和 iOS 每轮各八张。36 个模拟驱动场景及三项失败分支检查通过。真实选项选择、软键盘收起和桌面弹层对齐仍待实拍 | `4f70791` 本地源码候选 | 与当前静态批次分阶段实拍 |
 | 2026-12-01 | Android Dialog 和 Dropdown Menu 两轮通过 | 两个原生触屏场景及浅色、深色均通过。原始、复拍和候选的四张 1080×2400 截图逐像素一致，总览确认 Dialog 居中、菜单以底部面板展开 | `3292e26` / `761466e` 基准草稿 | [复拍报告](https://github.com/csdog/nsh-foundation/actions/runs/46704436096/artifacts/15518853872) |
 | 2026-12-01 | Android Sheet 采样控制首轮 | Sheet 和计数探针两项原生断言通过。计数控制在输入段记录到 57.8 毫秒缺口，判为未验证。Sheet 入场有 11 个原始时间戳、只取得一个不同的中间姿态，动画门禁保留失败，基准未更新 | `400fbb5` / `761466e` 基准草稿 | [实拍报告与原始时间戳](https://github.com/csdog/nsh-foundation/actions/runs/46705205364/artifacts/15518213335) |
+| 2026-12-01 | Windows Sheet WGC 连续采集首轮 | 硬件 D3D11 采集完成，三个端点的 RGB 逐像素一致，入场选出有效中间帧。关闭段相邻两个候选相隔 31.25 毫秒。前一帧恰好移动 2 px，后一帧局部面板边缘仍可见，现有选帧器的全局亮度条件未识别该边缘。两处读回约 1.1 毫秒，关闭门禁保留失败 | `976b798` / `eed2acf` | [连续实拍附件](https://github.com/csdog/nsh-foundation/actions/runs/46705352523/artifacts/15519352837) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
