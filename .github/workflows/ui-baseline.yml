@@ -21,7 +21,7 @@ on:
         options: [verify, review, capture, motion, component-review, publish]
         default: verify
       case:
-        description: Case names or globs separated by commas for static captures
+        description: Case names or globs for static captures, or an exact motion case
         type: string
       device:
         description: Device name or serial
