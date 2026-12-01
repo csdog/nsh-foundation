@@ -12,9 +12,11 @@ for (const fixture of cases) {
     const buttonDisabled = fixture.state === "button-disabled";
     const dropdownMenuEdge = fixture.state === "dropdown-menu-edge";
     const selectAligned = fixture.state === "select-aligned";
-    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned;
+    const linuxInput = fixture.platform === "linux" && (fixture.state === "input-value" || fixture.state === "input-error");
+    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || linuxInput;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
+      : linuxInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : staticFixture || carouselLastEdge ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...windowSize,
@@ -188,42 +190,44 @@ for (const fixture of cases) {
       await app.waitFor(list, { state: "gone" });
       return;
     }
-    await app.waitFor("id:drawer-docs-scroll");
-    if (fixture.theme === "dark") {
-      await app.press("role:button[Theme]");
-    }
-    if (fixture.page === "create") {
-      await app.press("role:button[New]");
-    } else if (fixture.page === "blocks") {
-      if (fixture.mobile) await app.press("id:docs-menu-trigger");
-      await app.press("role:button[Blocks]");
-    } else if (fixture.page === "installation") {
-      if (fixture.mobile) await app.press("id:docs-menu-trigger");
-      await app.press("role:button[Installation]");
-    } else if (fixture.platform === "ios" && ["textarea", "dialog", "select"].includes(fixture.page)) {
-      // The catalogue can choose the exact link when the search results contain overlapping labels.
-      const menu = "id:docs-menu-panel";
-      const target = `${menu} >> role:button[${fixture.label}]`;
-      await app.press("id:docs-menu-trigger");
-      await app.waitFor(menu);
-      if (fixture.page === "textarea" || fixture.page === "select") await app.scroll(menu, 5000);
-      await app.waitFor(target);
-      await app.press(target);
-    } else if (fixture.page !== "drawer") {
-      const search = "role:dialog[Command Palette] >> label:Search components";
-      const option = `role:option[${fixture.label}]`;
-      await app.press("role:button[Search components]");
-      await app.type(search, fixture.label);
-      await app.waitFor(option);
-      if (fixture.platform === "ios") {
-        // The search field's native Return action selects the filtered result.
-        await app.submit(search);
-      } else {
-        await app.press(option);
+    if (!linuxInput) {
+      await app.waitFor("id:drawer-docs-scroll");
+      if (fixture.theme === "dark") {
+        await app.press("role:button[Theme]");
       }
+      if (fixture.page === "create") {
+        await app.press("role:button[New]");
+      } else if (fixture.page === "blocks") {
+        if (fixture.mobile) await app.press("id:docs-menu-trigger");
+        await app.press("role:button[Blocks]");
+      } else if (fixture.page === "installation") {
+        if (fixture.mobile) await app.press("id:docs-menu-trigger");
+        await app.press("role:button[Installation]");
+      } else if (fixture.platform === "ios" && ["textarea", "dialog", "select"].includes(fixture.page)) {
+        // The catalogue can choose the exact link when the search results contain overlapping labels.
+        const menu = "id:docs-menu-panel";
+        const target = `${menu} >> role:button[${fixture.label}]`;
+        await app.press("id:docs-menu-trigger");
+        await app.waitFor(menu);
+        if (fixture.page === "textarea" || fixture.page === "select") await app.scroll(menu, 5000);
+        await app.waitFor(target);
+        await app.press(target);
+      } else if (fixture.page !== "drawer") {
+        const search = "role:dialog[Command Palette] >> label:Search components";
+        const option = `role:option[${fixture.label}]`;
+        await app.press("role:button[Search components]");
+        await app.type(search, fixture.label);
+        await app.waitFor(option);
+        if (fixture.platform === "ios") {
+          // The search field's native Return action selects the filtered result.
+          await app.submit(search);
+        } else {
+          await app.press(option);
+        }
+      }
+      await app.waitFor(`id:${fixture.ready}`);
     }
-    await app.waitFor(`id:${fixture.ready}`);
-    const card = `role:region[${fixture.preview}]`;
+    const card = linuxInput ? `id:input-field-group-${fixture.theme}` : `role:region[${fixture.preview}]`;
     const motionRegion = async (selector: string) => {
       const layout = app.layout(selector);
       if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
@@ -403,28 +407,23 @@ for (const fixture of cases) {
         await app.waitUntil(() => app.value(email) === value);
         await app.submit(email);
         await app.waitFor(feedback);
-        // Refocus the selected tab so the validation result can be captured without an editing caret.
-        await app.press(`${card} >> role:tab[Preview]`);
+        const submit = `${card} >> role:button[Submit]`;
+        // Move focus out of the text field before capturing the validation result.
+        await app.press(linuxInput ? submit : `${card} >> role:tab[Preview]`);
         await app.waitFor(feedback);
         expect(app.value(email)).toBe(value);
-        if (fixture.platform === "linux") {
-          const scrollView = `id:${fixture.ready}`;
+        if (linuxInput) {
           const { width, height } = windowSize as { width?: number; height?: number };
           if (!width || !height) throw new Error("Linux Input baseline requires the desktop capture size");
-          const controls = [email, `${card} >> role:button[Submit]`, feedback];
-          const distance = Math.max(0, ...controls.map((selector) => {
-            const bounds = app.layout(selector);
-            // Fully offscreen controls may have no layout yet.
-            return bounds ? Math.ceil(bounds.y + bounds.height - (height - 32)) : 160;
-          }));
-          if (distance > 0) await app.scroll(scrollView, distance);
           await app.wait(settleMs);
-          for (const selector of controls) {
+          for (const selector of [email, submit, feedback]) {
             const bounds = app.layout(selector);
             if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
               || bounds.x < 0 || bounds.x + bounds.width > width || bounds.y < 0
               || bounds.y + bounds.height > height - 16) {
-              const layout = JSON.stringify({ bounds, windowSize, scrollView, distance });
+              const layout = JSON.stringify({ bounds, windowSize });
+              const failureShot = fixture.output.replace(/\.png$/, "-framing-failed.png");
+              await app.screenshot(failureShot).catch((error) => console.warn(String(error)));
               throw new Error(`Input baseline control is outside the capture area: ${selector} · ${layout}`);
             }
           }
