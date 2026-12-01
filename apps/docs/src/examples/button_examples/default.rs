@@ -1,4 +1,4 @@
-use components::button::Button;
+use components::button::button;
 use nsh_core::prelude::*;
 
 pub fn preview() -> impl IntoElement {
@@ -10,8 +10,24 @@ pub fn preview() -> impl IntoElement {
             view()
                 .flex_row()
                 .gap_2()
-                .child(Button::new("Button").on_press(move || presses.update(|count| *count += 1)))
-                .child(Button::new("Unavailable").disabled(true)),
+                .child(
+                    button()
+                        .child(
+                            text("Button")
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_sm(),
+                        )
+                        .on_press(move || presses.update(|count| *count += 1)),
+                )
+                .child(
+                    button().disabled(true).child(
+                        text("Unavailable")
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_sm(),
+                    ),
+                ),
         )
         .child(when(
             move || presses.get() > 0,
