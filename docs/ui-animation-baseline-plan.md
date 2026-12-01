@@ -169,5 +169,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 首批 130 张基准发布 | 基准仓库三项 Cursor 检查通过并完成合并。五端按批次复验 92 张静态截图，另启动五端已发布动画复验 | `487cab9` / `7f10de3` | [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177373) |
 | 2026-12-01 | Android 下一次 Sheet 诊断 | 验证分支已推送。下次同一任务采集录屏控制与 FrameTimeline，并查询 Carousel 取消所需的 Perfetto 输入事件数据源是否可用。等发布后复验优先分配 Runner | `58d3cc0` | [验证提交](https://github.com/csdog/nsh-foundation/commit/58d3cc02d9158477e9bb63400e3116015efdc56b) |
 | 2026-12-01 | Windows Dialog 和 Dropdown Menu 复拍 | 两轮合计 16 项原生断言通过，七张截图两轮及候选完全一致。浅色菜单仅标题文字抗锯齿的 7 个像素变化，保持逐像素门禁。下一批 Windows 表单采集合并复拍此菜单场景，共用一次构建 | `3292e26` / `761466e` 基准草稿 | [复拍报告](https://github.com/csdog/nsh-foundation/actions/runs/46704436196/artifacts/15522046606) |
+| 2026-12-01 | Windows 菜单复拍与表单批次已启动 | 从已合并源码接入可选静态用例。菜单展开和 Checkbox、Input、Select 五个用例共用一次构建，每轮十二张，保持逐像素门禁 | `bdeac26` / `7f10de3` | [Windows 合批复拍](https://github.com/csdog/nsh-foundation/actions/runs/46712127446) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
