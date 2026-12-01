@@ -151,20 +151,9 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           avdmanager create avd --force --name nsh-baseline --package "$image" --device pixel_6 <<< no
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx nsh-baseline
-          "$ANDROID_HOME/emulator/emulator" -avd nsh-baseline -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
-            > "$RUNNER_TEMP/nsh-emulator.log" 2>&1 &
-          emulator_pid=$!
-          for ((elapsed=0; elapsed<300; elapsed+=2)); do
-            if ! kill -0 "$emulator_pid" 2>/dev/null; then break; fi
-            if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]]; then
-              adb shell input keyevent 82
-              echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
-              exit 0
-            fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/nsh-emulator.log"
-          exit 1
+          bash source/scripts/ui-baseline/boot-android.sh
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
       - name: Prepare the iOS simulator toolchain
         if: inputs.platform == 'ios'
         run: |
@@ -230,14 +219,31 @@ jobs:
               device="${MOTION_DEVICE:-emulator-5554}"
               result=0
               python scripts/ui-baseline/native_motion.py --platform android --device "$device" "${args[@]}" || result=$?
-              if [[ "$result" == 75 ]]; then
-                echo '::warning::The Android recording did not show the app. Retrying once after clearing the emulator launcher.'
+              state=$(adb -s "$device" get-state 2>/dev/null || true)
+              if [[ "$result" == 75 || ("$result" != 0 && "$state" != device && "$device" == emulator-5554) ]]; then
+                echo '::warning::Retrying Android capture once after a recording or emulator infrastructure failure.'
                 mv target/ui-motion/android target/ui-motion/android-first-attempt
-                adb -s "$device" shell am force-stop com.google.android.apps.nexuslauncher
+                mkdir -p target/ui-motion/android
+                first=target/ui-motion/android/first-attempt
+                mv target/ui-motion/android-first-attempt "$first"
+                cp "$RUNNER_TEMP/nsh-emulator.log" "$first/emulator.log"
+                if [[ "$state" == device ]]; then
+                  adb -s "$device" shell am force-stop com.google.android.apps.nexuslauncher
+                else
+                  adb -s "$device" emu kill || true
+                  read -r old_pid < "$RUNNER_TEMP/nsh-emulator.pid"
+                  kill "$old_pid" 2>/dev/null || true
+                  for ((elapsed=0; elapsed<20; elapsed++)); do
+                    if ! kill -0 "$old_pid" 2>/dev/null; then break; fi
+                    sleep 1
+                  done
+                  bash scripts/ui-baseline/boot-android.sh
+                fi
                 result=0
                 python scripts/ui-baseline/native_motion.py --platform android --device "$device" "${args[@]}" || result=$?
-                mkdir -p target/ui-motion/android
-                mv target/ui-motion/android-first-attempt target/ui-motion/android/first-attempt
+              fi
+              if [[ "$result" != 0 ]]; then
+                cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/emulator.log
               fi
               exit "$result"
               ;;
