@@ -9,7 +9,7 @@ from time import monotonic
 
 from playwright.async_api import async_playwright
 
-from animation import component_list
+from animation import WEB_CASES, component_list, selected_cases
 from report import write_report
 from run import DESKTOP, FIXED_TIME, HERE, PHONE, ROOT, revision, serve
 
@@ -214,17 +214,20 @@ async def sheet(page, capture, reduced):
 
 async def run(args):
     rows = []
+    requested = set(selected_cases(WEB_CASES, args.case))
     async with async_playwright() as playwright:
         with serve(args.site.resolve()) as origin:
             browser = await playwright.chromium.launch(env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf")})
-            for component in args.case or COMPONENTS:
+            for component in COMPONENTS:
                 for reduced in ((False,) if component == "carousel" else (False, True)):
+                    name = f"{component}-{'reduced' if reduced else 'normal'}"
+                    if name not in requested:
+                        continue
                     dimensions = PHONE if component == "carousel" else DESKTOP
                     page = await browser.new_page(viewport=dict(zip(("width", "height"), dimensions)),
                         has_touch=component == "carousel", locale="en-US", timezone_id="UTC",
                         reduced_motion="reduce" if reduced else "no-preference")
                     page.set_default_timeout(7000)
-                    name = f"{component}-{'reduced' if reduced else 'normal'}"
                     profile = "phone" if component == "carousel" else "desktop"
                     folder = args.output / name
                     folder.mkdir(parents=True, exist_ok=True)
@@ -269,7 +272,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion/web")
-    parser.add_argument("--case", action="extend", type=lambda value: component_list(value, COMPONENTS))
+    parser.add_argument("--case", action="extend",
+                        type=lambda value: component_list(value, (*COMPONENTS, *WEB_CASES)))
     return asyncio.run(run(parser.parse_args()))
 
 

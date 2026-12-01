@@ -13,7 +13,7 @@ import time
 
 from PIL import Image, ImageChops
 
-from animation import component_list
+from animation import component_list, selected_cases
 from motion_samples import thumb_center
 from run import Case, ROOT, capture_native, cases, revision
 
@@ -271,14 +271,13 @@ def main():
     parser.add_argument("--platform", required=True, choices=("android", "ios"))
     parser.add_argument("--device", required=True)
     available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
-    parser.add_argument("--case", type=lambda value: component_list(value, available))
+    parser.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
 
-    components = args.case or available
-    selected = [key for key, (component, _) in CASES.items() if component in components]
+    selected = selected_cases(CASES, args.case)
     for case in selected:
         folder = output / case
         folder.mkdir(exist_ok=True)

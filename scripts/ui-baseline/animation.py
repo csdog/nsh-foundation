@@ -58,14 +58,18 @@ TOLERANCE = {
 }
 
 
+def selected_cases(cases, selectors):
+    return [case for case in cases
+            if not selectors or case in selectors or case.split("-")[0] in selectors]
+
+
 def selection(platform, component):
-    components = component.split(",") if component else ()
-    return {case: frames for case, frames in CASES[platform].items()
-            if not components or case.split("-")[0] in components}
+    return {case: CASES[platform][case]
+            for case in selected_cases(CASES[platform], component.split(",") if component else ())}
 
 
 def component_list(value, supported):
-    selected = value.split(",")
+    selected = [item.strip() for item in value.split(",")]
     invalid = set(selected).difference(supported)
     if invalid:
         raise argparse.ArgumentTypeError(f"Unknown motion component(s): {', '.join(sorted(invalid))}")
@@ -75,7 +79,7 @@ def component_list(value, supported):
 def plan():
     mode = os.environ["MODE"]
     scope = os.environ["PLATFORM"]
-    component = os.environ["COMPONENT"]
+    component = ",".join(item.strip() for item in os.environ["COMPONENT"].split(","))
     if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
         raise SystemExit("Publish animations from source main")
     requested = set()
@@ -123,9 +127,9 @@ def plan():
             platform = entry["platform"]
             if entry["component"]:
                 continue
-            available = dict.fromkeys(case.split("-")[0] for case, phases in CASES[platform].items()
-                                      if case.split("-")[0] not in OPTIONAL_COMPONENTS[platform]
-                                      or any(f"{platform}/{case}/{phase}.png" in published for phase in phases))
+            available = [case for case, phases in CASES[platform].items()
+                         if case.split("-")[0] not in OPTIONAL_COMPONENTS[platform]
+                         or any(f"{platform}/{case}/{phase}.png" in published for phase in phases)]
             entry["selection"] = ",".join(available)
         if scope == "all":
             entries = [entry for entry in entries
