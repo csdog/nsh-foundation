@@ -462,6 +462,9 @@ for (const fixture of cases) {
         expect(app.enabled(api)).toBe(false);
         await expect(app.press(api)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
         await app.wait(settleMs);
+        if (fixture.platform === "windows") {
+          await app.screenshot(fixture.output.replace(/\.png$/, "-probe.png"));
+        }
         await app.screenshot(fixture.output);
         await app.press(`${menu} >> role:menuitem[Invite users]`);
         await app.waitFor(email);
