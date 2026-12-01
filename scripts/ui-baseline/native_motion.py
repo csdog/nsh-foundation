@@ -283,14 +283,15 @@ def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable
         dark, solid_panel, rest_edge = sheet_pose(opened, search_start)
     if closed_edge is not None or rest_edge is None:
         return middle
-    for _, index in sorted(candidates):
-        if not onset <= index < stable:
-            continue
-        with Image.open(names[index]) as frame:
-            shade, panel, edge = sheet_pose(frame, search_start)
-            if (edge is not None and rest_edge < edge < frame.width // 2
-                    and dark < shade < light and shade < panel < solid_panel):
-                return index
+    active = [index for _, index in sorted(candidates) if onset <= index < stable]
+    # Prefer distinct edges. A fading panel can be only four luminance levels brighter than its backdrop.
+    for contrast in (5, 4):
+        for index in active:
+            with Image.open(names[index]) as frame:
+                shade, panel, edge = sheet_pose(frame, search_start, edge_contrast=contrast)
+                if (edge is not None and rest_edge < edge < frame.width // 2
+                        and dark < shade < light and shade < panel < solid_panel):
+                    return index
     return middle
 
 
