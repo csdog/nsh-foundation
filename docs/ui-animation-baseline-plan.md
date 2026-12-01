@@ -173,5 +173,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 源码合并后的 Web 默认检查 | 源码合并触发的 Web 静态检查通过。日志确认该运行固定到发布前的基准，新增 24 张仍由发布后的定向复验核对 | `487cab9` / `eed2acf` | [默认 Web 检查](https://github.com/csdog/nsh-foundation/actions/runs/46710263928) · [新基准定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177407) |
 | 2026-12-01 | Web 已发布动画复验 | 独立回放全部 35 个检查点，最大差异 0.086%。新增的十张 Sheet 中最大差异 0.004%，其余九张逐像素一致。五端工作流还在采集其他平台 | `487cab9` / `7f10de3` | [Web 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930914) |
 | 2026-12-01 | iOS 嵌套 Carousel 首轮实拍 | 常规切页和末张外滑的六张检查点逐像素一致。嵌套录屏和原生截图均已保留，外层 Forest 锚点未通过可见性校验，未生成可发布检查点 | `10a0f8c` / `761466e` 基准候选 | [原始实拍](https://github.com/csdog/nsh-foundation/actions/runs/46704565364/artifacts/15522498636) · [比对报告](https://github.com/csdog/nsh-foundation/actions/runs/46704565364/artifacts/15523920580) |
+| 2026-12-01 | 发布后 iOS Runner 排队取消 | 静态和动画的首轮 iOS 作业在约 15 分钟内均未分配 `macos-15` Runner，未执行任何步骤。已单独重试静态作业。动画等待同一工作流的其他平台完成后再单独恢复 iOS | `487cab9` / `7f10de3` | [iOS 静态](https://github.com/csdog/nsh-foundation/actions/runs/46711178017) · [五端动画](https://github.com/csdog/nsh-foundation/actions/runs/46711177373) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
