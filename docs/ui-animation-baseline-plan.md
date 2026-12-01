@@ -95,6 +95,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 
 首批入库后的静态复验按平台各跑一个批次，从新基准路径反查用例，覆盖 Web 24 张、Linux 18 张、Windows 18 张、Android 16 张、iOS 16 张。校验每个选中用例的视口和主题均齐全。动画用一轮五端矩阵，固定同一基准 SHA，并按已发布帧自动选择可选用例。
 
+P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视口，用 `run.py list` 核对每个名称及双主题，再为每端提交一次 `verify`，固定新基准 SHA。当前 56 张候选对应 Linux 和 Windows 各九个用例、Android 六个、iOS 四个。iOS Input 若通过复验，再把通过的状态加入同一个 iOS 作业。已核对这些候选和四张 Android 嵌套 Carousel 帧的索引链接与 PNG 文件头。
+
 每次更新进度时补一行，至少填写范围、当前状态、源码与基准 SHA、Actions 证据和缺口。可用状态为「待采集」「待审核」「已入库」「已复验」「受阻」。
 
 | 日期 | 交付 | 当前状态 | 源码 / 基准 | 证据 |
@@ -273,5 +275,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows 浅色菜单同阶段验收 | 两个独立作业使用同一源码和基准，浅色与深色原生用例均通过。新旧首拍各逐字节一致，原作业浅色跨阶段仍相差 7 像素。菜单全量可见并通过画面审核，浅色一张已整理到本地候选 | `bdeac26` / `7f10de3`，候选 `f909eed` | [原始首拍及复拍](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) · [独立首拍](https://github.com/csdog/nsh-foundation/actions/runs/46738549202/artifacts/15537524135) |
 | 2026-12-01 | PR #3 五端首轮及失败项复跑 | Web、Linux、Windows 正式比对通过。Android 遇到已记录的系统弹窗及 ADB 离线。iOS 五项原生断言通过，Switch 打开拍到四个中间帧，关闭的 On 和 Off 原始相邻帧相隔 458.333 毫秒，超过 150 毫秒的动画时长，视觉检查仍失败。只复跑两端失败的采集和对应比对 | `fc0d915` / `7f10de3` | [首轮](https://github.com/csdog/nsh-foundation/actions/runs/46737879854/attempts/1) · [iOS 原始证据](https://github.com/csdog/nsh-foundation/actions/runs/46737879854/artifacts/15539818430) · [失败项复跑](https://github.com/csdog/nsh-foundation/actions/runs/46737879854/attempts/2) |
 | 2026-12-01 | Windows Sheet 两轮时间线结果 | 同一构建的两轮均通过原生测试和 WGC 中间帧选择。标准离线比较的三个端点均为 0.000%，入场和关闭分别为 0.720% 和 0.757%，超过 0.5%。两个独立窗口的 PresentMon 均记录正常启停且无丢失警告，未生成 CSV，显示事件待核实 | `37c4e42` / `7f10de3` | [原始双轮报告、WGC PTS 和 PresentMon 日志](https://github.com/csdog/nsh-foundation/actions/runs/46740056395/artifacts/15539418560) |
+| 2026-12-01 | Windows Sheet 显示诊断加对照 | 上一轮两段真实 WGC 时间线已通过模拟提交、显示、丢失与超时检查。新任务仍共用一次构建。两轮都在 Sheet 输入前验证独立窗口的 DXGI 对照；一轮追踪显示，另一轮只追踪提交，标准输出保留原始记录 | `30c573e` / `7f10de3` | [Windows 定向诊断](https://github.com/csdog/nsh-foundation/actions/runs/46748408231) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
