@@ -64,7 +64,7 @@ Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束
 
 若 WGC 三个原尺寸端点都通过像素门槛，下一轮用同一窗口和采集会话覆盖入场与关闭。用端点序号分段，分别记录合成器 PTS 和宿主读取时间，将实际帧交给现有 Sheet 选帧器。证据中保留重复帧的时间戳，丢帧和采样超限均记录为未验证。端点缺失或超阈值时暂缓采用该采集路径。
 
-Android 15 的系统输入命令支持 `ACTION_CANCEL`。候选应从按下到取消使用同一条系统输入路径，并同时核对取消事件、轮播位移和稳定状态。 [Android 15 输入命令源码](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#L611-L658)
+Android 15 的 `input motionevent` 支持 `CANCEL`，但逐条执行会重新生成 `downTime`。Native Shell 的滚动仲裁会读取这个时间，因此候选计划使用一个 `UiAutomation.injectInputEvent` 会话发送连续的 `DOWN → MOVE → CANCEL`，沿用同一 `downTime`、触点和显示器，并检查每次注入结果及目标窗口收到的原始动作。复用独立 Carousel 示例，先证明轨道位移大于 0 且未越过半页，再验证收到 `CANCEL`、手势没有 `UP`、轮播回到首张且上一张按钮禁用。另用相同轨迹以 `UP` 结束和省略 `MOVE` 检验断言。当前完成源码核对，待模拟器实测。 [Android 输入命令](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#613) · [系统注入](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/java/android/app/UiAutomationConnection.java#153)
 
 Carousel 移动端下一批分别运行 Android 和 iOS，各端一批包含 `carousel,carousel-last-edge,carousel-nested`。保留前两个用例路径，独立保存嵌套用例。内层切页时父层偏移峰值须不超过 3 点，外层滑动时父层至少移动 24 点且最终页索引保持。回放只从实际轨道画面判断位移，记录原始 PTS。首张外滑目前发生在录屏开始前，仅有行为断言。若要在同一 Runner 复用冷构建，两轮须分别启动测试宿主，保留各自退出状态和附件，并将两轮首张切换分别与已发布基准比较。
 
