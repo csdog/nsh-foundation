@@ -417,17 +417,27 @@ for (const fixture of cases) {
         const submit = `${card} >> role:button[Submit]`;
         let phase = "wait for the blank Email field";
         let observed: string | null = null;
+        const waitForValue = (expected: string) => app.waitUntil(() => {
+          observed = app.value(email);
+          return observed === expected;
+        });
         try {
           await app.waitFor(email);
           observed = app.value(email);
           expect(observed).toBe("");
+          if (iosInput) {
+            // Focus without text, then send the first letter as an unshifted hardware key.
+            // The iOS software keyboard capitalizes it when typing into an empty field.
+            phase = "focus Email for the first hardware key";
+            await app.type(email, "");
+            phase = "type the first lowercase Email letter";
+            await app.keyboard.press(value[0]);
+            await waitForValue(value[0]);
+          }
           phase = "type into Email";
-          await app.type(email, value);
+          await app.type(email, iosInput ? value.slice(1) : value);
           phase = "read the typed Email value";
-          await app.waitUntil(() => {
-            observed = app.value(email);
-            return observed === value;
-          });
+          await waitForValue(value);
           phase = "submit with the keyboard and wait for validation";
           await app.submit(email);
           await app.waitFor(feedback);
