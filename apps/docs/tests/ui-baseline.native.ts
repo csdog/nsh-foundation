@@ -407,6 +407,31 @@ for (const fixture of cases) {
         await app.press(`${card} >> role:tab[Preview]`);
         await app.waitFor(feedback);
         expect(app.value(email)).toBe(value);
+        if (fixture.platform === "linux") {
+          const scrollView = "id:drawer-docs-scroll";
+          const viewport = app.layout(scrollView);
+          if (!viewport || viewport.hidden || viewport.height <= 0) {
+            throw new Error("Cannot locate the Input baseline scroll viewport");
+          }
+          const controls = [email, `${card} >> role:button[Submit]`, feedback];
+          const bottom = viewport.y + viewport.height;
+          const distance = Math.max(0, ...controls.map((selector) => {
+            const bounds = app.layout(selector);
+            // Fully offscreen controls may have no layout yet.
+            return bounds ? Math.ceil(bounds.y + bounds.height - (bottom - 32)) : 160;
+          }));
+          if (distance > 0) await app.scroll(scrollView, distance);
+          await app.wait(settleMs);
+          for (const selector of controls) {
+            const bounds = app.layout(selector);
+            if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+              || bounds.y < viewport.y || bounds.y + bounds.height > bottom - 16) {
+              throw new Error(`Input baseline control is outside the capture area: ${selector}`);
+            }
+          }
+          await app.screenshot(fixture.output);
+          return;
+        }
         break;
       }
       case "select-selected": {
