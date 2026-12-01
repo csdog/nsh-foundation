@@ -203,6 +203,52 @@ def nested_outer_motion(folder, names, samples, anchor):
         for phase, i, pose in (("inner-settled", index, initial), ("settled", len(names) - 1, final)):
             x, y = pose
             writer.writerow((phase, names[i].name, samples[i]["best_effort_timestamp_time"], f"{x:.2f}", f"{y:.2f}"))
+    return index
+
+
+def nested_ios_release(folder, names, samples, decoded, read_frame, inner_index):
+    for phase in ("held", "released"):
+        if not (folder / f"{phase}.png").is_file():
+            raise RuntimeError(f"Missing nested Carousel {phase} checkpoint on iOS")
+    before, held, released, inner = (
+        read_frame(folder / f"{phase}.png") for phase in ("before", "held", "released", "inner-settled")
+    )
+    pixels = held.width * held.height
+    limit = SCREEN_MATCH_LIMIT * pixels
+    if inner_index < 2:
+        raise UnusableRecording("iOS nested Carousel release unverified: no held interval before inner settlement")
+    if sum(ImageChops.difference(before, held).histogram()[17:]) < 24:
+        raise UnusableRecording("iOS nested Carousel release unverified: before and held screenshots are indistinguishable")
+    held_index = min(range(1, inner_index), key=lambda i: distance(held, decoded[i]))
+    require_visible(held, [decoded[held_index]], "while holding the inner Carousel swipe")
+    require_visible(inner, [decoded[inner_index]], "at inner Carousel settlement")
+    if distance(released, held) <= limit:
+        raise UnusableRecording("iOS nested Carousel release unverified: released and held screenshots are indistinguishable")
+
+    pts = [float(sample["best_effort_timestamp_time"]) for sample in samples]
+    # An already-settled release may share one source frame with inner settlement.
+    candidates = [i for i in range(held_index + 1, inner_index + 1)
+                  if pts[held_index] < pts[i] <= pts[inner_index]
+                  and distance(released, decoded[i]) <= limit
+                  and distance(held, decoded[i]) > limit
+                  and distance(decoded[held_index], decoded[i]) > limit]
+    if not candidates:
+        gap = max(b - a for a, b in zip(pts[held_index:inner_index], pts[held_index + 1:inner_index + 1]))
+        raise UnusableRecording(
+            f"iOS nested Carousel release unverified: no distinct release pose between held and inner settlement "
+            f"(largest adjacent video gap {gap * 1000:.0f} ms)"
+        )
+    release_index = min(candidates, key=lambda i: distance(released, decoded[i]))
+    begin = min(range(held_index), key=lambda i: distance(before, decoded[i]))
+    require_visible(before, [decoded[begin]], "before the held inner Carousel swipe")
+    with (folder / "nested-ios-release.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("phase", "video_frame", "presentation_seconds", "mean_checkpoint_difference"))
+        for phase, index, reference in (("held", held_index, held), ("released", release_index, released),
+                                        ("inner-settled", inner_index, inner)):
+            writer.writerow((phase, names[index].name, samples[index]["best_effort_timestamp_time"],
+                             f"{distance(reference, decoded[index]) / pixels:.3f}"))
+    return distinct_changes(decoded[begin:held_index + 1])
 
 
 def sheet_transition(folder, names, decoded, samples, phase):
@@ -435,6 +481,10 @@ def frames(raw, start):
             raise RuntimeError("Nested Carousel track crop does not show the light Coast and dark Forest endpoints")
         require_visible(before, decoded, "before the inner Carousel swipe")
         require_visible(inner, decoded, "after the inner Carousel swipe")
+        if raw.suffix == ".mov":
+            inner_index = nested_outer_motion(folder, names, samples, forest_anchor)
+            changes = nested_ios_release(folder, names, samples, decoded, read_frame, inner_index)
+            return len(names), {folder.name: changes}
     if folder.name == "carousel-last-edge":
         return len(names), {folder.name: carousel_last_edge(folder, decoded)}
     if folder.name in ("sheet", "sheet-close"):
@@ -496,6 +546,7 @@ def main():
             (folder / f"{phase}.png").unlink(missing_ok=True)
         if case == "carousel-nested":
             (folder / "nested-outer-motion.csv").unlink(missing_ok=True)
+            (folder / "nested-ios-release.csv").unlink(missing_ok=True)
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
@@ -567,6 +618,8 @@ def main():
                 region = next((output / case).glob("region_*.png"))
                 measurements = (f"[Track bounds]({case}/{region.name}) · [Inner swipe]({case}/inner-settled.png)"
                                 f" · [Outer swipe]({case}/settled.png) · [Outer motion]({case}/nested-outer-motion.csv)")
+                if args.platform == "ios":
+                    measurements += f" · [Release timing]({case}/nested-ios-release.csv)"
             report.append(f"| {case} | [Video]({component}/{raw.name}) | "
                           f"[{total} timestamped frames]({component}/frame-times.csv) | "
                           f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
