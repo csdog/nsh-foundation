@@ -25,11 +25,11 @@
 | --- | --- | --- | --- |
 | Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
-| Windows | 15 张两轮逐像素一致，待入库。Button 禁用态和 Popover 展开态已在验证分支启动定向复验 | 一轮通过，两轮漏过入场中间帧。新一轮启用任务内一次补拍，待复验 | Carousel 拖动与首尾滚轮通过。校正 Drawer 中间帧的面板边界后，原始实拍回放通过，待新采集复验 |
-| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。开关合录漏过入场中间帧，复拍遇到模拟器掉线，现改用独立录屏 | Switch 两种模式通过。Carousel 首张切换的三张基准帧均一致，末张外滑现独立复验 |
+| Windows | 17 张两轮逐像素一致，含 Button 禁用态，待入库。浅色 Popover 展开复拍仍有 19 个光标差异像素 | 一轮通过，两轮漏过入场中间帧。新一轮启用任务内一次补拍，待复验 | Carousel 拖动与首尾滚轮通过。校正 Drawer 中间帧的面板边界后，原始实拍回放通过，待新采集复验 |
+| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
 | iOS | 14 张两轮逐像素一致，待入库。Button 禁用态已启动定向复验 | 等待实拍 | 已加入录屏就绪确认及一次基础设施故障重试，等待模拟器验证 |
 
-基准草稿 PR 已收录五端的 83 张静态截图，以及 Web、Linux、Android 的 26 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
+基准草稿 PR 已收录五端的 85 张静态截图，以及 Web、Linux、Android 的 28 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
 
 ## 实施顺序
 
@@ -86,5 +86,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android、iOS 的 Sheet 与 Carousel 末张外滑 | 已在验证分支启动定向复验 | `be44e13` / `eed2acf` | [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509006) · [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) |
 | 2026-12-01 | Windows Sheet 入场采样 | 两次失败录屏均显示相邻帧漏过有效姿态。已启动严格门槛下的一次同任务补拍 | `9fdbfe2` / `eed2acf` | [失败采集](https://github.com/csdog/nsh-foundation/actions/runs/46665931646) · [补拍复验](https://github.com/csdog/nsh-foundation/actions/runs/46673530533) |
 | 2026-12-01 | iOS 的 Button、Tabs、Popover 静态候选 | 14 张通过独立两轮比对。Button 禁用态待复验 | `9868ec2`、`d1f4cbd` / `eed2acf` | [iOS 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779246) · [Button 禁用态复验](https://github.com/csdog/nsh-foundation/actions/runs/46675256199) |
+| 2026-12-01 | Windows Button 禁用态与 Popover 展开 | 两张 Button 图逐像素一致，待入库。浅色 Popover 仍有光标差异 | `a764817` / `eed2acf` | [Windows 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46670027068) |
+| 2026-12-01 | Android Sheet 关闭与 Carousel 末张外滑 | 两轮交互均通过。Carousel 两个检查点差异为 0.000%，待入库。Sheet 关闭中间帧差异为 28.629%，采样密度待提高 | `be44e13` / `eed2acf` | [Android 定向动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509006) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
