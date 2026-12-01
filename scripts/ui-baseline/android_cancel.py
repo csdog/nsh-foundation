@@ -2,7 +2,9 @@
 
 from pathlib import Path
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 from tempfile import mkdtemp
@@ -24,9 +26,12 @@ def adb_output(adb, *arguments, timeout=5):
 
 def wait_for_file(path, runner, seconds):
     deadline = time.monotonic() + seconds
+    checkpoint = f"{path.parent.name}/{path.name}"
     while not path.is_file():
-        if runner.poll() is not None or time.monotonic() >= deadline:
-            raise RuntimeError(f"Native test did not reach {path.parent.name}/{path.name}")
+        if (result := runner.poll()) is not None:
+            raise RuntimeError(f"Native test exited with status {result} before {checkpoint}")
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Native test did not reach {checkpoint} within {seconds} seconds")
         time.sleep(0.05)
 
 
@@ -92,6 +97,7 @@ def capture_probe(device, output, record, source):
     failures = []
     traces = {}
     runner = None
+    runner_log = root / "native-test.log"
     try:
         build_type = adb_output(adb, "shell", "getprop", "ro.build.type").strip()
         if build_type not in ("userdebug", "eng") or adb_output(adb, "shell", "id", "-u").strip() != "0":
@@ -101,10 +107,14 @@ def capture_probe(device, output, record, source):
         (root / "install.log").write_text(adb_output(adb, "install", "-t", str(apk), timeout=20))
         for trial in TRIALS:
             (root / trial).mkdir()
-        runner = subprocess.Popen([
-            sys.executable, str(Path(__file__).with_name("native_motion.py")), "--capture-carousel-cancel",
-            json.dumps(["android", device, str(root), list(TRIALS)]),
-        ], cwd=ROOT)
+        with runner_log.open("wb") as log:
+            runner = subprocess.Popen([
+                sys.executable, str(Path(__file__).with_name("native_motion.py")), "--capture-carousel-cancel",
+                json.dumps(["android", device, str(root), list(TRIALS)]),
+            ], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        # The first fixture waits for the cold Native Shell Android build.
+        first = next(iter(TRIALS))
+        wait_for_file(root / first / "ready.png", runner, 20 * 60)
         for trial, status in statuses.items():
             folder = root / trial
             try:
@@ -124,11 +134,18 @@ def capture_probe(device, output, record, source):
         failures.append(f"Carousel cancellation setup failed ({error})")
     finally:
         if runner is not None and runner.poll() is None:
-            runner.terminate()
+            # Stop the test wrapper and its Native Shell/Cargo children.
+            try:
+                os.killpg(runner.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
             try:
                 runner.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                runner.kill()
+                try:
+                    os.killpg(runner.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 runner.wait()
         for status in statuses.values():
             status.unlink(missing_ok=True)
@@ -146,6 +163,7 @@ def capture_probe(device, output, record, source):
               "Result **Unverified**", "",
               "Offline verification must confirm window receipt of CANCEL and match the input clock to real video "
               "movement and restoration. Verify that UP lacks CANCEL and the no-move control lacks displacement.", "",
+              *(["[Native test process log](./native-test.log)", ""] if runner_log.is_file() else []),
               *[f"- [{trial}](./{trial}/)" for trial in TRIALS if (root / trial).is_dir()], "",
               *[f"- {failure}" for failure in failures]]
     (root / "report.md").write_text("\n".join(report) + "\n")
