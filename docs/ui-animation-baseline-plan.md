@@ -143,5 +143,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | iOS 嵌套 Carousel 松手证据 | 候选要求松手画面匹配按住之后、内层稳定之前或同一帧的原始录屏时间戳。合成 MOV 和独立复审通过，重复按住画面和倒序时间戳均无法通过。等源码的 iOS 检查开始后再排定向实拍 | `10a0f8c` / `761466e` 基准草稿 | [iOS 候选源码](https://github.com/csdog/nsh-foundation/commit/10a0f8cad6a28b7a6e1b81af6775cd5270014dae) |
 | 2026-12-01 | 最新源码 PR 的 Web 复验 | Web 静态 Actions 通过，25 个已发布动画检查点通过回放，最大差异 0.085% | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46698949182) · [Web 动画实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827213806) |
 | 2026-12-01 | 最新源码 PR 的 Linux 动画 | Drawer、Switch、Carousel 的 13 个已发布检查点通过回放，最大差异 0.037% | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827213933) |
+| 2026-12-01 | 最新源码 PR 的 Android 动画 | Drawer 与 Carousel 原生断言首轮通过，实拍观察到五次和八次变化。六个检查点逐像素一致，未触发恢复 | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827213892) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
