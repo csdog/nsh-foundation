@@ -169,7 +169,7 @@ impl Button {
     }
 
     pub fn href(self, href: &'static str) -> View {
-        self.surface()
+        self.press_surface()
             .role(AccessibilityRole::Link)
             .on_press(move || {
                 let _ = open_url(href);
