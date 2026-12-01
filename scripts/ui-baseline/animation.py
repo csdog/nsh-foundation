@@ -176,6 +176,21 @@ def windows_drawer_pose_gap(left, right, width, rest):
     return max(edge_gap / (panel_width * 0.25), shade_gap / 32)
 
 
+def drawer_card_border(image, edge):
+    # The delivery cards have a straight border 16 px inside the panel on
+    # the Windows fixture. Measure where that stroke's coverage is centered
+    # independently of the outer shadow and the moving text.
+    gray = image.convert("L")
+    top, bottom = image.height * 13 // 100, image.height * 64 // 100
+    columns = range(14, 20)
+    ink = [sum(255 - value for value in gray.crop((edge + x, top, edge + x + 1, bottom)).get_flattened_data())
+           for x in columns]
+    total = sum(ink)
+    if total < (bottom - top) * 8 or max(a + b for a, b in zip(ink, ink[1:])) < total * 0.80:
+        return None
+    return sum(x * amount for x, amount in zip(columns, ink)) / total
+
+
 def align_windows_drawer(left, right, open_frame):
     """Compare the visible panel at matching coordinates during a native slide."""
     with Image.open(open_frame) as open_drawer:
@@ -186,6 +201,13 @@ def align_windows_drawer(left, right, open_frame):
         return None
     edge_a, edge_b = left_pose[0], right_pose[0]
     span = width - max(edge_a, edge_b) - 8
+    border_a, border_b = drawer_card_border(left, edge_a), drawer_card_border(right, edge_b)
+    if border_a is not None and border_b is not None:
+        # A bright antialiased pixel can move the measured outer edge by one
+        # pixel. Correct only that rounding error, using the interior border.
+        offset = round(border_b - border_a)
+        if abs(offset) == 1:
+            edge_b += offset
     # At fractional offsets DirectWrite rasterizes the same glyphs differently.
     panels = tuple(
         frame.crop((edge + 12, 20, edge + span, height - 20)).filter(ImageFilter.GaussianBlur(0.75))
