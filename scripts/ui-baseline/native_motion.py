@@ -526,6 +526,19 @@ def original_video_samples(raw, *, timeout=None, include_pts=False):
     return json.loads(timestamps)["frames"]
 
 
+def original_presentation_times(samples):
+    try:
+        raw = [row["pts_time"] for row in samples]
+        seconds = [float(point) for point in raw]
+        if (any(point != row["best_effort_timestamp_time"] for point, row in zip(raw, samples))
+                or not all(map(isfinite, seconds))
+                or any(before >= after for before, after in zip(seconds, seconds[1:]))):
+            raise ValueError("Missing, inferred, or out-of-order presentation time")
+    except (KeyError, TypeError, ValueError) as error:
+        raise RuntimeError("Invalid original video presentation times") from error
+    return raw, seconds
+
+
 def frames(raw, start, platform=None):
     folder = raw.parent
     target = folder / "frames"
@@ -537,10 +550,13 @@ def frames(raw, start, platform=None):
         "-vf", "scale='min(660,iw)':-2,settb=1/60,setpts=N", "-enc_time_base", "1:60",
         "-fps_mode", "passthrough", str(target / "%05d.png"),
     ], check=True)
-    samples = original_video_samples(raw)
+    android_sheet_close = platform == "android" and folder.name == "sheet-close"
+    samples = original_video_samples(raw, include_pts=android_sheet_close)
     names = sorted(target.glob("*.png"))
     if len(names) != len(samples) or len(names) < 2:
         raise RuntimeError(f"Invalid video timeline for {folder.name}")
+    if android_sheet_close:
+        original_presentation_times(samples)
     with (folder / "frame-times.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(("frame", "presentation_seconds"))
@@ -618,12 +634,8 @@ def sheet_opening_gap(folder):
             return None
         names = sorted((folder / "frames").glob("*.png"))
         samples = original_video_samples(folder / "gesture.mp4", timeout=15, include_pts=True)
-        raw_pts = [sample["pts_time"] for sample in samples]
-        if any(point != sample["best_effort_timestamp_time"] for point, sample in zip(raw_pts, samples)):
-            return None
-        pts = [float(point) for point in raw_pts]
-        if (len(names) != len(pts) or not all(map(isfinite, pts))
-                or any(before >= after for before, after in zip(pts, pts[1:]))):
+        raw_pts, pts = original_presentation_times(samples)
+        if len(names) != len(pts):
             return None
         indices = {(name.name, point): i for i, (name, point) in enumerate(zip(names, raw_pts))}
         closed, middle, stable = (indices[markers[phase]] for phase in ("closed", "opening", "stable"))
