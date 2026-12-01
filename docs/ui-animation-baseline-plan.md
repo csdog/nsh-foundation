@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 及 Android 入场已通过两轮比对。Windows 入场和 Android 关闭均需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播与 Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 的 Dialog 和 Dropdown Menu 四个用例通过双主题复拍，八张待入库。Windows 和 Android 已启动，iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 的四个 Dialog 和 Dropdown Menu 用例、Android 的两个展开用例通过双主题复拍，共十二张待入库。Windows 采集中，iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -65,6 +65,8 @@ Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束
 若 WGC 三个原尺寸端点都通过像素门槛，下一轮用同一窗口和采集会话覆盖入场与关闭。用端点序号分段，分别记录合成器 PTS 和宿主读取时间，将实际帧交给现有 Sheet 选帧器。证据中保留重复帧的时间戳，丢帧和采样超限均记录为未验证。端点缺失或超阈值时暂缓采用该采集路径。
 
 Android 15 的 `input motionevent` 支持 `CANCEL`，但逐条执行会重新生成 `downTime`。Native Shell 的滚动仲裁会读取这个时间，因此候选计划使用一个 `UiAutomation.injectInputEvent` 会话发送连续的 `DOWN → MOVE → CANCEL`，沿用同一 `downTime`、触点和显示器，并检查每次注入结果及目标窗口收到的原始动作。复用独立 Carousel 示例，先证明轨道位移大于 0 且未越过半页，再验证收到 `CANCEL`、手势没有 `UP`、轮播回到首张且上一张按钮禁用。另用相同轨迹以 `UP` 结束和省略 `MOVE` 检验断言。当前完成源码核对，待模拟器实测。 [Android 输入命令](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#613) · [系统注入](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/java/android/app/UiAutomationConnection.java#153)
+
+固定的 Native Shell 0.7 Android 测试宿主没有目标窗口的原始事件观察接口。下一次计划内 Android 模拟器构建先检查是否提供 Perfetto 的 `android.input.inputevent` 分发记录。可用时用独立测试 APK 注入并核对目标窗口。若不可用，再验证测试专用 `NSH_RUNTIME` 开发宿主能否记录并正常转发 `DevActivity.dispatchTouchEvent`。在真实窗口证据取得前，取消用例保持待验证。 [Android 输入追踪启用条件](https://android.googlesource.com/platform/frameworks/native/+/refs/tags/android-15.0.0_r1/services/inputflinger/dispatcher/InputDispatcher.cpp#81)
 
 Carousel 移动端下一批分别运行 Android 和 iOS，各端一批包含 `carousel,carousel-last-edge,carousel-nested`。保留前两个用例路径，独立保存嵌套用例。内层切页时父层偏移峰值须不超过 3 点，外层滑动时父层至少移动 24 点且最终页索引保持。回放只从实际轨道画面判断位移，记录原始 PTS。首张外滑目前发生在录屏开始前，仅有行为断言。若要在同一 Runner 复用冷构建，两轮须分别启动测试宿主，保留各自退出状态和附件，并将两轮首张切换分别与已发布基准比较。
 
@@ -156,5 +158,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 嵌套 Carousel 候选整理 | 四张检查点和索引已提交到本地独立基准分支。随对应源码审核后再发布，首批基准草稿保持原有范围 | `1912e47` / `775634a` 本地候选 | [Android 独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46700433413/job/142832450429) |
 | 2026-12-01 | 最新源码 PR 的 Windows 动画 | Drawer、Switch、Carousel 的 13 个已发布检查点通过回放，最大差异 0.590%，三个 Drawer 端点逐像素一致 | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827214076) |
 | 2026-12-01 | Checkbox、Input、Select 静态候选 | Linux 和 Windows 每轮各十张，Android 和 iOS 每轮各八张。36 个模拟驱动场景及三项失败分支检查通过。真实选项选择、软键盘收起和桌面弹层对齐仍待实拍 | `4f70791` 本地源码候选 | 与当前静态批次分阶段实拍 |
+| 2026-12-01 | Android Dialog 和 Dropdown Menu 两轮通过 | 两个原生触屏场景及浅色、深色均通过。原始、复拍和候选的四张 1080×2400 截图逐像素一致，总览确认 Dialog 居中、菜单以底部面板展开 | `3292e26` / `761466e` 基准草稿 | [复拍报告](https://github.com/csdog/nsh-foundation/actions/runs/46704436096/artifacts/15518853872) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
