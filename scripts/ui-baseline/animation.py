@@ -175,6 +175,42 @@ def align_windows_drawer(left, right, open_frame):
     return *panels, (edge_b + 12, 20)
 
 
+def sheet_pose(image):
+    """Measure the backdrop and the sliding panel in the light Sheet fixture."""
+    gray = image.convert("L")
+    width, height = gray.size
+    backdrop = median(gray.crop((width // 24, height // 8, width // 5, height // 6)).get_flattened_data())
+    panel = median(gray.crop((width * 7 // 8, height // 2, width * 15 // 16,
+                              height * 5 // 8)).get_flattened_data())
+    edges = []
+    span = max(2, width // 100)
+    for row_index in (height * 24 // 100, height * 32 // 100, height * 53 // 100, height * 65 // 100):
+        row = gray.crop((width // 2, row_index, width, row_index + 1)).tobytes()
+        edge = next((i + width // 2 for i in range(len(row) - span + 1)
+                     if min(row[i:i + span]) >= backdrop + 5), None)
+        if edge is not None:
+            edges.append(edge)
+    return backdrop, panel, median(edges) if len(edges) >= 3 else None
+
+
+def match_sheet_sample(reference, selected):
+    """Use the recorded candidate nearest the reference pose, without modifying its pixels."""
+    reference_shade, reference_panel, reference_edge = sheet_pose(reference)
+    if reference_edge is None:
+        return selected
+    nearest = (float("inf"), selected)
+    for path in (selected, *sorted(selected.parent.glob(f"samples/{selected.stem}/*.png"))):
+        with Image.open(path) as frame:
+            if frame.size != reference.size:
+                continue
+            shade, panel, edge = sheet_pose(frame)
+        if edge is not None:
+            distance = abs(shade - reference_shade) + abs(panel - reference_panel) + abs(edge - reference_edge)
+            if distance < nearest[0]:
+                nearest = (distance, path)
+    return nearest[1]
+
+
 def compare(platform, component, reference, candidate, output):
     cases = selection(platform, component)
     if not cases:
@@ -194,8 +230,13 @@ def compare(platform, component, reference, candidate, output):
                 rows.append(f"| {case} | {phase} | 缺少截图 |")
                 failed += 1
                 continue
-            with Image.open(a) as left, Image.open(b) as right:
-                left, right = left.convert("RGB"), right.convert("RGB")
+            with Image.open(a) as left:
+                left = left.convert("RGB")
+            preferred = b
+            if platform in ("linux", "windows") and case == "sheet" and phase in ("opening", "closing"):
+                b = match_sheet_sample(left, b)
+            with Image.open(b) as right:
+                right = right.convert("RGB")
             if left.size != right.size:
                 rows.append(f"| {case} | {phase} | 尺寸不同 |")
                 failed += 1
@@ -216,6 +257,8 @@ def compare(platform, component, reference, candidate, output):
             mask = maximum.point(lambda level: 255 if level > threshold else 0)
             ratio = mask.histogram()[255] / (compare_left.width * compare_left.height)
             result = f"{ratio:.3%}"
+            if b != preferred:
+                result += f" · 匹配采样帧 {b.relative_to(candidate).as_posix()}"
             if pose_missing or ratio > tolerance:
                 failed += 1
                 diff = output / rel

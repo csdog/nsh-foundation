@@ -12,7 +12,7 @@ import time
 
 from PIL import Image, ImageChops, ImageGrab
 
-from animation import DESKTOP_CASES, component_list
+from animation import DESKTOP_CASES, component_list, sheet_pose
 from index import write
 from motion_samples import thumb_center
 from run import ROOT, capture_native, cases, revision
@@ -143,6 +143,39 @@ def distance(a, b):
     return sum(level * count for level, count in enumerate(ImageChops.difference(a, b).histogram()))
 
 
+def select_sheet_middle(frames, destination):
+    opening = destination.stem == "opening"
+    closed = frames[0 if opening else -1]
+    opened = frames[-1 if opening else 0]
+    light, _, _ = sheet_pose(closed)
+    dark, white, full_edge = sheet_pose(opened)
+    dimming = light - dark
+    if full_edge is None or dimming < 32:
+        raise RuntimeError("Open sheet must have a panel and a dimmed backdrop")
+
+    # The backdrop and the panel use different easing and durations. Rank
+    # real poses by backdrop progress and require the panel to still be
+    # translated and visibly fading, so a shade change alone cannot pass.
+    target = 0.70 if opening else 0.16
+    candidates = []
+    for i, frame in enumerate(frames[1:-1], 1):
+        shade, panel, edge = sheet_pose(frame)
+        progress = (light - shade) / dimming
+        if (edge is not None and 2 < edge - full_edge <= frame.width / 20
+                and 0.08 < progress < 0.94 and shade < panel < white - 2):
+            candidates.append((abs(progress - target), i))
+    if not candidates:
+        raise RuntimeError(f"No translated and fading intermediate sheet frame in {destination}")
+    candidates.sort()
+    frames[candidates[0][1]].save(destination)
+    # Keep a few nearby full-resolution poses for comparison to a reference
+    # acquired on a different display tick. Video previews remain diagnostic.
+    samples = destination.parent / "samples" / destination.stem
+    samples.mkdir(parents=True, exist_ok=True)
+    for _, i in candidates[1:4]:
+        frames[i].save(samples / f"{i}.png")
+
+
 def select_middle(frames, times, destination, box):
     preview = [frame.resize((320, 225)) for frame in frames]
     if not preview:
@@ -153,6 +186,9 @@ def select_middle(frames, times, destination, box):
                     loop=0)
     if len(frames) < 3:
         raise RuntimeError(f"No visible animation in {destination}")
+    if destination.parent.name == "sheet":
+        select_sheet_middle(frames, destination)
+        return
     if box:
         cropped = [frame.crop(box).convert("L") for frame in frames]
     else:
@@ -208,6 +244,8 @@ def main():
             folder.mkdir(parents=True, exist_ok=True)
             for marker in folder.glob("region_*.png"):
                 marker.unlink()
+            for sample in folder.glob("samples/*/*.png"):
+                sample.unlink()
             for phase in DESKTOP_CASES[route.name]:
                 (folder / f"{phase}.png").unlink(missing_ok=True)
                 (folder / f"{phase}.gif").unlink(missing_ok=True)
