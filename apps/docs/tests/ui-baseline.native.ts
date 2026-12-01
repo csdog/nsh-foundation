@@ -8,19 +8,21 @@ for (const fixture of cases) {
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
     const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
     const carouselLastEdge = fixture.state === "carousel-last-edge";
+    const carouselCancel = fixture.state === "carousel-cancel";
     const nestedCarouselMotion = fixture.state === "carousel-nested";
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
     const staticFixture = popoverEdge || buttonDisabled;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
+      : carouselCancel ? "../apps/docs/tests/ui-baseline-carousel-last-edge.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
+      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge || carouselCancel
         || nestedCarouselMotion)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
@@ -67,6 +69,40 @@ for (const fixture of cases) {
       }
       if (fixture.motion) await frame("released");
     };
+    if (carouselCancel) {
+      const carousel = "role:region[Featured places]";
+      const previous = `${carousel} >> role:button[Previous slide]`;
+      const first = `${carousel} >> role:group[Slide 1 of 3] >> text:Mountain`;
+      await app.waitFor(first);
+      const track = app.layout(first);
+      const viewport = app.layout(carousel);
+      if (!app.shows(previous) || app.enabled(previous) || !track || track.clipped || track.hidden
+        || !viewport || viewport.width < 120) {
+        throw new Error("Cannot locate a visible Carousel on its first slide");
+      }
+      // Target the center of the slide text, away from either arrow or the window edges.
+      await frame(`region_${[track.x + track.width / 2, track.y + track.height / 2,
+        viewport.x, viewport.y, viewport.width, viewport.height]
+        .map(Math.round).join("_")}`);
+      await beginGesture();
+      const uri = `asset:/.nsh/ui-motion-inject-${fixture.name}.txt`;
+      const deadline = Date.now() + 40000;
+      while (Date.now() < deadline) {
+        const status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+        if (status === "injected" || status === "unavailable") {
+          await app.wait(settleMs);
+          // Keep the final screenshot even when either the probe or the app assertion fails.
+          await frame("settled");
+          if (status === "injected" && fixture.name === "carousel-cancel-light-motion"
+            && (!app.shows(first) || !app.shows(previous) || app.enabled(previous))) {
+            throw new Error("Carousel did not return to the first slide after the terminal input");
+          }
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error("Android Carousel injector did not report its result");
+    }
     if (nestedCarouselMotion) {
       const viewport = "id:nested-carousel-viewport";
       const pageTarget = "id:nested-carousel-page-gesture";

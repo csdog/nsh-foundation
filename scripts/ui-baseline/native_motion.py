@@ -347,7 +347,7 @@ def record_ios(device, folder, capture, raw, recording_end):
         raise UnusableRecording("iOS recorder did not produce a usable video")
 
 
-def record(platform, device, folder, capture):
+def record(platform, device, folder, capture, *, on_started=None):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
@@ -369,6 +369,8 @@ def record(platform, device, folder, capture):
         pid = None
         try:
             pid = int(recorder.stdout.readline())
+            if on_started is not None:
+                on_started()
             wait_for_recording_end(recorder, capture, recording_end, 40)
         finally:
             if recorder.poll() is None:
@@ -476,11 +478,20 @@ def main():
     parser.add_argument("--platform", required=True, choices=("android", "ios"))
     parser.add_argument("--device", required=True)
     available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
-    parser.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
+    scope.add_argument("--android-carousel-cancel", action="store_true",
+                       help="capture an unpublished Android Carousel cancellation diagnostic")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
+    if args.android_carousel_cancel:
+        if args.platform != "android":
+            parser.error("--android-carousel-cancel requires --platform android")
+        from android_cancel import capture_probe
+
+        return capture_probe(args.device, output / "carousel-cancel-probe", record, revision(ROOT))
     junit = output / "native-test.xml"
     junit.unlink(missing_ok=True)
 
@@ -592,12 +603,15 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--capture"]:
+    if sys.argv[1:2] in (["--capture"], ["--capture-carousel-cancel"]):
         platform, device, root, selected = json.loads(sys.argv[2])
+        specs = CASES
+        if sys.argv[1] == "--capture-carousel-cancel":
+            specs = {key: ("carousel", "carousel-cancel") for key in selected}
         captures = []
         routes = {case.name: case for case in cases()}
         for key in selected:
-            component, state = CASES[key]
+            component, state = specs[key]
             route = routes[component]
             captures.append((Case(key, route.path, route.label, route.ready, state, True), "phone", "light",
                              Path(root) / key / "settled.png"))
