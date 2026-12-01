@@ -217,6 +217,7 @@ jobs:
               ;;
             windows)
               export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
+              if [[ "$MOTION_CASE" == sheet ]]; then args+=(--sheet-bitblt); fi
               python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
               ;;
             android)
