@@ -183,5 +183,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Sheet WGC 定向复拍 | 保持原阈值，三个端点与原生截图的差异均为 0.000%，入场与关闭都选出了中间帧。Windows Sheet 尚无已发布参考帧，关闭需再取得独立成功录像 | `0fb7b63` / `eed2acf` | [连续帧与原始时间戳](https://github.com/csdog/nsh-foundation/actions/runs/46710088978/artifacts/15523992641) |
 | 2026-12-01 | Android 动画复验遇到 ADB 掉线 | 六个测试的首轮均遇到模拟器掉线，自动复试仍有五个用例无法连接。保留失败，等待同一工作流其他平台完成后只重试受影响作业 | `487cab9` / `7f10de3` | [Android 作业](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930954) |
 | 2026-12-01 | Windows Sheet 合格关闭帧与独立复拍 | 两轮入场差异 0.462%，低于 0.5% 门槛。已取得的关闭原始帧位移约 5 像素、遮罩暗度约 51%，符合现有选帧规则。用同一提交启动一次独立复拍，按原门槛校验五个检查点 | `0fb7b63` / `7f10de3` | [独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46715987938) |
+| 2026-12-01 | Android ADB 重试路径排查 | 两次失败留下相同的模拟器日志和 QEMU 进程。ADB 短暂重连后重试复用了同一实例，约 20 秒后再次掉线。拟在验证为传输故障时重启受管模拟器，仅重试一次并保留真实断言和崩溃检查 | `487cab9` | [受影响作业](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930954) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
