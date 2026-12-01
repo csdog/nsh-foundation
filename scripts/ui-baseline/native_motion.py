@@ -16,7 +16,7 @@ from tempfile import mkdtemp
 import time
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageChops, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 from animation import component_list, selected_cases, sheet_pose
 from motion_samples import thumb_center
@@ -27,13 +27,15 @@ CASES = {
     "drawer": ("drawer", "drawer-swipe-dismissed"),
     "carousel": ("carousel", "carousel-swipe-next"),
     "carousel-last-edge": ("carousel", "carousel-last-edge"),
+    "carousel-nested": ("carousel", "carousel-nested"),
     "sheet": ("sheet", "sheet-mobile-motion"),
     "sheet-close": ("sheet", "sheet-close-mobile-motion"),
     "switch-normal": ("switch", "switch-mobile-motion"),
     "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
-PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "settled")
+PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "inner-settled", "settled")
 ANDROID_SHEET_BATCH = {"drawer", "carousel", "carousel-last-edge", "sheet", "switch-normal", "switch-reduced"}
+ANDROID_SHEET_BATCH_WITH_NESTED = ANDROID_SHEET_BATCH | {"carousel-nested"}
 SHEET_FRAME_FAILURE = "sheet has fewer than two distinct intermediate changes"
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
@@ -158,6 +160,121 @@ def carousel_last_edge(folder, decoded):
     return distinct_changes(decoded)
 
 
+def nested_track_readers(folder):
+    marker = next(folder.glob("region_*.png"), None)
+    if marker is None:
+        raise RuntimeError("Missing nested Carousel track bounds")
+    x, y, width, height, viewport = map(int, marker.stem.removeprefix("region_").split("_"))
+    if min(width, height, viewport) <= 0:
+        raise RuntimeError("Invalid nested Carousel track bounds")
+
+    def track(path):
+        with Image.open(path) as image:
+            scale = image.width / viewport
+            # Sample the slide backgrounds left of the labels and inside the viewport.
+            left, top, right, bottom = (round(value * scale) for value in (
+                x + width * 0.13, y + height * 0.05, x + width * 0.28, y + height * 0.95
+            ))
+            if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+                raise RuntimeError("Nested Carousel track is outside the recorded image")
+            return image.crop((left, top, right, bottom)).resize((96, 160)).convert("L")
+
+    def forest_anchor(path):
+        with Image.open(path) as image:
+            scale = image.width / viewport
+            left, right = (round(value * scale) for value in (x + width / 2, x + width))
+            red, green, blue = image.crop((left, 0, right, image.height)).convert("RGB").split()
+        magenta = ImageChops.multiply(red.point(lambda value: 255 if value >= 170 else 0),
+                                     blue.point(lambda value: 255 if value >= 150 else 0))
+        magenta = ImageChops.multiply(magenta, green.point(lambda value: 255 if value <= 95 else 0))
+        bounds = magenta.getbbox()
+        if bounds is None:
+            return None
+        x0, y0, x1, y1 = bounds
+        if (not 20 <= (x1 - x0) / scale <= 28 or not 6 <= (y1 - y0) / scale <= 14
+                or magenta.histogram()[255] < (x1 - x0) * (y1 - y0) * 0.75):
+            return None
+        return (left + (x0 + x1) / 2) / scale, (y0 + y1) / 2 / scale
+
+    return track, forest_anchor
+
+
+def nested_outer_motion(folder, names, samples, anchor):
+    inner = anchor(folder / "inner-settled.png")
+    outer = anchor(folder / "settled.png")
+    if inner is None or outer is None:
+        raise RuntimeError("Nested Carousel outer motion unverified: a Forest screenshot anchor is missing or clipped")
+    if abs(inner[0] - outer[0]) > 2 or inner[1] - outer[1] < 24:
+        raise RuntimeError("Nested Carousel outer motion unverified: the Forest screenshot did not move up 24 points")
+
+    def matches(observed, expected):
+        return observed is not None and max(abs(a - b) for a, b in zip(observed, expected)) <= 2
+
+    final = anchor(names[-1])
+    if not matches(final, outer):
+        raise UnusableRecording("Nested Carousel outer motion unverified: final video frame does not match the Forest anchor")
+    candidates = ((index, anchor(name)) for index, name in enumerate(names[:-1]))
+    start = next(((index, pose) for index, pose in candidates
+                  if matches(pose, inner) and pose[1] - final[1] >= 24), None)
+    if start is None:
+        raise UnusableRecording("Nested Carousel outer motion unverified: no inner-settled Forest pose before the outer one")
+    index, initial = start
+    if float(samples[index]["best_effort_timestamp_time"]) >= float(samples[-1]["best_effort_timestamp_time"]):
+        raise UnusableRecording("Nested Carousel outer motion unverified: the two poses lack ordered video timestamps")
+    with (folder / "nested-outer-motion.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("phase", "video_frame", "presentation_seconds", "anchor_x_points", "anchor_y_points"))
+        for phase, i, pose in (("inner-settled", index, initial), ("settled", len(names) - 1, final)):
+            x, y = pose
+            writer.writerow((phase, names[i].name, samples[i]["best_effort_timestamp_time"], f"{x:.2f}", f"{y:.2f}"))
+    return index
+
+
+def nested_ios_release(folder, names, samples, decoded, read_frame, inner_index):
+    for phase in ("held", "released"):
+        if not (folder / f"{phase}.png").is_file():
+            raise RuntimeError(f"Missing nested Carousel {phase} checkpoint on iOS")
+    before, held, released, inner = (
+        read_frame(folder / f"{phase}.png") for phase in ("before", "held", "released", "inner-settled")
+    )
+    pixels = held.width * held.height
+    limit = SCREEN_MATCH_LIMIT * pixels
+    if inner_index < 2:
+        raise UnusableRecording("iOS nested Carousel release unverified: no held interval before inner settlement")
+    if sum(ImageChops.difference(before, held).histogram()[17:]) < 24:
+        raise UnusableRecording("iOS nested Carousel release unverified: before and held screenshots are indistinguishable")
+    held_index = min(range(1, inner_index), key=lambda i: distance(held, decoded[i]))
+    require_visible(held, [decoded[held_index]], "while holding the inner Carousel swipe")
+    require_visible(inner, [decoded[inner_index]], "at inner Carousel settlement")
+    if distance(released, held) <= limit:
+        raise UnusableRecording("iOS nested Carousel release unverified: released and held screenshots are indistinguishable")
+
+    pts = [float(sample["best_effort_timestamp_time"]) for sample in samples]
+    # An already-settled release may share one source frame with inner settlement.
+    candidates = [i for i in range(held_index + 1, inner_index + 1)
+                  if pts[held_index] < pts[i] <= pts[inner_index]
+                  and distance(released, decoded[i]) <= limit
+                  and distance(held, decoded[i]) > limit
+                  and distance(decoded[held_index], decoded[i]) > limit]
+    if not candidates:
+        gap = max(b - a for a, b in zip(pts[held_index:inner_index], pts[held_index + 1:inner_index + 1]))
+        raise UnusableRecording(
+            f"iOS nested Carousel release unverified: no distinct release pose between held and inner settlement "
+            f"(largest adjacent video gap {gap * 1000:.0f} ms)"
+        )
+    release_index = min(candidates, key=lambda i: distance(released, decoded[i]))
+    begin = min(range(held_index), key=lambda i: distance(before, decoded[i]))
+    require_visible(before, [decoded[begin]], "before the held inner Carousel swipe")
+    with (folder / "nested-ios-release.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("phase", "video_frame", "presentation_seconds", "mean_checkpoint_difference"))
+        for phase, index, reference in (("held", held_index, held), ("released", release_index, released),
+                                        ("inner-settled", inner_index, inner)):
+            writer.writerow((phase, names[index].name, samples[index]["best_effort_timestamp_time"],
+                             f"{distance(reference, decoded[index]) / pixels:.3f}"))
+    return distinct_changes(decoded[begin:held_index + 1])
+
+
 def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle):
     # The right-hand phone Sheet starts near a quarter of the viewport.
     with Image.open(names[begin]) as closed, Image.open(names[end]) as opened:
@@ -166,14 +283,15 @@ def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable
         dark, solid_panel, rest_edge = sheet_pose(opened, search_start)
     if closed_edge is not None or rest_edge is None:
         return middle
-    for _, index in sorted(candidates):
-        if not onset <= index < stable:
-            continue
-        with Image.open(names[index]) as frame:
-            shade, panel, edge = sheet_pose(frame, search_start)
-            if (edge is not None and rest_edge < edge < frame.width // 2
-                    and dark < shade < light and shade < panel < solid_panel):
-                return index
+    active = [index for _, index in sorted(candidates) if onset <= index < stable]
+    # Prefer distinct edges. A fading panel can be only four luminance levels brighter than its backdrop.
+    for contrast in (5, 4):
+        for index in active:
+            with Image.open(names[index]) as frame:
+                shade, panel, edge = sheet_pose(frame, search_start, edge_contrast=contrast)
+                if (edge is not None and rest_edge < edge < frame.width // 2
+                        and dark < shade < light and shade < panel < solid_panel):
+                    return index
     return middle
 
 
@@ -405,7 +523,21 @@ def frames(raw, start, platform=None):
                 phases[phase] = marker.stat().st_mtime - start
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
-    decoded = [comparable(name) for name in names]
+    nested = folder.name == "carousel-nested"
+    read_frame = comparable
+    if nested:
+        read_frame, forest_anchor = nested_track_readers(folder)
+    decoded = [read_frame(name) for name in names]
+    if nested:
+        before, inner = (read_frame(folder / f"{phase}.png") for phase in ("before", "inner-settled"))
+        if ImageStat.Stat(before).mean[0] < 180 or ImageStat.Stat(inner).mean[0] > 75:
+            raise RuntimeError("Nested Carousel track crop does not show the light Coast and dark Forest endpoints")
+        require_visible(before, decoded, "before the inner Carousel swipe")
+        require_visible(inner, decoded, "after the inner Carousel swipe")
+        if raw.suffix == ".mov":
+            inner_index = nested_outer_motion(folder, names, samples, forest_anchor)
+            changes = nested_ios_release(folder, names, samples, decoded, read_frame, inner_index)
+            return len(names), {folder.name: changes}
     if folder.name == "carousel-last-edge":
         return len(names), {folder.name: carousel_last_edge(folder, decoded)}
     if folder.name in ("sheet", "sheet-close"):
@@ -421,7 +553,9 @@ def frames(raw, start, platform=None):
     # Match its actual before/held screenshots to video frames so release
     # motion never counts toward the held interval.
     if "held" in phases:
-        before, held = comparable(folder / "before.png"), comparable(folder / "held.png")
+        before, held = read_frame(folder / "before.png"), read_frame(folder / "held.png")
+        if nested:
+            require_visible(held, decoded, "while holding the inner Carousel swipe")
         if sum(ImageChops.difference(before, held).histogram()[17:]) < 24:
             selected = [before, held]
         else:
@@ -429,13 +563,15 @@ def frames(raw, start, platform=None):
             begin = min(range(end), key=lambda i: distance(before, decoded[i]))
             selected = decoded[begin:end + 1]
     else:
-        require_visible(comparable(folder / "before.png"), decoded, "before input")
-        require_visible(comparable(folder / "released.png"), decoded, "after release")
+        require_visible(read_frame(folder / "before.png"), decoded, "before input")
+        require_visible(read_frame(folder / "released.png"), decoded, "after release")
         first_pts = float(samples[0]["best_effort_timestamp_time"])
         selected = [frame for frame, sample in zip(decoded, samples)
                     if phases["before"] - 0.25 <= float(sample["best_effort_timestamp_time"]) - first_pts
                     <= phases["released"] + 0.10]
 
+    if nested:
+        nested_outer_motion(folder, names, samples, forest_anchor)
     return len(names), {folder.name: distinct_changes(selected)}
 
 
@@ -546,6 +682,9 @@ def main():
             marker.unlink()
         for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
             (folder / f"{phase}.png").unlink(missing_ok=True)
+        if case == "carousel-nested":
+            (folder / "nested-outer-motion.csv").unlink(missing_ok=True)
+            (folder / "nested-ios-release.csv").unlink(missing_ok=True)
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
@@ -615,6 +754,12 @@ def main():
                 measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
             elif case == "carousel-last-edge":
                 measurements = "[Last edge before](carousel-last-edge/before.png) · [After](carousel-last-edge/settled.png)"
+            elif case == "carousel-nested":
+                region = next((output / case).glob("region_*.png"))
+                measurements = (f"[Track bounds]({case}/{region.name}) · [Inner swipe]({case}/inner-settled.png)"
+                                f" · [Outer swipe]({case}/settled.png) · [Outer motion]({case}/nested-outer-motion.csv)")
+                if args.platform == "ios":
+                    measurements += f" · [Release timing]({case}/nested-ios-release.csv)"
             report.append(f"| {case} | [Video]({component}/{raw.name}) | "
                           f"[{total} timestamped frames]({component}/frame-times.csv) | "
                           f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
@@ -625,8 +770,10 @@ def main():
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
-    if (args.platform == "android" and sys.platform == "linux" and set(selected) == ANDROID_SHEET_BATCH
-            and set(motion_counts) == ANDROID_SHEET_BATCH and motion_counts["sheet"] == 1
+    selected_batch = set(selected)
+    if (args.platform == "android" and sys.platform == "linux"
+            and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)
+            and set(motion_counts) == selected_batch and motion_counts["sheet"] == 1
             and failures == [SHEET_FRAME_FAILURE] and not unusable and transport_exit is None
             and passing_motion_junit(junit, selected)):
         gap = sheet_opening_gap(output / "sheet")
