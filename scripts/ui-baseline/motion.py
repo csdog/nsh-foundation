@@ -111,6 +111,19 @@ async def switch(page, capture, reduced):
     return None
 
 
+async def wait_for_carousel_slide(page, slide, x):
+    await page.wait_for_function("""({ slide, x }) => {
+        const node = document.querySelector(`[aria-label="Featured places"] [aria-label="${slide}"]`);
+        if (!node || Math.abs(node.getBoundingClientRect().x - x) >= 2) {
+            delete window.nshCarouselStableSince;
+            return false;
+        }
+        const now = performance.now();
+        window.nshCarouselStableSince ??= now;
+        return now - window.nshCarouselStableSince >= 50;
+    }""", arg={"slide": slide, "x": x}, timeout=CAROUSEL_SETTLE_MS)
+
+
 async def carousel(page, capture, reduced):
     region = page.get_by_role("region", name="Featured places")
     first = region.get_by_role("group", name="Slide 1 of 3", exact=True)
@@ -133,16 +146,7 @@ async def carousel(page, capture, reduced):
     await capture("held-later", None, {"x": held})
     released_at = monotonic()
     await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-    await page.wait_for_function("""expected => {
-        const slide = document.querySelector('[aria-label="Featured places"] [aria-label="Slide 2 of 3"]');
-        if (!slide || Math.abs(slide.getBoundingClientRect().x - expected) >= 2) {
-            delete window.nshCarouselStableSince;
-            return false;
-        }
-        const now = performance.now();
-        window.nshCarouselStableSince ??= now;
-        return now - window.nshCarouselStableSince >= 50;
-    }""", arg=start["x"], timeout=CAROUSEL_SETTLE_MS)
+    await wait_for_carousel_slide(page, "Slide 2 of 3", start["x"])
     release_to_settle_ms = round((monotonic() - released_at) * 1000)
     await capture("settled", None, {"x": (await second.bounding_box())["x"],
                                    "release_to_settle_ms": release_to_settle_ms})
@@ -150,6 +154,29 @@ async def carousel(page, capture, reduced):
         raise AssertionError(f"Carousel took {release_to_settle_ms} ms to settle after release")
     if not (start["x"] - early >= 4 and early - held >= 4):
         raise AssertionError(f"Carousel must follow the finger before release: {start['x']}, {early}, {held}")
+
+    previous = region.get_by_role("button", name="Previous slide")
+    await page.evaluate("delete window.nshCarouselStableSince")
+    await press(previous)
+    await wait_for_carousel_slide(page, "Slide 1 of 3", start["x"])
+    await page.evaluate("""() => {
+        delete window.nshCarouselStableSince;
+        document.addEventListener("touchcancel", event => {
+            window.nshCarouselTouchCancelled = event.isTrusted;
+        }, { capture: true, once: true });
+    }""")
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    # Move the native touch viewport less than half a slide before cancelling it.
+    for delta in (12, 24, 36, 48):
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x - delta, "y": y}]})
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    moved = (await first.bounding_box())["x"]
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+    if start["x"] - moved < 4 or not await page.evaluate("window.nshCarouselTouchCancelled === true"):
+        raise AssertionError("Carousel cancellation did not reach Chromium during an active swipe")
+    await wait_for_carousel_slide(page, "Slide 1 of 3", start["x"])
+    if not await previous.is_disabled():
+        raise AssertionError("A cancelled Carousel swipe changed the selected slide")
     return None
 
 

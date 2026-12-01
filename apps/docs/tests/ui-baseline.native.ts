@@ -331,6 +331,33 @@ for (const fixture of cases) {
           return !!(start && next && !next.hidden && !next.clipped && Math.abs(next.x - start.x) <= 4);
         });
         await app.waitFor(nextSlide);
+        if (fixture.motion) {
+          // Keep the enrolled first-to-second checkpoint separate from the last-edge check.
+          await app.wait(settleMs);
+          await app.screenshot(fixture.output);
+          const next = `${carousel} >> role:button[Next slide]`;
+          const lastSlide = `${carousel} >> role:group[Slide 3 of 3]`;
+          const lastText = `${lastSlide} >> text:Forest`;
+          await app.waitFor(next);
+          await app.press(next);
+          await app.waitFor(lastText);
+          await app.waitUntil(() => {
+            const last = app.layout(lastSlide);
+            return !!(start && last && !last.hidden && !last.clipped
+              && Math.abs(last.x - start.x) <= 4 && !app.enabled(next));
+          });
+          const last = app.layout(lastText);
+          if (!last || last.hidden || last.clipped || last.x + last.width / 2 <= 48) {
+            throw new Error("Cannot locate a visible target for the last Carousel swipe");
+          }
+          await frame("last-edge-before");
+          await app.drag(lastText, { x: -48 });
+          await app.wait(500);
+          await assertSettledAt(lastText, last);
+          if (app.enabled(next)) throw new Error("Outward swipe left the last slide");
+          await frame("last-edge-after");
+          return;
+        }
         break;
       }
     }

@@ -26,7 +26,8 @@ CASES = {
     "switch-normal": ("switch", "switch-mobile-motion"),
     "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
-PHASES = ("closed-before", "before", "held", "on", "opening", "closing", "released", "settled")
+PHASES = ("closed-before", "before", "held", "on", "opening", "closing", "released", "settled",
+          "last-edge-before", "last-edge-after")
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 
@@ -194,9 +195,9 @@ def record(platform, device, folder, capture):
     pid = None
     try:
         pid = int(recorder.stdout.readline()) if platform == "android" else None
-        settled = folder / "settled.png"
+        recording_end = folder / ("last-edge-after.png" if folder.name == "carousel" else "settled.png")
         deadline = time.monotonic() + (60 if platform == "ios" else 40)
-        while not settled.is_file() and capture.poll() is None and time.monotonic() < deadline:
+        while not recording_end.is_file() and capture.poll() is None and time.monotonic() < deadline:
             if recorder.poll() is not None:
                 raise RuntimeError("Simulator recording ended before the gesture settled")
             time.sleep(0.05)
@@ -217,8 +218,10 @@ def record(platform, device, folder, capture):
     if platform == "android":
         subprocess.run([*adb, "pull", remote, str(raw)], check=True)
         subprocess.run([*adb, "shell", "rm", remote], check=True)
-    if not settled.is_file():
+    if not (folder / "settled.png").is_file():
         raise RuntimeError(f"Missing settled frame for {folder.name}")
+    if not recording_end.is_file():
+        raise RuntimeError(f"Missing recording checkpoint {recording_end.name} for {folder.name}")
     if not raw.is_file() or raw.stat().st_size == 0:
         raise RuntimeError(f"Simulator did not write a recording for {folder.name}")
     return raw, start
@@ -364,6 +367,8 @@ def main():
                 measurements = f"[Switch travel]({case}/switch-motion.csv)"
             elif case in ("sheet", "sheet-close"):
                 measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
+            elif case == "carousel":
+                measurements = "[Last edge before](carousel/last-edge-before.png) · [After](carousel/last-edge-after.png)"
             report.append(f"| {case} | [Video]({component}/{raw.name}) | "
                           f"[{total} timestamped frames]({component}/frame-times.csv) | "
                           f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
