@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 from animation import component_list, selected_cases
+from frame_cadence import diagnose_recording
 from motion_samples import thumb_center
 from run import Case, ROOT, capture_native, cases, revision
 
@@ -30,6 +31,7 @@ CASES = {
     "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
 PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "settled")
+CADENCE_PROBE = "frame-cadence"
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 ANDROID_OFFLINE_EXIT = 76
@@ -393,14 +395,21 @@ def main():
     parser.add_argument("--device", required=True)
     available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
     parser.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
+    parser.add_argument("--cadence-probe", action="store_true", help="Record an Android-only sampling diagnostic")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
+    if args.cadence_probe and args.platform != "android":
+        parser.error("--cadence-probe requires Android")
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
     junit = output / "native-test.xml"
     junit.unlink(missing_ok=True)
 
     selected = selected_cases(CASES, args.case)
+    if args.cadence_probe:
+        selected.append(CADENCE_PROBE)
+        for name in ("cadence-counter.csv", "cadence-input.csv"):
+            (output / CADENCE_PROBE / name).unlink(missing_ok=True)
     for case in selected:
         folder = output / case
         folder.mkdir(exist_ok=True)
@@ -460,7 +469,15 @@ def main():
     report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
               f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
               "| --- | --- | --- | --- | --- | --- |"]
+    cadence_status = "Sampling unverified · no usable diagnostic recording"
     for component, raw, start in recorded:
+        if component == CADENCE_PROBE:
+            try:
+                before, marked, count = diagnose_recording(raw)
+                cadence_status = f"Passed · {count} samples around the input interval {before:.3f}–{marked:.3f} s"
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                cadence_status = f"Sampling unverified · {error}"
+            continue
         try:
             total, changes_by_case = frames(raw, start)
         except UnusableRecording as error:
@@ -487,6 +504,17 @@ def main():
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
+    if args.cadence_probe:
+        report += ["", "## Android recording cadence", "", cadence_status,
+                   "This diagnostic measures the frame counter in its own recording."]
+        region = next((output / CADENCE_PROBE).glob("region_*.png"), None)
+        if region:
+            report.append(f"- [Probe geometry]({CADENCE_PROBE}/{region.name})")
+        for name, label in (("gesture.mp4", "Original video"), ("cadence-input.csv", "Input swatch and source PTS"),
+                            ("cadence-counter.csv", "Decoded counter"), ("before.png", "Before"), ("settled.png", "After")):
+            if (output / CADENCE_PROBE / name).is_file():
+                report.append(f"- [{label}]({CADENCE_PROBE}/{name})")
+        print(f"Android recording cadence: {cadence_status}", flush=True)
     if failures:
         report += ["", "## Failures", "", *[f"- {failure}" for failure in failures]]
         print("\n".join(failures), file=sys.stderr)
@@ -507,6 +535,10 @@ if __name__ == "__main__":
         captures = []
         routes = {case.name: case for case in cases()}
         for key in selected:
+            if key == CADENCE_PROBE:
+                fixture = Case(key, "/frame-cadence", "Frame cadence", "frame-cadence-viewport", key)
+                captures.append((fixture, "phone", "light", Path(root) / key / "settled.png"))
+                continue
             component, state = CASES[key]
             route = routes[component]
             captures.append((Case(key, route.path, route.label, route.ready, state, True), "phone", "light",

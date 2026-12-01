@@ -8,17 +8,18 @@ for (const fixture of cases) {
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
     const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
     const carouselLastEdge = fixture.state === "carousel-last-edge";
+    const cadenceProbe = fixture.state === "frame-cadence";
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
     const staticFixture = popoverEdge || buttonDisabled;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
-      : staticFixture || carouselLastEdge ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
+      : staticFixture || carouselLastEdge || cadenceProbe ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge)
+      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge || cadenceProbe)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
@@ -50,6 +51,29 @@ for (const fixture of cases) {
       await frame(before);
       return true;
     };
+    if (cadenceProbe) {
+      const strip = "id:frame-cadence-strip";
+      const swatch = "id:frame-cadence-swatch";
+      const viewport = "id:frame-cadence-viewport";
+      await app.waitFor(strip);
+      await app.waitFor(swatch);
+      const bounds = [strip, swatch, viewport].map((selector) => {
+        const box = app.layout(selector);
+        if (!box || box.hidden || box.clipped || box.width <= 0 || box.height <= 0) {
+          throw new Error(`Missing frame cadence geometry for ${selector}`);
+        }
+        return [box.x, box.y, box.width, box.height];
+      });
+      const [counter, input, [, , width]] = bounds;
+      await frame(`region_${[...counter, ...input, width].map((value) => value.toFixed(3)).join("_")}`);
+      if (!await beginGesture()) return;
+      // One native gesture avoids an idle wait between starting the counter and marking input.
+      await app.longPress("id:frame-cadence-event");
+      await app.waitFor("text:Input marked");
+      await app.screenshot(fixture.output);
+      await app.wait(350);
+      return;
+    }
     if (carouselLastEdge) {
       const carousel = "role:region[Featured places]";
       const next = `${carousel} >> role:button[Next slide]`;
