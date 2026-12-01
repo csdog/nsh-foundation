@@ -41,7 +41,7 @@ class UnusableRecording(RuntimeError):
     """The recorder could not see the app, independent of gesture behavior."""
 
 
-def android_transport_exit(junit, selected, capture_errors):
+def android_transport_exit(junit, selected, capture_errors, device):
     try:
         report = ET.parse(junit)
     except FileNotFoundError:
@@ -63,7 +63,8 @@ def android_transport_exit(junit, selected, capture_errors):
         if failure is None:
             continue
         message = failure.get("message", "")
-        if re.fullmatch(r'open\("[^"\n]+"\): adb [^\n]+ failed: adb: device offline', message):
+        adb_failure = re.fullmatch(r'open\("[^"\n]+"\): adb [^\n]+ failed: adb: (.+)', message)
+        if adb_failure and adb_failure[1] in ("device offline", f"device '{device}' not found"):
             offline = True
         elif message != "the host left":
             return None
@@ -441,9 +442,9 @@ def main():
                     failures.append(f"{component} recording: {error}")
         if runner.wait(timeout=30):
             if args.platform == "android":
-                transport_exit = android_transport_exit(junit, selected, failures)
+                transport_exit = android_transport_exit(junit, selected, failures, args.device)
             if transport_exit is not None:
-                reason = ("ADB was offline during a native test command" if transport_exit == ANDROID_OFFLINE_EXIT
+                reason = ("ADB lost the device during a native test command" if transport_exit == ANDROID_OFFLINE_EXIT
                           else "Native tests stopped without confirming an ADB transport failure")
                 unusable.extend([reason, *failures])
                 failures.clear()

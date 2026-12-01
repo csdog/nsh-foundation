@@ -256,7 +256,7 @@ jobs:
                 echo '::warning::Android transport recovery on a connected device requires guest logs.'
                 result=1
               fi
-              # Exit 76 carries an explicit offline error. Exit 77 needs an offline device now.
+              # Exit 76 confirms we lost the device. Exit 77 needs an offline device now.
               if [[ "$result" == 75 || ("$result" == 76 && "$state" == device) ||
                 (("$result" == 76 || "$result" == 77) && "$state" == offline && "$device" == emulator-5554) ]]; then
                 echo '::warning::Retrying Android capture once after a recording or emulator infrastructure failure.'
@@ -265,13 +265,32 @@ jobs:
                 first=target/ui-motion/android/first-attempt
                 mv target/ui-motion/android-first-attempt "$first"
                 cp "$RUNNER_TEMP/nsh-emulator.log" "$first/emulator.log"
-                if [[ "$state" != device && "$device" == emulator-5554 ]]; then
+                retry_log=target/ui-motion/android/retry.log
+                if [[ "$device" == emulator-5554 && ("$result" == 76 || "$state" != device) ]]; then
+                  echo "Android retry: restart managed emulator (exit $result, ADB state $state)." | tee "$retry_log"
+                  log_boot_id() {
+                    local stage="$1" boot_id
+                    if boot_id=$(timeout 3 adb -s "$device" shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r') &&
+                      [[ "$boot_id" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+                      echo "Android $stage boot ID: $boot_id" | tee -a "$retry_log"
+                    else
+                      echo "Android $stage boot ID unavailable." | tee -a "$retry_log"
+                    fi
+                  }
+                  log_boot_id before
                   bash scripts/ui-baseline/boot-android.sh --stop
-                  bash scripts/ui-baseline/boot-android.sh
+                  reboot_status=0
+                  bash scripts/ui-baseline/boot-android.sh || reboot_status=$?
+                  cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/emulator.log
+                  if [[ "$reboot_status" != 0 ]]; then exit "$reboot_status"; fi
+                  log_boot_id after
                   # Keep the built APK but let nsh test reinstall it on the restarted emulator.
                   rm -f .nsh/test/android/installed
                 elif [[ "$result" == 75 && "$state" == device ]]; then
+                  echo "Android retry: stop the launcher and reuse the connected device." | tee "$retry_log"
                   adb -s "$device" shell am force-stop com.google.android.apps.nexuslauncher
+                else
+                  echo "Android retry: reuse the device (exit $result, ADB state $state)." | tee "$retry_log"
                 fi
                 capture_android_motion
               fi
