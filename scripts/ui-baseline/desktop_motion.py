@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
 import re
+import struct
 import subprocess
 from threading import Event
 import time
@@ -23,30 +24,68 @@ TRANSITIONS = {
 }
 
 
-def window_bounds(platform, title):
+def window_capture(platform, title):
     if platform == "linux":
         info = subprocess.check_output(["xwininfo", "-name", title], text=True)
         x, y, width, height = (
             int(re.search(rf"{name}:\s+(-?\d+)", info)[1])
             for name in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")
         )
-    else:
-        import ctypes
-        from ctypes import wintypes
+        return lambda: ImageGrab.grab(bbox=(x, y, x + width, y + height))
 
-        user = ctypes.WinDLL("user32", use_last_error=True)
-        user.SetProcessDPIAware()
-        user.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
-        user.FindWindowW.restype = wintypes.HWND
-        user.GetClientRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
-        user.ClientToScreen.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.POINT))
-        hwnd = user.FindWindowW(None, title)
-        rect, origin = wintypes.RECT(), wintypes.POINT()
-        if not (hwnd and user.GetClientRect(hwnd, ctypes.byref(rect))
-                and user.ClientToScreen(hwnd, ctypes.byref(origin))):
-            raise RuntimeError(f"Cannot locate the window {title!r}")
-        x, y, width, height = origin.x, origin.y, rect.right, rect.bottom
-    return x, y, x + width, y + height
+    import ctypes
+    from ctypes import wintypes as win
+
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    gdi = ctypes.WinDLL("gdi32", use_last_error=True)
+
+    def bind(dll, name, result, *arguments):
+        call = getattr(dll, name)
+        call.restype = result
+        call.argtypes = arguments
+        return call
+
+    user.SetProcessDPIAware()
+    find = bind(user, "FindWindowW", win.HWND, win.LPCWSTR, win.LPCWSTR)
+    client_rect = bind(user, "GetClientRect", win.BOOL, win.HWND, ctypes.POINTER(win.RECT))
+    print_window = bind(user, "PrintWindow", win.BOOL, win.HWND, win.HDC, win.UINT)
+    create_dc = bind(gdi, "CreateCompatibleDC", win.HDC, win.HDC)
+    delete_dc = bind(gdi, "DeleteDC", win.BOOL, win.HDC)
+    create_bitmap = bind(gdi, "CreateDIBSection", win.HBITMAP, win.HDC, win.LPCVOID, win.UINT,
+                         ctypes.POINTER(ctypes.c_void_p), win.HANDLE, win.DWORD)
+    select = bind(gdi, "SelectObject", win.HGDIOBJ, win.HDC, win.HGDIOBJ)
+    delete_bitmap = bind(gdi, "DeleteObject", win.BOOL, win.HGDIOBJ)
+    hwnd, rect = find(None, title), win.RECT()
+    if not hwnd or not client_rect(hwnd, ctypes.byref(rect)):
+        raise RuntimeError(f"Cannot locate the window {title!r}")
+    width, height = rect.right, rect.bottom
+    # BITMAPINFOHEADER for a top-down 32-bit BGRX DIB.
+    info = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
+
+    def capture():
+        bits = ctypes.c_void_p()
+        dc = create_dc(None)
+        if not dc:
+            raise ctypes.WinError(ctypes.get_last_error())
+        bitmap = create_bitmap(dc, info, 0, ctypes.byref(bits), None, 0)
+        try:
+            if not bitmap:
+                raise ctypes.WinError(ctypes.get_last_error())
+            before = select(dc, bitmap)
+            try:
+                # Match NSH's client-only DWM capture and exclude taskbar overlays.
+                if not print_window(hwnd, dc, 0x1 | 0x2):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                pixels = ctypes.string_at(bits, width * height * 4)
+                return Image.frombytes("RGB", (width, height), pixels, "raw", "BGRX")
+            finally:
+                select(dc, before)
+        finally:
+            if bitmap:
+                delete_bitmap(bitmap)
+            delete_dc(dc)
+
+    return capture
 
 
 def record(platform, captures, stopped):
@@ -58,7 +97,7 @@ def record(platform, captures, stopped):
                 pass
             if not marker.exists():
                 return
-            bounds = window_bounds(platform, title)
+            grab = window_capture(platform, title)
             region_path = next(settled.parent.glob("region_*.png"), None)
             box = None
             if region_path:
@@ -69,7 +108,7 @@ def record(platform, captures, stopped):
             last = None
             finish = settled.with_name(f"{end}.png")
             while not finish.exists() and not stopped.is_set():
-                frame = ImageGrab.grab(bbox=bounds)
+                frame = grab()
                 # Drop identical frames while preserving each distinct pose and timestamp.
                 small = frame.crop(box) if box else frame.resize((160, 112), Image.Resampling.BILINEAR)
                 if last is None or ImageChops.difference(last, small).getbbox():
@@ -80,7 +119,7 @@ def record(platform, captures, stopped):
                     raise RuntimeError(f"Timed out sampling {case.name}/{middle}")
                 stopped.wait(0.004)
             if finish.exists() and frames:
-                frames.append(ImageGrab.grab(bbox=bounds))
+                frames.append(grab())
                 times.append(time.monotonic() - first)
             if finish.exists() and frames:
                 for native, desktop in ((marker, frames[0]), (finish, frames[-1])):

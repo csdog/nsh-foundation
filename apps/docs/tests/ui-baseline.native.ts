@@ -174,5 +174,6 @@ for (const fixture of cases) {
     }
     await app.wait(settleMs);
     await app.screenshot(fixture.output);
+    if (fixture.motion && !fixture.mobile) await app.wait(350);
   }, fixture.motion ? 90000 : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
 }
