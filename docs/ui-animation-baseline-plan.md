@@ -27,7 +27,7 @@
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
 | Windows | 17 张两轮逐像素一致，待入库。Popover 展开复拍仍有 19 个光标差异像素，现改测键盘焦点在触发器且浮层仍展开 | 两轮均采到真实开关过程。端点一致，关闭中间帧差异为 0.225%，入场采样姿态不匹配，待提高采样密度 | Carousel 拖动与首尾滚轮通过。校正 Drawer 中间帧的面板边界后，原始实拍回放通过，待新采集复验 |
 | Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
-| iOS | 14 张两轮逐像素一致，待入库。Button 禁用态已启动定向复验 | 等待实拍 | 已加入录屏就绪确认及一次基础设施故障重试，等待模拟器验证 |
+| iOS | 14 张两轮逐像素一致，待入库。Button 禁用态已启动定向复验 | 首轮开关录屏已生成，缺少有效中间帧 | 录屏就绪确认在首轮生效。Switch 两种模式及 Carousel 末张外滑首轮通过，等待复拍 |
 
 基准草稿 PR 已收录五端的 85 张静态截图，以及 Web、Linux、Android 的 28 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
 
@@ -92,5 +92,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 源码 PR 当前提交的既有 Web、Linux、Android 动画 | Web 和 Linux 实拍通过回放比对。Android Drawer 采集成功，Carousel 进入输入前测试宿主断开 | `d1f4cbd` / `eed2acf` | [五端 PR 检查](https://github.com/csdog/nsh-foundation/actions/runs/46673990736) |
 | 2026-12-01 | Android 既有 Drawer、Carousel 宿主断开诊断 | 定向复验已启动，失败时保留设备端进程与崩溃日志。活动输入断言和重试条件沿用原规则 | `e7c2b46` / `eed2acf` | [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46678671706) |
 | 2026-12-01 | Windows Sheet 两轮有效实拍 | 两轮各只保留一张有效入场中间帧，遮罩进度分别约为 67% 和 94%，无法配对。三个端点零差异，关闭中间帧差异为 0.225% | `9868ec2`、`9fdbfe2` / `eed2acf` | [首轮采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [最新采集](https://github.com/csdog/nsh-foundation/actions/runs/46673530533) |
+| 2026-12-01 | iOS Sheet、Switch 和 Carousel 末张外滑首轮 | 五段录屏均完成，Switch 与 Carousel 检查通过。Sheet 入场及关闭缺少有效中间帧，关闭转换附近的相邻帧间隔约为 1.18 秒 | `be44e13` / `eed2acf` | [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
