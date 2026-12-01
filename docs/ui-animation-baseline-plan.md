@@ -179,5 +179,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux 新发布静态基准复验 | 18 张截图通过比较，Tabs 两个主题的键盘激活断言失败。使用含 `libxtst6` 的已推送验证分支复验焦点，并与复拍表单场景共用构建 | `487cab9` / `7f10de3`，复验 `bdeac26` | [原复验报告](https://github.com/csdog/nsh-foundation/actions/runs/46711177999/artifacts/15522414263) · [Linux 合批复验](https://github.com/csdog/nsh-foundation/actions/runs/46714791119) |
 | 2026-12-01 | iOS 嵌套 Carousel 锚点修复候选 | 仅该测试场景的 iOS 锚点从距顶部 28 点移至距底部 28 点。按已实拍几何，预计落在关闭滚动后的可见区。格式检查通过，待现有 iOS 复验分配 Runner 后定向实拍 | `0776d6c` | [验证提交](https://github.com/csdog/nsh-foundation/commit/0776d6c7b18db8ca53094bd6e9e74a44721f43ab) |
 | 2026-12-01 | Android 新发布静态基准复验 | 八个定向场景共 16 张截图及原生交互断言全部通过 | `487cab9` / `7f10de3` | [Android 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177272) |
+| 2026-12-01 | Linux 已发布动画复验 | 本地独立回放 18 个检查点全部通过，最大差异 0.037%。五个新增 Sheet 检查点逐像素一致 | `487cab9` / `7f10de3` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870931117) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
