@@ -42,7 +42,13 @@
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
 | P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | 已核对首批缺口，待采集。每批提交用例清单、两轮报告、已批准文件和基准 SHA。仅对有交互变化的组件增加动画用例。 |
 
-P5 首轮核对发现 Dialog、Dropdown Menu、Select、Checkbox 和 Input 已有 Web 静态基准。原生端可以先按交互分批，覆盖 Dialog 与菜单的展开、关闭、边缘定位和焦点恢复，再覆盖表单组件的焦点、选择、禁用和错误状态。Drawer、Carousel 的移动端手势仍按 P3 单独验收。 [平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
+P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
+
+| 批次 | 静态对齐范围 | 动画与交互验收 |
+| --- | --- | --- |
+| Dialog、Dropdown Menu | Dialog 展开和关闭按钮聚焦。菜单展开、禁用项及视口边缘定位。 [Compose Dialog](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/dialog/DialogScreenshotTest.kt) · [Compose Dropdown Menu](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/dropdownmenu/DropdownMenuScreenshotTest.kt) | 断言关闭后的焦点恢复。菜单开关和子菜单切换保留交互断言，普通动画先证明有可复拍的中间姿态。 |
+| Select | 占位、选中值、触发器聚焦、选中项对齐。 [Compose Select](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/select/SelectScreenshotTest.kt) | 断言选择后的值和收起状态，再核对展开和收起过程。 |
+| Checkbox、Input | Checkbox 勾选、未选、禁用和焦点。Input 空值、输入后、禁用、错误和焦点。共用表单预览检查窄视口。 [Compose Android 表单预览](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/androidApp/src/screenshotTest/kotlin/com/toutiaoyan/compose/ui/screenshots/FoundationPreviewTests.kt) | 断言触屏和键盘输入能触发预期状态，并验证禁用态。实际存在可见过渡的状态再纳入动画采集。 |
 
 移动端 Sheet 的中途反向和减少动态效果都需要先验证采样密度。Android 实录在普通 Sheet 入场附近出现 338–488 毫秒的相邻帧间隔，而面板过渡为 200 毫秒。下一批应在相同录屏设置下先用普通动画验证能捕捉中间帧。反向场景由应用中途关闭真实 Sheet，再逐帧检查面板入场、转向和退回。原始帧时间戳有覆盖缺口时，记录为待验证。 [Android 原始录屏](https://github.com/csdog/nsh-foundation/actions/runs/46661798962)
 
