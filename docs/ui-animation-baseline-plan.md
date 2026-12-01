@@ -217,5 +217,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Sheet 四个固定时间点实拍 | 一次 Native Shell 构建内依次采集 800、808、816、824 毫秒的关闭等待。每次使用独立窗口和原始帧，保留全部结果，等待实拍证据 | `94ecfd7` / `7f10de3` | [采集批次](https://github.com/csdog/nsh-foundation/actions/runs/46723015019) |
 | 2026-12-01 | Android 表单复拍遇到 ADB 掉线 | 首轮浅色 Checkbox 通过，深色场景中宿主离开，后续六个用例均报告 ADB 离线。第二轮八项原生断言全部通过。首轮缺少七张，整批未批准，先核对恢复策略与第二轮画面 | `bdeac26` / `7f10de3` | [Android 表单报告](https://github.com/csdog/nsh-foundation/actions/runs/46719515704/artifacts/15529740347) |
 | 2026-12-01 | P5 两端合批复拍 | Android 第二轮画面完整显示表单反馈、Checkbox 禁用项与 Select 选中结果，首轮掉线后已在同一源码定向重跑。iOS 的两个弹层和四个表单相关用例共用一次构建，每轮十二张 | `bdeac26` / `7f10de3` | [Android 定向重跑](https://github.com/csdog/nsh-foundation/actions/runs/46723521746) · [iOS 合批](https://github.com/csdog/nsh-foundation/actions/runs/46723572136) |
+| 2026-12-01 | Linux Input 视口探测失败 | 两轮均在截图前无法取得文档滚动容器的布局。四张图保持暂缓，下一次改用测试固定窗口高度计算并核对目标元素可见性 | `03d081b` | [失败与原生日志](https://github.com/csdog/nsh-foundation/actions/runs/46720488675/artifacts/15529575978) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
