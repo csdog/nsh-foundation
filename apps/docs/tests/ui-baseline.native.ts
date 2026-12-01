@@ -47,6 +47,12 @@ for (const fixture of cases) {
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
+    const motionRegion = async (selector: string) => {
+      const layout = app.layout(selector);
+      if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
+      const { x, y, width, height } = layout;
+      await frame(`region_${[x, y, width, height].map(Math.round).join("_")}`);
+    };
     const beginGesture = async () => {
       if (!fixture.motion) return;
       await frame("ready");
@@ -86,6 +92,7 @@ for (const fixture of cases) {
         const region = "role:region[Switch composition]";
         const control = `${region} >> role:switch[Notifications]`;
         await app.hover(control);
+        await motionRegion(control);
         await frame("before");
         await app.wait(800);
         await app.press(control);
@@ -105,6 +112,7 @@ for (const fixture of cases) {
         await app.waitFor(first);
         const start = app.layout(first);
         if (!start || app.enabled(previous)) throw new Error("Carousel did not start on the first slide");
+        await motionRegion(first);
         await frame("before");
         await app.wait(800);
         await app.drag(first, { x: -160 });

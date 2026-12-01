@@ -1,14 +1,15 @@
 """Record native desktop animations while the NSH input driver waits for idle."""
 
 import argparse
-from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import json
 import re
 import subprocess
+from threading import Event
 import time
 
-from PIL import ImageChops, ImageGrab
+from PIL import Image, ImageChops, ImageGrab
 
 from animation import DESKTOP_CASES
 from index import write
@@ -76,14 +77,25 @@ def record(platform, captures, stopped):
             if finish.exists() and frames:
                 frames.append(ImageGrab.grab(bbox=bounds).convert("RGB"))
                 times.append(time.monotonic() - first)
-            select_middle(frames, times, settled.with_name(f"{middle}.png"))
+            region_path = next(settled.parent.glob("region_*.png"), None)
+            region = tuple(map(int, region_path.stem.split("_")[1:])) if region_path else None
+            if finish.exists() and frames:
+                for native, desktop in ((marker, frames[0]), (finish, frames[-1])):
+                    with Image.open(native) as screenshot:
+                        if screenshot.size != desktop.size:
+                            raise RuntimeError(f"Captured the wrong window size for {native}")
+                        expected = screenshot.convert("L").resize((320, 225))
+                    observed = desktop.convert("L").resize(expected.size)
+                    if distance(expected, observed) > 4 * expected.width * expected.height:
+                        raise RuntimeError(f"The desktop display does not match {native}")
+            select_middle(frames, times, settled.with_name(f"{middle}.png"), region)
 
 
 def distance(a, b):
     return sum(level * count for level, count in enumerate(ImageChops.difference(a, b).histogram()))
 
 
-def select_middle(frames, times, destination):
+def select_middle(frames, times, destination, region):
     preview = [frame.resize((320, 225)) for frame in frames]
     if not preview:
         raise RuntimeError(f"No visible frames for {destination}")
@@ -91,12 +103,32 @@ def select_middle(frames, times, destination):
     preview[0].save(destination.with_suffix(".gif"), save_all=True, append_images=preview[1:],
                     duration=[int(1000 * (b - a)) for a, b in zip(times, times[1:])] + [500],
                     loop=0)
-    small = [frame.convert("L") for frame in preview]
-    box = ImageChops.difference(small[0], small[-1]).point(lambda p: 255 if p > 12 else 0).getbbox()
-    if not box or len(small) < 3:
+    if len(frames) < 3:
         raise RuntimeError(f"No visible animation in {destination}")
-    cropped = [frame.crop(box) for frame in small]
+    if region:
+        x, y, width, height = region
+        box = (x, y, x + width, y + height)
+        cropped = [frame.crop(box).convert("L") for frame in frames]
+    else:
+        cropped = [frame.convert("L") for frame in preview]
     total = distance(cropped[0], cropped[-1])
+    if total < 50:
+        raise RuntimeError(f"No visible change between the endpoints of {destination}")
+    if destination.stem == "moving":
+        # Both slides have dark text on a light background. Track its left edge
+        # so the sample shows a displacement, even after the label has changed.
+        visible = [frame.point(lambda value: 255 if value < 110 else 0).getbbox()
+                   for frame in cropped]
+        start, end = visible[0], visible[-1]
+        if start and end:
+            movement = [(min(abs(box[0] - start[0]), abs(box[0] - end[0])), i)
+                        for i, box in enumerate(visible[1:-1], 1) if box]
+            if movement:
+                displacement, best = max(movement)
+                if displacement >= 3:
+                    frames[best].save(destination)
+                    return
+        raise RuntimeError(f"No moving slide text in {destination}")
     scores = [(distance(frame, cropped[0]), distance(frame, cropped[-1]))
               for frame in cropped[1:-1]]
     best = min(range(len(scores)),
@@ -107,8 +139,6 @@ def select_middle(frames, times, destination):
 
 
 def main():
-    from threading import Event
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "windows"), required=True)
     parser.add_argument("--case", choices=tuple(DESKTOP_CASES))
@@ -119,6 +149,8 @@ def main():
         if route.name in DESKTOP_CASES and args.case in (None, route.name):
             folder = output / route.name
             folder.mkdir(parents=True, exist_ok=True)
+            for marker in folder.glob("region_*.png"):
+                marker.unlink()
             for phase in DESKTOP_CASES[route.name]:
                 (folder / f"{phase}.png").unlink(missing_ok=True)
                 (folder / f"{phase}.gif").unlink(missing_ok=True)
@@ -136,6 +168,8 @@ def main():
     report = [f"# {args.platform} animation checkpoints", "", f"Source commit: `{revision(ROOT)}`", ""]
     for case, _, _, settled in captures:
         report.extend([f"## {case.name}", ""])
+        for marker in settled.parent.glob("region_*.png"):
+            marker.unlink()
         for phase in DESKTOP_CASES[case.name]:
             path = settled.with_name(f"{phase}.png")
             if not path.is_file():

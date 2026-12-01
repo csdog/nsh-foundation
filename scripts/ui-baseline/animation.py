@@ -101,11 +101,14 @@ def compare(platform, component, reference, candidate, output):
     if not cases:
         raise SystemExit(f"No animation cases match {component!r} on {platform}")
     output.mkdir(parents=True, exist_ok=True)
-    threshold, tolerance = TOLERANCE[platform]
     rows = ["# 动画逐帧比对", "", "| 用例 | 阶段 | 差异 |", "| --- | --- | --- |"]
     failed, differences = 0, []
     for case, phases in cases.items():
         for phase in phases:
+            threshold, tolerance = TOLERANCE[platform]
+            if platform in ("linux", "windows") and case == "drawer" and phase in ("opening", "closing"):
+                # A one-frame offset shifts the panel edge and changes the full-window dimming.
+                threshold, tolerance = 22, 0.06
             rel = Path(case) / f"{phase}.png"
             a, b = reference / rel, candidate / rel
             if not a.is_file() or not b.is_file():

@@ -39,7 +39,27 @@ to retain the same evidence in CI.
 See the [animation baseline SOP](../../../../docs/animation-baseline-sop.md)
 for CI verification, candidate review, and publishing.
 
-## Native motion
+## Desktop motion
+
+Run [Animation baselines](../../../../.github/workflows/animation-baselines.yml)
+with `mode=review` and `platform=linux` or `platform=windows`.
+Each run captures Drawer opening and closing, Switch toggling both ways,
+and Carousel dragging with a mouse and snapping to the next slide.
+Inspect `report.md`, the checkpoint PNGs, and the sampled GIFs.
+
+On Windows, run from Git Bash and set `NSH_BASELINE_BASH` to its Windows path.
+For a local Linux capture with GTK, Xvfb, and xwininfo installed:
+
+```sh
+GDK_BACKEND=x11 GTK_A11Y=none GSETTINGS_BACKEND=memory LC_ALL=C.UTF-8 TZ=UTC \
+  xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' \
+  python scripts/ui-baseline/desktop_motion.py --platform linux
+```
+
+On either platform, `--case drawer`, `--case switch`, or `--case carousel`
+captures one component.
+
+## Mobile motion
 
 Run the source repository workflow with Android or iOS and `mode=motion` to record
 Drawer dismissal and Carousel swipe on the actual host. Use `case=drawer`
