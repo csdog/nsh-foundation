@@ -12,7 +12,7 @@ import time
 
 from PIL import Image, ImageChops, ImageGrab
 
-from animation import DESKTOP_CASES, component_list, sheet_pose
+from animation import DESKTOP_CASES, component_list, drawer_pose, sheet_pose, windows_drawer_pose_gap
 from index import write
 from motion_samples import thumb_center
 from run import ROOT, capture_native, cases, revision
@@ -136,7 +136,7 @@ def record(platform, captures, stopped):
             recordings.append((frames, times, settled.with_name(f"{middle}.png"), box))
     # Encode after sampling so GIF generation cannot delay the next input.
     for recording in recordings:
-        select_middle(*recording)
+        select_middle(*recording, platform)
 
 
 def distance(a, b):
@@ -176,7 +176,7 @@ def select_sheet_middle(frames, destination):
         frames[i].save(samples / f"{i}.png")
 
 
-def select_middle(frames, times, destination, box):
+def select_middle(frames, times, destination, box, platform):
     preview = [frame.resize((320, 225)) for frame in frames]
     if not preview:
         raise RuntimeError(f"No visible frames for {destination}")
@@ -229,6 +229,25 @@ def select_middle(frames, times, destination, box):
     if min(scores[best]) < total * 0.07:
         raise RuntimeError(f"No distinct intermediate frame in {destination}")
     frames[best + 1].save(destination)
+    if platform == "windows" and destination.parent.name == "drawer":
+        # Preserve distinct full-resolution poses on both sides of the chosen
+        # frame so comparison can match the approved panel and backdrop.
+        opened = frames[-1 if destination.stem == "opening" else 0]
+        rest, _ = drawer_pose(opened)
+        alternative = []
+        for i, (frame, score) in enumerate(zip(frames[1:-1], scores)):
+            if i == best or min(score) < total * 0.07:
+                continue
+            pose = drawer_pose(frame)
+            if windows_drawer_pose_gap(pose, pose, frame.width, rest) is not None:
+                alternative.append(i)
+        before = [i for i in alternative if i < best][-3:]
+        after = [i for i in alternative if i > best][:3]
+        if before or after:
+            samples = destination.parent / "samples" / destination.stem
+            samples.mkdir(parents=True, exist_ok=True)
+            for i in before + after:
+                frames[i + 1].save(samples / f"{i + 1}.png")
 
 
 def main():

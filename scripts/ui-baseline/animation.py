@@ -162,18 +162,28 @@ def drawer_pose(image):
     return (int(median(edges)) if len(edges) >= 2 else width), shade
 
 
+def windows_drawer_pose_gap(left, right, width, rest):
+    edge_a, shade_a = left
+    edge_b, shade_b = right
+    panel_width = width - rest
+    span = width - max(edge_a, edge_b) - 8
+    edge_gap, shade_gap = abs(edge_a - edge_b), abs(shade_a - shade_b)
+    if (span < 40 or min(edge_a, edge_b) <= rest + panel_width * 0.08
+            or edge_gap > panel_width * 0.25 or shade_gap > 32):
+        return None
+    return max(edge_gap / (panel_width * 0.25), shade_gap / 32)
+
+
 def align_windows_drawer(left, right, open_frame):
     """Compare the visible panel at matching coordinates during a native slide."""
     with Image.open(open_frame) as open_drawer:
         rest, _ = drawer_pose(open_drawer)
     width, height = left.size
-    edge_a, shade_a = drawer_pose(left)
-    edge_b, shade_b = drawer_pose(right)
-    panel_width = width - rest
-    span = width - max(edge_a, edge_b) - 8
-    if (span < 40 or min(edge_a, edge_b) <= rest + panel_width * 0.08
-            or abs(edge_a - edge_b) > panel_width * 0.25 or abs(shade_a - shade_b) > 32):
+    left_pose, right_pose = drawer_pose(left), drawer_pose(right)
+    if windows_drawer_pose_gap(left_pose, right_pose, width, rest) is None:
         return None
+    edge_a, edge_b = left_pose[0], right_pose[0]
+    span = width - max(edge_a, edge_b) - 8
     # At fractional offsets DirectWrite rasterizes the same glyphs differently.
     panels = tuple(
         frame.crop((edge + 12, 20, edge + span, height - 20)).filter(ImageFilter.GaussianBlur(0.75))
@@ -206,7 +216,7 @@ def match_sheet_sample(reference, selected):
     if reference_edge is None:
         return selected
     nearest = (float("inf"), selected)
-    for path in (selected, *sorted(selected.parent.glob(f"samples/{selected.stem}/*.png"))):
+    for path in recorded_samples(selected):
         with Image.open(path) as frame:
             if frame.size != reference.size:
                 continue
@@ -215,6 +225,25 @@ def match_sheet_sample(reference, selected):
             distance = abs(shade - reference_shade) + abs(panel - reference_panel) + abs(edge - reference_edge)
             if distance < nearest[0]:
                 nearest = (distance, path)
+    return nearest[1]
+
+
+def recorded_samples(selected):
+    return (selected, *sorted(selected.parent.glob(f"samples/{selected.stem}/*.png")))
+
+
+def match_windows_drawer_sample(reference, selected, open_frame):
+    with Image.open(open_frame) as opened:
+        rest, _ = drawer_pose(opened)
+    pose = drawer_pose(reference)
+    nearest = (float("inf"), selected)
+    for path in recorded_samples(selected):
+        with Image.open(path) as frame:
+            if frame.size != reference.size:
+                continue
+            gap = windows_drawer_pose_gap(pose, drawer_pose(frame), frame.width, rest)
+        if gap is not None and gap < nearest[0]:
+            nearest = (gap, path)
     return nearest[1]
 
 
@@ -240,6 +269,12 @@ def compare(platform, component, reference, candidate, output):
             with Image.open(a) as left:
                 left = left.convert("RGB")
             preferred = b
+            drawer_anchor = None
+            if platform == "windows" and case == "drawer" and phase in ("opening", "closing"):
+                anchor = reference / case / "open.png"
+                if anchor.is_file():
+                    drawer_anchor = anchor
+                    b = match_windows_drawer_sample(left, b, anchor)
             if platform in ("linux", "windows") and case == "sheet" and phase in ("opening", "closing"):
                 b = match_sheet_sample(left, b)
             with Image.open(b) as right:
@@ -251,14 +286,12 @@ def compare(platform, component, reference, candidate, output):
             compare_left, compare_right = left, right
             mask_origin = (0, 0)
             pose_missing = False
-            if platform == "windows" and case == "drawer" and phase in ("opening", "closing"):
-                anchor = reference / case / "open.png"
-                if anchor.is_file():
-                    aligned = align_windows_drawer(left, right, anchor)
-                    if aligned is None:
-                        pose_missing = True
-                    else:
-                        compare_left, compare_right, mask_origin = aligned
+            if drawer_anchor is not None:
+                aligned = align_windows_drawer(left, right, drawer_anchor)
+                if aligned is None:
+                    pose_missing = True
+                else:
+                    compare_left, compare_right, mask_origin = aligned
             red, green, blue = ImageChops.difference(compare_left, compare_right).split()
             maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
             mask = maximum.point(lambda level: 255 if level > threshold else 0)
