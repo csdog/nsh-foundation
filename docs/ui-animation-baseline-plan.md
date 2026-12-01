@@ -108,6 +108,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 原有动画的 ADB 传输 | Drawer 录屏中途丢失宿主，紧接着 Carousel 启动时 `adb reverse` 回报设备离线。事后查询时 ADB 已恢复，未触发旧重试条件。设备日志记录到 WebSocket 连接重置，未记录应用崩溃 | `e7c2b46` / `eed2acf` | [Android 测试日志](https://github.com/csdog/nsh-foundation/actions/runs/46678671706/job/142753858470) · [设备日志附件](https://github.com/csdog/nsh-foundation/actions/runs/46678671706/artifacts/15508085102) |
 | 2026-12-01 | Android 已确认的 ADB 离线恢复 | 从原生 JUnit 判断运行中的传输故障。明确故障最多恢复一次，保留两次日志。一旦记录到功能断言失败或宿主崩溃，当前设备离线也不能触发重试。已用固定版本 NSH 报告和 14 个模拟工作流场景验证，待 GitHub Actions 实跑 | `12ab5c2` / `eed2acf` | [源码 PR](https://github.com/csdog/nsh-foundation/pull/2) |
 | 2026-12-01 | Android 离线恢复边界 | 本地已补齐同用例随断线缺失结束帧，以及受管模拟器仍离线而无法导出日志的恢复路径。八个模拟流程与三个 JUnit 场景通过，独立复核完成。等待同一批五端检查结束后推送复审 | `6b19521` 本地 / `eed2acf` | [结束帧审查](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4756938253) · [离线日志审查](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4756938274) |
-| 2026-12-01 | Web Button 持续按压 | 独立分支已补齐两视口、两主题的 RSX 按住截图及释放断言，增加 Rust 和 TSX Run 路径，并验证禁用态按下和释放不触发回调。浏览器探测与已有激活态比对通过，新源码的按压位移和禁用态截图待验证 | `a98b3a1` 本地分支 / `ff9ce6e` 基准草稿 | [既有用例配置](../scripts/ui-baseline/plan.json) |
+| 2026-12-01 | Web Button 持续按压 | 独立分支已补齐两视口、两主题的 RSX 按住截图及释放断言，增加 Rust 和 TSX Run 路径，并验证禁用态按下和释放不触发回调。浏览器探测与已有激活态比对通过，已用一次构建启动按住、禁用和激活三个用例的定向复验 | `a98b3a1` / `ff9ce6e` 基准草稿 | [Web Button 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46686517976) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
