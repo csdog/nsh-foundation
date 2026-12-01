@@ -15,7 +15,7 @@ import time
 
 from PIL import Image, ImageChops, ImageGrab
 
-from animation import DESKTOP_CASES, component_list, drawer_pose, sheet_pose, windows_drawer_pose_gap
+from animation import DESKTOP_CASES, TOLERANCE, component_list, drawer_pose, sheet_pose, windows_drawer_pose_gap
 from index import write
 from motion_samples import thumb_center
 from run import ROOT, capture_native, cases, revision
@@ -33,7 +33,7 @@ class SheetSamplingGap(RuntimeError):
     """Windows sampled backdrop and panel motion on opposite sides of a gap."""
 
 
-def window_capture(platform, title):
+def window_capture(platform, title, sheet_bitblt=False):
     if platform == "linux":
         info = subprocess.check_output(["xwininfo", "-name", title], text=True)
         x, y, width, height = (
@@ -46,7 +46,6 @@ def window_capture(platform, title):
     from ctypes import wintypes as win
 
     user = ctypes.WinDLL("user32", use_last_error=True)
-    gdi = ctypes.WinDLL("gdi32", use_last_error=True)
 
     def bind(dll, name, result, *arguments):
         call = getattr(dll, name)
@@ -57,6 +56,20 @@ def window_capture(platform, title):
     user.SetProcessDPIAware()
     find = bind(user, "FindWindowW", win.HWND, win.LPCWSTR, win.LPCWSTR)
     client_rect = bind(user, "GetClientRect", win.BOOL, win.HWND, ctypes.POINTER(win.RECT))
+    hwnd, rect = find(None, title), win.RECT()
+    if not hwnd or not client_rect(hwnd, ctypes.byref(rect)):
+        raise RuntimeError(f"Cannot locate the window {title!r}")
+
+    if sheet_bitblt:
+        def capture_bitblt(sample):
+            sample["bitblt_start_ns"] = time.perf_counter_ns()
+            try:
+                return ImageGrab.grab(window=hwnd)
+            finally:
+                sample["bitblt_end_ns"] = time.perf_counter_ns()
+        return capture_bitblt
+
+    gdi = ctypes.WinDLL("gdi32", use_last_error=True)
     print_window = bind(user, "PrintWindow", win.BOOL, win.HWND, win.HDC, win.UINT)
     create_dc = bind(gdi, "CreateCompatibleDC", win.HDC, win.HDC)
     delete_dc = bind(gdi, "DeleteDC", win.BOOL, win.HDC)
@@ -64,9 +77,6 @@ def window_capture(platform, title):
                          ctypes.POINTER(ctypes.c_void_p), win.HANDLE, win.DWORD)
     select = bind(gdi, "SelectObject", win.HGDIOBJ, win.HDC, win.HGDIOBJ)
     delete_bitmap = bind(gdi, "DeleteObject", win.BOOL, win.HGDIOBJ)
-    hwnd, rect = find(None, title), win.RECT()
-    if not hwnd or not client_rect(hwnd, ctypes.byref(rect)):
-        raise RuntimeError(f"Cannot locate the window {title!r}")
     width, height = rect.right, rect.bottom
     # BITMAPINFOHEADER for a top-down 32-bit BGRX DIB.
     info = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
@@ -84,12 +94,12 @@ def window_capture(platform, title):
             try:
                 # Match NSH's client-only DWM capture and exclude taskbar overlays.
                 if sample is not None:
-                    sample["print_window_start_ns"] = time.monotonic_ns()
+                    sample["print_window_start_ns"] = time.perf_counter_ns()
                 try:
                     printed = print_window(hwnd, dc, 0x1 | 0x2)
                 finally:
                     if sample is not None:
-                        sample["print_window_end_ns"] = time.monotonic_ns()
+                        sample["print_window_end_ns"] = time.perf_counter_ns()
                 if not printed:
                     raise ctypes.WinError(ctypes.get_last_error())
                 pixels = ctypes.string_at(bits, width * height * 4)
@@ -104,28 +114,41 @@ def window_capture(platform, title):
     return capture
 
 
-def capture_transition(platform, title, marker, finish, destination, stopped):
+def check_bitblt_endpoint(native, desktop, destination):
+    desktop.save(destination)
+    with Image.open(native) as screenshot:
+        if screenshot.size != desktop.size:
+            raise RuntimeError(f"BitBlt client size {desktop.size} differs from {native.name}: {screenshot.size}")
+        red, green, blue = ImageChops.difference(screenshot.convert("RGB"), desktop.convert("RGB")).split()
+    highest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    threshold, tolerance = TOLERANCE["windows"]
+    ratio = sum(highest.histogram()[threshold + 1:]) / (desktop.width * desktop.height)
+    if ratio > tolerance:
+        raise RuntimeError(f"BitBlt client differs from {native.name} by {ratio:.3%} (limit {tolerance:.1%})")
+
+
+def capture_transition(platform, title, marker, finish, destination, stopped, sheet_bitblt=False):
     trace = [] if platform == "windows" and destination.parent.name == "sheet" else None
 
     def sample(kind):
         if trace is None:
             return grab(), None
         row = {"sample": len(trace) + 1, "kind": kind, "status": "capture-error",
-               "acquire_start_ns": time.monotonic_ns()}
+               "acquire_start_ns": time.perf_counter_ns()}
         trace.append(row)
         try:
             frame = grab(row)
             row["status"] = "captured"
             return frame, row
         finally:
-            row["acquire_end_ns"] = time.monotonic_ns()
+            row["acquire_end_ns"] = time.perf_counter_ns()
 
     try:
         while not marker.exists() and not stopped.wait(0.01):
             pass
         if not marker.exists():
             raise RuntimeError(f"Missing start frame for {destination.parent.name}/{destination.stem}")
-        grab = window_capture(platform, title)
+        grab = window_capture(platform, title, sheet_bitblt)
         region_path = next(destination.parent.glob("region_*.png"), None)
         box = None
         if region_path:
@@ -158,6 +181,10 @@ def capture_transition(platform, title, marker, finish, destination, stopped):
                 row["changed"] = int(bool(ImageChops.difference(last, small).getbbox()))
                 row["retained_frame"] = len(frames)
             for native, desktop in ((marker, frames[0]), (finish, frames[-1])):
+                if sheet_bitblt:
+                    actual = destination.with_name(f"{destination.stem}-captured-{native.name}")
+                    check_bitblt_endpoint(native, desktop, actual)
+                    continue
                 with Image.open(native) as screenshot:
                     if screenshot.size != desktop.size:
                         raise RuntimeError(f"Captured the wrong window size for {native}")
@@ -165,6 +192,8 @@ def capture_transition(platform, title, marker, finish, destination, stopped):
                 observed = desktop.convert("L").resize(expected.size)
                 if distance(expected, observed) > 4 * expected.width * expected.height:
                     raise RuntimeError(f"The desktop display does not match {native}")
+        elif sheet_bitblt:
+            raise RuntimeError(f"Missing BitBlt samples or end marker for {destination.stem}")
         return frames, times, destination, box
     finally:
         if trace is not None:
@@ -172,13 +201,14 @@ def capture_transition(platform, title, marker, finish, destination, stopped):
             with path.open("w", newline="", encoding="utf-8") as file:
                 writer = csv.DictWriter(file, (
                     "sample", "kind", "status", "acquire_start_ns", "print_window_start_ns",
-                    "print_window_end_ns", "acquire_end_ns", "changed", "retained_frame",
+                    "print_window_end_ns", "bitblt_start_ns", "bitblt_end_ns",
+                    "acquire_end_ns", "changed", "retained_frame",
                 ))
                 writer.writeheader()
                 writer.writerows(trace)
 
 
-def record(platform, captures, stopped):
+def record(platform, captures, stopped, sheet_bitblt=False):
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
     recordings = []
     for case, _, _, settled in captures:
@@ -186,7 +216,7 @@ def record(platform, captures, stopped):
             marker = settled.with_name(f"{start}.png")
             finish = settled.with_name(f"{end}.png")
             destination = settled.with_name(f"{middle}.png")
-            recordings.append(capture_transition(platform, title, marker, finish, destination, stopped))
+            recordings.append(capture_transition(platform, title, marker, finish, destination, stopped, sheet_bitblt))
     # Encode after sampling so GIF generation cannot delay the next input.
     sampling_gaps = []
     for recording in recordings:
@@ -324,10 +354,10 @@ def select_middle(frames, times, destination, box, platform):
                 frames[i + 1].save(samples / f"{i + 1}.png")
 
 
-def capture_motion(platform, captures):
+def capture_motion(platform, captures, sheet_bitblt=False):
     stopped = Event()
     with ThreadPoolExecutor(max_workers=1) as recorder:
-        recording = recorder.submit(record, platform, captures, stopped)
+        recording = recorder.submit(record, platform, captures, stopped, sheet_bitblt)
         try:
             capture_native(platform, captures, None, motion=True)
         finally:
@@ -339,7 +369,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "windows"), required=True)
     parser.add_argument("--case", type=lambda value: component_list(value, DESKTOP_CASES))
+    parser.add_argument("--sheet-bitblt", action="store_true", help="Probe Pillow HWND client capture for Windows Sheet")
     args = parser.parse_args()
+    if args.sheet_bitblt and (args.platform != "windows" or args.case != ["sheet"]):
+        parser.error("--sheet-bitblt requires --platform windows --case sheet")
     output = ROOT / "target" / "ui-motion" / args.platform
     captures = []
     for route in cases():
@@ -350,6 +383,9 @@ def main():
                 marker.unlink()
             for sample in folder.glob("samples/*/*.png"):
                 sample.unlink()
+            if args.platform == "windows" and route.name == "sheet":
+                for endpoint in folder.glob("*-captured-*.png"):
+                    endpoint.unlink()
             for phase in DESKTOP_CASES[route.name]:
                 (folder / f"{phase}.png").unlink(missing_ok=True)
                 (folder / f"{phase}.gif").unlink(missing_ok=True)
@@ -360,7 +396,7 @@ def main():
     first_sheet = output / "first-attempt" / "sheet"
     recovered_sheet = False
     try:
-        capture_motion(args.platform, captures)
+        capture_motion(args.platform, captures, args.sheet_bitblt)
     except SheetSamplingGap as error:
         sheet_capture = next(capture for capture in captures if capture[0].name == "sheet")
         folder = sheet_capture[-1].parent
@@ -372,10 +408,13 @@ def main():
         folder.mkdir()
         print(f"Retrying Windows Sheet capture once: {error}", file=sys.stderr)
         case, size, theme, settled = sheet_capture
-        capture_motion(args.platform, [(replace(case, state="sheet-desktop-motion-retry"), size, theme, settled)])
+        capture_motion(args.platform, [(replace(case, state="sheet-desktop-motion-retry"), size, theme, settled)],
+                       args.sheet_bitblt)
         recovered_sheet = True
 
     report = [f"# {args.platform} animation checkpoints", "", f"Source commit: `{revision(ROOT)}`", ""]
+    if args.sheet_bitblt:
+        report.extend(["Window capture: Pillow HWND BitBlt", ""])
     if recovered_sheet:
         report.extend(["Windows Sheet was captured again after a sampling gap.",
                        "[Initial sampling evidence](first-attempt/sheet/sampling-gap.txt)", ""])
@@ -388,10 +427,13 @@ def main():
             if not path.is_file():
                 raise SystemExit(f"Missing {case.name}/{phase}")
             report.append(f"- [{phase}]({case.name}/{path.name})")
-        for _, phase, _ in TRANSITIONS[case.name]:
+        for start, phase, end in TRANSITIONS[case.name]:
             report.append(f"- [Recorded {phase} frames]({case.name}/{phase}.gif)")
             if args.platform == "windows" and case.name == "sheet":
                 report.append(f"- [{phase} window capture times]({case.name}/{phase}-grabs.csv)")
+            if args.sheet_bitblt:
+                report.append(f"- [{phase} captured start]({case.name}/{phase}-captured-{start}.png)")
+                report.append(f"- [{phase} captured end]({case.name}/{phase}-captured-{end}.png)")
         report.append("")
     write(output / "report.md", report)
 

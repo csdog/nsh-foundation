@@ -43,6 +43,10 @@ Windows 若在相邻采样中分别观察到遮罩和面板变化，且间隔跨
 Windows Sheet 的 `opening-grabs.csv` 和 `closing-grabs.csv` 使用单调时钟记录每次采集与
 `PrintWindow` 调用的起止时间，也保留未输出到 GIF 的重复帧。用调用耗时和相邻调用间隔判断
 采样是否被窗口读取拖慢，再用 `changed` 列观察同一画面停留多久。
+Windows Sheet 可用 `python scripts/ui-baseline/desktop_motion.py --platform windows --case sheet --sheet-bitblt`
+单独诊断 Pillow 的窗口客户区采集。CSV 使用高精度单调时间，另存原始端点供复核。
+采集画面尺寸须与对应原生端点一致，RGB 最大通道差值超过 8 的像素占比须不超过 0.5%。
+端点通过后，再用原有选帧规则检查真实过渡。
 
 ## 复验与审核
 
