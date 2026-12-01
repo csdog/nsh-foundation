@@ -35,6 +35,7 @@ CASES = {
 }
 PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "inner-settled", "settled")
 ANDROID_SHEET_BATCH = {"drawer", "carousel", "carousel-last-edge", "sheet", "switch-normal", "switch-reduced"}
+ANDROID_SHEET_BATCH_WITH_NESTED = ANDROID_SHEET_BATCH | {"carousel-nested"}
 SHEET_FRAME_FAILURE = "sheet has fewer than two distinct intermediate changes"
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
@@ -732,8 +733,10 @@ def main():
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
-    if (args.platform == "android" and sys.platform == "linux" and set(selected) == ANDROID_SHEET_BATCH
-            and set(motion_counts) == ANDROID_SHEET_BATCH and motion_counts["sheet"] == 1
+    selected_batch = set(selected)
+    if (args.platform == "android" and sys.platform == "linux"
+            and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)
+            and set(motion_counts) == selected_batch and motion_counts["sheet"] == 1
             and failures == [SHEET_FRAME_FAILURE] and not unusable and transport_exit is None
             and passing_motion_junit(junit, selected)):
         gap = sheet_opening_gap(output / "sheet")
