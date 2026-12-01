@@ -59,26 +59,29 @@ def record(platform, captures, stopped):
             if not marker.exists():
                 return
             bounds = window_bounds(platform, title)
+            region_path = next(settled.parent.glob("region_*.png"), None)
+            box = None
+            if region_path:
+                x, y, width, height = map(int, region_path.stem.split("_")[1:])
+                box = (x, y, x + width, y + height)
             frames, times = [], []
             first = time.monotonic()
             last = None
             finish = settled.with_name(f"{end}.png")
             while not finish.exists() and not stopped.is_set():
-                frame = ImageGrab.grab(bbox=bounds).convert("RGB")
+                frame = ImageGrab.grab(bbox=bounds)
                 # Drop identical frames while preserving each distinct pose and timestamp.
-                small = frame.resize((320, 225)).convert("L")
+                small = frame.crop(box) if box else frame.resize((160, 112), Image.Resampling.BILINEAR)
                 if last is None or ImageChops.difference(last, small).getbbox():
                     frames.append(frame)
                     times.append(time.monotonic() - first)
                     last = small
                 if time.monotonic() - first > 20:
                     raise RuntimeError(f"Timed out sampling {case.name}/{middle}")
-                stopped.wait(0.012)
+                stopped.wait(0.004)
             if finish.exists() and frames:
-                frames.append(ImageGrab.grab(bbox=bounds).convert("RGB"))
+                frames.append(ImageGrab.grab(bbox=bounds))
                 times.append(time.monotonic() - first)
-            region_path = next(settled.parent.glob("region_*.png"), None)
-            region = tuple(map(int, region_path.stem.split("_")[1:])) if region_path else None
             if finish.exists() and frames:
                 for native, desktop in ((marker, frames[0]), (finish, frames[-1])):
                     with Image.open(native) as screenshot:
@@ -88,14 +91,14 @@ def record(platform, captures, stopped):
                     observed = desktop.convert("L").resize(expected.size)
                     if distance(expected, observed) > 4 * expected.width * expected.height:
                         raise RuntimeError(f"The desktop display does not match {native}")
-            select_middle(frames, times, settled.with_name(f"{middle}.png"), region)
+            select_middle(frames, times, settled.with_name(f"{middle}.png"), box)
 
 
 def distance(a, b):
     return sum(level * count for level, count in enumerate(ImageChops.difference(a, b).histogram()))
 
 
-def select_middle(frames, times, destination, region):
+def select_middle(frames, times, destination, box):
     preview = [frame.resize((320, 225)) for frame in frames]
     if not preview:
         raise RuntimeError(f"No visible frames for {destination}")
@@ -105,9 +108,7 @@ def select_middle(frames, times, destination, region):
                     loop=0)
     if len(frames) < 3:
         raise RuntimeError(f"No visible animation in {destination}")
-    if region:
-        x, y, width, height = region
-        box = (x, y, x + width, y + height)
+    if box:
         cropped = [frame.crop(box).convert("L") for frame in frames]
     else:
         cropped = [frame.convert("L") for frame in preview]
