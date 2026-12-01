@@ -170,5 +170,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 下一次 Sheet 诊断 | 发布后 Android 复验取到 Runner 后，已启动一次独立任务。同时采集录屏控制与 FrameTimeline，并查询 Carousel 取消所需的 Perfetto 输入事件数据源是否可用 | `58d3cc0` / `7f10de3` | [同批诊断](https://github.com/csdog/nsh-foundation/actions/runs/46712262255) |
 | 2026-12-01 | Windows Dialog 和 Dropdown Menu 复拍 | 两轮合计 16 项原生断言通过，七张截图两轮及候选完全一致。浅色菜单仅标题文字抗锯齿的 7 个像素变化，保持逐像素门禁。下一批 Windows 表单采集合并复拍此菜单场景，共用一次构建 | `3292e26` / `761466e` 基准草稿 | [复拍报告](https://github.com/csdog/nsh-foundation/actions/runs/46704436196/artifacts/15522046606) |
 | 2026-12-01 | Windows 菜单复拍与表单批次已启动 | 从已合并源码接入可选静态用例。菜单展开和 Checkbox、Input、Select 五个用例共用一次构建，每轮十二张，保持逐像素门禁 | `bdeac26` / `7f10de3` | [Windows 合批复拍](https://github.com/csdog/nsh-foundation/actions/runs/46712127446) |
+| 2026-12-01 | 源码合并后的 Web 默认检查 | 源码合并触发的 Web 静态检查通过。日志确认该运行固定到发布前的基准，新增 24 张仍由发布后的定向复验核对 | `487cab9` / `eed2acf` | [默认 Web 检查](https://github.com/csdog/nsh-foundation/actions/runs/46710263928) · [新基准定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177407) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
