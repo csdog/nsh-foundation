@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 两轮取得有效入场和关闭帧。入场复验通过，关闭差异 0.693%，仍超出 0.5% 门槛。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍。iOS 外层手势调整后首轮通过，内层四帧与历史证据完全一致，外层移动约 71.3 点，等待同一提交的独立复拍。Android 已用系统 trace 验证取消、正常抬手和无移动三组事件，无移动按住期间的轮播区域与前后状态逐像素一致。iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 18 张、Android 12 张、Windows 17 张和 iOS 8 张，共 55 张逐像素复拍一致且通过画面审核。候选已整理，待对应源码合并后入库。Windows 浅色展开菜单的首拍和复拍相差 7 像素，正按同一源码独立采集首拍。iOS Input 已确认键盘自动大写，待真实硬件首键复验。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 18 张、Android 12 张、Windows 18 张和 iOS 8 张，共 56 张通过逐像素复验与画面审核，待源码合并后入库。Windows 浅色菜单采用两个独立作业中逐字节一致的首拍，保留同一作业首拍和复拍相差 7 像素的证据。iOS Input 已确认键盘自动大写，正在模拟器复验硬件首键。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -269,5 +269,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 下一批移动端本地整合 | 两项 iOS 测试修正已合入待审的本地分支。10 组入口、时钟、主题与减少动态效果检查通过，等待各自模拟器采集后再决定是否一并提交 | `0c13db2` 本地整合 | [嵌套 Carousel 的 iOS 模拟器任务](https://github.com/csdog/nsh-foundation/actions/runs/46737672336) · [Input 的 iOS 模拟器任务](https://github.com/csdog/nsh-foundation/actions/runs/46742377022) |
 | 2026-12-01 | iOS 嵌套 Carousel 首次停留后抬手 | 原生采集通过，保留 97 张原始帧和 13 次画面变化。按住、松手与内层稳定时序可核对，四个内层检查点和此前两组图片逐像素一致。外层移动约 71.3 点。已启动同一提交的独立任务，仍按 3% 门槛逐帧比对 | `61d858d` / `7f10de3` | [首轮原始报告](https://github.com/csdog/nsh-foundation/actions/runs/46737672336/artifacts/15538977924) · [独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46743887015) |
 | 2026-12-01 | Android 模拟器就绪候选 | 本地验证了 ADB 连接、系统服务、用户解锁连续探测，以及探测超时和既有重试上限。候选在独立分支，先看 PR #3 同一提交的定向复跑结果 | `8c037ce` 本地候选 | [原始环境失败证据](https://github.com/csdog/nsh-foundation/actions/runs/46737879854/artifacts/15539156772) |
+| 2026-12-01 | PR #3 Windows 动画复核 | 对当前提交的原始采集附件运行相同逐帧比对脚本，Drawer、Switch 和 Carousel 共 13 个检查点全部通过，最大差异 0.472%。CI 的正式比对仍待矩阵采集结束 | `fc0d915` / `7f10de3` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46737879854/artifacts/15540420476) |
+| 2026-12-01 | Windows 浅色菜单同阶段验收 | 两个独立作业使用同一源码和基准，浅色与深色原生用例均通过。新旧首拍各逐字节一致，原作业浅色跨阶段仍相差 7 像素。菜单全量可见并通过画面审核，浅色一张已整理到本地候选 | `bdeac26` / `7f10de3`，候选 `f909eed` | [原始首拍及复拍](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) · [独立首拍](https://github.com/csdog/nsh-foundation/actions/runs/46738549202/artifacts/15537524135) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
