@@ -186,5 +186,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android ADB 重试路径排查 | 两次失败留下相同的模拟器日志和 QEMU 进程。ADB 短暂重连后重试复用了同一实例，约 20 秒后再次掉线。拟在验证为传输故障时重启受管模拟器，仅重试一次并保留真实断言和崩溃检查 | `487cab9` | [受影响作业](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930954) |
 | 2026-12-01 | Windows 已发布动画复验 | 正式采集与比对通过。本地独立回放 13 个检查点，最大差异 0.299%。Sheet 的未发布证据仍由单独的定向任务验收 | `487cab9` / `7f10de3` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870931328) |
 | 2026-12-01 | 首批复验的运行器修复 | 合批修复 Linux XTEST 依赖和 Android 受管模拟器重启。模拟了已观测掉线、日志缺失、宿主崩溃、重启失败和其他设备，保留一次重试上限。独立只读复审通过，实际重启待 CI | `b7c911a` | [Android 首轮日志](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930954) |
+| 2026-12-01 | 运行器修复提交 PR | Linux XTEST 与 Android 掉线恢复合为一个 PR，并包含本轮计划进度。iOS 静态第二次排队也未取得 Runner，GitHub 检查注明 macOS ARM64 容量受限。现有动画定向重试继续排队 | `966d1b2` / `7f10de3` | [运行器修复 PR](https://github.com/csdog/nsh-foundation/pull/3) · [iOS 静态作业](https://github.com/csdog/nsh-foundation/actions/runs/46711178017/job/142882283645) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
