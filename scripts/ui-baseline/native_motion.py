@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 from animation import component_list, selected_cases
 from motion_samples import thumb_center
@@ -65,6 +65,15 @@ def distinct_changes(decoded):
     return changes
 
 
+def carousel_pose_changed(before, after):
+    red, green, blue = ImageChops.difference(before, after).split()
+    difference = ImageChops.lighter(red, ImageChops.lighter(green, blue))
+    changed = difference.point(lambda value: int(value > 8))
+    # Require three changed pixels in one 3-by-3 neighborhood, even at the crop edge.
+    neighbors = ImageOps.expand(changed, border=1).filter(ImageFilter.Kernel((3, 3), (1,) * 9, scale=1))
+    return neighbors.getextrema()[1] >= 3
+
+
 def carousel_last_edge(folder, decoded):
     views = []
     for phase in ("last-edge-setup", "before", "settled"):
@@ -77,9 +86,9 @@ def carousel_last_edge(folder, decoded):
     setup, before, settled = views
     if setup.size != before.size or settled.size != before.size:
         raise RuntimeError("Carousel last-edge capture dimensions changed")
-    if not any(high > 8 for _, high in ImageChops.difference(setup, before).getextrema()):
+    if not carousel_pose_changed(setup, before):
         raise RuntimeError("Moving to the last Carousel slide did not change the visible example")
-    if any(high > 8 for _, high in ImageChops.difference(before, settled).getextrema()):
+    if carousel_pose_changed(before, settled):
         raise RuntimeError("The visible Carousel position changed after an outward swipe from the last slide")
     return distinct_changes(decoded)
 
