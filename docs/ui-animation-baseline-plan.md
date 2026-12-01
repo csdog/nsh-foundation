@@ -56,7 +56,7 @@ P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补�
 
 已在独立分支验证采样检查原型。合成 H.264 录屏覆盖了真实缺帧、补帧重复画面和计数错误。Native Shell 0.7 的真实时钟无界面测试确认计数器会更新并按时停止。模拟器试点须确认计数器在原生弹层前后均可见，并在普通 Sheet 录屏中采到中间帧，再启用减少动态效果和反向用例。
 
-Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束时间和画面重复情况。入场关键处一次调用约 110 毫秒，两次相邻采样相隔约 125 毫秒。入场过渡附近连续四次抓取均得到不同画面。下一步用高精度时钟验证替代采集路径的端点一致性和帧间隔。两轮都采到可配对的姿态后，再按既有阈值审核并入库。 [Windows 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420)
+Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束时间和画面重复情况。入场关键处一次调用约 110 毫秒，两次相邻采样相隔约 125 毫秒。BitBlt 的采样间隔中位数为 15.8 毫秒，实际窗口图为纯白，未通过端点校验。下一步验证 Windows Graphics Capture 能否直接读取合成帧，并按相同阈值核对端点和帧间隔。两轮都采到可配对的姿态后再审核入库。 [PrintWindow 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) · [BitBlt 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46689992937/artifacts/15514665313)
 
 Android 15 的系统输入命令支持 `ACTION_CANCEL`。候选应从按下到取消使用同一条系统输入路径，并同时核对取消事件、轮播位移和稳定状态。 [Android 15 输入命令源码](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#L611-L658)
 
@@ -126,5 +126,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | iOS Switch 与 Carousel 末张外滑复拍 | 十个检查点两轮均通过，最大差异为 0.174%，已加入草稿。第二轮 Sheet 入场捕获到有效中间帧，关闭仍缺帧，两项尚无可复拍基准 | `be44e13` / `eed2acf`，草稿 `761466e` | [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
 | 2026-12-01 | 纵向嵌套 Carousel 外层滑动 | 原生截图和录屏均须显示 Forest 锚点上移至少 24 点，且录屏时间顺序正确。反向测试和独立复审通过。已启动 Android 三用例的一次实拍以校准坐标，嵌套用例此次先验采集，首张切换与末张外滑按固定基准比对。iOS 松手帧仍待核验 | `1912e47` / `761466e` 基准草稿 | [Android 定向实拍](https://github.com/csdog/nsh-foundation/actions/runs/46694557650) |
 | 2026-12-01 | Button 链接按住反馈 | 对照 Nova 链接样式后，本地修复链接的 1 点位移。缓存浏览器验证桌面和手机松开后只触发一次原地址，四张已有按住图逐像素一致。独立复审通过，新构建已启动定向验证 | `9eb3c7f` / `761466e` 基准草稿 | [Cursor 复审](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4757518032) · [Web 定向验证](https://github.com/csdog/nsh-foundation/actions/runs/46694887829) |
+| 2026-12-01 | 新源码 PR 的 Web 验证 | 静态 Actions 通过。25 个已发布动画检查点均通过本地复核，最大像素差异为 0.073% | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46692792150) · [Web 动画实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656280) |
+| 2026-12-01 | Dialog 和 Dropdown Menu 第一次原生采集 | Linux 已启动一次构建和两轮复拍，同时验证四个候选的焦点、菜单边缘定位和子菜单选择。Windows 与移动端按首轮结果分批复验 | `b49b29c` / `761466e` 基准草稿 | [Linux 定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46695409628) |
+| 2026-12-01 | Windows Sheet BitBlt 实测 | 原生交互测试通过。143 次抓取仅记录初始一帧变化，1028×749 的首帧完全为白色，与相同端点差异 5.420%，超过 0.5% 阈值 | `7005616` / `eed2acf` | [Windows 原始试验](https://github.com/csdog/nsh-foundation/actions/runs/46689992937) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
