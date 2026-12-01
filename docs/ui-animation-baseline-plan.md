@@ -27,9 +27,9 @@
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
 | Windows | 18 张两轮逐像素一致，待入库。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | 两轮均采到真实开关过程。端点一致，关闭中间帧差异为 0.225%，入场采样姿态不匹配，待提高采样密度 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
 | Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
-| iOS | 14 张两轮逐像素一致，待入库。Button 禁用态已启动定向复验 | 首轮开关录屏已生成，缺少有效中间帧 | 录屏就绪确认在首轮生效。Switch 两种模式及 Carousel 末张外滑首轮通过，等待复拍 |
+| iOS | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 首轮开关录屏已生成，缺少有效中间帧 | 录屏就绪确认在首轮生效。Switch 两种模式及 Carousel 末张外滑首轮通过，复拍已启动 |
 
-基准草稿 PR 已收录五端的 86 张静态截图，以及 Web、Linux、Android 的 28 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
+基准草稿 PR 已收录五端的 88 张静态截图，以及 Web、Linux、Android 的 28 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
 
 ## 实施顺序
 
@@ -110,5 +110,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 离线恢复边界 | 本地已补齐同用例随断线缺失结束帧，以及受管模拟器仍离线而无法导出日志的恢复路径。八个模拟流程与三个 JUnit 场景通过，独立复核完成。等待同一批五端检查结束后推送复审 | `6b19521` 本地 / `eed2acf` | [结束帧审查](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4756938253) · [离线日志审查](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4756938274) |
 | 2026-12-01 | Web Button 持续按压 | 独立分支已补齐两视口、两主题的 RSX 按住截图及释放断言，增加 Rust 和 TSX Run 路径，并验证禁用态按下和释放不触发回调。浏览器探测与已有激活态比对通过，已用一次构建启动按住、禁用和激活三个用例的定向复验 | `a98b3a1` / `ff9ce6e` 基准草稿 | [Web Button 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46686517976) |
 | 2026-12-01 | 当前源码 PR 的 Web 动画 | Drawer、Switch、Carousel 的 25 个检查点均与固定基准比对通过，最大像素差异为 0.086% | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Web 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311329) |
+| 2026-12-01 | iOS Button 禁用态 | 浅色与深色均通过两轮逐像素比对，且实拍已确认禁用按钮可见。两张截图已加入基准草稿 | `d1f4cbd` / `eed2acf`，草稿 `33f088d` | [iOS 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46675256199) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
