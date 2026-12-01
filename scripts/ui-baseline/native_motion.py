@@ -455,9 +455,14 @@ def recapture_sheet(output, device, evidence):
     followup = evidence / "repeat"
     initial.mkdir()
     followup.mkdir()
-    for name in ("native-test.xml", "report.md"):
-        shutil.copy2(output / name, initial / name)
-    (output / "sheet").rename(initial / "sheet")
+    current_sheet = output / "sheet"
+    shutil.copy2(output / "native-test.xml", initial / "native-test.xml")
+    shutil.copytree(current_sheet, initial / "sheet")
+    first_report = (output / "report.md").read_text()
+    for case in ANDROID_SHEET_BATCH - {"sheet"}:
+        path = Path(os.path.relpath(output / case, initial)).as_posix()
+        first_report = first_report.replace(f"]({case}/", f"]({path}/")
+    (initial / "report.md").write_text(first_report)
     runner = subprocess.Popen([
         sys.executable, str(Path(__file__).resolve()), "--platform", "android", "--device", device,
         "--case", "sheet", "--output", str(followup),
@@ -484,7 +489,14 @@ def recapture_sheet(output, device, evidence):
     selected.mkdir()
     for phase in ("before", "opening", "settled"):
         shutil.copy2(retry / "sheet" / f"{phase}.png", selected / f"{phase}.png")
-    selected.rename(output / "sheet")
+    backup = followup / "original-sheet"
+    current_sheet.rename(backup)
+    try:
+        selected.rename(current_sheet)
+    except OSError:
+        backup.replace(current_sheet)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
 
 
 def main():
@@ -596,7 +608,6 @@ def main():
         gap = sheet_opening_gap(output / "sheet")
         if gap is not None:
             (output / "report.md").write_text("\n".join([*report, "", "## Failures", "", f"- {SHEET_FRAME_FAILURE}"]) + "\n")
-            report = [line for line in report if not line.startswith("| sheet |")]
             report += ["", "## Android Sheet follow-up", "",
                        f"One opening pose was bracketed by endpoint frames with an adjacent original PTS gap of {gap * 1000:.3f} ms."]
             print(f"Recording Android Sheet once more after a {gap * 1000:.3f} ms gap beside its only opening pose.",
@@ -609,6 +620,7 @@ def main():
                 failures.append(f"Sheet follow-up failed: {error}")
             else:
                 failures.clear()
+                report = [line for line in report if not line.startswith("| sheet |")]
                 report.append("The second capture passed the original native motion checks and supplies the Sheet comparison frames.")
             if evidence is not None:
                 for path, label in (("first-attempt/report.md", "First capture report"),
