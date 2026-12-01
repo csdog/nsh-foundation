@@ -172,7 +172,10 @@ jobs:
         run: |
           args=("$BASELINE_MODE" --platform "$BASELINE_PLATFORM" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
           if [[ -n "$BASELINE_CASE" ]]; then
-            args+=(--case "$BASELINE_CASE")
+            IFS=, read -r -a cases <<< "$BASELINE_CASE"
+            for fixture in "${cases[@]}"; do
+              args+=(--case "$fixture")
+            done
           fi
           if [[ -n "$BASELINE_COMPONENT" ]]; then
             args+=(--component "$BASELINE_COMPONENT")

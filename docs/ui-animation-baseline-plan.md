@@ -1,0 +1,52 @@
+# UI 与动画基准对齐计划
+
+更新于 2026-12-01。覆盖 Linux、Windows、Android、iOS，以及 Web 的桌面和手机视口。对照 Compose Foundation 的用例定义、采集证据和验收流程。各平台使用自己的已审核基准，跨平台核对逻辑尺寸、布局、状态、输入行为和动画过程。 [Compose Foundation 验收 SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md)
+
+## 当前进度
+
+下表统计基准仓库提交 `eed2acf` 中已发布的 PNG。截图张数记录证据规模。组件覆盖以实际列出的用例和状态为准。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/animations/Index.md)
+
+| 平台 | 静态截图 | 动画帧 | 已发布的动画场景 |
+| --- | ---: | ---: | --- |
+| Web | 316 | 25 | Drawer 普通与减少动态效果、Switch 普通与减少动态效果、Carousel 拖动与吸附 |
+| Linux | 16 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
+| Windows | 16 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
+| Android | 20 | 6 | Drawer 滑动关闭、Carousel 滑动切页 |
+| iOS | 20 | 8 | Drawer 滑动关闭、Carousel 滑动切页，含按住阶段 |
+| 合计 | 388 | 65 | |
+
+- **静态基准**已覆盖 Web 组件主预览及部分交互状态。四个原生端共用八个默认场景，Android 和 iOS 各有两个额外的手势后稳定态。浅色与深色均进入静态矩阵。源码合并后，`main` 的 Web 静态检查已通过。 [静态用例配置](../scripts/ui-baseline/plan.json) · [合并后检查](https://github.com/csdog/nsh-foundation/actions/runs/46641504506)
+- **动画比对**在合并前已通过 Web、Android、iOS 的 Actions 检查。Linux 的固定版本验证通过。Windows 的独立 Actions 采集在最终比对器中重放通过，旧比对器的失败记录保留。 [合并前检查](https://github.com/csdog/nsh-foundation/actions/runs/46625290241) · [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46606413036) · [Windows 采集与复验说明](https://github.com/csdog/nsh-foundation-baselines/pull/3)
+- **五端联合复验**已启动。运行固定在源码 `028bdcd` 和基准 `eed2acf`。 [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811)
+
+## 实施顺序
+
+| 阶段 | 计划 | 状态与完成条件 |
+| --- | --- | --- |
+| P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 验证中。五端均有结果后更新进度。失败时记录用例和报告，并区分渲染差异、交互失败和 Runner 故障。 |
+| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 待实施。逐项核对已有截图，复用同状态基准。新增案例重复采集并审核，入库后再纳入必检。 |
+| P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | 待实施。以触发为时间零点，保留起始、至少一个可验证的中间帧、终点和稳定态，检查位移、遮罩和稳定时间。 |
+| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | 待实施。分别记录适用输入、实际位移、最终状态和页面滚动；有手势的用例保留原始录屏或采样 GIF。 |
+| P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。先用 Drawer 入场和 Switch 切换试验。 | 待验证。两轮独立运行能推进指定时间并得到可比的中间帧后，将适用用例迁移到固定时间采样。现阶段继续采集原生窗口。 |
+
+## PR 协作和测试批次
+
+- Codex 主会话管理源码仓库和基准仓库的全部相关 PR，接续已有 PR，记录目标分支、当前 SHA、审查和 CI 结果。主会话负责建立 PR、合并和发布。
+- 子代理使用 `cursor-pr-roles` 分工，在独立工作区完成实现、验证或独立审查。交接时提供冻结的 SHA、改动范围、验证证据和未解决事项。主会话汇总 Cursor Bugbot 与 Security Review 对当前 SHA 的结论后处理发现。
+- 每个组件先补齐同一批次的相关状态、主题和输入，再集中采集。优先复用已有 Runner、测试驱动、采集脚本和报告。尽量让同一平台的一次构建覆盖批次内的用例，按失败平台或组件定向复验。
+- 共用采集机制、依赖同一实现的用例可进入同一个 PR。静态和动画需要独立审核，或改动有单独的风险与回滚范围时再拆分。冻结一批改动后再推送，减少重复触发完整矩阵。
+
+## 验收和进度更新
+
+1. **先定用例。** 记录组件、变体、状态、平台、视口、主题及输入方式，并附固定版本的上游参考。静态截图对比相同状态。动画从同一触发事件或可见状态变化对齐，另有交互断言验证结果。
+2. **采集与审核。** 固定环境和源码 SHA，保留独立的两轮采集。审核静态图的基准、实拍和差异图。动画按 SOP 核对时间轴、位移、遮罩、稳定状态及平台阈值。保存可以复查的报告和附件。
+3. **入库与复验。** 将批准的截图或帧提交到基准仓库，记录基准 SHA。用新的采集对这个 SHA 复验，并在进度中标为「已复验」。记录不适用或受限平台的具体原因。
+
+每次更新进度时补一行，至少填写范围、当前状态、源码与基准 SHA、Actions 证据和缺口。可用状态为「待采集」「待审核」「已入库」「已复验」「受阻」。
+
+| 日期 | 交付 | 当前状态 | 源码 / 基准 | 证据 |
+| --- | --- | --- | --- | --- |
+| 2026-12-01 | Linux、Windows 的 Drawer、Switch、Carousel 动画帧 | 已入库，五端联合复验已启动 | `028bdcd` / `eed2acf` | [源码 PR #1](https://github.com/csdog/nsh-foundation/pull/1) · [基准 PR #3](https://github.com/csdog/nsh-foundation-baselines/pull/3) · [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811) |
+| 2026-12-01 | 源码 `main` 的 Web 静态验证 | 已复验 | `028bdcd` / `eed2acf` | [Actions 记录](https://github.com/csdog/nsh-foundation/actions/runs/46641504506) |
+
+[静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
