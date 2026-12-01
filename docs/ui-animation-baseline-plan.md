@@ -198,5 +198,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | iOS 静态重新排队 | 同一基准提交的动画复验和修复 PR 作业均已分配 Runner。取消的静态作业已单独重排，保持原始源码和基准输入 | `487cab9` / `7f10de3` | [iOS 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711178017) |
 | 2026-12-01 | Android 表单双主题复拍已启动 | Checkbox、Input 与 Select 的四个触屏场景共用一次构建，每轮八张。桌面表单已分别通过，移动端额外核对软键盘和选择面板 | `bdeac26` / `7f10de3` | [Android 表单复拍](https://github.com/csdog/nsh-foundation/actions/runs/46719515704) |
 | 2026-12-01 | Windows 菜单抗锯齿定向探测 | 在每次正式截图前保存一张同窗口、同状态的诊断截图。首拍和复拍仍运行原菜单断言并按逐像素比对。用两轮诊断图判断差异是否与首次截图有关 | `4147cba` / `7f10de3` | [Windows 菜单探测](https://github.com/csdog/nsh-foundation/actions/runs/46719777339) |
+| 2026-12-01 | Android Carousel 系统取消诊断已启动 | 仅手动启用受管 API 35 模拟器，在一次构建采集 `CANCEL`、`UP` 和无移动三组原始证据。注入结束只算采集完成，目标窗口实际收到取消、轨道位移和回弹须结合 trace 与录屏验收 | `ad8bc27` / `7f10de3` | [取消手势诊断](https://github.com/csdog/nsh-foundation/actions/runs/46719900172) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
