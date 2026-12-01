@@ -69,14 +69,18 @@ def owner_presents(rows, pid, qpf, start_ms, end_ms, mode):
     return next(iter(apps)), next(iter(chains)), presents
 
 
-def match_control(folder, rows, target, qpf, trace_start_ns, mode):
+def match_control(folder, rows, before, trace_start_ns, mode):
     with (folder / "present-control.jsonl").open(encoding="utf-8") as file:
-        metadata, *calls = (json.loads(line) for line in file)
-    pid, hwnd = map(metadata.get, ("pid", "hwnd"))
-    scope = (metadata["target_pid"], metadata["target_hwnd"])
-    if (min(pid, hwnd) <= 0 or pid == target[0] or hwnd == target[1] or scope != target
+        metadata, control, *calls, shutdown = (json.loads(line) for line in file)
+    pid, hwnd = control["pid"], control["hwnd"]
+    target = before["pid"], before["hwnd"]
+    qpf = before["qpc_hz"]
+    if (min(pid, hwnd, qpf) <= 0 or pid == target[0] or hwnd == target[1]
+            or (metadata["target_pid"], metadata["target_hwnd"]) != target
             or metadata["qpc_hz"] != qpf or len(calls) <= 3):
         raise ValueError("Invalid Present control window, clock, or call count")
+    if not before.get("geometry") or metadata["target_geometry"] != before["geometry"]:
+        raise ValueError("Sheet monitor, foreground, window, or client changed before WGC capture")
     bounds = [(row["before_qpc"], row["after_qpc"]) for row in calls]
     if (any(row["hresult"] != 0 for row in calls) or any(not 0 < a < b for a, b in bounds)
             or any(b >= c for (_, b), (c, _) in zip(bounds, bounds[1:]))):
@@ -86,17 +90,19 @@ def match_control(folder, rows, target, qpf, trace_start_ns, mode):
     ack_ns = int(ack["acknowledgement_qpc_ns"])
     before_ns = bounds[0][0] * 1_000_000_000 // qpf
     after_ns = bounds[-1][1] * 1_000_000_000 // qpf
+    capture_ns = before["receive_qpc"] * 1_000_000_000 // qpf
+    destroyed_ns = shutdown["destroyed_qpc"] * 1_000_000_000 // qpf
     if (ack["phase"] != "before" or ack["status"] != "captured"
-            or not trace_start_ns <= before_ns < after_ns <= ack_ns):
-        raise ValueError("Present control calls must follow trace launch and precede the Sheet before ACK")
+            or not trace_start_ns <= before_ns < after_ns <= destroyed_ns < capture_ns <= ack_ns):
+        raise ValueError("Present control calls and destruction must precede the first WGC receipt")
     app, chain, presents = owner_presents(rows, pid, qpf, before_ns / 1e6, after_ns / 1e6, mode)
     matches = sum(any(left <= ticks <= right and not dropped
-                      and (mode == "submit" or (display is not None and display <= ack_ns / 1e6))
+                      and (mode == "submit" or (display is not None and display <= capture_ns / 1e6))
                       for ticks, _, display, dropped in presents) for left, right in bounds)
     if matches < 3:
         raise ValueError(f"Present control matched {matches} {mode} event(s), fewer than three")
     return {"status": "verified", "application": app, "swap_chain": chain,
-            "native": metadata, "successful_native_calls": len(calls), "matched_calls": matches}
+            "native": {**metadata, **control, **shutdown}, "successful_native_calls": len(calls), "matched_calls": matches}
 
 
 def correlate(folder, rows, trace_start_ns, mode):
@@ -107,13 +113,13 @@ def correlate(folder, rows, trace_start_ns, mode):
     if min(pid, hwnd, qpf) <= 0 or any((row["pid"], row["hwnd"], row["qpc_hz"]) != (pid, hwnd, qpf)
                                       for row in endpoints.values()):
         raise ValueError("WGC window owner or QPC frequency changed")
-    start_ms = trace_start_ns / 1e6
+    launch_ms = trace_start_ns / 1e6
     before_ms = initial["receive_qpc"] * 1000 / qpf
     settled_ms = endpoints["settled"]["receive_qpc"] * 1000 / qpf
-    if not 0 < before_ms <= start_ms < settled_ms:
+    if not 0 < launch_ms < before_ms < settled_ms:
         raise ValueError("Invalid WGC trace launch and settled checkpoint QPC bounds")
 
-    app, chain, presents = owner_presents(rows, pid, qpf, start_ms, settled_ms, mode)
+    app, chain, presents = owner_presents(rows, pid, qpf, before_ms, settled_ms, mode)
     displays = sorted({display for _, _, display, _ in presents if display is not None})
 
     phases = {}
@@ -164,7 +170,7 @@ def correlate(folder, rows, trace_start_ns, mode):
         phases[phase] = phase_report
     report = {"pid": pid, "hwnd": hwnd, "qpc_hz": qpf, "application": app, "swap_chain": chain,
               "present_rows": len(presents), "dropped_present_rows": sum(row[3] for row in presents),
-              "submit_scope_qpc_ms": [start_ms, settled_ms], "margin_ms": MARGIN_MS, "phases": phases}
+              "submit_scope_qpc_ms": [before_ms, settled_ms], "margin_ms": MARGIN_MS, "phases": phases}
     if mode == "display":
         report["attributed_display_timestamps"] = len(displays)
     return report
@@ -195,9 +201,7 @@ class PresentMonCapture:
         if setup_error:
             self.state["reason"] = setup_error
 
-    def start(self, window):
-        pid, hwnd = window
-        self.state.update(pid=pid, hwnd=hwnd)
+    def start(self, title):
         if self.binary is None:
             return
         command = [str(self.binary), "--session_name", self.session, "--output_stdout",
@@ -215,7 +219,7 @@ class PresentMonCapture:
             return
         try:
             with self.control_log.open("wb") as log:
-                result = subprocess.run([str(self.probe), "--present-control", str(hwnd), str(pid),
+                result = subprocess.run([str(self.probe), "--present-control", title,
                                          str(self.control_data)], stdout=log, stderr=subprocess.STDOUT,
                                         creationflags=subprocess.CREATE_NO_WINDOW, timeout=4)
             self.state["control_return_code"] = result.returncode
@@ -253,15 +257,15 @@ class PresentMonCapture:
                     raise ValueError("PresentMon failed or reported trace loss; see presentmon.log")
                 if not capture_passed:
                     raise ValueError("WGC endpoints did not pass validation")
+                before = json.loads((self.folder / "before-frame.json").read_text(encoding="utf-8"))
+                self.state.update(pid=before["pid"], hwnd=before["hwnd"])
                 if "control_error" in self.state:
                     raise ValueError(self.state["control_error"])
                 columns = {"Application", "ProcessID", "SwapChainAddress", "Runtime", "SyncInterval", "QPCTime", "Dropped"}
                 if self.mode == "display":
                     columns.add("msUntilDisplayed")
                 rows = read_rows(self.csv, columns)
-                before = json.loads((self.folder / "before-frame.json").read_text(encoding="utf-8"))
-                self.state["control"] = match_control(self.folder, rows, (before["pid"], before["hwnd"]),
-                                                      before["qpc_hz"], self.state["launch_qpc_ns"], self.mode)
+                self.state["control"] = match_control(self.folder, rows, before, self.state["launch_qpc_ns"], self.mode)
                 correlation = correlate(self.folder, rows, self.state["launch_qpc_ns"], self.mode)
                 self.state.update(correlation)
                 for phase in correlation["phases"].values():

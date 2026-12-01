@@ -92,9 +92,12 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
             try:
                 if motion:
                     if stream is None:
+                        command = [str(probe), "--stream", title, str(folder)]
+                        if presentmon is not None:
+                            presentmon.start(title)
+                            command.append("--record-geometry")
                         stream_log = (folder / "wgc-stream.log").open("w", encoding="utf-8")
-                        stream = subprocess.Popen([str(probe), "--stream", title, str(folder)],
-                                                  stdout=stream_log, stderr=subprocess.STDOUT)
+                        stream = subprocess.Popen(command, stdout=stream_log, stderr=subprocess.STDOUT)
                     request_stream_frame(stream, folder, phase)
                 else:
                     with (folder / f"{phase}-wgc.log").open("w", encoding="utf-8") as log:
@@ -106,8 +109,6 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                 if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
                     raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
                 rows.append((phase, window, presented, difference))
-                if phase == "before" and presentmon is not None:
-                    presentmon.start(window)
             except Exception:
                 boundaries.append((phase, observed, time.perf_counter_ns(), "failed"))
                 ack.write_text("failed", encoding="utf-8")
@@ -278,7 +279,7 @@ def capture_close_trials(probe, folder, title, presentmon=None):
             sidecar = f" · [PresentMon {collector.mode} ({status['presentmon']})]({correlation})"
         report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}){sidecar} |")
     if collectors:
-        report.extend(["", "Each ETW session requires a successful DXGI control before the Sheet input.",
+        report.extend(["", "Each ETW session requires a successful DXGI control before WGC begins capturing the Sheet.",
                        "The display trial can report events in guarded WGC gaps. The submit trial reports",
                        "DXGI submissions independently of display timestamps. ETW provides timing evidence",
                        "independently of pixel contents. Inconclusive evidence leaves cadence unverified.",

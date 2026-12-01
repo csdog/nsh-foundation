@@ -97,6 +97,96 @@ struct Sample {
     int64_t presented{}, received{}, copied{};
 };
 
+struct WindowGeometry {
+    DWORD pid{};
+    HWND foreground{};
+    HMONITOR monitor{};
+    RECT window{}, frame{}, client{}, screen{}, work{};
+};
+
+bool read_geometry(HWND hwnd, WindowGeometry& geometry) {
+    MONITORINFO monitor_info{sizeof(MONITORINFO)};
+    geometry.foreground = GetForegroundWindow();
+    geometry.monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+    RECT client{};
+    POINT top_left{}, bottom_right{};
+    DWORD cloaked{};
+    if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || !GetWindowThreadProcessId(hwnd, &geometry.pid)
+        || FAILED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) || cloaked
+        || !geometry.monitor || !GetMonitorInfoW(geometry.monitor, &monitor_info)
+        || !GetWindowRect(hwnd, &geometry.window) || !GetClientRect(hwnd, &client)
+        || FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &geometry.frame, sizeof(geometry.frame)))) {
+        return false;
+    }
+    top_left = {client.left, client.top};
+    bottom_right = {client.right, client.bottom};
+    if (!ClientToScreen(hwnd, &top_left) || !ClientToScreen(hwnd, &bottom_right)) return false;
+    geometry.client = {top_left.x, top_left.y, bottom_right.x, bottom_right.y};
+    geometry.screen = monitor_info.rcMonitor;
+    geometry.work = monitor_info.rcWork;
+    return !IsRectEmpty(&geometry.client) && !IsRectEmpty(&geometry.frame) && !IsRectEmpty(&geometry.work);
+}
+
+bool same_geometry(const WindowGeometry& a, const WindowGeometry& b) {
+    return a.pid == b.pid && a.foreground == b.foreground && a.monitor == b.monitor
+        && EqualRect(&a.window, &b.window) && EqualRect(&a.frame, &b.frame) && EqualRect(&a.client, &b.client)
+        && EqualRect(&a.screen, &b.screen) && EqualRect(&a.work, &b.work);
+}
+
+void write_rect(std::ostream& output, const RECT& rect) {
+    output << '[' << rect.left << ',' << rect.top << ',' << rect.right << ',' << rect.bottom << ']';
+}
+
+void write_geometry(std::ostream& output, const WindowGeometry& geometry) {
+    output << "{\"foreground\":" << reinterpret_cast<std::uintptr_t>(geometry.foreground)
+           << ",\"monitor_id\":" << reinterpret_cast<std::uintptr_t>(geometry.monitor) << ",\"monitor\":";
+    write_rect(output, geometry.screen);
+    output << ",\"work_area\":";
+    write_rect(output, geometry.work);
+    output << ",\"window\":";
+    write_rect(output, geometry.window);
+    output << ",\"frame\":";
+    write_rect(output, geometry.frame);
+    output << ",\"client\":";
+    write_rect(output, geometry.client);
+    output << '}';
+}
+
+struct ControlSlot {
+    RECT bounds{};
+    const char* placement{};
+};
+
+ControlSlot choose_control_slot(const WindowGeometry& window, bool native_caption) {
+    const auto& work = window.work;
+    constexpr LONG corner_side = 80;
+    if (work.right - work.left >= corner_side && work.bottom - work.top >= corner_side) {
+        const RECT corners[]{
+            {work.left, work.top, work.left + corner_side, work.top + corner_side},
+            {work.right - corner_side, work.top, work.right, work.top + corner_side},
+            {work.left, work.bottom - corner_side, work.left + corner_side, work.bottom},
+            {work.right - corner_side, work.bottom - corner_side, work.right, work.bottom},
+        };
+        for (const auto& corner : corners) {
+            RECT overlap{};
+            if (!IntersectRect(&overlap, &window.window, &corner)) return {corner, "desktop-corner"};
+        }
+    }
+
+    constexpr LONG side = 16;
+    constexpr LONG padding = 3;
+    const RECT title_bar{std::max(window.frame.left, window.client.left), window.frame.top,
+                         std::min(window.frame.right, window.client.right), window.client.top};
+    RECT visible{};
+    if (!native_caption || !IntersectRect(&visible, &title_bar, &work)
+        || visible.right - visible.left < side + 2 * padding || visible.bottom - visible.top < side + 2 * padding) {
+        return {};
+    }
+    const LONG left = visible.left + (visible.right - visible.left - side) / 2;
+    const LONG top = visible.top + (visible.bottom - visible.top - side) / 2;
+    return {{left, top, left + side, top + side}, "native-title-bar"};
+}
+
 struct WindowCapture {
     Device& device;
     HWND hwnd{};
@@ -112,7 +202,7 @@ struct WindowCapture {
 
     WindowCapture(Device&, const wchar_t*);
     bool read(Sample&);
-    void metadata(const std::filesystem::path&, const Sample&) const;
+    void metadata(const std::filesystem::path&, const Sample&, bool = false) const;
     void close();
 };
 
@@ -199,14 +289,22 @@ void WindowCapture::close() {
     pool.Close();
 }
 
-void WindowCapture::metadata(const std::filesystem::path& path, const Sample& sample) const {
+void WindowCapture::metadata(const std::filesystem::path& path, const Sample& sample, bool record_geometry) const {
     std::ofstream info{path};
     info << "{\"width\":" << width << ",\"height\":" << height << ",\"crop\":["
          << crop.x << ',' << crop.y << ',' << crop.width << ',' << crop.height << "],\"pid\":" << pid
          << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(hwnd)
          << ",\"frame_100ns\":" << sample.presented << ",\"receive_qpc\":" << sample.received
          << ",\"copied_qpc\":" << sample.copied
-         << ",\"qpc_hz\":" << frequency.QuadPart << ",\"driver\":\"" << device.driver << "\"}\n";
+         << ",\"qpc_hz\":" << frequency.QuadPart << ",\"driver\":\"" << device.driver << '"';
+    if (record_geometry) {
+        WindowGeometry actual{};
+        if (read_geometry(hwnd, actual) && actual.pid == pid) {
+            info << ",\"geometry\":";
+            write_geometry(info, actual);
+        }
+    }
+    info << "}\n";
     if (!info) {
         throw std::runtime_error("Could not write the captured frame metadata");
     }
@@ -249,7 +347,7 @@ void write_segment(const std::filesystem::path& folder, const std::string& segme
     if (!timeline) throw std::runtime_error("Could not write the compositor timeline");
 }
 
-void stream(Device& device, const wchar_t* title, const std::filesystem::path& folder) {
+void stream(Device& device, const wchar_t* title, const std::filesystem::path& folder, bool record_geometry) {
     using Clock = std::chrono::steady_clock;
     WindowCapture window(device, title);
     Sample latest;
@@ -288,46 +386,33 @@ void stream(Device& device, const wchar_t* title, const std::filesystem::path& f
         times.push_back({latest.presented, latest.received, latest.copied, 0});
         auto pending = ready;
         pending += ".tmp";
-        window.metadata(pending, latest);
+        window.metadata(pending, latest, initial && record_geometry);
         std::filesystem::rename(pending, ready);
     }
     window.close();
 }
 
-void present_control(Device& device, HWND target, DWORD expected_pid, const std::filesystem::path& path) {
+void present_control(Device& device, const wchar_t* title, const std::filesystem::path& path) {
     check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
-    DWORD target_pid{};
-    check_bool(GetWindowThreadProcessId(target, &target_pid) != 0 && target_pid == expected_pid);
-    check_bool(IsWindowVisible(target) && !IsIconic(target));
-    const auto monitor = MonitorFromWindow(target, MONITOR_DEFAULTTONULL);
-    MONITORINFO display{sizeof(MONITORINFO)};
-    check_bool(monitor && GetMonitorInfoW(monitor, &display));
-    RECT target_bounds{};
-    check_bool(GetWindowRect(target, &target_bounds));
-    const auto& work = display.rcWork;
-    constexpr LONG side = 80;
-    if (work.right - work.left < side || work.bottom - work.top < side) {
-        throw std::runtime_error("The target monitor has no room for the Present control");
-    }
-    const RECT corners[]{
-        {work.left, work.top, work.left + side, work.top + side},
-        {work.right - side, work.top, work.right, work.top + side},
-        {work.left, work.bottom - side, work.left + side, work.bottom},
-        {work.right - side, work.bottom - side, work.right, work.bottom},
-    };
-    RECT slot{};
-    for (const auto& corner : corners) {
-        RECT overlap{};
-        if (!IntersectRect(&overlap, &target_bounds, &corner)) {
-            slot = corner;
-            break;
-        }
-    }
-    if (IsRectEmpty(&slot)) {
-        throw std::runtime_error("No non-overlapping slot on the Sheet monitor for the Present control");
-    }
+    const auto target = FindWindowW(nullptr, title);
+    WindowGeometry reference{};
+    if (!target || !read_geometry(target, reference)) throw std::runtime_error("Cannot verify Sheet window geometry");
+    LARGE_INTEGER frequency{};
+    check_bool(QueryPerformanceFrequency(&frequency));
+    std::ofstream output{path};
+    output << "{\"target_pid\":" << reference.pid << ",\"target_hwnd\":" << reinterpret_cast<std::uintptr_t>(target)
+           << ",\"qpc_hz\":" << frequency.QuadPart << ",\"driver\":\"" << device.driver << "\",\"target_geometry\":";
+    write_geometry(output, reference);
+    output << "}\n" << std::flush;
+    if (!output) throw std::runtime_error("Could not write Present control geometry");
 
-    const auto foreground = GetForegroundWindow();
+    const auto style = GetWindowLongPtrW(target, GWL_STYLE);
+    const auto [slot, placement] = choose_control_slot(reference, (style & WS_CAPTION) == WS_CAPTION);
+    if (!placement) {
+        throw std::runtime_error("No safe desktop corner or visible native title bar for the Present control");
+    }
+    const LONG side = slot.right - slot.left;
+
     std::unique_ptr<std::remove_pointer_t<HWND>, decltype(&DestroyWindow)> control{
         CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"NSH DXGI Present control", WS_POPUP,
                         slot.left, slot.top, side, side, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr),
@@ -339,11 +424,12 @@ void present_control(Device& device, HWND target, DWORD expected_pid, const std:
     const auto check_window = [&] {
         DWORD cloaked{};
         check_hresult(DwmGetWindowAttribute(control.get(), DWMWA_CLOAKED, &cloaked, sizeof(cloaked)));
-        RECT actual{}, latest_target{}, overlap{};
-        check_bool(GetWindowRect(control.get(), &actual) && GetWindowRect(target, &latest_target));
-        if (cloaked || !IsWindowVisible(control.get()) || GetForegroundWindow() != foreground
-            || MonitorFromWindow(control.get(), MONITOR_DEFAULTTONULL) != monitor
-            || !EqualRect(&actual, &slot) || IntersectRect(&overlap, &actual, &latest_target)) {
+        RECT actual{}, overlap{};
+        WindowGeometry current{};
+        check_bool(GetWindowRect(control.get(), &actual));
+        if (cloaked || !IsWindowVisible(control.get()) || !read_geometry(target, current) || !same_geometry(reference, current)
+            || MonitorFromWindow(control.get(), MONITOR_DEFAULTTONULL) != reference.monitor
+            || !EqualRect(&actual, &slot) || IntersectRect(&overlap, &actual, &current.client)) {
             throw std::runtime_error("The Present control lost visibility, bounds, or desktop focus isolation");
         }
     };
@@ -371,22 +457,10 @@ void present_control(Device& device, HWND target, DWORD expected_pid, const std:
     com_ptr<ID3D11RenderTargetView> view;
     check_hresult(device.gpu->CreateRenderTargetView(buffer.get(), nullptr, view.put()));
 
-    LARGE_INTEGER frequency{};
-    check_bool(QueryPerformanceFrequency(&frequency));
-    std::ofstream output{path};
-    const auto rect = [&](const RECT& r) { output << '[' << r.left << ',' << r.top << ',' << r.right << ',' << r.bottom << ']'; };
     output << "{\"pid\":" << GetCurrentProcessId()
            << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(control.get())
-           << ",\"target_pid\":" << target_pid
-           << ",\"target_hwnd\":" << reinterpret_cast<std::uintptr_t>(target)
-           << ",\"qpc_hz\":" << frequency.QuadPart << ",\"driver\":\"" << device.driver << "\",\"monitor\":";
-    rect(display.rcMonitor);
-    output << ",\"work_area\":";
-    rect(work);
-    output << ",\"target_bounds\":";
-    rect(target_bounds);
-    output << ",\"control_bounds\":";
-    rect(slot);
+           << ",\"placement\":\"" << placement << "\",\"control_bounds\":";
+    write_rect(output, slot);
     output << "}\n" << std::flush;
     if (!output) throw std::runtime_error("Could not write Present control metadata");
 
@@ -410,6 +484,20 @@ void present_control(Device& device, HWND target, DWORD expected_pid, const std:
         Sleep(30);
     }
     check_window();
+    const auto control_hwnd = control.get();
+    device.context->OMSetRenderTargets(0, nullptr, nullptr);
+    view = nullptr;
+    buffer = nullptr;
+    chain = nullptr;
+    control.reset();
+    WindowGeometry final{};
+    if (IsWindow(control_hwnd) || !read_geometry(target, final) || !same_geometry(reference, final)) {
+        throw std::runtime_error("Cannot verify control destruction and unchanged Sheet geometry");
+    }
+    LARGE_INTEGER destroyed{};
+    check_bool(QueryPerformanceCounter(&destroyed));
+    output << "{\"destroyed_qpc\":" << destroyed.QuadPart << "}\n" << std::flush;
+    if (!output) throw std::runtime_error("Could not write Present control destruction time");
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -420,13 +508,13 @@ int wmain(int argc, wchar_t** argv) {
             std::cout << "WGC and D3D11 initialization passed: " << device.driver << '\n';
         } else if (argc == 5 && std::wstring_view(argv[1]) == L"--capture") {
             capture(device, argv[2], argv[3], argv[4]);
-        } else if (argc == 4 && std::wstring_view(argv[1]) == L"--stream") {
-            stream(device, argv[2], argv[3]);
-        } else if (argc == 5 && std::wstring_view(argv[1]) == L"--present-control") {
-            const auto target = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(std::stoull(argv[2])));
-            present_control(device, target, std::stoul(argv[3]), argv[4]);
+        } else if ((argc == 4 || (argc == 5 && std::wstring_view(argv[4]) == L"--record-geometry"))
+                   && std::wstring_view(argv[1]) == L"--stream") {
+            stream(device, argv[2], argv[3], argc == 5);
+        } else if (argc == 4 && std::wstring_view(argv[1]) == L"--present-control") {
+            present_control(device, argv[2], argv[3]);
         } else {
-            throw std::runtime_error("Expected --check, --capture TITLE FRAME.bgra FRAME.json, --stream TITLE OUTPUT, or --present-control HWND PID OUTPUT");
+            throw std::runtime_error("Expected --check, --capture TITLE FRAME.bgra FRAME.json, --stream TITLE OUTPUT [--record-geometry], or --present-control TITLE OUTPUT");
         }
         return 0;
     } catch (const hresult_error& error) {
