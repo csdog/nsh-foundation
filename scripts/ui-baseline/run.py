@@ -111,12 +111,13 @@ async def wait_for_button_translation(page, node, offset):
     }""", arg={"node": node, "offset": offset})
 
 
-async def check_button_press(page, button, feedback, *, touch, disabled=False, capture=None):
+async def check_button_press(page, button, feedback, *, touch, disabled=False, while_held=None):
     if disabled:
         await expect(button).to_be_disabled()
     else:
         await expect(button).to_be_enabled()
-    await expect(feedback).not_to_be_visible()
+    if feedback is not None:
+        await expect(feedback).not_to_be_visible()
     await button.scroll_into_view_if_needed()
     bounds = await button.bounding_box()
     if bounds is None:
@@ -137,21 +138,52 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, c
         held = await button.bounding_box()
         if held is None or abs(held["y"] - bounds["y"] - offset) > 0.125:
             raise AssertionError(f"A held Button must move by {offset} CSS pixels: {bounds}, {held}")
-        await expect(feedback).not_to_be_visible()
-        if capture:
-            await capture()
+        if feedback is not None:
+            await expect(feedback).not_to_be_visible()
+        if while_held is not None:
+            await while_held()
     finally:
         if cdp:
             await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
             await cdp.detach()
         else:
             await page.mouse.up()
-    if disabled:
-        await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-        await expect(feedback).not_to_be_visible()
-    else:
-        await expect(feedback).to_be_visible()
+    if feedback is not None:
+        if disabled:
+            await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            await expect(feedback).not_to_be_visible()
+        else:
+            await expect(feedback).to_be_visible()
     await wait_for_button_translation(page, node, 0)
+
+
+async def check_button_link(page, *, touch):
+    card = page.get_by_role("region", name="As Link", exact=True)
+    link = card.get_by_role("link", name="Login", exact=True)
+    probe = await page.evaluate_handle("""() => {
+        const calls = [];
+        const original = window.open;
+        window.open = (url, target) => {
+            calls.push([url, target]);
+            return null;
+        };
+        return { calls, restore: () => { window.open = original; } };
+    }""")
+
+    async def check_held():
+        if await probe.evaluate("probe => probe.calls.length"):
+            raise AssertionError("The Login link opened before pointer release")
+
+    try:
+        await check_button_press(page, link, None, touch=touch, while_held=check_held)
+        await page.wait_for_function("probe => probe.calls.length > 0", arg=probe)
+        calls = await probe.evaluate("probe => probe.calls")
+        href = "https://ui.shadcn.com/docs/components/base/button#as-link"
+        if calls != [[href, "_blank"]]:
+            raise AssertionError(f"The Login link must open its documented URL once: {calls}")
+    finally:
+        await probe.evaluate("probe => probe.restore()")
+        await probe.dispose()
 
 
 async def web_case(page, origin, case, theme, destination, *, touch=False):
@@ -270,12 +302,13 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
     if case.state == "button-held":
         button = card.get_by_role("button", name="Save", exact=True)
         feedback = button.locator("xpath=..").get_by_text("Saved.", exact=True)
-        await check_button_press(page, button, feedback, touch=touch, capture=capture)
+        await check_button_press(page, button, feedback, touch=touch, while_held=capture)
         if not touch:
             for language in ("Rust", "TSX"):
                 await card.get_by_role("tab", name=language, exact=True).click()
                 await card.get_by_role("button", name="Run example", exact=True).click()
                 await check_button_press(page, button, feedback, touch=False)
+        await check_button_link(page, touch=touch)
     else:
         await capture()
         if case.state == "button-disabled":
