@@ -72,16 +72,28 @@ for (const fixture of cases) {
     if (carouselCancel) {
       const carousel = "role:region[Featured places]";
       const previous = `${carousel} >> role:button[Previous slide]`;
-      const first = `${carousel} >> role:group[Slide 1 of 3] >> text:Mountain`;
-      await app.waitFor(first);
-      const track = app.layout(first);
-      const viewport = app.layout(carousel);
-      if (!app.shows(previous) || app.enabled(previous) || !track || track.clipped || track.hidden
-        || !viewport || viewport.width < 120) {
-        throw new Error("Cannot locate a visible Carousel on its first slide");
+      const next = `${carousel} >> role:button[Next slide]`;
+      const firstSlide = `${carousel} >> role:group[Slide 1 of 3]`;
+      const first = `${firstSlide} >> text:Mountain`;
+      const control = (selector: string) => {
+        const shown = app.shows(selector);
+        return { shown, enabled: shown ? app.enabled(selector) : null, layout: app.layout(selector) };
+      };
+      const checkpoint = () => ({
+        firstShown: app.shows(first), firstText: app.layout(first), firstSlide: app.layout(firstSlide),
+        previous: control(previous), next: control(next), viewport: app.layout(carousel),
+      });
+      const readyError = await app.waitFor(first).then(() => null, (error) => String(error));
+      const initial = checkpoint();
+      console.log(`Carousel cancellation before input ${JSON.stringify(initial)}`);
+      const viewport = initial.viewport;
+      if (readyError || !initial.firstShown || !initial.previous.shown || initial.previous.enabled
+        || !viewport || viewport.hidden || viewport.clipped || viewport.width < 120 || viewport.height <= 0) {
+        await frame("setup-failed");
+        throw new Error(`Carousel cancellation precondition failed ${JSON.stringify({ readyError, ...initial })}`);
       }
-      // Target the center of the slide text, away from either arrow or the window edges.
-      await frame(`region_${[track.x + track.width / 2, track.y + track.height / 2,
+      // The heading is leading-aligned. Aim at the stable region center to leave room for a left swipe.
+      await frame(`region_${[viewport.x + viewport.width / 2, viewport.y + viewport.height / 2,
         viewport.x, viewport.y, viewport.width, viewport.height]
         .map(Math.round).join("_")}`);
       await beginGesture();
@@ -93,9 +105,11 @@ for (const fixture of cases) {
           await app.wait(settleMs);
           // Keep the final screenshot even when either the probe or the app assertion fails.
           await frame("settled");
+          const final = checkpoint();
+          console.log(`Carousel cancellation after input ${JSON.stringify({ status, ...final })}`);
           if (status === "injected" && fixture.name === "carousel-cancel-light-motion"
-            && (!app.shows(first) || !app.shows(previous) || app.enabled(previous))) {
-            throw new Error("Carousel did not return to the first slide after the terminal input");
+            && (!final.firstShown || !final.previous.shown || final.previous.enabled)) {
+            throw new Error(`Carousel did not return to the first slide ${JSON.stringify(final)}`);
           }
           return;
         }
