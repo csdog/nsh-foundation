@@ -38,7 +38,7 @@
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
 | P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，全部通过发布后图像比对。Linux 两项键盘断言已在含 XTEST 的分支通过，待运行器修复 PR 合并。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 最新两轮取得有效入场和关闭帧，三个端点逐像素一致，入场和关闭差异分别为 0.720% 和 0.757%，均高于 0.5% 门槛。显示时间线仍缺有效记录。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
-| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍。iOS 外层手势调整后首轮通过，内层四帧与历史证据完全一致，外层移动约 71.3 点，等待同一提交的独立复拍。Android 已用系统 trace 验证取消、正常抬手和无移动三组事件，无移动按住期间的轮播区域与前后状态逐像素一致。iOS 原生测试驱动仍缺少取消入口。 |
+| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 和 iOS 纵向嵌套轮播的四张和五张检查点各通过两次独立实拍，九张均已暂存，待对应源码合并后入库。Android 已用系统 trace 验证取消、正常抬手和无移动三组事件，无移动按住期间的轮播区域与前后状态逐像素一致。iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
 | P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 18 张、Android 12 张、Windows 18 张和 iOS 8 张，共 56 张通过逐像素复验与画面审核，待源码合并后入库。Windows 浅色菜单采用两个独立作业中逐字节一致的首拍，保留同一作业首拍和复拍相差 7 像素的证据。iOS Input 的软键盘与硬件首键均会自动大写，仍待验证可靠的真实输入方式。每批提交两轮报告、已批准文件和基准 SHA。 |
 
@@ -97,7 +97,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 
 首批入库后的静态复验按平台各跑一个批次，从新基准路径反查用例，覆盖 Web 24 张、Linux 18 张、Windows 18 张、Android 16 张、iOS 16 张。校验每个选中用例的视口和主题均齐全。动画用一轮五端矩阵，固定同一基准 SHA，并按已发布帧自动选择可选用例。
 
-P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视口，用 `run.py list` 核对每个名称及双主题，再为每端提交一次 `verify`，固定新基准 SHA。当前 56 张候选对应 Linux 和 Windows 各九个用例、Android 六个、iOS 四个。iOS Input 若通过复验，再把通过的状态加入同一个 iOS 作业。已核对这些候选和四张 Android 嵌套 Carousel 帧的索引链接与 PNG 文件头。
+P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视口，用 `run.py list --case` 核对每个名称及双主题。本地命令对每个用例重复传 `--case`，Actions 的 `case` 输入用逗号拼接。每端提交一次 `verify` 并固定新基准 SHA。已核对当前 56 张候选与计划完整对应，Linux 和 Windows 各九个用例、Android 六个、iOS 四个。iOS Input 若通过复验，再把通过的状态加入同一个 iOS 作业。56 张静态候选和四张 Android 嵌套 Carousel 帧均有可解析的索引链接和有效 PNG 文件头。
 
 每次更新进度时补一行，至少填写范围、当前状态、源码与基准 SHA、Actions 证据和缺口。可用状态为「待采集」「待审核」「已入库」「已复验」「受阻」。
 
@@ -282,5 +282,8 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-01 | iOS Input 硬件首键结果 | 四个用例都在首字母断言停止。UIKit 将硬件键输入交付为 `S` 或 `I`，与软键盘表现一致。保留最终小写值及 Return 反馈门禁。下一步先核对原生光标移动和删除能力，再决定是否复拍 | `b2539c3` / `7f10de3` | [原生失败日志与诊断截图](https://github.com/csdog/nsh-foundation/actions/runs/46742377022/artifacts/15541722924) |
 | 2026-12-01 | Android Sheet 面板选帧复放 | 在已通过原动作检查的录像中按面板位移和淡入选择中间帧。复拍选中原始第 19 帧，19 个检查点全部离线比对通过，入场 0.728%。此前通过的原始录像仍选同一帧，差异 0.401%。两份仅有一次中间变化的旧录像选帧、时间戳和补拍资格不变 | `0011ab9` 本地候选 / `7f10de3` | [本轮原始录像](https://github.com/csdog/nsh-foundation/actions/runs/46737879854/artifacts/15541342537) · [此前通过的原始录像](https://github.com/csdog/nsh-foundation/actions/runs/46732143801/artifacts/15536690313) |
 | 2026-12-01 | iOS Input 光标路径复验 | 用原生键入、方向键和退格去除临时首字母，再严格核对小写文本、Return、反馈和可见区域。32 个模拟流程与 12 个失败场景通过。只采集 iOS Input 的值和错误两个状态，每个状态两种主题 | `2004ce6` / `7f10de3` | [模拟器定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46750155545) |
+| 2026-12-01 | iOS 嵌套 Carousel 复拍通过 | 两个作业分别采到 97 和 94 张原始帧。独立解码确认原始 PTS 有序，五张检查点逐字节一致，逐帧差异均为 0.000%。两轮外层锚点位移均约 71.3 点，轮播均稳定在第 3 张。五张已暂存，与 Android 四张一起待源码合并后入库 | `61d858d` / `7f10de3`，候选 `46be4ed` | [首轮实拍](https://github.com/csdog/nsh-foundation/actions/runs/46737672336/artifacts/15538977924) · [独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46743887015/artifacts/15543726178) |
+| 2026-12-01 | iOS Input 调度重排 | macOS ARM64 队列达到分配时限，作业未获 Runner，也未开始测试。Carousel 独立复拍结束后，只重排此 iOS 作业 | `2004ce6` / `7f10de3` | [首轮调度结果](https://github.com/csdog/nsh-foundation/actions/runs/46750155545/job/143010958865) · [同提交复跑](https://github.com/csdog/nsh-foundation/actions/runs/46750155545/attempts/2) |
+| 2026-12-01 | PR #3 复跑结果 | 五端采集通过，Web、Linux、Windows、iOS 的正式比对全部通过。Android 唯一失败为 Sheet 入场 35.437%，与离线重现一致。已完成选帧修正和 SOP，纳入同一个 PR 的下一次推送 | `fc0d915` / `7f10de3`；选帧修正 `0011ab9` | [iOS 正式比对](https://github.com/csdog/nsh-foundation/actions/runs/46737879854/job/143023099093) · [Android 正式差异](https://github.com/csdog/nsh-foundation/actions/runs/46737879854/artifacts/15543249650) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
