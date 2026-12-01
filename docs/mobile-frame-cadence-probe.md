@@ -37,3 +37,15 @@ trace_processor query frame-timeline.pftrace \
 以 `display_frame_token` 关联 NSH 图层和 SurfaceFlinger 的实际显示帧。SurfaceFlinger 的 `ts + dur` 表示显示帧的呈现时刻，NSH 进程的同一字段表示应用提交阶段。检查视频相邻帧的 `boot_time_ns` 区间内有没有 NSH 图层已呈现的显示帧。录屏时间有缺口且期间存在呈现帧时，再排查录屏或编码链路。图层、时钟或区间覆盖不明确时保持未验证。FrameTimeline 提供时序，视觉姿态仍以录屏像素为准。
 
 参考 [Android screenrecord Winscope v2 元数据](https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-15.0.0_r1/cmds/screenrecord/screenrecord.cpp) · [Perfetto FrameTimeline](https://perfetto.dev/docs/data-sources/frametimeline) · [Trace Processor CLI](https://perfetto.dev/docs/reference/trace-processor-cli)
+
+### Android Sheet 开关验证分支
+
+在专用验证分支上运行一次 Android 检查，使用同一次构建分别录制打开和关闭。此组合使用现有 `cadence_probe` 输入开启 FrameTimeline，只运行两个 Sheet 用例。
+
+```sh
+gh workflow run animation-baselines.yml --repo csdog/nsh-foundation --ref <验证分支> \
+  -f mode=verify -f platform=android -f component=sheet,sheet-close -f cadence_probe=true \
+  -f baseline_revision=761466efe8abead2b9ac2b1df0d51da5258453f2
+```
+
+查看采集任务的 `android-sheet,sheet-close-motion-report-first` 附件，其中 `sheet/` 和 `sheet-close/` 分别有原始录屏、时钟表和 FrameTimeline。固定基准只含打开用例，关闭的发布参考图尚未入库，因此预期比对任务会报告缺少关闭参考图。采集结果与原有像素和动画判定规则照常保留。
