@@ -219,8 +219,15 @@ jobs:
               export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
               if [[ "$MOTION_CASE" == sheet ]]; then
                 pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
-                echo 'WGC Sheet diagnostic batch: close input holds 800, 808, 816 and 824 ms.'
-                python scripts/ui-baseline/wgc_sheet_probe.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe --motion --close-trials
+                presentmon=target/wgc-sheet-probe/PresentMon-2.3.1-x64.exe
+                if ! curl --fail --location --retry 2 --max-time 30 --output "$presentmon" \
+                  https://github.com/GameTechDev/PresentMon/releases/download/v2.3.1/PresentMon-2.3.1-x64.exe; then
+                  rm -f "$presentmon"
+                  echo 'PresentMon download failed. WGC still runs and ETW remains unverified.'
+                fi
+                echo 'WGC Sheet and ETW diagnostic batch: two identical 800 ms close input holds.'
+                python scripts/ui-baseline/wgc_sheet_probe.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
+                  --motion --presentmon "$presentmon"
               else
                 python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
               fi
