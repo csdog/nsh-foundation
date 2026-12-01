@@ -2,7 +2,7 @@
 
 import argparse
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from fnmatch import fnmatch
@@ -264,6 +264,27 @@ async def capture_web(site, captures, cache):
             return renderer
 
 
+@contextmanager
+def steady_windows_caret():
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetCaretBlinkTime.restype = ctypes.c_uint
+    user32.SetCaretBlinkTime.argtypes = (ctypes.c_uint,)
+    previous = user32.GetCaretBlinkTime()
+    steady = 0xFFFFFFFF
+    if previous in (0, steady):
+        yield
+        return
+    if not user32.SetCaretBlinkTime(steady):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        if not user32.SetCaretBlinkTime(previous):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
@@ -301,8 +322,12 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             FONTCONFIG_FILE=str(HERE / "fonts.conf"),
             XDG_CONFIG_HOME=str(HERE / "linux-config"),
         )
-    subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
-                   stderr=subprocess.STDOUT if diagnostics is not None else None)
+    # Popover focuses a native text field. Keep the caret in the same visible
+    # state for both captures and restore the system setting when the test exits.
+    pin_caret = platform == "windows" and any(fixture["state"] == "popover-open" for fixture in fixtures)
+    with steady_windows_caret() if pin_caret else nullcontext():
+        subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
+                       stderr=subprocess.STDOUT if diagnostics is not None else None)
 
 
 def compare(reference, actual, destination, *, exact=False):

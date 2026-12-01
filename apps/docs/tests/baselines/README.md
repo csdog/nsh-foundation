@@ -140,6 +140,9 @@ A longer settling interval on Android accommodates delayed emulator frames.
 A matching headless Linux command is
 `xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"`.
 
+For Windows Popover open screenshots, the runner freezes caret blinking during
+capture and restores the previous system blink rate when the native test exits.
+
 ## Review and update
 
 Use `--case` more than once to target a subset, or use a glob such as
