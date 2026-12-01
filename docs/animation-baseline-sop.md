@@ -43,6 +43,11 @@ Windows 若在相邻采样中分别观察到遮罩和面板变化，且间隔跨
 Windows Sheet 的 `opening-grabs.csv` 和 `closing-grabs.csv` 使用单调时钟记录每次采集与
 `PrintWindow` 调用的起止时间，也保留未输出到 GIF 的重复帧。用调用耗时和相邻调用间隔判断
 采样是否被窗口读取拖慢，再用 `changed` 列观察同一画面停留多久。
+Windows Graphics Capture 端点实验需显式运行。先用 Windows 自带的 MSVC 和 SDK 构建探针，
+再运行 `python scripts/ui-baseline/wgc_sheet_probe.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe`。
+探针在启动原生测试前检查 WGC 和 D3D11 能力，保存三处真实 Sheet 端点的原始 BGRA、
+像素坐标和合成器时间戳。端点须同尺寸，并通过 RGB 最大通道差值 8、像素占比 0.5% 的原有门槛。
+这项实验只核对端点保真度。
 
 ## 复验与审核
 
