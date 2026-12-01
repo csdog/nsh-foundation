@@ -163,5 +163,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android Dialog 和 Dropdown Menu 两轮通过 | 两个原生触屏场景及浅色、深色均通过。原始、复拍和候选的四张 1080×2400 截图逐像素一致，总览确认 Dialog 居中、菜单以底部面板展开 | `3292e26` / `761466e` 基准草稿 | [复拍报告](https://github.com/csdog/nsh-foundation/actions/runs/46704436096/artifacts/15518853872) |
 | 2026-12-01 | Android Sheet 采样控制首轮 | Sheet 和计数探针两项原生断言通过。计数控制在输入段记录到 57.8 毫秒缺口，判为未验证。Sheet 入场有 11 个原始时间戳、只取得一个不同的中间姿态，动画门禁保留失败，基准未更新 | `400fbb5` / `761466e` 基准草稿 | [实拍报告与原始时间戳](https://github.com/csdog/nsh-foundation/actions/runs/46705205364/artifacts/15518213335) |
 | 2026-12-01 | Windows Sheet WGC 连续采集首轮 | 硬件 D3D11 采集完成，三个端点的 RGB 逐像素一致，入场选出有效中间帧。关闭段相邻两个候选相隔 31.25 毫秒。前一帧恰好移动 2 px，后一帧局部面板边缘仍可见，现有选帧器的全局亮度条件未识别该边缘。两处读回约 1.1 毫秒，关闭门禁保留失败 | `976b798` / `eed2acf` | [连续实拍附件](https://github.com/csdog/nsh-foundation/actions/runs/46705352523/artifacts/15519352837) |
+| 2026-12-01 | Windows Sheet 关闭相位复拍 | 独立定向复拍将关闭前等待从 800 毫秒改为 816 毫秒，改变输入落在显示时钟中的相位。使用相同采集、端点比较和中间帧门槛 | `0fb7b63` / `eed2acf` | [关闭相位复拍](https://github.com/csdog/nsh-foundation/actions/runs/46710088978) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
