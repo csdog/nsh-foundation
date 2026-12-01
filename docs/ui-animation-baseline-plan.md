@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 两轮取得有效入场和关闭帧。入场复验通过，关闭差异 0.693%，仍超出 0.5% 门槛。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后的首轮通过，外层实际移动 314 点，已启动独立复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张、Windows 首批七张及表单十张均通过逐像素复拍。三十九张中四张 Linux Input 截图须调整视口后再复拍，三十五张已整理到本地候选提交，待对应源码合并后统一入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 的 Dialog、Dropdown Menu 及表单已合批排队。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张及表单八张、Windows 首批七张及表单十张均通过逐像素复拍。四十七张中四张 Linux Input 截图须调整视口后再复拍，四十三张已整理到本地候选提交，待对应源码合并后统一入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 的 Dialog、Dropdown Menu 及表单已合批排队。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -228,5 +228,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows 菜单截图预采集排查 | 四张同窗口探测图分别与随后的正式图逐像素一致。浅色首拍和复拍仍重复同一组 7 个差异像素，暗色一致。排除简单预采集方案，继续核对两轮渲染环境 | `4147cba` | [Windows 探测附件](https://github.com/csdog/nsh-foundation/actions/runs/46719777339/artifacts/15527753236) |
 | 2026-12-01 | Android Sheet 开关时间线复核 | 对齐全部 27 张原始录像帧。开场与关闭的系统呈现时刻分别与录像在 0.776 和 9.977 毫秒内吻合，过渡缺口无额外应用图层呈现。关闭采到中间姿态，两端点均与既有状态逐像素一致，中间帧与历次候选仍不稳定 | `dc49877` | [原始录屏与时间线](https://github.com/csdog/nsh-foundation/actions/runs/46722607232/artifacts/15528167920) |
 | 2026-12-01 | Windows 菜单共享宿主验证 | 用零匹配测试先构建同一原生宿主。两轮实拍沿用同一启动流程，逐轮记录宿主 SHA-256 与原始画面。仅运行该菜单的双主题，逐像素门槛保持原样 | `d81da48` / `7f10de3` | [同宿主复拍](https://github.com/csdog/nsh-foundation/actions/runs/46727541959) |
+| 2026-12-01 | Android 八张表单复拍通过 | 四个触屏用例的两轮原生断言通过，八张首拍、复拍及候选完全一致。人工核对反馈、按钮、Checkbox 和 Select 可见，已加入本地基准候选，共四十三张 | `bdeac26` / `7f10de3`，本地基准候选 `dd1ebd2` | [Android 双主题审核](https://github.com/csdog/nsh-foundation/actions/runs/46723521746/artifacts/15533045372) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
