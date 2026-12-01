@@ -93,6 +93,7 @@ macro_rules! gallery_variants {
 
         fn render(id: &str) -> Option<fn() -> AnyElement> {
             match id {
+                "baseline_carousel_nested" => Some(|| carousel_examples::nested_baseline().into_element()),
                 $(stringify!($id) => Some($id::rust),)*
                 _ => None,
             }

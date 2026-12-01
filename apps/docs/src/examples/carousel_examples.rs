@@ -32,6 +32,91 @@ pub fn orientation() -> impl IntoElement {
     )
 }
 
+pub(crate) fn nested_baseline() -> impl IntoElement {
+    let index = signal(1);
+    let outer_offset = signal(0_i32);
+    let outer_peak = signal(0_i32);
+    let mut content = CarouselContent::new().height(210.0);
+    for (i, name) in ["Mountain", "Coast", "Forest", "Lake"]
+        .into_iter()
+        .enumerate()
+    {
+        let shaded = i % 2 == 0;
+        let slide = view()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .bg(move || {
+                if shaded {
+                    theme().primary
+                } else {
+                    theme().muted
+                }
+            })
+            .child(text(name).text_3xl().text_color(move || {
+                if shaded {
+                    theme().primary_foreground
+                } else {
+                    theme().muted_foreground
+                }
+            }));
+        content = content.item(CarouselItem::new(slide));
+    }
+
+    view()
+        .flex_1()
+        .test_id("nested-carousel-surface")
+        .bg(move || theme().background)
+        .pt(|| safe_area().top)
+        .pb(|| safe_area().bottom)
+        .child(
+            text(move || {
+                format!(
+                    "Slide {} · Page y {} · Peak {}",
+                    index.get() + 1,
+                    outer_offset.get(),
+                    outer_peak.get()
+                )
+            })
+            .test_id("nested-carousel-metrics")
+            .px_4()
+            .py_4(),
+        )
+        .child(
+            scroll()
+                .flex_1()
+                .min_h(px(0.0))
+                .on_scroll(move |event: &ScrollEvent| {
+                    let y = event.offset.y.0.round() as i32;
+                    outer_offset.set(y);
+                    outer_peak.set(outer_peak.get_untracked().max(y.abs()));
+                })
+                .child(
+                    view()
+                        .w_full()
+                        .px_4()
+                        .gap_2()
+                        .child(
+                            view()
+                                .h(px(180.0))
+                                .items_center()
+                                .justify_center()
+                                .test_id("nested-carousel-page-gesture")
+                                .child(text("Scroll page")),
+                        )
+                        .child(
+                            Carousel::new("Nested vertical carousel")
+                                .orientation(Axis::Vertical)
+                                .index(index)
+                                .content(content)
+                                .surface()
+                                .test_id("nested-carousel-viewport"),
+                        )
+                        .child(view().h(px(900.0)).child(text("Page content"))),
+                ),
+        )
+}
+
 pub fn api() -> impl IntoElement {
     let index = signal(0);
     view()

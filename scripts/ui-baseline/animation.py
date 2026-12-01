@@ -36,6 +36,7 @@ CASES = {
     "android": {
         **{name: ("before", "released", "settled") for name in ("drawer", "carousel")},
         "carousel-last-edge": ("before", "settled"),
+        "carousel-nested": ("before", "released", "inner-settled", "settled"),
         "sheet": ("before", "opening", "settled"),
         "sheet-close": ("before", "closing", "settled"),
         "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
@@ -44,6 +45,7 @@ CASES = {
     "ios": {
         **{name: ("before", "held", "released", "settled") for name in ("drawer", "carousel")},
         "carousel-last-edge": ("before", "settled"),
+        "carousel-nested": ("before", "held", "released", "inner-settled", "settled"),
         "sheet": ("before", "opening", "settled"),
         "sheet-close": ("before", "closing", "settled"),
         "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
@@ -54,7 +56,7 @@ CASES = {
 # Automatic verification enrolls them per platform when their PNGs are published.
 OPTIONAL_COMPONENTS = {platform: {"sheet"} for platform in CASES}
 for _platform in ("android", "ios"):
-    OPTIONAL_COMPONENTS[_platform].update(("switch", "carousel-last-edge"))
+    OPTIONAL_COMPONENTS[_platform].update(("switch", "carousel-last-edge", "carousel-nested"))
 # Native checkpoint positions and antialiasing can vary across simulator runs.
 TOLERANCE = {
     "web": (8, 0.005), "linux": (8, 0.005), "windows": (8, 0.005),

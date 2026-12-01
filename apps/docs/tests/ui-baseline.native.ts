@@ -8,17 +8,20 @@ for (const fixture of cases) {
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
     const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
     const carouselLastEdge = fixture.state === "carousel-last-edge";
+    const nestedCarouselMotion = fixture.state === "carousel-nested";
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
     const staticFixture = popoverEdge || buttonDisabled;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
-      : staticFixture || carouselLastEdge ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
+      : staticFixture || carouselLastEdge || nestedCarouselMotion
+        ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge)
+      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
+        || nestedCarouselMotion)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
@@ -50,6 +53,62 @@ for (const fixture of cases) {
       await frame(before);
       return true;
     };
+    const gesture = async (selector: string, by: { x?: number; y?: number }) => {
+      if (fixture.motion && fixture.platform === "ios") {
+        await app.dragAndHold(selector, by);
+        try {
+          await frame("held");
+          await app.wait(200);
+        } finally {
+          await app.drop();
+        }
+      } else {
+        await app.drag(selector, by);
+      }
+      if (fixture.motion) await frame("released");
+    };
+    if (nestedCarouselMotion) {
+      const viewport = "id:nested-carousel-viewport";
+      const pageTarget = "id:nested-carousel-page-gesture";
+      const metrics = () => {
+        const label = app.texts().find((text) => text.startsWith("Slide ") && text.includes(" · Page y "));
+        const sample = label?.match(/^Slide (\d+) · Page y (-?\d+) · Peak (\d+)$/);
+        return sample ? { slide: Number(sample[1]), pageY: Number(sample[2]), peak: Number(sample[3]) } : null;
+      };
+      await app.waitFor(viewport);
+      await app.waitFor(pageTarget);
+      await app.waitFor("id:nested-carousel-metrics");
+      const track = app.layout(viewport);
+      const surface = app.layout("id:nested-carousel-surface");
+      if (!track || track.hidden || track.clipped || track.width <= 0 || track.height <= 0
+        || !surface || surface.width <= 0) {
+        throw new Error(`Cannot locate the visible nested Carousel track: ${JSON.stringify({ track, surface })}`);
+      }
+      await frame(`region_${[track.x, track.y, track.width, track.height, surface.width].map(Math.round).join("_")}`);
+      if (!await beginGesture()) return;
+      const before = metrics();
+      if (!before || before.slide !== 2 || before.peak > 3) {
+        throw new Error(`Unexpected initial nested Carousel state: ${JSON.stringify(before)}`);
+      }
+      await gesture(viewport, { y: -144 });
+      await app.waitUntil(() => metrics()?.slide === 3);
+      await app.wait(500);
+      const inner = metrics();
+      if (!inner || inner.slide !== 3 || inner.peak > 3) {
+        throw new Error(`The inner swipe did not stay in the Carousel: ${JSON.stringify(inner)}`);
+      }
+      await frame("inner-settled");
+      await app.drag(pageTarget, { y: -80 });
+      await app.waitUntil(() => (metrics()?.pageY ?? 0) >= 24);
+      await app.wait(500);
+      const outer = metrics();
+      if (!outer || outer.slide !== 3 || outer.pageY < 24) {
+        throw new Error(`The outside swipe did not stay in the page: ${JSON.stringify(outer)}`);
+      }
+      console.log(`Nested Carousel offsets: ${JSON.stringify({ before, inner, outer })}`);
+      await app.screenshot(fixture.output);
+      return;
+    }
     if (carouselLastEdge) {
       const carousel = "role:region[Featured places]";
       const next = `${carousel} >> role:button[Next slide]`;
@@ -167,20 +226,6 @@ for (const fixture of cases) {
       if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
       const { x, y, width, height } = layout;
       await frame(`region_${[x, y, width, height].map(Math.round).join("_")}`);
-    };
-    const gesture = async (selector: string, by: { x?: number; y?: number }) => {
-      if (fixture.motion && fixture.platform === "ios") {
-        await app.dragAndHold(selector, by);
-        try {
-          await frame("held");
-          await app.wait(200);
-        } finally {
-          await app.drop();
-        }
-      } else {
-        await app.drag(selector, by);
-      }
-      if (fixture.motion) await frame("released");
     };
     const assertSettledAt = async (selector: string, start: { x: number; y: number }) => {
       await app.waitUntil(() => {

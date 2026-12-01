@@ -13,7 +13,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageChops, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 from animation import component_list, selected_cases
 from motion_samples import thumb_center
@@ -24,12 +24,13 @@ CASES = {
     "drawer": ("drawer", "drawer-swipe-dismissed"),
     "carousel": ("carousel", "carousel-swipe-next"),
     "carousel-last-edge": ("carousel", "carousel-last-edge"),
+    "carousel-nested": ("carousel", "carousel-nested"),
     "sheet": ("sheet", "sheet-mobile-motion"),
     "sheet-close": ("sheet", "sheet-close-mobile-motion"),
     "switch-normal": ("switch", "switch-mobile-motion"),
     "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
-PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "settled")
+PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "inner-settled", "settled")
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 ANDROID_OFFLINE_EXIT = 76
@@ -133,6 +134,28 @@ def carousel_last_edge(folder, decoded):
     if carousel_pose_changed(before, settled):
         raise RuntimeError("The visible Carousel position changed after an outward swipe from the last slide")
     return distinct_changes(decoded)
+
+
+def nested_track_reader(folder):
+    marker = next(folder.glob("region_*.png"), None)
+    if marker is None:
+        raise RuntimeError("Missing nested Carousel track bounds")
+    x, y, width, height, viewport = map(int, marker.stem.removeprefix("region_").split("_"))
+    if min(width, height, viewport) <= 0:
+        raise RuntimeError("Invalid nested Carousel track bounds")
+
+    def track(path):
+        with Image.open(path) as image:
+            scale = image.width / viewport
+            # Sample the slide backgrounds left of the labels and inside the viewport.
+            left, top, right, bottom = (round(value * scale) for value in (
+                x + width * 0.13, y + height * 0.05, x + width * 0.28, y + height * 0.95
+            ))
+            if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+                raise RuntimeError("Nested Carousel track is outside the recorded image")
+            return image.crop((left, top, right, bottom)).resize((96, 160)).convert("L")
+
+    return track
 
 
 def sheet_transition(folder, names, decoded, samples, phase):
@@ -354,7 +377,15 @@ def frames(raw, start):
                 phases[phase] = marker.stat().st_mtime - start
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
-    decoded = [comparable(name) for name in names]
+    nested = folder.name == "carousel-nested"
+    read_frame = nested_track_reader(folder) if nested else comparable
+    decoded = [read_frame(name) for name in names]
+    if nested:
+        before, inner = (read_frame(folder / f"{phase}.png") for phase in ("before", "inner-settled"))
+        if ImageStat.Stat(before).mean[0] < 180 or ImageStat.Stat(inner).mean[0] > 75:
+            raise RuntimeError("Nested Carousel track crop does not show the light Coast and dark Forest endpoints")
+        require_visible(before, decoded, "before the inner Carousel swipe")
+        require_visible(inner, decoded, "after the inner Carousel swipe")
     if folder.name == "carousel-last-edge":
         return len(names), {folder.name: carousel_last_edge(folder, decoded)}
     if folder.name in ("sheet", "sheet-close"):
@@ -369,7 +400,9 @@ def frames(raw, start):
     # Match its actual before/held screenshots to video frames so release
     # motion never counts toward the held interval.
     if "held" in phases:
-        before, held = comparable(folder / "before.png"), comparable(folder / "held.png")
+        before, held = read_frame(folder / "before.png"), read_frame(folder / "held.png")
+        if nested:
+            require_visible(held, decoded, "while holding the inner Carousel swipe")
         if sum(ImageChops.difference(before, held).histogram()[17:]) < 24:
             selected = [before, held]
         else:
@@ -377,8 +410,8 @@ def frames(raw, start):
             begin = min(range(end), key=lambda i: distance(before, decoded[i]))
             selected = decoded[begin:end + 1]
     else:
-        require_visible(comparable(folder / "before.png"), decoded, "before input")
-        require_visible(comparable(folder / "released.png"), decoded, "after release")
+        require_visible(read_frame(folder / "before.png"), decoded, "before input")
+        require_visible(read_frame(folder / "released.png"), decoded, "after release")
         first_pts = float(samples[0]["best_effort_timestamp_time"])
         selected = [frame for frame, sample in zip(decoded, samples)
                     if phases["before"] - 0.25 <= float(sample["best_effort_timestamp_time"]) - first_pts
@@ -477,6 +510,10 @@ def main():
                 measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
             elif case == "carousel-last-edge":
                 measurements = "[Last edge before](carousel-last-edge/before.png) · [After](carousel-last-edge/settled.png)"
+            elif case == "carousel-nested":
+                region = next((output / case).glob("region_*.png"))
+                measurements = (f"[Track bounds]({case}/{region.name}) · [Inner swipe]({case}/inner-settled.png)"
+                                f" · [Outer swipe]({case}/settled.png)")
             report.append(f"| {case} | [Video]({component}/{raw.name}) | "
                           f"[{total} timestamped frames]({component}/frame-times.csv) | "
                           f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
