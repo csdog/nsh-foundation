@@ -449,7 +449,7 @@ def sheet_opening_gap(folder):
         return None
 
 
-def recapture_sheet(output, device, evidence):
+def recapture_sheet(output, device, evidence, sibling_cases):
     """Repeat the normal Sheet fixture once using the existing Android host build."""
     initial = evidence / "first-attempt"
     followup = evidence / "repeat"
@@ -459,7 +459,7 @@ def recapture_sheet(output, device, evidence):
     shutil.copy2(output / "native-test.xml", initial / "native-test.xml")
     shutil.copytree(current_sheet, initial / "sheet")
     first_report = (output / "report.md").read_text()
-    for case in ANDROID_SHEET_BATCH - {"sheet"}:
+    for case in sibling_cases:
         path = Path(os.path.relpath(output / case, initial)).as_posix()
         first_report = first_report.replace(f"]({case}/", f"]({path}/")
     (initial / "report.md").write_text(first_report)
@@ -615,7 +615,7 @@ def main():
             evidence = None
             try:
                 evidence = Path(mkdtemp(prefix="sheet-follow-up-", dir=output))
-                recapture_sheet(output, args.device, evidence)
+                recapture_sheet(output, args.device, evidence, set(selected) - {"sheet"})
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                 failures.append(f"Sheet follow-up failed: {error}")
             else:
