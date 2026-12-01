@@ -1,4 +1,4 @@
-"""Record the real Drawer and Carousel touch gestures on Android and iOS."""
+"""Record native animations on Android and iOS."""
 
 import argparse
 import csv
@@ -13,14 +13,16 @@ import time
 
 from PIL import Image, ImageChops
 
+from animation import component_list
 from run import Case, ROOT, capture_native, cases, revision
 
 
 GESTURES = {
     "drawer": "drawer-swipe-dismissed",
     "carousel": "carousel-swipe-next",
+    "sheet": "sheet-mobile-motion",
 }
-PHASES = ("before", "held", "released", "settled")
+PHASES = ("before", "held", "opening", "released", "settled")
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 
@@ -44,6 +46,53 @@ def require_visible(reference, decoded, phase):
     if mismatch > SCREEN_MATCH_LIMIT:
         raise UnusableRecording(f"App {phase} frame is obscured or missing in the emulator display "
                                 f"(mean pixel difference {mismatch:.1f})")
+
+
+def distinct_changes(decoded):
+    previous = None
+    changes = 0
+    for frame in decoded:
+        if previous is None:
+            previous = frame
+        elif sum(ImageChops.difference(previous, frame).histogram()[17:]) >= 24:
+            changes += 1
+            previous = frame
+    return changes
+
+
+def sheet_opening(folder, names, decoded, samples):
+    if len(decoded) < 3:
+        raise RuntimeError("Sheet opening requires at least three recorded frames")
+    before = comparable(folder / "before.png")
+    settled = comparable(folder / "settled.png")
+    require_visible(before, decoded[:-2], "before opening the sheet")
+    begin = min(range(len(decoded) - 2), key=lambda i: distance(before, decoded[i]))
+    require_visible(settled, decoded[begin + 2:], "after opening the sheet")
+    end = min(range(begin + 2, len(decoded)), key=lambda i: distance(settled, decoded[i]))
+    start, finish = decoded[begin], decoded[end]
+    total = distance(start, finish)
+    if total < start.width * start.height:
+        raise RuntimeError("Sheet opening did not change enough of the recorded screen")
+    candidates = []
+    for i in range(begin + 1, end):
+        earlier, later = distance(start, decoded[i]), distance(finish, decoded[i])
+        if min(earlier, later) >= total * 0.10:
+            candidates.append((abs(earlier - later) + abs(earlier + later - total), i))
+    if not candidates:
+        raise RuntimeError("Sheet opening is missing an intermediate frame")
+    _, middle = min(candidates)
+    onset = next(i for i in range(begin + 1, middle + 1) if distance(start, decoded[i]) >= total * 0.10)
+    stable = next(i for i in range(middle + 1, end + 1) if distance(finish, decoded[i]) <= total * 0.05)
+    shutil.copyfile(names[middle], folder / "opening.png")
+    with (folder / "sheet-timing.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("phase", "video_frame", "presentation_seconds"))
+        for phase, i in (("closed", begin), ("onset", onset), ("opening", middle), ("stable", stable)):
+            writer.writerow((phase, names[i].name, samples[i]["best_effort_timestamp_time"]))
+    duration = float(samples[stable]["best_effort_timestamp_time"]) - float(samples[onset]["best_effort_timestamp_time"])
+    if duration > 0.75:
+        raise RuntimeError(f"Sheet took {duration * 1000:.0f} ms to settle after motion began")
+    return distinct_changes(decoded[onset - 1:stable + 1])
 
 
 def record(platform, device, folder, capture):
@@ -131,6 +180,8 @@ def frames(raw, start):
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
     decoded = [comparable(name) for name in names]
+    if folder.name == "sheet":
+        return len(names), sheet_opening(folder, names, decoded, samples)
     # The iOS recorder's presentation clock can start after the host launch.
     # Match its actual before/held screenshots to video frames so release
     # motion never counts toward the held interval.
@@ -150,28 +201,20 @@ def frames(raw, start):
                     if phases["before"] - 0.25 <= float(sample["best_effort_timestamp_time"]) - first_pts
                     <= phases["released"] + 0.10]
 
-    previous = None
-    changes = 0
-    for frame in selected:
-        if previous is None:
-            previous = frame
-        elif sum(ImageChops.difference(previous, frame).histogram()[17:]) >= 24:
-            changes += 1
-            previous = frame
-    return len(names), changes
+    return len(names), distinct_changes(selected)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", required=True, choices=("android", "ios"))
     parser.add_argument("--device", required=True)
-    parser.add_argument("--case", choices=tuple(GESTURES))
+    parser.add_argument("--case", type=lambda value: component_list(value, GESTURES))
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
 
-    components = (args.case,) if args.case else GESTURES.keys()
+    components = args.case or GESTURES.keys()
     for component in components:
         folder = output / component
         folder.mkdir(exist_ok=True)
@@ -232,7 +275,9 @@ def main():
             failures.append(f"{component} has fewer than two distinct intermediate changes")
     report += ["", "Review the recording from the before checkpoint through release and settlement.",
                "Frame CSV times are video presentation timestamps. Phase CSV times are host observations.",
-               "Android exposes the continuous input in the recording. iOS also records a held screenshot."]
+               "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
+               "Sheet opening is selected from the recorded frames between the closed and open references. "
+               "See `sheet/sheet-timing.csv` for the selected presentation times when that case is recorded."]
     if failures:
         report += ["", "## Failures", "", *[f"- {failure}" for failure in failures]]
         print("\n".join(failures), file=sys.stderr)

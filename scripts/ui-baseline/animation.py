@@ -20,19 +20,27 @@ WEB_CASES = {
     "switch-normal": ("off", "on-first", "on-middle", "reverse-first", "reverse-middle", "settled-off", "settled-on"),
     "switch-reduced": ("off", "on"),
     "carousel-normal": ("before", "held-first", "held-later", "settled"),
+    "sheet-normal": ("before", "opening-first", "opening-middle", "open", "closing", "settled", "reversing"),
+    "sheet-reduced": ("before", "open", "settled"),
 }
 DESKTOP_CASES = {
     "drawer": ("before", "opening", "open", "closing", "settled"),
     "switch": ("before", "toggling-on", "on", "toggling-off", "settled"),
     "carousel": ("before", "moving", "settled"),
+    "sheet": ("before", "opening", "open", "closing", "settled"),
 }
 CASES = {
     "web": WEB_CASES,
     "linux": DESKTOP_CASES,
     "windows": DESKTOP_CASES,
-    "android": {name: ("before", "released", "settled") for name in ("drawer", "carousel")},
-    "ios": {name: ("before", "held", "released", "settled") for name in ("drawer", "carousel")},
+    "android": {**dict.fromkeys(("drawer", "carousel"), ("before", "released", "settled")),
+                "sheet": ("before", "opening", "settled")},
+    "ios": {**dict.fromkeys(("drawer", "carousel"), ("before", "held", "released", "settled")),
+            "sheet": ("before", "opening", "settled")},
 }
+# An initial review can record these components before a reference exists.
+# Automatic verification enrolls them per platform when their PNGs are published.
+OPTIONAL_COMPONENTS = {platform: {"sheet"} for platform in CASES}
 # Native checkpoint positions and antialiasing can vary across simulator runs.
 TOLERANCE = {
     "web": (8, 0.005), "linux": (8, 0.005), "windows": (8, 0.005),
@@ -41,8 +49,17 @@ TOLERANCE = {
 
 
 def selection(platform, component):
+    components = component.split(",") if component else ()
     return {case: frames for case, frames in CASES[platform].items()
-            if not component or case.split("-")[0] == component}
+            if not components or case.split("-")[0] in components}
+
+
+def component_list(value, supported):
+    selected = value.split(",")
+    invalid = set(selected).difference(supported)
+    if invalid:
+        raise argparse.ArgumentTypeError(f"Unknown motion component(s): {', '.join(sorted(invalid))}")
+    return selected
 
 
 def plan():
@@ -81,18 +98,31 @@ def plan():
         ).split()[0]
     if entries and not SHA.fullmatch(pin):
         raise SystemExit("A full animation baseline revision is required")
-    if mode == "verify" and scope == "all":
-        # Enroll desktop in the default matrix once its initial baseline PR lands.
+    if mode == "verify" and (scope == "all" or not component):
+        # Inspect paths without downloading baseline images.
         with TemporaryDirectory() as repo:
             subprocess.run(["git", "init", "--quiet", repo], check=True)
             subprocess.run(["git", "-C", repo, "fetch", "--quiet", "--depth=1",
                             "--filter=blob:none", BASELINE_REMOTE, pin], check=True)
-            published = subprocess.check_output(
-                ["git", "-C", repo, "ls-tree", "-d", "--name-only", f"{pin}:animations"],
+            published = set(subprocess.check_output(
+                ["git", "-C", repo, "ls-tree", "-r", "--name-only", f"{pin}:animations"],
                 text=True,
-            ).splitlines()
-        entries = [entry for entry in entries
-                   if entry["platform"] not in ("linux", "windows") or entry["platform"] in published]
+            ).splitlines())
+        present_platforms = {path.split("/", 1)[0] for path in published}
+        for entry in entries:
+            platform = entry["platform"]
+            if entry["component"]:
+                continue
+            available = dict.fromkeys(case.split("-")[0] for case, phases in CASES[platform].items()
+                                      if case.split("-")[0] not in OPTIONAL_COMPONENTS[platform]
+                                      or any(f"{platform}/{case}/{phase}.png" in published for phase in phases))
+            entry["selection"] = ",".join(available)
+        if scope == "all":
+            entries = [entry for entry in entries
+                       if entry["platform"] not in ("linux", "windows")
+                       or entry["platform"] in present_platforms]
+    for entry in entries:
+        entry.setdefault("selection", entry["component"])
     matrix = [dict(entry, capture=run) for entry in entries
               for run in (("first", "repeat") if mode != "verify" else ("first",))]
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:

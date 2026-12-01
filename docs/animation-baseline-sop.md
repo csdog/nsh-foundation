@@ -9,9 +9,12 @@
 | Web | Drawer 普通和减少动态效果 | 触发前、起点、中间、反向、关闭、稳定打开 |
 | Web | Switch 普通和减少动态效果 | 切换前后、插值、快速反向及稳定状态 |
 | Web | Carousel | 触发前、拖动中两个检查点、吸附完成 |
+| Web | Sheet 入场、关闭、入场中断和减少动态效果 | 触发前、起始、中间、终点、稳定态。检查面板位移与遮罩透明度 |
 | Linux、Windows | Drawer 打开与关闭、Switch 双向切换、Carousel 鼠标拖动 | 起始、进行中、稳定。Drawer 和 Switch 每个方向各取中间帧 |
+| Linux、Windows | Sheet 入场、关闭 | 入场前、中间、完全展开、关闭中间和关闭后的稳定画面 |
 | Android | Drawer 拖拽关闭、Carousel 滑动 | 拖动前、释放、稳定，加原始录屏和视频时间戳 |
 | iOS | Drawer 拖拽关闭、Carousel 滑动 | 拖动前、按住、释放、稳定，加原始录屏和视频时间戳 |
+| Android、iOS | Sheet 入场 | 打开前、中间和稳定展开，加原始录屏与所选视频帧的时间戳 |
 
 Web 的 Drawer 使用 Playwright 可控时钟，Switch 使用浏览器过渡时间轴。
 Carousel 以触点移动为输入，核对松手前的连续位移。松手后必须在 750 毫秒内吸附，
@@ -26,12 +29,17 @@ Carousel 以触点移动为输入，核对松手前的连续位移。松手后�
 检查中间画面变化。Android 还核对模拟器实际显示的画面与手势前后的实拍图。
 如果系统弹窗遮挡了应用，CI 清理启动器后重试一次，原始录制上传到 `first-attempt/`。
 
+Sheet 复用文档的 Edit profile 示例。移动端使用真实时钟，从录屏中匹配关闭与展开的参考画面，
+按画面变化选出中间帧，要求两个以上的画面变化并在 750 毫秒内进入稳定区域。
+所选帧的时间戳见 `sheet-timing.csv`。移动端关闭、反向和减少动态效果仍待补齐。
+
 ## 复验与审核
 
 1. 在源码仓库运行 [Animation baselines](../.github/workflows/animation-baselines.yml)。
    相关 PR 默认运行 `verify`。它固定一次基准仓库的 `main` SHA，读取对应平台的
    检查点。用 `baseline_revision` 可回放已批准的历史提交。
    默认矩阵在固定提交中有桌面基准时纳入该平台。显式验证 Linux 或 Windows 时，缺少基准会失败。
+   Sheet 在各平台入库后才纳入默认矩阵。首次采集使用 `mode=review`、`component=sheet`。
 2. 有意更新动画时，运行 `mode=review`，可选 `platform` 和 `component`。
    每个平台分别采集 first、repeat 两轮。核对两份报告、检查点及原生录屏。
    缺帧、尺寸不一致和超阈值都会使检查失败。失败附件包含并排差异图与差异帧 GIF。

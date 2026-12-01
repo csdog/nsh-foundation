@@ -7,7 +7,8 @@ for (const fixture of cases) {
       ...windowSize,
       reducedMotion: !fixture.motion,
       locale: "en-US",
-      ...(fixture.motion && !fixture.mobile ? {} : { clock: { time: clockTime } }),
+      ...(fixture.motion && (!fixture.mobile || fixture.state === "sheet-mobile-motion")
+        ? {} : { clock: { time: clockTime } }),
     });
     await app.waitFor("id:drawer-docs-scroll");
     if (fixture.theme === "dark") {
@@ -75,6 +76,35 @@ for (const fixture of cases) {
       if (fixture.motion) await frame("released");
     };
     switch (fixture.state) {
+      case "sheet-desktop-motion":
+      case "sheet-mobile-motion": {
+        const trigger = "role:region[Sheet demo] >> id:sheet-profile-trigger";
+        const panel = "id:sheet-panel";
+        const dialog = "role:dialog[Edit profile]";
+        await app.waitFor(trigger);
+        if (fixture.mobile) {
+          await beginGesture();
+        } else {
+          await frame("before");
+          await app.wait(800);
+        }
+        await app.press(trigger);
+        await app.waitFor(dialog);
+        await app.waitFor(panel);
+        await app.waitUntil(() => {
+          const edge = app.layout(panel);
+          const backdrop = app.layout("id:sheet-overlay");
+          return !!(edge && backdrop && !edge.hidden
+            && Math.abs(edge.x + edge.width - backdrop.x - backdrop.width) <= 2);
+        });
+        if (fixture.mobile) break;
+        await app.wait(500);
+        await frame("open");
+        await app.wait(800);
+        await app.press("id:sheet-corner-close");
+        await app.waitFor(panel, { state: "gone" });
+        break;
+      }
       case "drawer-desktop-motion": {
         const dialog = "role:dialog[Pick a delivery time]";
         await frame("before");

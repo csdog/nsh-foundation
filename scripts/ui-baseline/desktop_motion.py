@@ -12,7 +12,7 @@ import time
 
 from PIL import Image, ImageChops, ImageGrab
 
-from animation import DESKTOP_CASES
+from animation import DESKTOP_CASES, component_list
 from index import write
 from run import ROOT, capture_native, cases, revision
 
@@ -21,6 +21,7 @@ TRANSITIONS = {
     "drawer": (("before", "opening", "open"), ("open", "closing", "settled")),
     "switch": (("before", "toggling-on", "on"), ("on", "toggling-off", "settled")),
     "carousel": (("before", "moving", "settled"),),
+    "sheet": (("before", "opening", "open"), ("open", "closing", "settled")),
 }
 
 
@@ -203,12 +204,12 @@ def select_middle(frames, times, destination, box):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "windows"), required=True)
-    parser.add_argument("--case", choices=tuple(DESKTOP_CASES))
+    parser.add_argument("--case", type=lambda value: component_list(value, DESKTOP_CASES))
     args = parser.parse_args()
     output = ROOT / "target" / "ui-motion" / args.platform
     captures = []
     for route in cases():
-        if route.name in DESKTOP_CASES and args.case in (None, route.name):
+        if route.name in DESKTOP_CASES and (not args.case or route.name in args.case):
             folder = output / route.name
             folder.mkdir(parents=True, exist_ok=True)
             for marker in folder.glob("region_*.png"):

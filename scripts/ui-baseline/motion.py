@@ -9,10 +9,11 @@ from time import monotonic
 
 from playwright.async_api import async_playwright
 
+from animation import component_list
 from report import write_report
 from run import DESKTOP, FIXED_TIME, HERE, PHONE, ROOT, revision, serve
 
-COMPONENTS = ("drawer", "switch", "carousel")
+COMPONENTS = ("drawer", "switch", "carousel", "sheet")
 CAROUSEL_SETTLE_MS = 750
 
 
@@ -152,6 +153,65 @@ async def carousel(page, capture, reduced):
     return None
 
 
+async def sheet(page, capture, reduced):
+    trigger = page.get_by_test_id("sheet-profile-trigger").first
+    panel = page.get_by_test_id("sheet-panel")
+    overlay = page.get_by_test_id("sheet-overlay")
+    await trigger.scroll_into_view_if_needed()
+    await page.clock.pause_at(await page.evaluate("Date.now()") + 40)
+    elapsed = 0
+
+    async def sample(phase, delta=0):
+        nonlocal elapsed
+        if delta:
+            await page.clock.run_for(delta)
+            elapsed += delta
+        values = {"panels": await panel.count()}
+        if values["panels"]:
+            box = await panel.bounding_box()
+            values.update(x=box["x"], right=box["x"] + box["width"],
+                          panel_opacity=float(await panel.evaluate("node => getComputedStyle(node).opacity")),
+                          overlay_opacity=float(await overlay.evaluate("node => getComputedStyle(node).opacity")))
+        await capture(phase, elapsed, values)
+        return values
+
+    await sample("before")
+    await press(trigger)
+    first = await sample("open" if reduced else "opening-first", 32)
+    if reduced:
+        if abs(first["right"] - DESKTOP[0]) > 1 or min(first["panel_opacity"], first["overlay_opacity"]) < 0.99:
+            raise AssertionError("Reduced motion must show the sheet without sliding or fading")
+        await page.keyboard.press("Escape")
+        if (await sample("settled", 32))["panels"]:
+            raise AssertionError("Reduced motion must close the sheet without a slide")
+        return
+    middle = await sample("opening-middle", 64)
+    opened = await sample("open", 224)
+    if not opened["x"] + 1 < middle["x"] < first["x"] - 1 or abs(opened["right"] - DESKTOP[0]) > 1:
+        raise AssertionError(f"Sheet must slide inward and settle at the right edge: {first}, {middle}, {opened}")
+    if not (0 <= first["panel_opacity"] < middle["panel_opacity"] < opened["panel_opacity"]
+            and 0 <= first["overlay_opacity"] < middle["overlay_opacity"] <= opened["overlay_opacity"]
+            and min(opened["panel_opacity"], opened["overlay_opacity"]) >= 0.99):
+        raise AssertionError("Sheet and backdrop must fade in during entry")
+    await page.keyboard.press("Escape")
+    closing = await sample("closing", 80)
+    if closing["x"] <= opened["x"] + 1 or not 0 < closing["overlay_opacity"] < opened["overlay_opacity"]:
+        raise AssertionError(f"Sheet must slide outward and fade during closing: {closing}")
+    if (await sample("settled", 240))["panels"]:
+        raise AssertionError("The closing sheet must unmount")
+    await press(trigger)
+    await page.clock.run_for(96)
+    elapsed += 96
+    interrupted = (await panel.bounding_box())["x"]
+    await page.keyboard.press("Escape")
+    reversing = await sample("reversing", 80)
+    if reversing["x"] <= interrupted + 1:
+        raise AssertionError("Closing during entry must reverse the sheet's movement")
+    await page.clock.run_for(240)
+    if await panel.count():
+        raise AssertionError("The interrupted sheet must unmount")
+
+
 async def run(args):
     rows = []
     async with async_playwright() as playwright:
@@ -202,14 +262,14 @@ async def run(args):
         "baseline": "逐帧行为断言", "shadcn": "—", "renderer": renderer, "build": ""}, rows, [])
 
 
-SCENARIOS = {"drawer": drawer, "switch": switch, "carousel": carousel}
+SCENARIOS = {"drawer": drawer, "switch": switch, "carousel": carousel, "sheet": sheet}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion/web")
-    parser.add_argument("--case", action="append", choices=COMPONENTS)
+    parser.add_argument("--case", action="extend", type=lambda value: component_list(value, COMPONENTS))
     return asyncio.run(run(parser.parse_args()))
 
 
