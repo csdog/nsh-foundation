@@ -6,7 +6,10 @@ for (const fixture of cases) {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
     const popoverEdge = fixture.state === "popover-edge";
-    const app = await open(popoverEdge ? "../apps/docs/tests/ui-baseline-popover-edge.tsx" : "../App.tsx", {
+    const entry = mobileSwitchMotion
+      ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
+      : popoverEdge ? "../apps/docs/tests/ui-baseline-popover-edge.tsx" : "../App.tsx";
+    const app = await open(entry, {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
@@ -14,6 +17,39 @@ for (const fixture of cases) {
         ? {} : { clock: { time: clockTime } }),
       ...(popoverEdge ? { host: { params: { theme: fixture.theme } } } : {}),
     });
+    const frame = async (phase: string) => {
+      await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
+    };
+    const beginGesture = async () => {
+      if (!fixture.motion) return;
+      await frame("ready");
+      // The iOS simulator can take several seconds to start its video encoder.
+      await app.wait(fixture.platform === "ios" ? 15000 : 2500);
+      await frame("before");
+    };
+    if (mobileSwitchMotion) {
+      const root = "id:switch-motion-viewport";
+      const control = `${root} >> role:switch[Notifications]`;
+      await app.waitFor(`${root} >> text:Off`);
+      await app.waitFor(control);
+      const track = app.layout(control);
+      const viewport = app.layout(root);
+      if (!track || track.hidden || track.clipped || !viewport || viewport.width <= 0) {
+        throw new Error(`Cannot locate the visible Switch track: ${JSON.stringify({ track, viewport })}`);
+      }
+      const { x, y, width, height } = track;
+      await frame(`region_${[x, y, width, height, viewport.width].map(Math.round).join("_")}`);
+      await beginGesture();
+      await app.press(control);
+      await app.waitFor(`${root} >> text:On`);
+      await app.wait(500);
+      await frame("on");
+      await app.press(control);
+      await app.waitFor(`${root} >> text:Off`);
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      return;
+    }
     if (popoverEdge) {
       const trigger = "role:button[End]";
       const dialog = "role:dialog[Aligned to end]";
@@ -81,21 +117,11 @@ for (const fixture of cases) {
       }
       throw new Error(`Could not position baseline control ${selector}`);
     };
-    const frame = async (phase: string) => {
-      await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
-    };
     const motionRegion = async (selector: string) => {
       const layout = app.layout(selector);
       if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
       const { x, y, width, height } = layout;
       await frame(`region_${[x, y, width, height].map(Math.round).join("_")}`);
-    };
-    const beginGesture = async () => {
-      if (!fixture.motion) return;
-      await frame("ready");
-      // The iOS simulator can take several seconds to start its video encoder.
-      await app.wait(fixture.platform === "ios" ? 15000 : 2500);
-      await frame("before");
     };
     const gesture = async (selector: string, by: { x?: number; y?: number }) => {
       if (fixture.motion && fixture.platform === "ios") {
@@ -146,27 +172,6 @@ for (const fixture of cases) {
         await app.wait(800);
         await app.press("id:sheet-corner-close");
         await app.waitFor(panel, { state: "gone" });
-        break;
-      }
-      case "switch-mobile-motion":
-      case "switch-mobile-reduced-motion": {
-        const region = "role:region[Switch composition]";
-        const control = `${region} >> role:switch[Notifications]`;
-        await app.waitFor(`${region} >> text:Off`);
-        const track = app.layout(control);
-        const viewport = app.layout(`id:${fixture.ready}`);
-        if (!track || track.hidden || track.clipped || !viewport || viewport.width <= 0) {
-          throw new Error("Cannot locate the visible Switch track");
-        }
-        const { x, y, width, height } = track;
-        await frame(`region_${[x, y, width, height, viewport.width].map(Math.round).join("_")}`);
-        await beginGesture();
-        await app.press(control);
-        await app.waitFor(`${region} >> text:On`);
-        await app.wait(500);
-        await frame("on");
-        await app.press(control);
-        await app.waitFor(`${region} >> text:Off`);
         break;
       }
       case "drawer-desktop-motion": {
