@@ -217,7 +217,12 @@ jobs:
               ;;
             windows)
               export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
-              python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
+              if [[ "$MOTION_CASE" == sheet ]]; then
+                pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
+                python scripts/ui-baseline/wgc_sheet_probe.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe
+              else
+                python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
+              fi
               ;;
             android)
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
