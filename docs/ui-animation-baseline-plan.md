@@ -237,5 +237,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 系统取消窗口收件与轨道验证 | 同一触摸流含 DOWN、10 个 MOVE 和 CANCEL，目标 Native Shell 窗口收到并完成同一通道序列，没有 UP。原始录屏证明轨道移动约 107.81 点后回到首张。UP 对照仅收到 UP。无移动对照确认只有 DOWN 和 CANCEL、两端点一致，但原始录屏缺按住画面，三组证据仍待补齐 | `6e22517` | [录屏、原始 PTS 与窗口 trace](https://github.com/csdog/nsh-foundation/actions/runs/46725936684/artifacts/15532873411) |
 | 2026-12-01 | iOS P5 首轮审核 | Dialog、Checkbox、Select 六张首拍与复拍完全一致，单独保存。Dropdown Menu 有三次搜索入口失败，Input 四个状态两轮均未完成原生等待条件。整批暂未入库，接下来核对目录导航和输入链路 | `bdeac26` / `7f10de3` | [iOS 合批报告](https://github.com/csdog/nsh-foundation/actions/runs/46723572136/artifacts/15532749649) |
 | 2026-12-01 | Android Sheet 单项补拍候选 | 仅六项 JUnit 均通过、其他录屏可用、首轮 Sheet 两端点可见且唯一真实中间帧旁原始 PTS 缺口超过或等于 100 毫秒时，复用已有构建补拍一次。保留原证据、原帧门槛，并核对第二轮端点逐像素一致。两份真实失败和十二个模拟流程通过触发条件检查。独立审查后已核验 JUnit 根与套件计数、原始 PTS 一致性，以及超时进程组清理。两次真实失败仍满足补拍条件 | `15c6eed` 源码候选 | [Android 原复验](https://github.com/csdog/nsh-foundation/actions/runs/46717203889) |
+| 2026-12-01 | 修复 PR 更新单项补拍 | 确认 JUnit 根与套件计数、原始 PTS 和超时清理后，一次推送合并复验进度。新提交重新进入 Cursor 和 CI，采集门槛不改 | `5b8b7f9` / `7f10de3` | [源码 PR](https://github.com/csdog/nsh-foundation/pull/3) · [新动画检查](https://github.com/csdog/nsh-foundation/actions/runs/46732143801) |
+| 2026-12-01 | iOS 菜单与 Input 定向复拍 | 菜单走精确目录入口。Input 用真实 Rust Field Group 与平台键入、Return 和可见反馈断言，失败保留实际输入值和画面。只复拍未通过的三个用例，两轮各六张 | `e515c79` / `7f10de3` | [iOS 定向实拍](https://github.com/csdog/nsh-foundation/actions/runs/46732148451) |
+| 2026-12-01 | Android 无移动对照补证 | 同一轮三组触摸流仍保留原始录屏与 PTS。无移动组按住期间另取一张系统截图，记录设备时间区间，在取消后编码。用 trace 对齐收件和取消，验证轨道静止 | `8cf866e` | [窗口收件及截图实拍](https://github.com/csdog/nsh-foundation/actions/runs/46732179270) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
