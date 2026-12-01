@@ -25,7 +25,7 @@
 | --- | --- | --- | --- |
 | Web | 初轮 36 个场景和主题组合逐像素一致，其中 20 张已发布。另有四张 Button 按住态通过定向复拍并发布 | 10 个开关、中断及减少动态效果的检查点通过两轮比对并发布 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，已发布 | 五个开关检查点两轮差异均为 0.000%，已发布 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
-| Windows | 18 张两轮逐像素一致，已发布。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | WGC 已通过三个端点和首轮入场，关闭的中间姿态尚未通过门禁。定向复拍进行中 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
+| Windows | 18 张两轮逐像素一致，已发布。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | WGC 复拍通过三个端点，并取得有效的入场和关闭帧。关闭待再次复拍 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
 | Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，已发布 | 入场基准已发布。关闭交互已通过，现有关闭录屏不足以复拍中间姿态。FrameTimeline 诊断已启动 | Switch 两种模式及 Carousel 末张外滑已发布。Carousel 嵌套通过两轮，四个检查点待后续批次入库 |
 | iOS | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，已发布 | 复拍采到有效入场中间帧。首轮入场及两轮关闭都缺有效中间帧 | Switch 两种模式和 Carousel 末张外滑通过两轮，十个检查点已发布 |
 
@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
 | P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，两轮比对通过，发布后复验已启动。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
-| P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 单轮取得有效入场帧，关闭未通过中间帧门禁。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
+| P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 复拍已同时取得有效入场和关闭帧，关闭待第二次独立复验。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后待复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
 | P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 和 Android 复拍通过。Windows 两轮交互通过，八张中七张逐像素一致，浅色展开菜单和第二批表单用例正在合批复拍。共十九张待入库，iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
@@ -179,5 +179,10 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux 新发布静态基准复验 | 18 张截图通过比较，Tabs 两个主题的键盘激活断言失败。使用含 `libxtst6` 的已推送验证分支复验焦点，并与复拍表单场景共用构建 | `487cab9` / `7f10de3`，复验 `bdeac26` | [原复验报告](https://github.com/csdog/nsh-foundation/actions/runs/46711177999/artifacts/15522414263) · [Linux 合批复验](https://github.com/csdog/nsh-foundation/actions/runs/46714791119) |
 | 2026-12-01 | iOS 嵌套 Carousel 锚点修复候选 | 仅该测试场景的 iOS 锚点从距顶部 28 点移至距底部 28 点。按已实拍几何，预计落在关闭滚动后的可见区。格式检查通过，待现有 iOS 复验分配 Runner 后定向实拍 | `0776d6c` | [验证提交](https://github.com/csdog/nsh-foundation/commit/0776d6c7b18db8ca53094bd6e9e74a44721f43ab) |
 | 2026-12-01 | Android 新发布静态基准复验 | 八个定向场景共 16 张截图及原生交互断言全部通过 | `487cab9` / `7f10de3` | [Android 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177272) |
+| 2026-12-01 | Linux 已发布动画复验 | 本地独立回放 18 个检查点全部通过，最大差异 0.037%。五个新增 Sheet 检查点逐像素一致 | `487cab9` / `7f10de3` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870931117) |
+| 2026-12-01 | Windows Sheet WGC 定向复拍 | 保持原阈值，三个端点与原生截图的差异均为 0.000%，入场与关闭都选出了中间帧。Windows Sheet 尚无已发布参考帧，关闭需再取得独立成功录像 | `0fb7b63` / `eed2acf` | [连续帧与原始时间戳](https://github.com/csdog/nsh-foundation/actions/runs/46710088978/artifacts/15523992641) |
+| 2026-12-01 | Android 动画复验遇到 ADB 掉线 | 六个测试的首轮均遇到模拟器掉线，自动复试仍有五个用例无法连接。保留失败，等待同一工作流其他平台完成后只重试受影响作业 | `487cab9` / `7f10de3` | [Android 作业](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930954) |
+| 2026-12-01 | Windows Sheet 合格关闭帧与独立复拍 | 两轮入场差异 0.462%，低于 0.5% 门槛。已取得的关闭原始帧位移约 5 像素、遮罩暗度约 51%，符合现有选帧规则。用同一提交启动一次独立复拍，按原门槛校验五个检查点 | `0fb7b63` / `7f10de3` | [独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46715987938) |
+| 2026-12-01 | Android ADB 重试路径排查 | 两次失败留下相同的模拟器日志和 QEMU 进程。ADB 短暂重连后重试复用了同一实例，约 20 秒后再次掉线。拟在验证为传输故障时重启受管模拟器，仅重试一次并保留真实断言和崩溃检查 | `487cab9` | [受影响作业](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930954) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
