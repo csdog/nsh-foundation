@@ -290,5 +290,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-01 | Windows Sheet 提交时间线复核 | 17 条提交均落在测量窗口的 QPC 区间。入场最长采样间隔 93.750 毫秒，其中一次 `Present` 调用耗时 76.449 毫秒。显示证据仍未验证。下一版只在客户区以外的可见标题栏空间足够时尝试较小对照，并在首张 WGC 采集前关闭对照 | `30c573e` / `7f10de3` | [提交 CSV 与 WGC 时钟](https://github.com/csdog/nsh-foundation/actions/runs/46748408231/artifacts/15544867200) |
 | 2026-12-01 | Windows Sheet 标题栏对照 | 几何、焦点、窗口销毁顺序和历史 WGC 时间戳的本地测试通过。优先使用桌面角落，空间不足时仅在客户区外的可见原生标题栏放置 16 像素对照。关闭对照后才启动原始画面采集。沿用同一构建、两轮 800 毫秒动作及原有视觉门槛，已启动定向验证 | `7dce0c2` / `7f10de3` | [Windows 定向诊断](https://github.com/csdog/nsh-foundation/actions/runs/46756518271) |
 | 2026-12-01 | PR #3 Web 与 Linux 动画离线核对 | 按当前源码的比较器与固定已发布基准复核，Web 35 个和 Linux 18 个检查点均通过。两端的最大差异分别为 0.086% 和 0.037%。正式矩阵比较仍待其余平台采集 | `5ab13dc` / `7f10de3` | [Web 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15545328141) · [Linux 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15544349180) |
+| 2026-12-01 | PR #3 修正后的 Android 原生实拍 | CI 合并提交与 PR head 树一致。6 项原生断言通过，当前比较器离线复核 19 个检查点全部通过。Sheet 入场差异 2.882%，低于 3% 门槛，前后端点均为 0.000%。正式比较仍待五端采集结束 | `5ab13dc` / `7f10de3` | [Android 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15544879667) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
