@@ -202,5 +202,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux Input 候选人工画面核验 | 两轮像素一致，但输入成功截图只显示输入值，提交按钮和成功提示在视口外。错误提示贴近视口下缘。暂缓批准两种状态的四张 Linux 图，调整采集时的滚动和可见性断言，Windows 证据已显示完整表单 | `bdeac26` | [Linux 总览](https://github.com/csdog/nsh-foundation/actions/runs/46714791119/artifacts/15525477426) · [Windows 总览](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) |
 | 2026-12-01 | Linux Input 可见性复拍 | 测试提交表单后按需滚动，Email、Submit 和对应反馈均完整可见且留出底部空间才截图。仅复拍成功与错误两种状态及双主题，保持逐像素门禁 | `03d081b` / `7f10de3` | [Linux Input 复拍](https://github.com/csdog/nsh-foundation/actions/runs/46720488675) |
 | 2026-12-01 | 运行器修复 PR 首批 CI 证据 | Web 静态通过，Web 的 35 个动画检查点和 Linux 的 18 个检查点通过独立回放，最大差异分别为 0.027% 和 0.037%。其他三端仍在运行 | `966d1b2` 的合并测试提交 `e0c51fd` / `7f10de3` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46717203927) · [五端动画检查](https://github.com/csdog/nsh-foundation/actions/runs/46717203889) |
+| 2026-12-01 | 修复 PR 的 Android 动画采集 | 六个原生用例首轮全部通过，无 ADB 恢复。Drawer、Carousel、Switch 的十六个检查点均通过独立回放，最大差异 0.089%。Sheet 两个端点逐像素一致，入场仅一个不同中间姿态且中间帧与基准差异 35.106%，保持门禁失败 | `e0c51fd` / `7f10de3` | [原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/artifacts/15525723636) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
