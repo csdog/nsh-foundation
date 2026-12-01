@@ -47,7 +47,7 @@ jobs:
           apt-get update
           apt-get install -y build-essential ca-certificates curl git clang cmake pkg-config libssl-dev \
             libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            fonts-dejavu-core fonts-dejavu-extra python3-venv xvfb xauth
+            fonts-dejavu-core fonts-dejavu-extra python3-venv xvfb xauth libxtst6
           python3 -m venv "$RUNNER_TEMP/nsh-baseline-venv"
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           printf '%s\n' "$HOME/.cargo/bin" "$RUNNER_TEMP/nsh-baseline-venv/bin" >> "$GITHUB_PATH"
