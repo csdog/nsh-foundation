@@ -24,7 +24,7 @@ for (const fixture of cases) {
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
-    const beginGesture = async (before = "before") => {
+    const beginGesture = async () => {
       if (!fixture.motion) return true;
       await frame("ready");
       if (fixture.platform === "ios") {
@@ -46,7 +46,7 @@ for (const fixture of cases) {
       } else {
         await app.wait(2500);
       }
-      await frame(before);
+      await frame("before");
       return true;
     };
     if (mobileSwitchMotion) {
@@ -171,7 +171,7 @@ for (const fixture of cases) {
         const dialog = "role:dialog[Edit profile]";
         await app.waitFor(trigger);
         if (fixture.mobile) {
-          if (!await beginGesture(mobileSheetClose ? "closed-before" : "before")) return;
+          if (!mobileSheetClose && !await beginGesture()) return;
         } else {
           await frame("before");
           await app.wait(800);
@@ -187,7 +187,11 @@ for (const fixture of cases) {
         });
         if (fixture.mobile && !mobileSheetClose) break;
         await app.wait(500);
-        await frame(mobileSheetClose ? "before" : "open");
+        if (mobileSheetClose) {
+          if (!await beginGesture()) return;
+        } else {
+          await frame("open");
+        }
         await app.wait(800);
         await app.press("id:sheet-corner-close");
         await app.waitFor(panel, { state: "gone" });

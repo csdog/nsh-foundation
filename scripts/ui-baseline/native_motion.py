@@ -26,7 +26,7 @@ CASES = {
     "switch-normal": ("switch", "switch-mobile-motion"),
     "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
-PHASES = ("closed-before", "before", "held", "on", "opening", "closing", "released", "settled",
+PHASES = ("before", "held", "on", "opening", "closing", "released", "settled",
           "last-edge-before", "last-edge-after")
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
@@ -99,26 +99,6 @@ def sheet_transition(folder, names, decoded, samples, phase):
     if duration > 0.75:
         raise RuntimeError(f"Sheet {phase} took {duration * 1000:.0f} ms to settle after motion began")
     return distinct_changes(decoded[onset - 1:stable + 1])
-
-
-def sheet_round_trip(folder, names, decoded, samples, include_opening):
-    # The fully open screenshot separates the two transitions on the video clock.
-    if len(decoded) < 5:
-        raise RuntimeError("Sheet round trip requires at least five recorded frames")
-    opened = comparable(folder / "before.png")
-    require_visible(opened, decoded[2:-2], "fully open")
-    anchor = min(range(2, len(decoded) - 2), key=lambda i: distance(opened, decoded[i]))
-    changes = {"sheet-close": sheet_transition(
-        folder, names[anchor:], decoded[anchor:], samples[anchor:], "closing",
-    )}
-    if include_opening:
-        opening = folder.with_name("sheet")
-        shutil.copyfile(folder / "closed-before.png", opening / "before.png")
-        shutil.copyfile(folder / "before.png", opening / "settled.png")
-        changes["sheet"] = sheet_transition(
-            opening, names[:anchor + 1], decoded[:anchor + 1], samples[:anchor + 1], "opening",
-        )
-    return changes
 
 
 def switch_frames(folder, names, samples):
@@ -273,7 +253,7 @@ def record(platform, device, folder, capture):
     return raw, start
 
 
-def frames(raw, start, include_sheet_opening):
+def frames(raw, start):
     folder = raw.parent
     target = folder / "frames"
     if target.exists():
@@ -307,10 +287,9 @@ def frames(raw, start, include_sheet_opening):
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
     decoded = [comparable(name) for name in names]
-    if folder.name == "sheet":
-        return len(names), {"sheet": sheet_transition(folder, names, decoded, samples, "opening")}
-    if folder.name == "sheet-close":
-        return len(names), sheet_round_trip(folder, names, decoded, samples, include_sheet_opening)
+    if folder.name in ("sheet", "sheet-close"):
+        phase = "opening" if folder.name == "sheet" else "closing"
+        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase)}
 
     if folder.name.startswith("switch-"):
         for phase in ("before", "on", "settled"):
@@ -350,8 +329,6 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
 
     selected = selected_cases(CASES, args.case)
-    share_sheet_recording = "sheet" in selected and "sheet-close" in selected
-    record_cases = [case for case in selected if case != "sheet" or not share_sheet_recording]
     for case in selected:
         folder = output / case
         folder.mkdir(exist_ok=True)
@@ -362,17 +339,16 @@ def main():
         for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
             (folder / f"{phase}.png").unlink(missing_ok=True)
 
-    # Start each recording after its fixture is ready. Both Sheet checkpoints can
-    # use the same round trip through the actual panel and its close button.
+    # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
         sys.executable, str(Path(__file__).resolve()), "--capture",
-        json.dumps([args.platform, args.device, str(output), record_cases]),
+        json.dumps([args.platform, args.device, str(output), selected]),
     ], cwd=ROOT)
     recorded = []
     failures = []
     unusable = []
     try:
-        pending = set(record_cases)
+        pending = set(selected)
         while pending:
             ready = sorted(component for component in pending if (output / component / "ready.png").is_file())
             if not ready:
@@ -405,7 +381,7 @@ def main():
               "| --- | --- | --- | --- | --- | --- |"]
     for component, raw, start in recorded:
         try:
-            total, changes_by_case = frames(raw, start, share_sheet_recording)
+            total, changes_by_case = frames(raw, start)
         except UnusableRecording as error:
             unusable.append(f"{component}: {error}")
             continue
@@ -428,8 +404,8 @@ def main():
     report += ["", "Review the recording from the before checkpoint through release and settlement.",
                "Frame CSV times are video presentation timestamps. Phase CSV times are host observations.",
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
-               "Sheet checkpoints use ordered closed and open references. When both directions are requested, "
-               "their separate timing CSVs refer to the same video under `sheet-close/`."]
+               "Sheet opening and closing use independent videos and ordered endpoint references. "
+               "The closing recorder starts with the panel fully open."]
     if failures:
         report += ["", "## Failures", "", *[f"- {failure}" for failure in failures]]
         print("\n".join(failures), file=sys.stderr)
