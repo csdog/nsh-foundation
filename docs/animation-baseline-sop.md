@@ -47,7 +47,9 @@ Windows Graphics Capture 端点实验需显式运行。先用 Windows 自带的 
 再运行 `python scripts/ui-baseline/wgc_sheet_probe.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe`。
 探针在启动原生测试前检查 WGC 和 D3D11 能力，保存三处真实 Sheet 端点的原始 BGRA、
 像素坐标和合成器时间戳。端点须同尺寸，并通过 RGB 最大通道差值 8、像素占比 0.5% 的原有门槛。
-这项实验只核对端点保真度。
+默认只核对端点保真度。附加 `--motion` 时在同一窗口采集会话内覆盖入场与关闭，
+原生端点固定两段边界。每段记录实际合成器 PTS 和读取时间，保存最多 32 张不同原始帧，
+以及没有产生新画面的重复帧时间戳，超过限制则判为证据不完整。选帧与像素比较沿用现有门槛。
 
 ## 复验与审核
 
