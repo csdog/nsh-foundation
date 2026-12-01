@@ -132,5 +132,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 新源码 PR 的 Linux 动画 | 13 个已发布检查点均通过本地回放，最大像素差异为 0.037% | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656648) |
 | 2026-12-01 | Windows Sheet WGC 端点实验 | 首次 MSVC 编译缺少 WinRT Foundation 头文件，修复后已重新启动。先检查 SDK、WGC 与 D3D11，再核对真实 Sheet 的三个稳定端点，保存原始 BGRA、裁剪坐标和时间戳 | `94cf6e0` / `eed2acf` | [首次编译](https://github.com/csdog/nsh-foundation/actions/runs/46696966231) · [WGC 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46697363426) |
 | 2026-12-01 | 新源码 PR 的 Windows 动画 | 13 个已发布检查点均通过本地回放。Drawer 入场和关闭差异分别为 0.427% 和 0.031%，三个端点逐像素一致 | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656226) |
+| 2026-12-01 | 新源码 PR 的 Android 动画 | Drawer 和 Carousel 首轮通过，六个已发布检查点均逐像素一致。Web、Linux、Windows、Android 的实拍全部完成后，iOS 仍在排队 | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656859) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
