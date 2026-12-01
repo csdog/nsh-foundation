@@ -164,5 +164,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android Sheet 采样控制首轮 | Sheet 和计数探针两项原生断言通过。计数控制在输入段记录到 57.8 毫秒缺口，判为未验证。Sheet 入场有 11 个原始时间戳、只取得一个不同的中间姿态，动画门禁保留失败，基准未更新 | `400fbb5` / `761466e` 基准草稿 | [实拍报告与原始时间戳](https://github.com/csdog/nsh-foundation/actions/runs/46705205364/artifacts/15518213335) |
 | 2026-12-01 | Windows Sheet WGC 连续采集首轮 | 硬件 D3D11 采集完成，三个端点的 RGB 逐像素一致，入场选出有效中间帧。关闭段相邻两个候选相隔 31.25 毫秒。前一帧恰好移动 2 px，后一帧局部面板边缘仍可见，现有选帧器的全局亮度条件未识别该边缘。两处读回约 1.1 毫秒，关闭门禁保留失败 | `976b798` / `eed2acf` | [连续实拍附件](https://github.com/csdog/nsh-foundation/actions/runs/46705352523/artifacts/15519352837) |
 | 2026-12-01 | Windows Sheet 关闭相位复拍 | 独立定向复拍将关闭前等待从 800 毫秒改为 816 毫秒，改变输入落在显示时钟中的相位。使用相同采集、端点比较和中间帧门槛 | `0fb7b63` / `eed2acf` | [关闭相位复拍](https://github.com/csdog/nsh-foundation/actions/runs/46710088978) |
+| 2026-12-01 | 首批对齐源码合并 | Web 静态及 Web、Linux、Windows、Android、iOS 的采集和比对全部通过。Cursor 检查通过，审查线程均已处理。源码已合并，基准草稿已转待审，等基准仓库检查后发布 | `487cab9` / `761466e` 基准候选 | [源码 PR](https://github.com/csdog/nsh-foundation/pull/2) · [五端门禁](https://github.com/csdog/nsh-foundation/actions/runs/46698949516) · [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
+| 2026-12-01 | Android FrameTimeline 本地候选 | 可选诊断并行保留原始 MP4、时钟 CSV、Perfetto trace 和日志。现有控制实拍的 19 帧全部匹配，异常元数据和采集失败模拟通过。目标图层及时间覆盖待模拟器验证 | `1dfd2be` 本地源码候选 | 与下一次 Sheet 诊断共用 Android 构建 |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
