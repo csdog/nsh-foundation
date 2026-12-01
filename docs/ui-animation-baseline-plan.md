@@ -36,7 +36,7 @@
 | 阶段 | 计划 | 状态与完成条件 |
 | --- | --- | --- |
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
-| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 已加入候选用例，待完整采集和入库。独立分支已覆盖 Web 持续按压、释放和禁用态的真实输入，待用新构建验证组件位移与截图。Tabs 键盘焦点覆盖 Web 和桌面。 |
+| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 88 张已通过两轮比对，待入库。Web Button 持续按压、释放和禁用态正在用新构建复验。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 及 Android 入场已通过两轮比对。Windows 入场和 Android 关闭均需提高采样密度，iOS 首轮开关缺少有效中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 的 Switch 两种模式和 Carousel 末张外滑通过两轮，iOS 首轮通过。纵向嵌套轮播与 Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
@@ -111,5 +111,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Web Button 持续按压 | 独立分支已补齐两视口、两主题的 RSX 按住截图及释放断言，增加 Rust 和 TSX Run 路径，并验证禁用态按下和释放不触发回调。浏览器探测与已有激活态比对通过，已用一次构建启动按住、禁用和激活三个用例的定向复验 | `a98b3a1` / `ff9ce6e` 基准草稿 | [Web Button 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46686517976) |
 | 2026-12-01 | 当前源码 PR 的 Web 动画 | Drawer、Switch、Carousel 的 25 个检查点均与固定基准比对通过，最大像素差异为 0.086% | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Web 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311329) |
 | 2026-12-01 | iOS Button 禁用态 | 浅色与深色均通过两轮逐像素比对，且实拍已确认禁用按钮可见。两张截图已加入基准草稿 | `d1f4cbd` / `eed2acf`，草稿 `33f088d` | [iOS 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46675256199) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
+| 2026-12-01 | 当前源码 PR 的 Web 静态检查 | 默认 Web 静态矩阵已通过 GitHub Actions | `3bf2540` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46684362636) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
