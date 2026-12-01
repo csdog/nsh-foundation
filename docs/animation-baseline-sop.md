@@ -40,6 +40,9 @@ Sheet 复用文档的 Edit profile 示例。移动端使用真实时钟，从录
 面板亮度与边缘位置选取最接近基准的实际帧，整张图的像素阈值同其他桌面用例。
 Windows 若在相邻采样中分别观察到遮罩和面板变化，且间隔跨过至少两个显示帧，
 可在同一任务内复拍 Sheet 一次。初次录制保存在 `first-attempt/sheet/`，复拍仍需通过全部检查。
+Windows Sheet 的 `opening-grabs.csv` 和 `closing-grabs.csv` 使用单调时钟记录每次采集与
+`PrintWindow` 调用的起止时间，也保留未输出到 GIF 的重复帧。用调用耗时和相邻调用间隔判断
+采样是否被窗口读取拖慢，再用 `changed` 列观察同一画面停留多久。
 
 ## 复验与审核
 

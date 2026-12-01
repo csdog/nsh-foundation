@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import csv
 from dataclasses import replace
 import json
 import re
@@ -70,7 +71,7 @@ def window_capture(platform, title):
     # BITMAPINFOHEADER for a top-down 32-bit BGRX DIB.
     info = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
 
-    def capture():
+    def capture(sample=None):
         bits = ctypes.c_void_p()
         dc = create_dc(None)
         if not dc:
@@ -82,7 +83,14 @@ def window_capture(platform, title):
             before = select(dc, bitmap)
             try:
                 # Match NSH's client-only DWM capture and exclude taskbar overlays.
-                if not print_window(hwnd, dc, 0x1 | 0x2):
+                if sample is not None:
+                    sample["print_window_start_ns"] = time.monotonic_ns()
+                try:
+                    printed = print_window(hwnd, dc, 0x1 | 0x2)
+                finally:
+                    if sample is not None:
+                        sample["print_window_end_ns"] = time.monotonic_ns()
+                if not printed:
                     raise ctypes.WinError(ctypes.get_last_error())
                 pixels = ctypes.string_at(bits, width * height * 4)
                 return Image.frombytes("RGB", (width, height), pixels, "raw", "BGRX")
@@ -96,50 +104,89 @@ def window_capture(platform, title):
     return capture
 
 
+def capture_transition(platform, title, marker, finish, destination, stopped):
+    trace = [] if platform == "windows" and destination.parent.name == "sheet" else None
+
+    def sample(kind):
+        if trace is None:
+            return grab(), None
+        row = {"sample": len(trace) + 1, "kind": kind, "status": "capture-error",
+               "acquire_start_ns": time.monotonic_ns()}
+        trace.append(row)
+        try:
+            frame = grab(row)
+            row["status"] = "captured"
+            return frame, row
+        finally:
+            row["acquire_end_ns"] = time.monotonic_ns()
+
+    try:
+        while not marker.exists() and not stopped.wait(0.01):
+            pass
+        if not marker.exists():
+            raise RuntimeError(f"Missing start frame for {destination.parent.name}/{destination.stem}")
+        grab = window_capture(platform, title)
+        region_path = next(destination.parent.glob("region_*.png"), None)
+        box = None
+        if region_path:
+            x, y, width, height = map(int, region_path.stem.split("_")[1:])
+            box = (x, y, x + width, y + height)
+        frames, times = [], []
+        first = time.monotonic()
+        last = None
+        while not finish.exists() and not stopped.is_set():
+            frame, row = sample("poll")
+            # Drop identical frames while preserving each distinct pose and timestamp.
+            small = frame.crop(box) if box else frame.resize((160, 112), Image.Resampling.BILINEAR)
+            changed = last is None or bool(ImageChops.difference(last, small).getbbox())
+            if changed:
+                frames.append(frame)
+                times.append(time.monotonic() - first)
+                last = small
+            if row is not None:
+                row["changed"] = int(changed)
+                row["retained_frame"] = len(frames) if changed else ""
+            if time.monotonic() - first > 20:
+                raise RuntimeError(f"Timed out sampling {destination.parent.name}/{destination.stem}")
+            stopped.wait(0.004)
+        if finish.exists() and frames:
+            frame, row = sample("endpoint")
+            frames.append(frame)
+            times.append(time.monotonic() - first)
+            if row is not None:
+                small = frame.crop(box) if box else frame.resize((160, 112), Image.Resampling.BILINEAR)
+                row["changed"] = int(bool(ImageChops.difference(last, small).getbbox()))
+                row["retained_frame"] = len(frames)
+            for native, desktop in ((marker, frames[0]), (finish, frames[-1])):
+                with Image.open(native) as screenshot:
+                    if screenshot.size != desktop.size:
+                        raise RuntimeError(f"Captured the wrong window size for {native}")
+                    expected = screenshot.convert("L").resize((320, 225))
+                observed = desktop.convert("L").resize(expected.size)
+                if distance(expected, observed) > 4 * expected.width * expected.height:
+                    raise RuntimeError(f"The desktop display does not match {native}")
+        return frames, times, destination, box
+    finally:
+        if trace is not None:
+            path = destination.with_name(f"{destination.stem}-grabs.csv")
+            with path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(file, (
+                    "sample", "kind", "status", "acquire_start_ns", "print_window_start_ns",
+                    "print_window_end_ns", "acquire_end_ns", "changed", "retained_frame",
+                ))
+                writer.writeheader()
+                writer.writerows(trace)
+
+
 def record(platform, captures, stopped):
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
     recordings = []
     for case, _, _, settled in captures:
         for start, middle, end in TRANSITIONS[case.name]:
             marker = settled.with_name(f"{start}.png")
-            while not marker.exists() and not stopped.wait(0.01):
-                pass
-            if not marker.exists():
-                raise RuntimeError(f"Missing start frame for {case.name}/{middle}")
-            grab = window_capture(platform, title)
-            region_path = next(settled.parent.glob("region_*.png"), None)
-            box = None
-            if region_path:
-                x, y, width, height = map(int, region_path.stem.split("_")[1:])
-                box = (x, y, x + width, y + height)
-            frames, times = [], []
-            first = time.monotonic()
-            last = None
             finish = settled.with_name(f"{end}.png")
-            while not finish.exists() and not stopped.is_set():
-                frame = grab()
-                # Drop identical frames while preserving each distinct pose and timestamp.
-                small = frame.crop(box) if box else frame.resize((160, 112), Image.Resampling.BILINEAR)
-                if last is None or ImageChops.difference(last, small).getbbox():
-                    frames.append(frame)
-                    times.append(time.monotonic() - first)
-                    last = small
-                if time.monotonic() - first > 20:
-                    raise RuntimeError(f"Timed out sampling {case.name}/{middle}")
-                stopped.wait(0.004)
-            if finish.exists() and frames:
-                frames.append(grab())
-                times.append(time.monotonic() - first)
-            if finish.exists() and frames:
-                for native, desktop in ((marker, frames[0]), (finish, frames[-1])):
-                    with Image.open(native) as screenshot:
-                        if screenshot.size != desktop.size:
-                            raise RuntimeError(f"Captured the wrong window size for {native}")
-                        expected = screenshot.convert("L").resize((320, 225))
-                    observed = desktop.convert("L").resize(expected.size)
-                    if distance(expected, observed) > 4 * expected.width * expected.height:
-                        raise RuntimeError(f"The desktop display does not match {native}")
-            recordings.append((frames, times, settled.with_name(f"{middle}.png"), box))
+            destination = settled.with_name(f"{middle}.png")
+            recordings.append(capture_transition(platform, title, marker, finish, destination, stopped))
     # Encode after sampling so GIF generation cannot delay the next input.
     sampling_gaps = []
     for recording in recordings:
@@ -306,6 +353,8 @@ def main():
             for phase in DESKTOP_CASES[route.name]:
                 (folder / f"{phase}.png").unlink(missing_ok=True)
                 (folder / f"{phase}.gif").unlink(missing_ok=True)
+                if args.platform == "windows" and route.name == "sheet":
+                    (folder / f"{phase}-grabs.csv").unlink(missing_ok=True)
             captures.append((replace(route, state=f"{route.name}-desktop-motion"),
                              "desktop", "light", folder / "settled.png"))
     first_sheet = output / "first-attempt" / "sheet"
@@ -341,6 +390,8 @@ def main():
             report.append(f"- [{phase}]({case.name}/{path.name})")
         for _, phase, _ in TRANSITIONS[case.name]:
             report.append(f"- [Recorded {phase} frames]({case.name}/{phase}.gif)")
+            if args.platform == "windows" and case.name == "sheet":
+                report.append(f"- [{phase} window capture times]({case.name}/{phase}-grabs.csv)")
         report.append("")
     write(output / "report.md", report)
 
