@@ -52,9 +52,11 @@ P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补�
 
 原生首批候选用例为 `dialog-open`、`dropdown-menu-open`，以及仅桌面的 `dialog-close-focused`、`dropdown-menu-edge`。Dialog 核对表单初始值及关闭结果，Dropdown Menu 核对禁用项和子菜单选择结果。桌面用关闭后按 Enter 重新打开的结果验证焦点回到触发器，边缘菜单同时断言翻转与视口内定位。每个桌面平台每轮八张，每个移动平台每轮四张。先按平台用同一批用例做两轮采集，待逐像素复验通过后入库。
 
-移动端 Sheet 的中途反向和减少动态效果都需要先验证采样密度。Android 实录在普通 Sheet 入场附近出现 338–488 毫秒的相邻帧间隔，而面板过渡为 200 毫秒。下一批应在相同录屏设置下先用普通动画验证能捕捉中间帧。反向场景由应用中途关闭真实 Sheet，再逐帧检查面板入场、转向和退回。原始帧时间戳有覆盖缺口时，记录为待验证。 [Android 原始录屏](https://github.com/csdog/nsh-foundation/actions/runs/46661798962)
+移动端 Sheet 的中途反向和减少动态效果都需要先验证采样密度。Android 的入场实录在 200 毫秒的面板过渡附近出现过 338 和 409.1 毫秒的相邻帧间隔。另一次从关闭参考到首个中间姿态共 488 毫秒，跨两段原始间隔。下一批应在相同录屏设置下先用普通动画验证能捕捉中间帧。反向场景由应用中途关闭真实 Sheet，再逐帧检查面板入场、转向和退回。原始帧时间戳有覆盖缺口时，记录为待验证。 [Android 原始录屏](https://github.com/csdog/nsh-foundation/actions/runs/46661798962)
 
 已在独立分支验证采样检查原型。合成 H.264 录屏覆盖了真实缺帧、补帧重复画面和计数错误。Native Shell 0.7 的真实时钟无界面测试确认计数器会更新并按时停止。模拟器试点须确认计数器在原生弹层前后均可见，并在普通 Sheet 录屏中采到中间帧，再启用减少动态效果和反向用例。
+
+Android 先把计数探针作为可选控制用例，与 Sheet 共用一次构建和同一 `screenrecord`。用原始录屏中的输入标记和计数条检测采样密度。控制用例即使通过，Sheet 自身仍须有合格帧覆盖，才能判断是否存在过渡。
 
 Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束时间和画面重复情况。入场关键处一次调用约 110 毫秒，两次相邻采样相隔约 125 毫秒。BitBlt 的采样间隔中位数为 15.8 毫秒，实际窗口图为纯白，未通过端点校验。下一步验证 Windows Graphics Capture 能否直接读取合成帧，并按相同阈值核对端点和帧间隔。两轮都采到可配对的姿态后再审核入库。 [PrintWindow 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) · [BitBlt 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46689992937/artifacts/15514665313)
 
