@@ -90,5 +90,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Popover 展开、触发器键盘焦点 | 两个主题的新采集待复验 | `e139a9e` / `eed2acf` | [Windows Popover 复验](https://github.com/csdog/nsh-foundation/actions/runs/46676527980) |
 | 2026-12-01 | Android Sheet 关闭与 Carousel 末张外滑 | 两轮交互均通过。Carousel 两个检查点差异为 0.000%，待入库。Sheet 关闭中间帧差异为 28.629%，采样密度待提高 | `be44e13` / `eed2acf` | [Android 定向动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509006) |
 | 2026-12-01 | 源码 PR 当前提交的既有 Web、Linux、Android 动画 | Web 和 Linux 实拍通过回放比对。Android Drawer 采集成功，Carousel 进入输入前测试宿主断开 | `d1f4cbd` / `eed2acf` | [五端 PR 检查](https://github.com/csdog/nsh-foundation/actions/runs/46673990736) |
+| 2026-12-01 | Android 既有 Drawer、Carousel 宿主断开诊断 | 定向复验已启动，失败时保留设备端进程与崩溃日志。活动输入断言和重试条件沿用原规则 | `e7c2b46` / `eed2acf` | [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46678671706) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
