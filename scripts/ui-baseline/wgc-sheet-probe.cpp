@@ -3,6 +3,7 @@
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <d3d11.h>
+#include <dxgi1_2.h>
 #include <dwmapi.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
@@ -19,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 using namespace winrt;
@@ -292,6 +294,124 @@ void stream(Device& device, const wchar_t* title, const std::filesystem::path& f
     window.close();
 }
 
+void present_control(Device& device, HWND target, DWORD expected_pid, const std::filesystem::path& path) {
+    check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
+    DWORD target_pid{};
+    check_bool(GetWindowThreadProcessId(target, &target_pid) != 0 && target_pid == expected_pid);
+    check_bool(IsWindowVisible(target) && !IsIconic(target));
+    const auto monitor = MonitorFromWindow(target, MONITOR_DEFAULTTONULL);
+    MONITORINFO display{sizeof(MONITORINFO)};
+    check_bool(monitor && GetMonitorInfoW(monitor, &display));
+    RECT target_bounds{};
+    check_bool(GetWindowRect(target, &target_bounds));
+    const auto& work = display.rcWork;
+    constexpr LONG side = 80;
+    if (work.right - work.left < side || work.bottom - work.top < side) {
+        throw std::runtime_error("The target monitor has no room for the Present control");
+    }
+    const RECT corners[]{
+        {work.left, work.top, work.left + side, work.top + side},
+        {work.right - side, work.top, work.right, work.top + side},
+        {work.left, work.bottom - side, work.left + side, work.bottom},
+        {work.right - side, work.bottom - side, work.right, work.bottom},
+    };
+    RECT slot{};
+    for (const auto& corner : corners) {
+        RECT overlap{};
+        if (!IntersectRect(&overlap, &target_bounds, &corner)) {
+            slot = corner;
+            break;
+        }
+    }
+    if (IsRectEmpty(&slot)) {
+        throw std::runtime_error("No non-overlapping slot on the Sheet monitor for the Present control");
+    }
+
+    const auto foreground = GetForegroundWindow();
+    std::unique_ptr<std::remove_pointer_t<HWND>, decltype(&DestroyWindow)> control{
+        CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"NSH DXGI Present control", WS_POPUP,
+                        slot.left, slot.top, side, side, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr),
+        DestroyWindow};
+    check_bool(control != nullptr);
+    check_bool(SetWindowPos(control.get(), HWND_TOPMOST, slot.left, slot.top, side, side,
+                             SWP_NOACTIVATE | SWP_SHOWWINDOW));
+
+    const auto check_window = [&] {
+        DWORD cloaked{};
+        check_hresult(DwmGetWindowAttribute(control.get(), DWMWA_CLOAKED, &cloaked, sizeof(cloaked)));
+        RECT actual{}, latest_target{}, overlap{};
+        check_bool(GetWindowRect(control.get(), &actual) && GetWindowRect(target, &latest_target));
+        if (cloaked || !IsWindowVisible(control.get()) || GetForegroundWindow() != foreground
+            || MonitorFromWindow(control.get(), MONITOR_DEFAULTTONULL) != monitor
+            || !EqualRect(&actual, &slot) || IntersectRect(&overlap, &actual, &latest_target)) {
+            throw std::runtime_error("The Present control lost visibility, bounds, or desktop focus isolation");
+        }
+    };
+    check_window();
+
+    com_ptr<IDXGIAdapter> adapter;
+    check_hresult(device.gpu.as<IDXGIDevice>()->GetAdapter(adapter.put()));
+    com_ptr<IDXGIFactory2> factory;
+    check_hresult(adapter->GetParent(IID_PPV_ARGS(factory.put())));
+    DXGI_SWAP_CHAIN_DESC1 description{};
+    description.Width = side;
+    description.Height = side;
+    description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    description.SampleDesc.Count = 1;
+    description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    description.BufferCount = 2;
+    description.Scaling = DXGI_SCALING_STRETCH;
+    description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    description.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    com_ptr<IDXGISwapChain1> chain;
+    check_hresult(factory->CreateSwapChainForHwnd(device.gpu.get(), control.get(), &description,
+                                                   nullptr, nullptr, chain.put()));
+    com_ptr<ID3D11Texture2D> buffer;
+    check_hresult(chain->GetBuffer(0, IID_PPV_ARGS(buffer.put())));
+    com_ptr<ID3D11RenderTargetView> view;
+    check_hresult(device.gpu->CreateRenderTargetView(buffer.get(), nullptr, view.put()));
+
+    LARGE_INTEGER frequency{};
+    check_bool(QueryPerformanceFrequency(&frequency));
+    std::ofstream output{path};
+    const auto rect = [&](const RECT& r) { output << '[' << r.left << ',' << r.top << ',' << r.right << ',' << r.bottom << ']'; };
+    output << "{\"pid\":" << GetCurrentProcessId()
+           << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(control.get())
+           << ",\"target_pid\":" << target_pid
+           << ",\"target_hwnd\":" << reinterpret_cast<std::uintptr_t>(target)
+           << ",\"qpc_hz\":" << frequency.QuadPart << ",\"driver\":\"" << device.driver << "\",\"monitor\":";
+    rect(display.rcMonitor);
+    output << ",\"work_area\":";
+    rect(work);
+    output << ",\"target_bounds\":";
+    rect(target_bounds);
+    output << ",\"control_bounds\":";
+    rect(slot);
+    output << "}\n" << std::flush;
+    if (!output) throw std::runtime_error("Could not write Present control metadata");
+
+    for (int i = 0; i < 16; ++i) {
+        check_window();
+        const float color[]{i % 2 ? 0.8f : 0.2f, 0.3f, i % 2 ? 0.2f : 0.8f, 1.f};
+        auto* render_target = view.get();
+        device.context->OMSetRenderTargets(1, &render_target, nullptr);
+        device.context->ClearRenderTargetView(view.get(), color);
+        LARGE_INTEGER before{}, after{};
+        check_bool(QueryPerformanceCounter(&before));
+        const auto result = chain->Present(1, 0);
+        check_bool(QueryPerformanceCounter(&after));
+        output << "{\"before_qpc\":" << before.QuadPart << ",\"after_qpc\":" << after.QuadPart
+               << ",\"hresult\":" << result << "}\n" << std::flush;
+        if (result != S_OK || !output) throw std::runtime_error("The DXGI Present control did not submit a frame");
+        MSG message{};
+        while (PeekMessageW(&message, control.get(), 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+        Sleep(30);
+    }
+    check_window();
+}
+
 int wmain(int argc, wchar_t** argv) {
     try {
         init_apartment(apartment_type::multi_threaded);
@@ -302,8 +422,11 @@ int wmain(int argc, wchar_t** argv) {
             capture(device, argv[2], argv[3], argv[4]);
         } else if (argc == 4 && std::wstring_view(argv[1]) == L"--stream") {
             stream(device, argv[2], argv[3]);
+        } else if (argc == 5 && std::wstring_view(argv[1]) == L"--present-control") {
+            const auto target = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(std::stoull(argv[2])));
+            present_control(device, target, std::stoul(argv[3]), argv[4]);
         } else {
-            throw std::runtime_error("Expected --check, --capture TITLE FRAME.bgra FRAME.json, or --stream TITLE OUTPUT");
+            throw std::runtime_error("Expected --check, --capture TITLE FRAME.bgra FRAME.json, --stream TITLE OUTPUT, or --present-control HWND PID OUTPUT");
         }
         return 0;
     } catch (const hresult_error& error) {

@@ -4,6 +4,7 @@ import csv
 import ctypes
 from hashlib import file_digest
 import json
+import locale
 import math
 import os
 import platform
@@ -28,15 +29,77 @@ def verified_binary(path):
     return path.resolve()
 
 
+def output_encoding(path):
+    with path.open("rb") as file:
+        return "utf-16" if file.read(2) in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+
+
 def read_rows(path, required):
-    with path.open(newline="", encoding="utf-8-sig") as file:
+    with path.open(newline="", encoding=output_encoding(path)) as file:
         rows = csv.DictReader(file)
         if not required <= set(rows.fieldnames or ()):
             raise ValueError(f"Unexpected columns in {path.name}")
         return list(rows)
 
 
-def correlate(folder, present_csv, trace_start_ns):
+def owner_presents(rows, pid, qpf, start_ms, end_ms, mode):
+    presents = []
+    apps, chains = set(), set()
+    for row in rows:
+        if int(row["ProcessID"]) != pid:
+            continue
+        ticks = int(row["QPCTime"])
+        submit = ticks * 1000 / qpf
+        # A second window can share the first window's host PID.
+        if not start_ms <= submit <= end_ms:
+            continue
+        off = float(row["msUntilDisplayed"]) if mode == "display" else 0
+        if (row["Dropped"] not in ("0", "1") or ticks <= 0 or not math.isfinite(off) or off < 0
+                or row["Runtime"] != "DXGI" or int(row["SyncInterval"]) != 1):
+            raise ValueError("Inconclusive DXGI SyncInterval or timing in an owner PresentMon row")
+        apps.add(row["Application"])
+        chains.add(row["SwapChainAddress"])
+        dropped = row["Dropped"] == "1"
+        display = submit + off if not dropped and off > 0 else None
+        presents.append((ticks, submit, display, dropped))
+    if not presents:
+        raise ValueError("No owner PID events in the measured QPC range")
+    if len(apps) != 1 or not all(apps) or len(chains) != 1 or int(next(iter(chains)), 16) == 0:
+        raise ValueError(f"Cannot attribute owner PID to one application and swap chain ({sorted(chains)})")
+    return next(iter(apps)), next(iter(chains)), presents
+
+
+def match_control(folder, rows, target, qpf, trace_start_ns, mode):
+    with (folder / "present-control.jsonl").open(encoding="utf-8") as file:
+        metadata, *calls = (json.loads(line) for line in file)
+    pid, hwnd = map(metadata.get, ("pid", "hwnd"))
+    scope = (metadata["target_pid"], metadata["target_hwnd"])
+    if (min(pid, hwnd) <= 0 or pid == target[0] or hwnd == target[1] or scope != target
+            or metadata["qpc_hz"] != qpf or len(calls) <= 3):
+        raise ValueError("Invalid Present control window, clock, or call count")
+    bounds = [(row["before_qpc"], row["after_qpc"]) for row in calls]
+    if (any(row["hresult"] != 0 for row in calls) or any(not 0 < a < b for a, b in bounds)
+            or any(b >= c for (_, b), (c, _) in zip(bounds, bounds[1:]))):
+        raise ValueError("Invalid Present control call timing or HRESULT")
+
+    ack = read_rows(folder / "wgc-boundaries.csv", {"phase", "acknowledgement_qpc_ns", "status"})[0]
+    ack_ns = int(ack["acknowledgement_qpc_ns"])
+    before_ns = bounds[0][0] * 1_000_000_000 // qpf
+    after_ns = bounds[-1][1] * 1_000_000_000 // qpf
+    if (ack["phase"] != "before" or ack["status"] != "captured"
+            or not trace_start_ns <= before_ns < after_ns <= ack_ns):
+        raise ValueError("Present control calls must follow trace launch and precede the Sheet before ACK")
+    app, chain, presents = owner_presents(rows, pid, qpf, before_ns / 1e6, after_ns / 1e6, mode)
+    matches = sum(any(left <= ticks <= right and not dropped
+                      and (mode == "submit" or (display is not None and display <= ack_ns / 1e6))
+                      for ticks, _, display, dropped in presents) for left, right in bounds)
+    if matches < 3:
+        raise ValueError(f"Present control matched {matches} {mode} event(s), fewer than three")
+    return {"status": "verified", "application": app, "swap_chain": chain,
+            "native": metadata, "successful_native_calls": len(calls), "matched_calls": matches}
+
+
+def correlate(folder, rows, trace_start_ns, mode):
     endpoints = {phase: json.loads((folder / f"{phase}-frame.json").read_text(encoding="utf-8"))
                  for phase in ("before", "open", "settled")}
     initial = endpoints["before"]
@@ -50,35 +113,8 @@ def correlate(folder, present_csv, trace_start_ns):
     if not 0 < before_ms <= start_ms < settled_ms:
         raise ValueError("Invalid WGC trace launch and settled checkpoint QPC bounds")
 
-    presents = []
-    dropped = 0
-    for row in read_rows(present_csv, {"Application", "ProcessID", "SwapChainAddress", "SyncInterval",
-                                       "QPCTime", "Dropped", "msUntilDisplayed"}):
-        if int(row["ProcessID"]) != pid:
-            continue
-        ticks = int(row["QPCTime"])
-        submit = ticks * 1000 / qpf
-        # A test host may create another HWND under the same PID while this
-        # timed trace is still active. Attribute only this window's time span.
-        if not start_ms <= submit <= settled_ms:
-            continue
-        interval = int(row["SyncInterval"])
-        off = float(row["msUntilDisplayed"])
-        if row["Dropped"] not in ("0", "1") or ticks <= 0 or not math.isfinite(off) or off < 0:
-            raise ValueError("Invalid PresentMon timing row")
-        display = submit + off if row["Dropped"] == "0" and off > 0 else None
-        presents.append((submit, display, row["Application"], row["SwapChainAddress"], interval))
-        dropped += row["Dropped"] == "1"
-
-    if not presents:
-        raise ValueError("No owner PID events between trace launch and the settled WGC checkpoint")
-    apps = {row[2] for row in presents}
-    chains = {row[3] for row in presents}
-    if len(apps) != 1 or not all(apps) or len(chains) != 1 or int(next(iter(chains)), 16) == 0:
-        raise ValueError(f"Cannot attribute target PID to one application and swap chain ({sorted(chains)})")
-    if {row[4] for row in presents} != {1}:
-        raise ValueError("Target swap chain does not consistently use the NSH base SyncInterval=1")
-    displays = sorted({row[1] for row in presents if row[1] is not None})
+    app, chain, presents = owner_presents(rows, pid, qpf, start_ms, settled_ms, mode)
+    displays = sorted({display for _, _, display, _ in presents if display is not None})
 
     phases = {}
     for phase, start, end in (("opening", "before", "open"), ("closing", "open", "settled")):
@@ -98,6 +134,19 @@ def correlate(folder, present_csv, trace_start_ns):
         phase_displays = [stamp for stamp in displays if times[0] / 10_000 <= stamp <= times[-1] / 10_000]
         gaps = []
         last_change = indices.index(indices[-1])
+        phase_report = {"status": "unverified", "raw_wgc_samples": len(times),
+                        "distinct_wgc_bgra": indices[-1] + 1}
+        if mode == "submit":
+            first_change = next((i for i, index in enumerate(indices) if index > 0), last_change)
+            submit_end = times[last_change] / 10_000 + MARGIN_MS
+            submit_start = times[first_change] / 10_000 - MARGIN_MS
+            phase_submits = [submit for _, submit, _, dropped in presents
+                             if not dropped and last_change and submit_start <= submit <= submit_end]
+            phase_report["submission_qpc_ms"] = phase_submits
+            if phase_submits:
+                phase_report["status"] = "submissions-observed"
+            phases[phase] = phase_report
+            continue
         for i in range(1, last_change):
             # Bound the check to the visual transition. The immediate sample
             # before the first changed BGRA can anchor the first gap.
@@ -111,31 +160,38 @@ def correlate(folder, present_csv, trace_start_ns):
                 gaps.append({"left_wgc_ms": left, "right_wgc_ms": right,
                              "left_display_ms": left_stamps, "right_display_ms": right_stamps,
                              "additional_display_ms": inside})
-        phases[phase] = {"status": "additional-display-event" if gaps else "unverified",
-                         "raw_wgc_samples": len(times), "distinct_wgc_bgra": indices[-1] + 1,
-                         "display_event_gaps": gaps}
-    return {"pid": pid, "hwnd": hwnd, "qpc_hz": qpf, "application": next(iter(apps)),
-            "swap_chain": next(iter(chains)), "present_rows": len(presents), "dropped_present_rows": dropped,
-            "submit_scope_qpc_ms": [start_ms, settled_ms],
-            "attributed_display_timestamps": len(displays), "margin_ms": MARGIN_MS, "phases": phases}
+        phase_report.update(status="additional-display-event" if gaps else "unverified", display_event_gaps=gaps)
+        phases[phase] = phase_report
+    report = {"pid": pid, "hwnd": hwnd, "qpc_hz": qpf, "application": app, "swap_chain": chain,
+              "present_rows": len(presents), "dropped_present_rows": sum(row[3] for row in presents),
+              "submit_scope_qpc_ms": [start_ms, settled_ms], "margin_ms": MARGIN_MS, "phases": phases}
+    if mode == "display":
+        report["attributed_display_timestamps"] = len(displays)
+    return report
 
 
 class PresentMonCapture:
-    def __init__(self, folder, binary, setup_error=None):
+    def __init__(self, folder, binary, probe, mode, setup_error=None):
         self.folder = folder
         self.binary = binary
+        self.probe = probe
+        self.mode = mode
         self.session = f"nsh-sheet-{uuid4().hex}"
         self.csv = folder / "presentmon.csv"
         self.log = folder / "presentmon.log"
         self.report = folder / "presentmon-correlation.json"
-        for path in (self.csv, self.log, self.report):
+        self.control_log = folder / "present-control.log"
+        self.control_data = folder / "present-control.jsonl"
+        for path in (self.csv, self.log, self.report, self.control_log, self.control_data):
             path.unlink(missing_ok=True)
         self.process = None
-        self.state = {"status": "unverified", "version": VERSION, "expected_sha256": SHA256,
+        self.state = {"status": "unverified", "version": VERSION, "expected_sha256": SHA256, "mode": mode,
                       "windows_version": platform.version(), "runner_image": os.environ.get("ImageVersion"),
                       "runner_architecture": os.environ.get("RUNNER_ARCH"),
                       "runner_session": os.environ.get("SESSIONNAME"),
-                      "session": self.session, "administrator": bool(ctypes.windll.shell32.IsUserAnAdmin())}
+                      "locale": locale.getlocale(), "encoding": locale.getpreferredencoding(False),
+                      "session": self.session, "administrator": bool(ctypes.windll.shell32.IsUserAnAdmin()),
+                      "control": {"status": "unverified"}}
         if setup_error:
             self.state["reason"] = setup_error
 
@@ -144,17 +200,29 @@ class PresentMonCapture:
         self.state.update(pid=pid, hwnd=hwnd)
         if self.binary is None:
             return
-        command = [str(self.binary), "--process_id", str(pid), "--session_name", self.session,
-                   "--output_file", str(self.csv), "--no_console_stats", "--no_track_input", "--no_track_gpu",
-                   "--qpc_time", "--v1_metrics", "--timed", "12", "--terminate_after_timed",
-                   "--terminate_on_proc_exit"]
+        command = [str(self.binary), "--session_name", self.session, "--output_stdout",
+                   "--no_track_input", "--no_track_gpu", "--qpc_time", "--v1_metrics",
+                   "--timed", "12", "--terminate_after_timed"]
+        if self.mode == "submit":
+            command.append("--no_track_display")
         self.state["launch_qpc_ns"] = time.perf_counter_ns()
         try:
-            with self.log.open("wb") as log:
-                self.process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
+            with self.csv.open("wb") as output, self.log.open("wb") as log:
+                self.process = subprocess.Popen(command, stdout=output, stderr=log,
                                                 creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError as error:
             self.state["reason"] = str(error)
+            return
+        try:
+            with self.control_log.open("wb") as log:
+                result = subprocess.run([str(self.probe), "--present-control", str(hwnd), str(pid),
+                                         str(self.control_data)], stdout=log, stderr=subprocess.STDOUT,
+                                        creationflags=subprocess.CREATE_NO_WINDOW, timeout=4)
+            self.state["control_return_code"] = result.returncode
+            if result.returncode:
+                self.state["control_error"] = "Native Present control failed; see present-control.log"
+        except (OSError, subprocess.SubprocessError) as error:
+            self.state["control_error"] = str(error)
 
     def finish(self, capture_passed):
         try:
@@ -175,7 +243,7 @@ class PresentMonCapture:
                                            creationflags=subprocess.CREATE_NO_WINDOW)
                     raise ValueError("PresentMon exceeded its capture deadline")
                 self.state["return_code"] = result
-                log = self.log.read_text(encoding="utf-8-sig", errors="replace").replace("\0", "")
+                log = self.log.read_text(encoding=output_encoding(self.log), errors="replace")
                 self.state["etw_permission"] = ("denied" if "access denied" in log.lower() else
                                                 "session started" if result == 0 else "unverified")
                 # PresentMon reports ETW loss and buffer overflow after flush.
@@ -185,13 +253,24 @@ class PresentMonCapture:
                     raise ValueError("PresentMon failed or reported trace loss; see presentmon.log")
                 if not capture_passed:
                     raise ValueError("WGC endpoints did not pass validation")
-                correlation = correlate(self.folder, self.csv, self.state["launch_qpc_ns"])
+                if "control_error" in self.state:
+                    raise ValueError(self.state["control_error"])
+                columns = {"Application", "ProcessID", "SwapChainAddress", "Runtime", "SyncInterval", "QPCTime", "Dropped"}
+                if self.mode == "display":
+                    columns.add("msUntilDisplayed")
+                rows = read_rows(self.csv, columns)
+                before = json.loads((self.folder / "before-frame.json").read_text(encoding="utf-8"))
+                self.state["control"] = match_control(self.folder, rows, (before["pid"], before["hwnd"]),
+                                                      before["qpc_hz"], self.state["launch_qpc_ns"], self.mode)
+                correlation = correlate(self.folder, rows, self.state["launch_qpc_ns"], self.mode)
                 self.state.update(correlation)
-                if any(phase["display_event_gaps"] for phase in correlation["phases"].values()):
-                    self.state["status"] = "additional-display-event"
-                else:
-                    self.state["reason"] = "No positively attributed display event in a guarded WGC gap"
-        except (OSError, ValueError, TypeError, KeyError, csv.Error, subprocess.SubprocessError) as error:
+                for phase in correlation["phases"].values():
+                    if phase["status"] != "unverified":
+                        self.state["status"] = phase["status"]
+                        break
+                if self.state["status"] == "unverified":
+                    self.state["reason"] = "No positively attributed Sheet event in the required WGC motion interval"
+        except (OSError, ValueError, TypeError, KeyError, IndexError, csv.Error, subprocess.SubprocessError) as error:
             self.state["reason"] = str(error)
         self.report.write_text(json.dumps(self.state, indent=2) + "\n", encoding="utf-8")
         return self.state["status"]

@@ -216,7 +216,8 @@ def capture_close_trials(probe, folder, title, presentmon=None):
         prepare_output(output)
         clear_acknowledgements(delay)
         if presentmon is not None:
-            collectors[output] = PresentMonCapture(output, binary, error)
+            mode = "display" if delay == 800 else "submit"
+            collectors[output] = PresentMonCapture(output, binary, probe, mode, error)
         fixture = replace(route, name=f"sheet-wgc-close-{delay}", state=f"sheet-desktop-wgc-probe-{delay}")
         captures.append((fixture, "desktop", "light", output / "settled.png"))
 
@@ -272,13 +273,15 @@ def capture_close_trials(probe, folder, title, presentmon=None):
         categories = (status[key].split(": ", 1)[0] for key in ("capture", "opening", "closing"))
         sidecar = ""
         if output in collectors:
-            correlation = collectors[output].report.relative_to(folder.parent).as_posix()
-            sidecar = f" · [PresentMon ({status['presentmon']})]({correlation})"
+            collector = collectors[output]
+            correlation = collector.report.relative_to(folder.parent).as_posix()
+            sidecar = f" · [PresentMon {collector.mode} ({status['presentmon']})]({correlation})"
         report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}){sidecar} |")
     if collectors:
-        report.extend(["", "The ETW sidecar reports additional display events inside guarded gaps in the original",
-                       "WGC timeline. ETW reports display timestamps independently of pixel contents. Missing",
-                       "or inconclusive evidence leaves application and compositor frame cadence unverified.",
+        report.extend(["", "Each ETW session requires a successful DXGI control before the Sheet input.",
+                       "The display trial can report events in guarded WGC gaps. The submit trial reports",
+                       "DXGI submissions independently of display timestamps. ETW provides timing evidence",
+                       "independently of pixel contents. Inconclusive evidence leaves cadence unverified.",
                        "Windows can share a host PID. Attributed submissions are limited to each window's measured",
                        "QPC range. Multiple swap chains within that range leave the result unverified."])
     write(folder.parent / "report.md", report)
