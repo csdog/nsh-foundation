@@ -46,6 +46,8 @@ P5 首轮核对发现 Dialog、Dropdown Menu、Select、Checkbox 和 Input 已�
 
 移动端 Sheet 的中途反向和减少动态效果都需要先验证采样密度。Android 实录在普通 Sheet 入场附近出现 338–488 毫秒的相邻帧间隔，而面板过渡为 200 毫秒。下一批应在相同录屏设置下先用普通动画验证能捕捉中间帧。反向场景由应用中途关闭真实 Sheet，再逐帧检查面板入场、转向和退回。原始帧时间戳有覆盖缺口时，记录为待验证。 [Android 原始录屏](https://github.com/csdog/nsh-foundation/actions/runs/46661798962)
 
+已在独立分支验证采样检查原型。合成 H.264 录屏覆盖了真实缺帧、补帧重复画面和计数错误。模拟器试点须确认画面内计数器随实际渲染推进，并在普通 Sheet 录屏中采到中间帧，再启用减少动态效果和反向用例。
+
 Android 15 的系统输入命令支持 `ACTION_CANCEL`。候选应从按下到取消使用同一条系统输入路径，并同时核对取消事件、轮播位移和稳定状态。 [Android 15 输入命令源码](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#L611-L658)
 
 ## PR 协作和测试批次
