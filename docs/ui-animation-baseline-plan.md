@@ -64,11 +64,13 @@ Android 控制录屏的 MP4 保留了 Winscope v2 的设备启动时钟。已从
 
 Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束时间和画面重复情况。入场关键处一次调用约 110 毫秒，两次相邻采样相隔约 125 毫秒。BitBlt 的采样间隔中位数为 15.8 毫秒，实际窗口图为纯白，未通过端点校验。下一步验证 Windows Graphics Capture 能否直接读取合成帧，并按相同阈值核对端点和帧间隔。两轮都采到可配对的姿态后再审核入库。 [PrintWindow 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) · [BitBlt 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46689992937/artifacts/15514665313)
 
-若 WGC 三个原尺寸端点都通过像素门槛，下一轮用同一窗口和采集会话覆盖入场与关闭。用端点序号分段，分别记录合成器 PTS 和宿主读取时间，将实际帧交给现有 Sheet 选帧器。证据中保留重复帧的时间戳，丢帧和采样超限均记录为未验证。端点缺失或超阈值时暂缓采用该采集路径。
+WGC 已通过三个原尺寸端点核对。同一窗口和采集会话覆盖入场与关闭，按端点序号分段保存合成器 PTS 和宿主读取时间，再将实际帧交给现有 Sheet 选帧器。每轮继续保留重复帧的时间戳，丢帧和采样超限均记录为未验证。端点缺失或超阈值时暂缓批准该批次。
 
 Windows 连续采集已由 `FrameArrived` 触发。等待 5 毫秒是超时上限，现有两次关闭在关键处的帧间隔约 47–63 毫秒，GPU 读回约 1–3 毫秒。一次构建验证了 800、808、816、824 毫秒四种关闭前等待。各次的原生断言和关闭选帧通过，12 个端点逐像素一致，关闭帧最佳差异为 0.743%，超过 0.5% 门槛。后续先确认渲染提交和 WGC 交付的时间密度，再按固定配置独立复拍。 [四轮原始证据](https://github.com/csdog/nsh-foundation/actions/runs/46723015019/artifacts/15533302005)
 
-Android 15 的 `input motionevent` 支持 `CANCEL`，但逐条执行会重新生成 `downTime`。Native Shell 的滚动仲裁会读取这个时间，因此候选计划使用一个 `UiAutomation.injectInputEvent` 会话发送连续的 `DOWN → MOVE → CANCEL`，沿用同一 `downTime`、触点和显示器，并检查每次注入结果及目标窗口收到的原始动作。复用独立 Carousel 示例，先证明轨道位移大于 0 且未越过半页，再验证收到 `CANCEL`、手势没有 `UP`、轮播回到首张且上一张按钮禁用。另用相同轨迹以 `UP` 结束和省略 `MOVE` 检验断言。当前完成源码核对，待模拟器实测。 [Android 输入命令](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#613) · [系统注入](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/java/android/app/UiAutomationConnection.java#153)
+Windows 下一次诊断固定为同一构建的两个 800 毫秒开关周期。记录 WGC 原始帧和 PresentMon 2.3.1 的提交、丢弃与显示事件，按窗口所属进程、交换链和 QPC 时间对齐。只有 WGC 间隔里实际出现可归属的显示事件，才能确认该区间还有一次显示机会。仍需用真实像素证明是否错过了新姿态。追踪丢失、无法归属或只有事件缺席时标记为未验证。 [PresentMon 2.3.1](https://github.com/GameTechDev/PresentMon/releases/tag/v2.3.1)
+
+Android 15 的 `input motionevent` 支持 `CANCEL`，但逐条执行会重新生成 `downTime`。Native Shell 的滚动仲裁会读取这个时间，因此采集使用一个 `UiAutomation.injectInputEvent` 会话发送连续的 `DOWN → MOVE → CANCEL`，沿用同一 `downTime`、触点和显示器，并检查每次注入结果和目标窗口收到的原始动作。复用独立 Carousel 示例验证轨道位移大于 0 且未越过半页，轮播回到首张且上一张按钮禁用。另用相同轨迹以 `UP` 结束和省略 `MOVE` 检验断言。 [Android 输入命令](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#613) · [系统注入](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/java/android/app/UiAutomationConnection.java#153)
 
 固定的 Native Shell 0.7 Android 测试宿主没有目标窗口的原始事件观察接口。模拟器提供 Perfetto 的 `android.input.inputevent` 分发记录。使用独立测试 APK 注入后，已核对目标窗口的 DOWN、MOVE、CANCEL 与回弹，及 UP 对照。无移动对照的事件顺序和前后画面已核对，仍需取得 DOWN 收件与 CANCEL 分发之间的原始按住截图。 [窗口 trace 与实拍](https://github.com/csdog/nsh-foundation/actions/runs/46725936684/artifacts/15532873411) · [无移动对照复拍](https://github.com/csdog/nsh-foundation/actions/runs/46732179270/attempts/2)
 
@@ -88,6 +90,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 1. **先定用例。** 记录组件、变体、状态、平台、视口、主题及输入方式，并附固定版本的上游参考。静态截图对比相同状态。动画从同一触发事件或可见状态变化对齐，另有交互断言验证结果。
 2. **采集与审核。** 固定环境和源码 SHA，保留独立的两轮采集。审核静态图的基准、实拍和差异图。动画按 SOP 核对时间轴、位移、遮罩、稳定状态及平台阈值。保存可以复查的报告和附件。
 3. **入库与复验。** 将批准的截图或帧提交到基准仓库，记录基准 SHA。用新的采集对这个 SHA 复验，并在进度中标为「已复验」。记录不适用或受限平台的具体原因。
+
+静态首拍与复拍若出现可重复的阶段差异，可用 `capture` 对同一源码、基准和用例再独立采一次首拍。用现有 `run.py` 的精确比较核对两个作业 `actual/` 下的同名文件，保留 `capture.log` 和两份报告。逐像素一致并通过画面审核后，按常规 `verify` 从全新作业核对已发布基准。
 
 首批入库后的静态复验按平台各跑一个批次，从新基准路径反查用例，覆盖 Web 24 张、Linux 18 张、Windows 18 张、Android 16 张、iOS 16 张。校验每个选中用例的视口和主题均齐全。动画用一轮五端矩阵，固定同一基准 SHA，并按已发布帧自动选择可选用例。
 
@@ -256,5 +260,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | PR #3 五端动画复验 | 五端采集及正式逐帧比对全部通过，Web 静态比对也已通过。Android Sheet 首轮入场逐帧差异为 0.401%，两端点无差异。归档审查修复及进度合批提交后须按新 head 复验 | `5b8b7f9` / `7f10de3` | [五端采集与比对](https://github.com/csdog/nsh-foundation/actions/runs/46732143801) · [Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/46732143686) |
 | 2026-12-01 | iOS 嵌套 Carousel 释放复验 | 仅调整外侧拖动，真实触点移动后停留 200 毫秒再抬手。保留内层检查点、外层最小位移、固定比较门槛和原始 PTS。五组本地模拟通过，已启动单用例原生采集 | `61d858d` / `7f10de3` | [定向 iOS 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46737672336) |
 | 2026-12-01 | Windows 浅色菜单同阶段复验 | 三个独立作业的首拍三张逐像素一致，复拍三张也一致。两个阶段始终只差 7 个像素。根据根目录 AGENTS.md 的同阶段复验流程，追加一次同源码、同基准且仅采首拍的作业。新旧首拍须逐像素相同才可入库 | `bdeac26` / `7f10de3` | [表单批次首拍](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) · [同宿主诊断](https://github.com/csdog/nsh-foundation/actions/runs/46727541959/artifacts/15532558937) · [独立首拍](https://github.com/csdog/nsh-foundation/actions/runs/46738549202) |
+| 2026-12-01 | PR #3 归档修复复审 | Cursor Bugbot 无发现，Security Reviewer 和审批检查通过。Codex 代码审查无发现，安全审查状态已完成。五端动画与 Web 静态仍需等待同一 head 的 CI | `fc0d915` / `7f10de3` | [Codex 审查摘要](https://github.com/csdog/nsh-foundation/pull/3#issuecomment-7321277777) · [Bugbot](https://github.com/csdog/nsh-foundation/runs/142966635058) · [五端动画](https://github.com/csdog/nsh-foundation/actions/runs/46737879854) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
