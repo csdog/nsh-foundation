@@ -33,6 +33,7 @@ PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "rele
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 ANDROID_OFFLINE_EXIT = 76
+ANDROID_CHECK_DEVICE_EXIT = 77
 RECORDING_STOPPED = "Simulator recording ended before the gesture settled"
 
 
@@ -40,22 +41,24 @@ class UnusableRecording(RuntimeError):
     """The recorder could not see the app, independent of gesture behavior."""
 
 
-def android_transport_aborted(junit, selected, capture_errors):
+def android_transport_exit(junit, selected, capture_errors):
     try:
         report = ET.parse(junit)
+    except FileNotFoundError:
+        return ANDROID_CHECK_DEVICE_EXIT
     except (OSError, ET.ParseError):
-        return False
+        return None
     tests = report.findall(".//testcase")
     expected = {f"{case}-light-motion": case for case in selected}
     if report.find(".//error") is not None or len(tests) != len(expected):
-        return False
+        return None
     if {test.get("name") for test in tests} != set(expected):
-        return False
+        return None
     allowed_capture_errors = set()
     offline = False
     for test in tests:
         if test.find("skipped") is not None:
-            return False
+            return None
         failure = test.find("failure")
         if failure is None:
             continue
@@ -63,13 +66,15 @@ def android_transport_aborted(junit, selected, capture_errors):
         if re.fullmatch(r'open\("[^"\n]+"\): adb [^\n]+ failed: adb: device offline', message):
             offline = True
         elif message != "the host left":
-            return False
+            return None
         case = expected[test.get("name")]
         allowed_capture_errors.update((
             f"{case} never reached its input checkpoint",
             f"{case} recording: {RECORDING_STOPPED}",
         ))
-    return offline and set(capture_errors) <= allowed_capture_errors
+    if not allowed_capture_errors or not set(capture_errors) <= allowed_capture_errors:
+        return None
+    return ANDROID_OFFLINE_EXIT if offline else ANDROID_CHECK_DEVICE_EXIT
 
 
 def comparable(source):
@@ -413,7 +418,7 @@ def main():
     recorded = []
     failures = []
     unusable = []
-    android_offline = False
+    transport_exit = None
     try:
         pending = set(selected)
         while pending:
@@ -434,9 +439,12 @@ def main():
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                     failures.append(f"{component} recording: {error}")
         if runner.wait(timeout=30):
-            android_offline = args.platform == "android" and android_transport_aborted(junit, selected, failures)
-            if android_offline:
-                unusable.extend(["ADB was offline during a native test command", *failures])
+            if args.platform == "android":
+                transport_exit = android_transport_exit(junit, selected, failures)
+            if transport_exit is not None:
+                reason = ("ADB was offline during a native test command" if transport_exit == ANDROID_OFFLINE_EXIT
+                          else "Native tests stopped without confirming an ADB transport failure")
+                unusable.extend([reason, *failures])
                 failures.clear()
             else:
                 failures.append("Native gesture assertions failed")
@@ -487,8 +495,8 @@ def main():
     (output / "report.md").write_text("\n".join(report) + "\n")
     if failures:
         return 1
-    if android_offline:
-        return ANDROID_OFFLINE_EXIT
+    if transport_exit is not None:
+        return transport_exit
     return RETRYABLE_CAPTURE_EXIT if unusable else 0
 
 

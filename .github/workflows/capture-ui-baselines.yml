@@ -237,9 +237,8 @@ jobs:
                     AndroidRuntime:E DEBUG:E libc:F ActivityManager:I ActivityTaskManager:I nsh:V RustStdoutStderr:V \
                     am_proc_start:I am_proc_died:I am_kill:I am_crash:I am_anr:I lmkd:I adbd:I '*:S' \
                     > "$guest_log" 2>&1 || guest_log_unavailable=1
-                  # Exit 76 means NSH recorded an explicit offline ADB command during this attempt.
-                  if [[ "$result" == 76 ]] &&
-                    { [[ "$guest_log_unavailable" == 1 || ! -s "$guest_log" ]] ||
+                  if [[ "$result" == 76 && ("$guest_log_unavailable" == 1 || ! -s "$guest_log") ]] ||
+                    { [[ "$result" == 76 || "$result" == 77 ]] &&
                       grep -Eq '(AndroidRuntime|DEBUG|am_crash|am_anr)[[:space:]]*:.*com\.longbridge\.nsh\.host|(nsh|RustStdoutStderr)[[:space:]]*:.*panicked at' "$guest_log"; }; then
                     echo '::warning::Android transport recovery requires guest logs without evidence of a host crash.'
                     result=1
@@ -247,9 +246,13 @@ jobs:
                 fi
               }
               capture_android_motion
-              state=$(adb -s "$device" get-state 2>/dev/null || true)
+              state=$(adb -s "$device" get-state 2>&1 || true)
+              case "$state" in
+                'adb: device offline'|"adb: device '$device' not found") state=offline ;;
+              esac
+              # Exit 76 carries an explicit offline error. Exit 77 needs an offline device now.
               if [[ "$result" == 75 || ("$result" == 76 && "$state" == device) ||
-                ("$result" != 0 && "$state" != device && "$device" == emulator-5554) ]]; then
+                (("$result" == 76 || "$result" == 77) && "$state" == offline && "$device" == emulator-5554) ]]; then
                 echo '::warning::Retrying Android capture once after a recording or emulator infrastructure failure.'
                 mv target/ui-motion/android target/ui-motion/android-first-attempt
                 mkdir -p target/ui-motion/android
