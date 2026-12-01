@@ -264,7 +264,7 @@ async def capture_web(site, captures, cache):
             return renderer
 
 
-def capture_native(platform, captures, device, *, motion=False):
+def capture_native(platform, captures, device, *, motion=False, diagnostics=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -301,7 +301,8 @@ def capture_native(platform, captures, device, *, motion=False):
             FONTCONFIG_FILE=str(HERE / "fonts.conf"),
             XDG_CONFIG_HOME=str(HERE / "linux-config"),
         )
-    subprocess.run(command, cwd=ROOT, env=environment, check=True)
+    subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
+                   stderr=subprocess.STDOUT if diagnostics is not None else None)
 
 
 def compare(reference, actual, destination, *, exact=False):
@@ -534,7 +535,10 @@ def main():
             if args.platform == "web":
                 renderer = asyncio.run(capture_web(args.site.resolve(), capture_pass, output))
             else:
-                capture_native(args.platform, capture_pass, args.device)
+                with log.open("a", encoding="utf-8") as diagnostics:
+                    diagnostics.write(f"[{phase} native test]\n")
+                    diagnostics.flush()
+                    capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")

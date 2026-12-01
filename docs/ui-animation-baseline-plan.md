@@ -24,7 +24,7 @@
 | 平台 | Button、Tabs、Popover 静态 | Sheet 动画 | Switch 与手势 |
 | --- | --- | --- | --- |
 | Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
-| Linux | Actions 采集中 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
+| Linux | 16 张两轮逐像素一致，待入库。Button 禁用态的两张图未生成，待单独复验 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
 | Windows | Actions 采集中 | 两轮原生采集中 | 既有拖动通过 P0，新增滚轮边界待复验 |
 | Android | Actions 采集中 | 一轮入场采集通过，另一轮因模拟器掉线中断 | Switch 定位修复后待复验，Drawer 短滑恢复和 Carousel 首张向外滑动通过交互断言 |
 | iOS | 等待 Runner | 等待 Runner | Switch 与新增触屏断言等待 Runner |
@@ -64,6 +64,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 既有 Drawer、Switch、Carousel 动画和桌面原生动画基准 | 已入库，五端已复验 | `028bdcd` / `eed2acf` | [源码 PR #1](https://github.com/csdog/nsh-foundation/pull/1) · [基准 PR #3](https://github.com/csdog/nsh-foundation-baselines/pull/3) · [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811) |
 | 2026-12-01 | 源码 `main` 的 Web 静态验证 | 已复验 | `028bdcd` / `eed2acf` | [Actions 记录](https://github.com/csdog/nsh-foundation/actions/runs/46641504506) |
 | 2026-12-01 | Web 的 Button、Tabs、Popover 静态候选 | 两轮通过，待入库 | `9868ec2` / `eed2acf` | [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) |
+| 2026-12-01 | Linux 的 Button、Tabs、Popover 静态候选 | 16 张通过独立两轮比对。Button 禁用态待复验 | `9868ec2` / `eed2acf` | [Linux 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779613) |
 | 2026-12-01 | Web、Linux 的 Sheet 动画候选 | 两轮通过，待入库 | `9868ec2` / `eed2acf` | [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
