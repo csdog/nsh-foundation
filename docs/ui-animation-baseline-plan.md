@@ -207,5 +207,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 取消探针首次模拟器启动 | 受管 API 35 调试镜像与测试 APK 安装通过。当前等待每个用例 45 秒，冷构建尚未完成就退出，三组无原始触屏证据。修复等待后再复测，结论仍未验证 | `ad8bc27` | [启动与安装证据](https://github.com/csdog/nsh-foundation/actions/runs/46719900172/artifacts/15527007891) |
 | 2026-12-01 | Windows Sheet 独立复拍比对 | 同一提交两轮均取得有效中间帧，三端点逐像素一致，入场差异 0.374%。关闭差异 0.693%，超过 0.5% 门槛。继续离线核对两轮有效关闭姿态，暂缓入库 | `0fb7b63` | [原始重复实拍](https://github.com/csdog/nsh-foundation/actions/runs/46715987938/artifacts/15524694438) |
 | 2026-12-01 | Android Carousel 冷构建修复并复跑 | 首次就绪最多等 20 分钟，后续仍是 45 秒。冷构建、提前退出、超时和进程清理通过模拟。复跑保留原生测试日志，触屏和录屏门槛保持原样 | `02a1364` | [真实复跑](https://github.com/csdog/nsh-foundation/actions/runs/46721816741) |
+| 2026-12-01 | 运行器修复 PR 的 Windows 动画 | 当前合并测试提交的 13 个已发布检查点通过独立回放，最大差异 0.158% | `e0c51fd` / `7f10de3` | [Windows CI 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/job/142892614989) |
+| 2026-12-01 | Windows Sheet 关闭原始帧复核 | 第三轮只有一帧满足原选帧条件。差异位于面板边缘和内部，按测得边缘对齐一像素使内部差异增加。现有录屏找不到可替换的合格帧，先调查同一构建内提高真实采样覆盖的方法 | `0fb7b63` | [整段实录与 PTS](https://github.com/csdog/nsh-foundation/actions/runs/46715987938/artifacts/15524694438) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
