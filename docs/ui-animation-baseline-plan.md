@@ -25,7 +25,7 @@
 | --- | --- | --- | --- |
 | Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
-| Windows | 17 张两轮逐像素一致，待入库。Popover 展开复拍仍有 19 个光标差异像素，现改测键盘焦点在触发器且浮层仍展开 | 两轮均采到真实开关过程。端点一致，关闭中间帧差异为 0.225%，入场采样姿态不匹配，待提高采样密度 | Carousel 拖动与首尾滚轮通过。校正 Drawer 中间帧的面板边界后，原始实拍回放通过，待新采集复验 |
+| Windows | 17 张两轮逐像素一致，待入库。Popover 展开复拍仍有 19 个光标差异像素，现改测键盘焦点在触发器且浮层仍展开 | 两轮均采到真实开关过程。端点一致，关闭中间帧差异为 0.225%，入场采样姿态不匹配，待提高采样密度 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
 | Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
 | iOS | 14 张两轮逐像素一致，待入库。Button 禁用态已启动定向复验 | 首轮开关录屏已生成，缺少有效中间帧 | 录屏就绪确认在首轮生效。Switch 两种模式及 Carousel 末张外滑首轮通过，等待复拍 |
 
@@ -101,5 +101,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 既有 Drawer、Carousel 宿主断开诊断 | 定向复验已启动，失败时保留设备端进程与崩溃日志。活动输入断言和重试条件沿用原规则 | `e7c2b46` / `eed2acf` | [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46678671706) |
 | 2026-12-01 | Windows Sheet 两轮有效实拍 | 两轮各只保留一张有效入场中间帧，遮罩进度分别约为 67% 和 94%，无法配对。三个端点零差异，关闭中间帧差异为 0.225% | `9868ec2`、`9fdbfe2` / `eed2acf` | [首轮采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [最新采集](https://github.com/csdog/nsh-foundation/actions/runs/46673530533) |
 | 2026-12-01 | iOS Sheet、Switch 和 Carousel 末张外滑首轮 | 五段录屏均完成，Switch 与 Carousel 检查通过。Sheet 入场及关闭缺少有效中间帧，关闭转换附近的相邻帧间隔约为 1.18 秒 | `be44e13` / `eed2acf` | [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) |
+| 2026-12-01 | Windows 既有动画复验 | Switch、Carousel 直接通过。Drawer 入场原差异 6.061%，根据面板边框亚像素对齐后，入场 0.035%、关闭 0.014%。人为将内部文字下移七像素时，以 19.400% 的差异失败 | `ff307ae` 采集 / `eed2acf` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46673990736/job/142737817801) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)

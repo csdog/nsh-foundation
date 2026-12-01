@@ -202,17 +202,24 @@ def align_windows_drawer(left, right, open_frame):
     edge_a, edge_b = left_pose[0], right_pose[0]
     span = width - max(edge_a, edge_b) - 8
     border_a, border_b = drawer_card_border(left, edge_a), drawer_card_border(right, edge_b)
+    offset = 0.0
     if border_a is not None and border_b is not None:
-        # A bright antialiased pixel can move the measured outer edge by one
-        # pixel. Correct only that rounding error, using the interior border.
-        offset = round(border_b - border_a)
-        if abs(offset) == 1:
-            edge_b += offset
+        # The outer edge is quantized to a pixel while the interior stroke
+        # can land between pixels. Register both crops at the same fractional
+        # position using the stroke, with at most one pixel of correction.
+        measured = border_b - border_a
+        if abs(measured) <= 1:
+            offset = measured
     # At fractional offsets DirectWrite rasterizes the same glyphs differently.
-    panels = tuple(
-        frame.crop((edge + 12, 20, edge + span, height - 20)).filter(ImageFilter.GaussianBlur(0.75))
-        for frame, edge in ((left, edge_a), (right, edge_b))
-    )
+    panels = []
+    for frame, edge, shift in ((left, edge_a, -offset / 2), (right, edge_b, offset / 2)):
+        x = edge + 12
+        if shift:
+            panel = frame.transform((span - 12, height - 40), Image.Transform.AFFINE,
+                                    (1, 0, x + shift, 0, 1, 20), Image.Resampling.BICUBIC)
+        else:
+            panel = frame.crop((x, 20, edge + span, height - 20))
+        panels.append(panel.filter(ImageFilter.GaussianBlur(0.75)))
     return *panels, (edge_b + 12, 20)
 
 
