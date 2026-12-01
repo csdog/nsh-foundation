@@ -47,6 +47,25 @@ for (const fixture of cases) {
       }
     }
     await app.waitFor(`id:${fixture.ready}`);
+    const baselineScroll = `id:${fixture.ready}`;
+    const card = `role:region[${fixture.preview}]`;
+    const positionInScroll = async (selector: string, bottomGap?: number) => {
+      const viewport = app.layout(baselineScroll);
+      if (!viewport) throw new Error(`Missing viewport ${baselineScroll}`);
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const bounds = app.layout(selector);
+        if (!bounds) throw new Error(`Missing baseline control ${selector}`);
+        if (bottomGap === undefined && !bounds.clipped) return;
+        const goal = bottomGap === undefined
+          ? viewport.y + (viewport.height - bounds.height) / 2
+          : viewport.y + viewport.height - bounds.height - bottomGap;
+        const offset = bounds.y - goal;
+        if (Math.abs(offset) <= 6 && !bounds.clipped) return;
+        const step = viewport.height / 2 - 16;
+        await app.scroll(baselineScroll, Math.max(-step, Math.min(step, offset)));
+      }
+      throw new Error(`Could not position baseline control ${selector}`);
+    };
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
@@ -212,6 +231,47 @@ for (const fixture of cases) {
         await app.press("role:switch[Notifications]");
         await app.waitFor("role:region[Switch composition] >> text:On");
         break;
+      case "button-activated":
+        await app.press(`${card} >> role:button[Save]`);
+        await app.waitFor(`${card} >> text:Saved.`);
+        break;
+      case "button-disabled": {
+        const disabled = `${card} >> role:button[Unavailable]`;
+        await positionInScroll(disabled);
+        if (app.enabled(disabled)) throw new Error("Unavailable Button must be disabled");
+        break;
+      }
+      case "tabs-analytics":
+        await app.press(`${card} >> role:tab[Analytics]`);
+        await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);
+        break;
+      case "tabs-focused":
+        await app.press(`${card} >> role:tab[Overview]`);
+        await app.keyboard.press("right");
+        await app.waitFor(`${card} >> text:You have 12 active projects and 3 pending tasks.`);
+        await app.wait(settleMs);
+        await app.screenshot(fixture.output);
+        // Activating after the screenshot proves the arrow key moved focus while selection stayed put.
+        await app.keyboard.press("enter");
+        await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);
+        return;
+      case "popover-open":
+        await app.press(`${card} >> role:button[Open popover]`);
+        await app.waitFor("role:dialog[Dimensions]");
+        break;
+      case "popover-edge": {
+        const trigger = `${card} >> role:button[End]`;
+        const dialog = "role:dialog[Aligned to end]";
+        await positionInScroll(trigger, 12);
+        await app.press(trigger);
+        await app.waitFor(dialog);
+        const anchor = app.layout(trigger);
+        const popup = app.layout(dialog);
+        if (!anchor || !popup || popup.clipped || popup.y < 0 || popup.y + popup.height > anchor.y) {
+          throw new Error("The bottom-edge popover must flip above its trigger");
+        }
+        break;
+      }
       case "carousel-next":
         await app.press("role:region[Carousel composition] >> role:button[Next slide]");
         await app.waitFor("role:region[Carousel composition] >> role:group[Slide 2 of 3]");

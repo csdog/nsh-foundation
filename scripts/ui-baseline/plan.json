@@ -15,7 +15,15 @@
     {"name": "carousel-last", "component": "carousel", "variant": "demo", "preview": "Carousel demo"},
     {"name": "carousel-rtl", "component": "carousel", "variant": "rtl", "state": "initial", "preview": "RTL"},
     {"name": "switch-focus", "component": "switch", "variant": "default"},
-    {"name": "switch-disabled", "component": "switch", "variant": "disabled", "state": "initial", "preview": "Disabled"},
-    {"name": "popover-open", "component": "popover", "variant": "default", "full_page": true}
+    {"name": "switch-disabled", "component": "switch", "variant": "disabled", "state": "initial", "preview": "Disabled"}
+  ],
+  "alignment_components": ["button", "tabs", "popover"],
+  "alignment_cases": [
+    {"name": "button-activated", "component": "button", "variant": "default", "preview": "Button composition"},
+    {"name": "button-disabled", "component": "button", "variant": "default", "preview": "Default"},
+    {"name": "tabs-analytics", "component": "tabs", "variant": "demo", "preview": "Tabs demo"},
+    {"name": "tabs-focused", "component": "tabs", "variant": "demo", "state": "keyboard-focused", "preview": "Tabs demo", "platforms": ["web", "linux", "windows"]},
+    {"name": "popover-open", "component": "popover", "variant": "default", "preview": "Popover demo", "full_page": true},
+    {"name": "popover-edge", "component": "popover", "variant": "alignments", "state": "open", "preview": "Align", "full_page": true}
   ]
 }

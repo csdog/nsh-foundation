@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from functools import partial
@@ -149,9 +149,41 @@ async def web_case(page, origin, case, theme, destination):
             raise AssertionError("The switch must show keyboard focus")
     elif case.state == "switch-disabled":
         await expect(card.get_by_role("switch", name="Disabled", exact=True)).to_be_disabled()
+    elif case.state == "button-activated":
+        await card.get_by_role("button", name="Save", exact=True).click()
+        await expect(card.get_by_text("Saved.", exact=True)).to_be_visible()
+    elif case.state == "button-disabled":
+        await expect(card.get_by_role("button", name="Unavailable", exact=True)).to_be_disabled()
+    elif case.state in ("tabs-analytics", "tabs-focused"):
+        analytics = card.get_by_role("tab", name="Analytics", exact=True)
+        if case.state == "tabs-analytics":
+            await analytics.click()
+            await expect(card.get_by_text("Page views are up 25% compared to last month.", exact=True)).to_be_visible()
+        else:
+            await page.keyboard.press("Tab")
+            await card.get_by_role("tab", name="Overview", exact=True).focus()
+            await page.keyboard.press("ArrowRight")
+            await expect(analytics).to_be_focused()
+            if not await analytics.evaluate("node => node.matches(':focus-visible')"):
+                raise AssertionError("The Analytics tab must show keyboard focus")
+            await expect(card.get_by_text("You have 12 active projects and 3 pending tasks.", exact=True)).to_be_visible()
     elif case.state == "popover-open":
         await card.get_by_role("button", name="Open popover", exact=True).click()
         await expect(page.get_by_role("dialog", name="Dimensions", exact=True)).to_be_visible()
+    elif case.state == "popover-edge":
+        trigger = card.get_by_role("button", name="End", exact=True)
+        await trigger.scroll_into_view_if_needed()
+        bounds = await trigger.bounding_box()
+        viewport = await surface.bounding_box()
+        offset = bounds["y"] + bounds["height"] - (viewport["y"] + viewport["height"] - 12)
+        await surface.evaluate("(node, top) => node.scrollBy({top, behavior: 'instant'})", offset)
+        await trigger.click()
+        popup = page.get_by_role("dialog", name="Aligned to end", exact=True)
+        await expect(popup).to_be_visible()
+        anchor = await trigger.bounding_box()
+        panel = await popup.bounding_box()
+        if panel["y"] + panel["height"] > anchor["y"] or panel["y"] < 0:
+            raise AssertionError("The bottom-edge popover must flip above its trigger")
     clip = None
     if not case.full_page:
         await card.scroll_into_view_if_needed()
@@ -171,6 +203,9 @@ async def web_case(page, origin, case, theme, destination):
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }""")
     options = dict(path=destination, animations="disabled", caret="hide", scale="css", timeout=20000)
+    if case.state in ("popover-open", "popover-edge"):
+        # The sidebar's runtime scrollbar may still be fading when the overlay is ready.
+        options["style"] = '[data-testid="docs-sidebar"] > .nsh-bar { visibility: hidden; }'
     if case.full_page or clip:
         await page.screenshot(**options, clip=clip)
     else:
@@ -240,7 +275,7 @@ def capture_native(platform, captures, device, *, motion=False):
             "platform": platform,
             "motion": motion,
             "page": case.component, "label": case.label,
-            "ready": case.ready, "state": case.state,
+            "ready": case.ready, "state": case.state, "preview": case.preview,
         }
         for case, _, theme, path in captures
     ]
@@ -433,19 +468,25 @@ def main():
     profiles = PLAN["platforms"][args.platform]
     themes = PLAN["themes"]
     mobile = args.platform in ("android", "ios")
+    native = args.platform != "web"
+    alignment = set(PLAN["alignment_components"])
+    if native:
+        all_cases = [replace(case, required=False) if case.name in alignment else case for case in all_cases]
     if mobile:
         for component, state in (("drawer", "swipe-dismissed"), ("carousel", "swipe-next")):
             route = next(case for case in all_cases if case.name == component)
             name = f"{component}-{state}"
             all_cases.append(Case(name, route.path, route.label, route.ready, name, True))
-    if args.platform == "web":
-        routes = {case.name: case for case in all_cases}
-        for fixture in PLAN["web_cases"]:
-            route = routes[fixture["component"]]
-            all_cases.append(Case(fixture["name"], route.path, route.label, route.ready, state=fixture["name"],
-                                  full_page=fixture.get("full_page", False), variant=fixture["variant"],
-                                  preview=fixture.get("preview", ""), required=fixture.get("required", False),
-                                  reference_state=fixture.get("state", "")))
+    routes = {case.name: case for case in all_cases}
+    planned = PLAN["alignment_cases"] + ([] if native else PLAN["web_cases"])
+    for fixture in planned:
+        if args.platform not in fixture.get("platforms", PLATFORMS):
+            continue
+        route = routes[fixture["component"]]
+        all_cases.append(Case(fixture["name"], route.path, route.label, route.ready, state=fixture["name"],
+                              full_page=fixture.get("full_page", False), variant=fixture["variant"],
+                              preview=fixture.get("preview", ""), required=fixture.get("required", False),
+                              reference_state=fixture.get("state", "")))
     if args.case:
         selected = [case for case in all_cases if any(fnmatch(case.name, pattern) for pattern in args.case)]
     elif args.platform == "web":
@@ -454,7 +495,11 @@ def main():
             f"web/{case.name}-{profile}-{theme}.png" in stored_files for profile in profiles for theme in themes)]
     else:
         defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
-        selected = [case for case in all_cases if case.name in defaults]
+        stored_files = baseline_files(args, baseline_commit)
+        selected = [case for case in all_cases if case.name in defaults or (
+            case.component in alignment and (args.mode == "list" or args.component or any(
+                f"{args.platform}/{case.name}-{profile}-{theme}.png" in stored_files
+                for profile in profiles for theme in themes)))]
     if args.component:
         selected = [case for case in selected if case.component == args.component]
     if not selected and (args.mode != "list" or not args.component):
