@@ -175,5 +175,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | iOS 嵌套 Carousel 首轮实拍 | 常规切页和末张外滑的六张检查点逐像素一致。嵌套录屏和原生截图均已保留，外层 Forest 锚点未通过可见性校验，未生成可发布检查点 | `10a0f8c` / `761466e` 基准候选 | [原始实拍](https://github.com/csdog/nsh-foundation/actions/runs/46704565364/artifacts/15522498636) · [比对报告](https://github.com/csdog/nsh-foundation/actions/runs/46704565364/artifacts/15523920580) |
 | 2026-12-01 | 发布后 iOS Runner 排队取消 | 静态和动画的首轮 iOS 作业在约 15 分钟内均未分配 `macos-15` Runner，未执行任何步骤。已单独重试静态作业。动画等待同一工作流的其他平台完成后再单独恢复 iOS | `487cab9` / `7f10de3` | [iOS 静态](https://github.com/csdog/nsh-foundation/actions/runs/46711178017) · [五端动画](https://github.com/csdog/nsh-foundation/actions/runs/46711177373) |
 | 2026-12-01 | iOS 嵌套 Carousel 原始帧排查 | 录屏按住帧为 1.840 秒，松手与内层稳定共用 3.030 秒的真实画面。外层滑动 300 点后 Forest 下缘仍可见，顶部锚点被固定标题栏遮挡。仅调整 iOS 测试锚点位置，维持现有位移与原始 PTS 门禁 | `10a0f8c` | [原始录屏与截图](https://github.com/csdog/nsh-foundation/actions/runs/46704565364/artifacts/15522498636) |
+| 2026-12-01 | Web 新发布静态基准复验 | 六个定向用例共 24 张截图通过，日志确认两仓库的固定版本 | `487cab9` / `7f10de3` | [Web 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177407) |
+| 2026-12-01 | Linux 新发布静态基准复验 | 18 张截图通过比较，Tabs 两个主题的键盘激活断言失败。使用含 `libxtst6` 的已推送验证分支复验焦点，并与复拍表单场景共用构建 | `487cab9` / `7f10de3`，复验 `bdeac26` | [原复验报告](https://github.com/csdog/nsh-foundation/actions/runs/46711177999/artifacts/15522414263) · [Linux 合批复验](https://github.com/csdog/nsh-foundation/actions/runs/46714791119) |
+| 2026-12-01 | iOS 嵌套 Carousel 锚点修复候选 | 仅该测试场景的 iOS 锚点从距顶部 28 点移至距底部 28 点。按已实拍几何，预计落在关闭滚动后的可见区。格式检查通过，待现有 iOS 复验分配 Runner 后定向实拍 | `0776d6c` | [验证提交](https://github.com/csdog/nsh-foundation/commit/0776d6c7b18db8ca53094bd6e9e74a44721f43ab) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
