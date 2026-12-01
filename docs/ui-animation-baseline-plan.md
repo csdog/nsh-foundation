@@ -225,5 +225,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 取消手势靶点复拍 | 取消手势从已通过 Android 基准验证的 Carousel 区域中心开始。起始首张和 Previous 禁用断言保留，后续若失败分别记录首张、两个按钮、轮播区域及启动截图。九个模拟路径通过，实拍已提交 | `6e22517` | [三组实拍](https://github.com/csdog/nsh-foundation/actions/runs/46725936684) |
 | 2026-12-01 | iOS 底部锚点首轮通过 | 嵌套录屏 205 帧、19 次变化。原始视频 2.287 秒为按住，2.645 秒为松手及内层稳定，外层锚点纵向移动 314 点。既有常规切页和末张外滑的六个检查点逐像素一致，同一提交的独立复拍已开始 | `0776d6c` / `7f10de3` | [首轮实拍](https://github.com/csdog/nsh-foundation/actions/runs/46719099351/artifacts/15530760368) · [独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46726336578) |
 | 2026-12-01 | Android Sheet 开关合批回报 | 两个原生用例均通过，入场仍仅一帧不同中间姿态。关闭实录 14 张原始帧，选出合格中间帧，暂缺已发布参考图。两段 FrameTimeline 与原始时钟已保留，继续离线核对 | `dc49877` / `7f10de3` | [开关原始实录](https://github.com/csdog/nsh-foundation/actions/runs/46722607232/artifacts/15528167920) |
+| 2026-12-01 | Windows 菜单截图预采集排查 | 四张同窗口探测图分别与随后的正式图逐像素一致。浅色首拍和复拍仍重复同一组 7 个差异像素，暗色一致。排除简单预采集方案，继续核对两轮渲染环境 | `4147cba` | [Windows 探测附件](https://github.com/csdog/nsh-foundation/actions/runs/46719777339/artifacts/15527753236) |
+| 2026-12-01 | Android Sheet 开关时间线复核 | 对齐全部 27 张原始录像帧。开场与关闭的系统呈现时刻分别与录像在 0.776 和 9.977 毫秒内吻合，过渡缺口无额外应用图层呈现。关闭采到中间姿态，两端点均与既有状态逐像素一致，中间帧与历次候选仍不稳定 | `dc49877` | [原始录屏与时间线](https://github.com/csdog/nsh-foundation/actions/runs/46722607232/artifacts/15528167920) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
