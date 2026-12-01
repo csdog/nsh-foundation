@@ -171,5 +171,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Dialog 和 Dropdown Menu 复拍 | 两轮合计 16 项原生断言通过，七张截图两轮及候选完全一致。浅色菜单仅标题文字抗锯齿的 7 个像素变化，保持逐像素门禁。下一批 Windows 表单采集合并复拍此菜单场景，共用一次构建 | `3292e26` / `761466e` 基准草稿 | [复拍报告](https://github.com/csdog/nsh-foundation/actions/runs/46704436196/artifacts/15522046606) |
 | 2026-12-01 | Windows 菜单复拍与表单批次已启动 | 从已合并源码接入可选静态用例。菜单展开和 Checkbox、Input、Select 五个用例共用一次构建，每轮十二张，保持逐像素门禁 | `bdeac26` / `7f10de3` | [Windows 合批复拍](https://github.com/csdog/nsh-foundation/actions/runs/46712127446) |
 | 2026-12-01 | 源码合并后的 Web 默认检查 | 源码合并触发的 Web 静态检查通过。日志确认该运行固定到发布前的基准，新增 24 张仍由发布后的定向复验核对 | `487cab9` / `eed2acf` | [默认 Web 检查](https://github.com/csdog/nsh-foundation/actions/runs/46710263928) · [新基准定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177407) |
+| 2026-12-01 | Web 已发布动画复验 | 独立回放全部 35 个检查点，最大差异 0.086%。新增的十张 Sheet 中最大差异 0.004%，其余九张逐像素一致。五端工作流还在采集其他平台 | `487cab9` / `7f10de3` | [Web 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930914) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
