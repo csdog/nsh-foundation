@@ -191,17 +191,20 @@ for (const fixture of cases) {
     };
     switch (fixture.state) {
       case "sheet-desktop-motion":
+      case "sheet-desktop-motion-retry":
       case "sheet-close-mobile-motion":
       case "sheet-mobile-motion": {
         const trigger = "role:region[Sheet demo] >> id:sheet-profile-trigger";
         const panel = "id:sheet-panel";
         const dialog = "role:dialog[Edit profile]";
+        // Shift the actual input relative to the sampler on a Windows retry.
+        const beforeInput = fixture.state === "sheet-desktop-motion-retry" ? 830 : 800;
         await app.waitFor(trigger);
         if (fixture.mobile) {
           if (!mobileSheetClose && !await beginGesture()) return;
         } else {
           await frame("before");
-          await app.wait(800);
+          await app.wait(beforeInput);
         }
         await app.press(trigger);
         await app.waitFor(dialog);
@@ -219,7 +222,7 @@ for (const fixture of cases) {
         } else {
           await frame("open");
         }
-        await app.wait(800);
+        await app.wait(beforeInput);
         await app.press("id:sheet-corner-close");
         await app.waitFor(panel, { state: "gone" });
         if (mobileSheetClose) await app.waitFor(dialog, { state: "gone" });
