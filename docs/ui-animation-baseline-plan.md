@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 两轮取得有效入场和关闭帧。入场复验通过，关闭差异 0.693%，仍超出 0.5% 门槛。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后待复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张、Windows 首批七张及表单十张均通过逐像素复拍。三十九张中四张 Linux Input 截图须调整视口后再复拍，三十五张已整理到本地候选提交，待对应源码合并后统一入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张、Windows 首批七张及表单十张均通过逐像素复拍。三十九张中四张 Linux Input 截图须调整视口后再复拍，三十五张已整理到本地候选提交，待对应源码合并后统一入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 的 Dialog、Dropdown Menu 及表单已合批排队。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -216,5 +216,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 静态候选整理 | 按五份审核的来源 SHA 复核并生成索引。Linux 十四张、Windows 十七张、Android 四张已暂存，本地基准分支独立于已发布内容 | `49eea28` 本地基准候选 | [Linux 批次](https://github.com/csdog/nsh-foundation/actions/runs/46714791119) · [Windows 批次](https://github.com/csdog/nsh-foundation/actions/runs/46712127446) |
 | 2026-12-01 | Windows Sheet 四个固定时间点实拍 | 一次 Native Shell 构建内依次采集 800、808、816、824 毫秒的关闭等待。每次使用独立窗口和原始帧，保留全部结果，等待实拍证据 | `94ecfd7` / `7f10de3` | [采集批次](https://github.com/csdog/nsh-foundation/actions/runs/46723015019) |
 | 2026-12-01 | Android 表单复拍遇到 ADB 掉线 | 首轮浅色 Checkbox 通过，深色场景中宿主离开，后续六个用例均报告 ADB 离线。第二轮八项原生断言全部通过。首轮缺少七张，整批未批准，先核对恢复策略与第二轮画面 | `bdeac26` / `7f10de3` | [Android 表单报告](https://github.com/csdog/nsh-foundation/actions/runs/46719515704/artifacts/15529740347) |
+| 2026-12-01 | P5 两端合批复拍 | Android 第二轮画面完整显示表单反馈、Checkbox 禁用项与 Select 选中结果，首轮掉线后已在同一源码定向重跑。iOS 的两个弹层和四个表单相关用例共用一次构建，每轮十二张 | `bdeac26` / `7f10de3` | [Android 定向重跑](https://github.com/csdog/nsh-foundation/actions/runs/46723521746) · [iOS 合批](https://github.com/csdog/nsh-foundation/actions/runs/46723572136) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
