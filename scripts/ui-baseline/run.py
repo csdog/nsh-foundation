@@ -264,7 +264,7 @@ async def capture_web(site, captures, cache):
             return renderer
 
 
-def capture_native(platform, captures, device, *, motion=False, diagnostics=None):
+def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -294,6 +294,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
     command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
     if device:
         command += ["--device", device]
+    if junit is not None:
+        command += ["--junit", str(junit)]
     environment = os.environ.copy()
     if platform == "linux":
         environment.update(

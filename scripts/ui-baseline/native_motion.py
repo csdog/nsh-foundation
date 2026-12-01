@@ -5,11 +5,13 @@ import csv
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
@@ -30,10 +32,44 @@ CASES = {
 PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "settled")
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
+ANDROID_OFFLINE_EXIT = 76
+RECORDING_STOPPED = "Simulator recording ended before the gesture settled"
 
 
 class UnusableRecording(RuntimeError):
     """The recorder could not see the app, independent of gesture behavior."""
+
+
+def android_transport_aborted(junit, selected, capture_errors):
+    try:
+        report = ET.parse(junit)
+    except (OSError, ET.ParseError):
+        return False
+    tests = report.findall(".//testcase")
+    expected = {f"{case}-light-motion": case for case in selected}
+    if report.find(".//error") is not None or len(tests) != len(expected):
+        return False
+    if {test.get("name") for test in tests} != set(expected):
+        return False
+    allowed_capture_errors = set()
+    offline = False
+    for test in tests:
+        if test.find("skipped") is not None:
+            return False
+        failure = test.find("failure")
+        if failure is None:
+            continue
+        message = failure.get("message", "")
+        if re.fullmatch(r'open\("[^"\n]+"\): adb [^\n]+ failed: adb: device offline', message):
+            offline = True
+        elif message != "the host left":
+            return False
+        case = expected[test.get("name")]
+        allowed_capture_errors.update((
+            f"{case} never reached its input checkpoint",
+            f"{case} recording: {RECORDING_STOPPED}",
+        ))
+    return offline and set(capture_errors) <= allowed_capture_errors
 
 
 def comparable(source):
@@ -190,7 +226,7 @@ def wait_for_recording_end(recorder, capture, recording_end, timeout):
     deadline = time.monotonic() + timeout
     while not recording_end.is_file() and capture.poll() is None and time.monotonic() < deadline:
         if recorder.poll() is not None:
-            raise RuntimeError("Simulator recording ended before the gesture settled")
+            raise RuntimeError(RECORDING_STOPPED)
         time.sleep(0.05)
 
 
@@ -355,6 +391,8 @@ def main():
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
+    junit = output / "native-test.xml"
+    junit.unlink(missing_ok=True)
 
     selected = selected_cases(CASES, args.case)
     for case in selected:
@@ -375,6 +413,7 @@ def main():
     recorded = []
     failures = []
     unusable = []
+    android_offline = False
     try:
         pending = set(selected)
         while pending:
@@ -395,7 +434,12 @@ def main():
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                     failures.append(f"{component} recording: {error}")
         if runner.wait(timeout=30):
-            failures.append("Native gesture assertions failed")
+            android_offline = args.platform == "android" and android_transport_aborted(junit, selected, failures)
+            if android_offline:
+                unusable.extend(["ADB was offline during a native test command", *failures])
+                failures.clear()
+            else:
+                failures.append("Native gesture assertions failed")
     finally:
         if runner.poll() is None:
             runner.terminate()
@@ -438,10 +482,14 @@ def main():
         report += ["", "## Failures", "", *[f"- {failure}" for failure in failures]]
         print("\n".join(failures), file=sys.stderr)
     if unusable:
-        report += ["", "## Recording infrastructure failures", "", *[f"- {failure}" for failure in unusable]]
+        report += ["", "## Capture infrastructure failures", "", *[f"- {failure}" for failure in unusable]]
         print("\n".join(unusable), file=sys.stderr)
     (output / "report.md").write_text("\n".join(report) + "\n")
-    return 1 if failures else RETRYABLE_CAPTURE_EXIT if unusable else 0
+    if failures:
+        return 1
+    if android_offline:
+        return ANDROID_OFFLINE_EXIT
+    return RETRYABLE_CAPTURE_EXIT if unusable else 0
 
 
 if __name__ == "__main__":
@@ -454,6 +502,7 @@ if __name__ == "__main__":
             route = routes[component]
             captures.append((Case(key, route.path, route.label, route.ready, state, True), "phone", "light",
                              Path(root) / key / "settled.png"))
-        capture_native(platform, captures, device, motion=True)
+        capture_native(platform, captures, device, motion=True,
+                       junit=Path(root) / "native-test.xml" if platform == "android" else None)
     else:
         raise SystemExit(main())

@@ -226,6 +226,8 @@ jobs:
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
               capture_android_motion() {
+                local guest_log=target/ui-motion/android/android-logcat.log
+                local guest_log_unavailable=0
                 result=0
                 python scripts/ui-baseline/native_motion.py --platform android --device "$device" "${args[@]}" || result=$?
                 if [[ "$result" != 0 ]]; then
@@ -234,25 +236,33 @@ jobs:
                   timeout 10 adb -s "$device" logcat -d -t 3000 -v threadtime -b crash -b events -b main -b system \
                     AndroidRuntime:E DEBUG:E libc:F ActivityManager:I ActivityTaskManager:I nsh:V RustStdoutStderr:V \
                     am_proc_start:I am_proc_died:I am_kill:I am_crash:I am_anr:I lmkd:I adbd:I '*:S' \
-                    > target/ui-motion/android/android-logcat.log 2>&1 || true
+                    > "$guest_log" 2>&1 || guest_log_unavailable=1
+                  # Exit 76 means NSH recorded an explicit offline ADB command during this attempt.
+                  if [[ "$result" == 76 ]] &&
+                    { [[ "$guest_log_unavailable" == 1 || ! -s "$guest_log" ]] ||
+                      grep -Eq '(AndroidRuntime|DEBUG|am_crash|am_anr)[[:space:]]*:.*com\.longbridge\.nsh\.host|(nsh|RustStdoutStderr)[[:space:]]*:.*panicked at' "$guest_log"; }; then
+                    echo '::warning::Android transport recovery requires guest logs without evidence of a host crash.'
+                    result=1
+                  fi
                 fi
               }
               capture_android_motion
               state=$(adb -s "$device" get-state 2>/dev/null || true)
-              if [[ "$result" == 75 || ("$result" != 0 && "$state" != device && "$device" == emulator-5554) ]]; then
+              if [[ "$result" == 75 || ("$result" == 76 && "$state" == device) ||
+                ("$result" != 0 && "$state" != device && "$device" == emulator-5554) ]]; then
                 echo '::warning::Retrying Android capture once after a recording or emulator infrastructure failure.'
                 mv target/ui-motion/android target/ui-motion/android-first-attempt
                 mkdir -p target/ui-motion/android
                 first=target/ui-motion/android/first-attempt
                 mv target/ui-motion/android-first-attempt "$first"
                 cp "$RUNNER_TEMP/nsh-emulator.log" "$first/emulator.log"
-                if [[ "$state" == device ]]; then
-                  adb -s "$device" shell am force-stop com.google.android.apps.nexuslauncher
-                else
+                if [[ "$state" != device && "$device" == emulator-5554 ]]; then
                   bash scripts/ui-baseline/boot-android.sh --stop
                   bash scripts/ui-baseline/boot-android.sh
                   # Keep the built APK but let nsh test reinstall it on the restarted emulator.
                   rm -f .nsh/test/android/installed
+                elif [[ "$result" == 75 && "$state" == device ]]; then
+                  adb -s "$device" shell am force-stop com.google.android.apps.nexuslauncher
                 fi
                 capture_android_motion
               fi
