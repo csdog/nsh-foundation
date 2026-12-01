@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 复拍已同时取得有效入场和关闭帧，关闭待第二次独立复验。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后待复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张、Windows 首批七张及表单十张均通过逐像素复拍，共三十九张候选待入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张、Windows 首批七张及表单十张均通过逐像素复拍。三十九张中四张 Linux Input 截图须调整视口后再复拍，三十五张保留为入库候选。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -199,5 +199,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 表单双主题复拍已启动 | Checkbox、Input 与 Select 的四个触屏场景共用一次构建，每轮八张。桌面表单已分别通过，移动端额外核对软键盘和选择面板 | `bdeac26` / `7f10de3` | [Android 表单复拍](https://github.com/csdog/nsh-foundation/actions/runs/46719515704) |
 | 2026-12-01 | Windows 菜单抗锯齿定向探测 | 在每次正式截图前保存一张同窗口、同状态的诊断截图。首拍和复拍仍运行原菜单断言并按逐像素比对。用两轮诊断图判断差异是否与首次截图有关 | `4147cba` / `7f10de3` | [Windows 菜单探测](https://github.com/csdog/nsh-foundation/actions/runs/46719777339) |
 | 2026-12-01 | Android Carousel 系统取消诊断已启动 | 仅手动启用受管 API 35 模拟器，在一次构建采集 `CANCEL`、`UP` 和无移动三组原始证据。注入结束只算采集完成，目标窗口实际收到取消、轨道位移和回弹须结合 trace 与录屏验收 | `ad8bc27` / `7f10de3` | [取消手势诊断](https://github.com/csdog/nsh-foundation/actions/runs/46719900172) |
+| 2026-12-01 | Linux Input 候选人工画面核验 | 两轮像素一致，但输入成功截图只显示输入值，提交按钮和成功提示在视口外。错误提示贴近视口下缘。暂缓批准两种状态的四张 Linux 图，调整采集时的滚动和可见性断言，Windows 证据已显示完整表单 | `bdeac26` | [Linux 总览](https://github.com/csdog/nsh-foundation/actions/runs/46714791119/artifacts/15525477426) · [Windows 总览](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
