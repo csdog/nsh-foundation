@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 两轮取得有效入场和关闭帧。入场复验通过，关闭差异 0.693%，仍超出 0.5% 门槛。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后的首轮通过，外层实际移动 314 点，已启动独立复拍。Android 录屏和系统 trace 已验证取消送达及回到首张。无移动对照的触摸流已验证，按住画面待补。iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张及表单八张、Windows 首批七张及表单十张均通过逐像素复拍。四十七张已经完成逐像素复拍与画面核验，并整理到本地候选提交，待对应源码合并后统一入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 的 Dialog、Dropdown Menu 及表单已合批排队。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张及表单八张、Windows 首批七张及表单十张均通过逐像素复拍。连同 iOS 的 Dialog、Checkbox、Select 六张，共五十三张通过逐像素复拍与画面核验，已整理到本地候选，待对应源码合并后统一入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 的 Dialog、Dropdown Menu 及表单已合批排队。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -242,5 +242,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 无移动对照补证 | 同一轮三组触摸流仍保留原始录屏与 PTS。无移动组按住期间另取一张系统截图，记录设备时间区间，在取消后编码。用 trace 对齐收件和取消，验证轨道静止 | `8cf866e` | [窗口收件及截图实拍](https://github.com/csdog/nsh-foundation/actions/runs/46732179270) |
 | 2026-12-01 | Linux Input 完整画面通过 | 使用独立 Field Group 复拍，四张浅色、深色截图两轮完全一致。人工确认完整输入值、Reset、Submit 和反馈，四张补入本地候选，合计四十七张 | `90d1f58` / `7f10de3`，本地基准 `aa1a65f` | [Linux 审核](https://github.com/csdog/nsh-foundation/actions/runs/46729113158/artifacts/15533363759) |
 | 2026-12-01 | Windows 同宿主结果 | 零测试预构建后，两轮前后宿主 SHA-256 一致，两轮原生断言均通过。浅色 My Account 仍在同一矩形出现 7 个像素差异。排除预构建作为单独修复，保留未批准状态和门槛 | `d81da48` | [预构建与对比报告](https://github.com/csdog/nsh-foundation/actions/runs/46727541959/artifacts/15532558937) |
+| 2026-12-01 | iOS 六张静态候选整理 | 核对 Dialog、Checkbox、Select 的六个具名用例均在两次原生采集中通过，逐像素一致，画面与对应状态相符。分别保留，Input 和 Dropdown Menu 仍待单独复验。候选累计五十三张 | `bdeac26` / `7f10de3`，本地基准 `2cd0253` | [原始审核](https://github.com/csdog/nsh-foundation/actions/runs/46723572136/artifacts/15532749649) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
