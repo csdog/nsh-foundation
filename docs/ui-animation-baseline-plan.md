@@ -36,7 +36,7 @@
 | 阶段 | 计划 | 状态与完成条件 |
 | --- | --- | --- |
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
-| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，全部通过发布后图像比对。Linux 两项键盘断言已在含 XTEST 的分支通过，待运行器修复 PR 合并。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
+| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，全部通过发布后图像比对。Linux 两项键盘断言已在含 XTEST 的分支通过，运行器修复已合并。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 的三个端点持续逐像素一致，最新两轮入场和关闭差异分别为 0.590% 和 65.159%，均高于 0.5% 门槛。记录到目标进程的 DXGI 提交，显示时间线仍待验证。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 和 iOS 纵向嵌套轮播的四张和五张检查点各通过两次独立实拍，九张均已暂存，待对应源码合并后入库。Android 已用系统 trace 验证取消、正常抬手和无移动三组事件，无移动按住期间的轮播区域与前后状态逐像素一致。iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
@@ -97,7 +97,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 
 首批入库后的静态复验按平台各跑一个批次，从新基准路径反查用例，覆盖 Web 24 张、Linux 18 张、Windows 18 张、Android 16 张、iOS 16 张。校验每个选中用例的视口和主题均齐全。动画用一轮五端矩阵，固定同一基准 SHA，并按已发布帧自动选择可选用例。
 
-P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视口，用 `run.py list --case` 核对每个名称及双主题。本地命令对每个用例重复传 `--case`，Actions 的 `case` 输入用逗号拼接。每端提交一次 `verify` 并固定新基准 SHA。已核对当前 56 张候选与计划完整对应，Linux 和 Windows 各九个用例、Android 六个、iOS 四个。iOS Input 若通过复验，再把通过的状态加入同一个 iOS 作业。56 张静态候选和四张 Android 嵌套 Carousel 帧均有可解析的索引链接和有效 PNG 文件头。
+P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视口，用 `run.py list --case` 核对每个名称及双主题。本地命令对每个用例重复传 `--case`，Actions 的 `case` 输入用逗号拼接。每端提交一次 `verify` 并固定新基准 SHA。已核对当前 56 张候选与计划完整对应，Linux 和 Windows 各九个用例、Android 六个、iOS 四个。iOS Input 若通过复验，再把通过的状态加入同一个 iOS 作业。56 张静态候选和 Android、iOS 的九张嵌套 Carousel 帧均有可解析的索引链接和有效 PNG 文件头。
 
 每次更新进度时补一行，至少填写范围、当前状态、源码与基准 SHA、Actions 证据和缺口。可用状态为「待采集」「待审核」「已入库」「已复验」「受阻」。
 
@@ -292,5 +292,7 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-01 | PR #3 Web 与 Linux 动画离线核对 | 按当前源码的比较器与固定已发布基准复核，Web 35 个和 Linux 18 个检查点均通过。两端的最大差异分别为 0.086% 和 0.037%。正式矩阵比较仍待其余平台采集 | `5ab13dc` / `7f10de3` | [Web 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15545328141) · [Linux 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15544349180) |
 | 2026-12-01 | PR #3 修正后的 Android 原生实拍 | CI 合并提交与 PR head 树一致。6 项原生断言通过，当前比较器离线复核 19 个检查点全部通过。Sheet 入场差异 2.882%，低于 3% 门槛，前后端点均为 0.000%。正式比较仍待五端采集结束 | `5ab13dc` / `7f10de3` | [Android 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15544879667) |
 | 2026-12-01 | PR #3 Windows 动画离线核对 | 当前比较器对固定基准复核 Drawer、Switch 和 Carousel 共 13 个检查点，全部通过，最大差异 0.331%。Web、Linux、Android 和 Windows 均已完成原生或浏览器采集与离线比对，正式比较等待 iOS 采集 | `5ab13dc` / `7f10de3` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15546626724) |
+| 2026-12-01 | PR #3 合并 | `5ab13dc` 的五端正式采集和动画比对均通过，Web 静态比对通过。Cursor 与 Codex 当前提交的代码审查无新增发现，已将该提交合并至源码仓库 `main` | `805dd04` / `7f10de3` | [已合并 PR](https://github.com/csdog/nsh-foundation/pull/3) · [五端动画](https://github.com/csdog/nsh-foundation/actions/runs/46754048706) · [Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/46754048736) |
+| 2026-12-01 | 下一批基准待发布文件 | 56 张已验收静态截图和九张嵌套 Carousel 帧合入本地发布候选。独立审核核对了 65 张新增 PNG、索引链接、用例名和对应平台。四端通过的静态用例可按同一基准提交合批复验。对应源码合并后入库 | `2a2d476` 本地基准候选 / `7f10de3` | [Windows 静态复拍](https://github.com/csdog/nsh-foundation/actions/runs/46738549202/artifacts/15537524135) · [iOS 嵌套动画复拍](https://github.com/csdog/nsh-foundation/actions/runs/46743887015/artifacts/15543726178) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
