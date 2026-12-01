@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+from statistics import median
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -96,6 +97,35 @@ def plan():
             print(f"{key}={value}", file=output)
 
 
+def drawer_pose(image):
+    width, height = image.size
+    gray = image.convert("L")
+    shade = median(gray.crop((width // 32, height // 8, width // 3, height // 6)).get_flattened_data())
+    edges = []
+    for y in (height // 4, height // 3, height // 2):
+        row = gray.crop((width // 2, y, width, y + 1)).tobytes()
+        edge = next((x for x in range(len(row) - 7) if min(row[x:x + 8]) >= 244), None)
+        if edge is not None:
+            edges.append(width // 2 + edge)
+    return (int(median(edges)) if len(edges) >= 2 else width), shade
+
+
+def align_windows_drawer(left, right, open_frame):
+    """Compare the visible panel at matching coordinates during a native slide."""
+    with Image.open(open_frame) as open_drawer:
+        rest, _ = drawer_pose(open_drawer)
+    width, height = left.size
+    edge_a, shade_a = drawer_pose(left)
+    edge_b, shade_b = drawer_pose(right)
+    panel_width = width - rest
+    span = width - max(edge_a, edge_b) - 8
+    if (span < 40 or min(edge_a, edge_b) <= rest + panel_width * 0.08
+            or abs(edge_a - edge_b) > panel_width * 0.25 or abs(shade_a - shade_b) > 32):
+        return None
+    return tuple(frame.crop((edge + 12, 20, edge + span, height - 20))
+                 for frame, edge in ((left, edge_a), (right, edge_b)))
+
+
 def compare(platform, component, reference, candidate, output):
     cases = selection(platform, component)
     if not cases:
@@ -121,24 +151,34 @@ def compare(platform, component, reference, candidate, output):
                 rows.append(f"| {case} | {phase} | 尺寸不同 |")
                 failed += 1
                 continue
-            red, green, blue = ImageChops.difference(left, right).split()
+            compare_left, compare_right = left, right
+            pose_missing = False
+            if platform == "windows" and case == "drawer" and phase in ("opening", "closing"):
+                anchor = reference / case / "open.png"
+                if anchor.is_file():
+                    aligned = align_windows_drawer(left, right, anchor)
+                    if aligned is None:
+                        pose_missing = True
+                    else:
+                        compare_left, compare_right = aligned
+            red, green, blue = ImageChops.difference(compare_left, compare_right).split()
             maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
             mask = maximum.point(lambda level: 255 if level > threshold else 0)
-            ratio = mask.histogram()[255] / (left.width * left.height)
+            ratio = mask.histogram()[255] / (compare_left.width * compare_left.height)
             result = f"{ratio:.3%}"
-            if ratio > tolerance:
+            if pose_missing or ratio > tolerance:
                 failed += 1
                 diff = output / rel
                 diff.parent.mkdir(parents=True, exist_ok=True)
                 review = Image.new("RGB", (left.width * 3, left.height))
                 review.paste(left, (0, 0))
                 review.paste(right, (left.width, 0))
-                review.paste(Image.composite(Image.new("RGB", right.size, "magenta"), right, mask),
-                             (left.width * 2, 0))
+                review.paste(Image.composite(Image.new("RGB", compare_right.size, "magenta"),
+                                             compare_right, mask), (left.width * 2, 0))
                 review.thumbnail((1800, 900))
                 review.save(diff)
                 differences.append(review)
-                result = f"[{result}]({rel.as_posix()})"
+                result = f"[{'面板或遮罩超出中间帧容差' if pose_missing else result}]({rel.as_posix()})"
             rows.append(f"| {case} | {phase} | {result} |")
     if differences:
         preview = differences[0]
