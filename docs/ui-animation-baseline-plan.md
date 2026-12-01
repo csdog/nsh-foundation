@@ -25,7 +25,7 @@
 | --- | --- | --- | --- |
 | Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
-| Windows | 15 张两轮逐像素一致，待入库。Button 禁用态和 Popover 展开态已在验证分支启动定向复验 | 一轮原生开关采集通过，另一轮缺少可用入场中间帧，待定向复验 | Carousel 拖动与首尾滚轮通过。校正 Drawer 中间帧的面板边界后，原始实拍回放通过，待新采集复验 |
+| Windows | 15 张两轮逐像素一致，待入库。Button 禁用态和 Popover 展开态已在验证分支启动定向复验 | 一轮通过，两轮漏过入场中间帧。新一轮启用任务内一次补拍，待复验 | Carousel 拖动与首尾滚轮通过。校正 Drawer 中间帧的面板边界后，原始实拍回放通过，待新采集复验 |
 | Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。开关合录漏过入场中间帧，复拍遇到模拟器掉线，现改用独立录屏 | Switch 两种模式通过。Carousel 首张切换的三张基准帧均一致，末张外滑现独立复验 |
 | iOS | 等待 Runner | 等待实拍 | 已加入录屏就绪确认及一次基础设施故障重试，等待模拟器验证 |
 
@@ -82,5 +82,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android Carousel 首张切换和末张外滑 | 首张切换基准帧差异均为 0.000%。末张定位断言超时，已改为独立候选 | `020d4b4` / `eed2acf` | [Android 轮播采集](https://github.com/csdog/nsh-foundation/actions/runs/46665861098/job/142707766327) |
 | 2026-12-01 | Windows 原生 Drawer 中间帧 | 用真实实拍回放通过，入场差异为 0.027%，关闭为 0.054%。待新采集复验 | `f9844b5` 采集、`473c967` 比对 / `eed2acf` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46665861098/job/142707766305) |
 | 2026-12-01 | Android、iOS 的 Sheet 与 Carousel 末张外滑 | 已在验证分支启动定向复验 | `be44e13` / `eed2acf` | [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509006) · [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) |
+| 2026-12-01 | Windows Sheet 入场采样 | 两次失败录屏均显示相邻帧漏过有效姿态。已启动严格门槛下的一次同任务补拍 | `9fdbfe2` / `eed2acf` | [失败采集](https://github.com/csdog/nsh-foundation/actions/runs/46665931646) · [补拍复验](https://github.com/csdog/nsh-foundation/actions/runs/46673530533) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
