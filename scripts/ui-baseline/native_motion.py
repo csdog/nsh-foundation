@@ -37,6 +37,7 @@ PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "rele
 ANDROID_SHEET_BATCH = {"drawer", "carousel", "carousel-last-edge", "sheet", "switch-normal", "switch-reduced"}
 ANDROID_SHEET_BATCH_WITH_NESTED = ANDROID_SHEET_BATCH | {"carousel-nested"}
 SHEET_FRAME_FAILURE = "sheet has fewer than two distinct intermediate changes"
+SHEET_CLOSING_POSES = "sheet-closing-poses.csv"
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 ANDROID_OFFLINE_EXIT = 76
@@ -303,7 +304,7 @@ def android_sheet_closing_frame(folder, names, samples, begin, end, candidates):
         raise RuntimeError("Android Sheet closing requires measurable open and closed endpoints")
 
     poses = []
-    with (folder / "sheet-closing-poses.csv").open("w", newline="") as file:
+    with (folder / SHEET_CLOSING_POSES).open("w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(("video_frame", "presentation_seconds", "backdrop_progress", "panel_edge", "eligible"))
         for index in candidates:
@@ -715,6 +716,8 @@ def main():
         if case == "carousel-nested":
             (folder / "nested-outer-motion.csv").unlink(missing_ok=True)
             (folder / "nested-ios-release.csv").unlink(missing_ok=True)
+        if args.platform == "android" and case == "sheet-close":
+            (folder / SHEET_CLOSING_POSES).unlink(missing_ok=True)
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
@@ -773,7 +776,11 @@ def main():
             unusable.append(f"{component}: {error}")
             continue
         except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-            failures.append(f"{component} frame analysis: {error}")
+            failure = f"{component} frame analysis: {error}"
+            closing_poses = Path(component) / SHEET_CLOSING_POSES
+            if args.platform == "android" and component == "sheet-close" and (output / closing_poses).is_file():
+                failure += f" · [Closing poses]({closing_poses.as_posix()})"
+            failures.append(failure)
             continue
         for case, changes in sorted(changes_by_case.items()):
             motion_counts[case] = changes
@@ -783,7 +790,7 @@ def main():
             elif case in ("sheet", "sheet-close"):
                 measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
                 if case == "sheet-close" and args.platform == "android" and changes >= 2:
-                    measurements += f" · [Closing poses]({case}/sheet-closing-poses.csv)"
+                    measurements += f" · [Closing poses]({case}/{SHEET_CLOSING_POSES})"
             elif case == "carousel-last-edge":
                 measurements = "[Last edge before](carousel-last-edge/before.png) · [After](carousel-last-edge/settled.png)"
             elif case == "carousel-nested":
