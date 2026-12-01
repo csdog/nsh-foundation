@@ -17,6 +17,7 @@ from run import ROOT
 
 TRIALS = {"carousel-cancel": "cancel", "carousel-cancel-up": "up", "carousel-cancel-no-move": "no-move"}
 PROBE = Path(__file__).with_name("android-cancel")
+INJECTOR = "com.nshfoundation.baseline.inputprobe"
 ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
 
 
@@ -33,6 +34,33 @@ def wait_for_file(path, runner, seconds):
         if time.monotonic() >= deadline:
             raise RuntimeError(f"Native test did not reach {checkpoint} within {seconds} seconds")
         time.sleep(0.05)
+
+
+def collect_held_display(adb, folder, result, name, screen):
+    prefix = "INSTRUMENTATION_RESULT: "
+    bundle = dict(line.removeprefix(prefix).split("=", 1) for line in result
+                  if line.startswith(prefix) and "=" in line)
+    if bundle.get("heldFile") != name:
+        raise RuntimeError(bundle.get("heldCaptureError", "Missing no-MOVE held display evidence"))
+    start = int(bundle.get("heldCaptureStartBootNs", "0"))
+    end = int(bundle.get("heldCaptureEndBootNs", "0"))
+    if not 0 < start < end:
+        raise RuntimeError("Invalid no-MOVE display capture clock bracket")
+    remote = f"/data/user/0/{INJECTOR}/files/{name}"
+    png = folder / "held-display.png"
+    adb_output(adb, "pull", remote, str(png))
+    with Image.open(png) as image:
+        if image.format != "PNG" or image.size != screen:
+            raise RuntimeError("No-MOVE hold screenshot does not match the full Android display")
+        try:
+            image.verify()
+        except SyntaxError as error:
+            raise ValueError("Invalid no-MOVE hold PNG") from error
+    (folder / "held-display.json").write_text(json.dumps({
+        "clock": "CLOCK_BOOTTIME", "capture_start_ns": start, "capture_end_ns": end,
+        "image": png.name,
+    }, indent=2) + "\n")
+    adb_output(adb, "shell", "rm", remote)
 
 
 def inject(adb, folder, runner, status, traces, failures):
@@ -69,16 +97,23 @@ def inject(adb, folder, runner, status, traces, failures):
                            stdin=config, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=5)
         # The device closes the trace at 15 seconds. Pull after it has finalized.
         traces[remote] = (folder, time.monotonic() + 16)
+        held_file = f"{folder.parent.name}-held.png" if mode == "no-move" else None
+        held_args = ["-e", "heldFile", held_file] if held_file else []
         with (folder / "instrumentation.log").open("wb") as log:
             subprocess.run([*adb, "shell", "am", "instrument", "-w",
                             "-e", "x", str(px), "-e", "y", str(py), "-e", "dx", str(dx), "-e", "end", mode,
-                            "com.nshfoundation.baseline.inputprobe/.TouchProbe"],
+                            *held_args, f"{INJECTOR}/.TouchProbe"],
                            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=10)
         result = (folder / "instrumentation.log").read_text(errors="replace").splitlines()
         if f"INSTRUMENTATION_RESULT: result={mode}" not in result or "INSTRUMENTATION_CODE: -1" not in result:
             raise RuntimeError(f"Touch injector did not complete {mode}")
         (folder / "windows-after.log").write_text(adb_output(adb, "shell", "dumpsys", "input"))
         outcome = "injected"
+        if held_file:
+            try:
+                collect_held_display(adb, folder, result, held_file, screen)
+            except ERRORS as error:
+                failures.append(f"{folder.name} held screenshot collection failed ({error})")
     except ERRORS as error:
         failures.append(f"{folder.name} input collection failed ({error})")
     finally:
@@ -162,7 +197,8 @@ def capture_probe(device, output, record, source):
     report = ["# Android Carousel cancellation diagnostic", "", f"Device `{device}` · Source `{source}`", "",
               "Result **Unverified**", "",
               "Offline verification must confirm window receipt of CANCEL and match the input clock to real video "
-              "movement and restoration. Verify that UP lacks CANCEL and the no-move control lacks displacement.", "",
+              "movement and restoration. Verify that UP lacks CANCEL. Confirm the no-MOVE screenshot is bracketed "
+              "between DOWN receipt and CANCEL dispatch and matches the before and settled track.", "",
               *(["[Native test process log](./native-test.log)", ""] if runner_log.is_file() else []),
               *[f"- [{trial}](./{trial}/)" for trial in TRIALS if (root / trial).is_dir()], "",
               *[f"- {failure}" for failure in failures]]
