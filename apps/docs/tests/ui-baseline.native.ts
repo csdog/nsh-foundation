@@ -1,4 +1,4 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 for (const fixture of cases) {
@@ -8,22 +8,37 @@ for (const fixture of cases) {
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
     const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
     const carouselLastEdge = fixture.state === "carousel-last-edge";
+    const nestedCarouselMotion = fixture.state === "carousel-nested";
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
-    const staticFixture = popoverEdge || buttonDisabled;
+    const dropdownMenuEdge = fixture.state === "dropdown-menu-edge";
+    const selectAligned = fixture.state === "select-aligned";
+    const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
+    const linuxInput = fixture.platform === "linux" && inputValidation;
+    const iosInput = fixture.platform === "ios" && inputValidation;
+    const iosDropdown = fixture.platform === "ios" && fixture.state === "dropdown-menu-open";
+    const centeredInput = linuxInput || iosInput;
+    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
-      : staticFixture || carouselLastEdge ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
+      : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
+      : staticFixture || carouselLastEdge || nestedCarouselMotion
+        ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge)
+      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
+        || nestedCarouselMotion)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
+    };
+    const diagnosticFrame = async (name: string) => {
+      const path = fixture.output.replace(/\.png$/, `-${name}.png`);
+      await app.screenshot(path).catch((error) => console.warn(String(error)));
     };
     const beginGesture = async (before = "before") => {
       if (!fixture.motion) return true;
@@ -50,6 +65,74 @@ for (const fixture of cases) {
       await frame(before);
       return true;
     };
+    const gesture = async (selector: string, by: { x?: number; y?: number }) => {
+      if (fixture.motion && fixture.platform === "ios") {
+        await app.dragAndHold(selector, by);
+        try {
+          await frame("held");
+          await app.wait(200);
+        } finally {
+          await app.drop();
+        }
+      } else {
+        await app.drag(selector, by);
+      }
+      if (fixture.motion) await frame("released");
+    };
+    if (nestedCarouselMotion) {
+      const viewport = "id:nested-carousel-viewport";
+      const pageTarget = "id:nested-carousel-page-gesture";
+      const metrics = () => {
+        const label = app.texts().find((text) => text.startsWith("Slide ") && text.includes(" · Page y "));
+        const sample = label?.match(/^Slide (\d+) · Page y (-?\d+) · Peak (\d+)$/);
+        return sample ? { slide: Number(sample[1]), pageY: Number(sample[2]), peak: Number(sample[3]) } : null;
+      };
+      await app.waitFor(viewport);
+      await app.waitFor(pageTarget);
+      await app.waitFor("id:nested-carousel-metrics");
+      const track = app.layout(viewport);
+      const surface = app.layout("id:nested-carousel-surface");
+      if (!track || track.hidden || track.clipped || track.width <= 0 || track.height <= 0
+        || !surface || surface.width <= 0) {
+        throw new Error(`Cannot locate the visible nested Carousel track: ${JSON.stringify({ track, surface })}`);
+      }
+      await frame(`region_${[track.x, track.y, track.width, track.height, surface.width].map(Math.round).join("_")}`);
+      if (!await beginGesture()) return;
+      const before = metrics();
+      if (!before || before.slide !== 2 || before.peak > 3) {
+        throw new Error(`Unexpected initial nested Carousel state: ${JSON.stringify(before)}`);
+      }
+      await gesture(viewport, { y: -144 });
+      await app.waitUntil(() => metrics()?.slide === 3);
+      await app.wait(500);
+      const inner = metrics();
+      if (!inner || inner.slide !== 3 || inner.peak > 3) {
+        throw new Error(`The inner swipe did not stay in the Carousel: ${JSON.stringify(inner)}`);
+      }
+      await frame("inner-settled");
+      if (fixture.platform === "ios") {
+        // The iOS driver releases a held touch at rest, keeping the scroll from flinging.
+        await app.dragAndHold(pageTarget, { y: -80 });
+        try {
+          await app.wait(200);
+        } finally {
+          await app.drop();
+        }
+      } else {
+        await app.drag(pageTarget, { y: -80 });
+      }
+      await app.waitUntil(() => (metrics()?.pageY ?? 0) >= 24);
+      await app.wait(500);
+      const outer = metrics();
+      if (!outer || outer.slide !== 3 || outer.pageY < 24) {
+        throw new Error(`The outside swipe did not stay in the page: ${JSON.stringify(outer)}`);
+      }
+      console.log(`Nested Carousel offsets: ${JSON.stringify({ before, inner, outer })}`);
+      await app.screenshot(fixture.output);
+      // Let the recorder see the final viewport before the test host exits.
+      await app.wait(350);
+      return;
+    }
     if (carouselLastEdge) {
       const carousel = "role:region[Featured places]";
       const next = `${carousel} >> role:button[Next slide]`;
@@ -126,61 +209,114 @@ for (const fixture of cases) {
       await app.screenshot(fixture.output);
       return;
     }
-    await app.waitFor("id:drawer-docs-scroll");
-    if (fixture.theme === "dark") {
-      await app.press("role:button[Theme]");
-    }
-    if (fixture.page === "create") {
-      await app.press("role:button[New]");
-    } else if (fixture.page === "blocks") {
-      if (fixture.mobile) await app.press("id:docs-menu-trigger");
-      await app.press("role:button[Blocks]");
-    } else if (fixture.page === "installation") {
-      if (fixture.mobile) await app.press("id:docs-menu-trigger");
-      await app.press("role:button[Installation]");
-    } else if (fixture.platform === "ios" && fixture.page === "textarea") {
-      // The native search sheet can dismiss without navigating to Textarea.
-      const menu = "id:docs-menu-panel";
-      const textarea = `${menu} >> role:button[Textarea]`;
-      await app.press("id:docs-menu-trigger");
-      await app.waitFor(menu);
-      await app.scroll(menu, 5000);
-      await app.waitFor(textarea);
-      await app.press(textarea);
-    } else if (fixture.page !== "drawer") {
-      const search = "role:dialog[Command Palette] >> label:Search components";
-      const option = `role:option[${fixture.label}]`;
-      await app.press("role:button[Search components]");
-      await app.type(search, fixture.label);
-      await app.waitFor(option);
-      if (fixture.platform === "ios") {
-        // The search field's native Return action selects the filtered result.
-        await app.submit(search);
-      } else {
-        await app.press(option);
+    if (dropdownMenuEdge) {
+      const root = `id:dropdown-menu-edge-${fixture.theme}`;
+      const trigger = `${root} >> role:button[Open]`;
+      const menu = "role:menu";
+      await app.waitFor(trigger);
+      await app.keyboard.press("tab");
+      await app.keyboard.press("down");
+      await app.waitFor(`${menu} >> role:menuitem[Profile]`);
+      const viewport = app.layout(root);
+      const anchor = app.layout(trigger);
+      const popup = app.layout(menu);
+      if (!viewport || !anchor || anchor.hidden || anchor.clipped || !popup || popup.hidden || popup.clipped
+        || popup.y + popup.height > anchor.y || popup.y < viewport.y
+        || popup.x < viewport.x || popup.x + popup.width > viewport.x + viewport.width) {
+        throw new Error(`The edge menu must flip above its trigger and stay in the viewport: ${JSON.stringify({ viewport, anchor, popup })}`);
       }
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      await app.keyboard.press("escape");
+      await app.waitFor(menu, { state: "gone" });
+      await app.keyboard.press("enter");
+      await app.waitFor(`${menu} >> role:menuitem[Profile]`);
+      return;
     }
-    await app.waitFor(`id:${fixture.ready}`);
-    const card = `role:region[${fixture.preview}]`;
+    if (selectAligned) {
+      const root = `id:select-aligned-${fixture.theme}`;
+      const align = `${root} >> role:switch[Align Item]`;
+      const trigger = `${root} >> role:combobox[Aligned fruit]`;
+      const list = "role:listbox";
+      const selected = `${list} >> role:option[Banana]`;
+      await app.waitFor(align);
+      expect(app.accessibility(align)?.checked).toBe("true");
+      expect(app.accessibility(trigger)?.value).toBe("Banana");
+      const anchor = app.layout(trigger);
+      if (!anchor || anchor.clipped || anchor.hidden) throw new Error("Cannot locate the aligned Select trigger");
+      await app.press(trigger);
+      await app.waitFor(selected);
+      expect(app.accessibility(selected)?.selected).toBe(true);
+      await app.waitUntil(() => {
+        const row = app.layout(selected);
+        return !!row && !row.hidden && !row.clipped
+          && Math.min(row.y + row.height, anchor.y + anchor.height) - Math.max(row.y, anchor.y)
+            >= Math.min(row.height, anchor.height) / 2;
+      });
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      await app.keyboard.press("escape");
+      await app.waitFor(list, { state: "gone" });
+      await app.press(align);
+      await app.waitUntil(() => app.accessibility(align)?.checked === "false");
+      await app.press(trigger);
+      await app.waitFor(selected);
+      await app.waitUntil(() => {
+        const popup = app.layout(list);
+        return !!popup && popup.y >= anchor.y + anchor.height;
+      });
+      await app.keyboard.press("escape");
+      await app.waitFor(list, { state: "gone" });
+      return;
+    }
+    if (!centeredInput) {
+      await app.waitFor("id:drawer-docs-scroll");
+      if (fixture.theme === "dark") {
+        await app.press("role:button[Theme]");
+      }
+      if (fixture.page === "create") {
+        await app.press("role:button[New]");
+      } else if (fixture.page === "blocks") {
+        if (fixture.mobile) await app.press("id:docs-menu-trigger");
+        await app.press("role:button[Blocks]");
+      } else if (fixture.page === "installation") {
+        if (fixture.mobile) await app.press("id:docs-menu-trigger");
+        await app.press("role:button[Installation]");
+      } else if (iosDropdown || (fixture.platform === "ios" && ["textarea", "dialog", "select"].includes(fixture.page))) {
+        // The catalogue can choose the exact link when the search results contain overlapping labels.
+        const menu = "id:docs-menu-panel";
+        const target = `${menu} >> role:button[${fixture.label}]`;
+        try {
+          await app.press("id:docs-menu-trigger");
+          await app.waitFor(menu);
+          if (fixture.page === "textarea" || fixture.page === "select") await app.scroll(menu, 5000);
+          await app.waitFor(target);
+          await app.press(target);
+        } catch (error) {
+          if (iosDropdown) await diagnosticFrame("catalogue-failed");
+          throw error;
+        }
+      } else if (fixture.page !== "drawer") {
+        const search = "role:dialog[Command Palette] >> label:Search components";
+        const option = `role:option[${fixture.label}]`;
+        await app.press("role:button[Search components]");
+        await app.type(search, fixture.label);
+        await app.waitFor(option);
+        if (fixture.platform === "ios") {
+          // The search field's native Return action selects the filtered result.
+          await app.submit(search);
+        } else {
+          await app.press(option);
+        }
+      }
+      await app.waitFor(`id:${fixture.ready}`);
+    }
+    const card = centeredInput ? `id:input-field-group-${fixture.theme}` : `role:region[${fixture.preview}]`;
     const motionRegion = async (selector: string) => {
       const layout = app.layout(selector);
       if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
       const { x, y, width, height } = layout;
       await frame(`region_${[x, y, width, height].map(Math.round).join("_")}`);
-    };
-    const gesture = async (selector: string, by: { x?: number; y?: number }) => {
-      if (fixture.motion && fixture.platform === "ios") {
-        await app.dragAndHold(selector, by);
-        try {
-          await frame("held");
-          await app.wait(200);
-        } finally {
-          await app.drop();
-        }
-      } else {
-        await app.drag(selector, by);
-      }
-      if (fixture.motion) await frame("released");
     };
     const assertSettledAt = async (selector: string, start: { x: number; y: number }) => {
       await app.waitUntil(() => {
@@ -309,6 +445,160 @@ for (const fixture of cases) {
         await app.press(`${card} >> role:button[Save]`);
         await app.waitFor(`${card} >> text:Saved.`);
         break;
+      case "checkbox-checked": {
+        const terms = `${card} >> id:terms-checkbox`;
+        const disabled = `${card} >> role:checkbox[Enable notifications] >> nth=0`;
+        await app.waitFor(terms);
+        await app.waitFor(disabled);
+        expect(app.accessibility(terms)?.checked).toBe("false");
+        expect(app.enabled(disabled)).toBe(false);
+        expect(app.accessibility(disabled)?.checked).toBe("false");
+        await expect(app.press(disabled)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+        await app.press(terms);
+        await app.waitUntil(() => app.accessibility(terms)?.checked === "true");
+        expect(app.accessibility(disabled)?.checked).toBe("false");
+        await app.wait(settleMs);
+        await app.screenshot(fixture.output);
+        await app.press(terms);
+        await app.waitUntil(() => app.accessibility(terms)?.checked === "false");
+        return;
+      }
+      case "input-value":
+      case "input-error": {
+        const invalid = fixture.state === "input-error";
+        const email = `${card} >> label:Email`;
+        const value = invalid ? "invalid" : "sam@example.com";
+        const feedback = invalid
+          ? `${card} >> role:alert >> text:Enter a valid email address.`
+          : `${card} >> text:Sample form validated.`;
+        const submit = `${card} >> role:button[Submit]`;
+        let phase = "wait for the blank Email field";
+        let observed: string | null = null;
+        const waitForValue = (expected: string) => app.waitUntil(() => {
+          observed = app.value(email);
+          return observed === expected;
+        });
+        try {
+          await app.waitFor(email);
+          observed = app.value(email);
+          expect(observed).toBe("");
+          // iOS capitalizes the first letter in an empty Email field. Type after
+          // an uppercase prefix, then remove only that letter using the caret.
+          const typed = iosInput ? `X${value}` : value;
+          phase = "type into Email";
+          await app.type(email, typed);
+          if (iosInput) {
+            phase = "read Email with its temporary leading letter";
+            await waitForValue(typed);
+            phase = "move the Email caret to the leading letter";
+            for (let offset = 0; offset < value.length; offset += 1) {
+              await app.keyboard.press("left");
+            }
+            phase = "remove the temporary Email letter";
+            await app.keyboard.press("backspace");
+          }
+          phase = "read the typed Email value";
+          await waitForValue(value);
+          phase = "submit with the keyboard and wait for validation";
+          await app.submit(email);
+          await app.waitFor(feedback);
+          // iOS Return already dismisses the keyboard for this single-line field.
+          if (!iosInput) {
+            await app.press(linuxInput ? submit : `${card} >> role:tab[Preview]`);
+            await app.waitFor(feedback);
+          }
+          phase = "read the Email value after validation";
+          observed = app.value(email);
+          expect(observed).toBe(value);
+          if (centeredInput) {
+            phase = "frame Email, Submit and validation feedback";
+            const viewport = iosInput ? app.layout(card) : {
+              x: 0, y: 0, ...windowSize as { width?: number; height?: number },
+            };
+            if (!viewport?.width || !viewport.height) throw new Error("Cannot locate the Input capture viewport");
+            await app.wait(settleMs);
+            for (const selector of [email, submit, feedback]) {
+              const bounds = app.layout(selector);
+              if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+                || bounds.x < viewport.x || bounds.x + bounds.width > viewport.x + viewport.width
+                || bounds.y < viewport.y || bounds.y + bounds.height > viewport.y + viewport.height - 16) {
+                const layout = JSON.stringify({ bounds, viewport });
+                if (linuxInput) await diagnosticFrame("framing-failed");
+                throw new Error(`Input baseline control is outside the capture area: ${selector} · ${layout}`);
+              }
+            }
+            phase = "capture the validated Input";
+            await app.screenshot(fixture.output);
+            return;
+          }
+        } catch (error) {
+          if (!iosInput) throw error;
+          await diagnosticFrame("input-failed");
+          throw new Error(`iOS Input could not ${phase}. Expected typed value ${JSON.stringify(value)}, last read ${JSON.stringify(observed)}. ${String(error)}`);
+        }
+        break;
+      }
+      case "select-selected": {
+        const trigger = `${card} >> role:combobox[Fruit]`;
+        const list = "role:listbox";
+        const banana = `${list} >> role:option[Banana]`;
+        await app.waitFor(trigger);
+        expect(app.accessibility(trigger)?.value).toBe("Select a fruit");
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        await app.press(trigger);
+        await app.waitFor(banana);
+        await app.press(banana);
+        await app.waitFor(list, { state: "gone" });
+        expect(app.accessibility(trigger)?.value).toBe("Banana");
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        break;
+      }
+      case "dialog-open":
+      case "dialog-close-focused": {
+        const dialog = "role:dialog[Edit profile]";
+        await app.press(`${card} >> id:profile-dialog-trigger`);
+        await app.waitFor(dialog);
+        const name = `${dialog} >> label:Name`;
+        const username = `${dialog} >> label:Username`;
+        await app.waitFor(name);
+        await app.waitFor(username);
+        expect(app.value(name)).toBe("Pedro Duarte");
+        expect(app.value(username)).toBe("@peduarte");
+        const keyboard = fixture.state === "dialog-close-focused";
+        if (keyboard) {
+          await app.waitFor(`${dialog} >> id:dialog-corner-close`);
+          await app.keyboard.press("shift+tab");
+        }
+        await app.wait(settleMs);
+        await app.screenshot(fixture.output);
+        if (keyboard) {
+          await app.keyboard.press("enter");
+          await app.waitFor(dialog, { state: "gone" });
+          await app.keyboard.press("enter");
+          await app.waitFor(dialog);
+        } else {
+          await app.press(`${dialog} >> role:button[Cancel]`);
+          await app.waitFor(dialog, { state: "gone" });
+        }
+        return;
+      }
+      case "dropdown-menu-open": {
+        const menu = "role:menu";
+        const api = `${menu} >> role:menuitem[API]`;
+        const email = "role:menuitem[Email]";
+        await app.press(`${card} >> id:dropdown-menu-demo-trigger`);
+        await app.waitFor(api);
+        expect(app.enabled(api)).toBe(false);
+        await expect(app.press(api)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+        await app.wait(settleMs);
+        await app.screenshot(fixture.output);
+        await app.press(`${menu} >> role:menuitem[Invite users]`);
+        await app.waitFor(email);
+        await app.press(email);
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(`${card} >> text:Selected in this preview: Email`);
+        return;
+      }
       case "tabs-analytics":
         await app.press(`${card} >> role:tab[Analytics]`);
         await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);

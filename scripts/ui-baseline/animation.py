@@ -36,6 +36,7 @@ CASES = {
     "android": {
         **{name: ("before", "released", "settled") for name in ("drawer", "carousel")},
         "carousel-last-edge": ("before", "settled"),
+        "carousel-nested": ("before", "released", "inner-settled", "settled"),
         "sheet": ("before", "opening", "settled"),
         "sheet-close": ("before", "closing", "settled"),
         "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
@@ -44,6 +45,7 @@ CASES = {
     "ios": {
         **{name: ("before", "held", "released", "settled") for name in ("drawer", "carousel")},
         "carousel-last-edge": ("before", "settled"),
+        "carousel-nested": ("before", "held", "released", "inner-settled", "settled"),
         "sheet": ("before", "opening", "settled"),
         "sheet-close": ("before", "closing", "settled"),
         "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
@@ -54,7 +56,7 @@ CASES = {
 # Automatic verification enrolls them per platform when their PNGs are published.
 OPTIONAL_COMPONENTS = {platform: {"sheet"} for platform in CASES}
 for _platform in ("android", "ios"):
-    OPTIONAL_COMPONENTS[_platform].update(("switch", "carousel-last-edge"))
+    OPTIONAL_COMPONENTS[_platform].update(("switch", "carousel-last-edge", "carousel-nested"))
 # Native checkpoint positions and antialiasing can vary across simulator runs.
 TOLERANCE = {
     "web": (8, 0.005), "linux": (8, 0.005), "windows": (8, 0.005),
@@ -223,19 +225,21 @@ def align_windows_drawer(left, right, open_frame):
     return *panels, (edge_b + 12, 20)
 
 
-def sheet_pose(image):
+def sheet_pose(image, edge_start=None, *, edge_contrast=5):
     """Measure the backdrop and the sliding panel in the light Sheet fixture."""
     gray = image.convert("L")
     width, height = gray.size
+    if edge_start is None:
+        edge_start = width // 2
     backdrop = median(gray.crop((width // 24, height // 8, width // 5, height // 6)).get_flattened_data())
     panel = median(gray.crop((width * 7 // 8, height // 2, width * 15 // 16,
                               height * 5 // 8)).get_flattened_data())
     edges = []
     span = max(2, width // 100)
     for row_index in (height * 24 // 100, height * 32 // 100, height * 53 // 100, height * 65 // 100):
-        row = gray.crop((width // 2, row_index, width, row_index + 1)).tobytes()
-        edge = next((i + width // 2 for i in range(len(row) - span + 1)
-                     if min(row[i:i + span]) >= backdrop + 5), None)
+        row = gray.crop((edge_start, row_index, width, row_index + 1)).tobytes()
+        edge = next((i + edge_start for i in range(len(row) - span + 1)
+                     if min(row[i:i + span]) >= backdrop + edge_contrast), None)
         if edge is not None:
             edges.append(edge)
     return backdrop, panel, median(edges) if len(edges) >= 3 else None

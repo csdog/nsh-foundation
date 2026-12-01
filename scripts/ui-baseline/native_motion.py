@@ -4,18 +4,21 @@ import argparse
 import csv
 from io import BytesIO
 import json
+from math import isfinite
+import os
 from pathlib import Path
 import re
 import shutil
 import signal
 import subprocess
 import sys
+from tempfile import mkdtemp
 import time
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageChops, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
-from animation import component_list, selected_cases
+from animation import component_list, selected_cases, sheet_pose
 from motion_samples import thumb_center
 from run import Case, ROOT, capture_native, cases, revision
 
@@ -24,12 +27,16 @@ CASES = {
     "drawer": ("drawer", "drawer-swipe-dismissed"),
     "carousel": ("carousel", "carousel-swipe-next"),
     "carousel-last-edge": ("carousel", "carousel-last-edge"),
+    "carousel-nested": ("carousel", "carousel-nested"),
     "sheet": ("sheet", "sheet-mobile-motion"),
     "sheet-close": ("sheet", "sheet-close-mobile-motion"),
     "switch-normal": ("switch", "switch-mobile-motion"),
     "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
-PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "settled")
+PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "inner-settled", "settled")
+ANDROID_SHEET_BATCH = {"drawer", "carousel", "carousel-last-edge", "sheet", "switch-normal", "switch-reduced"}
+ANDROID_SHEET_BATCH_WITH_NESTED = ANDROID_SHEET_BATCH | {"carousel-nested"}
+SHEET_FRAME_FAILURE = "sheet has fewer than two distinct intermediate changes"
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 ANDROID_OFFLINE_EXIT = 76
@@ -41,7 +48,7 @@ class UnusableRecording(RuntimeError):
     """The recorder could not see the app, independent of gesture behavior."""
 
 
-def android_transport_exit(junit, selected, capture_errors):
+def android_transport_exit(junit, selected, capture_errors, device):
     try:
         report = ET.parse(junit)
     except FileNotFoundError:
@@ -63,7 +70,8 @@ def android_transport_exit(junit, selected, capture_errors):
         if failure is None:
             continue
         message = failure.get("message", "")
-        if re.fullmatch(r'open\("[^"\n]+"\): adb [^\n]+ failed: adb: device offline', message):
+        adb_failure = re.fullmatch(r'open\("[^"\n]+"\): adb [^\n]+ failed: adb: (.+)', message)
+        if adb_failure and adb_failure[1] in ("device offline", f"device '{device}' not found"):
             offline = True
         elif message != "the host left":
             return None
@@ -76,6 +84,23 @@ def android_transport_exit(junit, selected, capture_errors):
     if not allowed_capture_errors or not set(capture_errors) <= allowed_capture_errors:
         return None
     return ANDROID_OFFLINE_EXIT if offline else ANDROID_CHECK_DEVICE_EXIT
+
+
+def passing_motion_junit(path, selected):
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError):
+        return False
+    expected = {f"{case}-light-motion" for case in selected}
+    if root.tag != "testsuites" or len(root) != 1:
+        return False
+    suite = root[0]
+    name = ".nsh/ui-baseline-native.test.ts"
+    counters = {"tests": str(len(expected)), "failures": "0", "errors": "0", "skipped": "0"}
+    return (suite.tag == "testsuite" and suite.get("name") == name
+            and all(root.get(key) == suite.get(key) == value for key, value in counters.items())
+            and len(suite) == len(expected) and {test.get("name") for test in suite} == expected
+            and all(test.tag == "testcase" and test.get("classname") == name and not len(test) for test in suite))
 
 
 def comparable(source):
@@ -135,7 +160,142 @@ def carousel_last_edge(folder, decoded):
     return distinct_changes(decoded)
 
 
-def sheet_transition(folder, names, decoded, samples, phase):
+def nested_track_readers(folder):
+    marker = next(folder.glob("region_*.png"), None)
+    if marker is None:
+        raise RuntimeError("Missing nested Carousel track bounds")
+    x, y, width, height, viewport = map(int, marker.stem.removeprefix("region_").split("_"))
+    if min(width, height, viewport) <= 0:
+        raise RuntimeError("Invalid nested Carousel track bounds")
+
+    def track(path):
+        with Image.open(path) as image:
+            scale = image.width / viewport
+            # Sample the slide backgrounds left of the labels and inside the viewport.
+            left, top, right, bottom = (round(value * scale) for value in (
+                x + width * 0.13, y + height * 0.05, x + width * 0.28, y + height * 0.95
+            ))
+            if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+                raise RuntimeError("Nested Carousel track is outside the recorded image")
+            return image.crop((left, top, right, bottom)).resize((96, 160)).convert("L")
+
+    def forest_anchor(path):
+        with Image.open(path) as image:
+            scale = image.width / viewport
+            left, right = (round(value * scale) for value in (x + width / 2, x + width))
+            red, green, blue = image.crop((left, 0, right, image.height)).convert("RGB").split()
+        magenta = ImageChops.multiply(red.point(lambda value: 255 if value >= 170 else 0),
+                                     blue.point(lambda value: 255 if value >= 150 else 0))
+        magenta = ImageChops.multiply(magenta, green.point(lambda value: 255 if value <= 95 else 0))
+        bounds = magenta.getbbox()
+        if bounds is None:
+            return None
+        x0, y0, x1, y1 = bounds
+        if (not 20 <= (x1 - x0) / scale <= 28 or not 6 <= (y1 - y0) / scale <= 14
+                or magenta.histogram()[255] < (x1 - x0) * (y1 - y0) * 0.75):
+            return None
+        return (left + (x0 + x1) / 2) / scale, (y0 + y1) / 2 / scale
+
+    return track, forest_anchor
+
+
+def nested_outer_motion(folder, names, samples, anchor):
+    inner = anchor(folder / "inner-settled.png")
+    outer = anchor(folder / "settled.png")
+    if inner is None or outer is None:
+        raise RuntimeError("Nested Carousel outer motion unverified: a Forest screenshot anchor is missing or clipped")
+    if abs(inner[0] - outer[0]) > 2 or inner[1] - outer[1] < 24:
+        raise RuntimeError("Nested Carousel outer motion unverified: the Forest screenshot did not move up 24 points")
+
+    def matches(observed, expected):
+        return observed is not None and max(abs(a - b) for a, b in zip(observed, expected)) <= 2
+
+    final = anchor(names[-1])
+    if not matches(final, outer):
+        raise UnusableRecording("Nested Carousel outer motion unverified: final video frame does not match the Forest anchor")
+    candidates = ((index, anchor(name)) for index, name in enumerate(names[:-1]))
+    start = next(((index, pose) for index, pose in candidates
+                  if matches(pose, inner) and pose[1] - final[1] >= 24), None)
+    if start is None:
+        raise UnusableRecording("Nested Carousel outer motion unverified: no inner-settled Forest pose before the outer one")
+    index, initial = start
+    if float(samples[index]["best_effort_timestamp_time"]) >= float(samples[-1]["best_effort_timestamp_time"]):
+        raise UnusableRecording("Nested Carousel outer motion unverified: the two poses lack ordered video timestamps")
+    with (folder / "nested-outer-motion.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("phase", "video_frame", "presentation_seconds", "anchor_x_points", "anchor_y_points"))
+        for phase, i, pose in (("inner-settled", index, initial), ("settled", len(names) - 1, final)):
+            x, y = pose
+            writer.writerow((phase, names[i].name, samples[i]["best_effort_timestamp_time"], f"{x:.2f}", f"{y:.2f}"))
+    return index
+
+
+def nested_ios_release(folder, names, samples, decoded, read_frame, inner_index):
+    for phase in ("held", "released"):
+        if not (folder / f"{phase}.png").is_file():
+            raise RuntimeError(f"Missing nested Carousel {phase} checkpoint on iOS")
+    before, held, released, inner = (
+        read_frame(folder / f"{phase}.png") for phase in ("before", "held", "released", "inner-settled")
+    )
+    pixels = held.width * held.height
+    limit = SCREEN_MATCH_LIMIT * pixels
+    if inner_index < 2:
+        raise UnusableRecording("iOS nested Carousel release unverified: no held interval before inner settlement")
+    if sum(ImageChops.difference(before, held).histogram()[17:]) < 24:
+        raise UnusableRecording("iOS nested Carousel release unverified: before and held screenshots are indistinguishable")
+    held_index = min(range(1, inner_index), key=lambda i: distance(held, decoded[i]))
+    require_visible(held, [decoded[held_index]], "while holding the inner Carousel swipe")
+    require_visible(inner, [decoded[inner_index]], "at inner Carousel settlement")
+    if distance(released, held) <= limit:
+        raise UnusableRecording("iOS nested Carousel release unverified: released and held screenshots are indistinguishable")
+
+    pts = [float(sample["best_effort_timestamp_time"]) for sample in samples]
+    # An already-settled release may share one source frame with inner settlement.
+    candidates = [i for i in range(held_index + 1, inner_index + 1)
+                  if pts[held_index] < pts[i] <= pts[inner_index]
+                  and distance(released, decoded[i]) <= limit
+                  and distance(held, decoded[i]) > limit
+                  and distance(decoded[held_index], decoded[i]) > limit]
+    if not candidates:
+        gap = max(b - a for a, b in zip(pts[held_index:inner_index], pts[held_index + 1:inner_index + 1]))
+        raise UnusableRecording(
+            f"iOS nested Carousel release unverified: no distinct release pose between held and inner settlement "
+            f"(largest adjacent video gap {gap * 1000:.0f} ms)"
+        )
+    release_index = min(candidates, key=lambda i: distance(released, decoded[i]))
+    begin = min(range(held_index), key=lambda i: distance(before, decoded[i]))
+    require_visible(before, [decoded[begin]], "before the held inner Carousel swipe")
+    with (folder / "nested-ios-release.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("phase", "video_frame", "presentation_seconds", "mean_checkpoint_difference"))
+        for phase, index, reference in (("held", held_index, held), ("released", release_index, released),
+                                        ("inner-settled", inner_index, inner)):
+            writer.writerow((phase, names[index].name, samples[index]["best_effort_timestamp_time"],
+                             f"{distance(reference, decoded[index]) / pixels:.3f}"))
+    return distinct_changes(decoded[begin:held_index + 1])
+
+
+def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle):
+    # The right-hand phone Sheet starts near a quarter of the viewport.
+    with Image.open(names[begin]) as closed, Image.open(names[end]) as opened:
+        search_start = opened.width // 5
+        light, _, closed_edge = sheet_pose(closed, search_start)
+        dark, solid_panel, rest_edge = sheet_pose(opened, search_start)
+    if closed_edge is not None or rest_edge is None:
+        return middle
+    active = [index for _, index in sorted(candidates) if onset <= index < stable]
+    # Prefer distinct edges. A fading panel can be only four luminance levels brighter than its backdrop.
+    for contrast in (5, 4):
+        for index in active:
+            with Image.open(names[index]) as frame:
+                shade, panel, edge = sheet_pose(frame, search_start, edge_contrast=contrast)
+                if (edge is not None and rest_edge < edge < frame.width // 2
+                        and dark < shade < light and shade < panel < solid_panel):
+                    return index
+    return middle
+
+
+def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False):
     if len(decoded) < 3:
         raise RuntimeError(f"Sheet {phase} requires at least three recorded frames")
     before = comparable(folder / "before.png")
@@ -158,6 +318,10 @@ def sheet_transition(folder, names, decoded, samples, phase):
     _, middle = min(candidates)
     onset = next(i for i in range(begin + 1, middle + 1) if distance(start, decoded[i]) >= total * 0.10)
     stable = next(i for i in range(middle + 1, end + 1) if distance(finish, decoded[i]) <= total * 0.05)
+    changes = distinct_changes(decoded[onset - 1:stable + 1])
+    # A retry-eligible lone pose keeps its original selection and timing.
+    if prefer_panel and changes >= 2 and len(candidates) > 1:
+        middle = preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle)
     shutil.copyfile(names[middle], folder / f"{phase}.png")
     with (folder / "sheet-timing.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -168,7 +332,7 @@ def sheet_transition(folder, names, decoded, samples, phase):
     duration = float(samples[stable]["best_effort_timestamp_time"]) - float(samples[onset]["best_effort_timestamp_time"])
     if duration > 0.75:
         raise RuntimeError(f"Sheet {phase} took {duration * 1000:.0f} ms to settle after motion began")
-    return distinct_changes(decoded[onset - 1:stable + 1])
+    return changes
 
 
 def switch_frames(folder, names, samples):
@@ -321,7 +485,16 @@ def record(platform, device, folder, capture):
     return raw, start
 
 
-def frames(raw, start):
+def original_video_samples(raw, *, timeout=None, include_pts=False):
+    fields = "best_effort_timestamp_time,pts_time" if include_pts else "best_effort_timestamp_time"
+    timestamps = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", f"frame={fields}", "-of", "json", str(raw),
+    ], timeout=timeout)
+    return json.loads(timestamps)["frames"]
+
+
+def frames(raw, start, platform=None):
     folder = raw.parent
     target = folder / "frames"
     if target.exists():
@@ -332,11 +505,7 @@ def frames(raw, start):
         "-vf", "scale='min(660,iw)':-2,settb=1/60,setpts=N", "-enc_time_base", "1:60",
         "-fps_mode", "passthrough", str(target / "%05d.png"),
     ], check=True)
-    timestamps = subprocess.check_output([
-        "ffprobe", "-v", "error", "-select_streams", "v:0",
-        "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(raw),
-    ])
-    samples = json.loads(timestamps)["frames"]
+    samples = original_video_samples(raw)
     names = sorted(target.glob("*.png"))
     if len(names) != len(samples) or len(names) < 2:
         raise RuntimeError(f"Invalid video timeline for {folder.name}")
@@ -354,12 +523,27 @@ def frames(raw, start):
                 phases[phase] = marker.stat().st_mtime - start
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
-    decoded = [comparable(name) for name in names]
+    nested = folder.name == "carousel-nested"
+    read_frame = comparable
+    if nested:
+        read_frame, forest_anchor = nested_track_readers(folder)
+    decoded = [read_frame(name) for name in names]
+    if nested:
+        before, inner = (read_frame(folder / f"{phase}.png") for phase in ("before", "inner-settled"))
+        if ImageStat.Stat(before).mean[0] < 180 or ImageStat.Stat(inner).mean[0] > 75:
+            raise RuntimeError("Nested Carousel track crop does not show the light Coast and dark Forest endpoints")
+        require_visible(before, decoded, "before the inner Carousel swipe")
+        require_visible(inner, decoded, "after the inner Carousel swipe")
+        if raw.suffix == ".mov":
+            inner_index = nested_outer_motion(folder, names, samples, forest_anchor)
+            changes = nested_ios_release(folder, names, samples, decoded, read_frame, inner_index)
+            return len(names), {folder.name: changes}
     if folder.name == "carousel-last-edge":
         return len(names), {folder.name: carousel_last_edge(folder, decoded)}
     if folder.name in ("sheet", "sheet-close"):
         phase = "opening" if folder.name == "sheet" else "closing"
-        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase)}
+        prefer_panel = platform == "android" and phase == "opening"
+        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase, prefer_panel)}
 
     if folder.name.startswith("switch-"):
         for phase in ("before", "on", "settled"):
@@ -369,7 +553,9 @@ def frames(raw, start):
     # Match its actual before/held screenshots to video frames so release
     # motion never counts toward the held interval.
     if "held" in phases:
-        before, held = comparable(folder / "before.png"), comparable(folder / "held.png")
+        before, held = read_frame(folder / "before.png"), read_frame(folder / "held.png")
+        if nested:
+            require_visible(held, decoded, "while holding the inner Carousel swipe")
         if sum(ImageChops.difference(before, held).histogram()[17:]) < 24:
             selected = [before, held]
         else:
@@ -377,14 +563,100 @@ def frames(raw, start):
             begin = min(range(end), key=lambda i: distance(before, decoded[i]))
             selected = decoded[begin:end + 1]
     else:
-        require_visible(comparable(folder / "before.png"), decoded, "before input")
-        require_visible(comparable(folder / "released.png"), decoded, "after release")
+        require_visible(read_frame(folder / "before.png"), decoded, "before input")
+        require_visible(read_frame(folder / "released.png"), decoded, "after release")
         first_pts = float(samples[0]["best_effort_timestamp_time"])
         selected = [frame for frame, sample in zip(decoded, samples)
                     if phases["before"] - 0.25 <= float(sample["best_effort_timestamp_time"]) - first_pts
                     <= phases["released"] + 0.10]
 
+    if nested:
+        nested_outer_motion(folder, names, samples, forest_anchor)
     return len(names), {folder.name: distinct_changes(selected)}
+
+
+def sheet_opening_gap(folder):
+    """Check the original PTS surrounding a lone opening pose after normal analysis passed."""
+    try:
+        with (folder / "sheet-timing.csv").open(newline="") as file:
+            rows = list(csv.DictReader(file))
+        markers = {row["phase"]: (row["video_frame"], row["presentation_seconds"]) for row in rows}
+        if len(rows) != 4 or set(markers) != {"closed", "onset", "opening", "stable"}:
+            return None
+        if markers["onset"] != markers["opening"]:
+            return None
+        names = sorted((folder / "frames").glob("*.png"))
+        samples = original_video_samples(folder / "gesture.mp4", timeout=15, include_pts=True)
+        raw_pts = [sample["pts_time"] for sample in samples]
+        if any(point != sample["best_effort_timestamp_time"] for point, sample in zip(raw_pts, samples)):
+            return None
+        pts = [float(point) for point in raw_pts]
+        if (len(names) != len(pts) or not all(map(isfinite, pts))
+                or any(before >= after for before, after in zip(pts, pts[1:]))):
+            return None
+        indices = {(name.name, point): i for i, (name, point) in enumerate(zip(names, raw_pts))}
+        closed, middle, stable = (indices[markers[phase]] for phase in ("closed", "opening", "stable"))
+        if not (closed < middle and stable == middle + 1):
+            return None
+        if (folder / "opening.png").read_bytes() != names[middle].read_bytes():
+            return None
+        require_visible(comparable(folder / "before.png"), [comparable(names[middle - 1])], "before opening")
+        require_visible(comparable(folder / "settled.png"), [comparable(names[stable])], "after opening")
+        gap = max(pts[middle] - pts[middle - 1], pts[stable] - pts[middle])
+        # Six nominal 60 Hz refresh intervals warrant a second observation.
+        return gap if gap >= 0.100 else None
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def recapture_sheet(output, device, evidence, sibling_cases):
+    """Repeat the normal Sheet fixture once using the existing Android host build."""
+    initial = evidence / "first-attempt"
+    followup = evidence / "repeat"
+    initial.mkdir()
+    followup.mkdir()
+    current_sheet = output / "sheet"
+    shutil.copy2(output / "native-test.xml", initial / "native-test.xml")
+    shutil.copytree(current_sheet, initial / "sheet")
+    first_report = (output / "report.md").read_text()
+    for case in sibling_cases:
+        path = Path(os.path.relpath(output / case, initial)).as_posix()
+        first_report = first_report.replace(f"]({case}/", f"]({path}/")
+    (initial / "report.md").write_text(first_report)
+    runner = subprocess.Popen([
+        sys.executable, str(Path(__file__).resolve()), "--platform", "android", "--device", device,
+        "--case", "sheet", "--output", str(followup),
+    ], cwd=ROOT, start_new_session=True)
+    try:
+        status = runner.wait(timeout=240)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(runner.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        runner.wait(timeout=5)
+        raise
+    retry = followup / "android"
+    if status:
+        raise RuntimeError(f"Sheet follow-up exited with status {status}")
+    if not passing_motion_junit(retry / "native-test.xml", ["sheet"]):
+        raise RuntimeError("Sheet follow-up did not record a passing native test")
+    for phase in ("before", "settled"):
+        with Image.open(initial / "sheet" / f"{phase}.png") as first, Image.open(retry / "sheet" / f"{phase}.png") as second:
+            if first.size != second.size or ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox():
+                raise RuntimeError(f"Sheet follow-up changed the {phase} endpoint")
+    selected = followup / "checkpoints"
+    selected.mkdir()
+    for phase in ("before", "opening", "settled"):
+        shutil.copy2(retry / "sheet" / f"{phase}.png", selected / f"{phase}.png")
+    backup = followup / "original-sheet"
+    current_sheet.rename(backup)
+    try:
+        selected.rename(current_sheet)
+    except OSError:
+        backup.replace(current_sheet)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
 
 
 def main():
@@ -410,6 +682,9 @@ def main():
             marker.unlink()
         for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
             (folder / f"{phase}.png").unlink(missing_ok=True)
+        if case == "carousel-nested":
+            (folder / "nested-outer-motion.csv").unlink(missing_ok=True)
+            (folder / "nested-ios-release.csv").unlink(missing_ok=True)
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
@@ -441,9 +716,9 @@ def main():
                     failures.append(f"{component} recording: {error}")
         if runner.wait(timeout=30):
             if args.platform == "android":
-                transport_exit = android_transport_exit(junit, selected, failures)
+                transport_exit = android_transport_exit(junit, selected, failures, args.device)
             if transport_exit is not None:
-                reason = ("ADB was offline during a native test command" if transport_exit == ANDROID_OFFLINE_EXIT
+                reason = ("ADB lost the device during a native test command" if transport_exit == ANDROID_OFFLINE_EXIT
                           else "Native tests stopped without confirming an ADB transport failure")
                 unusable.extend([reason, *failures])
                 failures.clear()
@@ -460,9 +735,10 @@ def main():
     report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
               f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
               "| --- | --- | --- | --- | --- | --- |"]
+    motion_counts = {}
     for component, raw, start in recorded:
         try:
-            total, changes_by_case = frames(raw, start)
+            total, changes_by_case = frames(raw, start, args.platform)
         except UnusableRecording as error:
             unusable.append(f"{component}: {error}")
             continue
@@ -470,6 +746,7 @@ def main():
             failures.append(f"{component} frame analysis: {error}")
             continue
         for case, changes in sorted(changes_by_case.items()):
+            motion_counts[case] = changes
             measurements = "—"
             if case.startswith("switch-"):
                 measurements = f"[Switch travel]({case}/switch-motion.csv)"
@@ -477,6 +754,12 @@ def main():
                 measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
             elif case == "carousel-last-edge":
                 measurements = "[Last edge before](carousel-last-edge/before.png) · [After](carousel-last-edge/settled.png)"
+            elif case == "carousel-nested":
+                region = next((output / case).glob("region_*.png"))
+                measurements = (f"[Track bounds]({case}/{region.name}) · [Inner swipe]({case}/inner-settled.png)"
+                                f" · [Outer swipe]({case}/settled.png) · [Outer motion]({case}/nested-outer-motion.csv)")
+                if args.platform == "ios":
+                    measurements += f" · [Release timing]({case}/nested-ios-release.csv)"
             report.append(f"| {case} | [Video]({component}/{raw.name}) | "
                           f"[{total} timestamped frames]({component}/frame-times.csv) | "
                           f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
@@ -487,6 +770,35 @@ def main():
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
+    selected_batch = set(selected)
+    if (args.platform == "android" and sys.platform == "linux"
+            and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)
+            and set(motion_counts) == selected_batch and motion_counts["sheet"] == 1
+            and failures == [SHEET_FRAME_FAILURE] and not unusable and transport_exit is None
+            and passing_motion_junit(junit, selected)):
+        gap = sheet_opening_gap(output / "sheet")
+        if gap is not None:
+            (output / "report.md").write_text("\n".join([*report, "", "## Failures", "", f"- {SHEET_FRAME_FAILURE}"]) + "\n")
+            report += ["", "## Android Sheet follow-up", "",
+                       f"One opening pose was bracketed by endpoint frames with an adjacent original PTS gap of {gap * 1000:.3f} ms."]
+            print(f"Recording Android Sheet once more after a {gap * 1000:.3f} ms gap beside its only opening pose.",
+                  file=sys.stderr)
+            evidence = None
+            try:
+                evidence = Path(mkdtemp(prefix="sheet-follow-up-", dir=output))
+                recapture_sheet(output, args.device, evidence, set(selected) - {"sheet"})
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                failures.append(f"Sheet follow-up failed: {error}")
+            else:
+                failures.clear()
+                report = [line for line in report if not line.startswith("| sheet |")]
+                report.append("The second capture passed the original native motion checks and supplies the Sheet comparison frames.")
+            if evidence is not None:
+                for path, label in (("first-attempt/report.md", "First capture report"),
+                                    ("repeat/android/report.md", "Sheet follow-up report")):
+                    if (evidence / path).is_file():
+                        link = (evidence / path).relative_to(output).as_posix()
+                        report.append(f"- [{label}]({link})")
     if failures:
         report += ["", "## Failures", "", *[f"- {failure}" for failure in failures]]
         print("\n".join(failures), file=sys.stderr)
