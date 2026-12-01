@@ -3,11 +3,13 @@ import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 for (const fixture of cases) {
   test(fixture.name, async () => {
+    const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
+      || fixture.state === "switch-mobile-reduced-motion";
     const app = await open("../App.tsx", {
       ...windowSize,
-      reducedMotion: !fixture.motion,
+      reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || fixture.state === "sheet-mobile-motion")
+      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || fixture.state === "sheet-mobile-motion")
         ? {} : { clock: { time: clockTime } }),
     });
     await app.waitFor("id:drawer-docs-scroll");
@@ -75,6 +77,13 @@ for (const fixture of cases) {
       }
       if (fixture.motion) await frame("released");
     };
+    const assertSettledAt = async (selector: string, start: { x: number; y: number }) => {
+      await app.waitUntil(() => {
+        const end = app.layout(selector);
+        return !!(end && !end.hidden && Math.abs(end.x - start.x) <= 4
+          && Math.abs(end.y - start.y) <= 4);
+      });
+    };
     switch (fixture.state) {
       case "sheet-desktop-motion":
       case "sheet-mobile-motion": {
@@ -103,6 +112,27 @@ for (const fixture of cases) {
         await app.wait(800);
         await app.press("id:sheet-corner-close");
         await app.waitFor(panel, { state: "gone" });
+        break;
+      }
+      case "switch-mobile-motion":
+      case "switch-mobile-reduced-motion": {
+        const region = "role:region[Switch composition]";
+        const control = `${region} >> role:switch[Notifications]`;
+        await app.waitFor(`${region} >> text:Off`);
+        const track = app.layout(control);
+        const viewport = app.layout(`id:${fixture.ready}`);
+        if (!track || track.hidden || track.clipped || !viewport || viewport.width <= 0) {
+          throw new Error("Cannot locate the visible Switch track");
+        }
+        const { x, y, width, height } = track;
+        await frame(`region_${[x, y, width, height, viewport.width].map(Math.round).join("_")}`);
+        await beginGesture();
+        await app.press(control);
+        await app.waitFor(`${region} >> text:On`);
+        await app.wait(500);
+        await frame("on");
+        await app.press(control);
+        await app.waitFor(`${region} >> text:Off`);
         break;
       }
       case "drawer-desktop-motion": {
@@ -138,10 +168,30 @@ for (const fixture of cases) {
         const carousel = "role:region[Featured places]";
         const first = `${carousel} >> role:group[Slide 1 of 3]`;
         const next = `${carousel} >> role:group[Slide 2 of 3]`;
+        const last = `${carousel} >> role:group[Slide 3 of 3]`;
         const previous = `${carousel} >> role:button[Previous slide]`;
+        const forward = `${carousel} >> role:button[Next slide]`;
         await app.waitFor(first);
         const start = app.layout(first);
         if (!start || app.enabled(previous)) throw new Error("Carousel did not start on the first slide");
+        await app.drag(first, { x: 48 });
+        await app.wait(500);
+        await assertSettledAt(first, start);
+        if (app.enabled(previous)) throw new Error("Outward drag advanced the first slide");
+        // On Linux and Windows the driver finds the slide's parent scroll
+        // view and injects a native wheel event along its axis.
+        const wheelTo = async (from: string, delta: number, to: string) => {
+          await app.scroll(from, delta);
+          await app.wait(500);
+          await assertSettledAt(to, start);
+        };
+        await wheelTo(first, -70, first);
+        await wheelTo(first, 70, next);
+        await wheelTo(next, 70, last);
+        await wheelTo(last, 70, last);
+        if (app.enabled(forward)) throw new Error("Outward wheel input advanced the last slide");
+        await wheelTo(last, -70, next);
+        await wheelTo(next, -70, first);
         await motionRegion(first);
         await frame("before");
         await app.wait(800);
@@ -174,6 +224,16 @@ for (const fixture of cases) {
         await app.waitFor("id:swipe-trigger");
         await app.press("id:swipe-trigger");
         await app.waitFor("id:drawer-swipe-handle");
+        if (fixture.motion) {
+          const handle = "id:drawer-swipe-handle";
+          await app.wait(500);
+          const position = app.layout(handle);
+          if (!position) throw new Error("Cannot locate the Drawer swipe handle");
+          // Stay below both distance and velocity dismissal thresholds.
+          await app.drag(handle, { y: 12 });
+          await app.wait(500);
+          await assertSettledAt(handle, position);
+        }
         await beginGesture();
         await gesture("id:drawer-swipe-handle", { y: 180 });
         await app.waitFor("id:drawer-swipe-handle", { state: "gone" });
@@ -191,6 +251,15 @@ for (const fixture of cases) {
         const touch = app.layout(firstText);
         const textDistance = touch ? Math.min(200, touch.x + touch.width / 2 - 24) : 0;
         const targetText = start && !start.clipped && !start.hidden && textDistance >= 120;
+        if (fixture.motion) {
+          const boundaryTarget = targetText ? firstText : firstSlide;
+          const boundaryStart = targetText ? touch : start;
+          if (!boundaryStart) throw new Error("Cannot locate the first Carousel slide");
+          await app.drag(boundaryTarget, { x: 48 });
+          await app.wait(500);
+          await assertSettledAt(boundaryTarget, boundaryStart);
+          if (app.enabled(previous)) throw new Error("Outward swipe advanced the first slide");
+        }
         await beginGesture();
         await gesture(targetText ? firstText : firstSlide, { x: targetText ? -textDistance : -120 });
         await app.waitUntil(() => {

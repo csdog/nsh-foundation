@@ -1,4 +1,4 @@
-"""Record native animations on Android and iOS."""
+"""Record native touch gestures and animations on Android and iOS."""
 
 import argparse
 import csv
@@ -14,15 +14,18 @@ import time
 from PIL import Image, ImageChops
 
 from animation import component_list
+from motion_samples import thumb_center
 from run import Case, ROOT, capture_native, cases, revision
 
 
-GESTURES = {
-    "drawer": "drawer-swipe-dismissed",
-    "carousel": "carousel-swipe-next",
-    "sheet": "sheet-mobile-motion",
+CASES = {
+    "drawer": ("drawer", "drawer-swipe-dismissed"),
+    "carousel": ("carousel", "carousel-swipe-next"),
+    "sheet": ("sheet", "sheet-mobile-motion"),
+    "switch-normal": ("switch", "switch-mobile-motion"),
+    "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
-PHASES = ("before", "held", "opening", "released", "settled")
+PHASES = ("before", "held", "on", "opening", "released", "settled")
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 
@@ -93,6 +96,61 @@ def sheet_opening(folder, names, decoded, samples):
     if duration > 0.75:
         raise RuntimeError(f"Sheet took {duration * 1000:.0f} ms to settle after motion began")
     return distinct_changes(decoded[onset - 1:stable + 1])
+
+
+def switch_frames(folder, names, samples):
+    marker = next(folder.glob("region_*.png"), None)
+    if marker is None:
+        raise RuntimeError("Missing Switch track bounds")
+    x, y, width, height, viewport = map(int, marker.stem.removeprefix("region_").split("_"))
+
+    def position(path):
+        with Image.open(path) as image:
+            scale = image.width / viewport
+            box = tuple(round(coord * scale) for coord in (x, y, x + width, y + height))
+            track = image.crop(box).convert("L")
+        center = thumb_center(track, inset=max(1, round(2 * scale)))
+        return center / scale if center is not None else None
+
+    before, on, settled = (position(folder / f"{phase}.png") for phase in ("before", "on", "settled"))
+    if (None in (before, on, settled) or on - before < width / 4
+            or abs(settled - before) > 2):
+        raise RuntimeError("Switch track does not show the expected endpoint positions")
+    positions = [position(path) for path in names]
+    reduced = folder.name == "switch-reduced"
+    report = []
+    start_index = 0
+    for start, end, phase in ((before, on, "toggling-on"), (on, settled, "toggling-off")):
+        finish = next((i for i in range(start_index + 1, len(positions))
+                       if positions[i] is not None and abs(positions[i] - end) <= 1.5), None)
+        if finish is None:
+            raise RuntimeError(f"Recording never shows the Switch endpoint for {phase}")
+        begin = next((i for i in range(finish - 1, start_index - 1, -1)
+                      if positions[i] is not None and abs(positions[i] - start) <= 1.5), None)
+        if begin is None:
+            raise RuntimeError(f"Recording never shows the Switch start for {phase}")
+        low, high = sorted((start, end))
+        middle = (low + high) / 2
+        between = [(abs(value - middle), i) for i, value in enumerate(positions[begin + 1:finish], begin + 1)
+                   if value is not None and low + 2 < value < high - 2]
+        seconds = float(samples[finish]["best_effort_timestamp_time"]) - float(samples[begin]["best_effort_timestamp_time"])
+        if reduced:
+            if between:
+                raise RuntimeError(f"Reduced motion still animates the Switch thumb during {phase}")
+            if seconds > 0.1:
+                raise UnusableRecording(f"Switch {phase} recording gap of {seconds:.3f}s cannot verify reduced motion")
+        elif between:
+            shutil.copyfile(names[min(between)[1]], folder / f"{phase}.png")
+        else:
+            raise RuntimeError(f"No intermediate Switch thumb position during {phase}")
+        report.append((phase, start, end, len(between), seconds))
+        start_index = finish
+    with (folder / "switch-motion.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("transition", "start_points", "end_points", "intermediate_samples", "elapsed_seconds"))
+        writer.writerows((phase, f"{start:.2f}", f"{end:.2f}", count, f"{elapsed:.3f}")
+                         for phase, start, end, count, elapsed in report)
+    return sum(count for _, _, _, count, _ in report)
 
 
 def record(platform, device, folder, capture):
@@ -182,6 +240,12 @@ def frames(raw, start):
     decoded = [comparable(name) for name in names]
     if folder.name == "sheet":
         return len(names), sheet_opening(folder, names, decoded, samples)
+
+
+    if folder.name.startswith("switch-"):
+        for phase in ("before", "on", "settled"):
+            require_visible(comparable(folder / f"{phase}.png"), decoded, phase)
+        return len(names), switch_frames(folder, names, samples)
     # The iOS recorder's presentation clock can start after the host launch.
     # Match its actual before/held screenshots to video frames so release
     # motion never counts toward the held interval.
@@ -208,30 +272,34 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", required=True, choices=("android", "ios"))
     parser.add_argument("--device", required=True)
-    parser.add_argument("--case", type=lambda value: component_list(value, GESTURES))
+    available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
+    parser.add_argument("--case", type=lambda value: component_list(value, available))
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
 
-    components = args.case or GESTURES.keys()
-    for component in components:
-        folder = output / component
+    components = args.case or available
+    selected = [key for key, (component, _) in CASES.items() if component in components]
+    for case in selected:
+        folder = output / case
         folder.mkdir(exist_ok=True)
-        for phase in (*PHASES, "ready"):
+        for marker in folder.glob("region_*.png"):
+            marker.unlink()
+        for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
             (folder / f"{phase}.png").unlink(missing_ok=True)
 
     # Run separately so a simulator recording can start after the native test app is ready
     # without recording a cold build or the previous test.
     runner = subprocess.Popen([
         sys.executable, str(Path(__file__).resolve()), "--capture",
-        json.dumps([args.platform, args.device, str(output), list(components)]),
+        json.dumps([args.platform, args.device, str(output), selected]),
     ], cwd=ROOT)
     recorded = []
     failures = []
     unusable = []
     try:
-        pending = set(components)
+        pending = set(selected)
         while pending:
             ready = sorted(component for component in pending if (output / component / "ready.png").is_file())
             if not ready:
@@ -256,9 +324,9 @@ def main():
             runner.terminate()
             runner.wait(timeout=30)
 
-    report = [f"# Native gesture motion · {args.platform}", "", f"Device: {args.device}",
-              f"Source: `{revision(ROOT)}`", "", "| Gesture | Video | Frames | Input phases | Distinct changes |",
-              "| --- | --- | --- | --- | --- |"]
+    report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
+              f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
+              "| --- | --- | --- | --- | --- | --- |"]
     for component, raw, start in recorded:
         try:
             total, changes = frames(raw, start)
@@ -268,10 +336,11 @@ def main():
         except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{component} frame analysis: {error}")
             continue
+        measurements = f"[Switch travel]({component}/switch-motion.csv)" if component.startswith("switch-") else "—"
         report.append(f"| {component} | [Video]({component}/{raw.name}) | "
                       f"[{total} timestamped frames]({component}/frame-times.csv) | "
-                      f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} |")
-        if changes < 2:
+                      f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
+        if component != "switch-reduced" and changes < 2:
             failures.append(f"{component} has fewer than two distinct intermediate changes")
     report += ["", "Review the recording from the before checkpoint through release and settlement.",
                "Frame CSV times are video presentation timestamps. Phase CSV times are host observations.",
@@ -290,13 +359,14 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--capture"]:
-        platform, device, root, components = json.loads(sys.argv[2])
+        platform, device, root, selected = json.loads(sys.argv[2])
         captures = []
-        for component in components:
-            route = next(case for case in cases() if case.component == component)
-            state = GESTURES[component]
-            captures.append((Case(state, route.path, route.label, route.ready, state, True), "phone", "light",
-                             Path(root) / component / "settled.png"))
+        routes = {case.name: case for case in cases()}
+        for key in selected:
+            component, state = CASES[key]
+            route = routes[component]
+            captures.append((Case(key, route.path, route.label, route.ready, state, True), "phone", "light",
+                             Path(root) / key / "settled.png"))
         capture_native(platform, captures, device, motion=True)
     else:
         raise SystemExit(main())

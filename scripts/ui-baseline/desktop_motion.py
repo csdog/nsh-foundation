@@ -14,6 +14,7 @@ from PIL import Image, ImageChops, ImageGrab
 
 from animation import DESKTOP_CASES, component_list
 from index import write
+from motion_samples import thumb_center
 from run import ROOT, capture_native, cases, revision
 
 
@@ -160,13 +161,6 @@ def select_middle(frames, times, destination, box):
     if total < 50:
         raise RuntimeError(f"No visible change between the endpoints of {destination}")
     if destination.stem in ("toggling-on", "toggling-off"):
-        def thumb_center(frame):
-            # The thumb is white in the pinned light theme, including while
-            # the background of the track is transitioning.
-            row = frame.height // 2
-            bright = [x for x in range(2, frame.width - 2) if frame.getpixel((x, row)) >= 245]
-            return sum(bright) / len(bright) if bright else None
-
         positions = [thumb_center(frame) for frame in cropped]
         if positions[0] is not None and positions[-1] is not None:
             low, high = sorted((positions[0], positions[-1]))

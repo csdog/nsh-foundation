@@ -140,9 +140,9 @@ impl Switch {
             .accessibility_elements_hidden(true)
             .test_id("switch-thumb");
 
-        if platform_name() == "windows" {
-            // Windows applies style transform updates immediately. Drive the
-            // thumb with the native animation graph used by the Drawer.
+        if matches!(platform_name(), "windows" | "android" | "ios") {
+            // Drive native thumb motion with the animation graph so the
+            // track samples describe the same displacement on these renderers.
             let offset = animated_value(untracked(thumb_offset));
             effect(move || {
                 let position = thumb_offset();

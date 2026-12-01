@@ -33,14 +33,24 @@ CASES = {
     "web": WEB_CASES,
     "linux": DESKTOP_CASES,
     "windows": DESKTOP_CASES,
-    "android": {**dict.fromkeys(("drawer", "carousel"), ("before", "released", "settled")),
-                "sheet": ("before", "opening", "settled")},
-    "ios": {**dict.fromkeys(("drawer", "carousel"), ("before", "held", "released", "settled")),
-            "sheet": ("before", "opening", "settled")},
+    "android": {
+        **{name: ("before", "released", "settled") for name in ("drawer", "carousel")},
+        "sheet": ("before", "opening", "settled"),
+        "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
+        "switch-reduced": ("before", "on", "settled"),
+    },
+    "ios": {
+        **{name: ("before", "held", "released", "settled") for name in ("drawer", "carousel")},
+        "sheet": ("before", "opening", "settled"),
+        "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
+        "switch-reduced": ("before", "on", "settled"),
+    },
 }
 # An initial review can record these components before a reference exists.
 # Automatic verification enrolls them per platform when their PNGs are published.
 OPTIONAL_COMPONENTS = {platform: {"sheet"} for platform in CASES}
+for _platform in ("android", "ios"):
+    OPTIONAL_COMPONENTS[_platform].add("switch")
 # Native checkpoint positions and antialiasing can vary across simulator runs.
 TOLERANCE = {
     "web": (8, 0.005), "linux": (8, 0.005), "windows": (8, 0.005),
