@@ -60,6 +60,8 @@ P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补�
 
 Android 先把计数探针作为可选控制用例，与 Sheet 共用一次构建和同一 `screenrecord`。用原始录屏中的输入标记和计数条检测采样密度。控制用例即使通过，Sheet 自身仍须有合格帧覆盖，才能判断是否存在过渡。
 
+Android 控制录屏的 MP4 保留了 Winscope v2 的设备启动时钟。已从真实控制片段读出 19 个时间戳，与 FFprobe 视频 PTS 对齐后最大相差 5 微秒，复核输入段间隔为 57.782 毫秒。下一轮在同一次构建中同步保存 Sheet 和控制录屏、采集 SurfaceFlinger FrameTimeline，并按设备时钟对齐。若显示层在录屏缺口中仍提交了有效帧，可进一步定位录屏遗漏。若两个来源都没有有效帧，保留原始证据并记录渲染侧待查。保持动画时长和像素门槛。 [Screenrecord 时间戳](https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-15.0.0_r1/cmds/screenrecord/screenrecord.cpp) · [FrameTimeline](https://perfetto.dev/docs/data-sources/frametimeline)
+
 Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束时间和画面重复情况。入场关键处一次调用约 110 毫秒，两次相邻采样相隔约 125 毫秒。BitBlt 的采样间隔中位数为 15.8 毫秒，实际窗口图为纯白，未通过端点校验。下一步验证 Windows Graphics Capture 能否直接读取合成帧，并按相同阈值核对端点和帧间隔。两轮都采到可配对的姿态后再审核入库。 [PrintWindow 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) · [BitBlt 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46689992937/artifacts/15514665313)
 
 若 WGC 三个原尺寸端点都通过像素门槛，下一轮用同一窗口和采集会话覆盖入场与关闭。用端点序号分段，分别记录合成器 PTS 和宿主读取时间，将实际帧交给现有 Sheet 选帧器。证据中保留重复帧的时间戳，丢帧和采样超限均记录为未验证。端点缺失或超阈值时暂缓采用该采集路径。
