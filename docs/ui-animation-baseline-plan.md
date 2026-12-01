@@ -232,5 +232,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux Input 路由复跑仍未取图 | 已使用真正的 Input 滚动容器，滚动后测试驱动仍报告 Email 位于 y=2177 且被裁切。首拍四个用例均保留失败，继续核对坐标来源和复用 Field Group 的独立夹具，不接受只看到部分表单的图 | `aca1f04` | [原生失败日志](https://github.com/csdog/nsh-foundation/actions/runs/46724321834/artifacts/15531631124) |
 | 2026-12-01 | Linux Input 独立 Field Group 复拍 | 测试夹具复用文档注册的同一 Rust Field Group，真实输入和 Enter 断言仍保留。Email、Submit 和反馈完整可见才截图，失败保留几何和诊断画面。四张候选图重新做双主题两轮审核 | `90d1f58` / `7f10de3` | [Linux 复拍](https://github.com/csdog/nsh-foundation/actions/runs/46729113158) |
 | 2026-12-01 | Windows Sheet 四时点实拍结果 | 一次构建完成四个独立窗口，四项原生断言及所有关闭选帧通过，824 毫秒场景的入场选帧失败。十二个原生端点均逐像素一致。关闭帧与先前候选的最佳差异 0.743%，四轮内部最佳差异 0.888%，均高于 0.5%，暂缓入库 | `94ecfd7` | [四轮原始证据](https://github.com/csdog/nsh-foundation/actions/runs/46723015019/artifacts/15533302005) |
+| 2026-12-01 | Android Carousel 三组采集完成 | 修正起点后，三项原生断言通过，原始录屏、PTS、窗口与 Perfetto trace 均已归档。采集任务通过，目标窗口收件及画面回弹仍待离线验收 | `6e22517` | [原始证据](https://github.com/csdog/nsh-foundation/actions/runs/46725936684/artifacts/15532873411) |
+| 2026-12-01 | PR Android 第二次仍缺合格 Sheet 帧 | 原生六项再次全部通过，Sheet 仍少于两个不同中间姿态。禁止继续盲目重跑整批，核对原始 PTS 后只在证据充分时补录 Sheet 一次，保留首轮与原门禁 | `966d1b2` / `7f10de3` | [Android 第二次实拍](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/artifacts/15532894099) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
