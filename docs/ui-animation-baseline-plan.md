@@ -58,6 +58,8 @@ P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补�
 
 Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束时间和画面重复情况。入场关键处一次调用约 110 毫秒，两次相邻采样相隔约 125 毫秒。BitBlt 的采样间隔中位数为 15.8 毫秒，实际窗口图为纯白，未通过端点校验。下一步验证 Windows Graphics Capture 能否直接读取合成帧，并按相同阈值核对端点和帧间隔。两轮都采到可配对的姿态后再审核入库。 [PrintWindow 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) · [BitBlt 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46689992937/artifacts/15514665313)
 
+若 WGC 三个原尺寸端点都通过像素门槛，下一轮用同一窗口和采集会话覆盖入场与关闭。用端点序号分段，分别记录合成器 PTS 和宿主读取时间，将实际帧交给现有 Sheet 选帧器。证据中保留重复帧的时间戳，丢帧和采样超限均记录为未验证。端点缺失或超阈值时暂缓采用该采集路径。
+
 Android 15 的系统输入命令支持 `ACTION_CANCEL`。候选应从按下到取消使用同一条系统输入路径，并同时核对取消事件、轮播位移和稳定状态。 [Android 15 输入命令源码](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#L611-L658)
 
 Carousel 移动端下一批分别运行 Android 和 iOS，各端一批包含 `carousel,carousel-last-edge,carousel-nested`。保留前两个用例路径，独立保存嵌套用例。内层切页时父层偏移峰值须不超过 3 点，外层滑动时父层至少移动 24 点且最终页索引保持。回放只从实际轨道画面判断位移，记录原始 PTS。首张外滑目前发生在录屏开始前，仅有行为断言。若要在同一 Runner 复用冷构建，两轮须分别启动测试宿主，保留各自退出状态和附件，并将两轮首张切换分别与已发布基准比较。
@@ -140,5 +142,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux 键盘用例复验 | Runner 缺少 `libxtst6`，原生测试驱动无法注入 Tab 等键盘操作。补齐依赖后，本地 Xvfb 检测到 XTEST 2.2。四个用例仍使用原有断言，已一起启动复拍 | `3292e26` / `761466e` 基准草稿 | [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46700608492) |
 | 2026-12-01 | iOS 嵌套 Carousel 松手证据 | 候选要求松手画面匹配按住之后、内层稳定之前或同一帧的原始录屏时间戳。合成 MOV 和独立复审通过，重复按住画面和倒序时间戳均无法通过。等源码的 iOS 检查开始后再排定向实拍 | `10a0f8c` / `761466e` 基准草稿 | [iOS 候选源码](https://github.com/csdog/nsh-foundation/commit/10a0f8cad6a28b7a6e1b81af6775cd5270014dae) |
 | 2026-12-01 | 最新源码 PR 的 Web 复验 | Web 静态 Actions 通过，25 个已发布动画检查点通过回放，最大差异 0.085% | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46698949182) · [Web 动画实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827213806) |
+| 2026-12-01 | 最新源码 PR 的 Linux 动画 | Drawer、Switch、Carousel 的 13 个已发布检查点通过回放，最大差异 0.037% | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827213933) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
