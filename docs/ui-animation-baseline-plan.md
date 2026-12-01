@@ -25,11 +25,11 @@
 | --- | --- | --- | --- |
 | Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
-| Windows | 17 张两轮逐像素一致，待入库。Popover 展开复拍仍有 19 个光标差异像素，现改测键盘焦点在触发器且浮层仍展开 | 两轮均采到真实开关过程。端点一致，关闭中间帧差异为 0.225%，入场采样姿态不匹配，待提高采样密度 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
+| Windows | 18 张两轮逐像素一致，待入库。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | 两轮均采到真实开关过程。端点一致，关闭中间帧差异为 0.225%，入场采样姿态不匹配，待提高采样密度 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
 | Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
 | iOS | 14 张两轮逐像素一致，待入库。Button 禁用态已启动定向复验 | 首轮开关录屏已生成，缺少有效中间帧 | 录屏就绪确认在首轮生效。Switch 两种模式及 Carousel 末张外滑首轮通过，等待复拍 |
 
-基准草稿 PR 已收录五端的 85 张静态截图，以及 Web、Linux、Android 的 28 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
+基准草稿 PR 已收录五端的 86 张静态截图，以及 Web、Linux、Android 的 28 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
 
 ## 实施顺序
 
@@ -49,6 +49,8 @@ P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补�
 | Dialog、Dropdown Menu | Dialog 展开和关闭按钮聚焦。菜单展开、禁用项及视口边缘定位。 [Compose Dialog](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/dialog/DialogScreenshotTest.kt) · [Compose Dropdown Menu](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/dropdownmenu/DropdownMenuScreenshotTest.kt) | 断言关闭后的焦点恢复。菜单开关和子菜单切换保留交互断言，普通动画先证明有可复拍的中间姿态。 |
 | Select | 占位、选中值、触发器聚焦、选中项对齐。 [Compose Select](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/select/SelectScreenshotTest.kt) | 断言选择后的值和收起状态，再核对展开和收起过程。 |
 | Checkbox、Input | Checkbox 勾选、未选、禁用和焦点。Input 空值、输入后、禁用、错误和焦点。共用表单预览检查窄视口。 [Compose Android 表单预览](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/androidApp/src/screenshotTest/kotlin/com/toutiaoyan/compose/ui/screenshots/FoundationPreviewTests.kt) | 断言触屏和键盘输入能触发预期状态，并验证禁用态。实际存在可见过渡的状态再纳入动画采集。 |
+
+原生首批候选用例为 `dialog-open`、`dropdown-menu-open`，以及仅桌面的 `dialog-close-focused`、`dropdown-menu-edge`。Dialog 核对表单初始值及关闭结果，Dropdown Menu 核对禁用项和子菜单选择结果。桌面用关闭后按 Enter 重新打开的结果验证焦点回到触发器，边缘菜单同时断言翻转与视口内定位。每个桌面平台每轮八张，每个移动平台每轮四张。先按平台用同一批用例做两轮采集，待逐像素复验通过后入库。
 
 移动端 Sheet 的中途反向和减少动态效果都需要先验证采样密度。Android 实录在普通 Sheet 入场附近出现 338–488 毫秒的相邻帧间隔，而面板过渡为 200 毫秒。下一批应在相同录屏设置下先用普通动画验证能捕捉中间帧。反向场景由应用中途关闭真实 Sheet，再逐帧检查面板入场、转向和退回。原始帧时间戳有覆盖缺口时，记录为待验证。 [Android 原始录屏](https://github.com/csdog/nsh-foundation/actions/runs/46661798962)
 
@@ -95,7 +97,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Sheet 入场采样 | 两次失败录屏均显示相邻帧漏过有效姿态。已启动严格门槛下的一次同任务补拍 | `9fdbfe2` / `eed2acf` | [失败采集](https://github.com/csdog/nsh-foundation/actions/runs/46665931646) · [补拍复验](https://github.com/csdog/nsh-foundation/actions/runs/46673530533) |
 | 2026-12-01 | iOS 的 Button、Tabs、Popover 静态候选 | 14 张通过独立两轮比对。Button 禁用态待复验 | `9868ec2`、`d1f4cbd` / `eed2acf` | [iOS 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779246) · [Button 禁用态复验](https://github.com/csdog/nsh-foundation/actions/runs/46675256199) |
 | 2026-12-01 | Windows Button 禁用态与 Popover 展开 | 两张 Button 图逐像素一致，待入库。浅色 Popover 仍有光标差异 | `a764817` / `eed2acf` | [Windows 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46670027068) |
-| 2026-12-01 | Windows Popover 展开、触发器键盘焦点 | 两个主题的新采集待复验 | `e139a9e` / `eed2acf` | [Windows Popover 复验](https://github.com/csdog/nsh-foundation/actions/runs/46676527980) |
+| 2026-12-01 | Windows Popover 展开、触发器键盘焦点 | 两个主题均通过两轮精确比对。浅色加入草稿，深色草稿更新至同一焦点状态 | `e139a9e` / `eed2acf` | [Windows Popover 复验](https://github.com/csdog/nsh-foundation/actions/runs/46676527980) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
 | 2026-12-01 | Android Sheet 关闭与 Carousel 末张外滑 | 两轮交互均通过。Carousel 两个检查点差异为 0.000%，待入库。Sheet 关闭中间帧差异为 28.629%，采样密度待提高 | `be44e13` / `eed2acf` | [Android 定向动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509006) |
 | 2026-12-01 | 源码 PR 当前提交的既有 Web、Linux、Android 动画 | Web 和 Linux 实拍通过回放比对。Android Drawer 采集成功，Carousel 进入输入前测试宿主断开 | `d1f4cbd` / `eed2acf` | [五端 PR 检查](https://github.com/csdog/nsh-foundation/actions/runs/46673990736) |
 | 2026-12-01 | Android 既有 Drawer、Carousel 宿主断开诊断 | 定向复验已启动，失败时保留设备端进程与崩溃日志。活动输入断言和重试条件沿用原规则 | `e7c2b46` / `eed2acf` | [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46678671706) |
