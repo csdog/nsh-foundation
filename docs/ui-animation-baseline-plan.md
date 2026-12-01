@@ -291,5 +291,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-01 | Windows Sheet 标题栏对照 | 几何、焦点、窗口销毁顺序和历史 WGC 时间戳的本地测试通过。优先使用桌面角落，空间不足时仅在客户区外的可见原生标题栏放置 16 像素对照。关闭对照后才启动原始画面采集。沿用同一构建、两轮 800 毫秒动作及原有视觉门槛，已启动定向验证 | `7dce0c2` / `7f10de3` | [Windows 定向诊断](https://github.com/csdog/nsh-foundation/actions/runs/46756518271) |
 | 2026-12-01 | PR #3 Web 与 Linux 动画离线核对 | 按当前源码的比较器与固定已发布基准复核，Web 35 个和 Linux 18 个检查点均通过。两端的最大差异分别为 0.086% 和 0.037%。正式矩阵比较仍待其余平台采集 | `5ab13dc` / `7f10de3` | [Web 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15545328141) · [Linux 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15544349180) |
 | 2026-12-01 | PR #3 修正后的 Android 原生实拍 | CI 合并提交与 PR head 树一致。6 项原生断言通过，当前比较器离线复核 19 个检查点全部通过。Sheet 入场差异 2.882%，低于 3% 门槛，前后端点均为 0.000%。正式比较仍待五端采集结束 | `5ab13dc` / `7f10de3` | [Android 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15544879667) |
+| 2026-12-01 | PR #3 Windows 动画离线核对 | 当前比较器对固定基准复核 Drawer、Switch 和 Carousel 共 13 个检查点，全部通过，最大差异 0.331%。Web、Linux、Android 和 Windows 均已完成原生或浏览器采集与离线比对，正式比较等待 iOS 采集 | `5ab13dc` / `7f10de3` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46754048706/artifacts/15546626724) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
