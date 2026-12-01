@@ -12,11 +12,15 @@ for (const fixture of cases) {
     const buttonDisabled = fixture.state === "button-disabled";
     const dropdownMenuEdge = fixture.state === "dropdown-menu-edge";
     const selectAligned = fixture.state === "select-aligned";
-    const linuxInput = fixture.platform === "linux" && (fixture.state === "input-value" || fixture.state === "input-error");
-    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || linuxInput;
+    const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
+    const linuxInput = fixture.platform === "linux" && inputValidation;
+    const iosInput = fixture.platform === "ios" && inputValidation;
+    const iosDropdown = fixture.platform === "ios" && fixture.state === "dropdown-menu-open";
+    const centeredInput = linuxInput || iosInput;
+    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
-      : linuxInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
+      : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : staticFixture || carouselLastEdge ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...windowSize,
@@ -28,6 +32,10 @@ for (const fixture of cases) {
     });
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
+    };
+    const diagnosticFrame = async (name: string) => {
+      const path = fixture.output.replace(/\.png$/, `-${name}.png`);
+      await app.screenshot(path).catch((error) => console.warn(String(error)));
     };
     const beginGesture = async (before = "before") => {
       if (!fixture.motion) return true;
@@ -190,7 +198,7 @@ for (const fixture of cases) {
       await app.waitFor(list, { state: "gone" });
       return;
     }
-    if (!linuxInput) {
+    if (!centeredInput) {
       await app.waitFor("id:drawer-docs-scroll");
       if (fixture.theme === "dark") {
         await app.press("role:button[Theme]");
@@ -203,15 +211,20 @@ for (const fixture of cases) {
       } else if (fixture.page === "installation") {
         if (fixture.mobile) await app.press("id:docs-menu-trigger");
         await app.press("role:button[Installation]");
-      } else if (fixture.platform === "ios" && ["textarea", "dialog", "select"].includes(fixture.page)) {
+      } else if (iosDropdown || (fixture.platform === "ios" && ["textarea", "dialog", "select"].includes(fixture.page))) {
         // The catalogue can choose the exact link when the search results contain overlapping labels.
         const menu = "id:docs-menu-panel";
         const target = `${menu} >> role:button[${fixture.label}]`;
-        await app.press("id:docs-menu-trigger");
-        await app.waitFor(menu);
-        if (fixture.page === "textarea" || fixture.page === "select") await app.scroll(menu, 5000);
-        await app.waitFor(target);
-        await app.press(target);
+        try {
+          await app.press("id:docs-menu-trigger");
+          await app.waitFor(menu);
+          if (fixture.page === "textarea" || fixture.page === "select") await app.scroll(menu, 5000);
+          await app.waitFor(target);
+          await app.press(target);
+        } catch (error) {
+          if (iosDropdown) await diagnosticFrame("catalogue-failed");
+          throw error;
+        }
       } else if (fixture.page !== "drawer") {
         const search = "role:dialog[Command Palette] >> label:Search components";
         const option = `role:option[${fixture.label}]`;
@@ -227,7 +240,7 @@ for (const fixture of cases) {
       }
       await app.waitFor(`id:${fixture.ready}`);
     }
-    const card = linuxInput ? `id:input-field-group-${fixture.theme}` : `role:region[${fixture.preview}]`;
+    const card = centeredInput ? `id:input-field-group-${fixture.theme}` : `role:region[${fixture.preview}]`;
     const motionRegion = async (selector: string) => {
       const layout = app.layout(selector);
       if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
@@ -401,34 +414,56 @@ for (const fixture of cases) {
         const feedback = invalid
           ? `${card} >> role:alert >> text:Enter a valid email address.`
           : `${card} >> text:Sample form validated.`;
-        await app.waitFor(email);
-        expect(app.value(email)).toBe("");
-        await app.type(email, value);
-        await app.waitUntil(() => app.value(email) === value);
-        await app.submit(email);
-        await app.waitFor(feedback);
         const submit = `${card} >> role:button[Submit]`;
-        // Move focus out of the text field before capturing the validation result.
-        await app.press(linuxInput ? submit : `${card} >> role:tab[Preview]`);
-        await app.waitFor(feedback);
-        expect(app.value(email)).toBe(value);
-        if (linuxInput) {
-          const { width, height } = windowSize as { width?: number; height?: number };
-          if (!width || !height) throw new Error("Linux Input baseline requires the desktop capture size");
-          await app.wait(settleMs);
-          for (const selector of [email, submit, feedback]) {
-            const bounds = app.layout(selector);
-            if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
-              || bounds.x < 0 || bounds.x + bounds.width > width || bounds.y < 0
-              || bounds.y + bounds.height > height - 16) {
-              const layout = JSON.stringify({ bounds, windowSize });
-              const failureShot = fixture.output.replace(/\.png$/, "-framing-failed.png");
-              await app.screenshot(failureShot).catch((error) => console.warn(String(error)));
-              throw new Error(`Input baseline control is outside the capture area: ${selector} · ${layout}`);
-            }
+        let phase = "wait for the blank Email field";
+        let observed: string | null = null;
+        try {
+          await app.waitFor(email);
+          observed = app.value(email);
+          expect(observed).toBe("");
+          phase = "type into Email";
+          await app.type(email, value);
+          phase = "read the typed Email value";
+          await app.waitUntil(() => {
+            observed = app.value(email);
+            return observed === value;
+          });
+          phase = "submit with the keyboard and wait for validation";
+          await app.submit(email);
+          await app.waitFor(feedback);
+          // iOS Return already dismisses the keyboard for this single-line field.
+          if (!iosInput) {
+            await app.press(linuxInput ? submit : `${card} >> role:tab[Preview]`);
+            await app.waitFor(feedback);
           }
-          await app.screenshot(fixture.output);
-          return;
+          phase = "read the Email value after validation";
+          observed = app.value(email);
+          expect(observed).toBe(value);
+          if (centeredInput) {
+            phase = "frame Email, Submit and validation feedback";
+            const viewport = iosInput ? app.layout(card) : {
+              x: 0, y: 0, ...windowSize as { width?: number; height?: number },
+            };
+            if (!viewport?.width || !viewport.height) throw new Error("Cannot locate the Input capture viewport");
+            await app.wait(settleMs);
+            for (const selector of [email, submit, feedback]) {
+              const bounds = app.layout(selector);
+              if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+                || bounds.x < viewport.x || bounds.x + bounds.width > viewport.x + viewport.width
+                || bounds.y < viewport.y || bounds.y + bounds.height > viewport.y + viewport.height - 16) {
+                const layout = JSON.stringify({ bounds, viewport });
+                if (linuxInput) await diagnosticFrame("framing-failed");
+                throw new Error(`Input baseline control is outside the capture area: ${selector} · ${layout}`);
+              }
+            }
+            phase = "capture the validated Input";
+            await app.screenshot(fixture.output);
+            return;
+          }
+        } catch (error) {
+          if (!iosInput) throw error;
+          await diagnosticFrame("input-failed");
+          throw new Error(`iOS Input could not ${phase}. Expected typed value ${JSON.stringify(value)}, last read ${JSON.stringify(observed)}. ${String(error)}`);
         }
         break;
       }
