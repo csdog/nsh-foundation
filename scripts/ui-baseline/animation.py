@@ -1,0 +1,273 @@
+"""Plan, compare and publish NSH animation checkpoints."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+from statistics import median
+import subprocess
+from tempfile import TemporaryDirectory
+
+from PIL import Image, ImageChops, ImageFilter
+from index import PLATFORMS, write
+from publish import BASELINE_REMOTE, LABEL, SHA
+
+WEB_CASES = {
+    "drawer-normal": ("before", "opening-first", "opening-middle", "reversing", "closed", "settled-open"),
+    "drawer-reduced": ("before", "opening-first", "opening-middle", "reversing", "closed", "settled-open"),
+    "switch-normal": ("off", "on-first", "on-middle", "reverse-first", "reverse-middle", "settled-off", "settled-on"),
+    "switch-reduced": ("off", "on"),
+    "carousel-normal": ("before", "held-first", "held-later", "settled"),
+}
+DESKTOP_CASES = {
+    "drawer": ("before", "opening", "open", "closing", "settled"),
+    "switch": ("before", "toggling-on", "on", "toggling-off", "settled"),
+    "carousel": ("before", "moving", "settled"),
+}
+CASES = {
+    "web": WEB_CASES,
+    "linux": DESKTOP_CASES,
+    "windows": DESKTOP_CASES,
+    "android": {name: ("before", "released", "settled") for name in ("drawer", "carousel")},
+    "ios": {name: ("before", "held", "released", "settled") for name in ("drawer", "carousel")},
+}
+# Native checkpoint positions and antialiasing can vary across simulator runs.
+TOLERANCE = {
+    "web": (8, 0.005), "linux": (8, 0.005), "windows": (8, 0.005),
+    "android": (22, 0.03), "ios": (22, 0.03),
+}
+
+
+def selection(platform, component):
+    return {case: frames for case, frames in CASES[platform].items()
+            if not component or case.split("-")[0] == component}
+
+
+def plan():
+    mode = os.environ["MODE"]
+    scope = os.environ["PLATFORM"]
+    component = os.environ["COMPONENT"]
+    if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
+        raise SystemExit("Publish animations from source main")
+    requested = set()
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request_target":
+        payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        for label in payload["pull_request"]["labels"]:
+            match = LABEL.fullmatch(label["name"])
+            if match:
+                target, name = match.groups()
+                matches = [(platform, name) for platform in CASES
+                           if (not target or target == platform) and selection(platform, name)]
+                if not matches:
+                    print(f"::notice::No animation checkpoints for {label['name']}. "
+                          "Static baseline publication is handled by NSH UI baseline.")
+                requested.update(matches)
+    else:
+        requested.update((platform, component) for platform in CASES if scope in ("all", platform))
+    entries = []
+    for platform, name in sorted(requested):
+        if selection(platform, name):
+            tag = f"{platform}-{name}" if name else platform
+            entries.append(dict(platform=platform, component=name, tag=tag))
+    if not entries and os.environ["GITHUB_EVENT_NAME"] != "pull_request_target":
+        raise SystemExit("No animation cases match the selection")
+
+    pin = os.environ["BASELINE_REVISION"]
+    if entries and not pin:
+        pin = subprocess.check_output(
+            ["git", "ls-remote", "--exit-code", BASELINE_REMOTE, "refs/heads/main"], text=True,
+        ).split()[0]
+    if entries and not SHA.fullmatch(pin):
+        raise SystemExit("A full animation baseline revision is required")
+    if mode == "verify" and scope == "all":
+        # Enroll desktop in the default matrix once its initial baseline PR lands.
+        with TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "--quiet", repo], check=True)
+            subprocess.run(["git", "-C", repo, "fetch", "--quiet", "--depth=1",
+                            "--filter=blob:none", BASELINE_REMOTE, pin], check=True)
+            published = subprocess.check_output(
+                ["git", "-C", repo, "ls-tree", "-d", "--name-only", f"{pin}:animations"],
+                text=True,
+            ).splitlines()
+        entries = [entry for entry in entries
+                   if entry["platform"] not in ("linux", "windows") or entry["platform"] in published]
+    matrix = [dict(entry, capture=run) for entry in entries
+              for run in (("first", "repeat") if mode != "verify" else ("first",))]
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        for key, value in {"resolve": pin, "count": len(entries), "mode": mode,
+                           "matrix": json.dumps({"include": matrix}),
+                           "cases": json.dumps({"include": entries})}.items():
+            print(f"{key}={value}", file=output)
+
+
+def drawer_pose(image):
+    width, height = image.size
+    gray = image.convert("L")
+    shade = median(gray.crop((width // 32, height // 8, width // 3, height // 6)).get_flattened_data())
+    edges = []
+    for y in (height // 4, height // 3, height // 2):
+        row = gray.crop((width // 2, y, width, y + 1)).tobytes()
+        edge = next((x for x in range(len(row) - 7) if min(row[x:x + 8]) >= 244), None)
+        if edge is not None:
+            edges.append(width // 2 + edge)
+    return (int(median(edges)) if len(edges) >= 2 else width), shade
+
+
+def align_windows_drawer(left, right, open_frame):
+    """Compare the visible panel at matching coordinates during a native slide."""
+    with Image.open(open_frame) as open_drawer:
+        rest, _ = drawer_pose(open_drawer)
+    width, height = left.size
+    edge_a, shade_a = drawer_pose(left)
+    edge_b, shade_b = drawer_pose(right)
+    panel_width = width - rest
+    span = width - max(edge_a, edge_b) - 8
+    if (span < 40 or min(edge_a, edge_b) <= rest + panel_width * 0.08
+            or abs(edge_a - edge_b) > panel_width * 0.25 or abs(shade_a - shade_b) > 32):
+        return None
+    # At fractional offsets DirectWrite rasterizes the same glyphs differently.
+    panels = tuple(
+        frame.crop((edge + 12, 20, edge + span, height - 20)).filter(ImageFilter.GaussianBlur(0.75))
+        for frame, edge in ((left, edge_a), (right, edge_b))
+    )
+    return *panels, (edge_b + 12, 20)
+
+
+def compare(platform, component, reference, candidate, output):
+    cases = selection(platform, component)
+    if not cases:
+        raise SystemExit(f"No animation cases match {component!r} on {platform}")
+    output.mkdir(parents=True, exist_ok=True)
+    rows = ["# 动画逐帧比对", "", "| 用例 | 阶段 | 差异 |", "| --- | --- | --- |"]
+    failed, differences = 0, []
+    for case, phases in cases.items():
+        for phase in phases:
+            threshold, tolerance = TOLERANCE[platform]
+            if platform in ("linux", "windows") and case == "drawer" and phase in ("opening", "closing"):
+                # A one-frame offset shifts the panel edge and changes the full-window dimming.
+                threshold, tolerance = 22, 0.06
+            rel = Path(case) / f"{phase}.png"
+            a, b = reference / rel, candidate / rel
+            if not a.is_file() or not b.is_file():
+                rows.append(f"| {case} | {phase} | 缺少截图 |")
+                failed += 1
+                continue
+            with Image.open(a) as left, Image.open(b) as right:
+                left, right = left.convert("RGB"), right.convert("RGB")
+            if left.size != right.size:
+                rows.append(f"| {case} | {phase} | 尺寸不同 |")
+                failed += 1
+                continue
+            compare_left, compare_right = left, right
+            mask_origin = (0, 0)
+            pose_missing = False
+            if platform == "windows" and case == "drawer" and phase in ("opening", "closing"):
+                anchor = reference / case / "open.png"
+                if anchor.is_file():
+                    aligned = align_windows_drawer(left, right, anchor)
+                    if aligned is None:
+                        pose_missing = True
+                    else:
+                        compare_left, compare_right, mask_origin = aligned
+            red, green, blue = ImageChops.difference(compare_left, compare_right).split()
+            maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+            mask = maximum.point(lambda level: 255 if level > threshold else 0)
+            ratio = mask.histogram()[255] / (compare_left.width * compare_left.height)
+            result = f"{ratio:.3%}"
+            if pose_missing or ratio > tolerance:
+                failed += 1
+                diff = output / rel
+                diff.parent.mkdir(parents=True, exist_ok=True)
+                review = Image.new("RGB", (left.width * 3, left.height))
+                review.paste(left, (0, 0))
+                review.paste(right, (left.width, 0))
+                overlay = right.copy()
+                overlay.paste(Image.new("RGB", mask.size, "magenta"), mask_origin, mask)
+                review.paste(overlay, (left.width * 2, 0))
+                review.thumbnail((1800, 900))
+                review.save(diff)
+                differences.append(review)
+                result = f"[{'面板或遮罩超出中间帧容差' if pose_missing else result}]({rel.as_posix()})"
+            rows.append(f"| {case} | {phase} | {result} |")
+    if differences:
+        preview = differences[0]
+        preview.save(output / "comparison.gif", save_all=True, append_images=differences[1:],
+                     duration=250, loop=0)
+        rows.extend(["", "[差异帧预览](comparison.gif)"])
+    write(output / "report.md", rows)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as file:
+            file.write("\n".join(rows) + "\n")
+    return int(bool(failed))
+
+
+def index(root, provenance=""):
+    path = root / "animations"
+    rows = ["# 动画基准", "", "关键帧来自已审核的确定性采样或原生录屏。", "",
+            "| 平台 | 用例 | 检查点 |", "| --- | --- | --- |"]
+    pages = []
+    for platform, cases in CASES.items():
+        for case, phases in cases.items():
+            folder = path / platform / case
+            if not all((folder / f"{phase}.png").is_file() for phase in phases):
+                continue
+            rows.append(f"| {PLATFORMS[platform]} | [{case}](./{platform}/{case}/Index.md) | {len(phases)} |")
+            page = folder / "Index.md"
+            if not page.exists():
+                pages.append(write(page, [
+                    f"# {PLATFORMS[platform]} · {case}", "", "[返回动画索引](../../Index.md)", "",
+                    provenance, "", "| 阶段 | 基准帧 |", "| --- | --- |",
+                    *[f"| {phase} | ![{phase}](./{phase}.png) |" for phase in phases],
+                ]))
+    pages.append(write(path / "Index.md", rows))
+    return pages
+
+
+def publish(reports, manifest, revision, provenance):
+    root = Path.cwd()
+    candidates = {}
+    for entry in manifest["include"]:
+        platform, component, tag = entry["platform"], entry["component"], entry["tag"]
+        if platform not in CASES or tag != (f"{platform}-{component}" if component else platform):
+            raise SystemExit("Invalid animation publication scope")
+        folder = reports / f"{tag}-motion-report-first"
+        for case, phases in selection(platform, component).items():
+            for phase in phases:
+                rel = Path(case) / f"{phase}.png"
+                candidate = folder / rel
+                with Image.open(candidate) as frame:
+                    if frame.format != "PNG":
+                        raise ValueError(f"Invalid animation frame {candidate}")
+                    frame.verify()
+                candidates[Path("animations") / platform / rel] = candidate
+    paths = [str(path) for path in candidates]
+    if not paths or subprocess.run(["git", "diff", "--quiet", revision, "HEAD", "--", *paths]).returncode:
+        raise SystemExit("Selected animation baselines changed during review or the selection was empty")
+    for dest, source in candidates.items():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, dest)
+    for folder in {path.parent for path in candidates}:
+        (folder / "Index.md").unlink(missing_ok=True)
+    paths += [str(path.relative_to(root)) for path in index(root, provenance)]
+    subprocess.run(["git", "add", "--", *paths], check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("plan", "compare", "index", "publish"))
+    parser.add_argument("--platform", choices=tuple(CASES))
+    parser.add_argument("--component", default="")
+    for argument in ("reference", "candidate", "output", "reports"):
+        parser.add_argument(f"--{argument}", type=Path)
+    args = parser.parse_args()
+    if args.mode == "plan":
+        plan()
+    elif args.mode == "compare":
+        raise SystemExit(compare(args.platform, args.component, args.reference, args.candidate, args.output))
+    elif args.mode == "publish":
+        publish(args.reports, json.loads(os.environ["CASES"]), os.environ["REVISION"], os.environ["PROVENANCE"])
+    else:
+        index(args.output.resolve())

@@ -231,6 +231,7 @@ the Rust demo as a whole.
 
 ### 5. Record the result
 
+- Follow the baseline review and reporting process below for visual changes.
 - Run the workspace checks listed above for code changes. Use the Web build
   under review for browser acceptance. Reuse the repository's regression
   patterns. [Drawer](apps/docs/tests/drawer.rs) ·
@@ -239,3 +240,53 @@ the Rust demo as a whole.
   test outcome, and any frame evidence relevant to the change. Mark each case
   as passed, failed, or unverified. List an unavailable browser or device
   separately from completed headless checks.
+
+## UI baselines and reports
+
+- Use `scripts/ui-baseline/plan.json` and `run.py list --platform <platform>`
+  to identify coverage. Target changes with `--case`. Review planned Web
+  cases before marking them required in the plan. A missing approved image
+  fails a required case and leaves a planned case pending.
+- Run `scripts/ui-baseline/motion.py` for Web Drawer, Switch, or Carousel
+  changes. Read the sampled positions and colors in `result.json` alongside
+  the frame images. For desktop changes to those components, run Linux and
+  Windows animation capture and review intermediate pixels alongside the
+  sampled GIFs. For mobile Drawer or Carousel changes, run the Android and
+  iOS motion workflows. Review the video and presentation timestamps
+  around the input checkpoints, including the held frame on iOS.
+- Follow Compose Foundation's component parity process. Identify component,
+  variant, state, theme, viewport, and platform before capture. Record the
+  source commit, rendered build, OS or browser, device, scale, locale, and
+  motion settings. Compare the same state under matching conditions. Keep
+  interaction, accessibility, and animation evidence with the acceptance
+  record. [Compose Foundation SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md#L27-L74)
+- Use the same approved NSH baseline commit SHA for every platform in a
+  cross-platform run. Published NSH references belong in
+  `csdog/nsh-foundation-baselines` under the platform directory. Use its
+  pinned `shadcn-baselines` submodule for upstream visual review. Run local
+  verification against that checkout and the SHA resolved by the source repository workflow.
+- Run `scripts/ui-baseline/run.py verify` for comparison. Examine `report.md`,
+  `failures.md`, and `overview.png`. Preserve the full report bundle so the
+  links to original captures, expected images, differences, and upstream
+  provenance still resolve. Mark missing or unavailable platform coverage
+  explicitly. Source PRs run Web verification against the public
+  baseline repository and upload diagnostic reports from the source workflow. Native evidence
+  comes from the corresponding host or simulator. [Compose Foundation report](https://github.com/csdog/compose-foundation/blob/main/shadcn/validation/report.py)
+- Use `review` to capture twice in the fixed environment. It produces a
+  candidate when both images are pixel-identical. If capture order affects
+  rendering, repeat the same capture phase in two independent jobs and
+  retain both reports. Require pixel-identical images from those jobs and
+  document the capture-order difference. Review the selected capture against
+  the saved baseline and matching shadcn example. Publish approved images in
+  a separate baseline commit with source SHA, environment, and review
+  evidence. Verify a fresh capture against that exact commit after
+  publication. [Commands and artifacts](apps/docs/tests/baselines/README.md)
+- Run component publication in review mode first. Once all target platform
+  candidates have been approved, use `publish:<component>` or
+  `publish:<platform>:<component>` on the source PR. Review the publication
+  result and published SHA in the source workflow summary.
+
+- Follow the [animation baseline SOP](docs/animation-baseline-sop.md) for
+  frame review, two independent captures, and animation publication. Read
+  visual references through the baseline repository's root, platform, and
+  component indexes.

@@ -1,0 +1,5 @@
+palettes! {
+    "neutral", "Neutral";
+    "blue", "Blue";
+    "green", "Green";
+}

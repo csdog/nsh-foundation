@@ -1,0 +1,103 @@
+//! Runnable source for cards that share their implementation with the Rust gallery.
+
+use nsh_core::prelude::*;
+
+use crate::{demo_source::DemoSource, docs::DocsPage, examples::*, tsx_examples::TsxExample};
+
+include!("variant_tsx.in");
+
+pub(crate) struct VariantSource {
+    pub rust: DemoSource,
+    pub rsx: DemoSource,
+    pub tsx: TsxExample,
+}
+
+#[derive(Clone, PartialEq, Props)]
+pub struct GalleryVariantProps {
+    /// The ID of a component variant registered in the documentation app.
+    pub variant: Prop<SharedString>,
+}
+
+/// Renders a specific Rust component example from the documentation app.
+#[component]
+pub fn GalleryVariant(props: GalleryVariantProps) -> impl IntoElement {
+    dynamic(move || render(props.variant.get().as_str()).map(|render| render()))
+}
+
+macro_rules! variant_text {
+    ("examples/code_block_examples/mod.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/code_block.rs"))
+    };
+    ("examples/trace_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/trace.rs"))
+    };
+    ("examples/typography_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/typography.rs"))
+    };
+    ("examples/input_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/input.rs"))
+    };
+    ("examples/input_group_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/input_group.rs"))
+    };
+    ("examples/toggle_group_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/toggle_group.rs"))
+    };
+    ("examples/tooltip_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/tooltip.rs"))
+    };
+    ($file:literal) => {
+        include_str!($file)
+    };
+}
+
+macro_rules! gallery_variants {
+    ($($page:ident $id:ident $title:literal => $module:path, $file:tt, $body:expr;)*) => {
+        $(
+            mod $id {
+                use super::*;
+                use $module as sample;
+
+                pub(super) fn rust() -> AnyElement {
+                    IntoElement::into_element($body)
+                }
+
+                pub(super) fn rsx() -> AnyElement {
+                    let preview = $body;
+                    components::rsx! { <>{preview}</> }.into_element()
+                }
+
+                pub(super) const SOURCE: VariantSource = VariantSource {
+                    rust: DemoSource::compiled(variant_text!($file), rust),
+                    rsx: DemoSource::compiled(
+                        concat!(
+                            "use components::rsx;\nuse nsh_core::prelude::*;\n\n",
+                            "pub fn example() -> impl IntoElement {\n",
+                            "    let preview = ", stringify!($body), ";\n",
+                            "    rsx! { <>{preview}</> }\n}\n\n",
+                            "mod sample {\n", variant_text!($file), "\n}\n",
+                        ),
+                        rsx,
+                    ),
+                    tsx: TsxExample::gallery(stringify!($id), variant_tsx!($id)),
+                };
+            }
+        )*
+
+        pub(crate) fn source(page: DocsPage, title: &str) -> Option<VariantSource> {
+            match (page, title) {
+                $((DocsPage::$page, $title) => Some($id::SOURCE),)*
+                _ => None,
+            }
+        }
+
+        fn render(id: &str) -> Option<fn() -> AnyElement> {
+            match id {
+                $(stringify!($id) => Some($id::rust),)*
+                _ => None,
+            }
+        }
+    };
+}
+
+include!("gallery_variants.in");

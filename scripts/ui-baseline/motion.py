@@ -1,0 +1,217 @@
+"""Capture deterministic Web motion checkpoints from the docs gallery."""
+
+import argparse
+import asyncio
+import json
+import os
+from pathlib import Path
+from time import monotonic
+
+from playwright.async_api import async_playwright
+
+from report import write_report
+from run import DESKTOP, FIXED_TIME, HERE, PHONE, ROOT, revision, serve
+
+COMPONENTS = ("drawer", "switch", "carousel")
+CAROUSEL_SETTLE_MS = 750
+
+
+async def press(target):
+    # Mouse input still reaches NSH with requestAnimationFrame paused.
+    box = await target.bounding_box()
+    await target.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+
+async def drawer(page, capture, reduced):
+    trigger = page.get_by_test_id("delivery-trigger")
+    panel = page.get_by_test_id("drawer-panel")
+    await trigger.scroll_into_view_if_needed()
+    await page.clock.pause_at(await page.evaluate("Date.now()") + 40)
+    await capture("before", 0, {"open": await trigger.get_attribute("aria-expanded")})
+    await press(trigger)
+    await page.clock.run_for(16)
+    start = (await panel.bounding_box())["x"]
+    await capture("opening-first", 16, {"x": start})
+    await page.clock.run_for(96)
+    middle = (await panel.bounding_box())["x"]
+    await capture("opening-middle", 112, {"x": middle})
+    if reduced:
+        if abs(start - middle) > 1 or middle >= DESKTOP[0] - 32:
+            raise AssertionError("Reduced motion must open without a slide")
+    elif not DESKTOP[0] - 384 < middle < start:
+        raise AssertionError("Drawer must move inward from the right edge")
+    await page.keyboard.press("Escape")
+    await page.clock.run_for(64)
+    closing = (await panel.bounding_box())["x"] if await panel.count() else None
+    await capture("reversing", 176, {"x": closing})
+    if not reduced and (closing is None or not middle < closing):
+        raise AssertionError("Closing during entry must reverse the panel's position")
+    await page.clock.run_for(520)
+    await capture("closed", 696, {"panels": await panel.count()})
+    if await panel.count():
+        raise AssertionError("The closing panel must unmount")
+    await press(trigger)
+    await page.clock.run_for(560)
+    final = (await panel.bounding_box())["x"]
+    await capture("settled-open", 1256, {"x": final})
+    if abs(final - (DESKTOP[0] - 392)) > 1:
+        raise AssertionError(f"Drawer settled at the wrong edge: {final}")
+    return None
+
+
+async def switch(page, capture, reduced):
+    control = page.get_by_role("switch", name="Notifications", exact=True).first
+    await control.scroll_into_view_if_needed()
+    await page.clock.pause_at(await page.evaluate("Date.now()") + 40)
+    cdp = await page.context.new_cdp_session(page)
+    await cdp.send("Animation.setPlaybackRate", {"playbackRate": 0})
+
+    async def sample(phase, ms):
+        values = await control.evaluate("""(node, ms) => {
+            const animations = node.getAnimations({subtree: true});
+            for (const animation of animations) {
+                animation.pause();
+                animation.currentTime = Math.min(ms, animation.effect.getTiming().duration);
+            }
+            const thumb = node.querySelector('[data-testid="switch-thumb"]');
+            return {color: getComputedStyle(node).backgroundColor,
+                x: thumb.getBoundingClientRect().x, checked: node.getAttribute('aria-checked'),
+                transitions: animations.length};
+        }""", ms)
+        await capture(phase, ms, values)
+        return values
+
+    off = await sample("off", 0)
+    await press(control)
+    await page.clock.run_for(32)
+    if reduced:
+        on = await sample("on", 0)
+        if on["checked"] != "true" or on["x"] <= off["x"] or on["transitions"]:
+            raise AssertionError("Reduced motion must toggle without CSS transitions")
+        return None
+    first = await sample("on-first", 0)
+    middle = await sample("on-middle", 48)
+    if first["checked"] != "true" or middle["color"] == off["color"] or middle["x"] <= off["x"]:
+        raise AssertionError("The switch track and thumb must interpolate toward on")
+    await press(control)
+    await page.clock.run_for(32)
+    reverse = await sample("reverse-first", 0)
+    returning = await sample("reverse-middle", 24)
+    final = await sample("settled-off", 150)
+    if reverse["checked"] != "false" or abs(reverse["x"] - middle["x"]) > 1:
+        raise AssertionError("A rapid second toggle must reverse from the current position")
+    if not off["x"] < returning["x"] < reverse["x"] or final["color"] != off["color"] or abs(final["x"] - off["x"]) > 1:
+        raise AssertionError("The switch must interpolate back to its original state")
+    await press(control)
+    await page.clock.run_for(32)
+    on = await sample("settled-on", 150)
+    if not middle["x"] < on["x"] or on["color"] in (middle["color"], off["color"]):
+        raise AssertionError("The intermediate switch sample must differ from both endpoints")
+    return None
+
+
+async def carousel(page, capture, reduced):
+    region = page.get_by_role("region", name="Featured places")
+    first = region.get_by_role("group", name="Slide 1 of 3", exact=True)
+    second = region.get_by_role("group", name="Slide 2 of 3", exact=True)
+    await first.scroll_into_view_if_needed()
+    start = await first.bounding_box()
+    x, y = start["x"] + start["width"] / 2, start["y"] + start["height"] / 2
+    distance = start["width"] * 0.7
+    cdp = await page.context.new_cdp_session(page)
+    await capture("before", None, {"x": start["x"]})
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for step in range(1, 11):
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x - step * distance / 10, "y": y}]})
+        if step == 5:
+            await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            early = (await first.bounding_box())["x"]
+            await capture("held-first", None, {"x": early})
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    held = (await first.bounding_box())["x"]
+    await capture("held-later", None, {"x": held})
+    released_at = monotonic()
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    await page.wait_for_function("""expected => {
+        const slide = document.querySelector('[aria-label="Featured places"] [aria-label="Slide 2 of 3"]');
+        if (!slide || Math.abs(slide.getBoundingClientRect().x - expected) >= 2) {
+            delete window.nshCarouselStableSince;
+            return false;
+        }
+        const now = performance.now();
+        window.nshCarouselStableSince ??= now;
+        return now - window.nshCarouselStableSince >= 50;
+    }""", arg=start["x"], timeout=CAROUSEL_SETTLE_MS)
+    release_to_settle_ms = round((monotonic() - released_at) * 1000)
+    await capture("settled", None, {"x": (await second.bounding_box())["x"],
+                                   "release_to_settle_ms": release_to_settle_ms})
+    if release_to_settle_ms > CAROUSEL_SETTLE_MS:
+        raise AssertionError(f"Carousel took {release_to_settle_ms} ms to settle after release")
+    if not (start["x"] - early >= 4 and early - held >= 4):
+        raise AssertionError(f"Carousel must follow the finger before release: {start['x']}, {early}, {held}")
+    return None
+
+
+async def run(args):
+    rows = []
+    async with async_playwright() as playwright:
+        with serve(args.site.resolve()) as origin:
+            browser = await playwright.chromium.launch(env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf")})
+            for component in args.case or COMPONENTS:
+                for reduced in ((False,) if component == "carousel" else (False, True)):
+                    dimensions = PHONE if component == "carousel" else DESKTOP
+                    page = await browser.new_page(viewport=dict(zip(("width", "height"), dimensions)),
+                        has_touch=component == "carousel", locale="en-US", timezone_id="UTC",
+                        reduced_motion="reduce" if reduced else "no-preference")
+                    page.set_default_timeout(7000)
+                    name = f"{component}-{'reduced' if reduced else 'normal'}"
+                    profile = "phone" if component == "carousel" else "desktop"
+                    folder = args.output / name
+                    folder.mkdir(parents=True, exist_ok=True)
+                    samples = []
+
+                    async def capture(phase, ms, values):
+                        path = folder / f"{phase}.png"
+                        await page.screenshot(path=path, caret="hide")
+                        samples.append({"phase": phase, "ms": ms, **values,
+                                        "image": path.relative_to(args.output).as_posix()})
+
+                    status, detail = "passed", "动画断言通过"
+                    try:
+                        await page.clock.install(time=FIXED_TIME)
+                        await page.goto(f"{origin}/docs/components/{component}")
+                        await page.get_by_test_id(f"{component}-docs-scroll").wait_for()
+                        await page.evaluate("document.fonts.ready")
+                        pending = await SCENARIOS[component](page, capture, reduced)
+                        if pending:
+                            status, detail = "pending", pending
+                    except Exception as error:
+                        status, detail = "failed", str(error)
+                    finally:
+                        await page.close()
+                    for sample in samples or [{}]:
+                        phase = sample.get("phase", "capture")
+                        rows.append({"name": f"{name}-{phase}", "case": f"{component}/motion/{phase}",
+                                     "profile": profile, "platform": "web", "theme": "light",
+                                     "status": status, "detail": detail, "motion": name, "sample": sample,
+                                     "files": {"actual": sample["image"]} if sample else {}})
+                    print(f"{name}: {status} · {detail}", flush=True)
+            renderer = browser.version
+            await browser.close()
+    return write_report(args.output, {"platform": "web", "mode": "motion", "checkout": revision(ROOT),
+        "baseline": "逐帧行为断言", "shadcn": "—", "renderer": renderer, "build": ""}, rows, [])
+
+
+SCENARIOS = {"drawer": drawer, "switch": switch, "carousel": carousel}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
+    parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion/web")
+    parser.add_argument("--case", action="append", choices=COMPONENTS)
+    return asyncio.run(run(parser.parse_args()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

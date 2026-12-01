@@ -1,0 +1,10 @@
+macro_rules! variant_tsx {
+    ($id:ident) => {
+        concat!(
+            "import { GalleryVariant } from \"nsh-foundation/native\";\n\n",
+            "export function Example() {\n",
+            "  return <GalleryVariant variant=\"", stringify!($id), "\" />;\n",
+            "}\n",
+        )
+    };
+}

@@ -1,0 +1,167 @@
+"""Write a portable screenshot review bundle."""
+
+import argparse
+from collections import Counter
+import json
+import os
+from pathlib import Path
+from urllib.parse import quote
+
+from PIL import Image, ImageDraw
+
+STATUS = {"passed": "✅ 通过", "failed": "❌ 失败", "review": "🟡 待审核", "pending": "⏸️ 待验"}
+IMAGES = {
+    "actual": "本次截图",
+    "expected": "基准图",
+    "repeat": "重拍图",
+    "candidate": "候选图",
+    "diff": "差异图",
+    "shadcn": "shadcn 参考图",
+    "source": "上游来源",
+}
+
+
+def escape(value):
+    return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def link(label, path):
+    return f"[{label}]({quote(path)})" if path else "—"
+
+
+def overview(output, rows):
+    # Each row keeps the evidence for the same viewport, theme, and state together.
+    columns = ("expected", "actual", "repeat", "diff", "shadcn")
+    columns = tuple(column for column in columns if any(column in row["files"] for row in rows))
+    tile_width, tile_height, label_width = 150, 106, 190
+    panel_size = min(32, len(rows))
+    panel_width = label_width + tile_width * len(columns)
+    panels = (len(rows) + panel_size - 1) // panel_size
+    sheet = Image.new("RGB", (panel_width * panels, 34 + tile_height * panel_size), "#eeeeee")
+    draw = ImageDraw.Draw(sheet)
+    for panel in range(panels):
+        for index, column in enumerate(columns):
+            draw.text((panel * panel_width + label_width + index * tile_width + 8, 10), column, fill="#171717")
+    for index, row in enumerate(rows):
+        panel, position = divmod(index, panel_size)
+        left, top = panel * panel_width, 34 + position * tile_height
+        draw.rectangle((left, top, left + panel_width - 1, top + tile_height - 1), fill="#ffffff" if index % 2 else "#f5f5f5")
+        draw.text((left + 10, top + 12), f"{row['platform']} · {row['name']}", fill="#171717")
+        draw.text((left + 10, top + 31), row["status"], fill="#a32331" if row["status"] == "failed" else "#454545")
+        for number, column in enumerate(columns):
+            filename = row["files"].get(column)
+            if not filename:
+                continue
+            x = left + label_width + number * tile_width
+            try:
+                with Image.open(output / filename) as original:
+                    preview = original.convert("RGB")
+                    preview.thumbnail((tile_width - 12, tile_height - 12))
+            except OSError:
+                draw.text((x + 6, top + 12), "Unreadable image", fill="#a32331")
+                continue
+            sheet.paste(preview, (x + (tile_width - preview.width) // 2, top + (tile_height - preview.height) // 2))
+    sheet.save(output / "overview.png")
+
+
+def write_report(output, metadata, rows, issues):
+    counts = Counter(row["status"] for row in rows)
+    failure_count = counts["failed"] + len(issues)
+    header = [
+        f"## NSH Foundation UI 基线报告 · {metadata['platform']}", "",
+        f"- 采集模式 `{metadata['mode']}`",
+        f"- 源码 checkout `{metadata['checkout']}`",
+        f"- 截图基准 `{metadata['baseline']}`",
+        f"- shadcn 参考 `{metadata['shadcn']}`",
+        f"- 渲染环境 `{metadata['renderer']}`",
+        f"- Web 构建 `{metadata['build']}`" if metadata["build"] else "",
+        "",
+        " · ".join(f"{label} {counts[key] + (len(issues) if key == 'failed' else 0)}" for key, label in STATUS.items()),
+        "",
+    ]
+    table = [
+        "| 平台 | 用例 | 视口 | 主题 | 结论 | " + " | ".join(IMAGES.values()) + " |",
+        "| --- | --- | --- | --- | --- | " + " | ".join("---" for _ in IMAGES) + " |",
+    ]
+    def render(row):
+        return "| " + " | ".join([
+            row["platform"], escape(row["case"]), row["profile"], row["theme"],
+            f"{STATUS[row['status']]} · {escape(row['detail'])}",
+            *(link(label, row["files"].get(key)) for key, label in IMAGES.items()),
+        ]) + " |"
+
+    diagnostics = [f"- {escape(issue)}" for issue in issues]
+    if (output / "capture.log").is_file():
+        diagnostics.append("- [采集日志](capture.log)")
+    platforms = metadata.get("platform_reports", [])
+    reports = [link(platform, f"{platform}/report.md") for platform in platforms]
+    pending = metadata.get("pending_platforms", [])
+    if pending:
+        reports.append(f"待验 · {', '.join(pending)}")
+    full = [
+        *header, f"[失败报告（{failure_count} 项）](failures.md) · [截图总览](overview.png) · [机器可读结果](result.json)",
+        "", " · ".join(reports), *diagnostics, "", *table, *map(render, rows), "",
+        "shadcn 参考供人工核对组件变体、状态和样式。像素校验使用同平台 NSH 基准。", "",
+    ]
+    failed = [row for row in rows if row["status"] == "failed"]
+    failures = [
+        "## NSH Foundation UI 基线失败报告", "", "[返回总报告](report.md) · [查看截图总览](overview.png)", "",
+        *diagnostics, "",
+        *([*table, *map(render, failed)] if failed else (["本次没有失败用例。"] if not issues else [])), "",
+    ]
+    (output / "report.md").write_text("\n".join(full), encoding="utf-8")
+    (output / "failures.md").write_text("\n".join(failures), encoding="utf-8")
+    (output / "result.json").write_text(
+        json.dumps({"run": metadata, "counts": dict(counts), "issues": issues, "cases": rows}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    overview(output, rows)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        evidence = "下载本平台报告附件，打开 `report.md` 或 `overview.png`。"
+        if metadata["mode"] == "verify" and not failure_count:
+            evidence = "本次复验无失败，比较结果已记录在摘要中。"
+        with Path(summary).open("a", encoding="utf-8") as stream:
+            stream.write("\n".join([*header, evidence, ""]))
+    print(f"Report: {output / 'report.md'}")
+    return bool(failure_count)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Combine existing platform reports into a cross-platform report.")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--platform", choices=("web", "linux", "windows", "android", "ios"), action="append")
+    args = parser.parse_args()
+    platforms = list(dict.fromkeys(args.platform or ("web", "linux", "windows", "android", "ios")))
+    runs, pending, rows, issues = {}, [], [], []
+    for platform in platforms:
+        result = args.output / platform / "result.json"
+        if not result.is_file():
+            pending.append(platform)
+            continue
+        data = json.loads(result.read_text(encoding="utf-8"))
+        runs[platform] = data["run"]
+        issues.extend(f"{platform} · {issue}" for issue in data["issues"])
+        for row in data["cases"]:
+            row["platform"] = platform
+            row["files"] = {name: f"{platform}/{filename}" for name, filename in row["files"].items()}
+            rows.append(row)
+    if not rows:
+        parser.error("No platform reports were found")
+    checkout = {run["checkout"] for run in runs.values()}
+    if len(checkout) != 1:
+        issues.append("平台报告来自不同的源码 checkout")
+    baseline = {run["baseline"] for run in runs.values()}
+    published = {item for item in baseline if len(item) == 40 and all(char in "0123456789abcdef" for char in item)}
+    if published and (len(published) != 1 or len(baseline) != 1):
+        issues.append("平台报告未使用同一个已批准的基准提交")
+    return int(write_report(args.output, {
+        "platform": "跨平台", "mode": "summary", "checkout": ", ".join(sorted(checkout)),
+        "baseline": ", ".join(sorted(published)) if published else "本地基准 · 详见平台报告",
+        "shadcn": ", ".join(sorted({run["shadcn"] for run in runs.values()})),
+        "renderer": "详见平台报告", "build": runs.get("web", {}).get("build"),
+        "platform_reports": list(runs), "pending_platforms": pending,
+    }, rows, issues))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

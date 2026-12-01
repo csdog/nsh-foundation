@@ -5,6 +5,7 @@ mod demo_source;
 mod docs;
 mod examples;
 pub mod native_examples;
+mod native_variants;
 mod tsx_examples;
 
 use nsh_core::prelude::*;
@@ -13,11 +14,13 @@ use nsh_core::prelude::*;
 fn native(registry: &mut Registry) {
     registry.register::<App>();
     registry.register::<WebGallery>();
+    registry.register::<native_variants::GalleryVariant>();
     components::drawer::tsx::register(registry);
     components::avatar::tsx::register(registry);
     components::badge::tsx::register(registry);
     components::button::tsx::register(registry);
     components::switch::tsx::register(registry);
+    components::textarea::tsx::register(registry);
     native_examples::register(registry);
     registry.assets(assets!());
 }

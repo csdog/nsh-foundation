@@ -1,0 +1,521 @@
+"""Capture and compare the real NSH gallery on Web and native hosts."""
+
+import argparse
+import asyncio
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from fnmatch import fnmatch
+from functools import partial
+from hashlib import sha256
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import platform as host
+import re
+import shutil
+import subprocess
+import tarfile
+from threading import Thread
+import traceback
+
+from PIL import Image, ImageChops
+from playwright.async_api import async_playwright, expect
+from report import write_report
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+GOLDENS = ROOT / "apps/docs/tests/baselines"
+OUTPUT = ROOT / "target/ui-baseline"
+PLAN = json.loads((HERE / "plan.json").read_text(encoding="utf-8"))
+PLATFORMS = tuple(PLAN["platforms"])
+DESKTOP = (1280, 900)
+PHONE = (390, 844)
+FIXED_TIME = datetime(2026, 5, 12, 12, tzinfo=timezone.utc)
+
+
+@dataclass(frozen=True)
+class Case:
+    name: str
+    path: str
+    label: str
+    ready: str
+    state: str = ""
+    full_page: bool = False
+    variant: str = "default"
+    preview: str = ""
+    required: bool = True
+    reference_state: str = ""
+
+    @property
+    def component(self):
+        return self.path.rsplit("/", 1)[1]
+
+    @property
+    def screenshot_state(self):
+        return self.reference_state or self.state.removeprefix(f"{self.component}-") or "initial"
+
+
+def cases():
+    routes = (ROOT / "apps/docs/src/docs_routes.in").read_text(encoding="utf-8")
+    components = [
+        Case(path.rsplit("/", 1)[1], path, label, ready)
+        for label, path, ready in re.findall(
+            r'DocsPage::\w+,\s+"([^"]+)",\s+"(/docs/components/[^"]+)",\s+"([^"]+)"', routes
+        )
+    ]
+    if not components:
+        raise ValueError("No component routes found")
+    components.append(Case("drawer", "/docs/components/drawer", "Drawer", "drawer-docs-scroll"))
+    for name, state in (("drawer", "drawer-open"), ("switch", "switch-on"), ("carousel", "carousel-next")):
+        route = next(case for case in components if case.name == name)
+        components.append(Case(state, route.path, route.label, route.ready, state, name == "drawer"))
+    return sorted(components + [
+        Case("blocks", "/blocks", "", "blocks-chat", full_page=True),
+        Case("create", "/create", "", "create-scroll", full_page=True),
+        Case("installation", "/docs/installation", "", "installation-scroll", full_page=True),
+    ], key=lambda case: case.name)
+
+
+class LocalGallery(SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        candidate = Path(super().translate_path(path))
+        html = candidate.with_suffix(".html")
+        return str(html if not candidate.exists() and html.is_file() else candidate)
+
+    def log_message(self, *_):
+        pass
+
+
+@contextmanager
+def serve(site):
+    if not (site / "index.html").is_file():
+        raise ValueError(f"Build the gallery with scripts/docs-web.sh first: {site}")
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(LocalGallery, directory=site)) as server:
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+async def web_case(page, origin, case, theme, destination):
+    response = await page.goto(origin + case.path, wait_until="load")
+    if response is None or not response.ok:
+        raise RuntimeError(f"Could not load {case.path}: {response}")
+    surface = page.locator(f'[data-testid="{case.ready}"]')
+    await surface.wait_for()
+    if theme == "dark":
+        if case.name == "blocks":
+            await page.get_by_role("button", name="Chat options", exact=True).click()
+        await page.get_by_role("button", name="Theme", exact=True).click()
+        await page.locator(".nsh-scheme-dark").first.wait_for(state="attached")
+    card = page.get_by_role("tab", name="Preview", exact=True).first.locator("xpath=ancestor::*[@role='region'][1]")
+    if case.preview:
+        card = page.get_by_role("region", name=case.preview, exact=True)
+    if case.state == "drawer-open":
+        await card.get_by_role("button", name="Open Drawer", exact=True).click()
+        await page.get_by_role("dialog", name="Pick a delivery time").wait_for()
+    elif case.state == "switch-on":
+        toggle = card.get_by_role("switch", name="Notifications", exact=True)
+        await toggle.click()
+        await expect(toggle).to_have_attribute("aria-checked", "true")
+    elif case.state == "carousel-next":
+        await card.get_by_role("button", name="Next slide").click()
+        await card.get_by_role("group", name="Slide 2 of 3", exact=True).wait_for()
+    elif case.state == "drawer-nested":
+        await page.get_by_test_id("nested-trigger").click()
+        await page.get_by_role("button", name="Open Nested Drawer", exact=True).click()
+        await expect(page.get_by_test_id("drawer-panel")).to_have_count(2)
+    elif case.state in ("carousel-first", "carousel-last", "carousel-rtl"):
+        if case.state == "carousel-last":
+            next_slide = card.get_by_role("button", name="Next slide", exact=True)
+            for _ in range(4):
+                await next_slide.click()
+            await expect(next_slide).to_be_disabled()
+        else:
+            label = "الشريحة السابقة" if case.state == "carousel-rtl" else "Previous slide"
+            await expect(card.get_by_role("button", name=label, exact=True)).to_be_disabled()
+    elif case.state == "switch-focus":
+        control = card.get_by_role("switch", name="Notifications", exact=True)
+        await page.keyboard.press("Tab")
+        await control.focus()
+        await expect(control).to_be_focused()
+        if not await control.evaluate("node => node.matches(':focus-visible')"):
+            raise AssertionError("The switch must show keyboard focus")
+    elif case.state == "switch-disabled":
+        await expect(card.get_by_role("switch", name="Disabled", exact=True)).to_be_disabled()
+    elif case.state == "popover-open":
+        await card.get_by_role("button", name="Open popover", exact=True).click()
+        await expect(page.get_by_role("dialog", name="Dimensions", exact=True)).to_be_visible()
+    clip = None
+    if not case.full_page:
+        await card.scroll_into_view_if_needed()
+        bounds = await card.bounding_box()
+        viewport = await surface.bounding_box()
+        if bounds["height"] > viewport["height"]:
+            await card.evaluate("(node) => node.scrollIntoView({block:'start', behavior:'instant'})")
+            bounds = await card.bounding_box()
+            top = max(bounds["y"], viewport["y"])
+            bottom = min(bounds["y"] + bounds["height"], viewport["y"] + viewport["height"])
+            clip = {"x": bounds["x"], "y": top, "width": bounds["width"], "height": bottom - top}
+    await page.mouse.move(0, 0)
+    await page.evaluate("""async () => {
+        await document.fonts.ready;
+        const images = [...document.images].filter(image => image.getBoundingClientRect().top < innerHeight);
+        await Promise.allSettled(images.map(image => image.decode()));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }""")
+    options = dict(path=destination, animations="disabled", caret="hide", scale="css", timeout=20000)
+    if case.full_page or clip:
+        await page.screenshot(**options, clip=clip)
+    else:
+        await card.screenshot(**options)
+
+
+async def capture_web(site, captures, cache):
+    if not Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf").is_file():
+        raise ValueError("Install the DejaVu core and extra font packages before recording Web baselines")
+    async with async_playwright() as playwright:
+        with serve(site) as origin:
+            browser = await playwright.chromium.launch(
+                args=["--disable-lcd-text", "--font-render-hinting=none"],
+                env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
+            )
+
+            async def worker(profile, theme, selected):
+                width, height = DESKTOP if profile == "desktop" else PHONE
+                context = await browser.new_context(
+                    viewport={"width": width, "height": height},
+                    device_scale_factor=1,
+                    has_touch=profile == "phone",
+                    reduced_motion="reduce",
+                    timezone_id="UTC",
+                    locale="en-US",
+                )
+
+                async def local_only(route):
+                    if route.request.url.startswith(origin + "/"):
+                        await route.continue_()
+                    else:
+                        await route.abort()
+
+                await context.route("**/*", local_only)
+                page = await context.new_page()
+                page.set_default_timeout(15000)
+                await page.clock.set_fixed_time(FIXED_TIME)
+                try:
+                    for case, destination in selected:
+                        try:
+                            await web_case(page, origin, case, theme, destination)
+                        except Exception as error:
+                            raise RuntimeError(f"{destination.stem}: {error}") from error
+                finally:
+                    await context.close()
+                print(f"Captured {len(selected)} Web {profile} {theme} images", flush=True)
+
+            renderer = f"Chromium {browser.version} · DejaVu · UTC · 1×"
+            try:
+                async with asyncio.TaskGroup() as tasks:
+                    for profile, theme in sorted({(item[1], item[2]) for item in captures}):
+                        selected = [(case, path) for case, p, t, path in captures if (p, t) == (profile, theme)]
+                        tasks.create_task(worker(profile, theme, selected))
+            finally:
+                await browser.close()
+            return renderer
+
+
+def capture_native(platform, captures, device, *, motion=False):
+    folder = ROOT / ".nsh"
+    folder.mkdir(exist_ok=True)
+    mobile = platform in ("android", "ios")
+    fixtures = [
+        {
+            "name": f"{case.name}-{theme}-motion" if motion else path.stem,
+            "output": path.as_posix(), "theme": theme, "mobile": mobile,
+            "platform": platform,
+            "motion": motion,
+            "page": case.component, "label": case.label,
+            "ready": case.ready, "state": case.state,
+        }
+        for case, _, theme, path in captures
+    ]
+    config = folder / "ui-baseline-cases.ts"
+    window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
+    config.write_text(
+        f"export const cases = {json.dumps(fixtures)};\n"
+        f"export const windowSize = {json.dumps(window_size)};\n"
+        f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
+        f"export const settleMs = {3000 if platform == 'android' else 1200};\n",
+        encoding="utf-8",
+    )
+    entry = folder / "ui-baseline-native.test.ts"
+    shutil.copyfile(ROOT / "apps/docs/tests/ui-baseline.native.ts", entry)
+    bash = os.environ.get("NSH_BASELINE_BASH", "bash")
+    command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
+    if device:
+        command += ["--device", device]
+    environment = os.environ.copy()
+    if platform == "linux":
+        environment.update(
+            GSK_RENDERER="cairo", GDK_SCALE="1", GDK_DPI_SCALE="1",
+            FONTCONFIG_FILE=str(HERE / "fonts.conf"),
+            XDG_CONFIG_HOME=str(HERE / "linux-config"),
+        )
+    subprocess.run(command, cwd=ROOT, env=environment, check=True)
+
+
+def compare(reference, actual, destination, *, exact=False):
+    with Image.open(reference) as before, Image.open(actual) as after:
+        before, after = before.convert("RGB"), after.convert("RGB")
+        if before.size != after.size:
+            strip = Image.new("RGB", (before.width + after.width, max(before.height, after.height)), "#eeeeee")
+            strip.paste(before)
+            strip.paste(after, (before.width, 0))
+            strip.save(destination)
+            return f"size {after.size} differs from {before.size}"
+        channels = ImageChops.difference(before, after).split()
+        changed = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2])
+        threshold = 0 if exact else 8
+        mask = changed.point(lambda delta: 255 if delta > threshold else 0)
+        pixels = mask.histogram()[255]
+        if pixels <= (0 if exact else 0.01 * before.width * before.height):
+            return None
+        strip = Image.new("RGB", (before.width * 3, before.height))
+        strip.paste(before, (0, 0))
+        strip.paste(after, (before.width, 0))
+        strip.paste(Image.composite(Image.new("RGB", before.size, "#ff00bd"), after, mask), (before.width * 2, 0))
+        strip.save(destination)
+        return f"{pixels / (before.width * before.height):.2%} changed pixels"
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args], stderr=subprocess.PIPE).decode().strip()
+
+
+def revision(repo, requested=None):
+    return git(repo, "rev-parse", "--verify", f"{requested or 'HEAD'}^{{commit}}")
+
+
+def baseline_files(args, baseline_commit):
+    platform = args.platform
+    if baseline_commit:
+        return set(git(args.baselines, "ls-tree", "-r", "--name-only", baseline_commit, "--", platform).splitlines())
+    return {f"{platform}/{path.name}" for path in (GOLDENS / platform).glob("*.png")}
+
+
+def copy_git_files(repo, commit, files, output):
+    tracked = set(git(repo, "ls-tree", "-r", "--name-only", commit).splitlines())
+    chosen = sorted(tracked.intersection(files))
+    if not chosen:
+        return
+    raw = subprocess.check_output(["git", "-C", str(repo), "archive", commit, "--", *chosen])
+    with tarfile.open(fileobj=BytesIO(raw)) as archive:
+        for name in chosen:
+            destination = output / files[name]
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(archive.extractfile(name).read())
+
+
+def snapshot_baselines(args, captures, output, baseline_commit):
+    paths = [path.name for _, _, _, path in captures]
+    if baseline_commit:
+        files = {f"{args.platform}/{name}": f"expected/{name}" for name in paths}
+        copy_git_files(args.baselines, baseline_commit, files, output)
+        return baseline_commit
+    digest = sha256()
+    for name in sorted(paths):
+        source = GOLDENS / args.platform / name
+        if source.is_file():
+            data = source.read_bytes()
+            (output / "expected" / name).write_bytes(data)
+            digest.update(name.encode())
+            digest.update(sha256(data).digest())
+    return f"local · sha256:{digest.hexdigest()}" if any((output / "expected").iterdir()) else "缺基准"
+
+
+def snapshot_shadcn(args, captures, output, baseline_commit):
+    upstream = args.shadcn_references
+    commit = None
+    if upstream is None and baseline_commit:
+        entry = git(args.baselines, "ls-tree", baseline_commit, "--", "shadcn-baselines").split()
+        if entry and entry[0] == "160000":
+            upstream = args.baselines / "shadcn-baselines"
+            commit = entry[2]
+    if upstream is None:
+        return {}, "未配置"
+    if not (upstream / ".git").exists():
+        raise ValueError(f"Initialize the shadcn-baselines checkout at {upstream}")
+    commit = revision(upstream, commit)
+    references = {}
+    files = {}
+    for case, _, theme, path in captures:
+        if not case.label:
+            continue
+        component = case.component
+        screenshot = f"{component}/{component}-{case.variant}-{case.screenshot_state}-{theme}.png"
+        source = f"{component}/coverage.json"
+        files[screenshot] = f"shadcn/{screenshot}"
+        files[source] = f"shadcn/{source}"
+        references[path.name] = (files[screenshot], files[source])
+    copy_git_files(upstream, commit, files, output)
+    return references, commit
+
+
+def evaluate(output, captures, references, mode, platform):
+    rows = []
+    for case, profile, theme, actual in captures:
+        paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
+        paths["actual"] = actual
+        expected, repeat, diff = paths["expected"], paths["repeat"], paths["diff"]
+        if actual.name in references:
+            upstream, source = references[actual.name]
+            if (output / upstream).is_file():
+                paths.update(shadcn=output / upstream, source=output / source)
+        try:
+            for kind in ("actual", "expected", "repeat", "shadcn"):
+                path = paths.get(kind)
+                if path and path.is_file():
+                    with Image.open(path) as image:
+                        image.verify()
+            if not actual.is_file():
+                status, detail = "failed", "缺少本次截图"
+            elif mode in ("review", "record") and not repeat.is_file():
+                status, detail = "failed", "缺少重拍图"
+            elif mode in ("review", "record") and (change := compare(repeat, actual, diff, exact=True)):
+                status, detail = "failed", f"两次采集不一致 · {change}"
+            elif mode in ("review", "record"):
+                shutil.copyfile(actual, paths["candidate"])
+                change = compare(expected, actual, diff) if expected.is_file() else "首张基准"
+                status, detail = "review", f"两次截图像素一致 · {change or '现有基准通过'}"
+            elif mode == "capture":
+                status, detail = "pending", "已采集"
+            elif not expected.is_file():
+                status, detail = ("failed" if case.required else "pending"), "缺少已批准基准"
+            else:
+                change = compare(expected, actual, diff)
+                status, detail = ("failed", change) if change else ("passed", "基准校验通过")
+        except (OSError, ValueError) as error:
+            status, detail = "failed", f"截图读取或比对失败 · {error}"
+        rows.append({
+            "name": actual.stem, "case": f"{case.component}/{case.variant}/{case.screenshot_state}", "profile": profile, "platform": platform,
+            "theme": theme, "status": status, "detail": detail,
+            "files": {kind: path.relative_to(output).as_posix() for kind, path in paths.items() if path.is_file()},
+        })
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("capture", "review", "record", "verify", "list"))
+    parser.add_argument("--platform", choices=PLATFORMS, default="web")
+    parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
+    parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
+    parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
+    parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
+    parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
+    parser.add_argument("--baseline-revision", help="Full baseline commit SHA, defaulting to the checkout HEAD")
+    parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
+    parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
+    args = parser.parse_args()
+    if args.device and args.platform not in ("android", "ios"):
+        parser.error("--device applies to Android and iOS")
+    if args.baseline_revision and (not args.baselines or not re.fullmatch(r"[0-9a-fA-F]{40}", args.baseline_revision)):
+        parser.error("--baseline-revision requires --baselines and a full commit SHA")
+    if args.baselines and args.mode == "record":
+        parser.error("Use review to prepare candidates for an external baseline checkout")
+    baseline_commit = revision(args.baselines, args.baseline_revision) if args.baselines else None
+    all_cases = cases()
+    profiles = PLAN["platforms"][args.platform]
+    themes = PLAN["themes"]
+    mobile = args.platform in ("android", "ios")
+    if mobile:
+        for component, state in (("drawer", "swipe-dismissed"), ("carousel", "swipe-next")):
+            route = next(case for case in all_cases if case.name == component)
+            name = f"{component}-{state}"
+            all_cases.append(Case(name, route.path, route.label, route.ready, name, True))
+    if args.platform == "web":
+        routes = {case.name: case for case in all_cases}
+        for fixture in PLAN["web_cases"]:
+            route = routes[fixture["component"]]
+            all_cases.append(Case(fixture["name"], route.path, route.label, route.ready, state=fixture["name"],
+                                  full_page=fixture.get("full_page", False), variant=fixture["variant"],
+                                  preview=fixture.get("preview", ""), required=fixture.get("required", False),
+                                  reference_state=fixture.get("state", "")))
+    if args.case:
+        selected = [case for case in all_cases if any(fnmatch(case.name, pattern) for pattern in args.case)]
+    elif args.platform == "web":
+        stored_files = baseline_files(args, baseline_commit)
+        selected = [case for case in all_cases if args.mode == "list" or args.component or case.required or any(
+            f"web/{case.name}-{profile}-{theme}.png" in stored_files for profile in profiles for theme in themes)]
+    else:
+        defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
+        selected = [case for case in all_cases if case.name in defaults]
+    if args.component:
+        selected = [case for case in selected if case.component == args.component]
+    if not selected and (args.mode != "list" or not args.component):
+        parser.error("No cases match the selection")
+    if args.mode == "list":
+        print(json.dumps([{"name": case.name, "component": case.component, "variant": case.variant,
+                           "state": case.screenshot_state, "platform": args.platform, "profiles": profiles,
+                           "themes": themes, "required": case.required} for case in selected], indent=2))
+        return 0
+    output = args.output.resolve() / args.platform
+    for name in ("actual", "repeat", "expected", "diff", "candidate", "shadcn"):
+        folder = output / name
+        if folder.exists():
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True)
+    log = output / "capture.log"
+    log.unlink(missing_ok=True)
+    captures = [
+        (case, profile, theme, output / "actual" / f"{case.name}-{profile}-{theme}.png")
+        for case in selected for profile in profiles for theme in themes
+    ]
+    baseline = snapshot_baselines(args, captures, output, baseline_commit)
+    references, upstream = snapshot_shadcn(args, captures, output, baseline_commit)
+    renderer = f"{host.system()} {host.release()} · {args.device or 'default device'}"
+    issues = []
+    passes = [("actual", captures)]
+    if args.mode in ("review", "record"):
+        passes.append(("repeat", [(case, profile, theme, output / "repeat" / path.name)
+                                  for case, profile, theme, path in captures]))
+    for phase, capture_pass in passes:
+        try:
+            if args.platform == "web":
+                renderer = asyncio.run(capture_web(args.site.resolve(), capture_pass, output))
+            else:
+                capture_native(args.platform, capture_pass, args.device)
+        except Exception as error:
+            with log.open("a", encoding="utf-8") as diagnostics:
+                diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
+            issues.append(f"采集异常 · {phase} · {error}")
+            if not any(path.is_file() for _, _, _, path in capture_pass):
+                break
+    rows = evaluate(output, captures, references, args.mode, args.platform)
+    if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
+        names = {path.name for _, _, _, path in captures}
+        files = baseline_files(args, baseline_commit)
+        issues.extend(f"未使用的基准 · {path}" for path in sorted(files) if path.endswith(".png") and Path(path).name not in names)
+    if args.mode == "record" and not issues and all(row["status"] == "review" for row in rows):
+        destination = GOLDENS / args.platform
+        destination.mkdir(parents=True, exist_ok=True)
+        for row in rows:
+            candidate = output / row["files"]["candidate"]
+            shutil.copyfile(candidate, destination / candidate.name)
+            row.update(status="passed", detail="两次截图像素一致，已录入本地基准")
+    build = ""
+    if args.platform == "web" and (index := args.site / "index.html").is_file():
+        build = ", ".join(sorted(set(re.findall(r"nsh\.[0-9a-f]+\.wasm", index.read_text(encoding="utf-8")))))
+    return int(write_report(output, {
+        "platform": args.platform, "mode": args.mode, "checkout": revision(ROOT),
+        "baseline": baseline, "shadcn": upstream, "renderer": renderer, "build": build,
+    }, rows, issues))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

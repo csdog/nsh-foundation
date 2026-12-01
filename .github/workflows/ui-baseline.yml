@@ -1,0 +1,137 @@
+name: NSH UI baseline
+
+on:
+  pull_request:
+    branches: [main]
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Capture platform
+        type: choice
+        options: [web, linux, windows, android, ios, all]
+        default: web
+      mode:
+        description: Verify, capture, record motion, review a component, or publish
+        type: choice
+        options: [verify, review, capture, motion, component-review, publish]
+        default: verify
+      case:
+        description: Case name or glob
+        type: string
+      device:
+        description: Device name or serial
+        type: string
+      component:
+        description: Exact component slug for component-review and publish
+        type: string
+      baseline_revision:
+        description: Approved baseline commit SHA (defaults to baseline main)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
+    runs-on: ubuntu-24.04
+    env:
+      SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
+      MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.mode || 'verify' }}
+      PLATFORM: ${{ inputs.platform || 'web' }}
+      COMPONENT: ${{ inputs.component }}
+      CASE: ${{ inputs.case }}
+      DEVICE: ${{ inputs.device }}
+      BASELINE_REVISION: ${{ inputs.baseline_revision }}
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+      expected: ${{ steps.plan.outputs.expected }}
+      revision: ${{ steps.plan.outputs.revision }}
+      source: ${{ steps.plan.outputs.source }}
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/ui-baseline/requirements.txt
+      - id: plan
+        run: python scripts/ui-baseline/publish.py plan
+
+  capture:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/capture-ui-baselines.yml
+    with:
+      source_sha: ${{ needs.plan.outputs.source }}
+      baseline_revision: ${{ needs.plan.outputs.revision }}
+      platform: ${{ matrix.platform }}
+      mode: ${{ matrix.mode }}
+      case: ${{ matrix.case }}
+      component: ${{ matrix.component }}
+      device: ${{ matrix.device }}
+      artifact_suffix: ${{ matrix.suffix }}
+
+  prepare-publication:
+    if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
+    needs: [plan, capture]
+    runs-on: ubuntu-24.04
+    env:
+      EXPECTED: ${{ needs.plan.outputs.expected }}
+      REVISION: ${{ needs.plan.outputs.revision }}
+      SOURCE_SHA: ${{ needs.plan.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.source }}
+          persist-credentials: false
+          path: source
+      - uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation-baselines
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: baselines
+          submodules: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-ui-report-*'
+          path: ${{ runner.temp }}/baseline-reports
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
+      - name: Validate and stage the approved candidates
+        env:
+          REPORTS: ${{ runner.temp }}/baseline-reports
+        working-directory: baselines
+        run: |
+          python ../source/scripts/ui-baseline/publish.py publish
+          git diff --cached --binary > "${{ runner.temp }}/baseline.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baseline-publication-patch
+          path: ${{ runner.temp }}/baseline.patch
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, prepare-publication]
+    uses: ./.github/workflows/publish-ui-baseline-patch.yml
+    with:
+      source_sha: ${{ needs.plan.outputs.source }}
+      title: Publish NSH UI baselines
+    secrets:
+      baseline_token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}

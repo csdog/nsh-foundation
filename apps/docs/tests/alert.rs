@@ -42,7 +42,7 @@ fn alert_docs_expose_all_examples_and_the_action_updates_its_message() {
     app.press("role:dialog[Menu] >> Accordion").unwrap();
     assert_eq!(
         app.browser().url(),
-        Some("https://foundation.test/#accordion")
+        Some("https://foundation.test/docs/components/accordion")
     );
     app.browser().back().unwrap();
     assert_eq!(app.screen().count("id:alert-docs-scroll"), Ok(1));

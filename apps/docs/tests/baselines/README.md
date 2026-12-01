@@ -1,0 +1,219 @@
+# UI baselines
+
+The baselines use the same gallery and interaction paths as the docs app.
+Like Compose Foundation's Roborazzi tests, recording is an explicit step.
+Verification compares a fresh capture against the saved PNGs.
+
+The Web matrix follows the gallery's component routes. It includes each
+component's main preview, Drawer open, Switch on, Carousel advanced, and
+the Blocks, Installation, and Create screens. The native default matrix
+covers Accordion, Textarea, and those six states and screens. Every case
+runs in light and dark mode. The screenshots capture settled states. The
+existing gesture and animation tests cover transitions and input behavior.
+
+## Select screenshot cases
+
+`scripts/ui-baseline/plan.json` lists the native defaults and extra Web
+cases for nested Drawer, Carousel boundaries and RTL, focused and disabled
+Switch, and open Popover. Print the selected component, variant, state,
+platform, viewport and theme with `python scripts/ui-baseline/run.py list`.
+Use `review --case <name>` to generate an extra case's first candidate.
+Pinned Web screenshots are picked up by routine verification. Set `required`
+to `true` once every viewport and theme for a case is approved. A missing
+required baseline fails verification. An explicitly selected planned case
+without a baseline is reported as pending.
+
+## Web motion
+
+Run `python scripts/ui-baseline/motion.py` after building the Web gallery.
+Repeat `--case drawer`, `--case switch`, or `--case carousel` to target the
+motion check. Drawer uses the Playwright clock to capture entry and reversal
+frames. Switch freezes the browser transition timeline and samples its
+track and thumb. Both run with normal and reduced motion. Carousel uses
+a touch input sequence and captures held and settled frames. Cases with a
+pending held gesture still assert that releasing settles at the next slide.
+Inspect the frame PNGs, `report.md` and measurements in `result.json` under
+`target/ui-motion/web/`. Run the source repository workflow with Web and `mode=motion`
+to retain the same evidence in CI.
+
+See the [animation baseline SOP](../../../../docs/animation-baseline-sop.md)
+for CI verification, candidate review, and publishing.
+
+## Desktop motion
+
+Run [Animation baselines](../../../../.github/workflows/animation-baselines.yml)
+with `mode=review` and `platform=linux` or `platform=windows`.
+Each run captures Drawer opening and closing, Switch toggling both ways,
+and Carousel dragging with a mouse and snapping to the next slide.
+Inspect `report.md`, the checkpoint PNGs, and the sampled GIFs.
+
+On Windows, run from Git Bash and set `NSH_BASELINE_BASH` to its Windows path.
+For a local Linux capture with GTK, Xvfb, and xwininfo installed:
+
+```sh
+GDK_BACKEND=x11 GTK_A11Y=none GSETTINGS_BACKEND=memory LC_ALL=C.UTF-8 TZ=UTC \
+  xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' \
+  python scripts/ui-baseline/desktop_motion.py --platform linux
+```
+
+On either platform, `--case drawer`, `--case switch`, or `--case carousel`
+captures one component.
+
+## Mobile motion
+
+Run the source repository workflow with Android or iOS and `mode=motion` to record
+Drawer dismissal and Carousel swipe on the actual host. Use `case=drawer`
+or `case=carousel` to target one gesture. Each recording includes video,
+PNG frames, video presentation timestamps, and host timestamps for the
+input checkpoints. The iOS test also captures a held screenshot before
+releasing the finger. Android records the continuous swipe in the video.
+Review movement across the input interval and the final state separately.
+
+To run this locally with FFmpeg and a supported simulator or emulator:
+
+```sh
+python scripts/ui-baseline/native_motion.py --platform android --device emulator-5554
+python scripts/ui-baseline/native_motion.py --platform ios --device 'iPhone 16 Pro Max'
+```
+
+## Web
+
+Use Python 3.11 or newer, the Native Shell prerequisites from the project
+README, and the Linux DejaVu core and extra font packages. The runner uses
+Playwright's pinned Chromium, the DejaVu font configuration, UTC, an
+English locale, and fixed calendar time. Desktop uses 1280 × 900 and
+phone uses 390 × 844 with touch enabled. Component captures crop to the
+main preview card, or its visible top when it is taller than the viewport.
+Drawer's open state and the standalone screens keep the entire viewport.
+
+```sh
+python -m pip install -r scripts/ui-baseline/requirements.txt
+python -m playwright install --only-shell chromium
+git clone --recurse-submodules https://github.com/csdog/nsh-foundation-baselines.git ../nsh-foundation-baselines
+baseline_sha=$(git -C ../nsh-foundation-baselines rev-parse origin/main)
+baseline_args=(--baselines ../nsh-foundation-baselines --baseline-revision "$baseline_sha")
+scripts/docs-web.sh
+python scripts/ui-baseline/run.py verify --platform web "${baseline_args[@]}"
+```
+
+## Linux, Windows, Android, and iOS
+
+Use the pinned Native Shell CLI and the actual host listed below. For
+native screenshots the runner drives the gallery using `nsh test --target`
+and captures the native window. Keep the device, OS image, font scale,
+display scale, and system settings consistent between record and verify.
+
+| Target | Capture host |
+| --- | --- |
+| Linux | Linux with GTK 4.14+ and GStreamer development packages, a 1× display, and a 1280 × 900 app window |
+| Windows | Windows desktop session with the Native Shell Windows host and Git Bash at 100% scaling. The runner requests 1280 × 900. The Windows Server 2025 reference captures are 1028 × 749. |
+| Android | Native Shell Android toolchain and a booted emulator selected by ADB serial |
+| iOS | macOS with Xcode and a booted iPhone simulator selected by name or UDID |
+
+Use the command for your host with the `baseline_args` from the Web setup.
+
+```sh
+python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"
+python scripts/ui-baseline/run.py review --platform windows --case accordion "${baseline_args[@]}"
+python scripts/ui-baseline/run.py review --platform android --device emulator-5554 --case '*swipe*' "${baseline_args[@]}"
+python scripts/ui-baseline/run.py review --platform ios --device 'iPhone 16 Pro Max' --case '*swipe*' "${baseline_args[@]}"
+```
+
+Use `review` on the relevant host for first-time or intentional baseline
+updates. Dispatch the private UI baseline workflow to capture, review, or
+verify a native platform. GitHub-hosted jobs use Debian 13 with Xvfb, the
+Windows desktop host, an Android API 35 emulator, or the Xcode simulator.
+Start Windows with `--case accordion`. Start Android and iOS with
+`--case '*swipe*'` to check Drawer dismissal and Carousel advancement through
+the platform's native drag input.
+Use `--case '*'` to capture every gallery route on a native host.
+
+The Linux reference environment uses Debian 13, GTK 4.18.6, GStreamer
+1.26.2, the DejaVu core and extra font packages, and a 96 DPI Xvfb display.
+The runner fixes GTK to Cairo and 1× scaling, isolates the Fontconfig setup,
+and selects DejaVu Sans as GTK's default. GTK caret blinking is disabled for
+captures, and native capture waits for scroll indicators to finish fading.
+A longer settling interval on Android accommodates delayed emulator frames.
+A matching headless Linux command is
+`xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"`.
+
+## Review and update
+
+Use `--case` more than once to target a subset, or use a glob such as
+`--case 'drawer*'`. Verification fails on a missing reference, an image
+size mismatch, or more than 1% of pixels differing by more than eight
+levels in any RGB channel. The diff shows the expected image, actual
+image, and changes highlighted in magenta. Size mismatches show the
+expected and actual images side by side.
+
+```sh
+python scripts/ui-baseline/run.py review --platform web --case 'drawer*' "${baseline_args[@]}"
+python scripts/ui-baseline/run.py verify --platform web --case 'drawer*' "${baseline_args[@]}"
+```
+
+`capture` renders once for inspection. `review` renders twice in independent
+sessions and saves identical pairs to `candidate/`. `record` uses the same
+repeatability check and saves the result to this repository's local baseline
+only after every selected case passes. Use it after reviewing an intentional
+change. If capture order affects rendering, compare the same capture phase
+from two independent jobs pixel-for-pixel and keep both reports with the
+approval. GitHub Actions offers capture, review, verify, and Web motion. It
+adds counts and provenance to the run summary and retains report bundles
+for failures, captures, candidate reviews, and motion checks.
+
+## Published baselines and shadcn references
+
+Check out `csdog/nsh-foundation-baselines` with its `shadcn-baselines`
+submodule initialized. Store approved NSH PNGs under `web/`, `linux/`,
+`windows/`, `android/`, or `ios/` using the filenames from `candidate/`.
+Record the source commit, device or renderer, and review evidence in the
+baseline commit. Use the same full commit SHA for every platform when
+verifying that set.
+
+```sh
+python scripts/ui-baseline/run.py verify --platform web \
+  --baselines ../nsh-foundation-baselines --baseline-revision "$baseline_sha"
+```
+
+Set `baseline_sha` to the full approved commit from the baseline repository.
+The runner reads the approved PNGs and upstream submodule pointer directly
+from that commit.
+Use `--shadcn-references ../nsh-foundation-baselines/shadcn-baselines` to add
+upstream screenshots to a local run. The report links the upstream sample
+and its coverage metadata. Upstream screenshots support visual review.
+The regression check compares the same NSH case and platform.
+
+## GitHub Actions
+
+Run **NSH UI baseline** in `csdog/nsh-foundation`. Pull requests and pushes
+to `main` run Web verification against the public baseline repository with
+no cross-repository secret. Each run resolves baseline `main` once. Use
+`baseline_revision` to verify against a specific approved commit. Successful
+runs retain counts and provenance in the job summary. Reports for failures,
+captures, and candidate reviews are retained for seven days.
+
+For candidate review select `mode=component-review`, the source branch,
+exact component slug, and platform. Once approved, add `publish:<component>`
+to the source PR for all planned platforms, or `publish:<platform>:<component>`
+for one. The workflow on the merged source commit repeats the captures,
+validates every selected candidate, and updates PNGs and indexes together
+through a PR in the baseline repository. You can also run `mode=publish`
+from source `main` after approval. Store `NSH_BASELINES_WRITE_TOKEN` in the
+source repository with **Contents** and **Pull requests** write access to
+`csdog/nsh-foundation-baselines` for this publishing job.
+
+## Read the report
+
+Under `target/ui-baseline/<platform>/`, open `report.md` for the case table,
+`failures.md` for diagnosis, `overview.png` for side-by-side images, and
+`result.json` for machine-readable evidence. Use `--output` to retain
+several independent runs. Place reports from the same revision in a shared
+output directory and generate the cross-platform summary there.
+
+```sh
+python scripts/ui-baseline/report.py target/ui-baseline
+```
+
+Keep the full directory with the report so all image links resolve. The
+summary lists platforms that are still pending and checks the source
+checkout and approved baseline SHA across the collected reports.

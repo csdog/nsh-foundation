@@ -204,8 +204,12 @@ fn code_tabs_copy_the_selected_language_and_can_return_to_preview() {
     );
     assert_eq!(
         app.screen().clipboard().unwrap(),
-        include_str!("../src/examples/drawer.rs"),
+        include_str!("../src/examples/drawer_rust.rs"),
     );
+    interact(&mut app, &format!("{region} >> Run example"));
+    interact(&mut app, &format!("{region} >> role:button[Open Drawer]"));
+    assert!(app.shows("Set your daily activity goal."));
+    interact(&mut app, "Done");
     interact(&mut app, &format!("{region} >> RSX"));
     assert_eq!(
         app.screen()

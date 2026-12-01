@@ -14,4 +14,10 @@ tsx_examples! {
     button => "examples/composition/button.tsx", ButtonExample;
     drawer => "examples/drawer.tsx", DrawerExample;
     switch => "examples/composition/switch.tsx", SwitchExample;
+    textarea_demo => "examples/textarea_examples/tsx/demo.tsx", Example;
+    textarea_field => "examples/textarea_examples/tsx/field.tsx", Example;
+    textarea_disabled => "examples/textarea_examples/tsx/disabled.tsx", Example;
+    textarea_invalid => "examples/textarea_examples/tsx/invalid.tsx", Example;
+    textarea_button => "examples/textarea_examples/tsx/button.tsx", Example;
+    textarea_rtl => "examples/textarea_examples/tsx/rtl.tsx", Example;
 }

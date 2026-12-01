@@ -1,10 +1,14 @@
 //! Generate the Native Shell entry's imports from the same tables as the code tabs.
 
-use std::{fs, io, path::Path};
+use std::{env, fs, io, path::Path};
 
 include!("../apps/docs/src/gallery_tsx.in");
+include!("../apps/docs/src/variant_tsx.in");
 
 fn main() -> io::Result<()> {
+    if let Some(site_dir) = env::args_os().nth(1) {
+        return write_route_pages(Path::new(&site_dir));
+    }
     let output = Path::new(".nsh");
     let wrappers = output.join("gallery-examples");
     fs::create_dir_all(&wrappers)?;
@@ -42,8 +46,58 @@ fn main() -> io::Result<()> {
 
     include!("../apps/docs/src/tsx_examples.in");
     include!("../apps/docs/src/gallery_examples.in");
+    macro_rules! gallery_variants {
+        ($($page:ident $id:ident $title:literal => $module:path, $file:literal, $body:expr;)*) => {{
+            $(
+                fs::write(
+                    wrappers.join(concat!(stringify!($id), ".tsx")),
+                    variant_tsx!($id),
+                )?;
+                imports.push_str(concat!(
+                    "import { Example as ", stringify!($id),
+                    " } from \"./gallery-examples/", stringify!($id), "\";\n",
+                ));
+                entries.push_str(concat!("  ", stringify!($id), ",\n"));
+            )*
+        }};
+    }
+    include!("../apps/docs/src/gallery_variants.in");
     fs::write(
         output.join("examples.generated.ts"),
         format!("{imports}\nexport const examples = new Map(Object.entries({{\n{entries}}}));\n"),
     )
+}
+
+fn write_route_pages(site: &Path) -> io::Result<()> {
+    macro_rules! docs_routes {
+        ($($name:ident = $path:literal;)* $(($page:path, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
+            &[$($path,)* $($route,)*]
+        };
+    }
+
+    let routes = include!("../apps/docs/src/docs_routes.in");
+    let index = site.join("index.html");
+    let html = fs::read_to_string(&index)?;
+    // Use the canonical Site asset URL without an authentication redirect.
+    let normalized = html.replace(
+        "/assets/@docs/nsh-shell-favicon.",
+        "/assets/%40docs/nsh-shell-favicon.",
+    );
+    if html != normalized {
+        fs::write(&index, &normalized)?;
+        for suffix in ["gz", "br"] {
+            let compressed = index.with_extension(format!("html.{suffix}"));
+            if compressed.exists() {
+                fs::remove_file(compressed)?;
+            }
+        }
+    }
+    for route in routes {
+        let page = site.join(&route[1..]).with_extension("html");
+        if let Some(parent) = page.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&index, page)?;
+    }
+    Ok(())
 }

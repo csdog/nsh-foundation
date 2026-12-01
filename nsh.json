@@ -5,6 +5,9 @@
   "build": 1,
   "rust": "apps/docs",
   "entry": "App.tsx",
+  "web": {
+    "base": "/"
+  },
   "icon": {
     "web": "apps/docs/assets/favicon.png"
   },

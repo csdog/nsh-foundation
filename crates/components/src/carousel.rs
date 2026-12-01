@@ -5,7 +5,7 @@ use std::{rc::Rc, time::Duration};
 use nsh_base::{carousel, carousel_content, carousel_item, carousel_next, carousel_previous};
 use nsh_core::{
     PanActivation,
-    element::{LayoutDirection, StyleRefinement, layout_rtl},
+    element::{LayoutDirection, StyleRefinement, is_desktop, layout_rtl, platform_name},
     geometry::Axis,
     prelude::*,
     time::now,
@@ -347,15 +347,20 @@ impl CarouselContent {
             Axis::Horizontal => PanActivation::horizontal(threshold, threshold),
             Axis::Vertical => PanActivation::vertical(threshold, threshold),
         };
+        // A native touch scroll follows the finger and settles on the base
+        // carousel's snap points. Desktop pointers need the explicit pan.
+        let touch_scroll = matches!(platform_name(), "ios" | "android")
+            || (cfg!(target_arch = "wasm32") && !is_desktop());
         for (index, slide) in self.slides.into_iter().enumerate() {
             viewport = viewport.child(slide.surface(axis, self.spacing, index, count, |body| {
-                body
+                body.when(!touch_scroll, |body| {
                     // A listener inside the native viewport owns wheel input on this axis,
                     // including at the ends, where the scroll view would hand it to the page.
-                    .pan_activation(activation)
-                    .on_wheel(on_wheel.clone())
-                    .on_pan_start(move |_: &PanEvent| panning.set(true))
-                    .on_pan_end(on_pan_end.clone())
+                    body.pan_activation(activation)
+                        .on_wheel(on_wheel.clone())
+                        .on_pan_start(move |_: &PanEvent| panning.set(true))
+                        .on_pan_end(on_pan_end.clone())
+                })
             }));
         }
         viewport

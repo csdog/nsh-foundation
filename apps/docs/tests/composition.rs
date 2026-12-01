@@ -33,6 +33,27 @@ fn the_documented_rust_builders_render() {
 }
 
 #[test]
+fn a_registered_gallery_demo_runs_the_rust_source_shown_in_its_tab() {
+    let mut app = Headless::start_at_page(
+        EngineConfig::new(Root::of::<App>()),
+        "https://foundation.test/#accordion",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let region = "role:region[Accordion demo]";
+    app.press(&format!("{region} >> Rust")).unwrap();
+    app.press(&format!("{region} >> Copy")).unwrap();
+    assert_eq!(
+        app.screen().clipboard().unwrap(),
+        include_str!("../src/examples/accordion_examples/demo.rs"),
+    );
+    app.press(&format!("{region} >> Run example")).unwrap();
+    app.press(&format!("{region} >> What is your return policy?"))
+        .unwrap();
+    assert!(app.shows("Returns accepted within 30 days. Items must be unused and in original packaging. Refunds processed within 5-7 business days."));
+}
+
+#[test]
 fn composition_tabs_copy_the_rsx_and_native_tsx_sources() {
     for (page, title, rsx) in [
         (

@@ -1,0 +1,67 @@
+# 动画基准验收
+
+组件的静态外观见[截图索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)。动画基准记录可重复的检查点，原始录屏和时间轴保留在 Actions 附件中。[Compose Foundation 的动画验收](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md#动画逐帧对照)
+
+## 采集
+
+| 平台 | 用例 | 检查点 |
+| --- | --- | --- |
+| Web | Drawer 普通和减少动态效果 | 触发前、起点、中间、反向、关闭、稳定打开 |
+| Web | Switch 普通和减少动态效果 | 切换前后、插值、快速反向及稳定状态 |
+| Web | Carousel | 触发前、拖动中两个检查点、吸附完成 |
+| Linux、Windows | Drawer 打开与关闭、Switch 双向切换、Carousel 鼠标拖动 | 起始、进行中、稳定。Drawer 和 Switch 每个方向各取中间帧 |
+| Android | Drawer 拖拽关闭、Carousel 滑动 | 拖动前、释放、稳定，加原始录屏和视频时间戳 |
+| iOS | Drawer 拖拽关闭、Carousel 滑动 | 拖动前、按住、释放、稳定，加原始录屏和视频时间戳 |
+
+Web 的 Drawer 使用 Playwright 可控时钟，Switch 使用浏览器过渡时间轴。
+Carousel 以触点移动为输入，核对松手前的连续位移。松手后必须在 750 毫秒内吸附，
+并在目标位置停留至少 50 毫秒。报告记录实测耗时。
+桌面使用 Linux GTK/Xvfb 和 Windows Runner，固定浅色主题。Native Shell 驱动原生鼠标输入时，
+采样器同步记录窗口。验收时查看中间帧和采样 GIF，确认 Drawer 有开关过程、Switch 滑块
+有实际位移、Carousel 松手后吸附到第二张。相同起止画面、缺少中间帧或未到达目标状态均失败。
+
+移动端使用固定模拟器和浅色主题。核对拖动前和按住实拍图，用原始录屏
+检查拖动过程、遮挡、释放和稳定状态。视频呈现时间和主机输入记录是各自的
+时间轴。iOS 通过实拍图定位视频里的按住阶段，Android 按输入时间窗口
+检查中间画面变化。Android 还核对模拟器实际显示的画面与手势前后的实拍图。
+如果系统弹窗遮挡了应用，CI 清理启动器后重试一次，原始录制上传到 `first-attempt/`。
+
+## 复验与审核
+
+1. 在源码仓库运行 [Animation baselines](../.github/workflows/animation-baselines.yml)。
+   相关 PR 默认运行 `verify`。它固定一次基准仓库的 `main` SHA，读取对应平台的
+   检查点。用 `baseline_revision` 可回放已批准的历史提交。
+   默认矩阵在固定提交中有桌面基准时纳入该平台。显式验证 Linux 或 Windows 时，缺少基准会失败。
+2. 有意更新动画时，运行 `mode=review`，可选 `platform` 和 `component`。
+   每个平台分别采集 first、repeat 两轮。核对两份报告、检查点及原生录屏。
+   缺帧、尺寸不一致和超阈值都会使检查失败。失败附件包含并排差异图与差异帧 GIF。
+3. Web 和桌面比对允许 RGB 任一通道差值超过 8 的像素占比至多 0.5%。
+   桌面 Drawer 的开关中间帧允许通道差值超过 22 的像素占比至多 6%，
+   因为一帧的时间偏差会同时改变遮罩亮度和面板边缘。
+   Windows 的 Drawer 中间帧在面板位移差不超过面板宽度的 25%、遮罩灰度差不超过 32 时，
+   对齐两帧可见的面板区域，做 0.75 像素半径的平滑后再比对，以容纳分数像素位移造成的
+   DirectWrite 字体抗锯齿差异。起止状态仍直接比较整张图。
+   移动端录屏检查点允许通道差值超过 22 的像素占比至多 3%，以容纳采样和抗锯齿差异。
+   画面容差之外，采集脚本仍独立检查位移、连续性和结束状态。修改阈值时记录原因，
+   并保留两个独立运行的证据。
+
+## 发布
+
+候选帧通过后，在源码 PR 上加 `publish:<component>`，或用
+`publish:<platform>:<component>` 限定平台。合入源码 `main` 后，动画工作流会
+从合入提交重拍两次，并为通过的帧创建基准更新 PR。也可从源码 `main`
+手动运行 `mode=publish`。静态截图和动画使用各自的发布任务。
+
+帧保存在 `animations/<platform>/<case>/<phase>.png`，用例索引记录来源提交
+与审核链接。基准更新遵循目标仓库的分支保护。发布凭据
+`NSH_BASELINES_WRITE_TOKEN` 配置在源码仓库，需要对基准仓库有
+**Contents** 和 **Pull requests** 写权限。采集和复验直接读取公开基准。
+
+本地复用相同的截图索引生成和检查点比较命令。
+
+```sh
+python scripts/ui-baseline/index.py ../nsh-foundation-baselines
+python scripts/ui-baseline/animation.py compare --platform web \
+  --reference ../nsh-foundation-baselines/animations/web \
+  --candidate target/ui-motion/web --output target/ui-motion/comparison
+```

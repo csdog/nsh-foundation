@@ -37,7 +37,7 @@ scripts/docs-web.sh
 
 The script generates the TSX imports from the gallery's example tables and packages the site under `dist`. Use `scripts/docs-web.sh package --target web --run` to build and serve it locally or `scripts/docs-web.sh check` to type-check the gallery and its TSX examples.
 
-Open `/#blocks` for Relay, the responsive chat block. Create and switch conversations, add files with the native picker, and send with Enter or the Send button. Shift+Enter starts a new line. Messages and attachment metadata stay in the current demo session.
+Open `/blocks` for Relay, the responsive chat block. Create and switch conversations, add files with the native picker, and send with Enter or the Send button. Shift+Enter starts a new line. Messages and attachment metadata stay in the current demo session.
 
 If the CLI reports a stale generated package name after a crate rename, move aside `.nsh/rust` and run the package command again. Native Shell regenerates that directory.
 

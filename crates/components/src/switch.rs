@@ -104,7 +104,16 @@ impl Switch {
         let thumb_size = if small { 12.0 } else { 16.0 };
         let travel = if small { 8.0 } else { 12.0 };
         let rtl = computed(move || direction.get() == Direction::Rtl);
-        let thumb = view()
+        let thumb_offset = move || {
+            if !checked.get() {
+                0.0
+            } else if rtl.get() {
+                -travel
+            } else {
+                travel
+            }
+        };
+        let mut thumb = view()
             .absolute()
             .top_0()
             .size(px(thumb_size))
@@ -122,22 +131,36 @@ impl Switch {
             })
             .style_with(move |style| {
                 if rtl.get() {
-                    style
-                        .right_0()
-                        .translate_x(px(if checked.get() { -travel } else { 0.0 }))
+                    style.right_0()
                 } else {
-                    style
-                        .left_0()
-                        .translate_x(px(if checked.get() { travel } else { 0.0 }))
+                    style.left_0()
                 }
             })
-            .style_when(
-                || !reduce_motion(),
-                |style| style.transition_transform().duration(150.0),
-            )
             .pointer_events(PointerEvents::None)
             .accessibility_elements_hidden(true)
             .test_id("switch-thumb");
+
+        if platform_name() == "windows" {
+            // Windows applies style transform updates immediately. Drive the
+            // thumb with the native animation graph used by the Drawer.
+            let offset = animated_value(untracked(thumb_offset));
+            effect(move || {
+                let position = thumb_offset();
+                if reduce_motion() {
+                    offset.set(position);
+                } else {
+                    let _ = offset.timing(position, 150.0, Easing::EASE);
+                }
+            });
+            thumb = thumb.bind_translate_x(&offset);
+        } else {
+            thumb = thumb
+                .style_with(move |style| style.translate_x(px(thumb_offset())))
+                .style_when(
+                    || !reduce_motion(),
+                    |style| style.transition_transform().duration(150.0),
+                );
+        }
 
         let control = view()
             .role(AccessibilityRole::Switch)
