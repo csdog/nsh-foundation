@@ -262,14 +262,13 @@ the Rust demo as a whole.
   cross-platform run. Published NSH references belong in
   `csdog/nsh-foundation-baselines` under the platform directory. Use its
   pinned `shadcn-baselines` submodule for upstream visual review. Run local
-  verification against that checkout and the SHA pinned by the private
-  workflow.
+  verification against that checkout and the SHA resolved by the source repository workflow.
 - Run `scripts/ui-baseline/run.py verify` for comparison. Examine `report.md`,
   `failures.md`, and `overview.png`. Preserve the full report bundle so the
   links to original captures, expected images, differences, and upstream
   provenance still resolve. Mark missing or unavailable platform coverage
-  explicitly. Same-repository PRs dispatch Web verification to the private
-  baseline repository, where complete reports are uploaded. Native evidence
+  explicitly. Source PRs run Web verification against the public
+  baseline repository and upload diagnostic reports from the source workflow. Native evidence
   comes from the corresponding host or simulator. [Compose Foundation report](https://github.com/csdog/compose-foundation/blob/main/shadcn/validation/report.py)
 - Use `review` to capture twice in the fixed environment. It produces a
   candidate when both images are pixel-identical. If capture order affects
@@ -283,4 +282,4 @@ the Rust demo as a whole.
 - Run component publication in review mode first. Once all target platform
   candidates have been approved, use `publish:<component>` or
   `publish:<platform>:<component>` on the source PR. Review the publication
-  result and published SHA in the private workflow summary.
+  result and published SHA in the source workflow summary.

@@ -1,52 +1,143 @@
-name: Request private UI baseline report
+name: NSH UI baseline
 
 on:
   pull_request:
+    branches: [main]
   pull_request_target:
+    branches: [main]
     types: [closed]
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Capture platform
+        type: choice
+        options: [web, linux, windows, android, ios, all]
+        default: web
+      mode:
+        description: Verify, capture, record motion, review a component, or publish
+        type: choice
+        options: [verify, review, capture, motion, component-review, publish]
+        default: verify
+      case:
+        description: Case name or glob
+        type: string
+      device:
+        description: Device name or serial
+        type: string
+      component:
+        description: Exact component slug for component-review and publish
+        type: string
+      baseline_revision:
+        description: Approved baseline commit SHA (defaults to baseline main)
+        type: string
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
-  dispatch:
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+  plan:
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
     runs-on: ubuntu-24.04
+    env:
+      SOURCE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
+      MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.mode || 'verify' }}
+      PLATFORM: ${{ inputs.platform || 'web' }}
+      COMPONENT: ${{ inputs.component }}
+      CASE: ${{ inputs.case }}
+      DEVICE: ${{ inputs.device }}
+      BASELINE_REVISION: ${{ inputs.baseline_revision }}
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+      expected: ${{ steps.plan.outputs.expected }}
+      revision: ${{ steps.plan.outputs.revision }}
+      source: ${{ steps.plan.outputs.source }}
+      mode: ${{ steps.plan.outputs.mode }}
     steps:
-      - name: Request the Web verification
-        env:
-          GH_TOKEN: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
-          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Actions write access to csdog/nsh-foundation-baselines.'
-            exit 1
-          fi
-          gh workflow run ui-baseline.yml --repo csdog/nsh-foundation-baselines --ref main \
-            -f source_sha="$SOURCE_SHA" -f platform=web -f mode=verify
-          echo '[Open the private UI baseline runs](https://github.com/csdog/nsh-foundation-baselines/actions/workflows/ui-baseline.yml)' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/ui-baseline/requirements.txt
+      - id: plan
+        run: python scripts/ui-baseline/publish.py plan
+
+  capture:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/capture-ui-baselines.yml
+    with:
+      source_sha: ${{ needs.plan.outputs.source }}
+      baseline_revision: ${{ needs.plan.outputs.revision }}
+      platform: ${{ matrix.platform }}
+      mode: ${{ matrix.mode }}
+      case: ${{ matrix.case }}
+      component: ${{ matrix.component }}
+      device: ${{ matrix.device }}
+      artifact_suffix: ${{ matrix.suffix }}
 
   publish:
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged && github.base_ref == 'main'
+    if: needs.plan.outputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    needs: [plan, capture]
     runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+      BASELINE_REPO: csdog/nsh-foundation-baselines
+      EXPECTED: ${{ needs.plan.outputs.expected }}
+      REVISION: ${{ needs.plan.outputs.revision }}
+      SOURCE_SHA: ${{ needs.plan.outputs.source }}
     steps:
-      - name: Request publication for approved component labels
-        env:
-          GH_TOKEN: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
-          SOURCE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      - name: Check baseline publication credentials
         run: |
-          mapfile -t labels < <(jq -r '.pull_request.labels[].name | select(test("^publish:(?:(web|linux|windows|android|ios):)?[a-z0-9]+(-[a-z0-9]+)*$"))' "$GITHUB_EVENT_PATH")
-          if (( ${#labels[@]} == 0 )); then exit 0; fi
           if [[ -z "$GH_TOKEN" ]]; then
-            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Actions write access to csdog/nsh-foundation-baselines.'
+            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Contents and Pull requests write access to csdog/nsh-foundation-baselines.'
             exit 1
           fi
-          for label in "${labels[@]}"; do
-            scope=${label#publish:}
-            platform=all
-            if [[ "$scope" == *:* ]]; then platform=${scope%%:*}; fi
-            component=${scope##*:}
-            gh workflow run ui-baseline.yml --repo csdog/nsh-foundation-baselines --ref main \
-              -f source_sha="$SOURCE_SHA" -f component="$component" -f platform="$platform" -f mode=publish
-          done
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.source }}
+          persist-credentials: false
+          path: source
+      - uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation-baselines
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+          path: baselines
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-ui-report-*'
+          path: ${{ runner.temp }}/baseline-reports
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pillow
+      - name: Validate and publish the approved candidates
+        env:
+          REPORTS: ${{ runner.temp }}/baseline-reports
+        working-directory: baselines
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python ../source/scripts/ui-baseline/publish.py publish
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Publish NSH UI baselines' \
+            -m "Source: $SOURCE_SHA" -m "Review: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          branch="automation/ui-baselines-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git push origin HEAD:"refs/heads/$branch"
+          pr=$(gh pr create --repo "$BASELINE_REPO" --base main --head "$branch" --title 'Publish NSH UI baselines' \
+            --body "Reviewed source: $SOURCE_SHA. [Capture and review]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).")
+          echo "Baseline publication PR: $pr" >> "$GITHUB_STEP_SUMMARY"
+          gh pr merge "$pr" --repo "$BASELINE_REPO" --merge --match-head-commit "$(git rev-parse HEAD)"
+          pin=$(gh pr view "$pr" --repo "$BASELINE_REPO" --json mergeCommit --jq '.mergeCommit.oid')
+          [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
+          echo "Approved baseline revision: $pin" >> "$GITHUB_STEP_SUMMARY"

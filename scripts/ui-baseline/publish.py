@@ -1,0 +1,139 @@
+"""Plan a component review and stage its validated screenshot updates."""
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+PLATFORMS = ("web", "linux", "windows", "android", "ios")
+PNG_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\.png")
+
+
+LABEL = re.compile(r"publish:(?:(web|linux|windows|android|ios):)?([a-z0-9]+(?:-[a-z0-9]+)*)")
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+SHA = re.compile(r"[a-f0-9]{40}")
+BASELINE_REMOTE = "https://github.com/csdog/nsh-foundation-baselines.git"
+
+
+def plan():
+    mode, source = os.environ["MODE"], os.environ["SOURCE_SHA"]
+    platform, component = os.environ["PLATFORM"], os.environ["COMPONENT"]
+    requested, matrix, expected = {}, [], {}
+    if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
+        raise SystemExit("Publication requires an approved source commit on main")
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request_target":
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        for label in event["pull_request"]["labels"]:
+            match = LABEL.fullmatch(label["name"])
+            if match:
+                scope, name = match.groups()
+                requested.setdefault(name, set()).update((scope,) if scope else PLATFORMS)
+    elif mode in ("publish", "component-review"):
+        if not SLUG.fullmatch(component):
+            raise SystemExit("An exact component slug is required")
+        requested[component] = set(PLATFORMS if platform == "all" else (platform,))
+    else:
+        if platform not in PLATFORMS:
+            raise SystemExit("Select one platform for this mode")
+        matrix.append(dict(platform=platform, mode=mode, case=os.environ["CASE"],
+                           component="", device=os.environ["DEVICE"], suffix=""))
+
+    runner = Path(__file__).with_name("run.py")
+    for name, platforms in sorted(requested.items()):
+        found = False
+        for target in sorted(platforms):
+            result = subprocess.check_output([
+                sys.executable, runner, "list", "--platform", target, "--component", name,
+            ])
+            names = sorted(
+                f"{case['name']}-{profile}-{theme}.png"
+                for case in json.loads(result)
+                for profile in case["profiles"]
+                for theme in case["themes"]
+            )
+            if names:
+                found = True
+                suffix = f"-{name}"
+                expected[f"{target}-ui-report{suffix}"] = dict(platform=target, component=name, names=names)
+                device = os.environ["DEVICE"] if platform == target else ""
+                matrix.append(dict(platform=target, mode="review", case="", component=name, suffix=suffix,
+                                   device=device or ("iPhone 16 Pro Max" if target == "ios" else "")))
+        if not found:
+            raise SystemExit(f"No planned cases for {name} on {', '.join(sorted(platforms))}")
+
+    revision = os.environ["BASELINE_REVISION"]
+    if matrix and not revision:
+        refs = subprocess.check_output(["git", "ls-remote", "--exit-code", BASELINE_REMOTE, "refs/heads/main"], text=True)
+        revision = refs.split()[0]
+    if matrix and not (SHA.fullmatch(source) and SHA.fullmatch(revision)):
+        raise SystemExit("Full source and approved baseline commit SHAs are required")
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print(f"matrix={json.dumps({'include': matrix})}", file=output)
+        print(f"count={len(matrix)}", file=output)
+        print(f"expected={json.dumps(expected)}", file=output)
+        print(f"revision={revision}", file=output)
+        print(f"source={source}", file=output)
+        print(f"mode={mode}", file=output)
+
+
+def publish():
+    from PIL import Image, ImageChops
+
+    root = Path(os.environ["REPORTS"])
+    expected = json.loads(os.environ["EXPECTED"])
+    revision = os.environ["REVISION"]
+    source = os.environ["SOURCE_SHA"]
+    if not expected:
+        raise SystemExit("No publication manifests")
+    candidates = {}
+    platforms = set()
+    for artifact, scope in expected.items():
+        platform, component, names = scope["platform"], scope["component"], scope["names"]
+        if platform not in PLATFORMS or not SLUG.fullmatch(component) or artifact != f"{platform}-ui-report-{component}":
+            raise SystemExit("Invalid publication scope")
+        platforms.add(platform)
+        if not names or len(names) != len(set(names)) or not all(PNG_NAME.fullmatch(name) for name in names):
+            raise SystemExit(f"Invalid screenshot paths for {platform}")
+        folder = root / artifact
+        report = json.loads((folder / "result.json").read_text())
+        run = report["run"]
+        if (run["platform"], run["mode"], run["checkout"], run["baseline"]) != (platform, "review", source, revision):
+            raise SystemExit(f"Review provenance mismatch for {platform}")
+        approved = sorted(f"{row['name']}.png" for row in report["cases"] if row["status"] == "review"
+                          and row["case"].split("/", 1)[0] == component)
+        if report["issues"] or len(report["cases"]) != len(names) or approved != sorted(names):
+            raise SystemExit(f"Incomplete candidate review for {platform}")
+        for name in names:
+            candidate = folder / "candidate" / name
+            if candidate.read_bytes() != (folder / "actual" / name).read_bytes():
+                raise SystemExit(f"Candidate differs from first capture: {platform}/{name}")
+            with Image.open(candidate) as first, Image.open(folder / "repeat" / name) as second:
+                if (first.format != "PNG" or second.format != "PNG" or first.size != second.size
+                        or ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox()):
+                    raise SystemExit(f"Candidate failed repeatability: {platform}/{name}")
+            destination = Path(platform) / name
+            if destination in candidates:
+                raise SystemExit(f"Duplicate screenshot update: {destination}")
+            candidates[destination] = candidate
+    paths = [str(path) for path in candidates]
+    if subprocess.run(["git", "diff", "--quiet", revision, "HEAD", "--", *paths]).returncode:
+        raise SystemExit("Selected baselines changed during review. Review the current revision again.")
+    for destination, candidate in candidates.items():
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copyfile(candidate, destination)
+    for platform in sorted(platforms):
+        folder = Path(platform)
+        images = sorted(folder.glob("*.png"))
+        lines = [f"# {platform} UI baselines", "", *[f"- [{image.stem}]({image.name})" for image in images], ""]
+        index = folder / "Index.md"
+        index.write_text("\n".join(lines))
+        paths.append(str(index))
+    subprocess.run(["git", "add", "--", *paths], check=True)
+
+
+if __name__ == "__main__":
+    {"plan": plan, "publish": publish}[sys.argv[1]]()

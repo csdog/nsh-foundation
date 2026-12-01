@@ -33,12 +33,12 @@ track and thumb. Both run with normal and reduced motion. Carousel uses
 a touch input sequence and captures held and settled frames. Cases with a
 pending held gesture still assert that releasing settles at the next slide.
 Inspect the frame PNGs, `report.md` and measurements in `result.json` under
-`target/ui-motion/web/`. Run the private workflow with Web and `mode=motion`
+`target/ui-motion/web/`. Run the source repository workflow with Web and `mode=motion`
 to retain the same evidence in CI.
 
 ## Native motion
 
-Run the private workflow with Android or iOS and `mode=motion` to record
+Run the source repository workflow with Android or iOS and `mode=motion` to record
 Drawer dismissal and Carousel swipe on the actual host. Use `case=drawer`
 or `case=carousel` to target one gesture. Each recording includes video,
 PNG frames, video presentation timestamps, and host timestamps for the
@@ -152,7 +152,7 @@ python scripts/ui-baseline/run.py verify --platform web \
   --baselines ../nsh-foundation-baselines --baseline-revision "$baseline_sha"
 ```
 
-Set `baseline_sha` to the full approved commit from the private repository.
+Set `baseline_sha` to the full approved commit from the baseline repository.
 The runner reads the approved PNGs and upstream submodule pointer directly
 from that commit.
 Use `--shadcn-references ../nsh-foundation-baselines/shadcn-baselines` to add
@@ -162,24 +162,22 @@ The regression check compares the same NSH case and platform.
 
 ## GitHub Actions
 
-The public NSH repository dispatches Web verification for PRs from its own
-branches and pushes to `main`. Set the repository secret
-`NSH_BASELINES_WRITE_TOKEN` to a credential with Actions write access to
-`csdog/nsh-foundation-baselines`. For a fork PR, a maintainer can review the
-source and dispatch the private workflow with its full commit SHA. The
-private workflow uploads the complete report for failures, captures and
-candidate reviews. Successful verification records its counts and pin in the
-job summary. Report artifacts are retained for seven days.
+Run **NSH UI baseline** in `csdog/nsh-foundation`. Pull requests and pushes
+to `main` run Web verification against the public baseline repository with
+no cross-repository secret. Each run resolves baseline `main` once. Use
+`baseline_revision` to verify against a specific approved commit. Successful
+runs retain counts and provenance in the job summary. Reports for failures,
+captures, and candidate reviews are retained for seven days.
 
-In the private repository, run **NSH UI baseline** with
-`mode=component-review`, the source SHA, exact component slug, and the
-desired platform. Download the candidate reports for approval. After approval, add
-`publish:<component>` to the source PR for all planned platforms, or
-`publish:<platform>:<component>` for one. Merging the PR to `main` dispatches
-publication using its merged commit. The private job repeats the capture,
-checks candidate provenance and completeness, and commits the PNGs and
-platform indexes. Subsequent verification resolves the merged baseline SHA. Publication requires write access
-to the baseline repository's `main` branch.
+For candidate review select `mode=component-review`, the source branch,
+exact component slug, and platform. Once approved, add `publish:<component>`
+to the source PR for all planned platforms, or `publish:<platform>:<component>`
+for one. The workflow on the merged source commit repeats the captures,
+validates every selected candidate, and updates PNGs and indexes together
+through a PR in the baseline repository. You can also run `mode=publish`
+from source `main` after approval. Store `NSH_BASELINES_WRITE_TOKEN` in the
+source repository with **Contents** and **Pull requests** write access to
+`csdog/nsh-foundation-baselines` for this publishing job.
 
 ## Read the report
 

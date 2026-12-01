@@ -1,0 +1,218 @@
+name: Capture NSH UI baselines
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      platform:
+        required: true
+        type: string
+      mode:
+        required: true
+        type: string
+      component:
+        type: string
+      case:
+        type: string
+      device:
+        type: string
+      baseline_revision:
+        required: true
+        type: string
+      artifact_suffix:
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  NSH_VERSION: v0.7.0
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  NO_HUSKY_HOOKS: '1'
+
+jobs:
+  baseline:
+    runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
+    container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
+    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || 45 }}
+    steps:
+      - name: Set up the Linux renderer
+        if: inputs.platform == 'linux'
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install -y build-essential ca-certificates curl git clang cmake pkg-config libssl-dev \
+            libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            fonts-dejavu-core fonts-dejavu-extra python3-venv xvfb xauth
+          python3 -m venv "$RUNNER_TEMP/nsh-baseline-venv"
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          printf '%s\n' "$HOME/.cargo/bin" "$RUNNER_TEMP/nsh-baseline-venv/bin" >> "$GITHUB_PATH"
+      - name: Validate the source commit input
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo 'A full source commit SHA is required'; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+      - name: Resolve the approved baseline revision
+        shell: bash
+        env:
+          REQUESTED_BASELINE: ${{ inputs.baseline_revision }}
+        run: |
+          pin="$REQUESTED_BASELINE"
+          [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          echo "BASELINE_SHA=$pin" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation-baselines
+          ref: ${{ env.BASELINE_SHA }}
+          path: baselines
+          persist-credentials: false
+      - name: Check out the pinned public shadcn references
+        shell: bash
+        working-directory: baselines
+        run: git submodule update --init --depth 1
+      - uses: actions/setup-python@v5
+        if: inputs.platform != 'linux'
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
+      - name: Install the pinned Native Shell distribution
+        if: inputs.platform != 'windows'
+        shell: bash
+        run: |
+          release="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
+          curl -fsSL "$release/install.sh" -o "$RUNNER_TEMP/install-nsh.sh"
+          NSH_INSTALL_DIR="$RUNNER_TEMP/nsh" sh "$RUNNER_TEMP/install-nsh.sh"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned Native Shell Windows distribution
+        if: inputs.platform == 'windows'
+        shell: pwsh
+        run: |
+          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
+          $installer = Join-Path $env:RUNNER_TEMP 'install-nsh.ps1'
+          Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" -OutFile $installer
+          & $installer
+          Join-Path $env:NSH_INSTALL_DIR 'bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Set up the Web renderer
+        if: inputs.platform == 'web'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm fonts-dejavu-core fonts-dejavu-extra
+          rustup target add wasm32-unknown-unknown
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Build Web docs
+        if: inputs.platform == 'web'
+        working-directory: source
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: scripts/docs-web.sh
+      - uses: android-actions/setup-android@v3
+        if: inputs.platform == 'android'
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Boot the Android baseline emulator
+        if: inputs.platform == 'android'
+        shell: bash
+        run: |
+          image='system-images;android-35;google_apis;x86_64'
+          ndk='27.3.13750724'
+          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.1' "ndk;$ndk" emulator "$image"
+          rustup target add x86_64-linux-android
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/nsh-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name nsh-baseline --package "$image" --device pixel_6 <<< no
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx nsh-baseline
+          "$ANDROID_HOME/emulator/emulator" -avd nsh-baseline -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+            > "$RUNNER_TEMP/nsh-emulator.log" 2>&1 &
+          emulator_pid=$!
+          for ((elapsed=0; elapsed<300; elapsed+=2)); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then break; fi
+            if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]]; then
+              adb shell input keyevent 82
+              echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/nsh-emulator.log"
+          exit 1
+      - name: Prepare the iOS simulator toolchain
+        if: inputs.platform == 'ios'
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          xcrun simctl list devices booted available
+      - name: Capture and compare screenshots
+        if: inputs.mode != 'motion'
+        shell: bash
+        working-directory: source
+        env:
+          BASELINE_PLATFORM: ${{ inputs.platform }}
+          BASELINE_MODE: ${{ inputs.mode }}
+          BASELINE_CASE: ${{ inputs.case }}
+          BASELINE_COMPONENT: ${{ inputs.component }}
+          BASELINE_DEVICE: ${{ inputs.device }}
+        run: |
+          args=("$BASELINE_MODE" --platform "$BASELINE_PLATFORM" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
+          if [[ -n "$BASELINE_CASE" ]]; then
+            args+=(--case "$BASELINE_CASE")
+          fi
+          if [[ -n "$BASELINE_COMPONENT" ]]; then
+            args+=(--component "$BASELINE_COMPONENT")
+          fi
+          if [[ -n "$BASELINE_DEVICE" ]]; then
+            args+=(--device "$BASELINE_DEVICE")
+          fi
+          if [[ "$BASELINE_PLATFORM" == windows ]]; then
+            export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
+          fi
+          if [[ "$BASELINE_PLATFORM" == linux && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+            export GDK_BACKEND=x11 GTK_A11Y=none GSETTINGS_BACKEND=memory LC_ALL=C.UTF-8 TZ=UTC
+            exec xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py "${args[@]}"
+          fi
+          python scripts/ui-baseline/run.py "${args[@]}"
+      - name: Capture motion evidence
+        if: inputs.mode == 'motion'
+        shell: bash
+        working-directory: source
+        env:
+          BASELINE_PLATFORM: ${{ inputs.platform }}
+          MOTION_CASE: ${{ inputs.case }}
+          MOTION_DEVICE: ${{ inputs.device }}
+        run: |
+          args=()
+          if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
+          case "$BASELINE_PLATFORM" in
+            web) python scripts/ui-baseline/motion.py "${args[@]}" ;;
+            android)
+              if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+                sudo apt-get -o Acquire::Retries=3 update
+                sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+              fi
+              python scripts/ui-baseline/native_motion.py --platform android --device "${MOTION_DEVICE:-emulator-5554}" "${args[@]}"
+              ;;
+            ios)
+              if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+                brew install ffmpeg
+              fi
+              python scripts/ui-baseline/native_motion.py --platform ios --device "${MOTION_DEVICE:-iPhone 16 Pro Max}" "${args[@]}"
+              ;;
+            *) echo '::error::Motion capture supports Web, Android, and iOS.'; exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify') }}
+        with:
+          name: ${{ inputs.platform }}-${{ inputs.mode == 'motion' && 'motion' || 'ui' }}-report${{ inputs.artifact_suffix }}
+          path: source/target/${{ inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
+          if-no-files-found: ignore
+          retention-days: 7
