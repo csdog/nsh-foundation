@@ -200,5 +200,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows 菜单抗锯齿定向探测 | 在每次正式截图前保存一张同窗口、同状态的诊断截图。首拍和复拍仍运行原菜单断言并按逐像素比对。用两轮诊断图判断差异是否与首次截图有关 | `4147cba` / `7f10de3` | [Windows 菜单探测](https://github.com/csdog/nsh-foundation/actions/runs/46719777339) |
 | 2026-12-01 | Android Carousel 系统取消诊断已启动 | 仅手动启用受管 API 35 模拟器，在一次构建采集 `CANCEL`、`UP` 和无移动三组原始证据。注入结束只算采集完成，目标窗口实际收到取消、轨道位移和回弹须结合 trace 与录屏验收 | `ad8bc27` / `7f10de3` | [取消手势诊断](https://github.com/csdog/nsh-foundation/actions/runs/46719900172) |
 | 2026-12-01 | Linux Input 候选人工画面核验 | 两轮像素一致，但输入成功截图只显示输入值，提交按钮和成功提示在视口外。错误提示贴近视口下缘。暂缓批准两种状态的四张 Linux 图，调整采集时的滚动和可见性断言，Windows 证据已显示完整表单 | `bdeac26` | [Linux 总览](https://github.com/csdog/nsh-foundation/actions/runs/46714791119/artifacts/15525477426) · [Windows 总览](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) |
+| 2026-12-01 | Linux Input 可见性复拍 | 测试提交表单后按需滚动，Email、Submit 和对应反馈均完整可见且留出底部空间才截图。仅复拍成功与错误两种状态及双主题，保持逐像素门禁 | `03d081b` / `7f10de3` | [Linux Input 复拍](https://github.com/csdog/nsh-foundation/actions/runs/46720488675) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
