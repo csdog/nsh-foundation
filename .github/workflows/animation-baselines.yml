@@ -24,7 +24,7 @@ on:
         options: [all, web, linux, windows, android, ios]
         default: all
       component:
-        description: Optional component slug (drawer, switch, carousel)
+        description: Optional component slug (drawer, switch, carousel, sheet)
         type: string
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
@@ -32,6 +32,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: animation-baselines-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
@@ -75,7 +79,7 @@ jobs:
       baseline_revision: ${{ needs.plan.outputs.baseline }}
       platform: ${{ matrix.platform }}
       mode: motion
-      case: ${{ matrix.component }}
+      case: ${{ matrix.selection }}
       artifact_name: ${{ format('{0}-motion-report-{1}', matrix.tag, matrix.capture) }}
 
   compare:
@@ -115,7 +119,7 @@ jobs:
         env:
           MODE: ${{ needs.plan.outputs.mode }}
           PLATFORM: ${{ matrix.platform }}
-          COMPONENT: ${{ matrix.component }}
+          COMPONENT: ${{ matrix.selection }}
         run: |
           reference="baseline/animations/$PLATFORM"
           candidate=first

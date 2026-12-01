@@ -1,32 +1,81 @@
-"""Record the real Drawer and Carousel touch gestures on Android and iOS."""
+"""Record native touch gestures and animations on Android and iOS."""
 
 import argparse
 import csv
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 
+from animation import component_list, selected_cases
+from motion_samples import thumb_center
 from run import Case, ROOT, capture_native, cases, revision
 
 
-GESTURES = {
-    "drawer": "drawer-swipe-dismissed",
-    "carousel": "carousel-swipe-next",
+CASES = {
+    "drawer": ("drawer", "drawer-swipe-dismissed"),
+    "carousel": ("carousel", "carousel-swipe-next"),
+    "carousel-last-edge": ("carousel", "carousel-last-edge"),
+    "sheet": ("sheet", "sheet-mobile-motion"),
+    "sheet-close": ("sheet", "sheet-close-mobile-motion"),
+    "switch-normal": ("switch", "switch-mobile-motion"),
+    "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
-PHASES = ("before", "held", "released", "settled")
+PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "settled")
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
+ANDROID_OFFLINE_EXIT = 76
+ANDROID_CHECK_DEVICE_EXIT = 77
+RECORDING_STOPPED = "Simulator recording ended before the gesture settled"
 
 
 class UnusableRecording(RuntimeError):
     """The recorder could not see the app, independent of gesture behavior."""
+
+
+def android_transport_exit(junit, selected, capture_errors):
+    try:
+        report = ET.parse(junit)
+    except FileNotFoundError:
+        return ANDROID_CHECK_DEVICE_EXIT
+    except (OSError, ET.ParseError):
+        return None
+    tests = report.findall(".//testcase")
+    expected = {f"{case}-light-motion": case for case in selected}
+    if report.find(".//error") is not None or len(tests) != len(expected):
+        return None
+    if {test.get("name") for test in tests} != set(expected):
+        return None
+    allowed_capture_errors = set()
+    offline = False
+    for test in tests:
+        if test.find("skipped") is not None:
+            return None
+        failure = test.find("failure")
+        if failure is None:
+            continue
+        message = failure.get("message", "")
+        if re.fullmatch(r'open\("[^"\n]+"\): adb [^\n]+ failed: adb: device offline', message):
+            offline = True
+        elif message != "the host left":
+            return None
+        case = expected[test.get("name")]
+        allowed_capture_errors.update((
+            f"{case} never reached its input checkpoint",
+            f"{case} recording: {RECORDING_STOPPED}",
+            f"{case} recording: Missing settled frame for {case}",
+        ))
+    if not allowed_capture_errors or not set(capture_errors) <= allowed_capture_errors:
+        return None
+    return ANDROID_OFFLINE_EXIT if offline else ANDROID_CHECK_DEVICE_EXIT
 
 
 def comparable(source):
@@ -46,51 +95,226 @@ def require_visible(reference, decoded, phase):
                                 f"(mean pixel difference {mismatch:.1f})")
 
 
+def distinct_changes(decoded):
+    previous = None
+    changes = 0
+    for frame in decoded:
+        if previous is None:
+            previous = frame
+        elif sum(ImageChops.difference(previous, frame).histogram()[17:]) >= 24:
+            changes += 1
+            previous = frame
+    return changes
+
+
+def carousel_pose_changed(before, after):
+    red, green, blue = ImageChops.difference(before, after).split()
+    difference = ImageChops.lighter(red, ImageChops.lighter(green, blue))
+    changed = difference.point(lambda value: int(value > 8))
+    # Require three changed pixels in one 3-by-3 neighborhood, even at the crop edge.
+    neighbors = ImageOps.expand(changed, border=1).filter(ImageFilter.Kernel((3, 3), (1,) * 9, scale=1))
+    return neighbors.getextrema()[1] >= 3
+
+
+def carousel_last_edge(folder, decoded):
+    views = []
+    for phase in ("last-edge-setup", "before", "settled"):
+        path = folder / f"{phase}.png"
+        require_visible(comparable(path), decoded, phase)
+        with Image.open(path) as image:
+            # The standalone example is centered. Leave the system bars outside the check.
+            band = image.crop((0, image.height // 4, image.width, image.height * 3 // 4))
+            views.append(band.convert("RGB"))
+    setup, before, settled = views
+    if setup.size != before.size or settled.size != before.size:
+        raise RuntimeError("Carousel last-edge capture dimensions changed")
+    if not carousel_pose_changed(setup, before):
+        raise RuntimeError("Moving to the last Carousel slide did not change the visible example")
+    if carousel_pose_changed(before, settled):
+        raise RuntimeError("The visible Carousel position changed after an outward swipe from the last slide")
+    return distinct_changes(decoded)
+
+
+def sheet_transition(folder, names, decoded, samples, phase):
+    if len(decoded) < 3:
+        raise RuntimeError(f"Sheet {phase} requires at least three recorded frames")
+    before = comparable(folder / "before.png")
+    settled = comparable(folder / "settled.png")
+    require_visible(before, decoded[:-2], f"before {phase} the sheet")
+    begin = min(range(len(decoded) - 2), key=lambda i: distance(before, decoded[i]))
+    require_visible(settled, decoded[begin + 2:], f"after {phase} the sheet")
+    end = min(range(begin + 2, len(decoded)), key=lambda i: distance(settled, decoded[i]))
+    start, finish = decoded[begin], decoded[end]
+    total = distance(start, finish)
+    if total < start.width * start.height:
+        raise RuntimeError(f"Sheet {phase} did not change enough of the recorded screen")
+    candidates = []
+    for i in range(begin + 1, end):
+        earlier, later = distance(start, decoded[i]), distance(finish, decoded[i])
+        if min(earlier, later) >= total * 0.10:
+            candidates.append((abs(earlier - later) + abs(earlier + later - total), i))
+    if not candidates:
+        raise RuntimeError(f"Sheet {phase} is missing an intermediate frame")
+    _, middle = min(candidates)
+    onset = next(i for i in range(begin + 1, middle + 1) if distance(start, decoded[i]) >= total * 0.10)
+    stable = next(i for i in range(middle + 1, end + 1) if distance(finish, decoded[i]) <= total * 0.05)
+    shutil.copyfile(names[middle], folder / f"{phase}.png")
+    with (folder / "sheet-timing.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("phase", "video_frame", "presentation_seconds"))
+        initial = "closed" if phase == "opening" else "open"
+        for checkpoint, i in ((initial, begin), ("onset", onset), (phase, middle), ("stable", stable)):
+            writer.writerow((checkpoint, names[i].name, samples[i]["best_effort_timestamp_time"]))
+    duration = float(samples[stable]["best_effort_timestamp_time"]) - float(samples[onset]["best_effort_timestamp_time"])
+    if duration > 0.75:
+        raise RuntimeError(f"Sheet {phase} took {duration * 1000:.0f} ms to settle after motion began")
+    return distinct_changes(decoded[onset - 1:stable + 1])
+
+
+def switch_frames(folder, names, samples):
+    marker = next(folder.glob("region_*.png"), None)
+    if marker is None:
+        raise RuntimeError("Missing Switch track bounds")
+    x, y, width, height, viewport = map(int, marker.stem.removeprefix("region_").split("_"))
+
+    def position(path):
+        with Image.open(path) as image:
+            scale = image.width / viewport
+            box = tuple(round(coord * scale) for coord in (x, y, x + width, y + height))
+            track = image.crop(box).convert("L")
+        center = thumb_center(track, inset=max(1, round(2 * scale)))
+        return center / scale if center is not None else None
+
+    before, on, settled = (position(folder / f"{phase}.png") for phase in ("before", "on", "settled"))
+    if (None in (before, on, settled) or on - before < width / 4
+            or abs(settled - before) > 2):
+        raise RuntimeError("Switch track does not show the expected endpoint positions")
+    positions = [position(path) for path in names]
+    reduced = folder.name == "switch-reduced"
+    report = []
+    start_index = 0
+    for start, end, phase in ((before, on, "toggling-on"), (on, settled, "toggling-off")):
+        finish = next((i for i in range(start_index + 1, len(positions))
+                       if positions[i] is not None and abs(positions[i] - end) <= 1.5), None)
+        if finish is None:
+            raise RuntimeError(f"Recording never shows the Switch endpoint for {phase}")
+        begin = next((i for i in range(finish - 1, start_index - 1, -1)
+                      if positions[i] is not None and abs(positions[i] - start) <= 1.5), None)
+        if begin is None:
+            raise RuntimeError(f"Recording never shows the Switch start for {phase}")
+        low, high = sorted((start, end))
+        middle = (low + high) / 2
+        between = [(abs(value - middle), i) for i, value in enumerate(positions[begin + 1:finish], begin + 1)
+                   if value is not None and low + 2 < value < high - 2]
+        seconds = float(samples[finish]["best_effort_timestamp_time"]) - float(samples[begin]["best_effort_timestamp_time"])
+        if reduced:
+            if between:
+                raise RuntimeError(f"Reduced motion still animates the Switch thumb during {phase}")
+        elif between:
+            shutil.copyfile(names[min(between)[1]], folder / f"{phase}.png")
+        else:
+            raise RuntimeError(f"No intermediate Switch thumb position during {phase}")
+        report.append((phase, start, end, len(between), seconds))
+        start_index = finish
+    with (folder / "switch-motion.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("transition", "start_points", "end_points", "intermediate_samples", "sample_gap_seconds"))
+        writer.writerows((phase, f"{start:.2f}", f"{end:.2f}", count, f"{elapsed:.3f}")
+                         for phase, start, end, count, elapsed in report)
+    return sum(count for _, _, _, count, _ in report)
+
+
+def ios_recorder_status(folder):
+    return ROOT / ".nsh" / f"ui-motion-recorder-{folder.name}-light-motion.txt"
+
+
+def wait_for_recording_end(recorder, capture, recording_end, timeout):
+    deadline = time.monotonic() + timeout
+    while not recording_end.is_file() and capture.poll() is None and time.monotonic() < deadline:
+        if recorder.poll() is not None:
+            raise RuntimeError(RECORDING_STOPPED)
+        time.sleep(0.05)
+
+
+def record_ios(device, folder, capture, raw, recording_end):
+    status = ios_recorder_status(folder)
+    log_path = folder / "recorder.log"
+    started = False
+    try:
+        with log_path.open("w") as log:
+            recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(raw)],
+                                        stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 35
+            while recorder.poll() is None and capture.poll() is None and time.monotonic() < deadline:
+                if "Recording started" in log_path.read_text(errors="replace"):
+                    status.write_text("started")
+                    started = True
+                    break
+                time.sleep(0.05)
+            if not started:
+                raise UnusableRecording("iOS recorder did not start within 35 seconds")
+            try:
+                wait_for_recording_end(recorder, capture, recording_end, 60)
+            except RuntimeError as error:
+                raise UnusableRecording("iOS recorder stopped before the gesture settled") from error
+        finally:
+            if recorder.poll() is None:
+                if started:
+                    recorder.send_signal(signal.SIGINT)
+                else:
+                    recorder.kill()
+            try:
+                recorder.wait(timeout=15)
+            except subprocess.TimeoutExpired as error:
+                recorder.kill()
+                recorder.wait()
+                raise UnusableRecording("iOS recorder did not finalize within 15 seconds") from error
+    finally:
+        if not started:
+            status.write_text("unavailable")
+    if not raw.is_file() or raw.stat().st_size == 0:
+        raise UnusableRecording("iOS recorder did not produce a usable video")
+
+
 def record(platform, device, folder, capture):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
     adb = ["adb", "-s", device]
     folder.mkdir(parents=True, exist_ok=True)
-    if platform == "android":
+    recording_end = folder / "settled.png"
+    if platform == "ios":
+        start = time.time()
+        record_ios(device, folder, capture, raw, recording_end)
+    else:
         display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
         (folder / "display.png").write_bytes(display)
         require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
-    start = time.time()
-    if platform == "ios":
-        recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(raw)])
-    else:
+        start = time.time()
         recorder = subprocess.Popen(
             [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
             stdout=subprocess.PIPE, text=True,
         )
-    pid = None
-    try:
-        pid = int(recorder.stdout.readline()) if platform == "android" else None
-        settled = folder / "settled.png"
-        deadline = time.monotonic() + (60 if platform == "ios" else 40)
-        while not settled.is_file() and capture.poll() is None and time.monotonic() < deadline:
-            if recorder.poll() is not None:
-                raise RuntimeError("Simulator recording ended before the gesture settled")
-            time.sleep(0.05)
-    finally:
-        if recorder.poll() is None:
-            if platform == "ios":
-                recorder.send_signal(signal.SIGINT)
-            elif pid is not None:
-                subprocess.run([*adb, "shell", "kill", "-2", str(pid)], check=False)
-            else:
-                recorder.terminate()
+        pid = None
         try:
-            recorder.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            recorder.kill()
-            recorder.wait()
-            raise
-    if platform == "android":
+            pid = int(recorder.stdout.readline())
+            wait_for_recording_end(recorder, capture, recording_end, 40)
+        finally:
+            if recorder.poll() is None:
+                if pid is not None:
+                    subprocess.run([*adb, "shell", "kill", "-2", str(pid)], check=False)
+                else:
+                    recorder.terminate()
+            try:
+                recorder.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                recorder.kill()
+                recorder.wait()
+                raise
         subprocess.run([*adb, "pull", remote, str(raw)], check=True)
         subprocess.run([*adb, "shell", "rm", remote], check=True)
-    if not settled.is_file():
+    if not recording_end.is_file():
         raise RuntimeError(f"Missing settled frame for {folder.name}")
     if not raw.is_file() or raw.stat().st_size == 0:
         raise RuntimeError(f"Simulator did not write a recording for {folder.name}")
@@ -131,6 +355,16 @@ def frames(raw, start):
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
     decoded = [comparable(name) for name in names]
+    if folder.name == "carousel-last-edge":
+        return len(names), {folder.name: carousel_last_edge(folder, decoded)}
+    if folder.name in ("sheet", "sheet-close"):
+        phase = "opening" if folder.name == "sheet" else "closing"
+        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase)}
+
+    if folder.name.startswith("switch-"):
+        for phase in ("before", "on", "settled"):
+            require_visible(comparable(folder / f"{phase}.png"), decoded, phase)
+        return len(names), {folder.name: switch_frames(folder, names, samples)}
     # The iOS recorder's presentation clock can start after the host launch.
     # Match its actual before/held screenshots to video frames so release
     # motion never counts toward the held interval.
@@ -150,45 +384,44 @@ def frames(raw, start):
                     if phases["before"] - 0.25 <= float(sample["best_effort_timestamp_time"]) - first_pts
                     <= phases["released"] + 0.10]
 
-    previous = None
-    changes = 0
-    for frame in selected:
-        if previous is None:
-            previous = frame
-        elif sum(ImageChops.difference(previous, frame).histogram()[17:]) >= 24:
-            changes += 1
-            previous = frame
-    return len(names), changes
+    return len(names), {folder.name: distinct_changes(selected)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", required=True, choices=("android", "ios"))
     parser.add_argument("--device", required=True)
-    parser.add_argument("--case", choices=tuple(GESTURES))
+    available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
+    parser.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
+    junit = output / "native-test.xml"
+    junit.unlink(missing_ok=True)
 
-    components = (args.case,) if args.case else GESTURES.keys()
-    for component in components:
-        folder = output / component
+    selected = selected_cases(CASES, args.case)
+    for case in selected:
+        folder = output / case
         folder.mkdir(exist_ok=True)
-        for phase in (*PHASES, "ready"):
+        if args.platform == "ios":
+            ios_recorder_status(folder).unlink(missing_ok=True)
+        for marker in folder.glob("region_*.png"):
+            marker.unlink()
+        for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
             (folder / f"{phase}.png").unlink(missing_ok=True)
 
-    # Run separately so a simulator recording can start after the native test app is ready
-    # without recording a cold build or the previous test.
+    # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
         sys.executable, str(Path(__file__).resolve()), "--capture",
-        json.dumps([args.platform, args.device, str(output), list(components)]),
+        json.dumps([args.platform, args.device, str(output), selected]),
     ], cwd=ROOT)
     recorded = []
     failures = []
     unusable = []
+    transport_exit = None
     try:
-        pending = set(components)
+        pending = set(selected)
         while pending:
             ready = sorted(component for component in pending if (output / component / "ready.png").is_file())
             if not ready:
@@ -207,51 +440,78 @@ def main():
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                     failures.append(f"{component} recording: {error}")
         if runner.wait(timeout=30):
-            failures.append("Native gesture assertions failed")
+            if args.platform == "android":
+                transport_exit = android_transport_exit(junit, selected, failures)
+            if transport_exit is not None:
+                reason = ("ADB was offline during a native test command" if transport_exit == ANDROID_OFFLINE_EXIT
+                          else "Native tests stopped without confirming an ADB transport failure")
+                unusable.extend([reason, *failures])
+                failures.clear()
+            else:
+                failures.append("Native gesture assertions failed")
     finally:
         if runner.poll() is None:
             runner.terminate()
             runner.wait(timeout=30)
+        if args.platform == "ios":
+            for case in selected:
+                ios_recorder_status(output / case).unlink(missing_ok=True)
 
-    report = [f"# Native gesture motion · {args.platform}", "", f"Device: {args.device}",
-              f"Source: `{revision(ROOT)}`", "", "| Gesture | Video | Frames | Input phases | Distinct changes |",
-              "| --- | --- | --- | --- | --- |"]
+    report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
+              f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
+              "| --- | --- | --- | --- | --- | --- |"]
     for component, raw, start in recorded:
         try:
-            total, changes = frames(raw, start)
+            total, changes_by_case = frames(raw, start)
         except UnusableRecording as error:
             unusable.append(f"{component}: {error}")
             continue
         except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{component} frame analysis: {error}")
             continue
-        report.append(f"| {component} | [Video]({component}/{raw.name}) | "
-                      f"[{total} timestamped frames]({component}/frame-times.csv) | "
-                      f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} |")
-        if changes < 2:
-            failures.append(f"{component} has fewer than two distinct intermediate changes")
+        for case, changes in sorted(changes_by_case.items()):
+            measurements = "—"
+            if case.startswith("switch-"):
+                measurements = f"[Switch travel]({case}/switch-motion.csv)"
+            elif case in ("sheet", "sheet-close"):
+                measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
+            elif case == "carousel-last-edge":
+                measurements = "[Last edge before](carousel-last-edge/before.png) · [After](carousel-last-edge/settled.png)"
+            report.append(f"| {case} | [Video]({component}/{raw.name}) | "
+                          f"[{total} timestamped frames]({component}/frame-times.csv) | "
+                          f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
+            if case not in ("switch-reduced", "carousel-last-edge") and changes < 2:
+                failures.append(f"{case} has fewer than two distinct intermediate changes")
     report += ["", "Review the recording from the before checkpoint through release and settlement.",
                "Frame CSV times are video presentation timestamps. Phase CSV times are host observations.",
-               "Android exposes the continuous input in the recording. iOS also records a held screenshot."]
+               "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
+               "Sheet opening and closing use independent videos and ordered endpoint references. "
+               "The closing recorder starts with the panel fully open."]
     if failures:
         report += ["", "## Failures", "", *[f"- {failure}" for failure in failures]]
         print("\n".join(failures), file=sys.stderr)
     if unusable:
-        report += ["", "## Recording infrastructure failures", "", *[f"- {failure}" for failure in unusable]]
+        report += ["", "## Capture infrastructure failures", "", *[f"- {failure}" for failure in unusable]]
         print("\n".join(unusable), file=sys.stderr)
     (output / "report.md").write_text("\n".join(report) + "\n")
-    return 1 if failures else RETRYABLE_CAPTURE_EXIT if unusable else 0
+    if failures:
+        return 1
+    if transport_exit is not None:
+        return transport_exit
+    return RETRYABLE_CAPTURE_EXIT if unusable else 0
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--capture"]:
-        platform, device, root, components = json.loads(sys.argv[2])
+        platform, device, root, selected = json.loads(sys.argv[2])
         captures = []
-        for component in components:
-            route = next(case for case in cases() if case.component == component)
-            state = GESTURES[component]
-            captures.append((Case(state, route.path, route.label, route.ready, state, True), "phone", "light",
-                             Path(root) / component / "settled.png"))
-        capture_native(platform, captures, device, motion=True)
+        routes = {case.name: case for case in cases()}
+        for key in selected:
+            component, state = CASES[key]
+            route = routes[component]
+            captures.append((Case(key, route.path, route.label, route.ready, state, True), "phone", "light",
+                             Path(root) / key / "settled.png"))
+        capture_native(platform, captures, device, motion=True,
+                       junit=Path(root) / "native-test.xml" if platform == "android" else None)
     else:
         raise SystemExit(main())

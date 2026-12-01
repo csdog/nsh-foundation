@@ -172,7 +172,15 @@ jobs:
         run: |
           args=("$BASELINE_MODE" --platform "$BASELINE_PLATFORM" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
           if [[ -n "$BASELINE_CASE" ]]; then
-            args+=(--case "$BASELINE_CASE")
+            IFS=, read -r -a cases <<< "$BASELINE_CASE"
+            for fixture in "${cases[@]}"; do
+              IFS=$' \t' read -r fixture <<< "$fixture"
+              if [[ -z "$fixture" ]]; then
+                echo '::error::The static case list contains an empty selector.'
+                exit 1
+              fi
+              args+=(--case "$fixture")
+            done
           fi
           if [[ -n "$BASELINE_COMPONENT" ]]; then
             args+=(--component "$BASELINE_COMPONENT")
@@ -217,34 +225,55 @@ jobs:
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
-              result=0
-              python scripts/ui-baseline/native_motion.py --platform android --device "$device" "${args[@]}" || result=$?
-              state=$(adb -s "$device" get-state 2>/dev/null || true)
-              if [[ "$result" == 75 || ("$result" != 0 && "$state" != device && "$device" == emulator-5554) ]]; then
+              capture_android_motion() {
+                local guest_log=target/ui-motion/android/android-logcat.log
+                guest_log_available=0
+                result=0
+                python scripts/ui-baseline/native_motion.py --platform android --device "$device" "${args[@]}" || result=$?
+                if [[ "$result" != 0 ]]; then
+                  # NSH stops its host during teardown, so its later PID cannot diagnose a disconnect.
+                  mkdir -p target/ui-motion/android
+                  if timeout 10 adb -s "$device" logcat -d -t 3000 -v threadtime -b crash -b events -b main -b system \
+                    AndroidRuntime:E DEBUG:E libc:F ActivityManager:I ActivityTaskManager:I nsh:V RustStdoutStderr:V \
+                    am_proc_start:I am_proc_died:I am_kill:I am_crash:I am_anr:I lmkd:I adbd:I '*:S' \
+                    > "$guest_log" 2>&1 && [[ -s "$guest_log" ]]; then
+                    guest_log_available=1
+                  fi
+                  if [[ "$result" == 76 || "$result" == 77 ]] &&
+                    grep -Eq '(AndroidRuntime|DEBUG|am_crash|am_anr)[[:space:]]*:.*com\.longbridge\.nsh\.host|(nsh|RustStdoutStderr)[[:space:]]*:.*panicked at' "$guest_log"; then
+                    echo '::warning::Android guest logs indicate a host crash. Keeping the capture failure.'
+                    result=1
+                  fi
+                fi
+              }
+              capture_android_motion
+              state=$(adb -s "$device" get-state 2>&1 || true)
+              case "$state" in
+                'adb: device offline'|"adb: device '$device' not found") state=offline ;;
+              esac
+              # A still-offline emulator cannot supply guest logs before the managed restart.
+              if [[ "$result" == 76 && "$state" == device && "$guest_log_available" != 1 ]]; then
+                echo '::warning::Android transport recovery on a connected device requires guest logs.'
+                result=1
+              fi
+              # Exit 76 carries an explicit offline error. Exit 77 needs an offline device now.
+              if [[ "$result" == 75 || ("$result" == 76 && "$state" == device) ||
+                (("$result" == 76 || "$result" == 77) && "$state" == offline && "$device" == emulator-5554) ]]; then
                 echo '::warning::Retrying Android capture once after a recording or emulator infrastructure failure.'
                 mv target/ui-motion/android target/ui-motion/android-first-attempt
                 mkdir -p target/ui-motion/android
                 first=target/ui-motion/android/first-attempt
                 mv target/ui-motion/android-first-attempt "$first"
                 cp "$RUNNER_TEMP/nsh-emulator.log" "$first/emulator.log"
-                if [[ "$state" == device ]]; then
-                  adb -s "$device" shell am force-stop com.google.android.apps.nexuslauncher
-                else
-                  adb -s "$device" emu kill || true
-                  read -r old_pid < "$RUNNER_TEMP/nsh-emulator.pid"
-                  kill "$old_pid" 2>/dev/null || true
-                  for ((elapsed=0; elapsed<20; elapsed++)); do
-                    if ! kill -0 "$old_pid" 2>/dev/null; then break; fi
-                    sleep 1
-                  done
-                  if kill -0 "$old_pid" 2>/dev/null; then
-                    echo '::error::The previous Android emulator did not exit.'
-                    exit "$result"
-                  fi
+                if [[ "$state" != device && "$device" == emulator-5554 ]]; then
+                  bash scripts/ui-baseline/boot-android.sh --stop
                   bash scripts/ui-baseline/boot-android.sh
+                  # Keep the built APK but let nsh test reinstall it on the restarted emulator.
+                  rm -f .nsh/test/android/installed
+                elif [[ "$result" == 75 && "$state" == device ]]; then
+                  adb -s "$device" shell am force-stop com.google.android.apps.nexuslauncher
                 fi
-                result=0
-                python scripts/ui-baseline/native_motion.py --platform android --device "$device" "${args[@]}" || result=$?
+                capture_android_motion
               fi
               if [[ "$result" != 0 ]]; then
                 cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/emulator.log
@@ -255,7 +284,18 @@ jobs:
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
                 brew install ffmpeg
               fi
-              python scripts/ui-baseline/native_motion.py --platform ios --device "${MOTION_DEVICE:-iPhone 16 Pro Max}" "${args[@]}"
+              device="${MOTION_DEVICE:-iPhone 16 Pro Max}"
+              result=0
+              python scripts/ui-baseline/native_motion.py --platform ios --device "$device" "${args[@]}" || result=$?
+              if [[ "$result" == 75 ]]; then
+                echo '::warning::Retrying iOS capture once after a recording infrastructure failure.'
+                mv target/ui-motion/ios target/ui-motion/ios-first-attempt
+                mkdir -p target/ui-motion/ios
+                mv target/ui-motion/ios-first-attempt target/ui-motion/ios/first-attempt
+                result=0
+                python scripts/ui-baseline/native_motion.py --platform ios --device "$device" "${args[@]}" || result=$?
+              fi
+              exit "$result"
               ;;
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac

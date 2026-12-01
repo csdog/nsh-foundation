@@ -150,11 +150,26 @@ impl Button {
     }
 
     pub fn on_press(self, press: impl Fn() + 'static) -> View {
-        self.surface().on_press(press)
+        self.press_surface().on_press(press)
+    }
+
+    fn press_surface(self) -> View {
+        // Compound triggers use the public surface and keep their popup anchor fixed.
+        let disabled = self.disabled.clone();
+        let loading = self.loading.clone();
+        self.surface().active(move |style| {
+            style.translate_y(move || {
+                px(if disabled.get() || loading.get() {
+                    0.0
+                } else {
+                    1.0
+                })
+            })
+        })
     }
 
     pub fn href(self, href: &'static str) -> View {
-        self.surface()
+        self.press_surface()
             .role(AccessibilityRole::Link)
             .on_press(move || {
                 let _ = open_url(href);

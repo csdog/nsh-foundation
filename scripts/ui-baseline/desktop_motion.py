@@ -5,15 +5,18 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
 import re
+import shutil
 import struct
 import subprocess
+import sys
 from threading import Event
 import time
 
 from PIL import Image, ImageChops, ImageGrab
 
-from animation import DESKTOP_CASES
+from animation import DESKTOP_CASES, component_list, drawer_pose, sheet_pose, windows_drawer_pose_gap
 from index import write
+from motion_samples import thumb_center
 from run import ROOT, capture_native, cases, revision
 
 
@@ -21,7 +24,12 @@ TRANSITIONS = {
     "drawer": (("before", "opening", "open"), ("open", "closing", "settled")),
     "switch": (("before", "toggling-on", "on"), ("on", "toggling-off", "settled")),
     "carousel": (("before", "moving", "settled"),),
+    "sheet": (("before", "opening", "open"), ("open", "closing", "settled")),
 }
+
+
+class SheetSamplingGap(RuntimeError):
+    """Windows sampled backdrop and panel motion on opposite sides of a gap."""
 
 
 def window_capture(platform, title):
@@ -133,15 +141,69 @@ def record(platform, captures, stopped):
                         raise RuntimeError(f"The desktop display does not match {native}")
             recordings.append((frames, times, settled.with_name(f"{middle}.png"), box))
     # Encode after sampling so GIF generation cannot delay the next input.
+    sampling_gaps = []
     for recording in recordings:
-        select_middle(*recording)
+        try:
+            select_middle(*recording, platform)
+        except SheetSamplingGap as error:
+            sampling_gaps.append(str(error))
+    if sampling_gaps:
+        raise SheetSamplingGap("\n".join(sampling_gaps))
 
 
 def distance(a, b):
     return sum(level * count for level, count in enumerate(ImageChops.difference(a, b).histogram()))
 
 
-def select_middle(frames, times, destination, box):
+def select_sheet_middle(frames, times, destination, platform):
+    opening = destination.stem == "opening"
+    closed = frames[0 if opening else -1]
+    opened = frames[-1 if opening else 0]
+    light, _, _ = sheet_pose(closed)
+    dark, white, full_edge = sheet_pose(opened)
+    dimming = light - dark
+    if full_edge is None or dimming < 32:
+        raise RuntimeError("Open sheet must have a panel and a dimmed backdrop")
+
+    # The backdrop and the panel use different easing and durations. Rank
+    # real poses by backdrop progress and require the panel to still be
+    # translated and visibly fading, so a shade change alone cannot pass.
+    target = 0.70 if opening else 0.16
+    candidates = []
+    observed = []
+    for i, frame in enumerate(frames[1:-1], 1):
+        shade, panel, edge = sheet_pose(frame)
+        progress = (light - shade) / dimming
+        backdrop_moving = 0.08 < progress < 0.94
+        panel_moving = (edge is not None and 2 < edge - full_edge <= frame.width / 20
+                        and shade < panel < white - 2)
+        observed.append((times[i], progress, backdrop_moving, panel_moving))
+        if backdrop_moving and panel_moving:
+            candidates.append((abs(progress - target), i))
+    if not candidates:
+        if platform == "windows":
+            ordered = observed if opening else observed[::-1]
+            for (first, _, backdrop, panel), (second, progress, _, moving_panel) in zip(ordered, ordered[1:]):
+                gap = abs(second - first)
+                # A 60 Hz display can render intermediate poses between these
+                # two grabs. Both effects were visible, on adjacent samples.
+                if 2 / 60 <= gap <= 0.120 and backdrop and not panel and progress >= 0.94 and moving_panel:
+                    raise SheetSamplingGap(
+                        f"{destination.name}: sampled partial backdrop and moving panel on adjacent "
+                        f"frames {gap * 1000:.0f} ms apart without observing both together"
+                    )
+        raise RuntimeError(f"No translated and fading intermediate sheet frame in {destination}")
+    candidates.sort()
+    frames[candidates[0][1]].save(destination)
+    # Keep a few nearby full-resolution poses for comparison to a reference
+    # acquired on a different display tick. Video previews remain diagnostic.
+    samples = destination.parent / "samples" / destination.stem
+    samples.mkdir(parents=True, exist_ok=True)
+    for _, i in candidates[1:4]:
+        frames[i].save(samples / f"{i}.png")
+
+
+def select_middle(frames, times, destination, box, platform):
     preview = [frame.resize((320, 225)) for frame in frames]
     if not preview:
         raise RuntimeError(f"No visible frames for {destination}")
@@ -151,6 +213,9 @@ def select_middle(frames, times, destination, box):
                     loop=0)
     if len(frames) < 3:
         raise RuntimeError(f"No visible animation in {destination}")
+    if destination.parent.name == "sheet":
+        select_sheet_middle(frames, times, destination, platform)
+        return
     if box:
         cropped = [frame.crop(box).convert("L") for frame in frames]
     else:
@@ -159,13 +224,6 @@ def select_middle(frames, times, destination, box):
     if total < 50:
         raise RuntimeError(f"No visible change between the endpoints of {destination}")
     if destination.stem in ("toggling-on", "toggling-off"):
-        def thumb_center(frame):
-            # The thumb is white in the pinned light theme, including while
-            # the background of the track is transitioning.
-            row = frame.height // 2
-            bright = [x for x in range(2, frame.width - 2) if frame.getpixel((x, row)) >= 245]
-            return sum(bright) / len(bright) if bright else None
-
         positions = [thumb_center(frame) for frame in cropped]
         if positions[0] is not None and positions[-1] is not None:
             low, high = sorted((positions[0], positions[-1]))
@@ -198,36 +256,80 @@ def select_middle(frames, times, destination, box):
     if min(scores[best]) < total * 0.07:
         raise RuntimeError(f"No distinct intermediate frame in {destination}")
     frames[best + 1].save(destination)
+    if platform == "windows" and destination.parent.name == "drawer":
+        # Preserve distinct full-resolution poses on both sides of the chosen
+        # frame so comparison can match the approved panel and backdrop.
+        opened = frames[-1 if destination.stem == "opening" else 0]
+        rest, _ = drawer_pose(opened)
+        alternative = []
+        for i, (frame, score) in enumerate(zip(frames[1:-1], scores)):
+            if i == best or min(score) < total * 0.07:
+                continue
+            pose = drawer_pose(frame)
+            if windows_drawer_pose_gap(pose, pose, frame.width, rest) is not None:
+                alternative.append(i)
+        before = [i for i in alternative if i < best][-3:]
+        after = [i for i in alternative if i > best][:3]
+        if before or after:
+            samples = destination.parent / "samples" / destination.stem
+            samples.mkdir(parents=True, exist_ok=True)
+            for i in before + after:
+                frames[i + 1].save(samples / f"{i + 1}.png")
+
+
+def capture_motion(platform, captures):
+    stopped = Event()
+    with ThreadPoolExecutor(max_workers=1) as recorder:
+        recording = recorder.submit(record, platform, captures, stopped)
+        try:
+            capture_native(platform, captures, None, motion=True)
+        finally:
+            stopped.set()
+        recording.result()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "windows"), required=True)
-    parser.add_argument("--case", choices=tuple(DESKTOP_CASES))
+    parser.add_argument("--case", type=lambda value: component_list(value, DESKTOP_CASES))
     args = parser.parse_args()
     output = ROOT / "target" / "ui-motion" / args.platform
     captures = []
     for route in cases():
-        if route.name in DESKTOP_CASES and args.case in (None, route.name):
+        if route.name in DESKTOP_CASES and (not args.case or route.name in args.case):
             folder = output / route.name
             folder.mkdir(parents=True, exist_ok=True)
             for marker in folder.glob("region_*.png"):
                 marker.unlink()
+            for sample in folder.glob("samples/*/*.png"):
+                sample.unlink()
             for phase in DESKTOP_CASES[route.name]:
                 (folder / f"{phase}.png").unlink(missing_ok=True)
                 (folder / f"{phase}.gif").unlink(missing_ok=True)
             captures.append((replace(route, state=f"{route.name}-desktop-motion"),
                              "desktop", "light", folder / "settled.png"))
-    stopped = Event()
-    with ThreadPoolExecutor(max_workers=1) as recorder:
-        recording = recorder.submit(record, args.platform, captures, stopped)
-        try:
-            capture_native(args.platform, captures, None, motion=True)
-        finally:
-            stopped.set()
-        recording.result()
+    first_sheet = output / "first-attempt" / "sheet"
+    recovered_sheet = False
+    try:
+        capture_motion(args.platform, captures)
+    except SheetSamplingGap as error:
+        sheet_capture = next(capture for capture in captures if capture[0].name == "sheet")
+        folder = sheet_capture[-1].parent
+        if first_sheet.exists():
+            shutil.rmtree(first_sheet)
+        first_sheet.parent.mkdir(exist_ok=True)
+        folder.rename(first_sheet)
+        (first_sheet / "sampling-gap.txt").write_text(f"{error}\n", encoding="utf-8")
+        folder.mkdir()
+        print(f"Retrying Windows Sheet capture once: {error}", file=sys.stderr)
+        case, size, theme, settled = sheet_capture
+        capture_motion(args.platform, [(replace(case, state="sheet-desktop-motion-retry"), size, theme, settled)])
+        recovered_sheet = True
 
     report = [f"# {args.platform} animation checkpoints", "", f"Source commit: `{revision(ROOT)}`", ""]
+    if recovered_sheet:
+        report.extend(["Windows Sheet was captured again after a sampling gap.",
+                       "[Initial sampling evidence](first-attempt/sheet/sampling-gap.txt)", ""])
     for case, _, _, settled in captures:
         report.extend([f"## {case.name}", ""])
         for marker in settled.parent.glob("region_*.png"):

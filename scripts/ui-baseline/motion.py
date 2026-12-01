@@ -9,10 +9,11 @@ from time import monotonic
 
 from playwright.async_api import async_playwright
 
+from animation import WEB_CASES, component_list, selected_cases
 from report import write_report
 from run import DESKTOP, FIXED_TIME, HERE, PHONE, ROOT, revision, serve
 
-COMPONENTS = ("drawer", "switch", "carousel")
+COMPONENTS = ("drawer", "switch", "carousel", "sheet")
 CAROUSEL_SETTLE_MS = 750
 
 
@@ -110,6 +111,19 @@ async def switch(page, capture, reduced):
     return None
 
 
+async def wait_for_carousel_slide(page, slide, x):
+    await page.wait_for_function("""({ slide, x }) => {
+        const node = document.querySelector(`[aria-label="Featured places"] [aria-label="${slide}"]`);
+        if (!node || Math.abs(node.getBoundingClientRect().x - x) >= 2) {
+            delete window.nshCarouselStableSince;
+            return false;
+        }
+        const now = performance.now();
+        window.nshCarouselStableSince ??= now;
+        return now - window.nshCarouselStableSince >= 50;
+    }""", arg={"slide": slide, "x": x}, timeout=CAROUSEL_SETTLE_MS)
+
+
 async def carousel(page, capture, reduced):
     region = page.get_by_role("region", name="Featured places")
     first = region.get_by_role("group", name="Slide 1 of 3", exact=True)
@@ -132,16 +146,7 @@ async def carousel(page, capture, reduced):
     await capture("held-later", None, {"x": held})
     released_at = monotonic()
     await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-    await page.wait_for_function("""expected => {
-        const slide = document.querySelector('[aria-label="Featured places"] [aria-label="Slide 2 of 3"]');
-        if (!slide || Math.abs(slide.getBoundingClientRect().x - expected) >= 2) {
-            delete window.nshCarouselStableSince;
-            return false;
-        }
-        const now = performance.now();
-        window.nshCarouselStableSince ??= now;
-        return now - window.nshCarouselStableSince >= 50;
-    }""", arg=start["x"], timeout=CAROUSEL_SETTLE_MS)
+    await wait_for_carousel_slide(page, "Slide 2 of 3", start["x"])
     release_to_settle_ms = round((monotonic() - released_at) * 1000)
     await capture("settled", None, {"x": (await second.bounding_box())["x"],
                                    "release_to_settle_ms": release_to_settle_ms})
@@ -149,22 +154,107 @@ async def carousel(page, capture, reduced):
         raise AssertionError(f"Carousel took {release_to_settle_ms} ms to settle after release")
     if not (start["x"] - early >= 4 and early - held >= 4):
         raise AssertionError(f"Carousel must follow the finger before release: {start['x']}, {early}, {held}")
+
+    previous = region.get_by_role("button", name="Previous slide")
+    await page.evaluate("delete window.nshCarouselStableSince")
+    await press(previous)
+    await wait_for_carousel_slide(page, "Slide 1 of 3", start["x"])
+    await page.evaluate("""() => {
+        delete window.nshCarouselStableSince;
+        document.addEventListener("touchcancel", event => {
+            window.nshCarouselTouchCancelled = event.isTrusted;
+        }, { capture: true, once: true });
+    }""")
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    # Move the native touch viewport less than half a slide before cancelling it.
+    for delta in (12, 24, 36, 48):
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x - delta, "y": y}]})
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    moved = (await first.bounding_box())["x"]
+    await cdp.send("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+    if start["x"] - moved < 4 or not await page.evaluate("window.nshCarouselTouchCancelled === true"):
+        raise AssertionError("Carousel cancellation did not reach Chromium during an active swipe")
+    await wait_for_carousel_slide(page, "Slide 1 of 3", start["x"])
+    if not await previous.is_disabled():
+        raise AssertionError("A cancelled Carousel swipe changed the selected slide")
     return None
+
+
+async def sheet(page, capture, reduced):
+    trigger = page.get_by_test_id("sheet-profile-trigger").first
+    panel = page.get_by_test_id("sheet-panel")
+    overlay = page.get_by_test_id("sheet-overlay")
+    await trigger.scroll_into_view_if_needed()
+    await page.clock.pause_at(await page.evaluate("Date.now()") + 40)
+    elapsed = 0
+
+    async def sample(phase, delta=0):
+        nonlocal elapsed
+        if delta:
+            await page.clock.run_for(delta)
+            elapsed += delta
+        values = {"panels": await panel.count()}
+        if values["panels"]:
+            box = await panel.bounding_box()
+            values.update(x=box["x"], right=box["x"] + box["width"],
+                          panel_opacity=float(await panel.evaluate("node => getComputedStyle(node).opacity")),
+                          overlay_opacity=float(await overlay.evaluate("node => getComputedStyle(node).opacity")))
+        await capture(phase, elapsed, values)
+        return values
+
+    await sample("before")
+    await press(trigger)
+    first = await sample("open" if reduced else "opening-first", 32)
+    if reduced:
+        if abs(first["right"] - DESKTOP[0]) > 1 or min(first["panel_opacity"], first["overlay_opacity"]) < 0.99:
+            raise AssertionError("Reduced motion must show the sheet without sliding or fading")
+        await page.keyboard.press("Escape")
+        if (await sample("settled", 32))["panels"]:
+            raise AssertionError("Reduced motion must close the sheet without a slide")
+        return
+    middle = await sample("opening-middle", 64)
+    opened = await sample("open", 224)
+    if not opened["x"] + 1 < middle["x"] < first["x"] - 1 or abs(opened["right"] - DESKTOP[0]) > 1:
+        raise AssertionError(f"Sheet must slide inward and settle at the right edge: {first}, {middle}, {opened}")
+    if not (0 <= first["panel_opacity"] < middle["panel_opacity"] < opened["panel_opacity"]
+            and 0 <= first["overlay_opacity"] < middle["overlay_opacity"] <= opened["overlay_opacity"]
+            and min(opened["panel_opacity"], opened["overlay_opacity"]) >= 0.99):
+        raise AssertionError("Sheet and backdrop must fade in during entry")
+    await page.keyboard.press("Escape")
+    closing = await sample("closing", 80)
+    if closing["x"] <= opened["x"] + 1 or not 0 < closing["overlay_opacity"] < opened["overlay_opacity"]:
+        raise AssertionError(f"Sheet must slide outward and fade during closing: {closing}")
+    if (await sample("settled", 240))["panels"]:
+        raise AssertionError("The closing sheet must unmount")
+    await press(trigger)
+    await page.clock.run_for(96)
+    elapsed += 96
+    interrupted = (await panel.bounding_box())["x"]
+    await page.keyboard.press("Escape")
+    reversing = await sample("reversing", 80)
+    if reversing["x"] <= interrupted + 1:
+        raise AssertionError("Closing during entry must reverse the sheet's movement")
+    await page.clock.run_for(240)
+    if await panel.count():
+        raise AssertionError("The interrupted sheet must unmount")
 
 
 async def run(args):
     rows = []
+    requested = set(selected_cases(WEB_CASES, args.case))
     async with async_playwright() as playwright:
         with serve(args.site.resolve()) as origin:
             browser = await playwright.chromium.launch(env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf")})
-            for component in args.case or COMPONENTS:
+            for component in COMPONENTS:
                 for reduced in ((False,) if component == "carousel" else (False, True)):
+                    name = f"{component}-{'reduced' if reduced else 'normal'}"
+                    if name not in requested:
+                        continue
                     dimensions = PHONE if component == "carousel" else DESKTOP
                     page = await browser.new_page(viewport=dict(zip(("width", "height"), dimensions)),
                         has_touch=component == "carousel", locale="en-US", timezone_id="UTC",
                         reduced_motion="reduce" if reduced else "no-preference")
                     page.set_default_timeout(7000)
-                    name = f"{component}-{'reduced' if reduced else 'normal'}"
                     profile = "phone" if component == "carousel" else "desktop"
                     folder = args.output / name
                     folder.mkdir(parents=True, exist_ok=True)
@@ -202,14 +292,15 @@ async def run(args):
         "baseline": "逐帧行为断言", "shadcn": "—", "renderer": renderer, "build": ""}, rows, [])
 
 
-SCENARIOS = {"drawer": drawer, "switch": switch, "carousel": carousel}
+SCENARIOS = {"drawer": drawer, "switch": switch, "carousel": carousel, "sheet": sheet}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion/web")
-    parser.add_argument("--case", action="append", choices=COMPONENTS)
+    parser.add_argument("--case", action="extend",
+                        type=lambda value: component_list(value, (*COMPONENTS, *WEB_CASES)))
     return asyncio.run(run(parser.parse_args()))
 
 

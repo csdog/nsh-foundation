@@ -37,10 +37,17 @@ def plan():
             raise SystemExit("An exact component slug is required")
         requested[component] = set(PLATFORMS if platform == "all" else (platform,))
     else:
-        if platform not in PLATFORMS:
+        selected_cases = os.environ["CASE"].strip()
+        device = os.environ["DEVICE"]
+        if platform == "all" and mode == "review" and selected_cases and not device:
+            for target in PLATFORMS:
+                matrix.append(dict(platform=target, mode=mode, case=selected_cases,
+                                   component="", device="", suffix=""))
+        elif platform in PLATFORMS:
+            matrix.append(dict(platform=platform, mode=mode, case=selected_cases,
+                               component="", device=device, suffix=""))
+        else:
             raise SystemExit("Select one platform for this mode")
-        matrix.append(dict(platform=platform, mode=mode, case=os.environ["CASE"],
-                           component="", device=os.environ["DEVICE"], suffix=""))
 
     runner = Path(__file__).with_name("run.py")
     for name, platforms in sorted(requested.items()):

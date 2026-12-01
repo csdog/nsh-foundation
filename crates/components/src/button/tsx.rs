@@ -44,7 +44,7 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
         .disabled(props.disabled)
         .loading(props.loading)
         .child(props.children)
-        .surface()
+        .press_surface()
         .optional_label(props.accessibility_label)
         .on_press(move || cx.emit(ButtonEvent::Press))
 }

@@ -3,12 +3,129 @@ import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 for (const fixture of cases) {
   test(fixture.name, async () => {
-    const app = await open("../App.tsx", {
+    const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
+      || fixture.state === "switch-mobile-reduced-motion";
+    const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
+    const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
+    const carouselLastEdge = fixture.state === "carousel-last-edge";
+    const popoverEdge = fixture.state === "popover-edge";
+    const buttonDisabled = fixture.state === "button-disabled";
+    const staticFixture = popoverEdge || buttonDisabled;
+    const entry = mobileSwitchMotion
+      ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
+      : staticFixture || carouselLastEdge ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
+    const app = await open(entry, {
       ...windowSize,
-      reducedMotion: !fixture.motion,
+      reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && !fixture.mobile ? {} : { clock: { time: clockTime } }),
+      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge)
+        ? {} : { clock: { time: clockTime } }),
+      ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
+    const frame = async (phase: string) => {
+      await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
+    };
+    const beginGesture = async (before = "before") => {
+      if (!fixture.motion) return true;
+      await frame("ready");
+      if (fixture.platform === "ios") {
+        const uri = `asset:/.nsh/ui-motion-recorder-${fixture.name}.txt`;
+        const deadline = Date.now() + 55000;
+        let started = false;
+        // This script runs on the host, so the test VM can read the recorder's status.
+        while (Date.now() < deadline) {
+          const status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+          if (status === "started") {
+            started = true;
+            break;
+          }
+          if (status === "unavailable") return false;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        if (!started) throw new Error("No status from the iOS motion recorder");
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      } else {
+        await app.wait(2500);
+      }
+      await frame(before);
+      return true;
+    };
+    if (carouselLastEdge) {
+      const carousel = "role:region[Featured places]";
+      const next = `${carousel} >> role:button[Next slide]`;
+      const previous = `${carousel} >> role:button[Previous slide]`;
+      const last = `${carousel} >> role:group[Slide 3 of 3] >> text:Forest`;
+      await app.waitFor(next);
+      await app.press(next);
+      await app.waitUntil(() => app.enabled(previous) && app.enabled(next));
+      await app.wait(500);
+      if (!await beginGesture("last-edge-setup")) return;
+      await app.press(next);
+      await app.waitUntil(() => app.shows(next) && !app.enabled(next));
+      await app.waitFor(last);
+      await app.wait(settleMs);
+      // Use the stationary region to place the finger inside the native track.
+      const target = app.layout(carousel);
+      if (!target || target.clipped || target.hidden || target.width <= 96) {
+        throw new Error(`Cannot target the visible Carousel viewport: ${JSON.stringify(target)}`);
+      }
+      await frame("before");
+      await app.drag(carousel, { x: -48 });
+      await app.wait(settleMs);
+      if (!app.shows(next) || app.enabled(next)) throw new Error("Outward swipe left the last slide");
+      await app.screenshot(fixture.output);
+      return;
+    }
+    if (mobileSwitchMotion) {
+      const root = "id:switch-motion-viewport";
+      const control = `${root} >> role:switch[Notifications]`;
+      await app.waitFor(`${root} >> text:Off`);
+      await app.waitFor(control);
+      const track = app.layout(control);
+      const viewport = app.layout(root);
+      if (!track || track.hidden || track.clipped || !viewport || viewport.width <= 0) {
+        throw new Error(`Cannot locate the visible Switch track: ${JSON.stringify({ track, viewport })}`);
+      }
+      const { x, y, width, height } = track;
+      await frame(`region_${[x, y, width, height, viewport.width].map(Math.round).join("_")}`);
+      if (!await beginGesture()) return;
+      await app.press(control);
+      await app.waitFor(`${root} >> text:On`);
+      await app.wait(500);
+      await frame("on");
+      await app.press(control);
+      await app.waitFor(`${root} >> text:Off`);
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      return;
+    }
+    if (popoverEdge) {
+      const trigger = "role:button[End]";
+      const dialog = "role:dialog[Aligned to end]";
+      await app.waitFor(`id:popover-edge-${fixture.theme}`);
+      await app.waitFor(trigger);
+      await app.press(trigger);
+      await app.waitFor(dialog);
+      const anchor = app.layout(trigger);
+      const popup = app.layout(dialog);
+      if (!anchor || anchor.clipped || !popup || popup.clipped || popup.y < 0 || popup.y + popup.height > anchor.y) {
+        throw new Error("The bottom-edge popover must flip above its trigger");
+      }
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      return;
+    }
+    if (buttonDisabled) {
+      const disabled = `id:button-disabled-${fixture.theme} >> role:button[Unavailable]`;
+      await app.waitFor(disabled);
+      const bounds = app.layout(disabled);
+      if (!bounds || bounds.hidden || bounds.clipped || app.enabled(disabled)) {
+        throw new Error("Unavailable Button must be visible and disabled");
+      }
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      return;
+    }
     await app.waitFor("id:drawer-docs-scroll");
     if (fixture.theme === "dark") {
       await app.press("role:button[Theme]");
@@ -44,21 +161,12 @@ for (const fixture of cases) {
       }
     }
     await app.waitFor(`id:${fixture.ready}`);
-    const frame = async (phase: string) => {
-      await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
-    };
+    const card = `role:region[${fixture.preview}]`;
     const motionRegion = async (selector: string) => {
       const layout = app.layout(selector);
       if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
       const { x, y, width, height } = layout;
       await frame(`region_${[x, y, width, height].map(Math.round).join("_")}`);
-    };
-    const beginGesture = async () => {
-      if (!fixture.motion) return;
-      await frame("ready");
-      // The iOS simulator can take several seconds to start its video encoder.
-      await app.wait(fixture.platform === "ios" ? 15000 : 2500);
-      await frame("before");
     };
     const gesture = async (selector: string, by: { x?: number; y?: number }) => {
       if (fixture.motion && fixture.platform === "ios") {
@@ -74,7 +182,52 @@ for (const fixture of cases) {
       }
       if (fixture.motion) await frame("released");
     };
+    const assertSettledAt = async (selector: string, start: { x: number; y: number }) => {
+      await app.waitUntil(() => {
+        const end = app.layout(selector);
+        return !!(end && !end.hidden && Math.abs(end.x - start.x) <= 4
+          && Math.abs(end.y - start.y) <= 4);
+      });
+    };
     switch (fixture.state) {
+      case "sheet-desktop-motion":
+      case "sheet-desktop-motion-retry":
+      case "sheet-close-mobile-motion":
+      case "sheet-mobile-motion": {
+        const trigger = "role:region[Sheet demo] >> id:sheet-profile-trigger";
+        const panel = "id:sheet-panel";
+        const dialog = "role:dialog[Edit profile]";
+        // Shift the actual input relative to the sampler on a Windows retry.
+        const beforeInput = fixture.state === "sheet-desktop-motion-retry" ? 830 : 800;
+        await app.waitFor(trigger);
+        if (fixture.mobile) {
+          if (!mobileSheetClose && !await beginGesture()) return;
+        } else {
+          await frame("before");
+          await app.wait(beforeInput);
+        }
+        await app.press(trigger);
+        await app.waitFor(dialog);
+        await app.waitFor(panel);
+        await app.waitUntil(() => {
+          const edge = app.layout(panel);
+          const backdrop = app.layout("id:sheet-overlay");
+          return !!(edge && backdrop && !edge.hidden
+            && Math.abs(edge.x + edge.width - backdrop.x - backdrop.width) <= 2);
+        });
+        if (fixture.mobile && !mobileSheetClose) break;
+        await app.wait(500);
+        if (mobileSheetClose) {
+          if (!await beginGesture()) return;
+        } else {
+          await frame("open");
+        }
+        await app.wait(beforeInput);
+        await app.press("id:sheet-corner-close");
+        await app.waitFor(panel, { state: "gone" });
+        if (mobileSheetClose) await app.waitFor(dialog, { state: "gone" });
+        break;
+      }
       case "drawer-desktop-motion": {
         const dialog = "role:dialog[Pick a delivery time]";
         await frame("before");
@@ -108,10 +261,30 @@ for (const fixture of cases) {
         const carousel = "role:region[Featured places]";
         const first = `${carousel} >> role:group[Slide 1 of 3]`;
         const next = `${carousel} >> role:group[Slide 2 of 3]`;
+        const last = `${carousel} >> role:group[Slide 3 of 3]`;
         const previous = `${carousel} >> role:button[Previous slide]`;
+        const forward = `${carousel} >> role:button[Next slide]`;
         await app.waitFor(first);
         const start = app.layout(first);
         if (!start || app.enabled(previous)) throw new Error("Carousel did not start on the first slide");
+        await app.drag(first, { x: 48 });
+        await app.wait(500);
+        await assertSettledAt(first, start);
+        if (app.enabled(previous)) throw new Error("Outward drag advanced the first slide");
+        // On Linux and Windows the driver finds the slide's parent scroll
+        // view and injects a native wheel event along its axis.
+        const wheelTo = async (from: string, delta: number, to: string) => {
+          await app.scroll(from, delta);
+          await app.wait(500);
+          await assertSettledAt(to, start);
+        };
+        await wheelTo(first, -70, first);
+        await wheelTo(first, 70, next);
+        await wheelTo(next, 70, last);
+        await wheelTo(last, 70, last);
+        if (app.enabled(forward)) throw new Error("Outward wheel input advanced the last slide");
+        await wheelTo(last, -70, next);
+        await wheelTo(next, -70, first);
         await motionRegion(first);
         await frame("before");
         await app.wait(800);
@@ -132,6 +305,41 @@ for (const fixture of cases) {
         await app.press("role:switch[Notifications]");
         await app.waitFor("role:region[Switch composition] >> text:On");
         break;
+      case "button-activated":
+        await app.press(`${card} >> role:button[Save]`);
+        await app.waitFor(`${card} >> text:Saved.`);
+        break;
+      case "tabs-analytics":
+        await app.press(`${card} >> role:tab[Analytics]`);
+        await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);
+        break;
+      case "tabs-focused":
+        await app.press(`${card} >> role:tab[Overview]`);
+        await app.keyboard.press("right");
+        await app.waitFor(`${card} >> text:You have 12 active projects and 3 pending tasks.`);
+        await app.wait(settleMs);
+        await app.screenshot(fixture.output);
+        // Activating after the screenshot proves the arrow key moved focus while selection stayed put.
+        await app.keyboard.press("enter");
+        await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);
+        return;
+      case "popover-open": {
+        const dialog = "role:dialog[Dimensions]";
+        await app.press(`${card} >> role:button[Open popover]`);
+        await app.waitFor(dialog);
+        if (fixture.platform === "windows") {
+          // Shift+Tab leaves the first field for the trigger while the popover stays open.
+          await app.keyboard.press("shift+tab");
+          await app.wait(settleMs);
+          await app.waitFor(dialog);
+          await app.screenshot(fixture.output);
+          // Enter closing the popover verifies the trigger owned focus at capture time.
+          await app.keyboard.press("enter");
+          await app.waitFor(dialog, { state: "gone" });
+          return;
+        }
+        break;
+      }
       case "carousel-next":
         await app.press("role:region[Carousel composition] >> role:button[Next slide]");
         await app.waitFor("role:region[Carousel composition] >> role:group[Slide 2 of 3]");
@@ -144,7 +352,17 @@ for (const fixture of cases) {
         await app.waitFor("id:swipe-trigger");
         await app.press("id:swipe-trigger");
         await app.waitFor("id:drawer-swipe-handle");
-        await beginGesture();
+        if (fixture.motion) {
+          const handle = "id:drawer-swipe-handle";
+          await app.wait(500);
+          const position = app.layout(handle);
+          if (!position) throw new Error("Cannot locate the Drawer swipe handle");
+          // Stay below both distance and velocity dismissal thresholds.
+          await app.drag(handle, { y: 12 });
+          await app.wait(500);
+          await assertSettledAt(handle, position);
+        }
+        if (!await beginGesture()) return;
         await gesture("id:drawer-swipe-handle", { y: 180 });
         await app.waitFor("id:drawer-swipe-handle", { state: "gone" });
         break;
@@ -161,7 +379,16 @@ for (const fixture of cases) {
         const touch = app.layout(firstText);
         const textDistance = touch ? Math.min(200, touch.x + touch.width / 2 - 24) : 0;
         const targetText = start && !start.clipped && !start.hidden && textDistance >= 120;
-        await beginGesture();
+        if (fixture.motion) {
+          const boundaryTarget = targetText ? firstText : firstSlide;
+          const boundaryStart = targetText ? touch : start;
+          if (!boundaryStart) throw new Error("Cannot locate the first Carousel slide");
+          await app.drag(boundaryTarget, { x: 48 });
+          await app.wait(500);
+          await assertSettledAt(boundaryTarget, boundaryStart);
+          if (app.enabled(previous)) throw new Error("Outward swipe advanced the first slide");
+        }
+        if (!await beginGesture()) return;
         await gesture(targetText ? firstText : firstSlide, { x: targetText ? -textDistance : -120 });
         await app.waitUntil(() => {
           if (app.enabled(previous)) return true;
@@ -175,5 +402,6 @@ for (const fixture of cases) {
     await app.wait(settleMs);
     await app.screenshot(fixture.output);
     if (fixture.motion && !fixture.mobile) await app.wait(350);
-  }, fixture.motion ? 90000 : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
+  }, fixture.motion ? (fixture.platform === "ios" ? 120000 : 90000)
+    : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
 }

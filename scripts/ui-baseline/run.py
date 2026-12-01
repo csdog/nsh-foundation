@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from functools import partial
@@ -103,7 +103,90 @@ def serve(site):
             worker.join()
 
 
-async def web_case(page, origin, case, theme, destination):
+async def wait_for_button_translation(page, node, offset):
+    await page.wait_for_function("""({ node, offset }) => {
+        const transform = getComputedStyle(node).transform;
+        const translated = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
+        return Math.abs(translated - offset) <= 0.125;
+    }""", arg={"node": node, "offset": offset})
+
+
+async def check_button_press(page, button, feedback, *, touch, disabled=False, while_held=None):
+    if disabled:
+        await expect(button).to_be_disabled()
+    else:
+        await expect(button).to_be_enabled()
+    if feedback is not None:
+        await expect(feedback).not_to_be_visible()
+    await button.scroll_into_view_if_needed()
+    bounds = await button.bounding_box()
+    if bounds is None:
+        raise AssertionError("The Button must be visible")
+    node = await button.element_handle()
+    await wait_for_button_translation(page, node, 0)
+    x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+    cdp = await page.context.new_cdp_session(page) if touch else None
+    if cdp:
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    else:
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+    try:
+        offset = 0 if disabled else 1
+        await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        await wait_for_button_translation(page, node, offset)
+        held = await button.bounding_box()
+        if held is None or abs(held["y"] - bounds["y"] - offset) > 0.125:
+            raise AssertionError(f"A held Button must move by {offset} CSS pixels: {bounds}, {held}")
+        if feedback is not None:
+            await expect(feedback).not_to_be_visible()
+        if while_held is not None:
+            await while_held()
+    finally:
+        if cdp:
+            await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            await cdp.detach()
+        else:
+            await page.mouse.up()
+    if feedback is not None:
+        if disabled:
+            await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            await expect(feedback).not_to_be_visible()
+        else:
+            await expect(feedback).to_be_visible()
+    await wait_for_button_translation(page, node, 0)
+
+
+async def check_button_link(page, *, touch):
+    card = page.get_by_role("region", name="As Link", exact=True)
+    link = card.get_by_role("link", name="Login", exact=True)
+    probe = await page.evaluate_handle("""() => {
+        const calls = [];
+        const original = window.open;
+        window.open = (url, target) => {
+            calls.push([url, target]);
+            return null;
+        };
+        return { calls, restore: () => { window.open = original; } };
+    }""")
+
+    async def check_held():
+        if await probe.evaluate("probe => probe.calls.length"):
+            raise AssertionError("The Login link opened before pointer release")
+
+    try:
+        await check_button_press(page, link, None, touch=touch, while_held=check_held)
+        await page.wait_for_function("probe => probe.calls.length > 0", arg=probe)
+        calls = await probe.evaluate("probe => probe.calls")
+        href = "https://ui.shadcn.com/docs/components/base/button#as-link"
+        if calls != [[href, "_blank"]]:
+            raise AssertionError(f"The Login link must open its documented URL once: {calls}")
+    finally:
+        await probe.evaluate("probe => probe.restore()")
+        await probe.dispose()
+
+
+async def web_case(page, origin, case, theme, destination, *, touch=False):
     response = await page.goto(origin + case.path, wait_until="load")
     if response is None or not response.ok:
         raise RuntimeError(f"Could not load {case.path}: {response}")
@@ -149,9 +232,43 @@ async def web_case(page, origin, case, theme, destination):
             raise AssertionError("The switch must show keyboard focus")
     elif case.state == "switch-disabled":
         await expect(card.get_by_role("switch", name="Disabled", exact=True)).to_be_disabled()
+    elif case.state == "button-activated":
+        button = card.get_by_role("button", name="Save", exact=True)
+        await button.click()
+        await expect(card.get_by_text("Saved.", exact=True)).to_be_visible()
+        await wait_for_button_translation(page, await button.element_handle(), 0)
+    elif case.state == "button-disabled":
+        await expect(card.get_by_role("button", name="Unavailable", exact=True)).to_be_disabled()
+    elif case.state in ("tabs-analytics", "tabs-focused"):
+        analytics = card.get_by_role("tab", name="Analytics", exact=True)
+        if case.state == "tabs-analytics":
+            await analytics.click()
+            await expect(card.get_by_text("Page views are up 25% compared to last month.", exact=True)).to_be_visible()
+        else:
+            await page.keyboard.press("Tab")
+            await card.get_by_role("tab", name="Overview", exact=True).focus()
+            await page.keyboard.press("ArrowRight")
+            await expect(analytics).to_be_focused()
+            if not await analytics.evaluate("node => node.matches(':focus-visible')"):
+                raise AssertionError("The Analytics tab must show keyboard focus")
+            await expect(card.get_by_text("You have 12 active projects and 3 pending tasks.", exact=True)).to_be_visible()
     elif case.state == "popover-open":
         await card.get_by_role("button", name="Open popover", exact=True).click()
         await expect(page.get_by_role("dialog", name="Dimensions", exact=True)).to_be_visible()
+    elif case.state == "popover-edge":
+        trigger = card.get_by_role("button", name="End", exact=True)
+        await trigger.scroll_into_view_if_needed()
+        bounds = await trigger.bounding_box()
+        viewport = await surface.bounding_box()
+        offset = bounds["y"] + bounds["height"] - (viewport["y"] + viewport["height"] - 12)
+        await surface.evaluate("(node, top) => node.scrollBy({top, behavior: 'instant'})", offset)
+        await trigger.click()
+        popup = page.get_by_role("dialog", name="Aligned to end", exact=True)
+        await expect(popup).to_be_visible()
+        anchor = await trigger.bounding_box()
+        panel = await popup.bounding_box()
+        if panel["y"] + panel["height"] > anchor["y"] or panel["y"] < 0:
+            raise AssertionError("The bottom-edge popover must flip above its trigger")
     clip = None
     if not case.full_page:
         await card.scroll_into_view_if_needed()
@@ -163,7 +280,8 @@ async def web_case(page, origin, case, theme, destination):
             top = max(bounds["y"], viewport["y"])
             bottom = min(bounds["y"] + bounds["height"], viewport["y"] + viewport["height"])
             clip = {"x": bounds["x"], "y": top, "width": bounds["width"], "height": bottom - top}
-    await page.mouse.move(0, 0)
+    if case.state != "button-held":
+        await page.mouse.move(0, 0)
     await page.evaluate("""async () => {
         await document.fonts.ready;
         const images = [...document.images].filter(image => image.getBoundingClientRect().top < innerHeight);
@@ -171,10 +289,32 @@ async def web_case(page, origin, case, theme, destination):
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }""")
     options = dict(path=destination, animations="disabled", caret="hide", scale="css", timeout=20000)
-    if case.full_page or clip:
-        await page.screenshot(**options, clip=clip)
+    if case.state in ("popover-open", "popover-edge"):
+        # The sidebar's runtime scrollbar may still be fading when the overlay is ready.
+        options["style"] = '[data-testid="docs-sidebar"] > .nsh-bar { visibility: hidden; }'
+
+    async def capture():
+        if case.full_page or clip:
+            await page.screenshot(**options, clip=clip)
+        else:
+            await card.screenshot(**options)
+
+    if case.state == "button-held":
+        button = card.get_by_role("button", name="Save", exact=True)
+        feedback = button.locator("xpath=..").get_by_text("Saved.", exact=True)
+        await check_button_press(page, button, feedback, touch=touch, while_held=capture)
+        if not touch:
+            for language in ("Rust", "TSX"):
+                await card.get_by_role("tab", name=language, exact=True).click()
+                await card.get_by_role("button", name="Run example", exact=True).click()
+                await check_button_press(page, button, feedback, touch=False)
+        await check_button_link(page, touch=touch)
     else:
-        await card.screenshot(**options)
+        await capture()
+        if case.state == "button-disabled":
+            button = card.get_by_role("button", name="Unavailable", exact=True)
+            feedback = card.get_by_text(re.compile(r"^Pressed \d+$"))
+            await check_button_press(page, button, feedback, touch=touch, disabled=True)
 
 
 async def capture_web(site, captures, cache):
@@ -211,7 +351,7 @@ async def capture_web(site, captures, cache):
                 try:
                     for case, destination in selected:
                         try:
-                            await web_case(page, origin, case, theme, destination)
+                            await web_case(page, origin, case, theme, destination, touch=profile == "phone")
                         except Exception as error:
                             raise RuntimeError(f"{destination.stem}: {error}") from error
                 finally:
@@ -229,7 +369,7 @@ async def capture_web(site, captures, cache):
             return renderer
 
 
-def capture_native(platform, captures, device, *, motion=False):
+def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -240,7 +380,7 @@ def capture_native(platform, captures, device, *, motion=False):
             "platform": platform,
             "motion": motion,
             "page": case.component, "label": case.label,
-            "ready": case.ready, "state": case.state,
+            "ready": case.ready, "state": case.state, "preview": case.preview,
         }
         for case, _, theme, path in captures
     ]
@@ -259,6 +399,8 @@ def capture_native(platform, captures, device, *, motion=False):
     command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
     if device:
         command += ["--device", device]
+    if junit is not None:
+        command += ["--junit", str(junit)]
     environment = os.environ.copy()
     if platform == "linux":
         environment.update(
@@ -266,7 +408,8 @@ def capture_native(platform, captures, device, *, motion=False):
             FONTCONFIG_FILE=str(HERE / "fonts.conf"),
             XDG_CONFIG_HOME=str(HERE / "linux-config"),
         )
-    subprocess.run(command, cwd=ROOT, env=environment, check=True)
+    subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
+                   stderr=subprocess.STDOUT if diagnostics is not None else None)
 
 
 def compare(reference, actual, destination, *, exact=False):
@@ -433,19 +576,25 @@ def main():
     profiles = PLAN["platforms"][args.platform]
     themes = PLAN["themes"]
     mobile = args.platform in ("android", "ios")
+    native = args.platform != "web"
+    alignment = set(PLAN["alignment_components"])
+    if native:
+        all_cases = [replace(case, required=False) if case.name in alignment else case for case in all_cases]
     if mobile:
         for component, state in (("drawer", "swipe-dismissed"), ("carousel", "swipe-next")):
             route = next(case for case in all_cases if case.name == component)
             name = f"{component}-{state}"
             all_cases.append(Case(name, route.path, route.label, route.ready, name, True))
-    if args.platform == "web":
-        routes = {case.name: case for case in all_cases}
-        for fixture in PLAN["web_cases"]:
-            route = routes[fixture["component"]]
-            all_cases.append(Case(fixture["name"], route.path, route.label, route.ready, state=fixture["name"],
-                                  full_page=fixture.get("full_page", False), variant=fixture["variant"],
-                                  preview=fixture.get("preview", ""), required=fixture.get("required", False),
-                                  reference_state=fixture.get("state", "")))
+    routes = {case.name: case for case in all_cases}
+    planned = PLAN["alignment_cases"] + ([] if native else PLAN["web_cases"])
+    for fixture in planned:
+        if args.platform not in fixture.get("platforms", PLATFORMS):
+            continue
+        route = routes[fixture["component"]]
+        all_cases.append(Case(fixture["name"], route.path, route.label, route.ready, state=fixture["name"],
+                              full_page=fixture.get("full_page", False), variant=fixture["variant"],
+                              preview=fixture.get("preview", ""), required=fixture.get("required", False),
+                              reference_state=fixture.get("state", "")))
     if args.case:
         selected = [case for case in all_cases if any(fnmatch(case.name, pattern) for pattern in args.case)]
     elif args.platform == "web":
@@ -454,7 +603,11 @@ def main():
             f"web/{case.name}-{profile}-{theme}.png" in stored_files for profile in profiles for theme in themes)]
     else:
         defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
-        selected = [case for case in all_cases if case.name in defaults]
+        stored_files = baseline_files(args, baseline_commit)
+        selected = [case for case in all_cases if case.name in defaults or (
+            case.component in alignment and (args.mode == "list" or args.component or any(
+                f"{args.platform}/{case.name}-{profile}-{theme}.png" in stored_files
+                for profile in profiles for theme in themes)))]
     if args.component:
         selected = [case for case in selected if case.component == args.component]
     if not selected and (args.mode != "list" or not args.component):
@@ -489,7 +642,10 @@ def main():
             if args.platform == "web":
                 renderer = asyncio.run(capture_web(args.site.resolve(), capture_pass, output))
             else:
-                capture_native(args.platform, capture_pass, args.device)
+                with log.open("a", encoding="utf-8") as diagnostics:
+                    diagnostics.write(f"[{phase} native test]\n")
+                    diagnostics.flush()
+                    capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")

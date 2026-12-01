@@ -1,0 +1,137 @@
+# UI 与动画基准对齐计划
+
+更新于 2026-12-01。覆盖 Linux、Windows、Android、iOS，以及 Web 的桌面和手机视口。对照 Compose Foundation 的用例定义、采集证据和验收流程。各平台使用自己的已审核基准，跨平台核对逻辑尺寸、布局、状态、输入行为和动画过程。 [Compose Foundation 验收 SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md)
+
+## 当前进度
+
+下表统计基准仓库提交 `eed2acf` 中已发布的 PNG。截图张数记录证据规模。组件覆盖以实际列出的用例和状态为准。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/animations/Index.md)
+
+| 平台 | 静态截图 | 动画帧 | 已发布的动画场景 |
+| --- | ---: | ---: | --- |
+| Web | 316 | 25 | Drawer 普通与减少动态效果、Switch 普通与减少动态效果、Carousel 拖动与吸附 |
+| Linux | 16 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
+| Windows | 16 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
+| Android | 20 | 6 | Drawer 滑动关闭、Carousel 滑动切页 |
+| iOS | 20 | 8 | Drawer 滑动关闭、Carousel 滑动切页，含按住阶段 |
+| 合计 | 388 | 65 | |
+
+- **静态基准**已覆盖 Web 组件主预览及部分交互状态。四个原生端共用八个默认场景，Android 和 iOS 各有两个额外的手势后稳定态。浅色与深色均进入静态矩阵。源码合并后，`main` 的 Web 静态检查已通过。 [静态用例配置](../scripts/ui-baseline/plan.json) · [合并后检查](https://github.com/csdog/nsh-foundation/actions/runs/46641504506)
+- **动画比对**在合并前已通过 Web、Android、iOS 的 Actions 检查。Linux 的固定版本验证通过。Windows 的独立 Actions 采集在最终比对器中重放通过，旧比对器的失败记录保留。 [合并前检查](https://github.com/csdog/nsh-foundation/actions/runs/46625290241) · [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46606413036) · [Windows 采集与复验说明](https://github.com/csdog/nsh-foundation-baselines/pull/3)
+- **五端联合复验**已通过。Web、Linux、Windows、Android 和 iOS 的采集与比对全部成功，运行固定在源码 `028bdcd` 和基准 `eed2acf`。 [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811)
+
+### 本轮候选进度
+
+| 平台 | Button、Tabs、Popover 静态 | Sheet 动画 | Switch 与手势 |
+| --- | --- | --- | --- |
+| Web | 初轮 36 个场景和主题组合逐像素一致，其中 20 张待入库。另有四张 Button 按住态通过定向复拍 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
+| Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
+| Windows | 18 张两轮逐像素一致，待入库。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | 三轮端点一致。采集到的中间姿态仍无法重复，入场关键处一次窗口抓取约耗时 110 毫秒 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
+| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
+| iOS | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 复拍采到有效入场中间帧。首轮入场及两轮关闭都缺有效中间帧 | Switch 两种模式和 Carousel 末张外滑通过两轮，十个检查点已加入草稿 |
+
+基准草稿 PR 已收录五端的 92 张静态截图，以及 Web、Linux、Android、iOS 的 38 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [iOS 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093)
+
+## 实施顺序
+
+| 阶段 | 计划 | 状态与完成条件 |
+| --- | --- | --- |
+| P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
+| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已通过两轮比对，待入库。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
+| P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 及 Android 入场已通过两轮比对。Windows 入场和 Android 关闭均需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
+| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。纵向嵌套轮播与 Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
+| P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | 独立分支已实现 Dialog 和 Dropdown Menu 的四个可选用例。模拟驱动通过，四端实拍待验收。每批提交两轮报告、已批准文件和基准 SHA。 |
+
+P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
+
+| 批次 | 静态对齐范围 | 动画与交互验收 |
+| --- | --- | --- |
+| Dialog、Dropdown Menu | Dialog 展开和关闭按钮聚焦。菜单展开、禁用项及视口边缘定位。 [Compose Dialog](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/dialog/DialogScreenshotTest.kt) · [Compose Dropdown Menu](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/dropdownmenu/DropdownMenuScreenshotTest.kt) | 断言关闭后的焦点恢复。菜单开关和子菜单切换保留交互断言，普通动画先证明有可复拍的中间姿态。 |
+| Select | 占位、选中值、触发器聚焦、选中项对齐。 [Compose Select](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/shared/src/jvmTest/kotlin/com/toutiaoyan/compose/ui/components/select/SelectScreenshotTest.kt) | 断言选择后的值和收起状态，再核对展开和收起过程。 |
+| Checkbox、Input | Checkbox 勾选、未选、禁用和焦点。Input 空值、输入后、禁用、错误和焦点。共用表单预览检查窄视口。 [Compose Android 表单预览](https://github.com/csdog/compose-foundation/blob/d1b1a2c/shadcn/androidApp/src/screenshotTest/kotlin/com/toutiaoyan/compose/ui/screenshots/FoundationPreviewTests.kt) | 断言触屏和键盘输入能触发预期状态，并验证禁用态。实际存在可见过渡的状态再纳入动画采集。 |
+
+原生首批候选用例为 `dialog-open`、`dropdown-menu-open`，以及仅桌面的 `dialog-close-focused`、`dropdown-menu-edge`。Dialog 核对表单初始值及关闭结果，Dropdown Menu 核对禁用项和子菜单选择结果。桌面用关闭后按 Enter 重新打开的结果验证焦点回到触发器，边缘菜单同时断言翻转与视口内定位。每个桌面平台每轮八张，每个移动平台每轮四张。先按平台用同一批用例做两轮采集，待逐像素复验通过后入库。
+
+移动端 Sheet 的中途反向和减少动态效果都需要先验证采样密度。Android 实录在普通 Sheet 入场附近出现 338–488 毫秒的相邻帧间隔，而面板过渡为 200 毫秒。下一批应在相同录屏设置下先用普通动画验证能捕捉中间帧。反向场景由应用中途关闭真实 Sheet，再逐帧检查面板入场、转向和退回。原始帧时间戳有覆盖缺口时，记录为待验证。 [Android 原始录屏](https://github.com/csdog/nsh-foundation/actions/runs/46661798962)
+
+已在独立分支验证采样检查原型。合成 H.264 录屏覆盖了真实缺帧、补帧重复画面和计数错误。Native Shell 0.7 的真实时钟无界面测试确认计数器会更新并按时停止。模拟器试点须确认计数器在原生弹层前后均可见，并在普通 Sheet 录屏中采到中间帧，再启用减少动态效果和反向用例。
+
+Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束时间和画面重复情况。入场关键处一次调用约 110 毫秒，两次相邻采样相隔约 125 毫秒。BitBlt 的采样间隔中位数为 15.8 毫秒，实际窗口图为纯白，未通过端点校验。下一步验证 Windows Graphics Capture 能否直接读取合成帧，并按相同阈值核对端点和帧间隔。两轮都采到可配对的姿态后再审核入库。 [PrintWindow 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) · [BitBlt 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46689992937/artifacts/15514665313)
+
+Android 15 的系统输入命令支持 `ACTION_CANCEL`。候选应从按下到取消使用同一条系统输入路径，并同时核对取消事件、轮播位移和稳定状态。 [Android 15 输入命令源码](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#L611-L658)
+
+Carousel 移动端下一批分别运行 Android 和 iOS，各端一批包含 `carousel,carousel-last-edge,carousel-nested`。保留前两个用例路径，独立保存嵌套用例。内层切页时父层偏移峰值须不超过 3 点，外层滑动时父层至少移动 24 点且最终页索引保持。回放只从实际轨道画面判断位移，记录原始 PTS。首张外滑目前发生在录屏开始前，仅有行为断言。若要在同一 Runner 复用冷构建，两轮须分别启动测试宿主，保留各自退出状态和附件，并将两轮首张切换分别与已发布基准比较。
+
+## PR 协作和测试批次
+
+- Codex 主会话管理源码仓库和基准仓库的全部相关 PR，接续已有 PR，记录目标分支、当前 SHA、审查和 CI 结果。主会话负责建立 PR、合并和发布。
+- 子代理使用 `cursor-pr-roles` 分工，在独立工作区完成实现、验证或独立审查。交接时提供冻结的 SHA、改动范围、验证证据和未解决事项。主会话汇总 Cursor Bugbot 与 Security Review 对当前 SHA 的结论后处理发现。
+- 每个组件先补齐同一批次的相关状态、主题和输入，再集中采集。优先复用已有 Runner、测试驱动、采集脚本和报告。尽量让同一平台的一次构建覆盖批次内的用例，按失败平台或组件定向复验。
+- 共用采集机制、依赖同一实现的用例可进入同一个 PR。静态和动画需要独立审核，或改动有单独的风险与回滚范围时再拆分。冻结一批改动后再推送。新的 PR 提交会取消同一个 PR 上较旧的自动检查。手动采集与发布各自运行，保留独立复拍证据。
+
+## 验收和进度更新
+
+Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后才返回。此时应用定时器尚未推进，随后执行 `clock.runFor(80)` 也无法得到第 80 ms 的动画帧。Windows 0.7.0 的渲染器从自身的运行时间推进动画。两端继续使用原生窗口采样。 [Native Shell 测试时钟说明](https://docs.rs/crate/nsh-testing/0.7.0/source/src/module.rs) · [Windows 渲染时钟源码](https://docs.rs/crate/nsh-platform-windows/0.7.0/source/src/surface.rs)
+
+1. **先定用例。** 记录组件、变体、状态、平台、视口、主题及输入方式，并附固定版本的上游参考。静态截图对比相同状态。动画从同一触发事件或可见状态变化对齐，另有交互断言验证结果。
+2. **采集与审核。** 固定环境和源码 SHA，保留独立的两轮采集。审核静态图的基准、实拍和差异图。动画按 SOP 核对时间轴、位移、遮罩、稳定状态及平台阈值。保存可以复查的报告和附件。
+3. **入库与复验。** 将批准的截图或帧提交到基准仓库，记录基准 SHA。用新的采集对这个 SHA 复验，并在进度中标为「已复验」。记录不适用或受限平台的具体原因。
+
+每次更新进度时补一行，至少填写范围、当前状态、源码与基准 SHA、Actions 证据和缺口。可用状态为「待采集」「待审核」「已入库」「已复验」「受阻」。
+
+| 日期 | 交付 | 当前状态 | 源码 / 基准 | 证据 |
+| --- | --- | --- | --- | --- |
+| 2026-12-01 | 既有 Drawer、Switch、Carousel 动画和桌面原生动画基准 | 已入库，五端已复验 | `028bdcd` / `eed2acf` | [源码 PR #1](https://github.com/csdog/nsh-foundation/pull/1) · [基准 PR #3](https://github.com/csdog/nsh-foundation-baselines/pull/3) · [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811) |
+| 2026-12-01 | 源码 `main` 的 Web 静态验证 | 已复验 | `028bdcd` / `eed2acf` | [Actions 记录](https://github.com/csdog/nsh-foundation/actions/runs/46641504506) |
+| 2026-12-01 | Web 的 Button、Tabs、Popover 静态候选 | 两轮通过，待入库 | `9868ec2` / `eed2acf` | [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) |
+| 2026-12-01 | Linux 的 Button、Tabs、Popover 静态候选 | 16 张通过独立两轮比对。Button 禁用态待复验 | `9868ec2` / `eed2acf` | [Linux 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779613) |
+| 2026-12-01 | Android 的 Button、Tabs、Popover 静态候选 | 14 张通过独立两轮比对。Button 禁用态待复验 | `9868ec2` / `eed2acf` | [Android 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779567) |
+| 2026-12-01 | Windows 的 Button、Tabs、Popover 静态候选 | 15 张通过独立两轮比对。Button 禁用态和浅色 Popover 展开态待复验 | `9868ec2` / `eed2acf` | [Windows 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779675) |
+| 2026-12-01 | Web、Linux 的 Sheet 动画候选 | 两轮通过，待入库 | `9868ec2` / `eed2acf` | [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) |
+| 2026-12-01 | Android 的 Sheet 入场、Switch 普通和减少动态效果 | 11 个检查点两轮通过，最大差异 0.493%，待入库 | `ff8ee0b` / `eed2acf` | [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) |
+| 2026-12-01 | Android Button 禁用态 | 两个主题均完成两轮精确比对，待入库 | `020d4b4` / `eed2acf` | [Android 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46665930119) |
+| 2026-12-01 | Linux Button 禁用态 | 两个主题均完成两轮精确比对，待入库 | `020d4b4` / `eed2acf` | [Linux 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46665929496) |
+| 2026-12-01 | Windows Button 禁用态和 Popover 展开态 | 定向复验中 | `a764817` / `eed2acf` | [Windows 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46670027068) |
+| 2026-12-01 | Android Sheet 入场与关闭合录 | 首轮漏过入场中间帧，复拍遇到模拟器掉线。独立录屏待复验 | `020d4b4` / `eed2acf` | [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46665929443) |
+| 2026-12-01 | Android Carousel 首张切换和末张外滑 | 首张切换基准帧差异均为 0.000%。末张定位断言超时，已改为独立候选 | `020d4b4` / `eed2acf` | [Android 轮播采集](https://github.com/csdog/nsh-foundation/actions/runs/46665861098/job/142707766327) |
+| 2026-12-01 | Windows 原生 Drawer 中间帧 | 用真实实拍回放通过，入场差异为 0.027%，关闭为 0.054%。待新采集复验 | `f9844b5` 采集、`473c967` 比对 / `eed2acf` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46665861098/job/142707766305) |
+| 2026-12-01 | Android、iOS 的 Sheet 与 Carousel 末张外滑 | 已在验证分支启动定向复验 | `be44e13` / `eed2acf` | [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509006) · [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) |
+| 2026-12-01 | Windows Sheet 入场采样 | 两次失败录屏均显示相邻帧漏过有效姿态。已启动严格门槛下的一次同任务补拍 | `9fdbfe2` / `eed2acf` | [失败采集](https://github.com/csdog/nsh-foundation/actions/runs/46665931646) · [补拍复验](https://github.com/csdog/nsh-foundation/actions/runs/46673530533) |
+| 2026-12-01 | iOS 的 Button、Tabs、Popover 静态候选 | 14 张通过独立两轮比对。Button 禁用态待复验 | `9868ec2`、`d1f4cbd` / `eed2acf` | [iOS 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779246) · [Button 禁用态复验](https://github.com/csdog/nsh-foundation/actions/runs/46675256199) |
+| 2026-12-01 | Windows Button 禁用态与 Popover 展开 | 两张 Button 图逐像素一致，待入库。浅色 Popover 仍有光标差异 | `a764817` / `eed2acf` | [Windows 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46670027068) |
+| 2026-12-01 | Windows Popover 展开、触发器键盘焦点 | 两个主题均通过两轮精确比对。浅色加入草稿，深色草稿更新至同一焦点状态 | `e139a9e` / `eed2acf` | [Windows Popover 复验](https://github.com/csdog/nsh-foundation/actions/runs/46676527980) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
+| 2026-12-01 | Android Sheet 关闭与 Carousel 末张外滑 | 两轮交互均通过。Carousel 两个检查点差异为 0.000%，待入库。Sheet 关闭中间帧差异为 28.629%，采样密度待提高 | `be44e13` / `eed2acf` | [Android 定向动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509006) |
+| 2026-12-01 | 源码 PR 当前提交的既有 Web、Linux、Android 动画 | Web 和 Linux 实拍通过回放比对。Android Drawer 采集成功，Carousel 进入输入前测试宿主断开 | `d1f4cbd` / `eed2acf` | [五端 PR 检查](https://github.com/csdog/nsh-foundation/actions/runs/46673990736) |
+| 2026-12-01 | Android 既有 Drawer、Carousel 宿主断开诊断 | 定向复验已启动，失败时保留设备端进程与崩溃日志。活动输入断言和重试条件沿用原规则 | `e7c2b46` / `eed2acf` | [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46678671706) |
+| 2026-12-01 | Windows Sheet 两轮有效实拍 | 两轮各只保留一张有效入场中间帧，遮罩进度分别约为 67% 和 94%，无法配对。三个端点零差异，关闭中间帧差异为 0.225% | `9868ec2`、`9fdbfe2` / `eed2acf` | [首轮采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [最新采集](https://github.com/csdog/nsh-foundation/actions/runs/46673530533) |
+| 2026-12-01 | iOS Sheet、Switch 和 Carousel 末张外滑首轮 | 五段录屏均完成，Switch 与 Carousel 检查通过。Sheet 入场及关闭缺少有效中间帧，关闭转换附近的相邻帧间隔约为 1.18 秒 | `be44e13` / `eed2acf` | [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) |
+| 2026-12-01 | Windows 既有动画复验 | Switch、Carousel 直接通过。Drawer 入场原差异 6.061%，根据面板边框亚像素对齐后，入场 0.035%、关闭 0.014%。人为将内部文字下移七像素时，以 19.400% 的差异失败 | `ff307ae` 采集 / `eed2acf` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46673990736/job/142737817801) |
+| 2026-12-01 | Windows Sheet 采帧间隔诊断 | 单轮定向采集已启动，收集窗口调用耗时、采样间隔和重复画面。当前固定版本尚无 Windows Sheet 基准，该运行只用于分析采集附件 | `ffb400a` / `eed2acf` | [Windows 定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46681413623) |
+| 2026-12-01 | Android 原有动画的 ADB 传输 | Drawer 录屏中途丢失宿主，紧接着 Carousel 启动时 `adb reverse` 回报设备离线。事后查询时 ADB 已恢复，未触发旧重试条件。设备日志记录到 WebSocket 连接重置，未记录应用崩溃 | `e7c2b46` / `eed2acf` | [Android 测试日志](https://github.com/csdog/nsh-foundation/actions/runs/46678671706/job/142753858470) · [设备日志附件](https://github.com/csdog/nsh-foundation/actions/runs/46678671706/artifacts/15508085102) |
+| 2026-12-01 | Android 已确认的 ADB 离线恢复 | 从原生 JUnit 判断运行中的传输故障。明确故障最多恢复一次，保留两次日志。一旦记录到功能断言失败或宿主崩溃，当前设备离线也不能触发重试。已用固定版本 NSH 报告和 14 个模拟工作流场景验证，待 GitHub Actions 实跑 | `12ab5c2` / `eed2acf` | [源码 PR](https://github.com/csdog/nsh-foundation/pull/2) |
+| 2026-12-01 | Android 离线恢复边界 | 本地已补齐同用例随断线缺失结束帧，以及受管模拟器仍离线而无法导出日志的恢复路径。八个模拟流程与三个 JUnit 场景通过，独立复核完成。等待同一批五端检查结束后推送复审 | `6b19521` 本地 / `eed2acf` | [结束帧审查](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4756938253) · [离线日志审查](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4756938274) |
+| 2026-12-01 | Web Button 持续按压 | 独立分支已补齐两视口、两主题的 RSX 按住截图及释放断言，增加 Rust 和 TSX Run 路径，并验证禁用态按下和释放不触发回调。浏览器探测与已有激活态比对通过，已用一次构建启动按住、禁用和激活三个用例的定向复验 | `a98b3a1` / `ff9ce6e` 基准草稿 | [Web Button 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46686517976) |
+| 2026-12-01 | 当前源码 PR 的 Web 动画 | Drawer、Switch、Carousel 的 25 个检查点均与固定基准比对通过，最大像素差异为 0.086% | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Web 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311329) |
+| 2026-12-01 | iOS Button 禁用态 | 浅色与深色均通过两轮逐像素比对，且实拍已确认禁用按钮可见。两张截图已加入基准草稿 | `d1f4cbd` / `eed2acf`，草稿 `33f088d` | [iOS 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46675256199) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
+| 2026-12-01 | 当前源码 PR 的 Web 静态检查 | 默认 Web 静态矩阵已通过 GitHub Actions | `3bf2540` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46684362636) |
+| 2026-12-01 | 当前源码 PR 的 Android 动画 | Drawer 和 Carousel 原生断言均首轮通过，实拍分别捕获五次与九次可见变化。六个检查点与固定基准逐像素一致。本次未触发 ADB 恢复 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311327) |
+| 2026-12-01 | 当前源码 PR 的 Linux 动画 | Drawer、Switch、Carousel 的 13 个检查点均与固定基准比对通过，最大像素差异为 0.037% | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311219) |
+| 2026-12-01 | Windows Sheet 第三轮和采帧诊断 | 三个端点和前两轮均一致。两次回放中，入场分别差 0.620% 和 69.257%，关闭分别差 5.474% 和 2.022%，均未通过 0.5% 门槛。初步定位到 `PrintWindow` 的采样间隔 | `ffb400a` / `eed2acf` | [诊断实拍与 CSV](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) |
+| 2026-12-01 | Web Button 按住态定向通过 | 两个视口和两个主题的按住态均逐像素复拍一致，已加入基准草稿。八个已有禁用和激活组合也与固定基准完全一致。原生按住和动态加载状态仍待实测 | `a98b3a1` / `ff9ce6e`，草稿 `36d598a` | [Button 实跑](https://github.com/csdog/nsh-foundation/actions/runs/46686517976) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
+| 2026-12-01 | Windows Sheet BitBlt 采集试验 | 启动一次定向 Windows 采集，核对原尺寸端点像素和高精度采样间隔。仅在此试验中启用，既有比较阈值照常使用 | `7005616` / `eed2acf` | [定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46689992937) |
+| 2026-12-01 | 当前源码 PR 的 Windows 动画 | 13 个检查点均通过。Drawer 入场与关闭中间帧差异分别为 0.705% 和 0.132%，三个端点逐像素一致 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311950) |
+| 2026-12-01 | Dialog 与 Dropdown Menu 原生静态候选 | 四个可选用例已实现在独立分支。24 个模拟驱动流程、两项反向检查与 TSX 语法构建通过，待原生焦点、布局和两轮像素复验 | `b49b29c` 本地分支 / `36d598a` 基准草稿 | [首批用例与验收](#实施顺序) |
+| 2026-12-01 | 纵向嵌套 Carousel | 独立分支已把录屏分析限定在实际滑轨，避开指标文字。合成 MP4 和 MOV 验证通过，文字变化和无效裁剪会失败。Android、iOS 的真实裁剪坐标和轨道动作待复验 | `a00035bd` 本地分支 / `eed2acf` | [移动端批次与验收](#实施顺序) |
+| 2026-12-01 | 当前 PR 五端已发布动画复验 | Web、Linux、Windows、Android、iOS 的采集及比对全部通过。下一批已整理 Button 按住和 Android 审查修复，待当前提交复验 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [五端复验](https://github.com/csdog/nsh-foundation/actions/runs/46684362619) |
+| 2026-12-01 | iOS Switch 与 Carousel 末张外滑复拍 | 十个检查点两轮均通过，最大差异为 0.174%，已加入草稿。第二轮 Sheet 入场捕获到有效中间帧，关闭仍缺帧，两项尚无可复拍基准 | `be44e13` / `eed2acf`，草稿 `761466e` | [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
+| 2026-12-01 | 纵向嵌套 Carousel 外层滑动 | 原生截图和录屏均须显示 Forest 锚点上移至少 24 点，且录屏时间顺序正确。反向测试和独立复审通过。已启动 Android 三用例的一次实拍以校准坐标，嵌套用例此次先验采集，首张切换与末张外滑按固定基准比对。iOS 松手帧仍待核验 | `1912e47` / `761466e` 基准草稿 | [Android 定向实拍](https://github.com/csdog/nsh-foundation/actions/runs/46694557650) |
+| 2026-12-01 | Button 链接按住反馈 | 对照 Nova 链接样式后修复 1 点位移。新构建通过桌面鼠标和手机触摸断言，松开只触发一次原地址。按住、禁用和激活的 12 张截图通过固定基准比对，独立复审通过 | `9eb3c7f` / `761466e` 基准草稿 | [Cursor 复审](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4757518032) · [Web 定向验证](https://github.com/csdog/nsh-foundation/actions/runs/46694887829) |
+| 2026-12-01 | 新源码 PR 的 Web 验证 | 静态 Actions 通过。25 个已发布动画检查点均通过本地复核，最大像素差异为 0.073% | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46692792150) · [Web 动画实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656280) |
+| 2026-12-01 | Dialog 和 Dropdown Menu 第一次原生采集 | Linux 已启动一次构建和两轮复拍，同时验证四个候选的焦点、菜单边缘定位和子菜单选择。Windows 与移动端按首轮结果分批复验 | `b49b29c` / `761466e` 基准草稿 | [Linux 定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46695409628) |
+| 2026-12-01 | Windows Sheet BitBlt 实测 | 原生交互测试通过。143 次抓取仅记录初始一帧变化，1028×749 的首帧完全为白色，与相同端点差异 5.420%，超过 0.5% 阈值 | `7005616` / `eed2acf` | [Windows 原始试验](https://github.com/csdog/nsh-foundation/actions/runs/46689992937) |
+| 2026-12-01 | 新源码 PR 的 Linux 动画 | 13 个已发布检查点均通过本地回放，最大像素差异为 0.037% | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656648) |
+| 2026-12-01 | Windows Sheet WGC 端点实验 | 首次 MSVC 编译缺少 WinRT Foundation 头文件，修复后已重新启动。先检查 SDK、WGC 与 D3D11，再核对真实 Sheet 的三个稳定端点，保存原始 BGRA、裁剪坐标和时间戳 | `94cf6e0` / `eed2acf` | [首次编译](https://github.com/csdog/nsh-foundation/actions/runs/46696966231) · [WGC 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46697363426) |
+| 2026-12-01 | 新源码 PR 的 Windows 动画 | 13 个已发布检查点均通过本地回放。Drawer 入场和关闭差异分别为 0.427% 和 0.031%，三个端点逐像素一致 | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656226) |
+| 2026-12-01 | 新源码 PR 的 Android 动画 | Drawer 和 Carousel 首轮通过，六个已发布检查点均逐像素一致。Web、Linux、Windows、Android 的实拍全部完成后，iOS 仍在排队 | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656859) |
+
+[静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)

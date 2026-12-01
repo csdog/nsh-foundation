@@ -243,6 +243,8 @@ the Rust demo as a whole.
 
 ## UI baselines and reports
 
+- Track cross-platform coverage, upcoming cases, and verification status in the
+  [UI and animation baseline plan](docs/ui-animation-baseline-plan.md).
 - Use `scripts/ui-baseline/plan.json` and `run.py list --platform <platform>`
   to identify coverage. Target changes with `--case`. Review planned Web
   cases before marking them required in the plan. A missing approved image
