@@ -136,5 +136,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android 纵向嵌套 Carousel 首轮 | 三个原生用例均通过；常规切页和末张外滑的五张检查点与固定草稿逐像素一致。嵌套录屏内外两段均有证据，外层 Forest 锚点上移 158.17 点。已启动相同提交的独立复拍 | `1912e47` / `761466e` 基准草稿 | [首次实拍](https://github.com/csdog/nsh-foundation/actions/runs/46694557650/job/142811074590) · [独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46700433413) |
 | 2026-12-01 | 最新源码 PR 复审 | Cursor Bugbot、安全和审批检查均通过，所有审查线程已关闭。五端采集及 Web 静态检查仍在运行 | `a9f502e` / `eed2acf` | [源码 PR](https://github.com/csdog/nsh-foundation/pull/2) · [五端检查](https://github.com/csdog/nsh-foundation/actions/runs/46698949516) |
 | 2026-12-01 | Linux 键盘用例复验 | Runner 缺少 `libxtst6`，原生测试驱动无法注入 Tab 等键盘操作。补齐依赖后，本地 Xvfb 检测到 XTEST 2.2。四个用例仍使用原有断言，已一起启动复拍 | `3292e26` / `761466e` 基准草稿 | [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46700608492) |
+| 2026-12-01 | iOS 嵌套 Carousel 松手证据 | 候选要求松手画面匹配按住之后、内层稳定之前或同一帧的原始录屏时间戳。合成 MOV 和独立复审通过，重复按住画面和倒序时间戳均无法通过。等源码的 iOS 检查开始后再排定向实拍 | `10a0f8c` / `761466e` 基准草稿 | [iOS 候选源码](https://github.com/csdog/nsh-foundation/commit/10a0f8cad6a28b7a6e1b81af6775cd5270014dae) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
