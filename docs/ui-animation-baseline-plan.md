@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 两轮取得有效入场和关闭帧。入场复验通过，关闭差异 0.693%，仍超出 0.5% 门槛。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后的首轮通过，外层实际移动 314 点，已启动独立复拍。Android 录屏和系统 trace 已验证取消送达及回到首张。无移动对照的触摸流已验证，按住画面待补。iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张及表单八张、Windows 首批七张及表单十张均通过逐像素复拍。连同 iOS 的 Dialog、Checkbox、Select 六张，共五十三张通过逐像素复拍与画面核验，已整理到本地候选，待对应源码合并后统一入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 的 Dialog、Dropdown Menu 及表单已合批排队。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 18 张、Android 12 张、Windows 17 张和 iOS 6 张，共 53 张逐像素复拍一致且通过画面审核。候选已整理，待对应源码合并后入库。Windows 浅色展开菜单仍有 7 个抗锯齿像素差异。iOS 的 Dropdown Menu、Input 值与错误状态已合批安排原生复验。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -246,5 +246,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 嵌套 Carousel 源码本地集成 | 四个 Android、iOS 嵌套用例提交与修复 PR 进行了本地集成。保留原始 PTS 和 Sheet 补拍；合成录屏及默认计划验证通过。iOS 独立实拍仍待验。后续加入默认 Android 批次时须同时覆盖新增用例与 Sheet 补拍的批次匹配 | `0cb9b35` 本地候选 | [iOS 独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46726336578) |
 | 2026-12-01 | Sheet 补拍归档审查 | 独立审查与 Cursor 指出两处：归档报告挪层后链接不正确，补拍失败时主报告与原路径缺少首轮 Sheet 帧。已确认，应保持原帧和首轮报告可查，成功才替换标准比较输入。当前 CI 保留继续观察 | `5b8b7f9` | [归档相对路径](https://github.com/csdog/nsh-foundation/pull/3#discussion_r4760136479) · [失败后的原帧](https://github.com/csdog/nsh-foundation/pull/3#discussion_r4760195476) |
 | 2026-12-01 | 嵌套 Carousel 批次兼容 | 本地候选明确接受原六用例或恰好多一个已发布嵌套的七用例，JUnit、原始 PTS 和其他失败限制保持。十五种模拟路径通过，待映射到最终已合并的运行器源码 | `3cd7d08` 本地候选 | [嵌套独立实拍](https://github.com/csdog/nsh-foundation/actions/runs/46726336578) |
+| 2026-12-01 | Sheet 补拍归档修复 | 本地复验确认失败时仍可用首轮截图及报告执行正式比对，成功时才替换。六用例和拟新增嵌套后的七用例报告链接均可解析。先保留当前五端运行，以取得 Android 实际采集结果 | `c3a1ca3` 本地候选 | [当前五端运行](https://github.com/csdog/nsh-foundation/actions/runs/46732143801) · [补拍归档审查](https://github.com/csdog/nsh-foundation/pull/3#discussion_r4760195476) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
