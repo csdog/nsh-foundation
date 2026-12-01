@@ -10,7 +10,7 @@ from statistics import median
 import subprocess
 from tempfile import TemporaryDirectory
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 from index import PLATFORMS, write
 from publish import BASELINE_REMOTE, LABEL, SHA
 
@@ -122,8 +122,11 @@ def align_windows_drawer(left, right, open_frame):
     if (span < 40 or min(edge_a, edge_b) <= rest + panel_width * 0.08
             or abs(edge_a - edge_b) > panel_width * 0.25 or abs(shade_a - shade_b) > 32):
         return None
-    return tuple(frame.crop((edge + 12, 20, edge + span, height - 20))
-                 for frame, edge in ((left, edge_a), (right, edge_b)))
+    # At fractional offsets DirectWrite rasterizes the same glyphs differently.
+    return tuple(
+        frame.crop((edge + 12, 20, edge + span, height - 20)).filter(ImageFilter.GaussianBlur(0.75))
+        for frame, edge in ((left, edge_a), (right, edge_b))
+    )
 
 
 def compare(platform, component, reference, candidate, output):
