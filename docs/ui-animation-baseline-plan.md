@@ -23,20 +23,20 @@
 
 | 平台 | Button、Tabs、Popover 静态 | Sheet 动画 | Switch 与手势 |
 | --- | --- | --- | --- |
-| Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
+| Web | 初轮 36 个场景和主题组合逐像素一致，其中 20 张待入库。另有四张 Button 按住态通过定向复拍 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
 | Windows | 18 张两轮逐像素一致，待入库。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | 三轮端点一致。采集到的中间姿态仍无法重复，入场关键处一次窗口抓取约耗时 110 毫秒 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
 | Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
 | iOS | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 首轮开关录屏已生成，缺少有效中间帧 | 录屏就绪确认在首轮生效。Switch 两种模式及 Carousel 末张外滑首轮通过，复拍已启动 |
 
-基准草稿 PR 已收录五端的 88 张静态截图，以及 Web、Linux、Android 的 28 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
+基准草稿 PR 已收录五端的 92 张静态截图，以及 Web、Linux、Android 的 28 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
 
 ## 实施顺序
 
 | 阶段 | 计划 | 状态与完成条件 |
 | --- | --- | --- |
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
-| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 88 张已通过两轮比对，待入库。Web Button 持续按压、释放和禁用态正在用新构建复验。Tabs 键盘焦点覆盖 Web 和桌面。 |
+| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已通过两轮比对，待入库。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 及 Android 入场已通过两轮比对。Windows 入场和 Android 关闭均需提高采样密度，iOS 首轮开关缺少有效中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 的 Switch 两种模式和 Carousel 末张外滑通过两轮，iOS 首轮通过。纵向嵌套轮播与 Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
@@ -115,5 +115,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 当前源码 PR 的 Android 动画 | Drawer 和 Carousel 原生断言均首轮通过，实拍分别捕获五次与九次可见变化。六个检查点与固定基准逐像素一致。本次未触发 ADB 恢复 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311327) |
 | 2026-12-01 | 当前源码 PR 的 Linux 动画 | Drawer、Switch、Carousel 的 13 个检查点均与固定基准比对通过，最大像素差异为 0.037% | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311219) |
 | 2026-12-01 | Windows Sheet 第三轮和采帧诊断 | 三个端点和前两轮均一致。两次回放中，入场分别差 0.620% 和 69.257%，关闭分别差 5.474% 和 2.022%，均未通过 0.5% 门槛。初步定位到 `PrintWindow` 的采样间隔 | `ffb400a` / `eed2acf` | [诊断实拍与 CSV](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) |
+| 2026-12-01 | Web Button 按住态定向通过 | 两个视口和两个主题的按住态均逐像素复拍一致，已加入基准草稿。八个已有禁用和激活组合也与固定基准完全一致。原生按住和动态加载状态仍待实测 | `a98b3a1` / `ff9ce6e`，草稿 `36d598a` | [Button 实跑](https://github.com/csdog/nsh-foundation/actions/runs/46686517976) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
+| 2026-12-01 | Windows Sheet BitBlt 采集试验 | 启动一次定向 Windows 采集，核对原尺寸端点像素和高精度采样间隔。仅在此试验中启用，既有比较阈值照常使用 | `7005616` / `eed2acf` | [定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46689992937) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
