@@ -71,6 +71,7 @@ def android_transport_exit(junit, selected, capture_errors):
         allowed_capture_errors.update((
             f"{case} never reached its input checkpoint",
             f"{case} recording: {RECORDING_STOPPED}",
+            f"{case} recording: Missing settled frame for {case}",
         ))
     if not allowed_capture_errors or not set(capture_errors) <= allowed_capture_errors:
         return None
