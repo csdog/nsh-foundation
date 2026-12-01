@@ -102,5 +102,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Sheet 两轮有效实拍 | 两轮各只保留一张有效入场中间帧，遮罩进度分别约为 67% 和 94%，无法配对。三个端点零差异，关闭中间帧差异为 0.225% | `9868ec2`、`9fdbfe2` / `eed2acf` | [首轮采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [最新采集](https://github.com/csdog/nsh-foundation/actions/runs/46673530533) |
 | 2026-12-01 | iOS Sheet、Switch 和 Carousel 末张外滑首轮 | 五段录屏均完成，Switch 与 Carousel 检查通过。Sheet 入场及关闭缺少有效中间帧，关闭转换附近的相邻帧间隔约为 1.18 秒 | `be44e13` / `eed2acf` | [iOS 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093) |
 | 2026-12-01 | Windows 既有动画复验 | Switch、Carousel 直接通过。Drawer 入场原差异 6.061%，根据面板边框亚像素对齐后，入场 0.035%、关闭 0.014%。人为将内部文字下移七像素时，以 19.400% 的差异失败 | `ff307ae` 采集 / `eed2acf` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46673990736/job/142737817801) |
+| 2026-12-01 | Windows Sheet 采帧间隔诊断 | 单轮定向采集已启动，收集窗口调用耗时、采样间隔和重复画面。当前固定版本尚无 Windows Sheet 基准，该运行只用于分析采集附件 | `ffb400a` / `eed2acf` | [Windows 定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46681413623) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
