@@ -323,10 +323,23 @@ for (const fixture of cases) {
         await app.keyboard.press("enter");
         await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);
         return;
-      case "popover-open":
+      case "popover-open": {
+        const dialog = "role:dialog[Dimensions]";
         await app.press(`${card} >> role:button[Open popover]`);
-        await app.waitFor("role:dialog[Dimensions]");
+        await app.waitFor(dialog);
+        if (fixture.platform === "windows") {
+          // Shift+Tab leaves the first field for the trigger while the popover stays open.
+          await app.keyboard.press("shift+tab");
+          await app.wait(settleMs);
+          await app.waitFor(dialog);
+          await app.screenshot(fixture.output);
+          // Enter closing the popover verifies the trigger owned focus at capture time.
+          await app.keyboard.press("enter");
+          await app.waitFor(dialog, { state: "gone" });
+          return;
+        }
         break;
+      }
       case "carousel-next":
         await app.press("role:region[Carousel composition] >> role:button[Next slide]");
         await app.waitFor("role:region[Carousel composition] >> role:group[Slide 2 of 3]");
