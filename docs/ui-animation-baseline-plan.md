@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 复拍已同时取得有效入场和关闭帧，关闭待第二次独立复验。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后待复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 和 Android 的首批复拍通过。Windows 首批七张和第二批表单十张通过逐像素复拍，共二十九张候选待入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张、Windows 首批七张及表单十张均通过逐像素复拍，共三十九张候选待入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -193,5 +193,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows 新发布静态基准复验 | 九个定向用例共 18 张截图及交互断言全部通过 | `487cab9` / `7f10de3` | [Windows 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177483) |
 | 2026-12-01 | Windows 表单通过并定位菜单重复差异 | 两轮合计 24 项原生断言通过，Checkbox、Input、Select 十张逐像素一致。两次任务的浅色菜单首拍彼此一致，复拍也彼此一致，首拍与复拍每次均仅标题同 7 个像素不同。该菜单未批准，继续核对两轮采集条件 | `bdeac26` / `7f10de3` | [Windows 合批报告](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) |
 | 2026-12-01 | iOS 嵌套 Carousel 底部锚点复拍 | 发布后动画和修复 PR 的 iOS 作业已分别分配 Runner。独立定向任务保持常规切页和外滑检查，同时复拍嵌套底部锚点 | `0776d6c` / `7f10de3` | [iOS 定向复拍](https://github.com/csdog/nsh-foundation/actions/runs/46719099351) |
+| 2026-12-01 | Linux XTEST 复验通过 | Tabs 双主题的键盘断言两轮均通过，两张截图复拍逐像素一致且通过已发布基准。Checkbox、Input、Select 共十张新截图也两轮逐像素一致 | `bdeac26` / `7f10de3` | [Linux 合批报告](https://github.com/csdog/nsh-foundation/actions/runs/46714791119/artifacts/15525477426) |
+| 2026-12-01 | Android 取消手势采集接入候选 | 同一次测试启动采三组触屏流，分别保留窗口 ID、录屏 PTS、截图、注入日志及原始 Perfetto trace。模拟测试通过，真实目标窗口收件和轨道回弹待实拍 | `260f25b` 本地源码候选 | 等专用模拟器验证 |
+| 2026-12-01 | iOS 静态重新排队 | 同一基准提交的动画复验和修复 PR 作业均已分配 Runner。取消的静态作业已单独重排，保持原始源码和基准输入 | `487cab9` / `7f10de3` | [iOS 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711178017) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
