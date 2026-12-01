@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from io import BytesIO
 import json
 from pathlib import Path
 import shutil
@@ -20,6 +21,29 @@ GESTURES = {
     "carousel": "carousel-swipe-next",
 }
 PHASES = ("before", "held", "released", "settled")
+SCREEN_MATCH_LIMIT = 12
+RETRYABLE_CAPTURE_EXIT = 75
+
+
+class UnusableRecording(RuntimeError):
+    """The recorder could not see the app, independent of gesture behavior."""
+
+
+def comparable(source):
+    with Image.open(source) as image:
+        crop = image.crop((0, image.height // 12, image.width, image.height * 11 // 12))
+        return crop.resize((96, 160)).convert("L")
+
+
+def distance(a, b):
+    return sum(level * count for level, count in enumerate(ImageChops.difference(a, b).histogram()))
+
+
+def require_visible(reference, decoded, phase):
+    mismatch = min(distance(reference, frame) for frame in decoded) / (reference.width * reference.height)
+    if mismatch > SCREEN_MATCH_LIMIT:
+        raise UnusableRecording(f"App {phase} frame is obscured or missing in the emulator display "
+                                f"(mean pixel difference {mismatch:.1f})")
 
 
 def record(platform, device, folder, capture):
@@ -28,6 +52,10 @@ def record(platform, device, folder, capture):
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
     adb = ["adb", "-s", device]
     folder.mkdir(parents=True, exist_ok=True)
+    if platform == "android":
+        display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
+        (folder / "display.png").write_bytes(display)
+        require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
     start = time.time()
     if platform == "ios":
         recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(raw)])
@@ -102,19 +130,11 @@ def frames(raw, start):
                 phases[phase] = marker.stat().st_mtime - start
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
-    def comparable(path):
-        with Image.open(path) as image:
-            crop = image.crop((0, image.height // 12, image.width, image.height * 11 // 12))
-            return crop.resize((96, 160)).convert("L")
-
-    def distance(a, b):
-        return sum(level * count for level, count in enumerate(ImageChops.difference(a, b).histogram()))
-
+    decoded = [comparable(name) for name in names]
     # The iOS recorder's presentation clock can start after the host launch.
     # Match its actual before/held screenshots to video frames so release
     # motion never counts toward the held interval.
     if "held" in phases:
-        decoded = [comparable(name) for name in names]
         before, held = comparable(folder / "before.png"), comparable(folder / "held.png")
         if sum(ImageChops.difference(before, held).histogram()[17:]) < 24:
             selected = [before, held]
@@ -123,8 +143,10 @@ def frames(raw, start):
             begin = min(range(end), key=lambda i: distance(before, decoded[i]))
             selected = decoded[begin:end + 1]
     else:
+        require_visible(comparable(folder / "before.png"), decoded, "before input")
+        require_visible(comparable(folder / "released.png"), decoded, "after release")
         first_pts = float(samples[0]["best_effort_timestamp_time"])
-        selected = [comparable(name) for name, sample in zip(names, samples)
+        selected = [frame for frame, sample in zip(decoded, samples)
                     if phases["before"] - 0.25 <= float(sample["best_effort_timestamp_time"]) - first_pts
                     <= phases["released"] + 0.10]
 
@@ -164,6 +186,7 @@ def main():
     ], cwd=ROOT)
     recorded = []
     failures = []
+    unusable = []
     try:
         pending = set(components)
         while pending:
@@ -179,6 +202,8 @@ def main():
                 try:
                     raw, start = record(args.platform, args.device, output / component, runner)
                     recorded.append((component, raw, start))
+                except UnusableRecording as error:
+                    unusable.append(f"{component}: {error}")
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                     failures.append(f"{component} recording: {error}")
         if runner.wait(timeout=30):
@@ -194,6 +219,9 @@ def main():
     for component, raw, start in recorded:
         try:
             total, changes = frames(raw, start)
+        except UnusableRecording as error:
+            unusable.append(f"{component}: {error}")
+            continue
         except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{component} frame analysis: {error}")
             continue
@@ -208,8 +236,11 @@ def main():
     if failures:
         report += ["", "## Failures", "", *[f"- {failure}" for failure in failures]]
         print("\n".join(failures), file=sys.stderr)
+    if unusable:
+        report += ["", "## Recording infrastructure failures", "", *[f"- {failure}" for failure in unusable]]
+        print("\n".join(unusable), file=sys.stderr)
     (output / "report.md").write_text("\n".join(report) + "\n")
-    return int(bool(failures))
+    return 1 if failures else RETRYABLE_CAPTURE_EXIT if unusable else 0
 
 
 if __name__ == "__main__":

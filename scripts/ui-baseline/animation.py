@@ -74,11 +74,14 @@ def plan():
 
 
 def compare(platform, component, reference, candidate, output):
+    cases = selection(platform, component)
+    if not cases:
+        raise SystemExit(f"No animation cases match {component!r} on {platform}")
     output.mkdir(parents=True, exist_ok=True)
     threshold, tolerance = TOLERANCE[platform]
     rows = ["# 动画逐帧比对", "", "| 用例 | 阶段 | 差异 |", "| --- | --- | --- |"]
     failed, differences = 0, []
-    for case, phases in selection(platform, component).items():
+    for case, phases in cases.items():
         for phase in phases:
             rel = Path(case) / f"{phase}.png"
             a, b = reference / rel, candidate / rel

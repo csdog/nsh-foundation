@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from time import monotonic
 
 from playwright.async_api import async_playwright
 
@@ -12,6 +13,7 @@ from report import write_report
 from run import DESKTOP, FIXED_TIME, HERE, PHONE, ROOT, revision, serve
 
 COMPONENTS = ("drawer", "switch", "carousel")
+CAROUSEL_SETTLE_MS = 750
 
 
 async def press(target):
@@ -128,12 +130,23 @@ async def carousel(page, capture, reduced):
     await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     held = (await first.bounding_box())["x"]
     await capture("held-later", None, {"x": held})
+    released_at = monotonic()
     await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     await page.wait_for_function("""expected => {
         const slide = document.querySelector('[aria-label="Featured places"] [aria-label="Slide 2 of 3"]');
-        return slide && Math.abs(slide.getBoundingClientRect().x - expected) < 2;
-    }""", arg=start["x"], timeout=5000)
-    await capture("settled", None, {"x": (await second.bounding_box())["x"]})
+        if (!slide || Math.abs(slide.getBoundingClientRect().x - expected) >= 2) {
+            delete window.nshCarouselStableSince;
+            return false;
+        }
+        const now = performance.now();
+        window.nshCarouselStableSince ??= now;
+        return now - window.nshCarouselStableSince >= 50;
+    }""", arg=start["x"], timeout=CAROUSEL_SETTLE_MS)
+    release_to_settle_ms = round((monotonic() - released_at) * 1000)
+    await capture("settled", None, {"x": (await second.bounding_box())["x"],
+                                   "release_to_settle_ms": release_to_settle_ms})
+    if release_to_settle_ms > CAROUSEL_SETTLE_MS:
+        raise AssertionError(f"Carousel took {release_to_settle_ms} ms to settle after release")
     if not (start["x"] - early >= 4 and early - held >= 4):
         raise AssertionError(f"Carousel must follow the finger before release: {start['x']}, {early}, {held}")
     return None
