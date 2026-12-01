@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 及 Android 入场已通过两轮比对。Windows 入场和 Android 关闭均需提高采样密度，iOS 首轮开关缺少有效中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 的 Switch 两种模式和 Carousel 末张外滑通过两轮，iOS 首轮通过。纵向嵌套轮播与 Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | 已核对首批缺口，待采集。每批提交用例清单、两轮报告、已批准文件和基准 SHA。仅对有交互变化的组件增加动画用例。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | 独立分支已实现 Dialog 和 Dropdown Menu 的四个可选用例。模拟驱动通过，四端实拍待验收。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -119,5 +119,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Sheet 第三轮和采帧诊断 | 三个端点和前两轮均一致。两次回放中，入场分别差 0.620% 和 69.257%，关闭分别差 5.474% 和 2.022%，均未通过 0.5% 门槛。初步定位到 `PrintWindow` 的采样间隔 | `ffb400a` / `eed2acf` | [诊断实拍与 CSV](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) |
 | 2026-12-01 | Web Button 按住态定向通过 | 两个视口和两个主题的按住态均逐像素复拍一致，已加入基准草稿。八个已有禁用和激活组合也与固定基准完全一致。原生按住和动态加载状态仍待实测 | `a98b3a1` / `ff9ce6e`，草稿 `36d598a` | [Button 实跑](https://github.com/csdog/nsh-foundation/actions/runs/46686517976) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
 | 2026-12-01 | Windows Sheet BitBlt 采集试验 | 启动一次定向 Windows 采集，核对原尺寸端点像素和高精度采样间隔。仅在此试验中启用，既有比较阈值照常使用 | `7005616` / `eed2acf` | [定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46689992937) |
+| 2026-12-01 | 当前源码 PR 的 Windows 动画 | 13 个检查点均通过。Drawer 入场与关闭中间帧差异分别为 0.705% 和 0.132%，三个端点逐像素一致 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311950) |
+| 2026-12-01 | Dialog 与 Dropdown Menu 原生静态候选 | 四个可选用例已实现在独立分支。24 个模拟驱动流程、两项反向检查与 TSX 语法构建通过，待原生焦点、布局和两轮像素复验 | `b49b29c` 本地分支 / `36d598a` 基准草稿 | [首批用例与验收](#实施顺序) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
