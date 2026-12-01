@@ -35,6 +35,7 @@ CASES = {
     "windows": DESKTOP_CASES,
     "android": {
         **{name: ("before", "released", "settled") for name in ("drawer", "carousel")},
+        "carousel-last-edge": ("before", "settled"),
         "sheet": ("before", "opening", "settled"),
         "sheet-close": ("before", "closing", "settled"),
         "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
@@ -42,6 +43,7 @@ CASES = {
     },
     "ios": {
         **{name: ("before", "held", "released", "settled") for name in ("drawer", "carousel")},
+        "carousel-last-edge": ("before", "settled"),
         "sheet": ("before", "opening", "settled"),
         "sheet-close": ("before", "closing", "settled"),
         "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
@@ -52,7 +54,7 @@ CASES = {
 # Automatic verification enrolls them per platform when their PNGs are published.
 OPTIONAL_COMPONENTS = {platform: {"sheet"} for platform in CASES}
 for _platform in ("android", "ios"):
-    OPTIONAL_COMPONENTS[_platform].add("switch")
+    OPTIONAL_COMPONENTS[_platform].update(("switch", "carousel-last-edge"))
 # Native checkpoint positions and antialiasing can vary across simulator runs.
 TOLERANCE = {
     "web": (8, 0.005), "linux": (8, 0.005), "windows": (8, 0.005),
@@ -131,7 +133,7 @@ def plan():
             if entry["component"]:
                 continue
             available = [case for case, phases in CASES[platform].items()
-                         if case.split("-")[0] not in OPTIONAL_COMPONENTS[platform]
+                         if not OPTIONAL_COMPONENTS[platform].intersection((case, case.split("-")[0]))
                          or any(f"{platform}/{case}/{phase}.png" in published for phase in phases)]
             entry["selection"] = ",".join(available)
         if scope == "all":

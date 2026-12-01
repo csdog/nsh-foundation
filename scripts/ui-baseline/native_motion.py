@@ -21,13 +21,13 @@ from run import Case, ROOT, capture_native, cases, revision
 CASES = {
     "drawer": ("drawer", "drawer-swipe-dismissed"),
     "carousel": ("carousel", "carousel-swipe-next"),
+    "carousel-last-edge": ("carousel", "carousel-last-edge"),
     "sheet": ("sheet", "sheet-mobile-motion"),
     "sheet-close": ("sheet", "sheet-close-mobile-motion"),
     "switch-normal": ("switch", "switch-mobile-motion"),
     "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
-PHASES = ("before", "held", "on", "opening", "closing", "released", "settled",
-          "last-edge-before", "last-edge-after")
+PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "settled")
 SCREEN_MATCH_LIMIT = 12
 RETRYABLE_CAPTURE_EXIT = 75
 
@@ -63,6 +63,25 @@ def distinct_changes(decoded):
             changes += 1
             previous = frame
     return changes
+
+
+def carousel_last_edge(folder, decoded):
+    views = []
+    for phase in ("last-edge-setup", "before", "settled"):
+        path = folder / f"{phase}.png"
+        require_visible(comparable(path), decoded, phase)
+        with Image.open(path) as image:
+            # The standalone example is centered. Leave the system bars outside the check.
+            band = image.crop((0, image.height // 4, image.width, image.height * 3 // 4))
+            views.append(band.convert("RGB"))
+    setup, before, settled = views
+    if setup.size != before.size or settled.size != before.size:
+        raise RuntimeError("Carousel last-edge capture dimensions changed")
+    if not any(high > 8 for _, high in ImageChops.difference(setup, before).getextrema()):
+        raise RuntimeError("Moving to the last Carousel slide did not change the visible example")
+    if any(high > 8 for _, high in ImageChops.difference(before, settled).getextrema()):
+        raise RuntimeError("The visible Carousel position changed after an outward swipe from the last slide")
+    return distinct_changes(decoded)
 
 
 def sheet_transition(folder, names, decoded, samples, phase):
@@ -213,7 +232,7 @@ def record(platform, device, folder, capture):
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
     adb = ["adb", "-s", device]
     folder.mkdir(parents=True, exist_ok=True)
-    recording_end = folder / ("last-edge-after.png" if folder.name == "carousel" else "settled.png")
+    recording_end = folder / "settled.png"
     if platform == "ios":
         start = time.time()
         record_ios(device, folder, capture, raw, recording_end)
@@ -244,10 +263,8 @@ def record(platform, device, folder, capture):
                 raise
         subprocess.run([*adb, "pull", remote, str(raw)], check=True)
         subprocess.run([*adb, "shell", "rm", remote], check=True)
-    if not (folder / "settled.png").is_file():
-        raise RuntimeError(f"Missing settled frame for {folder.name}")
     if not recording_end.is_file():
-        raise RuntimeError(f"Missing recording checkpoint {recording_end.name} for {folder.name}")
+        raise RuntimeError(f"Missing settled frame for {folder.name}")
     if not raw.is_file() or raw.stat().st_size == 0:
         raise RuntimeError(f"Simulator did not write a recording for {folder.name}")
     return raw, start
@@ -287,6 +304,8 @@ def frames(raw, start):
                 writer.writerow((phase, f"{phases[phase]:.3f}"))
 
     decoded = [comparable(name) for name in names]
+    if folder.name == "carousel-last-edge":
+        return len(names), {folder.name: carousel_last_edge(folder, decoded)}
     if folder.name in ("sheet", "sheet-close"):
         phase = "opening" if folder.name == "sheet" else "closing"
         return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase)}
@@ -394,12 +413,12 @@ def main():
                 measurements = f"[Switch travel]({case}/switch-motion.csv)"
             elif case in ("sheet", "sheet-close"):
                 measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
-            elif case == "carousel":
-                measurements = "[Last edge before](carousel/last-edge-before.png) · [After](carousel/last-edge-after.png)"
+            elif case == "carousel-last-edge":
+                measurements = "[Last edge before](carousel-last-edge/before.png) · [After](carousel-last-edge/settled.png)"
             report.append(f"| {case} | [Video]({component}/{raw.name}) | "
                           f"[{total} timestamped frames]({component}/frame-times.csv) | "
                           f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
-            if case != "switch-reduced" and changes < 2:
+            if case not in ("switch-reduced", "carousel-last-edge") and changes < 2:
                 failures.append(f"{case} has fewer than two distinct intermediate changes")
     report += ["", "Review the recording from the before checkpoint through release and settlement.",
                "Frame CSV times are video presentation timestamps. Phase CSV times are host observations.",

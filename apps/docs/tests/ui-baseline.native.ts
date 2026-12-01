@@ -7,24 +7,25 @@ for (const fixture of cases) {
       || fixture.state === "switch-mobile-reduced-motion";
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
     const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
+    const carouselLastEdge = fixture.state === "carousel-last-edge";
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
     const staticFixture = popoverEdge || buttonDisabled;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
-      : staticFixture ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
+      : staticFixture || carouselLastEdge ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion)
+      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
-    const beginGesture = async () => {
+    const beginGesture = async (before = "before") => {
       if (!fixture.motion) return true;
       await frame("ready");
       if (fixture.platform === "ios") {
@@ -46,9 +47,35 @@ for (const fixture of cases) {
       } else {
         await app.wait(2500);
       }
-      await frame("before");
+      await frame(before);
       return true;
     };
+    if (carouselLastEdge) {
+      const carousel = "role:region[Featured places]";
+      const next = `${carousel} >> role:button[Next slide]`;
+      const previous = `${carousel} >> role:button[Previous slide]`;
+      const last = `${carousel} >> role:group[Slide 3 of 3] >> text:Forest`;
+      await app.waitFor(next);
+      await app.press(next);
+      await app.waitUntil(() => app.enabled(previous) && app.enabled(next));
+      await app.wait(500);
+      if (!await beginGesture("last-edge-setup")) return;
+      await app.press(next);
+      await app.waitUntil(() => app.shows(next) && !app.enabled(next));
+      await app.waitFor(last);
+      await app.wait(settleMs);
+      // Use the stationary region to place the finger inside the native track.
+      const target = app.layout(carousel);
+      if (!target || target.clipped || target.hidden || target.width <= 96) {
+        throw new Error(`Cannot target the visible Carousel viewport: ${JSON.stringify(target)}`);
+      }
+      await frame("before");
+      await app.drag(carousel, { x: -48 });
+      await app.wait(settleMs);
+      if (!app.shows(next) || app.enabled(next)) throw new Error("Outward swipe left the last slide");
+      await app.screenshot(fixture.output);
+      return;
+    }
     if (mobileSwitchMotion) {
       const root = "id:switch-motion-viewport";
       const control = `${root} >> role:switch[Notifications]`;
@@ -353,33 +380,6 @@ for (const fixture of cases) {
           return !!(start && next && !next.hidden && !next.clipped && Math.abs(next.x - start.x) <= 4);
         });
         await app.waitFor(nextSlide);
-        if (fixture.motion) {
-          // Keep the enrolled first-to-second checkpoint separate from the last-edge check.
-          await app.wait(settleMs);
-          await app.screenshot(fixture.output);
-          const next = `${carousel} >> role:button[Next slide]`;
-          const lastSlide = `${carousel} >> role:group[Slide 3 of 3]`;
-          const lastText = `${lastSlide} >> text:Forest`;
-          await app.waitFor(next);
-          await app.press(next);
-          await app.waitFor(lastText);
-          await app.waitUntil(() => {
-            const last = app.layout(lastSlide);
-            return !!(start && last && !last.hidden && !last.clipped
-              && Math.abs(last.x - start.x) <= 4 && !app.enabled(next));
-          });
-          const last = app.layout(lastText);
-          if (!last || last.hidden || last.clipped || last.x + last.width / 2 <= 48) {
-            throw new Error("Cannot locate a visible target for the last Carousel swipe");
-          }
-          await frame("last-edge-before");
-          await app.drag(lastText, { x: -48 });
-          await app.wait(500);
-          await assertSettledAt(lastText, last);
-          if (app.enabled(next)) throw new Error("Outward swipe left the last slide");
-          await frame("last-edge-after");
-          return;
-        }
         break;
       }
     }
