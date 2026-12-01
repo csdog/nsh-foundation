@@ -222,5 +222,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 修复 PR 的 Android 同一提交重试 | Web、Linux、Windows、iOS 动画比对均通过，Web 静态通过。仅重试失败的 Android 作业，保持六个原生用例、原始门槛和已发布基准 SHA | `966d1b2` / `7f10de3` | [iOS 比对](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/job/142918666205) · [Android 重试](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/job/142919176434) |
 | 2026-12-01 | iOS 新发布静态基准复验 | 八个定向用例共 16 张截图及原生交互断言全部通过。五端首批 92 张图像均已复验，Linux 键盘修复待源码合并 | `487cab9` / `7f10de3` | [iOS 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711178017/job/142899553828) |
 | 2026-12-01 | Android 取消探针复跑进入原生测试 | 冷构建完成，三组都启动并显示 Carousel。首张可见性和控件的组合断言未通过，尚未注入触摸，继续核对布局与选择器。已保留 JUnit 与原生进程日志 | `02a1364` | [复跑报告](https://github.com/csdog/nsh-foundation/actions/runs/46721816741/artifacts/15530010877) |
+| 2026-12-01 | Android 取消手势靶点复拍 | 取消手势从已通过 Android 基准验证的 Carousel 区域中心开始。起始首张和 Previous 禁用断言保留，后续若失败分别记录首张、两个按钮、轮播区域及启动截图。九个模拟路径通过，实拍已提交 | `6e22517` | [三组实拍](https://github.com/csdog/nsh-foundation/actions/runs/46725936684) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
