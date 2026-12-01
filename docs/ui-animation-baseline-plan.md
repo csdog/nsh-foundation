@@ -25,7 +25,7 @@
 | --- | --- | --- | --- |
 | Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
-| Windows | 18 张两轮逐像素一致，待入库。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | 两轮均采到真实开关过程。端点一致，关闭中间帧差异为 0.225%，入场采样姿态不匹配，待提高采样密度 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
+| Windows | 18 张两轮逐像素一致，待入库。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | 三轮端点一致。采集到的中间姿态仍无法重复，入场关键处一次窗口抓取约耗时 110 毫秒 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
 | Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
 | iOS | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 首轮开关录屏已生成，缺少有效中间帧 | 录屏就绪确认在首轮生效。Switch 两种模式及 Carousel 末张外滑首轮通过，复拍已启动 |
 
@@ -56,7 +56,7 @@ P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补�
 
 已在独立分支验证采样检查原型。合成 H.264 录屏覆盖了真实缺帧、补帧重复画面和计数错误。Native Shell 0.7 的真实时钟无界面测试确认计数器会更新并按时停止。模拟器试点须确认计数器在原生弹层前后均可见，并在普通 Sheet 录屏中采到中间帧，再启用减少动态效果和反向用例。
 
-Windows Sheet 下一次定向复验需记录每次 `PrintWindow` 的开始时间、结束时间和画面是否重复，区分窗口抓取耗时和画面更新间隔。两轮都采到可配对的入场姿态后，再按既有阈值审核并入库。
+Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束时间和画面重复情况。入场关键处一次调用约 110 毫秒，两次相邻采样相隔约 125 毫秒。入场过渡附近连续四次抓取均得到不同画面。下一步用高精度时钟验证替代采集路径的端点一致性和帧间隔。两轮都采到可配对的姿态后，再按既有阈值审核并入库。 [Windows 采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420)
 
 Android 15 的系统输入命令支持 `ACTION_CANCEL`。候选应从按下到取消使用同一条系统输入路径，并同时核对取消事件、轮播位移和稳定状态。 [Android 15 输入命令源码](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#L611-L658)
 
@@ -114,5 +114,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 当前源码 PR 的 Web 静态检查 | 默认 Web 静态矩阵已通过 GitHub Actions | `3bf2540` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46684362636) |
 | 2026-12-01 | 当前源码 PR 的 Android 动画 | Drawer 和 Carousel 原生断言均首轮通过，实拍分别捕获五次与九次可见变化。六个检查点与固定基准逐像素一致。本次未触发 ADB 恢复 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311327) |
 | 2026-12-01 | 当前源码 PR 的 Linux 动画 | Drawer、Switch、Carousel 的 13 个检查点均与固定基准比对通过，最大像素差异为 0.037% | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311219) |
+| 2026-12-01 | Windows Sheet 第三轮和采帧诊断 | 三个端点和前两轮均一致。两次回放中，入场分别差 0.620% 和 69.257%，关闭分别差 5.474% 和 2.022%，均未通过 0.5% 门槛。初步定位到 `PrintWindow` 的采样间隔 | `ffb400a` / `eed2acf` | [诊断实拍与 CSV](https://github.com/csdog/nsh-foundation/actions/runs/46681413623/artifacts/15509407420) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
