@@ -294,7 +294,35 @@ def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable
     return middle
 
 
-def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False):
+def android_sheet_closing_frame(folder, names, samples, begin, end, candidates):
+    with Image.open(names[begin]) as opened, Image.open(names[end]) as closed:
+        width = opened.width
+        dark, solid_panel, rest_edge = sheet_pose(opened, width // 5)
+        light, _, closed_edge = sheet_pose(closed, width // 5)
+    if rest_edge is None or closed_edge is not None or light <= dark:
+        raise RuntimeError("Android Sheet closing requires measurable open and closed endpoints")
+
+    poses = []
+    with (folder / "sheet-closing-poses.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("video_frame", "presentation_seconds", "backdrop_progress", "panel_edge", "eligible"))
+        for index in candidates:
+            with Image.open(names[index]) as frame:
+                shade, panel, edge = sheet_pose(frame, width // 5)
+            progress = (shade - dark) / (light - dark)
+            eligible = (0.05 <= progress <= 0.25 and edge is not None
+                        and rest_edge + 2 <= edge < width // 2 and shade + 5 <= panel < solid_panel)
+            writer.writerow((names[index].name, samples[index]["best_effort_timestamp_time"],
+                             f"{progress:.6f}", edge, int(eligible)))
+            if eligible:
+                # This early pose remains visible in two independent captures under the existing pixel gate.
+                poses.append((abs(progress - 0.15), edge - rest_edge, index))
+    if not poses:
+        raise RuntimeError("Android Sheet closing did not record an early moving and fading panel")
+    return min(poses)[-1]
+
+
+def sheet_transition(folder, names, decoded, samples, phase, platform):
     if len(decoded) < 3:
         raise RuntimeError(f"Sheet {phase} requires at least three recorded frames")
     before = comparable(folder / "before.png")
@@ -319,8 +347,12 @@ def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False)
     stable = next(i for i in range(middle + 1, end + 1) if distance(finish, decoded[i]) <= total * 0.05)
     changes = distinct_changes(decoded[onset - 1:stable + 1])
     # A retry-eligible lone pose keeps its original selection and timing.
-    if prefer_panel and changes >= 2 and len(candidates) > 1:
-        middle = preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle)
+    if platform == "android" and changes >= 2:
+        if phase == "opening" and len(candidates) > 1:
+            middle = preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle)
+        elif phase == "closing":
+            active = (index for _, index in candidates if onset <= index < stable)
+            middle = android_sheet_closing_frame(folder, names, samples, begin, end, active)
     shutil.copyfile(names[middle], folder / f"{phase}.png")
     with (folder / "sheet-timing.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -541,8 +573,7 @@ def frames(raw, start, platform=None):
         return len(names), {folder.name: carousel_last_edge(folder, decoded)}
     if folder.name in ("sheet", "sheet-close"):
         phase = "opening" if folder.name == "sheet" else "closing"
-        prefer_panel = platform == "android" and phase == "opening"
-        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase, prefer_panel)}
+        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase, platform)}
 
     if folder.name.startswith("switch-"):
         for phase in ("before", "on", "settled"):
@@ -751,6 +782,8 @@ def main():
                 measurements = f"[Switch travel]({case}/switch-motion.csv)"
             elif case in ("sheet", "sheet-close"):
                 measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
+                if case == "sheet-close" and args.platform == "android" and changes >= 2:
+                    measurements += f" · [Closing poses]({case}/sheet-closing-poses.csv)"
             elif case == "carousel-last-edge":
                 measurements = "[Last edge before](carousel-last-edge/before.png) · [After](carousel-last-edge/settled.png)"
             elif case == "carousel-nested":
