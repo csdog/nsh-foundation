@@ -26,7 +26,7 @@
 | Web | 初轮 36 个场景和主题组合逐像素一致，其中 20 张待入库。另有四张 Button 按住态通过定向复拍 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
 | Windows | 18 张两轮逐像素一致，待入库。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | 三轮端点一致。采集到的中间姿态仍无法重复，入场关键处一次窗口抓取约耗时 110 毫秒 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
-| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式通过。Carousel 首张切换三张基准帧一致，末张外滑两个检查点也通过两轮比对，待入库 |
+| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 入场基准待入库。两轮关闭交互均通过，中间帧因采样姿态不同未通过比对 | Switch 两种模式及 Carousel 末张外滑已加入草稿。Carousel 嵌套首轮通过，等待独立复拍 |
 | iOS | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，待入库 | 复拍采到有效入场中间帧。首轮入场及两轮关闭都缺有效中间帧 | Switch 两种模式和 Carousel 末张外滑通过两轮，十个检查点已加入草稿 |
 
 基准草稿 PR 已收录五端的 92 张静态截图，以及 Web、Linux、Android、iOS 的 38 张动画帧。新增截图和动画各自保留采集源码与比对记录。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [iOS 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509093)
@@ -127,11 +127,14 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 纵向嵌套 Carousel 外层滑动 | 原生截图和录屏均须显示 Forest 锚点上移至少 24 点，且录屏时间顺序正确。反向测试和独立复审通过。已启动 Android 三用例的一次实拍以校准坐标，嵌套用例此次先验采集，首张切换与末张外滑按固定基准比对。iOS 松手帧仍待核验 | `1912e47` / `761466e` 基准草稿 | [Android 定向实拍](https://github.com/csdog/nsh-foundation/actions/runs/46694557650) |
 | 2026-12-01 | Button 链接按住反馈 | 对照 Nova 链接样式后修复 1 点位移。新构建通过桌面鼠标和手机触摸断言，松开只触发一次原地址。按住、禁用和激活的 12 张截图通过固定基准比对，独立复审通过 | `9eb3c7f` / `761466e` 基准草稿 | [Cursor 复审](https://github.com/csdog/nsh-foundation/pull/2#discussion_r4757518032) · [Web 定向验证](https://github.com/csdog/nsh-foundation/actions/runs/46694887829) |
 | 2026-12-01 | 新源码 PR 的 Web 验证 | 静态 Actions 通过。25 个已发布动画检查点均通过本地复核，最大像素差异为 0.073% | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46692792150) · [Web 动画实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656280) |
-| 2026-12-01 | Dialog 和 Dropdown Menu 第一次原生采集 | Linux 已启动一次构建和两轮复拍，同时验证四个候选的焦点、菜单边缘定位和子菜单选择。Windows 与移动端按首轮结果分批复验 | `b49b29c` / `761466e` 基准草稿 | [Linux 定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46695409628) |
+| 2026-12-01 | Dialog 和 Dropdown Menu 第一次原生采集 | Linux 的 Dialog 展开及 Dropdown Menu 展开两主题均通过行为断言，四张图两轮逐像素一致。Dialog 键盘关闭未完成，菜单边缘用例方向键未打开菜单。先排查两条键盘路径再分批复验 | `b49b29c` / `761466e` 基准草稿 | [Linux 定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46695409628) |
 | 2026-12-01 | Windows Sheet BitBlt 实测 | 原生交互测试通过。143 次抓取仅记录初始一帧变化，1028×749 的首帧完全为白色，与相同端点差异 5.420%，超过 0.5% 阈值 | `7005616` / `eed2acf` | [Windows 原始试验](https://github.com/csdog/nsh-foundation/actions/runs/46689992937) |
 | 2026-12-01 | 新源码 PR 的 Linux 动画 | 13 个已发布检查点均通过本地回放，最大像素差异为 0.037% | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Linux 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656648) |
 | 2026-12-01 | Windows Sheet WGC 端点实验 | 首次 MSVC 编译缺少 WinRT Foundation 头文件，修复后已重新启动。先检查 SDK、WGC 与 D3D11，再核对真实 Sheet 的三个稳定端点，保存原始 BGRA、裁剪坐标和时间戳 | `94cf6e0` / `eed2acf` | [首次编译](https://github.com/csdog/nsh-foundation/actions/runs/46696966231) · [WGC 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46697363426) |
 | 2026-12-01 | 新源码 PR 的 Windows 动画 | 13 个已发布检查点均通过本地回放。Drawer 入场和关闭差异分别为 0.427% 和 0.031%，三个端点逐像素一致 | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656226) |
 | 2026-12-01 | 新源码 PR 的 Android 动画 | Drawer 和 Carousel 首轮通过，六个已发布检查点均逐像素一致。Web、Linux、Windows、Android 的实拍全部完成后，iOS 仍在排队 | `8404588` 的合并测试提交 `69fc165` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46692792196/job/142804656859) |
+| 2026-12-01 | Android 纵向嵌套 Carousel 首轮 | 三个原生用例均通过；常规切页和末张外滑的五张检查点与固定草稿逐像素一致。嵌套录屏内外两段均有证据，外层 Forest 锚点上移 158.17 点。已启动相同提交的独立复拍 | `1912e47` / `761466e` 基准草稿 | [首次实拍](https://github.com/csdog/nsh-foundation/actions/runs/46694557650/job/142811074590) · [独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46700433413) |
+| 2026-12-01 | 最新源码 PR 复审 | Cursor Bugbot、安全和审批检查均通过，所有审查线程已关闭。五端采集及 Web 静态检查仍在运行 | `a9f502e` / `eed2acf` | [源码 PR](https://github.com/csdog/nsh-foundation/pull/2) · [五端检查](https://github.com/csdog/nsh-foundation/actions/runs/46698949516) |
+| 2026-12-01 | Linux 键盘用例复验 | Runner 缺少 `libxtst6`，原生测试驱动无法注入 Tab 等键盘操作。补齐依赖后，本地 Xvfb 检测到 XTEST 2.2。四个用例仍使用原有断言，已一起启动复拍 | `3292e26` / `761466e` 基准草稿 | [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46700608492) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
