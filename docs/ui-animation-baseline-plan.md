@@ -38,7 +38,7 @@
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
 | P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，两轮比对通过，发布后复验已启动。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 单轮取得有效入场帧，关闭未通过中间帧门禁。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
-| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮保留了原始录屏，外层锚点校验未通过。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
+| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后待复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
 | P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 和 Android 复拍通过。Windows 两轮交互通过，八张中七张逐像素一致，浅色展开菜单和第二批表单用例正在合批复拍。共十九张待入库，iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
 
@@ -174,5 +174,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Web 已发布动画复验 | 独立回放全部 35 个检查点，最大差异 0.086%。新增的十张 Sheet 中最大差异 0.004%，其余九张逐像素一致。五端工作流还在采集其他平台 | `487cab9` / `7f10de3` | [Web 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930914) |
 | 2026-12-01 | iOS 嵌套 Carousel 首轮实拍 | 常规切页和末张外滑的六张检查点逐像素一致。嵌套录屏和原生截图均已保留，外层 Forest 锚点未通过可见性校验，未生成可发布检查点 | `10a0f8c` / `761466e` 基准候选 | [原始实拍](https://github.com/csdog/nsh-foundation/actions/runs/46704565364/artifacts/15522498636) · [比对报告](https://github.com/csdog/nsh-foundation/actions/runs/46704565364/artifacts/15523920580) |
 | 2026-12-01 | 发布后 iOS Runner 排队取消 | 静态和动画的首轮 iOS 作业在约 15 分钟内均未分配 `macos-15` Runner，未执行任何步骤。已单独重试静态作业。动画等待同一工作流的其他平台完成后再单独恢复 iOS | `487cab9` / `7f10de3` | [iOS 静态](https://github.com/csdog/nsh-foundation/actions/runs/46711178017) · [五端动画](https://github.com/csdog/nsh-foundation/actions/runs/46711177373) |
+| 2026-12-01 | iOS 嵌套 Carousel 原始帧排查 | 录屏按住帧为 1.840 秒，松手与内层稳定共用 3.030 秒的真实画面。外层滑动 300 点后 Forest 下缘仍可见，顶部锚点被固定标题栏遮挡。仅调整 iOS 测试锚点位置，维持现有位移与原始 PTS 门禁 | `10a0f8c` | [原始录屏与截图](https://github.com/csdog/nsh-foundation/actions/runs/46704565364/artifacts/15522498636) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
