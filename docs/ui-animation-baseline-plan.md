@@ -46,7 +46,7 @@ P5 首轮核对发现 Dialog、Dropdown Menu、Select、Checkbox 和 Input 已�
 
 移动端 Sheet 的中途反向和减少动态效果都需要先验证采样密度。Android 实录在普通 Sheet 入场附近出现 338–488 毫秒的相邻帧间隔，而面板过渡为 200 毫秒。下一批应在相同录屏设置下先用普通动画验证能捕捉中间帧。反向场景由应用中途关闭真实 Sheet，再逐帧检查面板入场、转向和退回。原始帧时间戳有覆盖缺口时，记录为待验证。 [Android 原始录屏](https://github.com/csdog/nsh-foundation/actions/runs/46661798962)
 
-已在独立分支验证采样检查原型。合成 H.264 录屏覆盖了真实缺帧、补帧重复画面和计数错误。模拟器试点须确认画面内计数器随实际渲染推进，并在普通 Sheet 录屏中采到中间帧，再启用减少动态效果和反向用例。
+已在独立分支验证采样检查原型。合成 H.264 录屏覆盖了真实缺帧、补帧重复画面和计数错误。Native Shell 0.7 的真实时钟无界面测试确认计数器会更新并按时停止。模拟器试点须确认计数器在原生弹层前后均可见，并在普通 Sheet 录屏中采到中间帧，再启用减少动态效果和反向用例。
 
 Android 15 的系统输入命令支持 `ACTION_CANCEL`。候选应从按下到取消使用同一条系统输入路径，并同时核对取消事件、轮播位移和稳定状态。 [Android 15 输入命令源码](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#L611-L658)
 
@@ -89,5 +89,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Button 禁用态与 Popover 展开 | 两张 Button 图逐像素一致，待入库。浅色 Popover 仍有光标差异 | `a764817` / `eed2acf` | [Windows 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46670027068) |
 | 2026-12-01 | Windows Popover 展开、触发器键盘焦点 | 两个主题的新采集待复验 | `e139a9e` / `eed2acf` | [Windows Popover 复验](https://github.com/csdog/nsh-foundation/actions/runs/46676527980) |
 | 2026-12-01 | Android Sheet 关闭与 Carousel 末张外滑 | 两轮交互均通过。Carousel 两个检查点差异为 0.000%，待入库。Sheet 关闭中间帧差异为 28.629%，采样密度待提高 | `be44e13` / `eed2acf` | [Android 定向动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46671509006) |
+| 2026-12-01 | 源码 PR 当前提交的既有 Web、Linux、Android 动画 | Web 和 Linux 实拍通过回放比对。Android Drawer 采集成功，Carousel 进入输入前测试宿主断开 | `d1f4cbd` / `eed2acf` | [五端 PR 检查](https://github.com/csdog/nsh-foundation/actions/runs/46673990736) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
