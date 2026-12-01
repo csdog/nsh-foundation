@@ -97,7 +97,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 
 首批入库后的静态复验按平台各跑一个批次，从新基准路径反查用例，覆盖 Web 24 张、Linux 18 张、Windows 18 张、Android 16 张、iOS 16 张。校验每个选中用例的视口和主题均齐全。动画用一轮五端矩阵，固定同一基准 SHA，并按已发布帧自动选择可选用例。
 
-P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视口，用 `run.py list` 核对每个名称及双主题，再为每端提交一次 `verify`，固定新基准 SHA。当前 56 张候选对应 Linux 和 Windows 各九个用例、Android 六个、iOS 四个。iOS Input 若通过复验，再把通过的状态加入同一个 iOS 作业。已核对这些候选和四张 Android 嵌套 Carousel 帧的索引链接与 PNG 文件头。
+P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视口，用 `run.py list --case` 核对每个名称及双主题。本地命令对每个用例重复传 `--case`，Actions 的 `case` 输入用逗号拼接。每端提交一次 `verify` 并固定新基准 SHA。已核对当前 56 张候选与计划完整对应，Linux 和 Windows 各九个用例、Android 六个、iOS 四个。iOS Input 若通过复验，再把通过的状态加入同一个 iOS 作业。56 张静态候选和四张 Android 嵌套 Carousel 帧均有可解析的索引链接和有效 PNG 文件头。
 
 每次更新进度时补一行，至少填写范围、当前状态、源码与基准 SHA、Actions 证据和缺口。可用状态为「待采集」「待审核」「已入库」「已复验」「受阻」。
 
