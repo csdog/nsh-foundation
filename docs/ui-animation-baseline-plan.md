@@ -66,6 +66,8 @@ Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束
 
 若 WGC 三个原尺寸端点都通过像素门槛，下一轮用同一窗口和采集会话覆盖入场与关闭。用端点序号分段，分别记录合成器 PTS 和宿主读取时间，将实际帧交给现有 Sheet 选帧器。证据中保留重复帧的时间戳，丢帧和采样超限均记录为未验证。端点缺失或超阈值时暂缓采用该采集路径。
 
+Windows 连续采集已由 `FrameArrived` 触发。等待 5 毫秒是超时上限，现有两次关闭在关键处的帧间隔约 47–63 毫秒，GPU 读回约 1–3 毫秒。下一次定向诊断在一次构建内使用预先固定的 800、808、816、824 毫秒关闭前等待。各次独立记录同一窗口会话的三张端点、原始帧和 PTS，开场与真实组件动画时长保持原样，逐项以同一门槛比较。采集覆盖调查完成后，入库仍需同一固定配置的独立复拍。
+
 Android 15 的 `input motionevent` 支持 `CANCEL`，但逐条执行会重新生成 `downTime`。Native Shell 的滚动仲裁会读取这个时间，因此候选计划使用一个 `UiAutomation.injectInputEvent` 会话发送连续的 `DOWN → MOVE → CANCEL`，沿用同一 `downTime`、触点和显示器，并检查每次注入结果及目标窗口收到的原始动作。复用独立 Carousel 示例，先证明轨道位移大于 0 且未越过半页，再验证收到 `CANCEL`、手势没有 `UP`、轮播回到首张且上一张按钮禁用。另用相同轨迹以 `UP` 结束和省略 `MOVE` 检验断言。当前完成源码核对，待模拟器实测。 [Android 输入命令](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#613) · [系统注入](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/core/java/android/app/UiAutomationConnection.java#153)
 
 固定的 Native Shell 0.7 Android 测试宿主没有目标窗口的原始事件观察接口。下一次计划内 Android 模拟器构建先检查是否提供 Perfetto 的 `android.input.inputevent` 分发记录。可用时用独立测试 APK 注入并核对目标窗口。若不可用，再验证测试专用 `NSH_RUNTIME` 开发宿主能否记录并正常转发 `DevActivity.dispatchTouchEvent`。在真实窗口证据取得前，取消用例保持待验证。 [Android 输入追踪启用条件](https://android.googlesource.com/platform/frameworks/native/+/refs/tags/android-15.0.0_r1/services/inputflinger/dispatcher/InputDispatcher.cpp#81)
