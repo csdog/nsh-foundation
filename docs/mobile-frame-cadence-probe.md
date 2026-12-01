@@ -14,3 +14,26 @@ GitHub Actions 可在 Animation baselines 中指定 `platform=android`、`compon
 `target/ui-motion/android/frame-cadence/` 保存原始录屏、原生布局截图、输入色块的原始 PTS 和可用的计数 CSV。采样缺失、色块不清或计数重复时，报告标记采样未验证。探针默认关闭，采集图像不参与基准比较或发布。
 
 诊断通过说明当前录屏设置能捕捉这个独立对照的持续绘制。要确认 Sheet 是否存在或省略中间动画，Sheet 自己的录屏仍需有足够的采样覆盖。
+
+## Sheet 合成器时序
+
+在 Android 模拟器上将 `--frame-timeline` 与普通 Sheet 或 `sheet-close` 用例一起运行。该选项可与 `--cadence-probe` 同用。先用 `adb -s emulator-5554 shell perfetto --query` 检查 `android.surfaceflinger.frametimeline` 是否可用。
+
+```sh
+python scripts/ui-baseline/native_motion.py --platform android --device emulator-5554 \
+  --case sheet --cadence-probe --frame-timeline
+```
+
+Sheet 录屏开始时，伴随进程同时启动 12 秒的 FrameTimeline 采集。对应的用例目录保留原始 `gesture.mp4`、`frame-timeline.pftrace`、Perfetto 日志和 `screenrecord-clock.csv`。时钟表从 MP4 的 Winscope v2 数据读取每张原始帧的 Android 启动时钟，并逐帧与 `ffprobe` 的 PTS 核对。采集和时钟缺失会在报告中显示为未验证。该选项不参与 Sheet 的功能断言、图像比对或基准发布。
+
+用本地 Perfetto Trace Processor 检查对应的宿主进程和窗口图层。先导出实际帧时间线：
+
+```sh
+trace_processor query frame-timeline.pftrace \
+  'SELECT p.name, f.layer_name, f.surface_frame_token, f.display_frame_token, f.ts, f.dur, f.present_type, f.jank_type FROM actual_frame_timeline_slice f LEFT JOIN process p USING (upid) ORDER BY f.ts' \
+  > frame-timeline.csv
+```
+
+以 `display_frame_token` 关联 NSH 图层和 SurfaceFlinger 的实际显示帧。SurfaceFlinger 的 `ts + dur` 表示显示帧的呈现时刻，NSH 进程的同一字段表示应用提交阶段。检查视频相邻帧的 `boot_time_ns` 区间内有没有 NSH 图层已呈现的显示帧。录屏时间有缺口且期间存在呈现帧时，再排查录屏或编码链路。图层、时钟或区间覆盖不明确时保持未验证。FrameTimeline 提供时序，视觉姿态仍以录屏像素为准。
+
+参考 [Android screenrecord Winscope v2 元数据](https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-15.0.0_r1/cmds/screenrecord/screenrecord.cpp) · [Perfetto FrameTimeline](https://perfetto.dev/docs/data-sources/frametimeline) · [Trace Processor CLI](https://perfetto.dev/docs/reference/trace-processor-cli)

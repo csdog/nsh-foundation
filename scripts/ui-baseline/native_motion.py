@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
+from android_frame_timeline import FrameTimelineCapture, frame_timeline_support
 from animation import component_list, selected_cases
 from frame_cadence import diagnose_recording
 from motion_samples import thumb_center
@@ -298,7 +299,7 @@ def record_ios(device, folder, capture, raw, recording_end):
         raise UnusableRecording("iOS recorder did not produce a usable video")
 
 
-def record(platform, device, folder, capture):
+def record(platform, device, folder, capture, frame_timeline=None):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
@@ -319,6 +320,8 @@ def record(platform, device, folder, capture):
         )
         pid = None
         try:
+            if frame_timeline is not None:
+                frame_timeline.start()
             pid = int(recorder.stdout.readline())
             wait_for_recording_end(recorder, capture, recording_end, 40)
         finally:
@@ -415,16 +418,20 @@ def main():
     available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
     parser.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
     parser.add_argument("--cadence-probe", action="store_true", help="Record an Android-only sampling diagnostic")
+    parser.add_argument("--frame-timeline", action="store_true", help="Collect optional Android Sheet timing evidence")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     if args.cadence_probe and args.platform != "android":
         parser.error("--cadence-probe requires Android")
+    selected = selected_cases(CASES, args.case)
+    timeline_cases = [case for case in selected if case in ("sheet", "sheet-close")]
+    if args.frame_timeline and (args.platform != "android" or not timeline_cases):
+        parser.error("--frame-timeline requires Android and a Sheet case")
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
     junit = output / "native-test.xml"
     junit.unlink(missing_ok=True)
 
-    selected = selected_cases(CASES, args.case)
     if args.cadence_probe:
         selected.append(CADENCE_PROBE)
         for name in ("cadence-counter.csv", "cadence-input.csv", "gesture.mp4", "display.png"):
@@ -438,6 +445,11 @@ def main():
             marker.unlink()
         for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
             (folder / f"{phase}.png").unlink(missing_ok=True)
+
+    timelines = {}
+    if args.frame_timeline:
+        unsupported = frame_timeline_support(args.device)
+        timelines = {case: FrameTimelineCapture(args.device, output / case, unsupported) for case in timeline_cases}
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
@@ -464,7 +476,7 @@ def main():
             for component in ready:
                 pending.remove(component)
                 try:
-                    raw, start = record(args.platform, args.device, output / component, runner)
+                    raw, start = record(args.platform, args.device, output / component, runner, timelines.get(component))
                     recorded.append((component, raw, start))
                 except UnusableRecording as error:
                     errors = cadence_issues if component == CADENCE_PROBE else unusable
@@ -487,12 +499,18 @@ def main():
             else:
                 failures.append("Native gesture assertions failed")
     finally:
-        if runner.poll() is None:
-            runner.terminate()
-            runner.wait(timeout=30)
-        if args.platform == "ios":
-            for case in selected:
-                ios_recorder_status(output / case).unlink(missing_ok=True)
+        try:
+            if runner.poll() is None:
+                runner.terminate()
+                runner.wait(timeout=30)
+            if args.platform == "ios":
+                for case in selected:
+                    ios_recorder_status(output / case).unlink(missing_ok=True)
+        finally:
+            if timelines:
+                originals = {component: raw for component, raw, _ in recorded}
+                for component, timeline in timelines.items():
+                    timeline.finish(originals.get(component))
 
     report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
               f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
@@ -532,6 +550,11 @@ def main():
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
+    if timelines:
+        report += ["", "## Android SurfaceFlinger FrameTimeline"]
+        for component, timeline in timelines.items():
+            report += ["", f"### {component}", "", timeline.status(), ""]
+            report.extend(f"- [{name}]({component}/{name})" for name in timeline.evidence)
     if args.cadence_probe:
         if cadence_issues:
             cadence_status = f"Sampling unverified · {'. '.join(cadence_issues)}"
