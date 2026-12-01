@@ -77,6 +77,8 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 2. **采集与审核。** 固定环境和源码 SHA，保留独立的两轮采集。审核静态图的基准、实拍和差异图。动画按 SOP 核对时间轴、位移、遮罩、稳定状态及平台阈值。保存可以复查的报告和附件。
 3. **入库与复验。** 将批准的截图或帧提交到基准仓库，记录基准 SHA。用新的采集对这个 SHA 复验，并在进度中标为「已复验」。记录不适用或受限平台的具体原因。
 
+首批入库后的静态复验按平台各跑一个批次，从新基准路径反查用例，覆盖 Web 24 张、Linux 18 张、Windows 18 张、Android 16 张、iOS 16 张。校验每个选中用例的视口和主题均齐全。动画用一轮五端矩阵，固定同一基准 SHA，并按已发布帧自动选择可选用例。
+
 每次更新进度时补一行，至少填写范围、当前状态、源码与基准 SHA、Actions 证据和缺口。可用状态为「待采集」「待审核」「已入库」「已复验」「受阻」。
 
 | 日期 | 交付 | 当前状态 | 源码 / 基准 | 证据 |
@@ -137,5 +139,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 最新源码 PR 复审 | Cursor Bugbot、安全和审批检查均通过，所有审查线程已关闭。五端采集及 Web 静态检查仍在运行 | `a9f502e` / `eed2acf` | [源码 PR](https://github.com/csdog/nsh-foundation/pull/2) · [五端检查](https://github.com/csdog/nsh-foundation/actions/runs/46698949516) |
 | 2026-12-01 | Linux 键盘用例复验 | Runner 缺少 `libxtst6`，原生测试驱动无法注入 Tab 等键盘操作。补齐依赖后，本地 Xvfb 检测到 XTEST 2.2。四个用例仍使用原有断言，已一起启动复拍 | `3292e26` / `761466e` 基准草稿 | [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46700608492) |
 | 2026-12-01 | iOS 嵌套 Carousel 松手证据 | 候选要求松手画面匹配按住之后、内层稳定之前或同一帧的原始录屏时间戳。合成 MOV 和独立复审通过，重复按住画面和倒序时间戳均无法通过。等源码的 iOS 检查开始后再排定向实拍 | `10a0f8c` / `761466e` 基准草稿 | [iOS 候选源码](https://github.com/csdog/nsh-foundation/commit/10a0f8cad6a28b7a6e1b81af6775cd5270014dae) |
+| 2026-12-01 | 最新源码 PR 的 Web 复验 | Web 静态 Actions 通过，25 个已发布动画检查点通过回放，最大差异 0.085% | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46698949182) · [Web 动画实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827213806) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
