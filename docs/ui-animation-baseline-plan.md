@@ -196,5 +196,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux XTEST 复验通过 | Tabs 双主题的键盘断言两轮均通过，两张截图复拍逐像素一致且通过已发布基准。Checkbox、Input、Select 共十张新截图也两轮逐像素一致 | `bdeac26` / `7f10de3` | [Linux 合批报告](https://github.com/csdog/nsh-foundation/actions/runs/46714791119/artifacts/15525477426) |
 | 2026-12-01 | Android 取消手势采集接入候选 | 同一次测试启动采三组触屏流，分别保留窗口 ID、录屏 PTS、截图、注入日志及原始 Perfetto trace。模拟测试通过，真实目标窗口收件和轨道回弹待实拍 | `260f25b` 本地源码候选 | 等专用模拟器验证 |
 | 2026-12-01 | iOS 静态重新排队 | 同一基准提交的动画复验和修复 PR 作业均已分配 Runner。取消的静态作业已单独重排，保持原始源码和基准输入 | `487cab9` / `7f10de3` | [iOS 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711178017) |
+| 2026-12-01 | Android 表单双主题复拍已启动 | Checkbox、Input 与 Select 的四个触屏场景共用一次构建，每轮八张。桌面表单已分别通过，移动端额外核对软键盘和选择面板 | `bdeac26` / `7f10de3` | [Android 表单复拍](https://github.com/csdog/nsh-foundation/actions/runs/46719515704) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
