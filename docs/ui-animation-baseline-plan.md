@@ -26,10 +26,10 @@
 | Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 16 张两轮逐像素一致，待入库。Button 禁用态的两张图未生成，待单独复验 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
 | Windows | Actions 采集中 | 一轮原生开关采集通过，另一轮缺少可用入场中间帧，待定向复验 | Carousel 拖动与首尾滚轮通过。Drawer 将重新采集并保留相邻实拍帧 |
-| Android | 14 张两轮逐像素一致，待入库。Button 禁用态的两张图未生成，待单独复验 | Switch 定位修复后的首份报告已采到入场中间帧，待第二轮比对 | Switch 普通与减少动态效果已通过一轮。Drawer 短滑恢复和 Carousel 首张向外滑动通过交互断言 |
-| iOS | 等待 Runner | 等待 Runner | Switch 与新增触屏断言等待 Runner |
+| Android | 14 张两轮逐像素一致，待入库。Button 禁用态的两张图未生成，待单独复验 | 入场两轮通过，待入库。关闭待采集 | Switch 普通与减少动态效果两轮通过。Drawer 短滑恢复和 Carousel 首张向外滑动通过交互断言 |
+| iOS | 等待 Runner | 等待实拍 | 已加入录屏就绪确认及一次基础设施故障重试，等待模拟器验证 |
 
-首批候选采自源码 `9868ec2`。Web、Linux、Android 的 50 张静态候选和 Web、Linux 的 15 张 Sheet 动画帧已提交基准草稿 PR。Android 的 Sheet 和 Switch 在修复后已启动定向复验。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
+首批候选采自源码 `9868ec2`，包括 Web、Linux、Android 的 50 张静态截图和 Web、Linux 的 15 张 Sheet 动画帧。Android 在源码 `ff8ee0b` 上复验通过，又补入 11 张 Sheet 和 Switch 动画帧。这些候选均已提交基准草稿 PR。入库后更新上方发布数量。 [基准草稿 PR #4](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [Android 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
 
 ## 实施顺序
 
@@ -67,5 +67,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux 的 Button、Tabs、Popover 静态候选 | 16 张通过独立两轮比对。Button 禁用态待复验 | `9868ec2` / `eed2acf` | [Linux 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779613) |
 | 2026-12-01 | Android 的 Button、Tabs、Popover 静态候选 | 14 张通过独立两轮比对。Button 禁用态待复验 | `9868ec2` / `eed2acf` | [Android 静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484/job/142677779567) |
 | 2026-12-01 | Web、Linux 的 Sheet 动画候选 | 两轮通过，待入库 | `9868ec2` / `eed2acf` | [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) |
+| 2026-12-01 | Android 的 Sheet 入场、Switch 普通和减少动态效果 | 11 个检查点两轮通过，最大差异 0.493%，待入库 | `ff8ee0b` / `eed2acf` | [Android 动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46661798962) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
