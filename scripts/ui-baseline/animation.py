@@ -36,12 +36,14 @@ CASES = {
     "android": {
         **{name: ("before", "released", "settled") for name in ("drawer", "carousel")},
         "sheet": ("before", "opening", "settled"),
+        "sheet-close": ("before", "closing", "settled"),
         "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
         "switch-reduced": ("before", "on", "settled"),
     },
     "ios": {
         **{name: ("before", "held", "released", "settled") for name in ("drawer", "carousel")},
         "sheet": ("before", "opening", "settled"),
+        "sheet-close": ("before", "closing", "settled"),
         "switch-normal": ("before", "toggling-on", "on", "toggling-off", "settled"),
         "switch-reduced": ("before", "on", "settled"),
     },
@@ -59,8 +61,9 @@ TOLERANCE = {
 
 
 def selected_cases(cases, selectors):
+    groups = set(selectors or ()).difference(cases)
     return [case for case in cases
-            if not selectors or case in selectors or case.split("-")[0] in selectors]
+            if not selectors or case in selectors or case.split("-")[0] in groups]
 
 
 def selection(platform, component):

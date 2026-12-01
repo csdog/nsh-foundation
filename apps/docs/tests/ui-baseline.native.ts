@@ -5,6 +5,8 @@ for (const fixture of cases) {
   test(fixture.name, async () => {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
+    const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
+    const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
     const staticFixture = popoverEdge || buttonDisabled;
@@ -15,19 +17,19 @@ for (const fixture of cases) {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || fixture.state === "sheet-mobile-motion")
+      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
-    const beginGesture = async () => {
+    const beginGesture = async (before = "before") => {
       if (!fixture.motion) return;
       await frame("ready");
       // The iOS simulator can take several seconds to start its video encoder.
       await app.wait(fixture.platform === "ios" ? 15000 : 2500);
-      await frame("before");
+      await frame(before);
     };
     if (mobileSwitchMotion) {
       const root = "id:switch-motion-viewport";
@@ -144,13 +146,14 @@ for (const fixture of cases) {
     };
     switch (fixture.state) {
       case "sheet-desktop-motion":
+      case "sheet-close-mobile-motion":
       case "sheet-mobile-motion": {
         const trigger = "role:region[Sheet demo] >> id:sheet-profile-trigger";
         const panel = "id:sheet-panel";
         const dialog = "role:dialog[Edit profile]";
         await app.waitFor(trigger);
         if (fixture.mobile) {
-          await beginGesture();
+          await beginGesture(mobileSheetClose ? "closed-before" : "before");
         } else {
           await frame("before");
           await app.wait(800);
@@ -164,12 +167,13 @@ for (const fixture of cases) {
           return !!(edge && backdrop && !edge.hidden
             && Math.abs(edge.x + edge.width - backdrop.x - backdrop.width) <= 2);
         });
-        if (fixture.mobile) break;
+        if (fixture.mobile && !mobileSheetClose) break;
         await app.wait(500);
-        await frame("open");
+        await frame(mobileSheetClose ? "before" : "open");
         await app.wait(800);
         await app.press("id:sheet-corner-close");
         await app.waitFor(panel, { state: "gone" });
+        if (mobileSheetClose) await app.waitFor(dialog, { state: "gone" });
         break;
       }
       case "drawer-desktop-motion": {
