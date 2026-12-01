@@ -3254,7 +3254,7 @@ fn textarea_page() -> View {
                     textarea_examples::$function().into_element()
                 }),
                 Some(tsx_examples::$tsx::EXAMPLE),
-                Some(textarea_examples::$rsx::CODE),
+                Some(crate::examples::$rsx::CODE),
             )
         };
     }
@@ -3264,20 +3264,20 @@ fn textarea_page() -> View {
         "Collect and edit multiline text.",
         "https://ui.shadcn.com/docs/components/base/textarea",
     )
-    .child(demo!(demo, demo_rsx, textarea_demo, "Textarea demo"))
+    .child(demo!(demo, textarea_demo_rsx, textarea_demo, "Textarea demo"))
     .child(install::section(DocsPage::Textarea))
     .child(heading("Usage"))
     .child(code_block(r#"textarea().label("Message").placeholder("Type your message here.")"#))
     .child(heading("Field"))
-    .child(demo!(field, field_rsx, textarea_field, "Field"))
+    .child(demo!(field, textarea_field_rsx, textarea_field, "Field"))
     .child(heading("Disabled"))
-    .child(demo!(disabled, disabled_rsx, textarea_disabled, "Disabled"))
+    .child(demo!(disabled, textarea_disabled_rsx, textarea_disabled, "Disabled"))
     .child(heading("Invalid"))
-    .child(demo!(invalid, invalid_rsx, textarea_invalid, "Invalid"))
+    .child(demo!(invalid, textarea_invalid_rsx, textarea_invalid, "Invalid"))
     .child(heading("Button"))
-    .child(demo!(button, button_rsx, textarea_button, "Button"))
+    .child(demo!(button, textarea_button_rsx, textarea_button, "Button"))
     .child(heading("RTL"))
-    .child(demo!(rtl, rtl_rsx, textarea_rtl, "RTL"))
+    .child(demo!(rtl, textarea_rtl_rsx, textarea_rtl, "RTL"))
     .child(heading("API Reference"))
     .child(api_row("textarea()", "Use Native Shell's Input methods to set a placeholder, initial or bound text, and change events. Enter inserts a new line and the textarea grows with its content."))
     .child(api_row("invalid_textarea(invalid)", "Bind a validation condition to both the focus ring and the accessible invalid state. Use FieldDescription to associate instructions or error text."))

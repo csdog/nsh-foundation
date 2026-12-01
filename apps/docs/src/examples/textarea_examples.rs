@@ -1,7 +1,5 @@
 use nsh_core::{AccessibilityState, prelude::*};
 
-use crate::demo_source::documented_example;
-
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
     direction::{Direction, DirectionProvider},
@@ -12,13 +10,6 @@ use components::{
 
 const MESSAGE: &str = "Message";
 const PLACEHOLDER: &str = "Type your message here.";
-
-documented_example!(demo_rsx, "rsx/textarea.rs");
-documented_example!(field_rsx, "textarea_examples/rsx/field.rs");
-documented_example!(disabled_rsx, "textarea_examples/rsx/disabled.rs");
-documented_example!(invalid_rsx, "textarea_examples/rsx/invalid.rs");
-documented_example!(button_rsx, "textarea_examples/rsx/button.rs");
-documented_example!(rtl_rsx, "textarea_examples/rsx/rtl.rs");
 
 fn narrow() -> View {
     view().w_full().max_w(px(320.0))
