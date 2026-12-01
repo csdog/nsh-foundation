@@ -197,6 +197,7 @@ jobs:
           case "$BASELINE_PLATFORM" in
             web) python scripts/ui-baseline/motion.py "${args[@]}" ;;
             linux)
+              apt-get install -y --no-install-recommends x11-utils libxcb1
               export GDK_BACKEND=x11 GTK_A11Y=none GSETTINGS_BACKEND=memory LC_ALL=C.UTF-8 TZ=UTC
               xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' \
                 python scripts/ui-baseline/desktop_motion.py --platform linux "${args[@]}"

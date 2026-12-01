@@ -7,7 +7,7 @@ for (const fixture of cases) {
       ...windowSize,
       reducedMotion: !fixture.motion,
       locale: "en-US",
-      clock: { time: clockTime },
+      ...(fixture.motion && !fixture.mobile ? {} : { clock: { time: clockTime } }),
     });
     await app.waitFor("id:drawer-docs-scroll");
     if (fixture.theme === "dark") {
@@ -72,33 +72,28 @@ for (const fixture of cases) {
       case "drawer-desktop-motion": {
         const dialog = "role:dialog[Pick a delivery time]";
         await frame("before");
+        await app.wait(800);
         await app.press("id:delivery-trigger");
-        await app.wait(96);
-        await frame("opening");
-        await app.wait(500);
         await app.waitFor(dialog);
-        await frame("open");
-        await app.press(`${dialog} >> role:button[Cancel]`);
-        await app.wait(96);
-        await frame("closing");
         await app.wait(500);
+        await frame("open");
+        await app.wait(800);
+        await app.press(`${dialog} >> role:button[Cancel]`);
         await app.waitFor(dialog, { state: "gone" });
         break;
       }
       case "switch-desktop-motion": {
         const region = "role:region[Switch composition]";
         const control = `${region} >> role:switch[Notifications]`;
+        await app.hover(control);
         await frame("before");
+        await app.wait(800);
         await app.press(control);
-        await app.wait(64);
-        await frame("toggling-on");
-        await app.wait(200);
         await app.waitFor(`${region} >> text:On`);
-        await frame("on");
-        await app.press(control);
-        await app.wait(64);
-        await frame("toggling-off");
         await app.wait(200);
+        await frame("on");
+        await app.wait(800);
+        await app.press(control);
         await app.waitFor(`${region} >> text:Off`);
         break;
       }
@@ -108,23 +103,17 @@ for (const fixture of cases) {
         const next = `${carousel} >> role:group[Slide 2 of 3]`;
         const previous = `${carousel} >> role:button[Previous slide]`;
         await app.waitFor(first);
-        if (app.enabled(previous)) throw new Error("Carousel did not start on the first slide");
+        const start = app.layout(first);
+        if (!start || app.enabled(previous)) throw new Error("Carousel did not start on the first slide");
         await frame("before");
-        if (fixture.platform === "linux") {
-          await app.dragAndHold(first, { x: -160 });
-          try {
-            await frame("moving");
-          } finally {
-            await app.drop();
-          }
-        } else {
-          // Windows exposes the full mouse drag and release in one test command.
-          await app.drag(first, { x: -160 });
-          await app.wait(48);
-          await frame("moving");
-        }
+        await app.wait(800);
+        await app.drag(first, { x: -160 });
         await app.waitFor(next);
-        await app.waitUntil(() => app.enabled(previous));
+        await app.waitUntil(() => {
+          const position = app.layout(next);
+          return !!(position && !position.clipped && !position.hidden
+            && Math.abs(position.x - start.x) <= 4 && app.enabled(previous));
+        });
         break;
       }
       case "drawer-open":

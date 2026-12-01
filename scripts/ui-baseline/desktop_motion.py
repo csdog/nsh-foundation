@@ -1,16 +1,114 @@
-"""Capture native desktop animation checkpoints using the NSH manual clock."""
+"""Record native desktop animations while the NSH input driver waits for idle."""
 
 import argparse
 from dataclasses import replace
+from concurrent.futures import ThreadPoolExecutor
+import json
+import re
+import subprocess
+import time
 
-from PIL import Image, ImageChops
+from PIL import ImageChops, ImageGrab
 
 from animation import DESKTOP_CASES
 from index import write
-from run import ROOT, capture_native, cases
+from run import ROOT, capture_native, cases, revision
+
+
+TRANSITIONS = {
+    "drawer": (("before", "opening", "open"), ("open", "closing", "settled")),
+    "switch": (("before", "toggling-on", "on"), ("on", "toggling-off", "settled")),
+    "carousel": (("before", "moving", "settled"),),
+}
+
+
+def window_bounds(platform, title):
+    if platform == "linux":
+        info = subprocess.check_output(["xwininfo", "-name", title], text=True)
+        x, y, width, height = (
+            int(re.search(rf"{name}:\s+(-?\d+)", info)[1])
+            for name in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")
+        )
+    else:
+        import ctypes
+        from ctypes import wintypes
+
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        user.SetProcessDPIAware()
+        user.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
+        user.FindWindowW.restype = wintypes.HWND
+        user.GetClientRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+        user.ClientToScreen.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.POINT))
+        hwnd = user.FindWindowW(None, title)
+        rect, origin = wintypes.RECT(), wintypes.POINT()
+        if not (hwnd and user.GetClientRect(hwnd, ctypes.byref(rect))
+                and user.ClientToScreen(hwnd, ctypes.byref(origin))):
+            raise RuntimeError(f"Cannot locate the window {title!r}")
+        x, y, width, height = origin.x, origin.y, rect.right, rect.bottom
+    return x, y, x + width, y + height
+
+
+def record(platform, captures, stopped):
+    title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
+    for case, _, _, settled in captures:
+        for start, middle, end in TRANSITIONS[case.name]:
+            marker = settled.with_name(f"{start}.png")
+            while not marker.exists() and not stopped.wait(0.01):
+                pass
+            if not marker.exists():
+                return
+            bounds = window_bounds(platform, title)
+            frames, times = [], []
+            first = time.monotonic()
+            last = None
+            finish = settled.with_name(f"{end}.png")
+            while not finish.exists() and not stopped.is_set():
+                frame = ImageGrab.grab(bbox=bounds).convert("RGB")
+                # Drop identical frames while preserving each distinct pose and timestamp.
+                small = frame.resize((320, 225)).convert("L")
+                if last is None or ImageChops.difference(last, small).getbbox():
+                    frames.append(frame)
+                    times.append(time.monotonic() - first)
+                    last = small
+                if time.monotonic() - first > 20:
+                    raise RuntimeError(f"Timed out sampling {case.name}/{middle}")
+                stopped.wait(0.012)
+            if finish.exists() and frames:
+                frames.append(ImageGrab.grab(bbox=bounds).convert("RGB"))
+                times.append(time.monotonic() - first)
+            select_middle(frames, times, settled.with_name(f"{middle}.png"))
+
+
+def distance(a, b):
+    return sum(level * count for level, count in enumerate(ImageChops.difference(a, b).histogram()))
+
+
+def select_middle(frames, times, destination):
+    preview = [frame.resize((320, 225)) for frame in frames]
+    if not preview:
+        raise RuntimeError(f"No visible frames for {destination}")
+    # Retain the sampled poses for human review even if checkpoint selection fails.
+    preview[0].save(destination.with_suffix(".gif"), save_all=True, append_images=preview[1:],
+                    duration=[int(1000 * (b - a)) for a, b in zip(times, times[1:])] + [500],
+                    loop=0)
+    small = [frame.convert("L") for frame in preview]
+    box = ImageChops.difference(small[0], small[-1]).point(lambda p: 255 if p > 12 else 0).getbbox()
+    if not box or len(small) < 3:
+        raise RuntimeError(f"No visible animation in {destination}")
+    cropped = [frame.crop(box) for frame in small]
+    total = distance(cropped[0], cropped[-1])
+    scores = [(distance(frame, cropped[0]), distance(frame, cropped[-1]))
+              for frame in cropped[1:-1]]
+    best = min(range(len(scores)),
+               key=lambda i: abs(scores[i][0] - scores[i][1]) + abs(sum(scores[i]) - total))
+    if min(scores[best]) < total * 0.07:
+        raise RuntimeError(f"No distinct intermediate frame in {destination}")
+    frames[best + 1].save(destination)
 
 
 def main():
+    from threading import Event
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "windows"), required=True)
     parser.add_argument("--case", choices=tuple(DESKTOP_CASES))
@@ -23,29 +121,28 @@ def main():
             folder.mkdir(parents=True, exist_ok=True)
             for phase in DESKTOP_CASES[route.name]:
                 (folder / f"{phase}.png").unlink(missing_ok=True)
+                (folder / f"{phase}.gif").unlink(missing_ok=True)
             captures.append((replace(route, state=f"{route.name}-desktop-motion"),
                              "desktop", "light", folder / "settled.png"))
-    capture_native(args.platform, captures, None, motion=True)
+    stopped = Event()
+    with ThreadPoolExecutor(max_workers=1) as recorder:
+        recording = recorder.submit(record, args.platform, captures, stopped)
+        try:
+            capture_native(args.platform, captures, None, motion=True)
+        finally:
+            stopped.set()
+        recording.result()
 
-    transitions = {
-        "drawer": (("before", "opening", "open"), ("open", "closing", "settled")),
-        "switch": (("before", "toggling-on", "on"), ("on", "toggling-off", "settled")),
-        "carousel": (("before", "moving", "settled"),),
-    }
-    report = [f"# {args.platform} animation checkpoints", ""]
+    report = [f"# {args.platform} animation checkpoints", "", f"Source commit: `{revision(ROOT)}`", ""]
     for case, _, _, settled in captures:
         report.extend([f"## {case.name}", ""])
-        images = {}
         for phase in DESKTOP_CASES[case.name]:
-            with Image.open(settled.with_name(f"{phase}.png")) as image:
-                images[phase] = image.convert("RGB")
-            report.append(f"- [{phase}]({case.name}/{phase}.png)")
-        for start, middle, end in transitions[case.name]:
-            for endpoint in (start, end):
-                if images[endpoint].size != images[middle].size:
-                    raise SystemExit(f"{case.name}: window size changed during capture")
-                if not ImageChops.difference(images[endpoint], images[middle]).getbbox():
-                    raise SystemExit(f"{case.name}: {middle} matches {endpoint}")
+            path = settled.with_name(f"{phase}.png")
+            if not path.is_file():
+                raise SystemExit(f"Missing {case.name}/{phase}")
+            report.append(f"- [{phase}]({case.name}/{path.name})")
+        for _, phase, _ in TRANSITIONS[case.name]:
+            report.append(f"- [Recorded {phase} frames]({case.name}/{phase}.gif)")
         report.append("")
     write(output / "report.md", report)
 

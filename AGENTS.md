@@ -249,8 +249,10 @@ the Rust demo as a whole.
   fails a required case and leaves a planned case pending.
 - Run `scripts/ui-baseline/motion.py` for Web Drawer, Switch, or Carousel
   changes. Read the sampled positions and colors in `result.json` alongside
-  the frame images. For native Drawer or Carousel changes, run the Android
-  and iOS motion workflows. Review the video and presentation timestamps
+  the frame images. For desktop changes to those components, run Linux and
+  Windows animation capture and review intermediate pixels alongside the
+  sampled GIFs. For mobile Drawer or Carousel changes, run the Android and
+  iOS motion workflows. Review the video and presentation timestamps
   around the input checkpoints, including the held frame on iOS.
 - Follow Compose Foundation's component parity process. Identify component,
   variant, state, theme, viewport, and platform before capture. Record the
