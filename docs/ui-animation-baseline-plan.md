@@ -40,7 +40,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 复拍已同时取得有效入场和关闭帧，关闭待第二次独立复验。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后待复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 和 Android 复拍通过。Windows 两轮交互通过，八张中七张逐像素一致，浅色展开菜单和第二批表单用例正在合批复拍。共十九张待入库，iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 和 Android 的首批复拍通过。Windows 首批七张和第二批表单十张通过逐像素复拍，共二十九张候选待入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 待排。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -190,5 +190,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android Sheet 与 FrameTimeline 同场采集 | 原生两项断言和已发布入场帧比对通过。保存 13 个已对齐的录屏时间戳及原始 FrameTimeline，目标应用层和实际呈现时序待离线核对。独立计数控制仍缺少输入前后各 100 毫秒的有效采样。模拟器报告系统输入事件数据源已注册 | `58d3cc0` / `7f10de3` | [Android 诊断报告](https://github.com/csdog/nsh-foundation/actions/runs/46712262255/artifacts/15524561854) |
 | 2026-12-01 | Android Sheet 原始时间线分析 | 13 个视频 PTS 均与 Winscope 的设备时钟对应。入场四个应用关联的 SurfaceFlinger 实际呈现，与对应录屏帧相差最多 4.283 毫秒。约 343、35、132 毫秒的相邻录屏区间内无额外的应用关联呈现。应用与合成侧均出现超时，不能据此确认是哪项代码导致。关闭仍待同样的定向实测 | `58d3cc0` | [原始录屏与 FrameTimeline](https://github.com/csdog/nsh-foundation/actions/runs/46712262255/artifacts/15524561854) |
 | 2026-12-01 | Android Carousel 取消探针候选 | 独立测试 APK 保持固定触摸起始时间，支持 `CANCEL`、`UP` 和无移动对照。模拟注入分支及打包通过。必须用目标窗口分发、输入通道记录和实际轨道画面共同核验，APK 安装和模拟器实测待完成 | `9ba0ec1` 本地源码候选 | [已注册的数据源](https://github.com/csdog/nsh-foundation/actions/runs/46712262255/artifacts/15524561854) |
+| 2026-12-01 | Windows 新发布静态基准复验 | 九个定向用例共 18 张截图及交互断言全部通过 | `487cab9` / `7f10de3` | [Windows 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177483) |
+| 2026-12-01 | Windows 表单通过并定位菜单重复差异 | 两轮合计 24 项原生断言通过，Checkbox、Input、Select 十张逐像素一致。两次任务的浅色菜单首拍彼此一致，复拍也彼此一致，首拍与复拍每次均仅标题同 7 个像素不同。该菜单未批准，继续核对两轮采集条件 | `bdeac26` / `7f10de3` | [Windows 合批报告](https://github.com/csdog/nsh-foundation/actions/runs/46712127446/artifacts/15527140106) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
