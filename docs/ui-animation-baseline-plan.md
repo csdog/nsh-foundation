@@ -249,5 +249,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Sheet 补拍归档修复 | 本地复验确认失败时仍可用首轮截图及报告执行正式比对，成功时才替换。六用例和拟新增嵌套后的七用例报告链接均可解析。先保留当前五端运行，以取得 Android 实际采集结果 | `c3a1ca3` 本地候选 | [当前五端运行](https://github.com/csdog/nsh-foundation/actions/runs/46732143801) · [补拍归档审查](https://github.com/csdog/nsh-foundation/pull/3#discussion_r4760195476) |
 | 2026-12-01 | 运行器修复首轮 CI | 当前 PR 的 Web 静态、Web 动画和 Linux 动画已通过。继续保留 Android 补拍实测，避免新推送取消正在执行的任务 | `5b8b7f9` / `7f10de3` | [Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/46732143686) · [五端动画](https://github.com/csdog/nsh-foundation/actions/runs/46732143801) |
 | 2026-12-01 | P3 与 P5 合批准备 | 已整合候选，10 组本地检查通过，覆盖入口、时钟、主题及减少动态效果。P5 的 iOS 定向任务因 macOS ARM64 容量未获 Runner，未进入采集，待当前两项 iOS 实拍结束后重排 | `32ed064` 本地整合候选 · `e515c79` 定向 iOS | [定向 iOS 的调度结果](https://github.com/csdog/nsh-foundation/actions/runs/46732148451/job/142946280433) |
+| 2026-12-01 | Android 取消的无移动对照 | 原生三项测试通过。模拟器画面显示 Pixel Launcher 无响应弹窗，三条采集都在触摸注入前停止。保持未验证，已按同一源码仅重跑该任务一次 | `8cf866e` | [失败时的实拍附件](https://github.com/csdog/nsh-foundation/actions/runs/46732179270/artifacts/15534094234) · [定向复跑](https://github.com/csdog/nsh-foundation/actions/runs/46732179270/attempts/2) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
