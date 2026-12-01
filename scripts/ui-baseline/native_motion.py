@@ -174,48 +174,94 @@ def switch_frames(folder, names, samples):
     return sum(count for _, _, _, count, _ in report)
 
 
+def ios_recorder_status(folder):
+    return ROOT / ".nsh" / f"ui-motion-recorder-{folder.name}-light-motion.txt"
+
+
+def wait_for_recording_end(recorder, capture, recording_end, timeout):
+    deadline = time.monotonic() + timeout
+    while not recording_end.is_file() and capture.poll() is None and time.monotonic() < deadline:
+        if recorder.poll() is not None:
+            raise RuntimeError("Simulator recording ended before the gesture settled")
+        time.sleep(0.05)
+
+
+def record_ios(device, folder, capture, raw, recording_end):
+    status = ios_recorder_status(folder)
+    log_path = folder / "recorder.log"
+    started = False
+    try:
+        with log_path.open("w") as log:
+            recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(raw)],
+                                        stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 35
+            while recorder.poll() is None and capture.poll() is None and time.monotonic() < deadline:
+                if "Recording started" in log_path.read_text(errors="replace"):
+                    status.write_text("started")
+                    started = True
+                    break
+                time.sleep(0.05)
+            if not started:
+                raise UnusableRecording("iOS recorder did not start within 35 seconds")
+            try:
+                wait_for_recording_end(recorder, capture, recording_end, 60)
+            except RuntimeError as error:
+                raise UnusableRecording("iOS recorder stopped before the gesture settled") from error
+        finally:
+            if recorder.poll() is None:
+                if started:
+                    recorder.send_signal(signal.SIGINT)
+                else:
+                    recorder.kill()
+            try:
+                recorder.wait(timeout=15)
+            except subprocess.TimeoutExpired as error:
+                recorder.kill()
+                recorder.wait()
+                raise UnusableRecording("iOS recorder did not finalize within 15 seconds") from error
+    finally:
+        if not started:
+            status.write_text("unavailable")
+    if not raw.is_file() or raw.stat().st_size == 0:
+        raise UnusableRecording("iOS recorder did not produce a usable video")
+
+
 def record(platform, device, folder, capture):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
     adb = ["adb", "-s", device]
     folder.mkdir(parents=True, exist_ok=True)
-    if platform == "android":
+    recording_end = folder / ("last-edge-after.png" if folder.name == "carousel" else "settled.png")
+    if platform == "ios":
+        start = time.time()
+        record_ios(device, folder, capture, raw, recording_end)
+    else:
         display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
         (folder / "display.png").write_bytes(display)
         require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
-    start = time.time()
-    if platform == "ios":
-        recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(raw)])
-    else:
+        start = time.time()
         recorder = subprocess.Popen(
             [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
             stdout=subprocess.PIPE, text=True,
         )
-    pid = None
-    try:
-        pid = int(recorder.stdout.readline()) if platform == "android" else None
-        recording_end = folder / ("last-edge-after.png" if folder.name == "carousel" else "settled.png")
-        deadline = time.monotonic() + (60 if platform == "ios" else 40)
-        while not recording_end.is_file() and capture.poll() is None and time.monotonic() < deadline:
-            if recorder.poll() is not None:
-                raise RuntimeError("Simulator recording ended before the gesture settled")
-            time.sleep(0.05)
-    finally:
-        if recorder.poll() is None:
-            if platform == "ios":
-                recorder.send_signal(signal.SIGINT)
-            elif pid is not None:
-                subprocess.run([*adb, "shell", "kill", "-2", str(pid)], check=False)
-            else:
-                recorder.terminate()
+        pid = None
         try:
-            recorder.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            recorder.kill()
-            recorder.wait()
-            raise
-    if platform == "android":
+            pid = int(recorder.stdout.readline())
+            wait_for_recording_end(recorder, capture, recording_end, 40)
+        finally:
+            if recorder.poll() is None:
+                if pid is not None:
+                    subprocess.run([*adb, "shell", "kill", "-2", str(pid)], check=False)
+                else:
+                    recorder.terminate()
+            try:
+                recorder.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                recorder.kill()
+                recorder.wait()
+                raise
         subprocess.run([*adb, "pull", remote, str(raw)], check=True)
         subprocess.run([*adb, "shell", "rm", remote], check=True)
     if not (folder / "settled.png").is_file():
@@ -309,6 +355,8 @@ def main():
     for case in selected:
         folder = output / case
         folder.mkdir(exist_ok=True)
+        if args.platform == "ios":
+            ios_recorder_status(folder).unlink(missing_ok=True)
         for marker in folder.glob("region_*.png"):
             marker.unlink()
         for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
@@ -348,6 +396,9 @@ def main():
         if runner.poll() is None:
             runner.terminate()
             runner.wait(timeout=30)
+        if args.platform == "ios":
+            for case in selected:
+                ios_recorder_status(output / case).unlink(missing_ok=True)
 
     report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
               f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",

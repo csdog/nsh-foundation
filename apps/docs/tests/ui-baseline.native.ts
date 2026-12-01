@@ -25,11 +25,29 @@ for (const fixture of cases) {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
     const beginGesture = async (before = "before") => {
-      if (!fixture.motion) return;
+      if (!fixture.motion) return true;
       await frame("ready");
-      // The iOS simulator can take several seconds to start its video encoder.
-      await app.wait(fixture.platform === "ios" ? 15000 : 2500);
+      if (fixture.platform === "ios") {
+        const uri = `asset:/.nsh/ui-motion-recorder-${fixture.name}.txt`;
+        const deadline = Date.now() + 55000;
+        let started = false;
+        // This script runs on the host, so the test VM can read the recorder's status.
+        while (Date.now() < deadline) {
+          const status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+          if (status === "started") {
+            started = true;
+            break;
+          }
+          if (status === "unavailable") return false;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        if (!started) throw new Error("No status from the iOS motion recorder");
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      } else {
+        await app.wait(2500);
+      }
       await frame(before);
+      return true;
     };
     if (mobileSwitchMotion) {
       const root = "id:switch-motion-viewport";
@@ -43,7 +61,7 @@ for (const fixture of cases) {
       }
       const { x, y, width, height } = track;
       await frame(`region_${[x, y, width, height, viewport.width].map(Math.round).join("_")}`);
-      await beginGesture();
+      if (!await beginGesture()) return;
       await app.press(control);
       await app.waitFor(`${root} >> text:On`);
       await app.wait(500);
@@ -153,7 +171,7 @@ for (const fixture of cases) {
         const dialog = "role:dialog[Edit profile]";
         await app.waitFor(trigger);
         if (fixture.mobile) {
-          await beginGesture(mobileSheetClose ? "closed-before" : "before");
+          if (!await beginGesture(mobileSheetClose ? "closed-before" : "before")) return;
         } else {
           await frame("before");
           await app.wait(800);
@@ -297,7 +315,7 @@ for (const fixture of cases) {
           await app.wait(500);
           await assertSettledAt(handle, position);
         }
-        await beginGesture();
+        if (!await beginGesture()) return;
         await gesture("id:drawer-swipe-handle", { y: 180 });
         await app.waitFor("id:drawer-swipe-handle", { state: "gone" });
         break;
@@ -323,7 +341,7 @@ for (const fixture of cases) {
           await assertSettledAt(boundaryTarget, boundaryStart);
           if (app.enabled(previous)) throw new Error("Outward swipe advanced the first slide");
         }
-        await beginGesture();
+        if (!await beginGesture()) return;
         await gesture(targetText ? firstText : firstSlide, { x: targetText ? -textDistance : -120 });
         await app.waitUntil(() => {
           if (app.enabled(previous)) return true;
@@ -364,5 +382,6 @@ for (const fixture of cases) {
     await app.wait(settleMs);
     await app.screenshot(fixture.output);
     if (fixture.motion && !fixture.mobile) await app.wait(350);
-  }, fixture.motion ? 90000 : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
+  }, fixture.motion ? (fixture.platform === "ios" ? 120000 : 90000)
+    : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
 }

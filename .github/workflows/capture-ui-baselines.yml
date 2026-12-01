@@ -265,7 +265,18 @@ jobs:
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
                 brew install ffmpeg
               fi
-              python scripts/ui-baseline/native_motion.py --platform ios --device "${MOTION_DEVICE:-iPhone 16 Pro Max}" "${args[@]}"
+              device="${MOTION_DEVICE:-iPhone 16 Pro Max}"
+              result=0
+              python scripts/ui-baseline/native_motion.py --platform ios --device "$device" "${args[@]}" || result=$?
+              if [[ "$result" == 75 ]]; then
+                echo '::warning::Retrying iOS capture once after a recording infrastructure failure.'
+                mv target/ui-motion/ios target/ui-motion/ios-first-attempt
+                mkdir -p target/ui-motion/ios
+                mv target/ui-motion/ios-first-attempt target/ui-motion/ios/first-attempt
+                result=0
+                python scripts/ui-baseline/native_motion.py --platform ios --device "$device" "${args[@]}" || result=$?
+              fi
+              exit "$result"
               ;;
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
