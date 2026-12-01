@@ -482,17 +482,21 @@ for (const fixture of cases) {
           await app.waitFor(email);
           observed = app.value(email);
           expect(observed).toBe("");
-          if (iosInput) {
-            // Focus without text, then send the first letter as an unshifted hardware key.
-            // The iOS software keyboard capitalizes it when typing into an empty field.
-            phase = "focus Email for the first hardware key";
-            await app.type(email, "");
-            phase = "type the first lowercase Email letter";
-            await app.keyboard.press(value[0]);
-            await waitForValue(value[0]);
-          }
+          // iOS capitalizes the first letter in an empty Email field. Type after
+          // an uppercase prefix, then remove only that letter using the caret.
+          const typed = iosInput ? `X${value}` : value;
           phase = "type into Email";
-          await app.type(email, iosInput ? value.slice(1) : value);
+          await app.type(email, typed);
+          if (iosInput) {
+            phase = "read Email with its temporary leading letter";
+            await waitForValue(typed);
+            phase = "move the Email caret to the leading letter";
+            for (let offset = 0; offset < value.length; offset += 1) {
+              await app.keyboard.press("left");
+            }
+            phase = "remove the temporary Email letter";
+            await app.keyboard.press("backspace");
+          }
           phase = "read the typed Email value";
           await waitForValue(value);
           phase = "submit with the keyboard and wait for validation";
