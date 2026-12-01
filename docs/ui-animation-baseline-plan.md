@@ -106,5 +106,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows 既有动画复验 | Switch、Carousel 直接通过。Drawer 入场原差异 6.061%，根据面板边框亚像素对齐后，入场 0.035%、关闭 0.014%。人为将内部文字下移七像素时，以 19.400% 的差异失败 | `ff307ae` 采集 / `eed2acf` | [Windows 原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46673990736/job/142737817801) |
 | 2026-12-01 | Windows Sheet 采帧间隔诊断 | 单轮定向采集已启动，收集窗口调用耗时、采样间隔和重复画面。当前固定版本尚无 Windows Sheet 基准，该运行只用于分析采集附件 | `ffb400a` / `eed2acf` | [Windows 定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46681413623) |
 | 2026-12-01 | Android 原有动画的 ADB 传输 | Drawer 录屏中途丢失宿主，紧接着 Carousel 启动时 `adb reverse` 回报设备离线。事后查询时 ADB 已恢复，未触发旧重试条件。设备日志记录到 WebSocket 连接重置，未记录应用崩溃 | `e7c2b46` / `eed2acf` | [Android 测试日志](https://github.com/csdog/nsh-foundation/actions/runs/46678671706/job/142753858470) · [设备日志附件](https://github.com/csdog/nsh-foundation/actions/runs/46678671706/artifacts/15508085102) |
+| 2026-12-01 | Android 已确认的 ADB 离线恢复 | 从原生 JUnit 判断运行中的传输故障。明确故障最多恢复一次，保留两次日志。一旦记录到功能断言失败或宿主崩溃，当前设备离线也不能触发重试。已用固定版本 NSH 报告和 14 个模拟工作流场景验证，待 GitHub Actions 实跑 | `12ab5c2` / `eed2acf` | [源码 PR](https://github.com/csdog/nsh-foundation/pull/2) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
