@@ -408,25 +408,24 @@ for (const fixture of cases) {
         await app.waitFor(feedback);
         expect(app.value(email)).toBe(value);
         if (fixture.platform === "linux") {
-          const scrollView = "id:drawer-docs-scroll";
-          const viewport = app.layout(scrollView);
-          if (!viewport || viewport.hidden || viewport.height <= 0) {
-            throw new Error("Cannot locate the Input baseline scroll viewport");
-          }
+          const scrollView = `id:${fixture.ready}`;
+          const { width, height } = windowSize as { width?: number; height?: number };
+          if (!width || !height) throw new Error("Linux Input baseline requires the desktop capture size");
           const controls = [email, `${card} >> role:button[Submit]`, feedback];
-          const bottom = viewport.y + viewport.height;
           const distance = Math.max(0, ...controls.map((selector) => {
             const bounds = app.layout(selector);
             // Fully offscreen controls may have no layout yet.
-            return bounds ? Math.ceil(bounds.y + bounds.height - (bottom - 32)) : 160;
+            return bounds ? Math.ceil(bounds.y + bounds.height - (height - 32)) : 160;
           }));
           if (distance > 0) await app.scroll(scrollView, distance);
           await app.wait(settleMs);
           for (const selector of controls) {
             const bounds = app.layout(selector);
             if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
-              || bounds.y < viewport.y || bounds.y + bounds.height > bottom - 16) {
-              throw new Error(`Input baseline control is outside the capture area: ${selector}`);
+              || bounds.x < 0 || bounds.x + bounds.width > width || bounds.y < 0
+              || bounds.y + bounds.height > height - 16) {
+              const layout = JSON.stringify({ bounds, windowSize, scrollView, distance });
+              throw new Error(`Input baseline control is outside the capture area: ${selector} · ${layout}`);
             }
           }
           await app.screenshot(fixture.output);
