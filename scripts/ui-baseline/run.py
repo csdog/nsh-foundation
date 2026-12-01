@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from functools import partial
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
@@ -395,12 +395,18 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
     )
     entry = folder / "ui-baseline-native.test.ts"
     shutil.copyfile(ROOT / "apps/docs/tests/ui-baseline.native.ts", entry)
+    run_native_test(entry, platform, device, diagnostics, junit)
+
+
+def run_native_test(entry, platform, device, diagnostics, junit=None, *, test_filter=None):
     bash = os.environ.get("NSH_BASELINE_BASH", "bash")
     command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
     if device:
         command += ["--device", device]
     if junit is not None:
         command += ["--junit", str(junit)]
+    if test_filter is not None:
+        command += ["--filter", test_filter]
     environment = os.environ.copy()
     if platform == "linux":
         environment.update(
@@ -410,6 +416,27 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         )
     subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
                    stderr=subprocess.STDOUT if diagnostics is not None else None)
+
+
+def prebuild_windows_host(diagnostics):
+    entry = ROOT / ".nsh/ui-baseline-build-only.test.ts"
+    entry.parent.mkdir(exist_ok=True)
+    entry.write_text('import { test } from "nsh/test";\ntest("build-only", () => {});\n', encoding="utf-8")
+    diagnostics.write("[windows prebuild: zero matching tests and no native window]\n")
+    diagnostics.flush()
+    run_native_test(entry, "windows", None, diagnostics, test_filter="__nsh_baseline_build_only__")
+
+
+def windows_host_digest(diagnostics, stage):
+    target = ROOT / (os.environ.get("CARGO_TARGET_DIR") or "target")
+    executable = (target / "debug/nsh-app-docs-windows-host.exe").resolve()
+    if not executable.is_file():
+        raise FileNotFoundError(f"Expected the built Native Shell Windows host at {executable}")
+    with executable.open("rb") as binary:
+        digest = file_digest(binary, sha256).hexdigest()
+    diagnostics.write(f"[windows host {stage}] {executable} · SHA-256 {digest}\n")
+    diagnostics.flush()
+    return digest
 
 
 def compare(reference, actual, destination, *, exact=False):
@@ -633,6 +660,8 @@ def main():
     references, upstream = snapshot_shadcn(args, captures, output, baseline_commit)
     renderer = f"{host.system()} {host.release()} · {args.device or 'default device'}"
     issues = []
+    prebuild = args.platform == "windows" and args.mode == "review" and args.case == ["dropdown-menu-open"]
+    prepared_host = None
     passes = [("actual", captures)]
     if args.mode in ("review", "record"):
         passes.append(("repeat", [(case, profile, theme, output / "repeat" / path.name)
@@ -643,9 +672,17 @@ def main():
                 renderer = asyncio.run(capture_web(args.site.resolve(), capture_pass, output))
             else:
                 with log.open("a", encoding="utf-8") as diagnostics:
+                    if prebuild:
+                        if phase == "actual":
+                            prebuild_windows_host(diagnostics)
+                            prepared_host = windows_host_digest(diagnostics, "before actual")
+                        elif windows_host_digest(diagnostics, "before repeat") != prepared_host:
+                            raise RuntimeError("The Windows test host changed before repeat")
                     diagnostics.write(f"[{phase} native test]\n")
                     diagnostics.flush()
                     capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics)
+                    if prebuild and windows_host_digest(diagnostics, f"after {phase}") != prepared_host:
+                        raise RuntimeError(f"The Windows test host changed during {phase}")
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
