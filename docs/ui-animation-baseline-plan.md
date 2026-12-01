@@ -244,5 +244,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows 同宿主结果 | 零测试预构建后，两轮前后宿主 SHA-256 一致，两轮原生断言均通过。浅色 My Account 仍在同一矩形出现 7 个像素差异。排除预构建作为单独修复，保留未批准状态和门槛 | `d81da48` | [预构建与对比报告](https://github.com/csdog/nsh-foundation/actions/runs/46727541959/artifacts/15532558937) |
 | 2026-12-01 | iOS 六张静态候选整理 | 核对 Dialog、Checkbox、Select 的六个具名用例均在两次原生采集中通过，逐像素一致，画面与对应状态相符。分别保留，Input 和 Dropdown Menu 仍待单独复验。候选累计五十三张 | `bdeac26` / `7f10de3`，本地基准 `2cd0253` | [原始审核](https://github.com/csdog/nsh-foundation/actions/runs/46723572136/artifacts/15532749649) |
 | 2026-12-01 | 嵌套 Carousel 源码本地集成 | 四个 Android、iOS 嵌套用例提交与修复 PR 进行了本地集成。保留原始 PTS 和 Sheet 补拍；合成录屏及默认计划验证通过。iOS 独立实拍仍待验。后续加入默认 Android 批次时须同时覆盖新增用例与 Sheet 补拍的批次匹配 | `0cb9b35` 本地候选 | [iOS 独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46726336578) |
+| 2026-12-01 | Sheet 补拍归档审查 | 独立审查与 Cursor 指出两处：归档报告挪层后链接不正确，补拍失败时主报告与原路径缺少首轮 Sheet 帧。已确认，应保持原帧和首轮报告可查，成功才替换标准比较输入。当前 CI 保留继续观察 | `5b8b7f9` | [归档相对路径](https://github.com/csdog/nsh-foundation/pull/3#discussion_r4760136479) · [失败后的原帧](https://github.com/csdog/nsh-foundation/pull/3#discussion_r4760195476) |
+| 2026-12-01 | 嵌套 Carousel 批次兼容 | 本地候选明确接受原六用例或恰好多一个已发布嵌套的七用例，JUnit、原始 PTS 和其他失败限制保持。十五种模拟路径通过，待映射到最终已合并的运行器源码 | `3cd7d08` 本地候选 | [嵌套独立实拍](https://github.com/csdog/nsh-foundation/actions/runs/46726336578) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
