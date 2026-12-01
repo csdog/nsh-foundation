@@ -21,7 +21,7 @@ on:
       platform:
         description: Capture platform
         type: choice
-        options: [all, web, android, ios]
+        options: [all, web, linux, windows, android, ios]
         default: all
       component:
         description: Optional component slug (drawer, switch, carousel)

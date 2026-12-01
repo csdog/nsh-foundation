@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageChops
 from index import PLATFORMS, write
@@ -19,13 +20,23 @@ WEB_CASES = {
     "switch-reduced": ("off", "on"),
     "carousel-normal": ("before", "held-first", "held-later", "settled"),
 }
+DESKTOP_CASES = {
+    "drawer": ("before", "opening", "open", "closing", "settled"),
+    "switch": ("before", "toggling-on", "on", "toggling-off", "settled"),
+    "carousel": ("before", "moving", "settled"),
+}
 CASES = {
     "web": WEB_CASES,
+    "linux": DESKTOP_CASES,
+    "windows": DESKTOP_CASES,
     "android": {name: ("before", "released", "settled") for name in ("drawer", "carousel")},
     "ios": {name: ("before", "held", "released", "settled") for name in ("drawer", "carousel")},
 }
 # Native checkpoint positions and antialiasing can vary across simulator runs.
-TOLERANCE = {"web": (8, 0.005), "android": (22, 0.03), "ios": (22, 0.03)}
+TOLERANCE = {
+    "web": (8, 0.005), "linux": (8, 0.005), "windows": (8, 0.005),
+    "android": (22, 0.03), "ios": (22, 0.03),
+}
 
 
 def selection(platform, component):
@@ -64,6 +75,18 @@ def plan():
         ).split()[0]
     if entries and not SHA.fullmatch(pin):
         raise SystemExit("A full animation baseline revision is required")
+    if mode == "verify" and scope == "all":
+        # Enroll desktop in the default matrix once its initial baseline PR lands.
+        with TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "--quiet", repo], check=True)
+            subprocess.run(["git", "-C", repo, "fetch", "--quiet", "--depth=1",
+                            "--filter=blob:none", BASELINE_REMOTE, pin], check=True)
+            published = subprocess.check_output(
+                ["git", "-C", repo, "ls-tree", "-d", "--name-only", f"{pin}:animations"],
+                text=True,
+            ).splitlines()
+        entries = [entry for entry in entries
+                   if entry["platform"] not in ("linux", "windows") or entry["platform"] in published]
     matrix = [dict(entry, capture=run) for entry in entries
               for run in (("first", "repeat") if mode != "verify" else ("first",))]
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:

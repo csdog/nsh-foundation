@@ -196,6 +196,15 @@ jobs:
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
           case "$BASELINE_PLATFORM" in
             web) python scripts/ui-baseline/motion.py "${args[@]}" ;;
+            linux)
+              export GDK_BACKEND=x11 GTK_A11Y=none GSETTINGS_BACKEND=memory LC_ALL=C.UTF-8 TZ=UTC
+              xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' \
+                python scripts/ui-baseline/desktop_motion.py --platform linux "${args[@]}"
+              ;;
+            windows)
+              export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
+              python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
+              ;;
             android)
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
                 sudo apt-get -o Acquire::Retries=3 update
@@ -221,7 +230,7 @@ jobs:
               fi
               python scripts/ui-baseline/native_motion.py --platform ios --device "${MOTION_DEVICE:-iPhone 16 Pro Max}" "${args[@]}"
               ;;
-            *) echo '::error::Motion capture supports Web, Android, and iOS.'; exit 1 ;;
+            *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && (failure() || inputs.mode != 'verify') }}

@@ -69,6 +69,64 @@ for (const fixture of cases) {
       if (fixture.motion) await frame("released");
     };
     switch (fixture.state) {
+      case "drawer-desktop-motion": {
+        const dialog = "role:dialog[Pick a delivery time]";
+        await frame("before");
+        await app.press("id:delivery-trigger");
+        await app.wait(96);
+        await frame("opening");
+        await app.wait(500);
+        await app.waitFor(dialog);
+        await frame("open");
+        await app.press(`${dialog} >> role:button[Cancel]`);
+        await app.wait(96);
+        await frame("closing");
+        await app.wait(500);
+        await app.waitFor(dialog, { state: "gone" });
+        break;
+      }
+      case "switch-desktop-motion": {
+        const region = "role:region[Switch composition]";
+        const control = `${region} >> role:switch[Notifications]`;
+        await frame("before");
+        await app.press(control);
+        await app.wait(64);
+        await frame("toggling-on");
+        await app.wait(200);
+        await app.waitFor(`${region} >> text:On`);
+        await frame("on");
+        await app.press(control);
+        await app.wait(64);
+        await frame("toggling-off");
+        await app.wait(200);
+        await app.waitFor(`${region} >> text:Off`);
+        break;
+      }
+      case "carousel-desktop-motion": {
+        const carousel = "role:region[Featured places]";
+        const first = `${carousel} >> role:group[Slide 1 of 3]`;
+        const next = `${carousel} >> role:group[Slide 2 of 3]`;
+        const previous = `${carousel} >> role:button[Previous slide]`;
+        await app.waitFor(first);
+        if (app.enabled(previous)) throw new Error("Carousel did not start on the first slide");
+        await frame("before");
+        if (fixture.platform === "linux") {
+          await app.dragAndHold(first, { x: -160 });
+          try {
+            await frame("moving");
+          } finally {
+            await app.drop();
+          }
+        } else {
+          // Windows exposes the full mouse drag and release in one test command.
+          await app.drag(first, { x: -160 });
+          await app.wait(48);
+          await frame("moving");
+        }
+        await app.waitFor(next);
+        await app.waitUntil(() => app.enabled(previous));
+        break;
+      }
       case "drawer-open":
         await app.press("id:delivery-trigger");
         await app.waitFor("role:dialog[Pick a delivery time]");
