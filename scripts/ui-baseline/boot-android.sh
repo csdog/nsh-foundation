@@ -9,7 +9,8 @@ emulator_pid=$!
 echo "$emulator_pid" > "$RUNNER_TEMP/nsh-emulator.pid"
 for ((elapsed=0; elapsed<300; elapsed+=2)); do
   if ! kill -0 "$emulator_pid" 2>/dev/null; then break; fi
-  if [[ $(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]]; then
+  if [[ $(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]] &&
+    adb -s emulator-5554 shell cmd package path android 2>/dev/null | grep -q '^package:'; then
     adb -s emulator-5554 shell input keyevent 82
     exit 0
   fi
