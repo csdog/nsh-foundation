@@ -194,6 +194,7 @@ for (const fixture of cases) {
       case "sheet-desktop-motion-retry":
       case "sheet-desktop-wgc-probe":
       case "sheet-desktop-wgc-probe-800":
+      case "sheet-desktop-wgc-probe-800-repeat":
       case "sheet-desktop-wgc-probe-808":
       case "sheet-desktop-wgc-probe-816":
       case "sheet-desktop-wgc-probe-824":
@@ -202,7 +203,8 @@ for (const fixture of cases) {
         const trigger = "role:region[Sheet demo] >> id:sheet-profile-trigger";
         const panel = "id:sheet-panel";
         const dialog = "role:dialog[Edit profile]";
-        const closeTrial = /^sheet-desktop-wgc-probe-(800|808|816|824)$/.exec(fixture.state)?.[1];
+        const closeTrial = /^sheet-desktop-wgc-probe-(800(?:-repeat)?|808|816|824)$/.exec(fixture.state)?.[1];
+        const closeWait = closeTrial === "800-repeat" ? 800 : Number(closeTrial);
         const wgcProbe = fixture.state === "sheet-desktop-wgc-probe" || closeTrial !== undefined;
         const waitForWgc = async (phase: string) => {
           const marker = closeTrial === undefined ? phase : `${closeTrial}-${phase}`;
@@ -244,7 +246,7 @@ for (const fixture of cases) {
           if (wgcProbe) await waitForWgc("open");
         }
         // Sample the close against a different compositor tick in this WGC run.
-        await app.wait(closeTrial === undefined ? beforeInput + (wgcProbe ? 16 : 0) : Number(closeTrial));
+        await app.wait(closeTrial === undefined ? beforeInput + (wgcProbe ? 16 : 0) : closeWait);
         await app.press("id:sheet-corner-close");
         await app.waitFor(panel, { state: "gone" });
         if (mobileSheetClose || wgcProbe) await app.waitFor(dialog, { state: "gone" });

@@ -18,6 +18,7 @@ from animation import TOLERANCE
 from desktop_motion import select_middle
 from index import write
 from run import ROOT, capture_native, cases, revision
+from windows_presentmon import PresentMonCapture, verified_binary
 
 
 PHASES = ("before", "open", "settled")
@@ -75,7 +76,7 @@ def clear_acknowledgements(close_wait):
         ack.unlink(missing_ok=True)
 
 
-def capture_trial(probe, folder, title, motion, running, close_wait=None, following=()):
+def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None):
     acknowledgements = acknowledgements_for(close_wait)
     rows = []
     boundaries = []
@@ -105,6 +106,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                 if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
                     raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
                 rows.append((phase, window, presented, difference))
+                if phase == "before" and presentmon is not None:
+                    presentmon.start(window)
             except Exception:
                 boundaries.append((phase, observed, time.perf_counter_ns(), "failed"))
                 ack.write_text("failed", encoding="utf-8")
@@ -196,13 +199,24 @@ def prepare_output(folder):
         (folder / item).unlink(missing_ok=True)
 
 
-def capture_close_trials(probe, folder, title):
+def capture_close_trials(probe, folder, title, presentmon=None):
     route = next(route for route in cases() if route.name == "sheet")
-    trials = [folder / "close-trials" / f"{delay}ms" / "sheet" for delay in CLOSE_WAITS]
+    delays = CLOSE_WAITS if presentmon is None else (800, "800-repeat")
+    batch = folder / ("close-trials" if presentmon is None else "presentmon-trials")
+    trials = [batch / (f"{delay}ms" if isinstance(delay, int) else delay) / "sheet"
+              for delay in delays]
+    collectors = {}
+    if presentmon is not None:
+        try:
+            binary, error = verified_binary(presentmon), None
+        except (OSError, ValueError) as exc:
+            binary, error = None, str(exc)
     captures = []
-    for delay, output in zip(CLOSE_WAITS, trials):
+    for delay, output in zip(delays, trials):
         prepare_output(output)
         clear_acknowledgements(delay)
+        if presentmon is not None:
+            collectors[output] = PresentMonCapture(output, binary, error)
         fixture = replace(route, name=f"sheet-wgc-close-{delay}", state=f"sheet-desktop-wgc-probe-{delay}")
         captures.append((fixture, "desktop", "light", output / "settled.png"))
 
@@ -213,11 +227,12 @@ def capture_close_trials(probe, folder, title):
     try:
         with ThreadPoolExecutor(max_workers=1) as worker:
             running = worker.submit(capture_native, "windows", captures, None, motion=True)
-            for i, (delay, output) in enumerate(zip(CLOSE_WAITS, trials)):
-                status = {"close_hold_ms": delay, "capture": "passed", "opening": "not checked", "closing": "not checked"}
+            for i, (delay, output) in enumerate(zip(delays, trials)):
+                status = {"close_hold_ms": 800 if delay == "800-repeat" else delay,
+                          "capture": "passed", "opening": "not checked", "closing": "not checked"}
                 results.append(status)
                 try:
-                    rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:])
+                    rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:], collectors.get(output))
                     window = rows[0][1]
                     if window in windows:
                         raise RuntimeError("Native Sheet trials reused the same compositor window")
@@ -230,8 +245,11 @@ def capture_close_trials(probe, folder, title):
             except subprocess.CalledProcessError as error:
                 native_error = str(error)
     finally:
-        for delay in CLOSE_WAITS:
+        for delay in delays:
             clear_acknowledgements(delay)
+        for status, output in zip(results, trials):
+            if output in collectors:
+                status["presentmon"] = collectors[output].finish(status["capture"] == "passed" and native_error is None)
 
     report = ["# Windows Graphics Capture · Sheet close trials", "", f"Source: `{revision(ROOT)}`", "",
               "Every scheduled trial is diagnostic evidence.", "",
@@ -252,7 +270,15 @@ def capture_close_trials(probe, folder, title):
             (output / "trial-status.json").write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
         status_path = (output / "trial-status.json").relative_to(folder.parent).as_posix()
         categories = (status[key].split(": ", 1)[0] for key in ("capture", "opening", "closing"))
-        report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}) |")
+        sidecar = ""
+        if output in collectors:
+            correlation = collectors[output].report.relative_to(folder.parent).as_posix()
+            sidecar = f" · [PresentMon ({status['presentmon']})]({correlation})"
+        report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}){sidecar} |")
+    if collectors:
+        report.extend(["", "The ETW sidecar reports additional display events inside guarded gaps in the original",
+                       "WGC timeline. ETW reports display timestamps independently of pixel contents. Missing",
+                       "or inconclusive evidence leaves application and compositor frame cadence unverified."])
     write(folder.parent / "report.md", report)
     if native_error or any(s[key] != "passed" for s in results for key in ("capture", "opening", "closing")):
         raise RuntimeError("One or more scheduled Windows Sheet trials failed. See the full trial report.")
@@ -263,9 +289,13 @@ def main():
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--motion", action="store_true", help="Also diagnose the real opening and closing streams")
     parser.add_argument("--close-trials", action="store_true", help="Run all four fixed Windows Sheet close waits")
+    parser.add_argument("--presentmon", type=Path,
+                        help="Use a checksum-pinned PresentMon binary in two unchanged 800 ms trials")
     args = parser.parse_args()
     if args.close_trials and not args.motion:
         parser.error("--close-trials requires --motion")
+    if args.presentmon is not None and (not args.motion or args.close_trials):
+        parser.error("--presentmon requires --motion and uses its own fixed trials")
     if sys.platform != "win32":
         parser.error("This diagnostic requires a Windows desktop session")
     folder = ROOT / "target" / "ui-motion" / "windows" / "sheet"
@@ -275,8 +305,8 @@ def main():
     with (folder / "wgc-preflight.log").open("w", encoding="utf-8") as log:
         subprocess.run([str(probe), "--check"], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
-    if args.close_trials:
-        capture_close_trials(probe, folder, title)
+    if args.close_trials or args.presentmon is not None:
+        capture_close_trials(probe, folder, title, args.presentmon)
         return
     try:
         rows = capture_endpoints(probe, folder, title, args.motion)
