@@ -5,6 +5,7 @@ import csv
 from io import BytesIO
 import json
 from math import isfinite
+import os
 from pathlib import Path
 import re
 import shutil
@@ -89,11 +90,15 @@ def passing_motion_junit(path, selected):
     except (OSError, ET.ParseError):
         return False
     expected = {f"{case}-light-motion" for case in selected}
-    tests = root.findall("./testsuite/testcase")
-    return (root.tag == "testsuites" and root.get("tests") == str(len(expected))
-            and all(root.get(key) == "0" for key in ("failures", "errors", "skipped"))
-            and len(tests) == len(root.findall(".//testcase")) == len(expected)
-            and {test.get("name") for test in tests} == expected and all(not len(test) for test in tests))
+    if root.tag != "testsuites" or len(root) != 1:
+        return False
+    suite = root[0]
+    name = ".nsh/ui-baseline-native.test.ts"
+    counters = {"tests": str(len(expected)), "failures": "0", "errors": "0", "skipped": "0"}
+    return (suite.tag == "testsuite" and suite.get("name") == name
+            and all(root.get(key) == suite.get(key) == value for key, value in counters.items())
+            and len(suite) == len(expected) and {test.get("name") for test in suite} == expected
+            and all(test.tag == "testcase" and test.get("classname") == name and not len(test) for test in suite))
 
 
 def comparable(source):
@@ -339,10 +344,11 @@ def record(platform, device, folder, capture):
     return raw, start
 
 
-def original_video_samples(raw, timeout=None):
+def original_video_samples(raw, *, timeout=None, include_pts=False):
+    fields = "best_effort_timestamp_time,pts_time" if include_pts else "best_effort_timestamp_time"
     timestamps = subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0",
-        "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(raw),
+        "-show_entries", f"frame={fields}", "-of", "json", str(raw),
     ], timeout=timeout)
     return json.loads(timestamps)["frames"]
 
@@ -420,8 +426,10 @@ def sheet_opening_gap(folder):
         if markers["onset"] != markers["opening"]:
             return None
         names = sorted((folder / "frames").glob("*.png"))
-        raw_pts = [sample["best_effort_timestamp_time"]
-                   for sample in original_video_samples(folder / "gesture.mp4", timeout=15)]
+        samples = original_video_samples(folder / "gesture.mp4", timeout=15, include_pts=True)
+        raw_pts = [sample["pts_time"] for sample in samples]
+        if any(point != sample["best_effort_timestamp_time"] for point, sample in zip(raw_pts, samples)):
+            return None
         pts = [float(point) for point in raw_pts]
         if (len(names) != len(pts) or not all(map(isfinite, pts))
                 or any(before >= after for before, after in zip(pts, pts[1:]))):
@@ -450,13 +458,22 @@ def recapture_sheet(output, device, evidence):
     for name in ("native-test.xml", "report.md"):
         shutil.copy2(output / name, initial / name)
     (output / "sheet").rename(initial / "sheet")
-    result = subprocess.run([
+    runner = subprocess.Popen([
         sys.executable, str(Path(__file__).resolve()), "--platform", "android", "--device", device,
         "--case", "sheet", "--output", str(followup),
-    ], cwd=ROOT, timeout=240)
+    ], cwd=ROOT, start_new_session=True)
+    try:
+        status = runner.wait(timeout=240)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(runner.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        runner.wait(timeout=5)
+        raise
     retry = followup / "android"
-    if result.returncode:
-        raise RuntimeError(f"Sheet follow-up exited with status {result.returncode}")
+    if status:
+        raise RuntimeError(f"Sheet follow-up exited with status {status}")
     if not passing_motion_junit(retry / "native-test.xml", ["sheet"]):
         raise RuntimeError("Sheet follow-up did not record a passing native test")
     for phase in ("before", "settled"):
@@ -572,7 +589,7 @@ def main():
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
-    if (args.platform == "android" and set(selected) == ANDROID_SHEET_BATCH
+    if (args.platform == "android" and sys.platform == "linux" and set(selected) == ANDROID_SHEET_BATCH
             and set(motion_counts) == ANDROID_SHEET_BATCH and motion_counts["sheet"] == 1
             and failures == [SHEET_FRAME_FAILURE] and not unusable and transport_exit is None
             and passing_motion_junit(junit, selected)):
