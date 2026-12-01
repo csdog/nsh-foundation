@@ -112,5 +112,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 当前源码 PR 的 Web 动画 | Drawer、Switch、Carousel 的 25 个检查点均与固定基准比对通过，最大像素差异为 0.086% | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Web 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311329) |
 | 2026-12-01 | iOS Button 禁用态 | 浅色与深色均通过两轮逐像素比对，且实拍已确认禁用按钮可见。两张截图已加入基准草稿 | `d1f4cbd` / `eed2acf`，草稿 `33f088d` | [iOS 定向静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46675256199) · [基准草稿](https://github.com/csdog/nsh-foundation-baselines/pull/4) |
 | 2026-12-01 | 当前源码 PR 的 Web 静态检查 | 默认 Web 静态矩阵已通过 GitHub Actions | `3bf2540` / `eed2acf` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46684362636) |
+| 2026-12-01 | 当前源码 PR 的 Android 动画 | Drawer 和 Carousel 原生断言均首轮通过，实拍分别捕获五次与九次可见变化。六个检查点与固定基准逐像素一致。本次未触发 ADB 恢复 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Android 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311327) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
