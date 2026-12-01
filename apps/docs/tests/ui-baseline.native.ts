@@ -237,7 +237,8 @@ for (const fixture of cases) {
           await frame("open");
           if (wgcProbe) await waitForWgc("open");
         }
-        await app.wait(beforeInput);
+        // Sample the close against a different compositor tick in this WGC run.
+        await app.wait(beforeInput + (wgcProbe ? 16 : 0));
         await app.press("id:sheet-corner-close");
         await app.waitFor(panel, { state: "gone" });
         if (mobileSheetClose || wgcProbe) await app.waitFor(dialog, { state: "gone" });
