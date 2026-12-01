@@ -5,13 +5,31 @@ for (const fixture of cases) {
   test(fixture.name, async () => {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
-    const app = await open("../App.tsx", {
+    const popoverEdge = fixture.state === "popover-edge";
+    const app = await open(popoverEdge ? "../apps/docs/tests/ui-baseline-popover-edge.tsx" : "../App.tsx", {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || fixture.state === "sheet-mobile-motion")
         ? {} : { clock: { time: clockTime } }),
+      ...(popoverEdge ? { host: { params: { theme: fixture.theme } } } : {}),
     });
+    if (popoverEdge) {
+      const trigger = "role:button[End]";
+      const dialog = "role:dialog[Aligned to end]";
+      await app.waitFor(`id:popover-edge-${fixture.theme}`);
+      await app.waitFor(trigger);
+      await app.press(trigger);
+      await app.waitFor(dialog);
+      const anchor = app.layout(trigger);
+      const popup = app.layout(dialog);
+      if (!anchor || anchor.clipped || !popup || popup.clipped || popup.y < 0 || popup.y + popup.height > anchor.y) {
+        throw new Error("The bottom-edge popover must flip above its trigger");
+      }
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      return;
+    }
     await app.waitFor("id:drawer-docs-scroll");
     if (fixture.theme === "dark") {
       await app.press("role:button[Theme]");
@@ -49,18 +67,15 @@ for (const fixture of cases) {
     await app.waitFor(`id:${fixture.ready}`);
     const baselineScroll = `id:${fixture.ready}`;
     const card = `role:region[${fixture.preview}]`;
-    const positionInScroll = async (selector: string, bottomGap?: number) => {
+    const positionInScroll = async (selector: string) => {
       const viewport = app.layout(baselineScroll);
       if (!viewport) throw new Error(`Missing viewport ${baselineScroll}`);
       for (let attempt = 0; attempt < 10; attempt += 1) {
         const bounds = app.layout(selector);
         if (!bounds) throw new Error(`Missing baseline control ${selector}`);
-        if (bottomGap === undefined && !bounds.clipped) return;
-        const goal = bottomGap === undefined
-          ? viewport.y + (viewport.height - bounds.height) / 2
-          : viewport.y + viewport.height - bounds.height - bottomGap;
+        if (!bounds.clipped) return;
+        const goal = viewport.y + (viewport.height - bounds.height) / 2;
         const offset = bounds.y - goal;
-        if (Math.abs(offset) <= 6 && !bounds.clipped) return;
         const step = viewport.height / 2 - 16;
         await app.scroll(baselineScroll, Math.max(-step, Math.min(step, offset)));
       }
@@ -259,19 +274,6 @@ for (const fixture of cases) {
         await app.press(`${card} >> role:button[Open popover]`);
         await app.waitFor("role:dialog[Dimensions]");
         break;
-      case "popover-edge": {
-        const trigger = `${card} >> role:button[End]`;
-        const dialog = "role:dialog[Aligned to end]";
-        await positionInScroll(trigger, 12);
-        await app.press(trigger);
-        await app.waitFor(dialog);
-        const anchor = app.layout(trigger);
-        const popup = app.layout(dialog);
-        if (!anchor || !popup || popup.clipped || popup.y < 0 || popup.y + popup.height > anchor.y) {
-          throw new Error("The bottom-edge popover must flip above its trigger");
-        }
-        break;
-      }
       case "carousel-next":
         await app.press("role:region[Carousel composition] >> role:button[Next slide]");
         await app.waitFor("role:region[Carousel composition] >> role:group[Slide 2 of 3]");
