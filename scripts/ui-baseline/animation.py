@@ -223,18 +223,20 @@ def align_windows_drawer(left, right, open_frame):
     return *panels, (edge_b + 12, 20)
 
 
-def sheet_pose(image):
+def sheet_pose(image, edge_start=None):
     """Measure the backdrop and the sliding panel in the light Sheet fixture."""
     gray = image.convert("L")
     width, height = gray.size
+    if edge_start is None:
+        edge_start = width // 2
     backdrop = median(gray.crop((width // 24, height // 8, width // 5, height // 6)).get_flattened_data())
     panel = median(gray.crop((width * 7 // 8, height // 2, width * 15 // 16,
                               height * 5 // 8)).get_flattened_data())
     edges = []
     span = max(2, width // 100)
     for row_index in (height * 24 // 100, height * 32 // 100, height * 53 // 100, height * 65 // 100):
-        row = gray.crop((width // 2, row_index, width, row_index + 1)).tobytes()
-        edge = next((i + width // 2 for i in range(len(row) - span + 1)
+        row = gray.crop((edge_start, row_index, width, row_index + 1)).tobytes()
+        edge = next((i + edge_start for i in range(len(row) - span + 1)
                      if min(row[i:i + span]) >= backdrop + 5), None)
         if edge is not None:
             edges.append(edge)

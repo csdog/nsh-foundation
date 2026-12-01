@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
-from animation import component_list, selected_cases
+from animation import component_list, selected_cases, sheet_pose
 from motion_samples import thumb_center
 from run import Case, ROOT, capture_native, cases, revision
 
@@ -158,7 +158,26 @@ def carousel_last_edge(folder, decoded):
     return distinct_changes(decoded)
 
 
-def sheet_transition(folder, names, decoded, samples, phase):
+def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle):
+    # The right-hand phone Sheet starts near a quarter of the viewport.
+    with Image.open(names[begin]) as closed, Image.open(names[end]) as opened:
+        search_start = opened.width // 5
+        light, _, closed_edge = sheet_pose(closed, search_start)
+        dark, solid_panel, rest_edge = sheet_pose(opened, search_start)
+    if closed_edge is not None or rest_edge is None:
+        return middle
+    for _, index in sorted(candidates):
+        if not onset <= index < stable:
+            continue
+        with Image.open(names[index]) as frame:
+            shade, panel, edge = sheet_pose(frame, search_start)
+            if (edge is not None and rest_edge < edge < frame.width // 2
+                    and dark < shade < light and shade < panel < solid_panel):
+                return index
+    return middle
+
+
+def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False):
     if len(decoded) < 3:
         raise RuntimeError(f"Sheet {phase} requires at least three recorded frames")
     before = comparable(folder / "before.png")
@@ -181,6 +200,10 @@ def sheet_transition(folder, names, decoded, samples, phase):
     _, middle = min(candidates)
     onset = next(i for i in range(begin + 1, middle + 1) if distance(start, decoded[i]) >= total * 0.10)
     stable = next(i for i in range(middle + 1, end + 1) if distance(finish, decoded[i]) <= total * 0.05)
+    changes = distinct_changes(decoded[onset - 1:stable + 1])
+    # A retry-eligible lone pose keeps its original selection and timing.
+    if prefer_panel and changes >= 2 and len(candidates) > 1:
+        middle = preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle)
     shutil.copyfile(names[middle], folder / f"{phase}.png")
     with (folder / "sheet-timing.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -191,7 +214,7 @@ def sheet_transition(folder, names, decoded, samples, phase):
     duration = float(samples[stable]["best_effort_timestamp_time"]) - float(samples[onset]["best_effort_timestamp_time"])
     if duration > 0.75:
         raise RuntimeError(f"Sheet {phase} took {duration * 1000:.0f} ms to settle after motion began")
-    return distinct_changes(decoded[onset - 1:stable + 1])
+    return changes
 
 
 def switch_frames(folder, names, samples):
@@ -353,7 +376,7 @@ def original_video_samples(raw, *, timeout=None, include_pts=False):
     return json.loads(timestamps)["frames"]
 
 
-def frames(raw, start):
+def frames(raw, start, platform=None):
     folder = raw.parent
     target = folder / "frames"
     if target.exists():
@@ -387,7 +410,8 @@ def frames(raw, start):
         return len(names), {folder.name: carousel_last_edge(folder, decoded)}
     if folder.name in ("sheet", "sheet-close"):
         phase = "opening" if folder.name == "sheet" else "closing"
-        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase)}
+        prefer_panel = platform == "android" and phase == "opening"
+        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase, prefer_panel)}
 
     if folder.name.startswith("switch-"):
         for phase in ("before", "on", "settled"):
@@ -575,7 +599,7 @@ def main():
     motion_counts = {}
     for component, raw, start in recorded:
         try:
-            total, changes_by_case = frames(raw, start)
+            total, changes_by_case = frames(raw, start, args.platform)
         except UnusableRecording as error:
             unusable.append(f"{component}: {error}")
             continue
