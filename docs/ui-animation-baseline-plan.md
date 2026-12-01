@@ -122,5 +122,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 当前源码 PR 的 Windows 动画 | 13 个检查点均通过。Drawer 入场与关闭中间帧差异分别为 0.705% 和 0.132%，三个端点逐像素一致 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46684362619/job/142774311950) |
 | 2026-12-01 | Dialog 与 Dropdown Menu 原生静态候选 | 四个可选用例已实现在独立分支。24 个模拟驱动流程、两项反向检查与 TSX 语法构建通过，待原生焦点、布局和两轮像素复验 | `b49b29c` 本地分支 / `36d598a` 基准草稿 | [首批用例与验收](#实施顺序) |
 | 2026-12-01 | 纵向嵌套 Carousel | 独立分支已把录屏分析限定在实际滑轨，避开指标文字。合成 MP4 和 MOV 验证通过，文字变化和无效裁剪会失败。Android、iOS 的真实裁剪坐标和轨道动作待复验 | `a00035bd` 本地分支 / `eed2acf` | [移动端批次与验收](#实施顺序) |
+| 2026-12-01 | 当前 PR 五端已发布动画复验 | Web、Linux、Windows、Android、iOS 的采集及比对全部通过。下一批已整理 Button 按住和 Android 审查修复，待当前提交复验 | `3bf2540` 的合并测试提交 `be31ee0` / `eed2acf` | [五端复验](https://github.com/csdog/nsh-foundation/actions/runs/46684362619) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
