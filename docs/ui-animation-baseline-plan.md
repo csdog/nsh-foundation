@@ -203,5 +203,7 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux Input 可见性复拍 | 测试提交表单后按需滚动，Email、Submit 和对应反馈均完整可见且留出底部空间才截图。仅复拍成功与错误两种状态及双主题，保持逐像素门禁 | `03d081b` / `7f10de3` | [Linux Input 复拍](https://github.com/csdog/nsh-foundation/actions/runs/46720488675) |
 | 2026-12-01 | 运行器修复 PR 首批 CI 证据 | Web 静态通过，Web 的 35 个动画检查点和 Linux 的 18 个检查点通过独立回放，最大差异分别为 0.027% 和 0.037%。其他三端仍在运行 | `966d1b2` 的合并测试提交 `e0c51fd` / `7f10de3` | [Web 静态检查](https://github.com/csdog/nsh-foundation/actions/runs/46717203927) · [五端动画检查](https://github.com/csdog/nsh-foundation/actions/runs/46717203889) |
 | 2026-12-01 | 修复 PR 的 Android 动画采集 | 六个原生用例首轮全部通过，无 ADB 恢复。Drawer、Carousel、Switch 的十六个检查点均通过独立回放，最大差异 0.089%。Sheet 两个端点逐像素一致，入场仅一个不同中间姿态且中间帧与基准差异 35.106%，保持门禁失败 | `e0c51fd` / `7f10de3` | [原始采集](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/artifacts/15525723636) |
+| 2026-12-01 | Android Sheet 原始帧逐张复核 | PR 实拍的 26 张原始帧均比对，最佳仍为 35.106%，前后相邻 PTS 相隔约 132 和 15 毫秒。控制诊断的两张真实开场帧分别为 2.501% 和 0.125%。没有更合适的现有原始帧，保持原门槛，等本轮其余 CI 完成后只重试 Android | `e0c51fd` / `7f10de3` | [PR 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/artifacts/15525723636) · [独立诊断](https://github.com/csdog/nsh-foundation/actions/runs/46712262255) |
+| 2026-12-01 | Android 取消探针首次模拟器启动 | 受管 API 35 调试镜像与测试 APK 安装通过。当前等待每个用例 45 秒，冷构建尚未完成就退出，三组无原始触屏证据。修复等待后再复测，结论仍未验证 | `ad8bc27` | [启动与安装证据](https://github.com/csdog/nsh-foundation/actions/runs/46719900172/artifacts/15527007891) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
