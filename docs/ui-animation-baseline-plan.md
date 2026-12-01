@@ -60,6 +60,8 @@ Windows Sheet 定向复验记录了每次 `PrintWindow` 的开始时间、结束
 
 Android 15 的系统输入命令支持 `ACTION_CANCEL`。候选应从按下到取消使用同一条系统输入路径，并同时核对取消事件、轮播位移和稳定状态。 [Android 15 输入命令源码](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/services/core/java/com/android/server/input/InputShellCommand.java#L611-L658)
 
+Carousel 移动端下一批分别运行 Android 和 iOS，各端一批包含 `carousel,carousel-last-edge,carousel-nested`。保留前两个用例路径，独立保存嵌套用例。内层切页时父层偏移峰值须不超过 3 点，外层滑动时父层至少移动 24 点且最终页索引保持。回放只从实际轨道画面判断位移，记录原始 PTS。首张外滑目前发生在录屏开始前，仅有行为断言。若要在同一 Runner 复用冷构建，两轮须分别启动测试宿主，保留各自退出状态和附件，并将两轮首张切换分别与已发布基准比较。
+
 ## PR 协作和测试批次
 
 - Codex 主会话管理源码仓库和基准仓库的全部相关 PR，接续已有 PR，记录目标分支、当前 SHA、审查和 CI 结果。主会话负责建立 PR、合并和发布。
