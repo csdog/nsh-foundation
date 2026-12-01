@@ -43,6 +43,25 @@ class UnusableRecording(RuntimeError):
     """The recorder could not see the app, independent of gesture behavior."""
 
 
+def cadence_only_failure(junit, selected):
+    try:
+        report = ET.parse(junit).getroot()
+    except (OSError, ET.ParseError):
+        return None
+    tests = report.findall("./testsuite/testcase")
+    expected = {f"{case}-light-motion" for case in selected}
+    totals = ("tests", "failures", "errors", "skipped")
+    if report.tag != "testsuites" or tuple(report.get(key) for key in totals) != (str(len(expected)), "1", "0", "0"):
+        return None
+    if (report.find(".//error") is not None or len(tests) != len(expected)
+            or {test.get("name") for test in tests} != expected):
+        return None
+    probe = next((test for test in tests if test.get("name") == f"{CADENCE_PROBE}-light-motion"), None)
+    if probe is None or [child.tag for child in probe] != ["failure"] or any(len(test) for test in tests if test is not probe):
+        return None
+    return probe[0].get("message") or "The native cadence fixture failed"
+
+
 def android_transport_exit(junit, selected, capture_errors):
     try:
         report = ET.parse(junit)
@@ -408,7 +427,7 @@ def main():
     selected = selected_cases(CASES, args.case)
     if args.cadence_probe:
         selected.append(CADENCE_PROBE)
-        for name in ("cadence-counter.csv", "cadence-input.csv"):
+        for name in ("cadence-counter.csv", "cadence-input.csv", "gesture.mp4", "display.png"):
             (output / CADENCE_PROBE / name).unlink(missing_ok=True)
     for case in selected:
         folder = output / case
@@ -428,6 +447,7 @@ def main():
     recorded = []
     failures = []
     unusable = []
+    cadence_issues = []
     transport_exit = None
     try:
         pending = set(selected)
@@ -435,7 +455,9 @@ def main():
             ready = sorted(component for component in pending if (output / component / "ready.png").is_file())
             if not ready:
                 if runner.poll() is not None:
-                    failures.extend(f"{component} never reached its input checkpoint" for component in sorted(pending))
+                    for component in sorted(pending):
+                        errors = cadence_issues if component == CADENCE_PROBE else failures
+                        errors.append(f"{component} never reached its input checkpoint")
                     break
                 time.sleep(0.05)
                 continue
@@ -445,10 +467,16 @@ def main():
                     raw, start = record(args.platform, args.device, output / component, runner)
                     recorded.append((component, raw, start))
                 except UnusableRecording as error:
-                    unusable.append(f"{component}: {error}")
+                    errors = cadence_issues if component == CADENCE_PROBE else unusable
+                    errors.append(f"{component}: {error}")
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
-                    failures.append(f"{component} recording: {error}")
-        if runner.wait(timeout=30):
+                    errors = cadence_issues if component == CADENCE_PROBE else failures
+                    errors.append(f"{component} recording: {error}")
+        runner_exit = runner.wait(timeout=30)
+        probe_failure = cadence_only_failure(junit, selected) if args.cadence_probe and runner_exit == 1 else None
+        if probe_failure is not None:
+            cadence_issues.append(f"Native cadence fixture: {probe_failure}")
+        elif runner_exit:
             if args.platform == "android":
                 transport_exit = android_transport_exit(junit, selected, failures)
             if transport_exit is not None:
@@ -476,7 +504,7 @@ def main():
                 before, marked, count = diagnose_recording(raw)
                 cadence_status = f"Passed · {count} samples around the input interval {before:.3f}–{marked:.3f} s"
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-                cadence_status = f"Sampling unverified · {error}"
+                cadence_issues.append(str(error))
             continue
         try:
             total, changes_by_case = frames(raw, start)
@@ -505,6 +533,8 @@ def main():
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
     if args.cadence_probe:
+        if cadence_issues:
+            cadence_status = f"Sampling unverified · {'. '.join(cadence_issues)}"
         report += ["", "## Android recording cadence", "", cadence_status,
                    "This diagnostic measures the frame counter in its own recording."]
         region = next((output / CADENCE_PROBE).glob("region_*.png"), None)
