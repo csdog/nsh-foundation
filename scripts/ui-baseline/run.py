@@ -103,7 +103,49 @@ def serve(site):
             worker.join()
 
 
-async def web_case(page, origin, case, theme, destination):
+async def wait_for_button_translation(page, node, offset):
+    await page.wait_for_function("""({ node, offset }) => {
+        const transform = getComputedStyle(node).transform;
+        const translated = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
+        return Math.abs(translated - offset) <= 0.125;
+    }""", arg={"node": node, "offset": offset})
+
+
+async def capture_held_button(page, card, capture, *, touch):
+    button = card.get_by_role("button", name="Save", exact=True)
+    saved = card.get_by_text("Saved.", exact=True)
+    await expect(button).to_be_enabled()
+    await button.scroll_into_view_if_needed()
+    bounds = await button.bounding_box()
+    if bounds is None:
+        raise AssertionError("The Save button must be visible")
+    node = await button.element_handle()
+    await wait_for_button_translation(page, node, 0)
+    x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+    cdp = await page.context.new_cdp_session(page) if touch else None
+    if cdp:
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    else:
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+    try:
+        await wait_for_button_translation(page, node, 1)
+        held = await button.bounding_box()
+        if held is None or abs(held["y"] - bounds["y"] - 1) > 0.125:
+            raise AssertionError(f"The held Button must move down one CSS pixel: {bounds}, {held}")
+        await expect(saved).not_to_be_visible()
+        await capture()
+    finally:
+        if cdp:
+            await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            await cdp.detach()
+        else:
+            await page.mouse.up()
+    await expect(saved).to_be_visible()
+    await wait_for_button_translation(page, node, 0)
+
+
+async def web_case(page, origin, case, theme, destination, *, touch=False):
     response = await page.goto(origin + case.path, wait_until="load")
     if response is None or not response.ok:
         raise RuntimeError(f"Could not load {case.path}: {response}")
@@ -150,8 +192,10 @@ async def web_case(page, origin, case, theme, destination):
     elif case.state == "switch-disabled":
         await expect(card.get_by_role("switch", name="Disabled", exact=True)).to_be_disabled()
     elif case.state == "button-activated":
-        await card.get_by_role("button", name="Save", exact=True).click()
+        button = card.get_by_role("button", name="Save", exact=True)
+        await button.click()
         await expect(card.get_by_text("Saved.", exact=True)).to_be_visible()
+        await wait_for_button_translation(page, await button.element_handle(), 0)
     elif case.state == "button-disabled":
         await expect(card.get_by_role("button", name="Unavailable", exact=True)).to_be_disabled()
     elif case.state in ("tabs-analytics", "tabs-focused"):
@@ -195,7 +239,8 @@ async def web_case(page, origin, case, theme, destination):
             top = max(bounds["y"], viewport["y"])
             bottom = min(bounds["y"] + bounds["height"], viewport["y"] + viewport["height"])
             clip = {"x": bounds["x"], "y": top, "width": bounds["width"], "height": bottom - top}
-    await page.mouse.move(0, 0)
+    if case.state != "button-held":
+        await page.mouse.move(0, 0)
     await page.evaluate("""async () => {
         await document.fonts.ready;
         const images = [...document.images].filter(image => image.getBoundingClientRect().top < innerHeight);
@@ -206,10 +251,17 @@ async def web_case(page, origin, case, theme, destination):
     if case.state in ("popover-open", "popover-edge"):
         # The sidebar's runtime scrollbar may still be fading when the overlay is ready.
         options["style"] = '[data-testid="docs-sidebar"] > .nsh-bar { visibility: hidden; }'
-    if case.full_page or clip:
-        await page.screenshot(**options, clip=clip)
+
+    async def capture():
+        if case.full_page or clip:
+            await page.screenshot(**options, clip=clip)
+        else:
+            await card.screenshot(**options)
+
+    if case.state == "button-held":
+        await capture_held_button(page, card, capture, touch=touch)
     else:
-        await card.screenshot(**options)
+        await capture()
 
 
 async def capture_web(site, captures, cache):
@@ -246,7 +298,7 @@ async def capture_web(site, captures, cache):
                 try:
                     for case, destination in selected:
                         try:
-                            await web_case(page, origin, case, theme, destination)
+                            await web_case(page, origin, case, theme, destination, touch=profile == "phone")
                         except Exception as error:
                             raise RuntimeError(f"{destination.stem}: {error}") from error
                 finally:
