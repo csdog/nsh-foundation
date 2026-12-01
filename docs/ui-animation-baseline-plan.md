@@ -211,5 +211,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Android Carousel 冷构建修复并复跑 | 首次就绪最多等 20 分钟，后续仍是 45 秒。冷构建、提前退出、超时和进程清理通过模拟。复跑保留原生测试日志，触屏和录屏门槛保持原样 | `02a1364` | [真实复跑](https://github.com/csdog/nsh-foundation/actions/runs/46721816741) |
 | 2026-12-01 | 运行器修复 PR 的 Windows 动画 | 当前合并测试提交的 13 个已发布检查点通过独立回放，最大差异 0.158% | `e0c51fd` / `7f10de3` | [Windows CI 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/job/142892614989) |
 | 2026-12-01 | Windows Sheet 关闭原始帧复核 | 第三轮只有一帧满足原选帧条件。差异位于面板边缘和内部，按测得边缘对齐一像素使内部差异增加。现有录屏找不到可替换的合格帧，先调查同一构建内提高真实采样覆盖的方法 | `0fb7b63` | [整段实录与 PTS](https://github.com/csdog/nsh-foundation/actions/runs/46715987938/artifacts/15524694438) |
+| 2026-12-01 | Android Sheet 开关同一构建验证 | 定向任务只运行打开和关闭，分别保存原始视频、时钟表和 FrameTimeline。打开使用固定已发布基准；关闭当前没有参考帧，仅采集供离线核对 | `dc49877` / `7f10de3` | [开关合批实拍](https://github.com/csdog/nsh-foundation/actions/runs/46722607232) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
