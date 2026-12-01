@@ -17,17 +17,30 @@
 
 - **静态基准**已覆盖 Web 组件主预览及部分交互状态。四个原生端共用八个默认场景，Android 和 iOS 各有两个额外的手势后稳定态。浅色与深色均进入静态矩阵。源码合并后，`main` 的 Web 静态检查已通过。 [静态用例配置](../scripts/ui-baseline/plan.json) · [合并后检查](https://github.com/csdog/nsh-foundation/actions/runs/46641504506)
 - **动画比对**在合并前已通过 Web、Android、iOS 的 Actions 检查。Linux 的固定版本验证通过。Windows 的独立 Actions 采集在最终比对器中重放通过，旧比对器的失败记录保留。 [合并前检查](https://github.com/csdog/nsh-foundation/actions/runs/46625290241) · [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46606413036) · [Windows 采集与复验说明](https://github.com/csdog/nsh-foundation-baselines/pull/3)
-- **五端联合复验**已启动。运行固定在源码 `028bdcd` 和基准 `eed2acf`。 [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811)
+- **五端联合复验**已通过。Web、Linux、Windows、Android 和 iOS 的采集与比对全部成功，运行固定在源码 `028bdcd` 和基准 `eed2acf`。 [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811)
+
+### 本轮候选进度
+
+| 平台 | Button、Tabs、Popover 静态 | Sheet 动画 | Switch 与手势 |
+| --- | --- | --- | --- |
+| Web | 36 个场景和主题组合，两轮截图逐像素一致，其中 20 张待入库 | 10 个开关、中断及减少动态效果的检查点通过两轮比对，待入库 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
+| Linux | Actions 采集中 | 五个开关检查点两轮差异均为 0.000%，待入库 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
+| Windows | Actions 采集中 | 两轮原生采集中 | 既有拖动通过 P0，新增滚轮边界待复验 |
+| Android | Actions 采集中 | 一轮入场采集通过，另一轮因模拟器掉线中断 | Switch 定位修复后待复验，Drawer 短滑和 Carousel 首尾滑动通过交互断言 |
+| iOS | 等待 Runner | 等待 Runner | Switch 与新增触屏断言等待 Runner |
+
+候选记录来自源码 `9868ec2`，入库后更新上方发布数量。 [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) · [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) · [既有用例及手势复验](https://github.com/csdog/nsh-foundation/actions/runs/46657411680)
 
 ## 实施顺序
 
 | 阶段 | 计划 | 状态与完成条件 |
 | --- | --- | --- |
-| P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 验证中。五端均有结果后更新进度。失败时记录用例和报告，并区分渲染差异、交互失败和 Runner 故障。 |
+| P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
 | P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 已加入候选用例，待完整采集和入库。Button 目前验证激活后的状态，持续按压待补。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | 候选用例待五端评审。Web 采集入场、关闭、中断和减少动态效果。桌面已实测 Linux 开关，Windows 待 CI。移动端先验证入场。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | 已加入移动端 Switch 候选、Drawer 短滑恢复，以及 Carousel 首尾边界断言。Linux 滚轮实测通过。移动端真实取消、嵌套纵向输入和 Windows 实测仍待验证。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
+| P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | 待开始。每批提交用例清单、两轮报告、已批准文件和基准 SHA。仅对有交互变化的组件增加动画用例。 |
 
 ## PR 协作和测试批次
 
@@ -48,7 +61,9 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 
 | 日期 | 交付 | 当前状态 | 源码 / 基准 | 证据 |
 | --- | --- | --- | --- | --- |
-| 2026-12-01 | Linux、Windows 的 Drawer、Switch、Carousel 动画帧 | 已入库，五端联合复验已启动 | `028bdcd` / `eed2acf` | [源码 PR #1](https://github.com/csdog/nsh-foundation/pull/1) · [基准 PR #3](https://github.com/csdog/nsh-foundation-baselines/pull/3) · [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811) |
+| 2026-12-01 | 既有 Drawer、Switch、Carousel 动画和桌面原生动画基准 | 已入库，五端已复验 | `028bdcd` / `eed2acf` | [源码 PR #1](https://github.com/csdog/nsh-foundation/pull/1) · [基准 PR #3](https://github.com/csdog/nsh-foundation-baselines/pull/3) · [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811) |
 | 2026-12-01 | 源码 `main` 的 Web 静态验证 | 已复验 | `028bdcd` / `eed2acf` | [Actions 记录](https://github.com/csdog/nsh-foundation/actions/runs/46641504506) |
+| 2026-12-01 | Web 的 Button、Tabs、Popover 静态候选 | 两轮通过，待入库 | `9868ec2` / `eed2acf` | [静态采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436484) |
+| 2026-12-01 | Web、Linux 的 Sheet 动画候选 | 两轮通过，待入库 | `9868ec2` / `eed2acf` | [动画采集](https://github.com/csdog/nsh-foundation/actions/runs/46657436210) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
