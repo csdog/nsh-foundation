@@ -159,5 +159,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 最新源码 PR 的 Windows 动画 | Drawer、Switch、Carousel 的 13 个已发布检查点通过回放，最大差异 0.590%，三个 Drawer 端点逐像素一致 | `a9f502e` 的合并测试提交 `630abbc` / `eed2acf` | [Windows 实拍](https://github.com/csdog/nsh-foundation/actions/runs/46698949516/job/142827214076) |
 | 2026-12-01 | Checkbox、Input、Select 静态候选 | Linux 和 Windows 每轮各十张，Android 和 iOS 每轮各八张。36 个模拟驱动场景及三项失败分支检查通过。真实选项选择、软键盘收起和桌面弹层对齐仍待实拍 | `4f70791` 本地源码候选 | 与当前静态批次分阶段实拍 |
 | 2026-12-01 | Android Dialog 和 Dropdown Menu 两轮通过 | 两个原生触屏场景及浅色、深色均通过。原始、复拍和候选的四张 1080×2400 截图逐像素一致，总览确认 Dialog 居中、菜单以底部面板展开 | `3292e26` / `761466e` 基准草稿 | [复拍报告](https://github.com/csdog/nsh-foundation/actions/runs/46704436096/artifacts/15518853872) |
+| 2026-12-01 | Android Sheet 采样控制首轮 | Sheet 和计数探针两项原生断言通过。计数控制在输入段记录到 57.8 毫秒缺口，判为未验证。Sheet 入场有 11 个原始时间戳、只取得一个不同的中间姿态，动画门禁保留失败，基准未更新 | `400fbb5` / `761466e` 基准草稿 | [实拍报告与原始时间戳](https://github.com/csdog/nsh-foundation/actions/runs/46705205364/artifacts/15518213335) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
