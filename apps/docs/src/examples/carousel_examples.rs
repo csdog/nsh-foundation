@@ -63,13 +63,18 @@ pub(crate) fn nested_baseline() -> impl IntoElement {
             }))
             .child((name == "Forest").then(|| {
                 // A visible anchor that moves with this slide, outside the track sampling strip.
-                view()
+                let anchor = view()
                     .absolute()
-                    .top(px(28.0))
                     .right(px(20.0))
                     .w(px(24.0))
                     .h(px(10.0))
-                    .bg(rgb(0xff00ff))
+                    .bg(rgb(0xff00ff));
+                if platform_name() == "ios" {
+                    // iOS scroll momentum can clip the top of the slide under the header.
+                    anchor.bottom(px(28.0))
+                } else {
+                    anchor.top(px(28.0))
+                }
             }));
         content = content.item(CarouselItem::new(slide));
     }
