@@ -58,7 +58,12 @@ def plan():
             match = LABEL.fullmatch(label["name"])
             if match:
                 target, name = match.groups()
-                requested.update((platform, name) for platform in CASES if not target or target == platform)
+                matches = [(platform, name) for platform in CASES
+                           if (not target or target == platform) and selection(platform, name)]
+                if not matches:
+                    print(f"::notice::No animation checkpoints for {label['name']}. "
+                          "Static baseline publication is handled by NSH UI baseline.")
+                requested.update(matches)
     else:
         requested.update((platform, component) for platform in CASES if scope in ("all", platform))
     entries = []
@@ -123,10 +128,11 @@ def align_windows_drawer(left, right, open_frame):
             or abs(edge_a - edge_b) > panel_width * 0.25 or abs(shade_a - shade_b) > 32):
         return None
     # At fractional offsets DirectWrite rasterizes the same glyphs differently.
-    return tuple(
+    panels = tuple(
         frame.crop((edge + 12, 20, edge + span, height - 20)).filter(ImageFilter.GaussianBlur(0.75))
         for frame, edge in ((left, edge_a), (right, edge_b))
     )
+    return *panels, (edge_b + 12, 20)
 
 
 def compare(platform, component, reference, candidate, output):
@@ -155,6 +161,7 @@ def compare(platform, component, reference, candidate, output):
                 failed += 1
                 continue
             compare_left, compare_right = left, right
+            mask_origin = (0, 0)
             pose_missing = False
             if platform == "windows" and case == "drawer" and phase in ("opening", "closing"):
                 anchor = reference / case / "open.png"
@@ -163,7 +170,7 @@ def compare(platform, component, reference, candidate, output):
                     if aligned is None:
                         pose_missing = True
                     else:
-                        compare_left, compare_right = aligned
+                        compare_left, compare_right, mask_origin = aligned
             red, green, blue = ImageChops.difference(compare_left, compare_right).split()
             maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
             mask = maximum.point(lambda level: 255 if level > threshold else 0)
@@ -176,8 +183,9 @@ def compare(platform, component, reference, candidate, output):
                 review = Image.new("RGB", (left.width * 3, left.height))
                 review.paste(left, (0, 0))
                 review.paste(right, (left.width, 0))
-                review.paste(Image.composite(Image.new("RGB", compare_right.size, "magenta"),
-                                             compare_right, mask), (left.width * 2, 0))
+                overlay = right.copy()
+                overlay.paste(Image.new("RGB", mask.size, "magenta"), mask_origin, mask)
+                review.paste(overlay, (left.width * 2, 0))
                 review.thumbnail((1800, 900))
                 review.save(diff)
                 differences.append(review)

@@ -24,8 +24,35 @@ pub fn GalleryVariant(props: GalleryVariantProps) -> impl IntoElement {
     dynamic(move || render(props.variant.get().as_str()).map(|render| render()))
 }
 
+macro_rules! variant_text {
+    ("examples/code_block_examples/mod.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/code_block.rs"))
+    };
+    ("examples/trace_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/trace.rs"))
+    };
+    ("examples/typography_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/typography.rs"))
+    };
+    ("examples/input_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/input.rs"))
+    };
+    ("examples/input_group_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/input_group.rs"))
+    };
+    ("examples/toggle_group_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/toggle_group.rs"))
+    };
+    ("examples/tooltip_examples.rs") => {
+        include_str!(concat!(env!("OUT_DIR"), "/tooltip.rs"))
+    };
+    ($file:literal) => {
+        include_str!($file)
+    };
+}
+
 macro_rules! gallery_variants {
-    ($($page:ident $id:ident $title:literal => $module:path, $file:literal, $body:expr;)*) => {
+    ($($page:ident $id:ident $title:literal => $module:path, $file:tt, $body:expr;)*) => {
         $(
             mod $id {
                 use super::*;
@@ -41,14 +68,14 @@ macro_rules! gallery_variants {
                 }
 
                 pub(super) const SOURCE: VariantSource = VariantSource {
-                    rust: DemoSource::compiled(include_str!($file), rust),
+                    rust: DemoSource::compiled(variant_text!($file), rust),
                     rsx: DemoSource::compiled(
                         concat!(
                             "use components::rsx;\nuse nsh_core::prelude::*;\n\n",
                             "pub fn example() -> impl IntoElement {\n",
                             "    let preview = ", stringify!($body), ";\n",
                             "    rsx! { <>{preview}</> }\n}\n\n",
-                            "mod sample {\n", include_str!($file), "\n}\n",
+                            "mod sample {\n", variant_text!($file), "\n}\n",
                         ),
                         rsx,
                     ),

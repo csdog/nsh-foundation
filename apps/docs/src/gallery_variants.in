@@ -467,8 +467,8 @@ gallery_variants! {
     Trace variant_trace_chain_of_thought "Chain of Thought" => trace_examples, "examples/trace_examples.rs", sample::steps();
     Trace variant_trace_commit "Commit" => trace_examples, "examples/trace_examples.rs", sample::commit();
     Trace variant_trace_whole_turn "Whole Turn" => trace_examples, "examples/trace_examples.rs", sample::turn();
-    Trace variant_trace_reasoning "Reasoning" => trace_examples, "examples/trace_examples/replay.rs", sample::thinking();
-    Trace variant_trace_tool "Tool" => trace_examples, "examples/trace_examples/replay.rs", sample::tool_calls();
+    Trace variant_trace_reasoning "Reasoning" => trace_examples, "examples/trace_examples.rs", sample::thinking();
+    Trace variant_trace_tool "Tool" => trace_examples, "examples/trace_examples.rs", sample::tool_calls();
 
     Typography variant_typography_h1 "h1" => typography_examples, "examples/typography_examples.rs", sample::h1();
     Typography variant_typography_h2 "h2" => typography_examples, "examples/typography_examples.rs", sample::h2();

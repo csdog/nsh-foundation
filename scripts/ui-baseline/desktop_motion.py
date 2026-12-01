@@ -90,13 +90,14 @@ def window_capture(platform, title):
 
 def record(platform, captures, stopped):
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
+    recordings = []
     for case, _, _, settled in captures:
         for start, middle, end in TRANSITIONS[case.name]:
             marker = settled.with_name(f"{start}.png")
             while not marker.exists() and not stopped.wait(0.01):
                 pass
             if not marker.exists():
-                return
+                raise RuntimeError(f"Missing start frame for {case.name}/{middle}")
             grab = window_capture(platform, title)
             region_path = next(settled.parent.glob("region_*.png"), None)
             box = None
@@ -130,7 +131,10 @@ def record(platform, captures, stopped):
                     observed = desktop.convert("L").resize(expected.size)
                     if distance(expected, observed) > 4 * expected.width * expected.height:
                         raise RuntimeError(f"The desktop display does not match {native}")
-            select_middle(frames, times, settled.with_name(f"{middle}.png"), box)
+            recordings.append((frames, times, settled.with_name(f"{middle}.png"), box))
+    # Encode after sampling so GIF generation cannot delay the next input.
+    for recording in recordings:
+        select_middle(*recording)
 
 
 def distance(a, b):

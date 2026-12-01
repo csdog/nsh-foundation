@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
           persist-credentials: false
       - id: source
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -80,6 +80,7 @@ jobs:
 
   compare:
     needs: [plan, capture]
+    if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -128,22 +129,15 @@ jobs:
           path: comparison
           if-no-files-found: ignore
 
-  publish:
-    needs: [plan, compare]
-    if: needs.plan.outputs.mode == 'publish' && github.ref == 'refs/heads/main'
+  prepare-publication:
+    needs: [plan, capture, compare]
+    if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     env:
-      GH_TOKEN: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
-      BASELINE_REPO: csdog/nsh-foundation-baselines
       SOURCE_SHA: ${{ needs.plan.outputs.source }}
       REVISION: ${{ needs.plan.outputs.baseline }}
       CASES: ${{ needs.plan.outputs.cases }}
     steps:
-      - run: |
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Contents and Pull requests write access to csdog/nsh-foundation-baselines.'
-            exit 1
-          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.source }}
@@ -154,7 +148,7 @@ jobs:
           repository: csdog/nsh-foundation-baselines
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+          persist-credentials: false
           path: baselines
       - uses: actions/download-artifact@v4
         with:
@@ -164,11 +158,23 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
-      - name: Publish approved animation frames
+      - name: Stage approved animation frames
         working-directory: baselines
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           export PROVENANCE="Source commit: $SOURCE_SHA. [Capture and review]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
           python ../source/scripts/ui-baseline/animation.py publish --reports ../reports
-          bash ../source/scripts/ui-baseline/open_baseline_pr.sh 'Publish NSH animation baselines'
+          git diff --cached --binary > "${{ runner.temp }}/baseline.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baseline-publication-patch
+          path: ${{ runner.temp }}/baseline.patch
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, prepare-publication]
+    uses: ./.github/workflows/publish-ui-baseline-patch.yml
+    with:
+      source_sha: ${{ needs.plan.outputs.source }}
+      title: Publish NSH animation baselines
+    secrets:
+      baseline_token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
