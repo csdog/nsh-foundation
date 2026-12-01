@@ -6,16 +6,18 @@ for (const fixture of cases) {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
     const popoverEdge = fixture.state === "popover-edge";
+    const buttonDisabled = fixture.state === "button-disabled";
+    const staticFixture = popoverEdge || buttonDisabled;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
-      : popoverEdge ? "../apps/docs/tests/ui-baseline-popover-edge.tsx" : "../App.tsx";
+      : staticFixture ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...windowSize,
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || fixture.state === "sheet-mobile-motion")
         ? {} : { clock: { time: clockTime } }),
-      ...(popoverEdge ? { host: { params: { theme: fixture.theme } } } : {}),
+      ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
@@ -66,6 +68,17 @@ for (const fixture of cases) {
       await app.screenshot(fixture.output);
       return;
     }
+    if (buttonDisabled) {
+      const disabled = `id:button-disabled-${fixture.theme} >> role:button[Unavailable]`;
+      await app.waitFor(disabled);
+      const bounds = app.layout(disabled);
+      if (!bounds || bounds.hidden || bounds.clipped || app.enabled(disabled)) {
+        throw new Error("Unavailable Button must be visible and disabled");
+      }
+      await app.wait(settleMs);
+      await app.screenshot(fixture.output);
+      return;
+    }
     await app.waitFor("id:drawer-docs-scroll");
     if (fixture.theme === "dark") {
       await app.press("role:button[Theme]");
@@ -101,22 +114,7 @@ for (const fixture of cases) {
       }
     }
     await app.waitFor(`id:${fixture.ready}`);
-    const baselineScroll = `id:${fixture.ready}`;
     const card = `role:region[${fixture.preview}]`;
-    const positionInScroll = async (selector: string) => {
-      const viewport = app.layout(baselineScroll);
-      if (!viewport) throw new Error(`Missing viewport ${baselineScroll}`);
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        const bounds = app.layout(selector);
-        if (!bounds) throw new Error(`Missing baseline control ${selector}`);
-        if (!bounds.clipped) return;
-        const goal = viewport.y + (viewport.height - bounds.height) / 2;
-        const offset = bounds.y - goal;
-        const step = viewport.height / 2 - 16;
-        await app.scroll(baselineScroll, Math.max(-step, Math.min(step, offset)));
-      }
-      throw new Error(`Could not position baseline control ${selector}`);
-    };
     const motionRegion = async (selector: string) => {
       const layout = app.layout(selector);
       if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
@@ -255,12 +253,6 @@ for (const fixture of cases) {
         await app.press(`${card} >> role:button[Save]`);
         await app.waitFor(`${card} >> text:Saved.`);
         break;
-      case "button-disabled": {
-        const disabled = `${card} >> role:button[Unavailable]`;
-        await positionInScroll(disabled);
-        if (app.enabled(disabled)) throw new Error("Unavailable Button must be disabled");
-        break;
-      }
       case "tabs-analytics":
         await app.press(`${card} >> role:tab[Analytics]`);
         await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);
