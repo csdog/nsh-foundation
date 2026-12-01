@@ -215,5 +215,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | iOS 已发布动画复验 | 第二次定向分配 Runner 后，Drawer、Carousel、边界外滑与两种 Switch 共十八张检查点全部通过正式比对。待完成首批 iOS 静态复验 | `487cab9` / `7f10de3` | [iOS 比对](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142912615881) |
 | 2026-12-01 | 静态候选整理 | 按五份审核的来源 SHA 复核并生成索引。Linux 十四张、Windows 十七张、Android 四张已暂存，本地基准分支独立于已发布内容 | `49eea28` 本地基准候选 | [Linux 批次](https://github.com/csdog/nsh-foundation/actions/runs/46714791119) · [Windows 批次](https://github.com/csdog/nsh-foundation/actions/runs/46712127446) |
 | 2026-12-01 | Windows Sheet 四个固定时间点实拍 | 一次 Native Shell 构建内依次采集 800、808、816、824 毫秒的关闭等待。每次使用独立窗口和原始帧，保留全部结果，等待实拍证据 | `94ecfd7` / `7f10de3` | [采集批次](https://github.com/csdog/nsh-foundation/actions/runs/46723015019) |
+| 2026-12-01 | Android 表单复拍遇到 ADB 掉线 | 首轮浅色 Checkbox 通过，深色场景中宿主离开，后续六个用例均报告 ADB 离线。第二轮八项原生断言全部通过。首轮缺少七张，整批未批准，先核对恢复策略与第二轮画面 | `bdeac26` / `7f10de3` | [Android 表单报告](https://github.com/csdog/nsh-foundation/actions/runs/46719515704/artifacts/15529740347) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
