@@ -16,6 +16,9 @@ on:
         type: string
       case:
         type: string
+      cadence_probe:
+        type: boolean
+        default: false
       device:
         type: string
       baseline_revision:
@@ -204,9 +207,13 @@ jobs:
           BASELINE_PLATFORM: ${{ inputs.platform }}
           MOTION_CASE: ${{ inputs.case }}
           MOTION_DEVICE: ${{ inputs.device }}
+          CADENCE_PROBE: ${{ inputs.cadence_probe }}
         run: |
           args=()
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
+          if [[ "$BASELINE_PLATFORM" == android && "$CADENCE_PROBE" == true ]]; then
+            args+=(--cadence-probe)
+          fi
           case "$BASELINE_PLATFORM" in
             web) python scripts/ui-baseline/motion.py "${args[@]}" ;;
             linux)

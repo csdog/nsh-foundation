@@ -29,6 +29,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      cadence_probe:
+        description: Record the optional Android cadence diagnostic in the first capture
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -80,6 +84,7 @@ jobs:
       platform: ${{ matrix.platform }}
       mode: motion
       case: ${{ matrix.selection }}
+      cadence_probe: ${{ github.event_name == 'workflow_dispatch' && inputs.cadence_probe && inputs.platform == 'android' && inputs.mode != 'publish' && matrix.capture == 'first' }}
       artifact_name: ${{ format('{0}-motion-report-{1}', matrix.tag, matrix.capture) }}
 
   compare:
