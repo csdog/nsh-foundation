@@ -38,7 +38,7 @@
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
 | P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，全部通过发布后图像比对。Linux 两项键盘断言已在含 XTEST 的分支通过，待运行器修复 PR 合并。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 两轮取得有效入场和关闭帧。入场复验通过，关闭差异 0.693%，仍超出 0.5% 门槛。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
-| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后的首轮通过，外层实际移动 314 点，已启动独立复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
+| P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后的首轮通过，外层实际移动 314 点，已启动独立复拍。Android 录屏和系统 trace 已验证取消送达及回到首张。无移动对照的触摸流已验证，按住画面待补。iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
 | P5 按组件扩展覆盖 | P1–P3 入库后，对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 首批八张及表单十张、Android 首批四张及表单八张、Windows 首批七张及表单十张均通过逐像素复拍。四十七张中四张 Linux Input 截图须调整视口后再复拍，四十三张已整理到本地候选提交，待对应源码合并后统一入库。Windows 浅色展开菜单在两次任务中复现了同一组首拍和复拍差异，待修复采集稳定性。iOS 的 Dialog、Dropdown Menu 及表单已合批排队。每批提交两轮报告、已批准文件和基准 SHA。 |
 
@@ -234,5 +234,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Windows Sheet 四时点实拍结果 | 一次构建完成四个独立窗口，四项原生断言及所有关闭选帧通过，824 毫秒场景的入场选帧失败。十二个原生端点均逐像素一致。关闭帧与先前候选的最佳差异 0.743%，四轮内部最佳差异 0.888%，均高于 0.5%，暂缓入库 | `94ecfd7` | [四轮原始证据](https://github.com/csdog/nsh-foundation/actions/runs/46723015019/artifacts/15533302005) |
 | 2026-12-01 | Android Carousel 三组采集完成 | 修正起点后，三项原生断言通过，原始录屏、PTS、窗口与 Perfetto trace 均已归档。采集任务通过，目标窗口收件及画面回弹仍待离线验收 | `6e22517` | [原始证据](https://github.com/csdog/nsh-foundation/actions/runs/46725936684/artifacts/15532873411) |
 | 2026-12-01 | PR Android 第二次仍缺合格 Sheet 帧 | 原生六项再次全部通过，Sheet 仍少于两个不同中间姿态。禁止继续盲目重跑整批，核对原始 PTS 后只在证据充分时补录 Sheet 一次，保留首轮与原门禁 | `966d1b2` / `7f10de3` | [Android 第二次实拍](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/artifacts/15532894099) |
+| 2026-12-01 | Android 系统取消窗口收件与轨道验证 | 同一触摸流含 DOWN、10 个 MOVE 和 CANCEL，目标 Native Shell 窗口收到并完成同一通道序列，没有 UP。原始录屏证明轨道移动约 107.81 点后回到首张。UP 对照仅收到 UP。无移动对照确认只有 DOWN 和 CANCEL、两端点一致，但原始录屏缺按住画面，三组证据仍待补齐 | `6e22517` | [录屏、原始 PTS 与窗口 trace](https://github.com/csdog/nsh-foundation/actions/runs/46725936684/artifacts/15532873411) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
