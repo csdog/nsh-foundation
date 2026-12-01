@@ -26,7 +26,7 @@
 | Web | 初轮 36 个场景和主题组合逐像素一致，其中 20 张已发布。另有四张 Button 按住态通过定向复拍并发布 | 10 个开关、中断及减少动态效果的检查点通过两轮比对并发布 | Drawer、Switch、Carousel 已有发布基准并通过 P0 |
 | Linux | 18 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，已发布 | 五个开关检查点两轮差异均为 0.000%，已发布 | 鼠标拖动和首尾滚轮边界已在原生窗口验证 |
 | Windows | 18 张两轮逐像素一致，已发布。Popover 两个主题均在浮层展开、键盘焦点位于触发器时采集 | WGC 复拍通过三个端点，并取得有效的入场和关闭帧。关闭待再次复拍 | Carousel 拖动与首尾滚轮通过。新一轮 Drawer 实拍经亚像素对齐后，开关中间帧差异分别为 0.035% 和 0.014% |
-| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，已发布 | 入场基准已发布。关闭交互已通过，现有关闭录屏不足以复拍中间姿态。FrameTimeline 诊断已启动 | Switch 两种模式及 Carousel 末张外滑已发布。Carousel 嵌套通过两轮，四个检查点待后续批次入库 |
+| Android | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，已发布 | 入场基准已发布。关闭交互已通过，现有关闭录屏不足以复拍中间姿态。入场 FrameTimeline 确认本轮录屏缺口内没有应用图层呈现帧 | Switch 两种模式及 Carousel 末张外滑已发布。Carousel 嵌套通过两轮，四个检查点待后续批次入库 |
 | iOS | 16 张两轮逐像素一致，含定向复验的浅色和深色 Button 禁用态，已发布 | 复拍采到有效入场中间帧。首轮入场及两轮关闭都缺有效中间帧 | Switch 两种模式和 Carousel 末张外滑通过两轮，十个检查点已发布 |
 
 首批发布包括五端的 92 张静态截图，以及 Web、Linux、Android、iOS 的 38 张动画帧。源码固定为 `487cab9`，基准固定为 `7f10de3`。发布后各平台的静态复验和五端动画复验已启动。 [Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/46711177407) · [Linux 静态](https://github.com/csdog/nsh-foundation/actions/runs/46711177999) · [Windows 静态](https://github.com/csdog/nsh-foundation/actions/runs/46711177483) · [Android 静态](https://github.com/csdog/nsh-foundation/actions/runs/46711177272) · [iOS 静态](https://github.com/csdog/nsh-foundation/actions/runs/46711178017) · [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/4) · [五端动画复验](https://github.com/csdog/nsh-foundation/actions/runs/46711177373)
@@ -188,5 +188,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | 首批复验的运行器修复 | 合批修复 Linux XTEST 依赖和 Android 受管模拟器重启。模拟了已观测掉线、日志缺失、宿主崩溃、重启失败和其他设备，保留一次重试上限。独立只读复审通过，实际重启待 CI | `b7c911a` | [Android 首轮日志](https://github.com/csdog/nsh-foundation/actions/runs/46711177373/job/142870930954) |
 | 2026-12-01 | 运行器修复提交 PR | Linux XTEST 与 Android 掉线恢复合为一个 PR，并包含本轮计划进度。iOS 静态第二次排队也未取得 Runner，GitHub 检查注明 macOS ARM64 容量受限。现有动画定向重试继续排队 | `966d1b2` / `7f10de3` | [运行器修复 PR](https://github.com/csdog/nsh-foundation/pull/3) · [iOS 静态作业](https://github.com/csdog/nsh-foundation/actions/runs/46711178017/job/142882283645) |
 | 2026-12-01 | Android Sheet 与 FrameTimeline 同场采集 | 原生两项断言和已发布入场帧比对通过。保存 13 个已对齐的录屏时间戳及原始 FrameTimeline，目标应用层和实际呈现时序待离线核对。独立计数控制仍缺少输入前后各 100 毫秒的有效采样。模拟器报告系统输入事件数据源已注册 | `58d3cc0` / `7f10de3` | [Android 诊断报告](https://github.com/csdog/nsh-foundation/actions/runs/46712262255/artifacts/15524561854) |
+| 2026-12-01 | Android Sheet 原始时间线分析 | 13 个视频 PTS 均与 Winscope 的设备时钟对应。入场四个应用关联的 SurfaceFlinger 实际呈现，与对应录屏帧相差最多 4.283 毫秒。约 343、35、132 毫秒的相邻录屏区间内无额外的应用关联呈现。应用与合成侧均出现超时，不能据此确认是哪项代码导致。关闭仍待同样的定向实测 | `58d3cc0` | [原始录屏与 FrameTimeline](https://github.com/csdog/nsh-foundation/actions/runs/46712262255/artifacts/15524561854) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
