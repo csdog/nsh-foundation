@@ -21,12 +21,15 @@ pub fn preview() -> impl IntoElement {
                         .on_press(move || presses.update(|count| *count += 1)),
                 )
                 .child(
-                    button().disabled(true).child(
-                        text("Unavailable")
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_sm(),
-                    ),
+                    button()
+                        .disabled(true)
+                        .child(
+                            text("Unavailable")
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_sm(),
+                        )
+                        .on_press(move || presses.update(|count| *count += 1)),
                 ),
         )
         .child(when(
