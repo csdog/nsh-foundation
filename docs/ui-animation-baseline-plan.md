@@ -36,7 +36,7 @@
 | 阶段 | 计划 | 状态与完成条件 |
 | --- | --- | --- |
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
-| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，两轮比对通过，发布后复验已启动。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
+| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，全部通过发布后图像比对。Linux 两项键盘断言已在含 XTEST 的分支通过，待运行器修复 PR 合并。Web Button 的按住、释放和禁用已通过实际输入验证。原生按住仍需按平台采集。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 两轮取得有效入场和关闭帧。入场复验通过，关闭差异 0.693%，仍超出 0.5% 门槛。Android 关闭仍需提高采样密度。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 纵向嵌套轮播四张检查点通过两次独立实拍，已整理为单独候选。iOS 嵌套轮播首轮离线复验通过松手，外层实际滑动 300 点后顶部锚点被标题栏遮挡。测试锚点移至底部后待复拍。Android 的系统触摸取消待模拟器验证，iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
@@ -220,5 +220,6 @@ Linux 的原生 GTK 试验中，点击等到 1500 ms 的一次性动画结束后
 | 2026-12-01 | Linux Input 视口探测失败 | 首拍四个用例均在截图前找不到滚动容器，因无截图跳过复拍。Input 页的实际滚动容器由路由提供，原用例误用了 Drawer 的容器。四张图保持暂缓，改用 Input 路由 ID 与固定窗口高度后复拍 | `03d081b` | [失败与原生日志](https://github.com/csdog/nsh-foundation/actions/runs/46720488675/artifacts/15529575978) |
 | 2026-12-01 | Linux Input 路由修复复拍 | 使用 Input 路由提供的真实滚动 ID 和固定 1280×900 窗口核对可见性。失败报告包含目标边界与滚动量。模拟验证通过，新的双主题两轮比较已启动 | `aca1f04` / `7f10de3` | [Linux Input 定向复拍](https://github.com/csdog/nsh-foundation/actions/runs/46724321834) |
 | 2026-12-01 | 修复 PR 的 Android 同一提交重试 | Web、Linux、Windows、iOS 动画比对均通过，Web 静态通过。仅重试失败的 Android 作业，保持六个原生用例、原始门槛和已发布基准 SHA | `966d1b2` / `7f10de3` | [iOS 比对](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/job/142918666205) · [Android 重试](https://github.com/csdog/nsh-foundation/actions/runs/46717203889/job/142919176434) |
+| 2026-12-01 | iOS 新发布静态基准复验 | 八个定向用例共 16 张截图及原生交互断言全部通过。五端首批 92 张图像均已复验，Linux 键盘修复待源码合并 | `487cab9` / `7f10de3` | [iOS 静态复验](https://github.com/csdog/nsh-foundation/actions/runs/46711178017/job/142899553828) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
