@@ -41,8 +41,59 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  ios-home-sidecar:
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'ios-home-sidecar'
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the isolated XCTest sidecar
+        env:
+          SIMULATOR: ${{ inputs.device || 'iPhone 16 Pro Max' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list -j devices available | python -c '
+          import json, os, re, sys
+          requested = os.environ["SIMULATOR"]
+          devices = json.load(sys.stdin)["devices"]
+          matches = []
+          for runtime, entries in devices.items():
+              match = re.fullmatch(r"com[.]apple[.]CoreSimulator[.]SimRuntime[.]iOS-([0-9-]+)", runtime)
+              if not match:
+                  continue
+              version = tuple(map(int, match[1].split("-")))
+              matches.extend((version, runtime, d["udid"], d["state"]) for d in entries
+                             if d["isAvailable"] and requested in (d["name"], d["udid"]))
+          if not matches:
+              sys.exit(f"Unavailable iOS simulator: {requested}")
+          _, runtime, udid, state = max(matches)
+          print(runtime, file=sys.stderr)
+          print(udid, state)
+          ')
+          read -r device state <<< "$udid"
+          if [[ "$state" != Booted ]]; then xcrun simctl boot "$device"; fi
+          xcrun simctl bootstatus "$device" -b
+          python -B scripts/ui-baseline/ios-touch-trace/nsh_ios_home_xcode.py \
+            --source scripts/ui-baseline/ios-touch-trace/NSHHomeInterruptionTests.swift \
+            --output "$RUNNER_TEMP/nsh-ios-home-sidecar" --udid "$device" --build-for-testing \
+            | tee "$RUNNER_TEMP/nsh-ios-home-sidecar.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-home-sidecar-build-report
+          path: ${{ runner.temp }}/nsh-ios-home-sidecar.json
+          if-no-files-found: warn
+
   plan:
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
+    if: >-
+      (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'ios-home-sidecar')
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
