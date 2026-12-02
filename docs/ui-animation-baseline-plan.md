@@ -418,4 +418,9 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Android Drawer 焦点字段与设备离线 | 已采实际面板矩形 `8,437,395,420`。Launcher ANR 仍遮挡首组，原可见性门禁拒绝录屏。真实 Window Manager 窗口清单只列弹窗而无 `mCurrentFocus` 字段，恢复未执行。随后首组宿主脱离，另两组原生日志明确显示 ADB 离线，未有注入或视频。下一版用 InputDispatcher 焦点与窗口清单的同一窗口标识交叉确认，继续保留遮挡原图 | `5c2060d` / `53afeae` | [真实窗口清单和原生失败](https://github.com/csdog/nsh-foundation/actions/runs/46852528880/artifacts/15592515686) |
 | 2026-12-02 | Android Button 同构建双拍通过 | 两次独立原生测试各通过两项，16 张 1080×2400 原图逐字节一致，选备的 12 张与早期独立首轮也逐字节一致。真实触点和进程、窗口、释放后焦点及后端日志复算通过。启用按住下移 3 物理像素，释放复位并各激活一次，禁用无变化。本轮未触发 Launcher 恢复或只读重试 | `74af235` / `53afeae` | [两轮原图、JUnit 和回执](https://github.com/csdog/nsh-foundation/actions/runs/46854419409/artifacts/15591926305) |
 
+| 2026-12-02 | Android Drawer 交叉核对实际焦点 | 只有 InputDispatcher 的显示 0 焦点与 Window Manager 的 Launcher ANR 窗口标识完全一致时才恢复一次。恢复后须回到同一个 Drawer 模态窗并通过原显示图校验。归档窗口清单回放和异常分支模拟通过，已启动一次定向 Android 复验 | `b2a7af7` / `53afeae` | [修订源码](https://github.com/csdog/nsh-foundation/commit/b2a7af741f4e3311190089b7b4a3fd6062061c17) · [定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46857869183) |
+| 2026-12-02 | Windows Sheet 渲染时序首次启动 | WGC 和 Desktop Duplication 探针通过 MSVC 编译，渲染探针在固定源码归档或补丁的 SHA-256 检查处退出。未启动带追踪的原生窗口，也未生成新的动画帧。继续核对两个文件各自的原始字节及 Windows checkout 换行处理 | `dcc43c2` / `53afeae` | [诊断作业和原始日志](https://github.com/csdog/nsh-foundation/actions/runs/46855112463/job/143369692238) |
+
+| 2026-12-02 | Windows Sheet 补丁字节复现和定向复验 | 发布归档的真实字节与固定 SHA-256 一致。模拟 Windows 自动换行后，未保护的 Git 补丁从 8493 增至 8762 字节并复现校验失败。新增单文件属性保留补丁字节，回归检查验证了补丁应用、反向检查和损坏归档拒绝。已启动同一 Windows 诊断路由，仍需真实编译和原生帧回放 | `3581a23` / `53afeae` | [修订源码](https://github.com/csdog/nsh-foundation/commit/3581a23cca28b7938fd1efd355819f5454d313c5) · [Windows 定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46858015295) |
+
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
