@@ -1,5 +1,5 @@
 diff --git a/src/touch.rs b/src/touch.rs
-index 7ffdcba..fa95924 100644
+index 7ffdcba..9a8a5fa 100644
 --- a/src/touch.rs
 +++ b/src/touch.rs
 @@ -626,2 +626,152 @@ fn tilt(altitude: f64, azimuth: f64) -> (f32, f32) {
@@ -12,7 +12,7 @@ index 7ffdcba..fa95924 100644
 +pub(crate) mod diagnostic_window {
 +    use std::{cell::RefCell, fs::File, io::Write, path::PathBuf};
 +
-+    use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
++    use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 +    use objc2_ui_kit::{UIEvent, UIEventType, UITouchPhase, UIWindow, UIWindowScene};
 +
 +    const LIMIT: usize = 512;

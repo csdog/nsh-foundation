@@ -15,6 +15,8 @@ class WindowTouchContract(unittest.TestCase):
         scene = (ROOT / "nsh-0.7.0-scene-lifecycle.patch").read_text()
         self.assertIn('#[cfg(target_abi = "sim")]', patch)
         self.assertIn('var_os("NSH_IOS_TOUCH_TRACE_DIR")?', patch)
+        self.assertIn("use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly,", patch)
+        self.assertIn("self.ivars().trace.try_borrow_mut()", patch)
         self.assertIn('#[unsafe(method(sendEvent:))]', patch)
         self.assertIn("fn send_event(&self, event: &UIEvent)", patch)
         self.assertEqual(patch.count("msg_send![super(self), sendEvent: event]"), 1)
