@@ -71,7 +71,10 @@ jobs:
           retention-days: 7
 
   web-select-raster-replay:
-    if: github.event_name == 'workflow_dispatch' && inputs.case == 'web-form-select-raster-replay'
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/baseline-p5-web-select-raster-replay'
+      && inputs.case == 'web-form-select-raster-replay'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -134,6 +137,7 @@ jobs:
               "run_id": 46959320195,
               "source_sha": "a3b0e9ef58dcf6a48f85045fcd815ed618c0f9e5",
               "package_artifact": "web-select-package",
+              "package_artifact_id": 15650030029,
               "report_artifact_id": 15649725520,
               "archive_sha256": archive_sha,
               "package": package,
@@ -153,7 +157,7 @@ jobs:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference')
-      && !(github.event_name == 'workflow_dispatch' && inputs.case == 'web-form-select-raster-replay')
+      && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/baseline-p5-web-select-raster-replay' && inputs.case == 'web-form-select-raster-replay')
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
