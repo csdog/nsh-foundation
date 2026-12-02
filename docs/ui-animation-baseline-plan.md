@@ -4,16 +4,16 @@
 
 ## 当前进度
 
-下表统计基准仓库提交 `75de1d7` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu 和四端 Button 按住态。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/form-states/Index.md)
+下表统计基准仓库提交 `c3ff037` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态和 32 张独立 Web 表单原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
 
 | 平台 | 静态矩阵 | 独立夹具 | 动画帧 | 已发布的动画场景 |
 | --- | ---: | ---: | ---: | --- |
-| Web | 340 | 2 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
+| Web | 340 | 34 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
 | Linux | 64 | 14 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
 | Windows | 64 | 14 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
 | Android | 56 | 14 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
 | iOS | 56 | 14 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
-| 合计 | 580 | 58 | 112 | |
+| 合计 | 580 | 90 | 112 | |
 
 另有 24 张 Web 独立 Dropdown Menu 普通开关动画原图，使用可选夹具入口复验。 [独立动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md)
 
@@ -589,5 +589,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Web 表单基准 PR #10 发布 | 独立审核逐张核对了两个 Chromium 会话的 64 份 PNG、所有路径、截图几何和包指纹。基准 PR 原树已合并。发布后只跑这套 Web 独立夹具，同时固定合并源码和新基准 | `4279f06` / `c3ff037` | [基准 PR #10](https://github.com/csdog/nsh-foundation-baselines/pull/10) · [发布后复验](https://github.com/csdog/nsh-foundation/actions/runs/46977698301) |
 | 2026-12-02 | Android Drawer 独立应用窗口第二轮 | 原生 JUnit 3/3，三组窗口与物理动作均核对。取消与抬手实际位移 472 像素，只有不移动场景通过完整离线门禁。两个移动场景缺截图时窗内的原始视频帧。固定 0.7 测试宿主只给根配置命名的入口转发探针环境，现已在一次性配置中登记独立入口并发起定向复验 | `a25c1b2`、`da0324a` / `75de1d7` | [原始独立窗口动作](https://github.com/csdog/nsh-foundation/actions/runs/46973214395/artifacts/15658312424) · [入口配置复验](https://github.com/csdog/nsh-foundation/actions/runs/46977394897) |
 | 2026-12-02 | Windows Sheet 无应用构建相位校准 | 真实自有显示 1440×900、64 Hz 上两种策略均及时执行空回调，同一次命中正常单周期唤醒。这一轮的部分独立 Desktop Duplication 色块累计了两个帧，未通过采样门禁。现有屏幕模式已恢复。单次双周期判定和 Sheet 原始关闭帧仍待证实 | `11767bf` / `75de1d7` | [Windows 快速原生校准档案](https://github.com/csdog/nsh-foundation/actions/runs/46977101388/artifacts/15657338798) |
+| 2026-12-02 | Linux Switch 原生独立夹具首批 | GTK 原生窗口两轮各通过四个测试。浅色和深色键盘 Tab 聚焦后用 Space 切换，禁用控件与关联标签分别接受真实指针输入且状态未改。四对应用窗口 PNG 逐字节一致。保留本地原图与两轮报告，其他原生平台仍待采集 | `b294644` / `75de1d7` | [固定上游 Switch 对照](https://github.com/csdog/shadcn-baselines/blob/3d48a3317291a3d33ae3102542b3120973aad043/switch/Index.md) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
