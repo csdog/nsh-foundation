@@ -39,7 +39,7 @@ def held_difference(before, held, crop):
 
 
 def held_touch(module, raw, rect, minimum, half_page):
-    pid, rows = module.load_trace(raw)
+    pid, rows = module.load_trace(raw, allow_header_only=True)
     left, top, right, bottom = rect
     starts = [row for row in rows if row["source"] == "uikit-began"
               and left <= row["x_points"] <= right and top <= row["y_points"] <= bottom]

@@ -152,6 +152,16 @@ class CoordinatorTests(unittest.TestCase):
             self.assertEqual(t.finish(), (2, b"interruption-failed"))
             self.assertTrue(any("still being written" in r.get("reason", "") for r in t.log()))
 
+    def test_header_only_waits_for_first_native_callback(self):
+        with trial() as t:
+            original = t.touch.read_text()
+            header = original.splitlines(keepends=True)[:2]
+            t.touch.write_text("".join(header))
+            self.assertEqual(t.event("armed", F, 1), (204, b""))
+            self.assertEqual(t.permit("interrupt"), (204, b""))
+            t.touch.write_text(original)
+            self.assertEqual(t.permit("interrupt"), (200, b"interrupt"))
+
     def test_static_png_and_early_end_fail(self):
         with trial(change=False) as t:
             self.assertEqual(t.event("armed", F, 1), (204, b""))

@@ -24,9 +24,10 @@ def pointer_value(value):
     return int(value, 16)
 
 
-def load_trace(data):
+def load_trace(data, *, allow_header_only=False):
     lines = data.decode("utf-8").splitlines()
-    if len(lines) < 3 or not data.endswith(b"\n") or any(line.startswith("#") for line in lines[1:]):
+    minimum_lines = 2 if allow_header_only else 3
+    if len(lines) < minimum_lines or not data.endswith(b"\n") or any(line.startswith("#") for line in lines[1:]):
         raise ValueError("Trace is empty, incomplete, or truncated")
     header = re.fullmatch(r"# nsh-ios-touch-trace/1 pid=([1-9][0-9]*)", lines[0])
     if not header:
