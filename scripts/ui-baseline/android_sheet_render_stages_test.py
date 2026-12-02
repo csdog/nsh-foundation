@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from android_frame_timeline import CONFIG, RENDER_CONFIG
-from android_sheet_render_stages import binding, render_slices, verify_clock
+from android_sheet_render_stages import binding, verify_clock, window_render_receipts
 
 
 LAYER = "com.longbridge.nsh.host/com.longbridge.nsh.DevActivity#150"
@@ -41,11 +41,41 @@ class RenderStageTests(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 binding(rows, DISPLAY_NS)
 
-    @patch("android_sheet_render_stages.sql_rows")
-    def test_app_vsync_alias_is_not_a_modal_receipt(self, sql_rows):
-        sql_rows.return_value = [{"layer_name": LAYER}, {"layer_name": LAYER[:-2] + "37"}]
-        with self.assertRaisesRegex(ValueError, "more than one surface"):
-            render_slices(Path("trace_processor"), Path("raw"), LAYER, 0, DISPLAY_NS, 4837, 13079)
+    def window_trace(self):
+        def row(kind, root, identity, parent, name, timestamp, duration, *, tid=4820):
+            return {"kind": kind, "root_id": root, "id": identity, "parent_id": parent, "name": name,
+                    "ts": str(timestamp), "dur": str(duration), "tid": str(tid), "thread": "[NULL]"}
+
+        return [
+            row("choreographer", "1", "1", "[NULL]", "Choreographer#doFrame 10131", 100, 30, tid=4780),
+            row("draw", "2", "2", "[NULL]", "DrawFrames 10131", 115, 15),
+            row("draw", "2", "3", "2", "setFrameTimelineInfo(VRI[DevActivity]#0) frameNumber: 13 vsyncId: 10131", 120, 1),
+            row("draw", "4", "4", "[NULL]", "DrawFrames 10131", 131, 40),
+            row("draw", "4", "5", "4", "setFrameTimelineInfo(VRI[DevActivity]#1) frameNumber: 6 vsyncId: 10131", 140, 1),
+            row("draw", "4", "6", "4", "queueBuffer", 150, 10),
+            row("draw", "4", "7", "6", "queueBuffer", 151, 8),
+            row("draw", "4", "8", "7", "Transaction::setFrameTimelineInfo frameNumber: 6 vsyncId: 10131", 153, 0),
+        ]
+
+    def test_disambiguates_a_shared_vsync_by_window_frame_and_queue(self):
+        receipts = window_render_receipts(self.window_trace(), 4780, 10131, 6, 155)
+        self.assertEqual(receipts["draw"]["id"], "4")
+        self.assertEqual(receipts["window_frame"]["id"], "5")
+        self.assertEqual([row["id"] for row in receipts["queue_ancestors"]], ["6", "7"])
+
+    def test_rejects_missing_or_mismatched_window_trace_receipts(self):
+        cases = (
+            ("missing-window", 4, {"name": "unrelated"}),
+            ("wrong-window-frame", 4, {"name": "setFrameTimelineInfo(VRI[DevActivity]#1) frameNumber: 7 vsyncId: 10131"}),
+            ("queue-outside-transaction", 7, {"parent_id": "4"}),
+            ("queue-does-not-contain-graphics-event", 5, {"ts": "156"}),
+            ("wrong-main-owner", 0, {"tid": "4820"}),
+        )
+        for name, index, change in cases:
+            rows = self.window_trace()
+            rows[index].update(change)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                window_render_receipts(rows, 4780, 10131, 6, 155)
 
     @patch("android_sheet_render_stages.sql_rows")
     def test_requires_screenrecord_boottime_as_trace_time(self, sql_rows):

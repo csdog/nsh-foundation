@@ -69,31 +69,75 @@ def binding(rows, display_end_ns):
     return {"layer": layer, "buffer_id": buffer, "frame_number": frame, "events_ns": stamps}
 
 
-def render_slices(processor, trace, surface, first_ns, last_ns, pid, token):
-    aliases = sql_rows(processor, trace, f"""
-SELECT DISTINCT a.layer_name
-FROM actual_frame_timeline_slice a JOIN process p USING (upid)
-WHERE p.pid = {pid} AND a.surface_frame_token = {token} AND a.surface_frame_token > 0
-""")
-    if [row["layer_name"] for row in aliases] != [surface]:
-        raise ValueError("The app vsync token belongs to more than one surface")
-    slices = sql_rows(processor, trace, f"""
-SELECT s.name, s.ts, s.dur, t.tid, t.name AS thread
+def window_render_receipts(rows, pid, token, frame_number, queue_ns):
+    main = [row for row in rows if row["kind"] == "choreographer"]
+    if len(main) != 1 or int(main[0]["tid"]) != pid:
+        raise ValueError("Expected one app Choreographer slice on its main thread")
+    groups = defaultdict(dict)
+    for row in rows:
+        if row["kind"] == "draw":
+            groups[row["root_id"]][row["id"]] = row
+    window_tag = re.compile(r"setFrameTimelineInfo\(VRI\[DevActivity\]#[0-9]+\)"
+                            rf" frameNumber: {frame_number} vsyncId: {token}")
+    transaction_tag = f"Transaction::setFrameTimelineInfo frameNumber: {frame_number} vsyncId: {token}"
+    candidates = []
+    for root_id, slices in groups.items():
+        draw = slices[root_id]
+        draw_ns = int(draw["ts"])
+        if (int(draw["tid"]) == pid or draw["thread"] not in ("RenderThread", "[NULL]")
+                or not 0 < int(main[0]["ts"]) <= draw_ns <= queue_ns < draw_ns + int(draw["dur"])):
+            continue
+        window = [row for row in slices.values() if window_tag.fullmatch(row["name"])]
+        transactions = [row for row in slices.values() if row["name"] == transaction_tag]
+        queues = [row for row in slices.values() if row["name"] == "queueBuffer"
+                  and int(row["ts"]) <= queue_ns < int(row["ts"]) + int(row["dur"])]
+        if len(window) != 1 or len(transactions) != 1 or not queues:
+            continue
+        transaction = transactions[0]
+        ancestors = set()
+        parent_id = transaction["parent_id"]
+        while parent_id in slices and parent_id not in ancestors:
+            ancestors.add(parent_id)
+            parent_id = slices[parent_id]["parent_id"]
+        queue_ids = {row["id"] for row in queues}
+        transaction_queues = {parent for parent in ancestors if slices[parent]["name"] == "queueBuffer"}
+        transaction_ns = int(transaction["ts"])
+        if (root_id not in ancestors or queue_ids != transaction_queues
+                or not int(window[0]["ts"]) < transaction_ns <= queue_ns
+                or any(int(row["ts"]) > transaction_ns for row in queues)):
+            continue
+        driver = [
+            row for row in slices.values()
+            if row["name"] in ("glBufferDataSyncAEMU encode", "rcCreateSyncKHR encode")
+            and int(row["dur"]) > 0 and int(row["ts"]) + int(row["dur"]) <= queue_ns
+        ]
+        candidates.append({"draw": draw, "window_frame": window[0], "transaction_frame": transaction,
+                           "queue_ancestors": queues, "driver_wall_slices": driver})
+    if len(candidates) != 1:
+        raise ValueError("Expected one HWUI window/frame subtree containing the exact graphics queue")
+    return {"choreographer": main[0], **candidates[0]}
+
+
+def render_slices(processor, trace, pid, token, frame_number, queue_ns):
+    rows = sql_rows(processor, trace, f"""
+WITH RECURSIVE render(root_id, id, parent_id, name, ts, dur, track_id, tid, thread) AS (
+    SELECT s.id, s.id, s.parent_id, s.name, s.ts, s.dur, s.track_id, t.tid, t.name
+    FROM slice s JOIN thread_track tr ON tr.id = s.track_id
+    JOIN thread t USING (utid) JOIN process p USING (upid)
+    WHERE p.pid = {pid} AND s.name = 'DrawFrames {token}' AND s.dur > 0 AND s.ts <= {queue_ns}
+    UNION ALL
+    SELECT r.root_id, s.id, s.parent_id, s.name, s.ts, s.dur, s.track_id, r.tid, r.thread
+    FROM slice s JOIN render r ON r.id = s.parent_id AND r.track_id = s.track_id
+)
+SELECT 'draw' AS kind, root_id, id, parent_id, name, ts, dur, track_id, tid, thread FROM render
+UNION ALL
+SELECT 'choreographer', s.id, s.id, s.parent_id, s.name, s.ts, s.dur, s.track_id, t.tid, t.name
 FROM slice s JOIN thread_track tr ON tr.id = s.track_id
 JOIN thread t USING (utid) JOIN process p USING (upid)
-WHERE p.pid = {pid} AND s.dur > 0
-  AND s.name IN ('Choreographer#doFrame {token}', 'DrawFrames {token}')
-  AND s.ts BETWEEN {first_ns} AND {last_ns}
-ORDER BY s.ts
+WHERE p.pid = {pid} AND s.name = 'Choreographer#doFrame {token}' AND s.dur > 0 AND s.ts <= {queue_ns}
+ORDER BY ts
 """)
-    expected = {f"Choreographer#doFrame {token}", f"DrawFrames {token}"}
-    if len(slices) != 2 or {row["name"] for row in slices} != expected:
-        raise ValueError("Expected one Choreographer and one HWUI event for the same app vsync token")
-    choreo, hwui = slices
-    if (not choreo["name"].startswith("Choreographer#") or int(choreo["tid"]) != pid
-            or hwui["thread"] != "RenderThread" or int(hwui["tid"]) == pid):
-        raise ValueError("App or RenderThread scheduling cannot be attributed to the same process")
-    return slices
+    return window_render_receipts(rows, pid, token, frame_number, queue_ns)
 
 
 def diagnose(folder, processor, source, first_frame, last_frame, layer):
@@ -139,10 +183,20 @@ def diagnose(folder, processor, source, first_frame, last_frame, layer):
               "formal_gate": "unchanged"}
     queue = last_buffer["events_ns"]["Queue"]
     try:
-        slices = render_slices(processor, trace, right.layer, 0, queue, pid, vsync_token)
+        window = render_slices(processor, trace, pid, vsync_token, last_buffer["frame_number"], queue)
     except ValueError as error:
         return {"status": "unverified", "reason": str(error), **result}
-    return {"status": "original-render-stages-observed", "app_vsync_slices": slices, **result}
+    choreographer_ns = int(window["choreographer"]["ts"])
+    draw_ns = int(window["draw"]["ts"])
+    return {
+        "status": "original-render-stages-observed",
+        "render_window": window,
+        "elapsed_ns": {"choreographer_to_window_draw": draw_ns - choreographer_ns,
+                       "window_draw_to_queue": queue - draw_ns,
+                       "queue_to_present": last_buffer["events_ns"]["PresentFenceSignaled"] - queue},
+        "scheduling_attribution": "undetermined; observed wall intervals do not identify CPU or GPU scheduling",
+        **result,
+    }
 
 
 def main():

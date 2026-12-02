@@ -67,8 +67,14 @@ python -B scripts/ui-baseline/android_sheet_render_stages.py "$attempt/sheet-dia
 A render-stage report requires a healthy trace and clock snapshots tying the
 trace to BOOTTIME. Each display anchor must match one exact layer, graphics
 buffer and frame with original queue, acquire fence, latch and present events.
-The final anchor also requires uniquely attributable application
-Choreographer and RenderThread slices for its vsync token. Trace loss, an
-ambiguous buffer or token, or a missing event leaves the diagnosis unverified.
-A stage report can help locate delay in this recording. Continue to use the
-original consecutive-frame attribution and published motion gate for acceptance.
+The final anchor also requires the app's Choreographer slice and one matching
+HWUI draw subtree. An app vsync token can span multiple windows. The matching
+subtree must carry the same VRI and transaction frame number and contain the
+graphics queue timestamp in the transaction's `queueBuffer` ancestry. Trace
+loss or ambiguous event ownership leaves the diagnosis unverified.
+
+The report records elapsed time up to the matching draw, queue and actual
+present, with any observed AEMU driver slices on that draw. These wall-clock
+intervals leave CPU and GPU scheduling attribution undetermined. Continue to
+use the original consecutive-frame attribution and published motion gate
+for acceptance.
