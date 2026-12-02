@@ -257,6 +257,28 @@ upstream screenshots to a local run. The report links the upstream sample
 and its coverage metadata. Upstream screenshots support visual review.
 The regression check compares the same NSH case and platform.
 
+## Standalone Web overlay interactions
+
+Run this optional review from a disposable checkout. Package the overlay
+entry once and keep the same package for both independent Chromium launches.
+
+```sh
+jq '.entry = "apps/docs/tests/ui-visual-overlays.tsx"' nsh.json > fixture-nsh.json
+mv fixture-nsh.json nsh.json
+scripts/docs-web.sh package --target web --out target/ui-overlay-package
+git restore -- nsh.json
+python -B scripts/ui-baseline/visual_fixture_web_forms.py --overlays \
+  --site target/ui-overlay-package/nsh-foundation --output target/ui-overlay-review
+```
+
+The original viewport PNGs and per-pass geometry are in `first` and `repeat`.
+The report verifies Dialog focus restoration, Dropdown Menu submenu keyboard
+and touch navigation, and Select with Align Item enabled and disabled.
+The desktop canvas is 480 × 520 to hold the menu and its submenu. The phone
+capture uses the existing 390 × 844 touch viewport. Both themes must pass
+their interaction checks and match by RGB pixels. This optional review does
+not publish any images.
+
 ## GitHub Actions
 
 Run **NSH UI baseline** in `csdog/nsh-foundation`. Pull requests and pushes
@@ -331,3 +353,19 @@ phase across attempts and retain the second-phase comparison for diagnosis.
 python -B scripts/ui-baseline/visual_fixture_web_forms.py \
   --compare-first "$first_report" "$second_report" --output "$comparison"
 ```
+
+
+### Web overlay interaction review
+
+Dispatch **NSH UI baseline** with `platform=web`, `mode=visual-fixture`,
+and `case=web-overlay-interactions`. Both Chromium sessions reuse a single
+standalone package and save full-viewport original PNGs in both themes.
+
+The 480 × 520 desktop canvas includes the entire Dialog and stacked menu.
+The desktop uses keyboard focus restoration, submenu traversal, and Select
+alignment with the chosen item. A 390 × 844 touch viewport exercises
+opening a submenu, returning to the parent, and selecting an item. Open
+`web-overlay-review.json` for individual interaction failures and geometry.
+For a local run, set the disposable app entry to
+`apps/docs/tests/ui-visual-overlays.tsx`, run the package command above, and
+pass `--overlays` to the capture script.

@@ -1,9 +1,16 @@
 //! Shared Rhea menu rows for anchored and context menus.
 
-use nsh_base::{menu_item, menu_separator, submenu, theme};
-use nsh_core::{element::LayoutDirection, prelude::*};
+use nsh_base::{OpenChangeReason, SubmenuEvent, menu_item, menu_separator, submenu, theme};
+use nsh_core::{
+    element::{LayoutDirection, StyleRefinement},
+    platform::{Idiom, Os},
+    prelude::*,
+};
 
-use crate::direction::use_direction;
+use crate::{
+    button::{Button, ButtonVariant},
+    direction::use_direction,
+};
 
 pub struct MenuItem {
     label: &'static str,
@@ -255,6 +262,25 @@ impl MenuSubmenu {
     }
 }
 
+fn submenu_back_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .w_full()
+        .justify_start()
+        .gap_2()
+        .rounded(px(12.0))
+        .px_2()
+}
+
+// Match the pinned nsh-base menu presentation, including split-view iPads.
+fn submenu_uses_sheet() -> bool {
+    if is_desktop() {
+        return false;
+    }
+
+    let ipad = os() == Os::Ios && idiom() == Idiom::Pad && !is_catalyst();
+    !(ipad && horizontal_size_class() == SizeClass::Regular)
+}
+
 impl IntoElement for MenuSubmenu {
     fn into_element(self) -> AnyElement {
         let direction = self.direction.map_or_else(
@@ -262,10 +288,45 @@ impl IntoElement for MenuSubmenu {
             Reactive::Static,
         );
         let arrow = direction.clone();
+        let back_arrow = direction.clone();
+        let trigger = element_ref();
         submenu()
             .offset(px(4.0))
+            .on_open_change(move |event: &SubmenuEvent| {
+                if matches!(
+                    event,
+                    SubmenuEvent::OpenChange(false, OpenChangeReason::Cancel)
+                ) && submenu_uses_sheet()
+                {
+                    // A touch submenu remounts its parent rows after cancellation.
+                    spawn(async move {
+                        next_frame().await;
+                        trigger.focus();
+                    });
+                }
+            })
+            .back(
+                Button::new("Back")
+                    .variant(ButtonVariant::Ghost)
+                    .icon_start(
+                        text(move || {
+                            if back_arrow.get() == LayoutDirection::Rtl {
+                                "→"
+                            } else {
+                                "←"
+                            }
+                        })
+                        .text_xs()
+                        .text_color(move || theme().muted_foreground),
+                    )
+                    .surface()
+                    .role(AccessibilityRole::Menuitem)
+                    .direction(direction.clone())
+                    .style_with(submenu_back_style),
+            )
             .trigger(
                 view()
+                    .element_ref(&trigger)
                     .label(self.label)
                     .min_h(px(32.0))
                     .flex_row()
