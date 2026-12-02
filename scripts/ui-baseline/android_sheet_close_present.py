@@ -106,7 +106,7 @@ FROM frame_slice AS g
 JOIN track AS t ON t.id = g.track_id
 WHERE g.layer_name = '{literal}' AND g.dur >= 0
   AND g.ts <= {hi} AND g.ts + g.dur >= {lo}
-  AND g.name IN ('Queue', 'AcquireFenceSignaled', 'Latch', 'PresentFenceSignaled')
+  AND g.name IN ('Dequeue', 'Queue', 'AcquireFenceSignaled', 'Latch', 'PresentFenceSignaled')
   AND t.name GLOB 'Buffer: *'
 ORDER BY g.ts, g.id
 LIMIT 513;
