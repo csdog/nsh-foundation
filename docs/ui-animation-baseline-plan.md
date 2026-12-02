@@ -21,6 +21,10 @@
 
 本批已发布 Dialog、Dropdown Menu、Checkbox、Input、Select 的 60 张原生截图，以及 Android 和 iOS 的九张嵌套 Carousel 帧。四端静态和双端动画均通过发布后复验。 [源码 PR #4](https://github.com/csdog/nsh-foundation/pull/4) · [基准 PR #5](https://github.com/csdog/nsh-foundation-baselines/pull/5)
 
+### 独立组件夹具试点
+
+五端独立夹具的 SOP 已合并。Dropdown Menu 先验证浅色和深色展开态。Web 与桌面使用 384×480 的独立画布，手机保留原生触摸菜单的完整截图。同尺寸的 shadcn Base Nova 展开态用于锚定菜单对照。手机触摸菜单保留平台自己的验收证据。先跑 Web 定向采集，再根据报告安排原生采集和复拍。 [独立夹具 SOP](https://github.com/csdog/nsh-foundation/pull/6) · [源码 PR #7](https://github.com/csdog/nsh-foundation/pull/7)
+
 ### 首批发布与待补场景
 
 | 平台 | Button、Tabs、Popover 静态 | Sheet 动画 | Switch 与手势 |
@@ -320,5 +324,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Linux 与 Android 静态复验通过 | 两个定向作业已通过。Linux 的九个双主题用例共 18 张，Android 的六个双主题用例共 12 张。两个作业均固定已发布基准 | `aef2ad1` / `c32fdd8` | [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46773750907) · [Android 复验](https://github.com/csdog/nsh-foundation/actions/runs/46773750126) |
 | 2026-12-02 | iOS 静态与双端嵌套 Carousel 复验 | iOS 的六个双主题静态用例共 12 张全部通过，五个嵌套检查点通过。同一源码和基准的 Android 定向补跑通过原生采集与四个动画检查点，留有完整录屏及原始 PTS | `aef2ad1` / `c32fdd8` | [iOS 静态](https://github.com/csdog/nsh-foundation/actions/runs/46773750418) · [iOS 动画比对](https://github.com/csdog/nsh-foundation/actions/runs/46773750865/job/143111781765) · [Android 动画补跑](https://github.com/csdog/nsh-foundation/actions/runs/46776347281) |
 | 2026-12-02 | P3 与 P5 发布后复验完成 | Windows 九个双主题静态用例共 18 张通过。此次发布的四端 60 张静态图和双端九张动画检查点均完成同一基准的全新采集和比对。合并后 Web 静态检查通过 | `aef2ad1` / `c32fdd8` | [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/46773750526) · [合并后 Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/46772927115) |
+| 2026-12-02 | Dropdown Menu 独立夹具与 Web Sheet 动画验收 | Web 定向采集已启动。Web Sheet 本地十帧比对通过，已验证遮罩关闭、焦点归还及键盘重开。五端夹具实拍与同尺寸 shadcn 对照仍待验收 | `01e95e4` / 待发布 | [源码 PR #7](https://github.com/csdog/nsh-foundation/pull/7) · [Web 夹具采集](https://github.com/csdog/nsh-foundation/actions/runs/46802431431) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
