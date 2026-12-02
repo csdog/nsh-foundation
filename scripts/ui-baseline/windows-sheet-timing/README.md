@@ -175,7 +175,17 @@ within one eighth of one period. The owning UI callback and the actual Press
 dispatch both require the same wake and a QPC within one eighth of one period
 of the half-period target. A rejected or late candidate cannot rearm.
 
-The diagnostic keeps the static `phase-input.json`, original `phase-native.json`
-wake and dispatch times, and the existing raw WGC/DD streams. Its result stays
-unverified until independent raw display matching is available. Exit code 2
-marks that disposition when the underlying capture otherwise succeeded.
+The capture seals the original native receipts, WGC frames and desktop ROI
+with SHA-256 digests in `phase-evidence.json`. Exit code 2 marks a successful
+capture awaiting offline verification. Keep the full Sheet artifact directory
+and verify it against the source SHA used for the capture.
+
+```sh
+python -B scripts/ui-baseline/windows-sheet-timing/phase_evidence.py path/to/sheet --source FULL_SOURCE_SHA
+```
+
+The verifier replays the first healthy wake and checks that the first
+chronological eligible WGC pose is also the first eligible desktop pose after
+Press. The result includes the original WGC frame index, QPC association and
+BGRA digest. Use that exact frame for the existing full-client 0.5% comparison
+and repeat the capture in a separate job before proposing publication.

@@ -123,9 +123,9 @@ def verify_control(control, target):
     return destroyed, len(colors)
 
 
-def verify_polls(polls, left, right, frequency, crop):
+def verify_polls(polls, left, right, frequency, crop, *, guard_after=True):
     margin = frequency * ALIGNMENT_MS // 1000
-    start, end = left - margin, right + margin
+    start, end = left - margin, right + (margin if guard_after else 0)
     window = [p for p in polls if p["end_qpc"] >= start and p["start_qpc"] <= end]
     require(window and window[0]["start_qpc"] <= start and window[-1]["end_qpc"] >= end,
             "Desktop polls do not cover the guarded interval")

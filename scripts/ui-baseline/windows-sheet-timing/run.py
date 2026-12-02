@@ -317,6 +317,13 @@ def main():
                                     "input": "phase-input.json", "native": "phase-native.json"}
         (artifacts / "report.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
         if args.sheet_phase_close:
+            from phase_evidence import INVALID_EVIDENCE, seal
+
+            try:
+                seal(folder, head)
+            except INVALID_EVIDENCE as error:
+                print(f"Unsealed Windows Sheet phase evidence: {error}", file=sys.stderr)
+                return result.returncode or 1
             return result.returncode or 2
         return result.returncode or int("resolved_renderer" not in state or any(
             row["status"] != "same-window-timing" for row in state["trials"].values()))
