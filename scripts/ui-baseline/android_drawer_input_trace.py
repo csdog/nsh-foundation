@@ -89,6 +89,13 @@ def window_snapshot(text, *, require_focus=True):
     return focused[0] if focused else None, app_windows
 
 
+def current_dispatcher_state(text):
+    before_anr = re.split(r"(?m)^Input Dispatcher State at time of last ANR:$", text, maxsplit=1)[0]
+    current = re.split(r"(?m)^Input Dispatcher State:\n", before_anr)
+    need(len(current) == 2, "Missing unique current InputDispatcher state")
+    return current[1]
+
+
 def display0_window_identities(text):
     """Read every window under InputDispatcher's display-zero window table."""
     displays = re.findall(r"(?m)^  Display: 0\n((?: {4,}[^\n]*\n)+)", text)

@@ -52,13 +52,23 @@ class VerifyDrawerCancelTest(unittest.TestCase):
         foreign = Window("unrelated foreign window", 142, 400, 11)
         files = {"settled.png": b"original PNG", "gesture.mp4": b"original video"}
 
-        def check(focused=activity, windows=(activity,), mode="up", terminal=10_999_999_999,
-                  start=5_000_000_000, source=SOURCE, hash_value=None):
-            snapshot = "NSH_DRAWER_WINDOW_BEGIN 11.00 234.56\n  FocusedWindows:\n"
-            snapshot += f"    displayId=0, name='{focused.name}'\n\n  Display: 0\n    Windows:\n"
+        def window_dump(focused, windows):
+            snapshot = "  FocusedWindows: <none>\n" if focused is None else (
+                f"  FocusedWindows:\n    displayId=0, name='{focused.name}'\n")
+            snapshot += "  Display: 0\n    logicalSize=1080x2400\n    Windows:\n"
             for index, window in enumerate(windows):
                 snapshot += (f"      {index}: name={window.name}, id={window.window_id}, displayId=0, inputConfig=0x0, "
-                             f"ownerPid={window.pid}, ownerUid={window.uid},\n")
+                             f"ownerPid={window.pid}, ownerUid={window.uid},\n"
+                             "    transform (ROT_0) (IDENTITY)\n")
+            return snapshot
+
+        def check(focused=activity, windows=(activity,), mode="up", terminal=10_999_999_999,
+                  start=5_000_000_000, source=SOURCE, hash_value=None, history=None, current=True):
+            snapshot = "NSH_DRAWER_WINDOW_BEGIN 11.00 234.56\nInput Reader State:\n"
+            if current:
+                snapshot += "\nInput Dispatcher State:\n" + window_dump(focused, windows)
+            if history is not None:
+                snapshot += "\nInput Dispatcher State at time of last ANR:\n" + window_dump(*history)
             snapshot = (snapshot + "NSH_DRAWER_WINDOW_END 11.42 234.56\n").encode()
             case = {key: name for name, key in verifier.TRIALS.items()}[mode]
             recorder = json.dumps({
@@ -89,6 +99,13 @@ class VerifyDrawerCancelTest(unittest.TestCase):
                                    (activity, (activity, renamed)), (activity, (activity, foreign_id))):
             with self.assertRaisesRegex(ValueError, "retire the original Drawer"):
                 check(focused, remaining)
+        self.assertEqual(check(history=(drawer, (drawer, activity)))["window"]["window_id"], 131)
+        with self.assertRaisesRegex(ValueError, "retire the original Drawer"):
+            check(windows=(activity, foreign_id), history=(activity, (activity,)))
+        with self.assertRaisesRegex(ValueError, "current InputDispatcher state"):
+            check(current=False, history=(activity, (activity,)))
+        with self.assertRaisesRegex(ValueError, "exactly one focused"):
+            check(focused=None, history=(activity, (activity,)))
         with self.assertRaisesRegex(ValueError, "terminal receipt"):
             check(terminal=11_000_000_000)
         with self.assertRaisesRegex(ValueError, "owned host archive interval"):
