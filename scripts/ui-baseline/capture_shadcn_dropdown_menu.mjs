@@ -91,6 +91,9 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             : name === "input-disabled" ? page.getByRole("textbox", { name: "Email", exact: true })
             : page.locator('[data-slot="select-trigger"][role="combobox"]')
           await control.waitFor({ state: "visible" })
+          if (name === "select-focused") {
+            await control.locator("svg.lucide-chevron-down").waitFor({ state: "visible" })
+          }
           const bounds = await control.boundingBox()
           const wrapper = await page.locator("#root").boundingBox()
           const insideCanvas = (box) => box && box.x >= 0 && box.y >= 0 && box.width > 0 && box.height > 0
