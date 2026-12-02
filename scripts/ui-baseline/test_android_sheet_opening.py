@@ -48,6 +48,21 @@ class SheetOpeningPose(unittest.TestCase):
             with self.subTest(pose=inconsistent):
                 self.assertEqual(self.select(early, inconsistent), 1)
 
+    def test_bright_stripe_with_detached_fill_is_not_a_panel(self):
+        early = pose(238, 240, 142)
+        detached = pose(214, 216, 350)
+        draw = ImageDraw.Draw(detached)
+        for percent in (24, 32, 53, 65):
+            y = HEIGHT * percent // 100
+            draw.rectangle((139, y, 142, y), fill=216)
+        self.assertEqual(self.select(early, detached), 1)
+
+        # Global fill can still look sufficient with a large gap after the
+        # initial stripe. The panel needs to be connected to the edge.
+        interrupted = pose(214, 216, 139)
+        ImageDraw.Draw(interrupted).rectangle((145, 0, 165, HEIGHT - 1), fill=214)
+        self.assertEqual(self.select(early, interrupted), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

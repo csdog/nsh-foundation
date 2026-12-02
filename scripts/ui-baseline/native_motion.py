@@ -292,6 +292,11 @@ def faint_android_sheet_edge(frame, search_start, rest_edge, shade):
         if (edge is None or edge <= rest_edge or edge < 2 * span
                 or max(row[edge - 2 * span:edge - span]) >= shade + 2):
             return False
+        # Continue into the panel interior. Text and compression may interrupt
+        # the fill briefly, but a detached bright stripe cannot anchor it.
+        panel = bytes(value >= shade + 2 for value in row[edge:width * 15 // 16])
+        if panel.count(1) * 4 < len(panel) * 3 or bytes(2 * span) in panel:
+            return False
         edges.append(edge)
     return max(edges) - min(edges) <= span
 
