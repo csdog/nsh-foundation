@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import math
 import os
 import re
 import signal
@@ -21,6 +22,7 @@ TRIALS = {
     for component in ("carousel", "drawer")
 }
 DRAWER_SWIPE_POINTS = 180
+DRAWER_HANDLE_MARK_POINTS = (100, 6)  # Horizontal mark centered in the bottom Drawer hit target.
 PROBE = Path(__file__).with_name("android-cancel")
 INJECTOR = "com.nshfoundation.baseline.inputprobe"
 PIXEL_LAUNCHER = "com.google.android.apps.nexuslauncher"
@@ -95,9 +97,69 @@ def collect_held_display(adb, folder, result, name, screen):
     adb_output(adb, "shell", "rm", remote)
 
 
-def touch_path(component, region, scale, screen):
+def drawer_handle_mark(image, expected, scale):
+    """Find the unique light-theme swipe handle near its window-local center."""
+    width, height = (round(points * scale) for points in DRAWER_HANDLE_MARK_POINTS)
+    margin_x = math.ceil(12 * scale)
+    margin_y = math.ceil(64 * scale)  # The modal content origin can differ from the display origin.
+    delta_x = math.ceil(4 * scale)
+    x, y = expected
+    left = max(0, x - width // 2 - margin_x)
+    right = min(image.width, x + width // 2 + margin_x + 1)
+    top, bottom = max(0, y - margin_y), min(image.height, y + margin_y + 1)
+    search = image.crop((left, top, right, bottom)).convert("L")
+    groups = []
+    for row in range(search.height):
+        pixels = search.crop((0, row, search.width, row + 1)).tobytes()
+        for run in re.finditer(rb"([\x40-\x96])\1*", pixels):
+            start, end = run.span()
+            if (width - math.ceil(8 * scale) <= end - start <= width + 4
+                    and abs(left + (start + end) / 2 - x) <= delta_x
+                    and start > 4 and end + 4 < len(pixels)
+                    and min(pixels[start - 4], pixels[end + 3]) >= 220):
+                if not groups or groups[-1][-1][0] != row - 1:
+                    groups.append([])
+                groups[-1].append((row, start, end, pixels[start]))
+                break
+
+    candidates = []
+    for group in groups:
+        widths = [end - start for _, start, end, _ in group]
+        if (abs(len(group) - height) <= 2 and abs(max(widths) - width) <= 4
+                and max(widths) > max(widths[0], widths[-1])
+                and len({color for _, _, _, color in group}) == 1):
+            candidates.append((left + min(row[1] for row in group), top + group[0][0],
+                               left + max(row[2] for row in group), top + group[-1][0] + 1))
+    if len(candidates) != 1:
+        raise RuntimeError(f"Expected one Drawer swipe handle on a real image, found {len(candidates)}")
+    return candidates[0]
+
+
+def drawer_touch_evidence(ready, display, origin, scale):
+    if ready.size != display.size:
+        raise RuntimeError("Drawer ready image and Android display have different dimensions")
+    expected = tuple(round(point * scale) for point in origin)
+    ready_box = drawer_handle_mark(ready, expected, scale)
+    display_box = drawer_handle_mark(display, expected, scale)
+    if any(abs(a - b) > 1 for a, b in zip(ready_box, display_box)):
+        raise RuntimeError("Drawer swipe handle differs between native ready image and Android display")
+    center = ((display_box[0] + display_box[2]) // 2, (display_box[1] + display_box[3]) // 2)
+    return {
+        "viewport_pixels": [0, 0, *display.size],
+        "window_local_center_pixels": expected,
+        "display_center_pixels": center,
+        "window_to_display_offset_pixels": [actual - initial for actual, initial in zip(center, expected)],
+        "mark_size_points": DRAWER_HANDLE_MARK_POINTS,
+        "ready_mark_pixels": ready_box,
+        "display_mark_pixels": display_box,
+    }
+
+
+def touch_path(component, region, scale, screen, display_center=None):
     x, y, left, top, width, height = region
-    px, py = round(x * scale), round(y * scale)
+    if component == "drawer" and display_center is None:
+        raise RuntimeError("Missing verified Drawer handle display coordinates")
+    px, py = display_center if display_center is not None else (round(x * scale), round(y * scale))
     dx = -round(width * scale / 3) if component == "carousel" else 0
     dy = round(DRAWER_SWIPE_POINTS * scale) if component == "drawer" else 0
     if not (left < x < left + width and top < y < top + height
@@ -122,16 +184,22 @@ def inject(adb, folder, runner, status, traces, failures, component):
         if not densities:
             raise RuntimeError("Missing Android display density")
         scale = int(densities[-1]) / 160
+        mark = None
         with Image.open(folder / "display.png") as display:
             screen = display.size
-        px, py, dx, dy = touch_path(component, (x, y, left, top, width, height), scale, screen)
+            if component == "drawer":
+                with Image.open(folder / "ready.png") as ready:
+                    mark = drawer_touch_evidence(ready, display, (x, y), scale)
+        center = mark["display_center_pixels"] if mark is not None else None
+        px, py, dx, dy = touch_path(component, (x, y, left, top, width, height), scale, screen, center)
         mode = TRIALS[component][folder.name]
         evidence = {
             "mode": mode, "touch_origin_points": [x, y], f"{component}_bounds_points": [left, top, width, height],
             "display_pixels": screen, "scale": scale, "touch_pixels": [px, py], "delta_x_pixels": dx,
         }
-        if component == "drawer":
+        if mark is not None:
             evidence["delta_y_pixels"] = dy
+            evidence["handle_display_mapping"] = mark
         (folder / "trial.json").write_text(json.dumps(evidence, indent=2) + "\n")
         (folder / "windows-before.log").write_text(adb_output(adb, "shell", "dumpsys", "input"))
         remote = f"/data/misc/perfetto-traces/nsh-{folder.parent.name}-{folder.name}.pftrace"
