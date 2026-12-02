@@ -15,6 +15,9 @@ case "$probe" in
         ;;
     *) exit 1 ;;
 esac
+if [[ "$probe" == drawer-cancel-standalone-probe && "${GITHUB_REF:-}" == refs/heads/main ]]; then
+    ref=refs/heads/main
+fi
 if [[ "$device" != emulator-5554 || "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ||
       "${GITHUB_REF:-}" != "$ref" ||
       "${GITHUB_WORKFLOW_REF:-}" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]; then

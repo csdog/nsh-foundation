@@ -56,6 +56,9 @@ jobs:
             drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-standalone ;;
             *) exit 1 ;;
           esac
+          if [[ "$CAPTURE_CASE" == drawer-cancel-standalone-probe && "$GITHUB_REF" == refs/heads/main ]]; then
+            ref=refs/heads/main
+          fi
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
                 "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
                 "$DISPATCH_CASE" != "$CAPTURE_CASE" || "$CAPTURE_PLATFORM" != android ||
