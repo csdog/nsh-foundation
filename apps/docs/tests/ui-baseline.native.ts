@@ -3,13 +3,23 @@ import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
 
-for (const fixture of cases) {
+const drawerArchiveStatus = (name: string) => fetch(`asset:/.nsh/ui-motion-archive-${name}.txt`,
+  { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+
+for (const [index, fixture] of cases.entries()) {
   test(fixture.name, async () => {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
     const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
     const carouselLastEdge = fixture.state === "carousel-last-edge";
+    const standaloneDrawer = fixture.state === "drawer-cancel-standalone";
+    const drawerCancel = standaloneDrawer || fixture.state === "drawer-cancel";
+    const preceding = cases[index - 1];
+    if (drawerCancel && preceding?.state === fixture.state
+        && await drawerArchiveStatus(preceding.name) !== "archived") {
+      throw new Error("Previous Android Drawer evidence was not archived");
+    }
     const nestedCarouselMotion = fixture.state === "carousel-nested";
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
@@ -30,14 +40,14 @@ for (const fixture of cases) {
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
-      : staticFixture || carouselLastEdge || nestedCarouselMotion
+      : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...(formState && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
-        || nestedCarouselMotion)
+        || nestedCarouselMotion || drawerCancel)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
@@ -509,7 +519,7 @@ for (const fixture of cases) {
       expect(app.accessibility(trigger)?.expanded).toBe(false);
       return;
     }
-    if (!centeredInput) {
+    if (!centeredInput && !standaloneDrawer) {
       // The first Android host can attach before the Drawer docs route renders.
       const coldDrawer = fixture.platform === "android" && fixture.motion
         && fixture.state === "drawer-swipe-dismissed";
@@ -877,16 +887,73 @@ for (const fixture of cases) {
         await app.press("role:region[Carousel composition] >> role:button[Next slide]");
         await app.waitFor("role:region[Carousel composition] >> role:group[Slide 2 of 3]");
         break;
+      case "drawer-cancel-standalone":
+      case "drawer-cancel":
       case "drawer-swipe-dismissed": {
-        await app.press("id:docs-menu-trigger");
-        await app.press("On this page");
-        await app.press("role:link[Swipe Handle]");
-        if (fixture.motion) await app.wait(700);
+        if (standaloneDrawer) {
+          await app.waitFor("id:drawer-cancel-standalone");
+        } else {
+          await app.press("id:docs-menu-trigger");
+          await app.press("On this page");
+          await app.press("role:link[Swipe Handle]");
+          if (fixture.motion) await app.wait(700);
+        }
         await app.waitFor("id:swipe-trigger");
         await app.press("id:swipe-trigger");
-        await app.waitFor("id:drawer-swipe-handle");
+        const handle = "id:drawer-swipe-handle";
+        await app.waitFor(handle);
+        if (drawerCancel) {
+          const dialog = "role:dialog[Drawer]";
+          const panel = "id:drawer-panel";
+          await app.waitFor(dialog);
+          await app.waitFor(panel);
+          await app.wait(500);
+          const before = app.layout(panel);
+          const target = app.layout(handle);
+          if (!before || before.hidden || before.width <= 0 || before.height <= 0
+              || !target || target.hidden || target.width <= 0 || target.height <= 0) {
+            await frame("setup-failed");
+            throw new Error(`Drawer cancellation target unavailable ${JSON.stringify({ before, target })}`);
+          }
+          await frame(`region_${[target.x + target.width / 2, target.y + target.height / 2,
+            before.x, before.y, before.width, before.height].map(Math.round).join("_")}`);
+          await beginGesture();
+          const uri = `asset:/.nsh/ui-motion-inject-${fixture.name}.txt`;
+          const deadline = Date.now() + 40000;
+          while (Date.now() < deadline) {
+            const status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+            if (status === "unavailable") {
+              await frame("settled");
+              throw new Error("Android Drawer injector did not deliver the touch");
+            }
+            if (status === "injected") {
+              await app.wait(700);
+              await frame("settled");
+              const final = app.layout(panel);
+              console.log(`Drawer cancellation after input ${JSON.stringify({ before, final })}`);
+              if (fixture.name === "drawer-cancel-up-light-motion") {
+                if (app.shows(dialog) || app.shows(panel) || app.shows(handle)) {
+                  throw new Error("The matching Drawer lift did not close");
+                }
+              } else if (!final || final.hidden || !app.shows(dialog) || !app.shows(handle)
+                || Math.abs(final.x - before.x) > 1 || Math.abs(final.y - before.y) > 1
+                || Math.abs(final.width - before.width) > 1 || Math.abs(final.height - before.height) > 1) {
+                throw new Error("Drawer did not return to its original open pose");
+              }
+              const archiveDeadline = Date.now() + 30000;
+              while (Date.now() < archiveDeadline) {
+                const archived = await drawerArchiveStatus(fixture.name);
+                // The native assertions above still supply evidence if archival fails.
+                if (archived === "archived" || archived === "unavailable") return;
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
+              throw new Error("Android Drawer evidence archive did not respond");
+            }
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          throw new Error("Android Drawer injector did not report its result");
+        }
         if (fixture.motion) {
-          const handle = "id:drawer-swipe-handle";
           await app.wait(500);
           const position = app.layout(handle);
           if (!position) throw new Error("Cannot locate the Drawer swipe handle");
