@@ -26,6 +26,7 @@ DRAWER_HANDLE_MARK_POINTS = (100, 6)  # Horizontal mark centered in the bottom D
 PROBE = Path(__file__).with_name("android-cancel")
 INJECTOR = "com.nshfoundation.baseline.inputprobe"
 PIXEL_LAUNCHER = "com.google.android.apps.nexuslauncher"
+NSH_ACTIVITY = "com.longbridge.nsh.host/com.longbridge.nsh.DevActivity"
 ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
 
 
@@ -37,24 +38,48 @@ def clear_launcher_anr(adb, folder):
     if adb != ["adb", "-s", "emulator-5554"]:
         return False
 
-    def focus(log):
-        windows = adb_output(adb, "shell", "dumpsys", "window", "windows", timeout=3)
-        (folder / log).write_text(windows)
-        return re.findall(r"^ *mCurrentFocus=([^\r\n]+)", windows, re.MULTILINE)
+    def archive(log, *args):
+        path = folder / log
+        try:
+            output = adb_output(adb, "shell", *args, timeout=3)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            raw = error.output or b""
+            path.write_bytes(raw.encode() if isinstance(raw, str) else raw)
+            raise
+        path.write_text(output)
+        return output
 
-    launcher = re.compile(rf"Window\{{[a-f0-9]+ u0 Application Not Responding: {re.escape(PIXEL_LAUNCHER)}\}}")
+    def focus(log):
+        output = archive(log, "dumpsys", "input")
+        blocks = re.findall(r"^  FocusedWindows:\n((?:    [^\n]+\n)+)", output, re.MULTILINE)
+        return [name for block in blocks
+                for name in re.findall(r"^    displayId=0, name='([^'\n]+)'$", block, re.MULTILINE)]
+
+    anr_title = f"Application Not Responding: {PIXEL_LAUNCHER}"
     before = focus("launcher-anr-focus-before.log")
-    if len(before) != 1 or not launcher.fullmatch(before[0].strip()):
+    if len(before) != 1 or not re.fullmatch(rf"[a-f0-9]+ {re.escape(anr_title)}", before[0]):
         return False
-    if adb_output(adb, "shell", "getprop", "ro.build.version.sdk").strip() != "35":
+    windows = archive("launcher-anr-window-inventory.log", "dumpsys", "window", "windows")
+    entries = re.split(r"^  Window #[0-9]+ Window\{([a-f0-9]+) u0 ([^}\n]+)\}:\n", windows, flags=re.MULTILINE)
+    visible = [(token, title, body) for token, title, body in zip(entries[1::3], entries[2::3], entries[3::3])
+               if re.search(r"^    mDisplayId=0\b", body, re.MULTILINE)
+               and re.search(r"^    isVisible=true$", body, re.MULTILINE)]
+    anrs = [f"{token} {title}" for token, title, body in visible if title == anr_title
+            and re.search(r"^    mOwnerUid=1000 [^\n]*\bpackage=android\b[^\n]*$", body, re.MULTILINE)
+            and re.search(r"^    mAttrs=[^\n]*\bty=SYSTEM_ALERT\b", body, re.MULTILINE)]
+    # The Drawer is a native Dialog (APPLICATION) over the separate BASE_APPLICATION activity window.
+    modals = [f"{token} {title}" for token, title, body in visible if title == NSH_ACTIVITY
+              and re.search(r"^    mAttrs=[^\n]*\bty=APPLICATION\b", body, re.MULTILINE)]
+    if anrs != before or len(modals) != 1:
         return False
-    response = adb_output(adb, "shell", "am", "force-stop", PIXEL_LAUNCHER, timeout=3)
-    (folder / "launcher-anr-force-stop.log").write_text(response)
+    if archive("launcher-anr-api.log", "getprop", "ro.build.version.sdk").strip() != "35":
+        return False
+    if focus("launcher-anr-focus-confirmed.log") != before:
+        return False
+    archive("launcher-anr-force-stop.log", "am", "force-stop", PIXEL_LAUNCHER)
     for attempt in range(1, 5):
         time.sleep(0.2)
-        after = focus(f"launcher-anr-focus-after-{attempt}.log")
-        if len(after) == 1 and re.fullmatch(r"Window\{[^\r\n]* com\.longbridge\.nsh\.host(?:/[^\r\n}]*)?\}",
-                                             after[0].strip()):
+        if focus(f"launcher-anr-focus-after-{attempt}.log") == modals:
             return True
     return False
 
