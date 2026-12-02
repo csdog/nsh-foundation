@@ -3,8 +3,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from android_frame_timeline import CONFIG, RENDER_CONFIG
-from android_sheet_render_stages import binding, verify_clock, window_render_receipts
+from android_frame_timeline import CONFIG, RENDER_CONFIG, SCHEDULER_CONFIG
+from android_sheet_render_stages import (binding, thread_state_span, verify_clock, verify_scheduling_trace,
+                                         window_render_receipts)
 
 
 LAYER = "com.longbridge.nsh.host/com.longbridge.nsh.DevActivity#150"
@@ -84,12 +85,56 @@ class RenderStageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "BOOTTIME"):
                 verify_clock(Path("trace_processor"), Path("raw"))
 
+    def test_guest_states_clip_exact_slice_and_require_coverage(self):
+        span = {"id": "10", "name": "DrawFrames 10131", "ts": "100", "dur": "45"}
+        states = [
+            {"ts": "96", "dur": "10", "state": "Running"},
+            {"ts": "106", "dur": "11", "state": "R+"},
+            {"ts": "117", "dur": "45", "state": "S"},
+            {"ts": "162", "dur": "-1", "state": "R"},
+        ]
+        self.assertEqual(thread_state_span(states, span)["states_ns"], {"Running": 6, "R+": 11, "S": 28})
+        for broken in ([], states[:-2], states[:1] + states[2:], states[:1] + states[:3],
+                       states[:2] + [states[2] | {"state": "Unknown"}]):
+            with self.subTest(states=broken), self.assertRaises(ValueError):
+                thread_state_span(broken, span)
+
+    @patch("android_sheet_render_stages.sql_rows")
+    def test_scheduler_requires_exact_config_and_loss_free_switch_and_wake_records(self, sql_rows):
+        rows = [
+            {"kind": "config", "name": SCHEDULER_CONFIG.decode()},
+            {"kind": "switch", "value": "40"},
+            {"kind": "wake", "value": "21"},
+            {"kind": "buffer", "value": "0"},
+        ] + [
+            {"kind": "health", "name": f"ftrace_cpu_{reason}_delta", "cpu": str(cpu), "value": "0"}
+            for cpu in (0, 1) for reason in ("overrun", "commit_overrun", "dropped_events")
+        ]
+        inputs = (Path("trace_processor"), Path("raw"))
+        sql_rows.return_value = rows
+        verify_scheduling_trace(*inputs)
+        for index in (0, 1, 2, 3, 5):
+            with self.subTest(missing=index), self.assertRaises(ValueError):
+                sql_rows.return_value = rows[:index] + rows[index + 1:]
+                verify_scheduling_trace(*inputs)
+        for index in (3, 6):
+            with self.subTest(loss=index), self.assertRaisesRegex(ValueError, "dropped"):
+                sql_rows.return_value = rows[:index] + [rows[index] | {"value": "1"}] + rows[index + 1:]
+                verify_scheduling_trace(*inputs)
+        sql_rows.return_value = [rows[0] | {"name": RENDER_CONFIG.decode()}, *rows[1:]]
+        with self.assertRaisesRegex(ValueError, "exact guest scheduling events"):
+            verify_scheduling_trace(*inputs)
+
     def test_profiles_keep_ordinary_trace_config_byte_exact(self):
         self.assertEqual(CONFIG, b'buffers { size_kb: 4096 fill_policy: RING_BUFFER }\n'
                                  b'duration_ms: 12000\n'
                                  b'data_sources { config { name: "android.surfaceflinger.frametimeline" } }\n')
         self.assertIn(b'atrace_apps: "com.longbridge.nsh.host"', RENDER_CONFIG)
         self.assertEqual(RENDER_CONFIG.count(b"target_buffer:"), 3)
+        extra = (b'      ftrace_events: "sched/sched_switch"\n'
+                 b'      ftrace_events: "sched/sched_waking"\n')
+        self.assertEqual(SCHEDULER_CONFIG.count(extra), 1)
+        self.assertEqual(SCHEDULER_CONFIG.replace(extra, b""), RENDER_CONFIG)
 
 
 if __name__ == "__main__":

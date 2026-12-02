@@ -8,7 +8,8 @@ from pathlib import Path
 import re
 import subprocess
 
-from android_frame_timeline import ATRACE_CATEGORIES, PROVIDERS, RENDER_CONFIG, RENDER_SOURCES, TRACE
+from android_frame_timeline import (ATRACE_CATEGORIES, PROVIDERS, RENDER_CONFIG, RENDER_SOURCES,
+                                    SCHEDULER_CONFIG, SCHEDULER_EVENTS, TRACE)
 from android_sheet_close_present import checked_window, closest, query, surface_activity
 
 
@@ -140,8 +141,111 @@ ORDER BY ts
     return window_render_receipts(rows, pid, token, frame_number, queue_ns)
 
 
-def diagnose(folder, processor, source, first_frame, last_frame, layer):
-    manifest, pid, clock = checked_window(folder, expected_config=RENDER_CONFIG)
+def verify_scheduling_trace(processor, trace):
+    rows = sql_rows(processor, trace, """
+SELECT 'config' AS kind, str_value AS name, 0 AS cpu, 0 AS value
+FROM metadata WHERE name = 'trace_config_pbtxt'
+UNION ALL
+SELECT 'health', name, idx, value FROM stats
+WHERE name IN ('ftrace_cpu_overrun_delta', 'ftrace_cpu_commit_overrun_delta',
+               'ftrace_cpu_dropped_events_delta')
+UNION ALL
+SELECT 'buffer', name, idx, value FROM stats
+WHERE name = 'traced_buf_write_wrap_count' AND idx = 2
+UNION ALL
+SELECT 'switch', '', 0, COUNT(*) FROM sched_slice WHERE dur > 0
+UNION ALL
+SELECT 'wake', '', 0, COUNT(*) FROM thread_state WHERE waker_utid IS NOT NULL AND dur > 0
+""")
+    configs = [row["name"] for row in rows if row["kind"] == "config"]
+    if len(configs) != 1 or tuple(re.findall(r'\bftrace_events:\s*"([^"]+)"', configs[0])) != SCHEDULER_EVENTS:
+        raise ValueError("Trace does not declare the exact guest scheduling events")
+    cpu_health = defaultdict(list)
+    for row in rows:
+        if row["kind"] == "health":
+            cpu_health[int(row["cpu"])].append((row["name"], int(row["value"])))
+    expected_health = [("ftrace_cpu_commit_overrun_delta", 0), ("ftrace_cpu_dropped_events_delta", 0),
+                       ("ftrace_cpu_overrun_delta", 0)]
+    if (not cpu_health or any(sorted(stats) != expected_health for stats in cpu_health.values())
+            or [row["value"] for row in rows if row["kind"] == "buffer"] != ["0"]):
+        raise ValueError("Guest scheduling trace has missing or dropped ftrace data")
+    for kind in ("switch", "wake"):
+        counts = [int(row["value"]) for row in rows if row["kind"] == kind]
+        if len(counts) != 1 or counts[0] <= 0:
+            raise ValueError(f"Guest scheduling trace lacks {kind} records")
+
+
+def thread_state_span(states, span):
+    start = int(span["ts"])
+    duration = int(span["dur"])
+    end = start + duration
+    cursor = start
+    counts = defaultdict(int)
+    for row in states:
+        ts, width = int(row["ts"]), int(row["dur"])
+        if width <= 0 or ts >= end or ts + width <= start:
+            continue
+        left, right = max(ts, start), min(ts + width, end)
+        state = row["state"]
+        if left != cursor or state in ("", "[NULL]", "Unknown", "?"):
+            raise ValueError("Guest thread states have a gap, overlap or missing label")
+        counts[state] += right - left
+        cursor = right
+    if duration <= 0 or cursor != end:
+        raise ValueError("Guest thread states do not cover the full verified slice")
+    return {"slice": span["name"], "id": int(span["id"]), "start_ns": start, "duration_ns": duration,
+            "states_ns": dict(counts)}
+
+
+def scheduling_spans(processor, trace, window, pid):
+    verify_scheduling_trace(processor, trace)
+    main = window["choreographer"]
+    render = window["draw"]
+    main_id, render_track = int(main["id"]), int(render["track_id"])
+    waits_and_draws = sql_rows(processor, trace, f"""
+WITH RECURSIVE main_slices(id, name, ts, dur, track_id) AS (
+    SELECT id, name, ts, dur, track_id FROM slice WHERE id = {main_id}
+    UNION ALL
+    SELECT s.id, s.name, s.ts, s.dur, s.track_id
+    FROM slice s JOIN main_slices p ON s.parent_id = p.id AND s.track_id = p.track_id
+)
+SELECT 'main' AS kind, id, name, ts, dur FROM main_slices
+WHERE name = 'postAndWait' AND dur > 0 AND ts >= {int(main["ts"])}
+  AND ts + dur <= {int(main["ts"]) + int(main["dur"])}
+UNION ALL
+SELECT 'render', id, name, ts, dur FROM slice
+WHERE track_id = {render_track} AND name GLOB 'DrawFrames *' AND dur > 0
+  AND parent_id IS NULL AND ts + dur > {int(main["ts"])} AND ts < {int(render["ts"])}
+ORDER BY ts
+""")
+    main_spans = [main, *(row for row in waits_and_draws if row["kind"] == "main")]
+    render_spans = [*(row for row in waits_and_draws if row["kind"] == "render"),
+                    render, *window["driver_wall_slices"]]
+    start = min(int(span["ts"]) for span in main_spans + render_spans)
+    end = max(int(span["ts"]) + int(span["dur"]) for span in main_spans + render_spans)
+    scopes = sql_rows(processor, trace, f"""
+SELECT tr.id AS track_id, t.tid, st.ts, st.dur, st.state
+FROM thread_track tr JOIN thread t USING(utid) JOIN process p USING(upid)
+JOIN thread_state st USING(utid)
+WHERE p.pid = {pid}
+  AND ((tr.id = {int(main["track_id"])} AND t.tid = {int(main["tid"])})
+       OR (tr.id = {render_track} AND t.tid = {int(render["tid"])}))
+  AND st.dur > 0 AND st.ts < {end} AND st.ts + st.dur > {start}
+ORDER BY st.ts
+""")
+    states_by_track = defaultdict(list)
+    for row in scopes:
+        states_by_track[row["track_id"]].append(row)
+    return {
+        name: {"tid": int(owner["tid"]), "track_id": int(owner["track_id"]),
+               "intervals": [thread_state_span(states_by_track[owner["track_id"]], span) for span in spans]}
+        for name, owner, spans in (("main", main, main_spans), ("render", render, render_spans))
+    }
+
+
+def diagnose(folder, processor, source, first_frame, last_frame, layer, *, scheduling=False):
+    config = SCHEDULER_CONFIG if scheduling else RENDER_CONFIG
+    manifest, pid, clock = checked_window(folder, expected_config=config)
     if manifest["source_sha"] != source or not 1 <= first_frame < last_frame <= len(clock):
         raise ValueError("Wrong source or invalid original frame indices")
     if re.fullmatch(LAYER, layer) is None:
@@ -182,8 +286,12 @@ def diagnose(folder, processor, source, first_frame, last_frame, layer):
               "surface": surface, "first_buffer": first_buffer, "last_buffer": last_buffer,
               "formal_gate": "unchanged"}
     queue = last_buffer["events_ns"]["Queue"]
+    attribution = "undetermined; observed wall intervals do not identify CPU or GPU scheduling"
     try:
         window = render_slices(processor, trace, pid, vsync_token, last_buffer["frame_number"], queue)
+        if scheduling:
+            result["guest_scheduling"] = scheduling_spans(processor, trace, window, pid)
+            attribution = "guest thread states observed; host CPU and GPU causes remain undetermined"
     except ValueError as error:
         return {"status": "unverified", "reason": str(error), **result}
     choreographer_ns = int(window["choreographer"]["ts"])
@@ -194,7 +302,7 @@ def diagnose(folder, processor, source, first_frame, last_frame, layer):
         "elapsed_ns": {"choreographer_to_window_draw": draw_ns - choreographer_ns,
                        "window_draw_to_queue": queue - draw_ns,
                        "queue_to_present": last_buffer["events_ns"]["PresentFenceSignaled"] - queue},
-        "scheduling_attribution": "undetermined; observed wall intervals do not identify CPU or GPU scheduling",
+        "scheduling_attribution": attribution,
         **result,
     }
 
@@ -207,9 +315,11 @@ def main():
     parser.add_argument("--after-frame", required=True, type=int)
     parser.add_argument("--before-frame", required=True, type=int)
     parser.add_argument("--layer", required=True, help="Exact inspected window layer, omitting the TX prefix")
+    parser.add_argument("--scheduling", action="store_true", help="Require full guest scheduler evidence")
     args = parser.parse_args()
     try:
-        result = diagnose(args.capture, args.trace_processor, args.source, args.after_frame, args.before_frame, args.layer)
+        result = diagnose(args.capture, args.trace_processor, args.source, args.after_frame, args.before_frame,
+                          args.layer, scheduling=args.scheduling)
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(json.dumps({"status": "unverified", "reason": str(error)}))
         return 2

@@ -369,7 +369,8 @@ def record_android(device, folder, capture, *, timeline=None):
     return raw
 
 
-def capture(platform, device, output, *, ordinary_frame_timeline=False, ordinary_render_stages=False):
+def capture(platform, device, output, *, ordinary_frame_timeline=False, ordinary_render_stages=False,
+            render_scheduling=False):
     timeline_enabled = ordinary_frame_timeline or ordinary_render_stages
     modes = ("ordinary",) if timeline_enabled else MODES
     folders = [item[3].parent for item in native_cases(output, modes)]
@@ -394,7 +395,8 @@ def capture(platform, device, output, *, ordinary_frame_timeline=False, ordinary
                 try:
                     options = {}
                     if timeline_enabled:
-                        timeline = FrameTimelineCapture(device, folder, render_stages=ordinary_render_stages)
+                        timeline = FrameTimelineCapture(device, folder, render_stages=ordinary_render_stages,
+                                                        scheduling=render_scheduling)
                         options["timeline"] = timeline
                     raw = record_android(device, folder, runner, **options)
                 except CAPTURE_ERRORS:
@@ -470,8 +472,12 @@ def main():
                          help="Run only the Android ordinary tail case with diagnostic FrameTimeline")
     profile.add_argument("--ordinary-render-stages", action="store_true",
                          help="Trace the ordinary Android Sheet through stock HWUI and SurfaceFlinger")
+    parser.add_argument("--render-scheduling", action="store_true",
+                        help="Include guest sched_switch and sched_waking in the managed renderer trace")
     parser.add_argument("--native-child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.render_scheduling and not args.ordinary_render_stages:
+        parser.error("--render-scheduling requires --ordinary-render-stages")
     if (args.ordinary_frame_timeline or args.ordinary_render_stages) and args.platform != "android":
         parser.error("The ordinary FrameTimeline sidecar requires Android")
     if args.ordinary_render_stages and (args.device != "emulator-5554"
@@ -485,7 +491,8 @@ def main():
         return 0
     output.mkdir(exist_ok=True, parents=True)
     return capture(args.platform, args.device, Path(mkdtemp(prefix="sheet-diagnostic-", dir=output)),
-                   ordinary_frame_timeline=args.ordinary_frame_timeline, ordinary_render_stages=args.ordinary_render_stages)
+                   ordinary_frame_timeline=args.ordinary_frame_timeline, ordinary_render_stages=args.ordinary_render_stages,
+                   render_scheduling=args.render_scheduling)
 
 
 if __name__ == "__main__":

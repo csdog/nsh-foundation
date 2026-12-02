@@ -49,6 +49,12 @@ data_sources {{
   }}
 }}
 """.encode()
+SCHEDULER_EVENTS = ("sched/sched_switch", "sched/sched_waking")
+SCHEDULER_CONFIG = RENDER_CONFIG.replace(
+    b'      atrace_categories: "gfx"',
+    b"".join(f'      ftrace_events: "{event}"\n'.encode() for event in SCHEDULER_EVENTS)
+    + b'      atrace_categories: "gfx"',
+)
 DIAGNOSTIC_ERRORS = (OSError, ValueError, KeyError, TypeError, ZeroDivisionError, subprocess.SubprocessError)
 
 
@@ -129,12 +135,14 @@ def write_screenrecord_clock(video, output):
 
 
 class FrameTimelineCapture:
-    def __init__(self, device, folder, *, render_stages=False):
+    def __init__(self, device, folder, *, render_stages=False, scheduling=False):
         self.adb = ["adb", "-s", device]
         self.folder = folder
         self.remote = f"/data/misc/perfetto-traces/nsh-sheet-{uuid4().hex}.pftrace"
         self.process = None
         self.config = RENDER_CONFIG if render_stages else CONFIG
+        if scheduling:
+            self.config = SCHEDULER_CONFIG
         unsupported = frame_timeline_support(device, folder / PROVIDERS, render_stages=render_stages)
         self.issues = [unsupported] if unsupported else []
         self.evidence = []

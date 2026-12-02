@@ -78,3 +78,16 @@ present, with any observed AEMU driver slices on that draw. These wall-clock
 intervals leave CPU and GPU scheduling attribution undetermined. Continue to
 use the original consecutive-frame attribution and published motion gate
 for acceptance.
+
+### Guest thread scheduling
+
+Dispatch the same Android renderer case on
+`baseline-mobile-sheet-sched-trace`. This adds only `sched_switch` and
+`sched_waking` to the existing 12-second trace. Keep the normal recording and
+choose original frames as above. Pass `--scheduling` to the render-stage
+parser. It requires the declared events, positive switch and wake records,
+zero ftrace losses, and continuous state coverage for the verified app main
+and RenderThread slices. The report lists the time in each guest thread state,
+including the main thread's `postAndWait` and the shared renderer's preceding
+draws and AEMU spans. Host CPU and GPU attribution still requires separate
+evidence. Use the same original-frame acceptance criteria.
