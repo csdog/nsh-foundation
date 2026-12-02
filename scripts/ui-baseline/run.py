@@ -10,6 +10,7 @@ from functools import partial
 from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -369,6 +370,37 @@ async def capture_web(site, captures, cache):
             return renderer
 
 
+@contextmanager
+def steady_windows_caret():
+    import ctypes
+    from ctypes.wintypes import BOOL, UINT
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetCaretBlinkTime.argtypes = ()
+    user32.GetCaretBlinkTime.restype = UINT
+    user32.SetCaretBlinkTime.argtypes = (UINT,)
+    user32.SetCaretBlinkTime.restype = BOOL
+
+    def set_blink(value):
+        if not user32.SetCaretBlinkTime(value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if user32.GetCaretBlinkTime() != value:
+            raise RuntimeError("Windows caret blink setting did not match readback")
+
+    previous = user32.GetCaretBlinkTime()
+    if not previous:
+        raise RuntimeError("Could not read the active Windows caret blink setting")
+    steady = 0xFFFFFFFF
+    if previous == steady:
+        yield previous
+        return
+    try:
+        set_blink(steady)
+        yield previous
+    finally:
+        set_blink(previous)
+
+
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
@@ -509,6 +541,46 @@ def snapshot_shadcn(args, captures, output, baseline_commit):
     return references, commit
 
 
+def require_input_caret(raw, theme, paths):
+    neutrals = list(raw.parent.glob(f"{raw.stem}-neutral_*.png"))
+    if len(neutrals) != 1:
+        raise ValueError("Expected one original neutral Input frame with measured bounds")
+    neutral = neutrals[0]
+    held = raw.with_name(f"{raw.stem}-held.png")
+    typed = raw.with_name(f"{raw.stem}-typed.png")
+    paths.update({f"{raw.parent.name}-neutral": neutral, f"{raw.parent.name}-held": held,
+                  f"{raw.parent.name}-typed": typed})
+    match = re.fullmatch(r"(\d+)_(\d+)_(\d+)_(\d+)", neutral.stem.removeprefix(f"{raw.stem}-neutral_"))
+    if not match:
+        raise ValueError("Input caret proof has no valid field bounds")
+    x, y, width, height = map(int, match.groups())
+    if width < 24 or height < 24 or x + width > 384 or y + height > 480:
+        raise ValueError("Input caret proof is outside the fixture client")
+    if not typed.is_file():
+        raise ValueError("The focused Input did not complete its native typing proof")
+    with Image.open(typed) as confirmation:
+        if confirmation.format != "PNG" or confirmation.size != (384, 480):
+            raise ValueError("Expected a native Input typing confirmation PNG from the fixture client")
+        confirmation.verify()
+    with Image.open(raw) as first, Image.open(held) as delayed, Image.open(neutral) as reference:
+        if any(image.size != (384, 480) for image in (first, delayed, reference)):
+            raise ValueError("Expected originals from the 384×480 Input client")
+        if first.convert("RGBA").tobytes() != delayed.convert("RGBA").tobytes():
+            raise ValueError("The raw focused Input changed while held")
+        # Basic Input has 10pt horizontal padding. Exclude the focus ring and border.
+        roi = (x + 6, y + 7, x + 17, y + height - 7)
+        before = reference.crop(roi).convert("L")
+        after = first.crop(roi).convert("L")
+        delta = ImageChops.subtract(before, after) if theme == "light" else ImageChops.subtract(after, before)
+        columns = [[row for row in range(delta.height) if delta.getpixel((column, row)) >= 24]
+                   for column in range(delta.width)]
+        ink = [column for column, rows in enumerate(columns) if rows]
+        if not ink or ink[-1] - ink[0] >= 4 or not any(
+            len(list(run)) >= 8 for rows in columns for _, run in groupby(enumerate(rows), lambda item: item[1] - item[0])
+        ):
+            raise ValueError("No narrow painted Input caret in the focused original")
+
+
 def evaluate(output, captures, references, mode, platform):
     rows = []
     for case, profile, theme, actual in captures:
@@ -525,6 +597,10 @@ def evaluate(output, captures, references, mode, platform):
                 if path and path.is_file():
                     with Image.open(path) as image:
                         image.verify()
+            if case.state == "input-focused":
+                require_input_caret(actual, theme, paths)
+                if mode in ("review", "record"):
+                    require_input_caret(repeat, theme, paths)
             if not actual.is_file():
                 status, detail = "failed", "缺少本次截图"
             elif mode in ("review", "record") and not repeat.is_file():
@@ -542,7 +618,7 @@ def evaluate(output, captures, references, mode, platform):
             else:
                 change = compare(expected, actual, diff)
                 status, detail = ("failed", change) if change else ("passed", "基准校验通过")
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, Image.DecompressionBombError) as error:
             status, detail = "failed", f"截图读取或比对失败 · {error}"
         rows.append({
             "name": actual.stem, "case": f"{case.component}/{case.variant}/{case.screenshot_state}", "profile": profile, "platform": platform,
@@ -645,7 +721,17 @@ def main():
                 with log.open("a", encoding="utf-8") as diagnostics:
                     diagnostics.write(f"[{phase} native test]\n")
                     diagnostics.flush()
-                    capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics)
+                    focused = [item for item in capture_pass if item[0].state == "input-focused"]
+                    if args.platform == "windows" and focused:
+                        regular = [item for item in capture_pass if item[0].state != "input-focused"]
+                        if regular:
+                            capture_native(args.platform, regular, args.device, diagnostics=diagnostics)
+                        with steady_windows_caret() as previous:
+                            diagnostics.write(f"Windows Input caret blink disabled (previous setting {previous})\n")
+                            diagnostics.flush()
+                            capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
+                    else:
+                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")

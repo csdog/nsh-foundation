@@ -3,13 +3,14 @@ import { GalleryVariant, SelectExample } from "nsh-foundation/native";
 
 function FormStates() {
   const state = host.params.state;
-  const linuxInput = state === "input-empty" && host.params.linuxInput === "true";
-  const observeFocus = !linuxInput && (state === "input-empty" || state === "select-placeholder");
+  const basicInput = state === "input-empty" || state === "input-focused";
+  const linuxInput = basicInput && host.params.linuxInput === "true";
+  const observeFocus = !linuxInput && (basicInput || state === "select-placeholder");
   const focused = signal(false);
   const parked = signal(false);
   const example = state === "checkbox-focused" ? <GalleryVariant variant="variant_checkbox_basic" />
     : state === "input-disabled" ? <GalleryVariant variant="variant_input_disabled" />
-    : state === "input-empty" ? <GalleryVariant variant="variant_input_basic" />
+    : basicInput ? <GalleryVariant variant="variant_input_basic" />
     : state === "select-focused" || state === "select-touch-open" || state === "select-placeholder" ? <SelectExample />
     : undefined;
   if (!example) throw new Error(`Unknown form fixture state: ${String(state)}`);
