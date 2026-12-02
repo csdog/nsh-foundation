@@ -1,4 +1,4 @@
-NSH iOS standalone-window lifecycle sidecar for the TouchTracker diagnostic.
+NSH iOS standalone-window lifecycle sidecar for the UIKit touch diagnostic.
 Source: nsh-platform-ios 0.7.0 from crates.io.
 Upstream commit: 3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359
 Original src/app.rs SHA-256: e13e35a3a044e6b5e4ed3528dbbe177c501a014cad80e132a790e64c40f1fbae
@@ -13,7 +13,17 @@ Original src/app.rs SHA-256: e13e35a3a044e6b5e4ed3528dbbe177c501a014cad80e132a79
      _window: Retained<UIWindow>,
      view: AppView,
  }
-@@ -272,6 +273,7 @@
+@@ -267,3 +268,8 @@
+     hide_title(scene);
+-    let window = UIWindow::initWithWindowScene(UIWindow::alloc(mtm), scene);
++    #[cfg(target_abi = "sim")]
++    let diagnostic = crate::touch::diagnostic_window::create(mtm, scene);
++    #[cfg(not(target_abi = "sim"))]
++    let diagnostic: Option<Retained<UIWindow>> = None;
++    let window =
++        diagnostic.unwrap_or_else(|| UIWindow::initWithWindowScene(UIWindow::alloc(mtm), scene));
+     let controller = RootController::new(mtm);
+@@ -272,6 +278,7 @@
      // window shows black otherwise, and text defaults to black).
      root.setBackgroundColor(Some(&objc2_ui_kit::UIColor::whiteColor()));
      window.setRootViewController(Some(&controller));
@@ -21,7 +31,7 @@ Original src/app.rs SHA-256: e13e35a3a044e6b5e4ed3528dbbe177c501a014cad80e132a79
      window.makeKeyAndVisible();
      let view = AppView::new(
          mtm,
-@@ -300,10 +302,140 @@
+@@ -300,10 +307,140 @@
      }
      APP.with(|app| {
          *app.borrow_mut() = Some(AppState {

@@ -206,8 +206,13 @@ class Harness:
                 or not lines[2].startswith("window-attached\t")):
             raise ValueError("Unexpected initial standalone scene trace")
         os.kill(pid, 0)
+        touch = temp / f"nsh-ios-touch-trace-{pid}.tsv"
+        window_pid, rows = phases.load_trace(read_file(touch, "initial window touch trace", trace=True),
+                                             allow_header_only=True)
+        if window_pid != pid or rows:
+            raise ValueError("Expected a fresh UIKit window observer on the selected host before input")
         self.seen.add(pid)
-        trial.pid, trial.scene, trial.touch = pid, scene, temp / f"nsh-ios-touch-trace-{pid}.tsv"
+        trial.pid, trial.scene, trial.touch = pid, scene, touch
         publish_file(trial.folder / "trace-source.json", json.dumps({
             "pid": pid, "app_data_container": str(container), "scene": str(scene), "touch": str(trial.touch),
         }, indent=2).encode())

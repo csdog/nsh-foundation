@@ -49,14 +49,14 @@ class Trial:
         image.save(path)
 
     def touches(self, terminal=None, *, changed_prefix=False):
-        name = "# nsh-ios-touch-trace/1 pid=458"
+        name = "# nsh-ios-window-touch-trace/2 pid=458"
         lines = [
             name, "\t".join(PHASES.HEADER),
-            "1\tuikit-began\t0xab\t0xcd\t0xef\t0x11\t0\t1\t1\t2\t40\t15",
-            f"2\tuikit-moved\t0xab\t0xcd\t0xef\t0x11\t1\t1.2\t1.2\t2.2\t{10 if changed_prefix else 23}\t15",
+            "1\tuikit-began\t0xef\t0xcd\t0xef\t0x11\t0\t1\t1\t2\t40\t15",
+            f"2\tuikit-moved\t0xef\t0xcd\t0xef\t0x11\t1\t1.2\t1.2\t2.2\t{10 if changed_prefix else 23}\t15",
         ]
         if terminal is not None:
-            lines += [f"3\t{terminal}\t0xab\t0xcd\t0xef\t0x11\t{PHASES.RAW_PHASES[terminal]}\t1.4\t1.4\t2.4\t23\t15"]
+            lines += [f"3\t{terminal}\t0xef\t0xcd\t0xef\t0x11\t{PHASES.RAW_PHASES[terminal]}\t1.4\t1.4\t2.4\t23\t15"]
         self.touch.write_text("\n".join(lines) + "\n")
 
     def scenes(self, stage="front", *, window="0xef"):

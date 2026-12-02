@@ -10,12 +10,11 @@ from pathlib import Path
 import re
 
 HEADER = (
-    "row source tracker touch window scene phase touch_uptime_s ui_event_uptime_s "
+    "row source observer touch window scene phase touch_uptime_s ui_event_uptime_s "
     "ca_observed_s x_points y_points"
 ).split()
 RAW_PHASES = {"uikit-began": 0, "uikit-moved": 1, "uikit-ended": 3, "uikit-cancelled": 4}
-NSH_ONLY = {"nsh-scroll-takeover", "nsh-tracker-reset"}
-IDENTITY = ("tracker", "touch", "window", "scene")
+IDENTITY = ("observer", "touch", "window", "scene")
 
 
 def pointer_value(value):
@@ -29,7 +28,7 @@ def load_trace(data, *, allow_header_only=False):
     minimum_lines = 2 if allow_header_only else 3
     if len(lines) < minimum_lines or not data.endswith(b"\n") or any(line.startswith("#") for line in lines[1:]):
         raise ValueError("Trace is empty, incomplete, or truncated")
-    header = re.fullmatch(r"# nsh-ios-touch-trace/1 pid=([1-9][0-9]*)", lines[0])
+    header = re.fullmatch(r"# nsh-ios-window-touch-trace/2 pid=([1-9][0-9]*)", lines[0])
     if not header:
         raise ValueError("Unknown UIKit trace version or PID missing")
     reader = csv.DictReader(lines[1:], delimiter="\t")
@@ -41,18 +40,19 @@ def load_trace(data, *, allow_header_only=False):
         if None in row or any(value is None for value in row.values()) or int(row["row"]) != sequence:
             raise ValueError("UIKit trace row is incomplete or out of sequence")
         source = row["source"]
-        if source not in RAW_PHASES and source not in NSH_ONLY:
+        if source not in RAW_PHASES:
             raise ValueError(f"Unknown trace source: {source}")
         row["row"] = sequence
         row["phase"] = int(row["phase"])
-        if source in RAW_PHASES and RAW_PHASES[source] != row["phase"]:
+        if RAW_PHASES[source] != row["phase"]:
             raise ValueError(f"UIKit callback and reported phase disagree at row {sequence}")
         for key in IDENTITY:
             row[key] = pointer_value(row[key])
+        if not all(row[key] for key in IDENTITY) or row["observer"] != row["window"]:
+            raise ValueError("UIKit touch is unrelated to the observing window or omitted identity")
         for key in ("touch_uptime_s", "ui_event_uptime_s", "ca_observed_s", "x_points", "y_points"):
             row[key] = float(row[key])
-            needs_finite = key != "ui_event_uptime_s" or source in RAW_PHASES
-            if needs_finite and not isfinite(row[key]):
+            if not isfinite(row[key]):
                 raise ValueError(f"Invalid {key} at row {sequence}")
         if row["ca_observed_s"] < last_observation:
             raise ValueError("Core Animation observations are not ordered")
@@ -72,11 +72,11 @@ def extract(data, terminal, start_rect, maximum_slide, min_move, direction):
     chain = [row for row in rows if row["touch"] == first["touch"]]
     ident = tuple(first[key] for key in IDENTITY)
     if not all(ident) or any(tuple(row[key] for key in IDENTITY) != ident for row in chain):
-        raise ValueError("UIKit touch changed tracker, window or scene, or omitted identity")
+        raise ValueError("UIKit touch changed observing window or scene")
     if len(chain) < 3 or chain[0] != first or chain[-1]["source"] != terminal:
         raise ValueError(f"UIKit chain did not end with {terminal}")
     if any(row["source"] != "uikit-moved" for row in chain[1:-1]):
-        raise ValueError("UIKit chain included a take-over, reset, or extra terminal before completion")
+        raise ValueError("UIKit chain included an extra start or terminal before completion")
     for key in ("touch_uptime_s", "ui_event_uptime_s"):
         if chain[0][key] < 0 or any(a[key] > b[key] for a, b in zip(chain, chain[1:])):
             raise ValueError(f"UIKit chain {key} is not ordered")

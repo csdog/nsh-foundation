@@ -51,9 +51,9 @@ def held_touch(module, raw, rect, minimum, half_page):
     chain = [row for row in rows if row["touch"] == start["touch"]]
     identity = {key: start[key] for key in module.IDENTITY}
     if not all(identity.values()) or any(any(row[key] != value for key, value in identity.items()) for row in chain):
-        raise ValueError("The raw UIKit touch changed tracker, window, or scene")
+        raise ValueError("The raw UIKit touch changed observing window or scene")
     if chain[0] != start or any(row["source"] != "uikit-moved" for row in chain[1:]):
-        raise ValueError("A terminal or recognizer takeover preceded the Home permit")
+        raise ValueError("An extra start or terminal preceded the Home permit")
     if len(chain) == 1:
         raise PendingEvidence("No raw UIKit MOVE for the original Carousel touch")
     for key in ("touch_uptime_s", "ui_event_uptime_s"):

@@ -1,0 +1,157 @@
+diff --git a/src/touch.rs b/src/touch.rs
+index 7ffdcba..fa95924 100644
+--- a/src/touch.rs
++++ b/src/touch.rs
+@@ -626,2 +626,152 @@ fn tilt(altitude: f64, azimuth: f64) -> (f32, f32) {
+     (x as f32, y as f32)
+ }
++
++// A passive observer for the diagnostic standalone simulator window. The
++// production TouchTracker never has to be attached for these raw UIKit rows.
++#[cfg(target_abi = "sim")]
++pub(crate) mod diagnostic_window {
++    use std::{cell::RefCell, fs::File, io::Write, path::PathBuf};
++
++    use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
++    use objc2_ui_kit::{UIEvent, UIEventType, UITouchPhase, UIWindow, UIWindowScene};
++
++    const LIMIT: usize = 512;
++
++    struct Trace {
++        file: File,
++        scene: *const UIWindowScene,
++        rows: usize,
++    }
++
++    pub(crate) struct WindowIvars {
++        trace: RefCell<Option<Trace>>,
++    }
++
++    define_class!(
++        #[unsafe(super(UIWindow, objc2_ui_kit::UIView, objc2_ui_kit::UIResponder, objc2_foundation::NSObject))]
++        #[thread_kind = MainThreadOnly]
++        #[ivars = WindowIvars]
++        struct TouchTraceWindow;
++
++        impl TouchTraceWindow {
++            #[unsafe(method(sendEvent:))]
++            fn send_event(&self, event: &UIEvent) {
++                let window: &UIWindow = self;
++                if let Ok(mut state) = self.ivars().trace.try_borrow_mut()
++                    && let Some(trace) = state.as_mut()
++                {
++                    match trace.observe(window, event) {
++                        Ok(true) => {}
++                        Ok(false) => *state = None,
++                        Err(error) => {
++                            log::warn!("NSH iOS window touch trace write failed: {error}");
++                            *state = None;
++                        }
++                    }
++                }
++                // SAFETY: UIWindow implements this selector with the UIEvent
++                // argument supplied by UIKit. Forward once, without mutation.
++                let _: () = unsafe { msg_send![super(self), sendEvent: event] };
++            }
++        }
++    );
++
++    pub(crate) fn create(
++        mtm: MainThreadMarker,
++        scene: &UIWindowScene,
++    ) -> Option<Retained<UIWindow>> {
++        let setting = std::env::var_os("NSH_IOS_TOUCH_TRACE_DIR")?;
++        let directory = if setting == "temp" {
++            std::env::temp_dir()
++        } else {
++            PathBuf::from(setting)
++        };
++        if !directory.is_absolute() {
++            log::warn!("NSH iOS window touch trace requires an absolute directory");
++            return None;
++        }
++        let pid = std::process::id();
++        let path = directory.join(format!("nsh-ios-touch-trace-{pid}.tsv"));
++        let trace = (|| {
++            let mut file = File::options().write(true).create_new(true).open(&path)?;
++            writeln!(file, "# nsh-ios-window-touch-trace/2 pid={pid}")?;
++            writeln!(
++                file,
++                "row\tsource\tobserver\ttouch\twindow\tscene\tphase\ttouch_uptime_s\tui_event_uptime_s\tca_observed_s\tx_points\ty_points"
++            )?;
++            Ok::<_, std::io::Error>(Trace {
++                file,
++                scene: std::ptr::from_ref(scene),
++                rows: 0,
++            })
++        })();
++        let trace = match trace {
++            Ok(trace) => trace,
++            Err(error) => {
++                log::warn!("NSH iOS window touch trace {}: {error}", path.display());
++                return None;
++            }
++        };
++        let window = TouchTraceWindow::alloc(mtm).set_ivars(WindowIvars {
++            trace: RefCell::new(Some(trace)),
++        });
++        // SAFETY: UIWindow's initializer for the scene passed to the actual
++        // standalone app window. This subclass inherits its behavior.
++        let window: Retained<TouchTraceWindow> =
++            unsafe { msg_send![super(window), initWithWindowScene: scene] };
++        Some(Retained::into_super(window))
++    }
++
++    impl Trace {
++        fn observe(&mut self, window: &UIWindow, event: &UIEvent) -> std::io::Result<bool> {
++            if event.r#type() != UIEventType::Touches {
++                return Ok(true);
++            }
++            let Some(scene) = window.windowScene() else {
++                return Ok(true);
++            };
++            if Retained::as_ptr(&scene) != self.scene {
++                return Ok(true);
++            }
++            let Some(touches) = event.touchesForWindow(window) else {
++                return Ok(true);
++            };
++            let observed = objc2_quartz_core::CACurrentMediaTime();
++            for touch in touches.iter() {
++                let phase = touch.phase();
++                let source = match phase {
++                    UITouchPhase::Began => "uikit-began",
++                    UITouchPhase::Moved => "uikit-moved",
++                    UITouchPhase::Ended => "uikit-ended",
++                    UITouchPhase::Cancelled => "uikit-cancelled",
++                    _ => continue,
++                };
++                if !touch
++                    .window()
++                    .is_some_and(|owned| std::ptr::eq(&*owned, window))
++                {
++                    continue;
++                }
++                if self.rows == LIMIT {
++                    writeln!(self.file, "# trace truncated")?;
++                    return Ok(false);
++                }
++                let point = touch.locationInView(None);
++                self.rows += 1;
++                writeln!(
++                    self.file,
++                    "{}\t{source}\t{window:p}\t{:p}\t{window:p}\t{:p}\t{}\t{:.9}\t{:.9}\t{observed:.9}\t{:.3}\t{:.3}",
++                    self.rows,
++                    Retained::as_ptr(&touch),
++                    self.scene,
++                    phase.0,
++                    touch.timestamp(),
++                    event.timestamp(),
++                    point.x,
++                    point.y,
++                )?;
++            }
++            Ok(true)
++        }
++    }
++}

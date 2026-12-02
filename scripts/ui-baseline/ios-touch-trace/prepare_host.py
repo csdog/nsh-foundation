@@ -18,8 +18,8 @@ VERSION = "0.7.0"
 SOURCE = f"{CRATE}-{VERSION}"
 REVISION = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 ARCHIVE_SHA = "a0753429c805d2f04fa826668702aadb484a4f4c77439f3ef6e90a62006fc6ff"
-PATCH_SHA = "d9c210c39a03cbe82a7fa8043920eff055f1c50df1dbada4aacb578d97e807fa"
-LIFECYCLE_PATCH_SHA = "8145ec49f29c15a13b9072e50ff3b3ddda9782d1d39aa0512406dbb66d1c2c8e"
+PATCH_SHA = "b7f39a9d436711e69a0a656c90230c7cfcf8a9d1a6f4f2cd57badb7974017277"
+LIFECYCLE_PATCH_SHA = "d95cf45cf6c3addc56dcbd0272319796669f39deb7ed390c90a0de3519c51112"
 ORIGINALS = {
     "src/app.rs": "e13e35a3a044e6b5e4ed3528dbbe177c501a014cad80e132a790e64c40f1fbae",
     "src/touch.rs": "2e59034ec3d98fcb07cb62711512a88d35768c5fb9a6cacc5a1b37b752e9022d",
@@ -171,7 +171,7 @@ def cargo_wrapper(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
-    parser.add_argument("--patch", type=Path, default=Path(__file__).with_name("nsh-0.7.0-touch-tracker.patch"))
+    parser.add_argument("--patch", type=Path, default=Path(__file__).with_name("nsh-0.7.0-window-touch.patch"))
     parser.add_argument("--lifecycle-patch", type=Path, default=Path(__file__).with_name("nsh-0.7.0-scene-lifecycle.patch"))
     parser.add_argument("--check", action="store_true", help="Check published inputs without extracting or running")
     parser.add_argument("--project", type=Path)
