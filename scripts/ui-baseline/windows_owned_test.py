@@ -100,8 +100,10 @@ def run_owned_native(command, *, timeout, evidence, cwd, env, stdout, stderr):
     try:
         job = _OwnedJob()
         nonce = secrets.token_hex(16)
+        # Startup must reach the gate without running Python startup hooks.
+        # The native command still inherits its normal environment after assignment.
         process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), nonce, *command],
+            [sys.executable, "-I", "-S", str(Path(__file__).resolve()), nonce, *command],
             cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=stdout, stderr=stderr,
         )
         report["trampoline_pid"] = process.pid

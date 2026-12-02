@@ -47,8 +47,8 @@ def main():
             return [sys.executable, "-c", "import pathlib,sys,time; time.sleep(float(sys.argv[2])); "
                     "pathlib.Path(sys.argv[1]).touch()", str(path), str(deadline + 0.5)]
 
-        def capture(command, timeout=deadline):
-            run_owned_native(command, timeout=timeout, evidence=log, cwd=root, env=os.environ, stdout=None, stderr=None)
+        def capture(command, timeout=deadline, *, env=os.environ):
+            run_owned_native(command, timeout=timeout, evidence=log, cwd=root, env=env, stdout=None, stderr=None)
 
         def keep_report():
             return json.loads(log.read_text(encoding="utf-8"))
@@ -94,14 +94,35 @@ def main():
             else:
                 raise AssertionError("Native exit status was swallowed")
 
-            with patch.object(windows_owned_test._OwnedJob, "attach", side_effect=OSError("Job assignment denied")):
+            poison = root / "python-startup"
+            poison.mkdir()
+            startup = root / "startup-ran"
+            (poison / "sitecustomize.py").write_text(
+                f"from pathlib import Path\nPath({str(startup)!r}).touch()\n", encoding="utf-8",
+            )
+            poisoned_env = {**os.environ, "PYTHONPATH": str(poison)}
+            subprocess.run([sys.executable, "-c", "pass"], env=poisoned_env, timeout=5, check=True)
+            assert startup.exists(), "The poisoned environment did not exercise a real startup hook"
+            startup.unlink()
+
+            def deny_before_gate(process):
+                # Let the interpreter finish without ever sending the nonce.
+                process.stdin.close()
+                assert process.wait(timeout=5) == 125
+                assert not startup.exists(), "A Python startup hook ran before Job assignment"
+                raise OSError("Job assignment denied")
+
+            with patch.object(windows_owned_test._OwnedJob, "attach", side_effect=deny_before_gate):
                 try:
-                    capture(child_marker(owned_late))
+                    capture(child_marker(owned_late), env=poisoned_env)
                 except OSError as error:
                     assert "Job assignment denied" in str(error)
                 else:
                     raise AssertionError("Assignment failure launched an uncontrolled native test")
             assert keep_report()["status"] == "not-started" and keep_report()["cleanup"] == "confirmed"
+
+            capture([sys.executable, "-c", "pass"], env=poisoned_env)
+            assert startup.exists(), "The assigned native command lost its original environment"
 
             with patch.object(windows_owned_test._OwnedJob, "reap", side_effect=TimeoutError("Unconfirmed job cleanup")):
                 try:
