@@ -36,6 +36,8 @@ def generate(root, platforms=PLATFORMS):
         "", "[动画基准](./animations/Index.md)" if (root / "animations/Index.md").is_file() else "",
     ]
     for fixture_index in sorted(root.glob("fixtures/*/Index.md")):
+        if not fixture_index.is_file():
+            continue
         title = fixture_index.parent.name.replace("-", " ").title()
         target = fixture_index.relative_to(root).as_posix()
         overview.extend(("", f"[独立组件夹具 · {title}](./{target})"))
