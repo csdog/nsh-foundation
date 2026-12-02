@@ -5,6 +5,7 @@ from importlib.metadata import version
 import io
 import json
 import struct
+from typing import NamedTuple
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -63,14 +64,53 @@ def identity_and_interval(archive):
     return report["source"], pid, hwnd, tid, rate, a, b
 
 
+class ImageEvent(NamedTuple):
+    qpc: int
+    opcode: int
+    size: int
+    name: str
+
+
+def resolve_stack_image(address, qpc, pid, images):
+    confirmed, candidates = set(), set()
+    # This diagnostic reads x64 ETL. User virtual addresses are process-specific.
+    owners = (0, 4) if address >= 1 << 63 else (pid,)
+    for (owner, base), events in images.items():
+        if owner not in owners or base > address:
+            continue
+        transitions = [event for event in events if event.opcode in (2, 10)]
+        prior = [event for event in transitions if event.qpc <= qpc]
+        if prior:
+            latest = max(event.qpc for event in prior)
+            active = [event for event in prior if event.qpc == latest]
+            matches = {(owner, base, event.name) for event in active if event.name and address < base + event.size}
+            if len(active) == 1 and active[0].opcode == 10 and latest < qpc:
+                confirmed.update(matches)
+            elif len(active) > 1 or latest == qpc:
+                candidates.update(matches)
+            continue
+
+        future = min((event.qpc for event in transitions), default=None)
+        # An unload or rundown without a matching observed Load does not prove
+        # that the sampled address was mapped at the time of the stack.
+        candidates.update((owner, base, event.name) for event in events if event.name and address < base + event.size and (
+            (event.opcode == 2 and event.qpc == future)
+            or (event.opcode in (3, 4) and (future is None or event.qpc < future))
+        ))
+    if len(confirmed) == 1 and not candidates - confirmed:
+        return next(iter(confirmed))[2]
+    names = {name for _, _, name in confirmed | candidates}
+    return "candidate: " + ", ".join(sorted(names)) if names else hex(address)
+
+
 def inspect_etl(data, pid, tid, rate, begin, end):
     etl = ETL(io.BytesIO(data))
     header = etl.logfile_header.header
     if (header.ReservedFlags != 1 or header.PerfFreq != rate
-            or header.EventsLost != 0 or header.BufferLost != 0
+            or header.PointerSize != 8 or header.EventsLost != 0 or header.BufferLost != 0
             or not etl.logfile_header.system_header.time_delta < begin):
         raise ValueError("ETL clock or loss counters do not qualify")
-    states, stacks, modules = [], {}, []
+    states, stacks, images = [], {}, {}
     thread_owners = set()
     for record in etl:
         event = record.header
@@ -97,11 +137,11 @@ def inspect_etl(data, pid, tid, rate, begin, end):
             timestamp, process, thread = struct.unpack_from("<QII", body)
             if process == pid and thread == tid and begin <= timestamp <= end:
                 stacks.setdefault(timestamp, []).append([i[0] for i in struct.iter_unpack("<Q", body[16:])])
-        elif key[0] == IMAGE and key[1] in (2, 3, 4, 10) and key[2] == 3 and len(body) > 56:
+        elif key[0] == IMAGE and key[1] in (2, 3, 4, 10) and key[2] == 3:
             addr, size, owner = struct.unpack_from("<QQI", body)
             if owner in (0, 4, pid):
                 name = bytes(body[56:]).decode("utf-16le").rstrip("\x00").rsplit("\\", 1)[-1]
-                modules.append((owner, addr, addr + size, name))
+                images.setdefault((owner, addr), []).append(ImageEvent(ts, key[1], size, name))
     if thread_owners != {pid}:
         raise ValueError("ETL process/thread lifecycle records do not bind the window owner")
     states.sort()
@@ -129,12 +169,7 @@ def inspect_etl(data, pid, tid, rate, begin, end):
         raise ValueError("Missing target wait/run sequence")
     by_module = {}
     for ts, samples in sorted(stacks.items()):
-        def resolved(addr):
-            exact = {name for owner, lo, hi, name in modules if owner == pid and lo <= addr < hi}
-            shared = {name for owner, lo, hi, name in modules if owner != pid and lo <= addr < hi}
-            match = exact or shared
-            return next(iter(match)) if len(match) == 1 else hex(addr)
-        by_module[ts] = [[resolved(addr) for addr in sample] for sample in samples]
+        by_module[ts] = [[resolve_stack_image(addr, ts, pid, images) for addr in sample] for sample in samples]
     return {
         "present_ms": (end - begin) * 1000 / rate,
         "guest_ms": {state: ticks * 1000 / rate for state, ticks in totals.items()},

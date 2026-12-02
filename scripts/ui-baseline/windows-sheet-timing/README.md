@@ -85,14 +85,16 @@ The audit decodes the recorded CSwitch and ReadyThread layouts for this
 one-cycle diagnostic. It checks the window and native thread receipts, ETL
 QPC frequency, loss counters and thread ownership. It reports the target
 thread's Running, Ready and Waiting intervals during the longest opening
-Present. Its adjacent stacks are resolved to module names using the ETL's
-image-load records.
+Present. It confirms a stack module when the address is covered by an
+observed load in the matching process at the stack timestamp. Rundown,
+later unloads without a matching load, and ambiguous mappings produce
+`candidate:` labels. An unmatched address remains hexadecimal.
 
 In the [validated run](https://github.com/csdog/nsh-foundation/actions/runs/46919620367/artifacts/15628734583),
 WPR reported zero lost events and the ETL header reported zero lost events
 and buffers. The 75.268 ms Present contained 74.9058 ms Waiting, 0.0284 ms
-Ready and 0.3338 ms Running. Its target-thread stacks include
-`d3d10warp.dll`, `d3d11.dll`, and `dxgi.dll`. This locates the wait in
-the presentation path on that host. The module names do not identify an
-individual function, synchronization object, or when a frame reached
-scanout. This audit leaves the visual verdict to the original gate.
+Ready and 0.3338 ms Running. Later unload records for the same PID yield
+`d3d10warp.dll`, `d3d11.dll`, and `dxgi.dll` as module candidates. The
+trace confirms the application thread was waiting inside Present. These
+candidate names cannot establish the exact function, synchronization
+object, or scanout timing. The original visual gate determines the verdict.
