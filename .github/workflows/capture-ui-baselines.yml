@@ -53,7 +53,7 @@ jobs:
         run: |
           case "$CAPTURE_CASE" in
             drawer-cancel-redraw-probe) ref=refs/heads/baseline-android-drawer-redraw-probe ;;
-            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-standalone ;;
+            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-statusbar-preflight ;;
             *) exit 1 ;;
           esac
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
@@ -361,6 +361,9 @@ jobs:
                     exit 1
                   fi
                 ) 2>&1 | tee "$probe_output/drawer-cancel-redraw-bootstrap.log"
+                if [[ "$MOTION_CASE" == drawer-cancel-standalone-probe ]]; then
+                  exec bash scripts/ui-baseline/android-cancel/statusbar-preflight.sh "$device" "$probe_output"
+                fi
                 exec bash scripts/ui-baseline/android-cancel/redraw/capture.sh "$device" "$MOTION_CASE"
               fi
               capture_android_motion() {
