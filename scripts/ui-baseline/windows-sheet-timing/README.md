@@ -34,9 +34,12 @@ On this diagnostic ref only, dispatch Windows motion for case `sheet` with
 previous command locally, add `--sheet-scheduler`. Keep the ordinary
 Windows visual or publishing jobs on their existing routes.
 
-The scheduling preflight checks the system WPR binary, administrator status
-and the explicit in-repository kernel profile before building the test app.
-An unavailable prerequisite leaves `sheet/scheduler-preflight/scheduler.json`.
+Before building the test app, the scheduling preflight checks the system WPR
+binary and administrator status, then starts the same kernel profile in a
+separate named WPR instance. It records for two seconds and must save a
+nonempty temporary ETL. The preflight deletes that ETL and retains command
+logs and its result in `sheet/scheduler-preflight/`. An unavailable prerequisite
+leaves the diagnostic unverified before the NSH build.
 The single trial uses the original 800 ms fixture. The memory-mode WPR
 instance starts after WGC verifies the before checkpoint and before the app
 gets its acknowledgement. Stop it after the settled checkpoint. If no

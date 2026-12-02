@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import time
 from uuid import uuid4
 
@@ -53,13 +54,31 @@ class Scheduler:
                 raise OSError("System WPR is unavailable")
             if not ctypes.WinDLL("shell32").IsUserAnAdmin():
                 raise OSError("WPR kernel tracing requires an elevated Windows process")
-            if not self.wpr_command("-profiledetails", f"{PROFILE.resolve()}!NshSheet"):
+            profile = f"{PROFILE.resolve()}!NshSheet"
+            if not self.wpr_command("-profiledetails", profile):
                 raise OSError("WPR rejected the explicit CSwitch/ReadyThread profile")
-            self.state["status"] = "profile-accepted"
+            with TemporaryDirectory(prefix="nsh-sheet-wpr-smoke-") as directory:
+                etl = Path(directory) / "scheduler-smoke.etl"
+                stopped = False
+                try:
+                    if not self.wpr_command("-start", profile, instance=True):
+                        raise OSError("WPR could not start the named preflight trace")
+                    time.sleep(2)
+                    stopped = self.wpr_command("-stop", str(etl.resolve()), timeout=20, instance=True)
+                    if not stopped:
+                        raise OSError("WPR could not save the named preflight trace")
+                    size = etl.stat().st_size if etl.is_file() else 0
+                    if not size:
+                        raise OSError("WPR produced no ETL during preflight")
+                    self.state["smoke_etl_bytes"] = size
+                finally:
+                    if not stopped:
+                        self.cancel()
+            self.state["status"] = "named-smoke-accepted"
         except (OSError, subprocess.SubprocessError) as error:
             self.state["reason"] = str(error)
         self.finish()
-        return self.state["status"] == "profile-accepted"
+        return self.state["status"] == "named-smoke-accepted"
 
     def start(self, frame):
         try:
