@@ -1,9 +1,11 @@
 """Local transport checks for the manual Android Sheet recorder."""
 
-from io import BytesIO
+import csv
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
+import sqlite3
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
@@ -97,6 +99,59 @@ class SheetRecorder(unittest.TestCase):
         other = presents.DisplayPresent(8, 4321, name.removesuffix("21") + "22", 3000)
         with self.assertRaisesRegex(ValueError, "one Native Shell"):
             presents.attribute([frames[0], other], 1000, 3000, 50)
+
+    def test_timeline_dropped_surface_and_display_are_only_supporting_evidence(self):
+        layer = "TX - com.longbridge.nsh.host/com.longbridge.nsh.DevActivity#21"
+        with sqlite3.connect(":memory:") as data:
+            data.executescript("""
+                CREATE TABLE actual_frame_timeline_slice (
+                    surface_frame_token, display_frame_token, upid, layer_name, ts, dur, present_type, jank_type
+                );
+                CREATE TABLE expected_frame_timeline_slice (surface_frame_token, upid, ts, dur);
+                CREATE TABLE process (upid, pid);
+                INSERT INTO process VALUES (1, 4321), (2, 1234);
+                CREATE TABLE trace_bounds (start_ts, end_ts);
+                INSERT INTO trace_bounds VALUES (500, 4000);
+                CREATE TABLE metadata (name, str_value);
+                CREATE TABLE stats (name, value, severity);
+            """)
+            data.execute("INSERT INTO metadata VALUES ('trace_config_pbtxt', ?)", (timeline.CONFIG.decode(),))
+            for token, end, display_status, surface_status in (
+                (7, 1000, "On-time Present", "Early Present"),
+                (8, 1600, "Early Present", "Late Present"),
+                (9, 1800, "Late Present", "Dropped Frame"),
+                (10, 2000, "Dropped Frame", "On-time Present"),
+                (11, 2500, "Late Present", "Unspecified Present"),
+                (12, 3000, "Late Present", "On-time Present"),
+            ):
+                data.executemany("INSERT INTO actual_frame_timeline_slice VALUES (?,?,?,?,?,?,?,?)", (
+                    (None, token, None, "Display", end - 10, 10, display_status, "None"),
+                    (100 + token, token, 1, layer, end - 10, 5, surface_status, "None"),
+                ))
+            # Token 9 was presented for a different app although our layer was dropped.
+            data.execute("INSERT INTO actual_frame_timeline_slice VALUES (209,9,2,'Other Window',1790,5,'Late Present','None')")
+
+            def run_query(command, **_):
+                cursor = data.execute(command[2])
+                output = StringIO()
+                writer = csv.writer(output)
+                writer.writerow(column[0] for column in cursor.description)
+                writer.writerows(("[NULL]" if value is None else value for value in row) for row in cursor)
+                return output.getvalue()
+
+            with patch.object(presents.subprocess, "check_output", side_effect=run_query):
+                frames = presents.query("trace-processor", "trace", 1000, 3000, 50)
+                self.assertEqual([row.token for row in frames], [7, 8, 12])
+                verdict = presents.attribute(frames, 1000, 3000, 50)
+                self.assertEqual([item["token"] for item in verdict["interior_presents"]], [8])
+                evidence = presents.surface_activity("trace-processor", "trace", verdict["first"], 1000, 3000)
+                self.assertIn((9, "Dropped Frame"),
+                              [(item["display_frame_token"], item["present_type"]) for item in evidence])
+                data.execute("DELETE FROM actual_frame_timeline_slice WHERE upid=1 AND display_frame_token IN (7,8,12)")
+                frames = presents.query("trace-processor", "trace", 1000, 3000, 50)
+                self.assertEqual(frames, [])
+                with self.assertRaisesRegex(ValueError, "one Native Shell"):
+                    presents.attribute(frames, 1000, 3000, 50)
 
     def test_ready_waits_for_the_complete_screenshot(self):
         with TemporaryDirectory() as temp:

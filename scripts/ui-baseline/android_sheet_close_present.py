@@ -52,6 +52,9 @@ FROM actual_frame_timeline_slice AS d
 JOIN actual_frame_timeline_slice AS s ON s.display_frame_token = d.display_frame_token
 JOIN process AS p ON p.upid = s.upid
 WHERE d.surface_frame_token IS NULL AND d.dur > 0
+  AND d.present_type IN ('On-time Present', 'Early Present', 'Late Present')
+  AND s.surface_frame_token IS NOT NULL
+  AND s.present_type IN ('On-time Present', 'Early Present', 'Late Present')
   AND s.layer_name GLOB '*com.longbridge.nsh.host/com.longbridge.nsh.DevActivity#*'
   AND d.ts + d.dur BETWEEN {start - guard} AND {end + guard}
 UNION ALL
