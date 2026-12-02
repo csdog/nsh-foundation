@@ -27,6 +27,11 @@ separate dispatch and recovery behavior.
 The standalone route checks the original app-window PNGs and the 1080×2400
 display at 2.625× before injecting each gesture. If the viewport mapping or
 original PNGs fail the existing handle registration, capture stops before input.
-The app-window PNG and full original MP4 are retained without cropping. This is
-an unpublished gesture diagnostic. An independent repeat and any component-only
-static PNGs for visual publication require separate review.
+The app-window PNG and full original MP4 are retained without cropping. The
+same detached guest journal can verify transport loss before injection. The
+standalone route additionally recognizes the observed partial first window
+snapshot and requires the exact original window PNGs and native failure. A
+restart still requires matching reset and offline events in the same guest
+boot, intact logs, and the owned emulator. Any evidence of injection or later
+capture prevents a retry. An independent repeat and visual publication require
+separate review.

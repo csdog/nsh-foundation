@@ -136,8 +136,7 @@ cp "$trace" "$output/redraw-perfetto.textproto"
 new_nonce
 owner=$(cat "$RUNNER_TEMP/nsh-emulator.pid")
 journal=false
-if [[ "$probe" == drawer-cancel-redraw-probe ]] &&
-    python -B "$here/retry.py" start "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" \
+if python -B "$here/retry.py" start "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" "$probe" \
         > "$output/redraw-guest-start.log" 2>&1; then
     journal=true
 fi
@@ -147,7 +146,7 @@ python -B scripts/ui-baseline/native_motion.py --platform android --device "$dev
 retry=false
 if [[ "$result" == 1 ]] && $journal && check_owner &&
     cp "$RUNNER_TEMP/nsh-emulator.log" "$output/redraw-emulator.log" &&
-    python -B "$here/retry.py" recover "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" \
+    python -B "$here/retry.py" recover "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" "$probe" \
         > "$output/redraw-guest-recovery.log" 2>&1; then
     retry=true
 fi
@@ -175,4 +174,4 @@ check_owner
 cp "$trace" "$output/redraw-perfetto.textproto"
 new_nonce
 started=true
-python -B scripts/ui-baseline/native_motion.py --platform android --device "$device" --android-drawer-cancel
+python -B scripts/ui-baseline/native_motion.py --platform android --device "$device" "$fixture"

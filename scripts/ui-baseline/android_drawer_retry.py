@@ -14,7 +14,7 @@ TRIALS = ("drawer-cancel", "drawer-cancel-up", "drawer-cancel-no-move")
 THREADTIME = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+\d+\s+[VDIWEFA]\s+([^:]+):\s+(.*)$")
 
 
-def exact_junit(path):
+def exact_junit(path, first_failure="the host left"):
     root = ElementTree.parse(path).getroot()
     if (root.tag != "testsuites" or root.get("name") != "nsh test" or len(root) != 1
             or root[0].tag != "testsuite" or root[0].get("name") != SUITE):
@@ -23,7 +23,7 @@ def exact_junit(path):
     counters = {"tests": "3", "failures": "3", "errors": "0", "skipped": "0"}
     if len(suite) != len(TRIALS) or any(node.get(key) != value for node in (root, suite) for key, value in counters.items()):
         return False
-    messages = ("the host left", *(["Previous Android Drawer evidence was not archived"] * 2))
+    messages = (first_failure, *(["Previous Android Drawer evidence was not archived"] * 2))
     for case, trial, message in zip(suite, TRIALS, messages):
         if (case.tag != "testcase" or case.get("classname") != SUITE or case.get("name") != f"{trial}-light-motion"
                 or len(case) != 1 or case[0].tag != "failure" or len(case[0]) or case[0].get("message") != message
