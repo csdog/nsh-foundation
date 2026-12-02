@@ -11,6 +11,7 @@ from io import BytesIO
 import json
 from math import ceil, floor
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -21,6 +22,7 @@ from native_button_hold_frame import marker_at
 
 
 NSH_CLASS = "NshWindow"
+PIXEL_LAUNCHER = "com.google.android.apps.nexuslauncher"
 REST = (0x3F, 0x48, 0xCC)
 ACTIVATIONS_ZERO = (0x33, 0x33, 0x33)
 
@@ -82,6 +84,23 @@ def identify_display(platform, native_before, display, request):
 def android_source(device, *, execute=subprocess.check_output):
     command = ["adb", "-s", device, "exec-out", "screencap", "-p"]
     return lambda: execute(command, timeout=5), {"backend": "adb-screencap", "device": device}
+
+
+def clear_launcher_dialog(device, diagnostics, *, execute=subprocess.check_output):
+    if device != "emulator-5554":
+        raise ValueError("Launcher recovery requires the managed Android emulator")
+    adb = ["adb", "-s", device, "shell"]
+    windows = execute([*adb, "dumpsys", "window", "windows"], timeout=3, stderr=subprocess.STDOUT)
+    diagnostics.write_bytes(windows)
+    focused = re.findall(
+        rb"^\s*mCurrentFocus=Window\{[^\r\n]*\bu\d+ +Application Not Responding: ([a-zA-Z0-9_.]+)\}",
+        windows, flags=re.MULTILINE,
+    )
+    if focused != [PIXEL_LAUNCHER.encode("ascii")]:
+        return False
+    response = execute([*adb, "am", "force-stop", PIXEL_LAUNCHER], timeout=3, stderr=subprocess.STDOUT)
+    diagnostics.with_suffix(".force-stop.log").write_bytes(response)
+    return True
 
 
 def select_window(candidates, title):
@@ -152,7 +171,7 @@ def atomic_json(path, data):
 
 
 def sample(output, theme, platform, open_source, *, clock=time.perf_counter_ns, pause=time.sleep,
-           wait_seconds=1200, capture_seconds=20):
+           wait_seconds=1200, capture_seconds=20, recover_launcher=None):
     prefix = output / f"{theme}-sampler"
     request_path = Path(f"{prefix}-request.json")
     ready_path = Path(f"{prefix}-ready.json")
@@ -200,7 +219,22 @@ def sample(output, theme, platform, open_source, *, clock=time.perf_counter_ns, 
         raw_dir.mkdir()
         display = grab()
         report["display_pixels"] = display.size
-        report["viewport_crop_px"] = identify_display(platform, native_before, display, request)
+        try:
+            report["viewport_crop_px"] = identify_display(platform, native_before, display, request)
+        except ValueError:
+            diagnostics = Path(f"{prefix}-obstructed-focus.log")
+            if not recover_launcher or not recover_launcher(diagnostics):
+                raise
+            rejected = report["samples"].pop()
+            rejected_path = output / rejected["path"]
+            rejected_path.rename(Path(f"{prefix}-obstructed-display.png"))
+            rejected["path"] = f"{prefix.name}-obstructed-display.png"
+            report["readiness_recovery"] = {"reason": "focused Pixel Launcher ANR", "obstructed": rejected,
+                                            "windows": diagnostics.name,
+                                            "force_stop": diagnostics.with_suffix(".force-stop.log").name}
+            pause(0.25)
+            display = grab()
+            report["viewport_crop_px"] = identify_display(platform, native_before, display, request)
         atomic_json(ready_path, {"status": "ready", **report})
         deadline = clock() + int(capture_seconds * 1e9)
         while not finish_path.exists() and clock() < deadline:

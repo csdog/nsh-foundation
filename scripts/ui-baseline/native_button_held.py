@@ -74,7 +74,7 @@ def measure(directory, geometry):
 
 
 def capture_external(command, directory, platform, device, log, *, clean_windows=False):
-    from native_button_hold_capture import android_source, sample, windows_source
+    from native_button_hold_capture import android_source, clear_launcher_dialog, sample, windows_source
 
     factory = (lambda: android_source(device)) if platform == "android" else (lambda: windows_source(None))
     with subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT) as child:
@@ -112,7 +112,10 @@ def capture_external(command, directory, platform, device, log, *, clean_windows
                 if child.poll() is not None:
                     return child.returncode or 1
                 time.sleep(0.04)
-            sample(directory, theme, platform, factory, wait_seconds=0)
+            recover_launcher = None
+            if platform == "android" and os.environ.get("NSH_MANAGED_ANDROID_BUTTON") == "1":
+                recover_launcher = lambda path: clear_launcher_dialog(device, path)
+            sample(directory, theme, platform, factory, wait_seconds=0, recover_launcher=recover_launcher)
         return child.wait()
 
 

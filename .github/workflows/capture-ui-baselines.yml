@@ -197,7 +197,13 @@ jobs:
             command=(python scripts/ui-baseline/native_visual_fixture.py --platform "$VISUAL_PLATFORM" --case "$VISUAL_CASE")
           fi
           case "$VISUAL_PLATFORM" in
-            android) command+=(--device "${VISUAL_DEVICE:-emulator-5554}") ;;
+            android)
+              device="${VISUAL_DEVICE:-emulator-5554}"
+              command+=(--device "$device")
+              if [[ "$VISUAL_CASE" == button-default-held-external && "$device" == emulator-5554 ]]; then
+                export NSH_MANAGED_ANDROID_BUTTON=1
+              fi
+              ;;
             ios) command+=(--device "${VISUAL_DEVICE:-iPhone 16 Pro Max}") ;;
             windows) export NSH_BASELINE_BASH=$(cygpath -w "$BASH") ;;
             linux)
