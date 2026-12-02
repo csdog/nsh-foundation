@@ -145,6 +145,19 @@ jobs:
           VISUAL_CASE: ${{ inputs.case }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
+          if [[ "$VISUAL_CASE" == web-form-interactions || "$VISUAL_CASE" == web-form-select-recheck ]]; then
+            [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+            jq '.entry = "apps/docs/tests/ui-visual-form-states.tsx"' nsh.json > fixture-nsh.json
+            mv fixture-nsh.json nsh.json
+            scripts/docs-web.sh package --target web --out target/ui-fixture-package
+            args=()
+            if [[ "$VISUAL_CASE" == web-form-select-recheck ]]; then
+              tar -czf target/ui-fixture-package/web-select-package.tar.gz -C target/ui-fixture-package nsh-foundation
+              args+=(--select-only)
+            fi
+            exec python -B scripts/ui-baseline/visual_fixture_web_forms.py \
+              --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web "${args[@]}"
+          fi
           [[ "$VISUAL_CASE" == dropdown-menu-default-open || "$VISUAL_CASE" == dropdown-menu-default-motion ]]
           # Keep the root app ID, Rust module, and assets when packaging the fixture entry.
           jq '.entry = "apps/docs/tests/ui-visual-dropdown-menu.tsx"' nsh.json > fixture-nsh.json
@@ -162,8 +175,17 @@ jobs:
             exit "$result"
           fi
           python scripts/ui-baseline/visual_fixture_web.py --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web
+      - name: Keep the desktop Select package for offline replay
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'visual-fixture' && inputs.case == 'web-form-select-recheck' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-select-package
+          path: source/target/ui-fixture-package/web-select-package.tar.gz
+          compression-level: 0
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Capture the pinned shadcn fixture on the same canvas
-        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture' && inputs.case != 'dropdown-menu-default-motion'
+        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture' && inputs.case == 'dropdown-menu-default-open'
         working-directory: source
         run: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs target/ui-visual-fixture/web
       - uses: android-actions/setup-android@v3

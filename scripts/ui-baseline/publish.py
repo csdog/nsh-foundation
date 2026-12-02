@@ -10,6 +10,7 @@ import sys
 
 
 PLATFORMS = ("web", "linux", "windows", "android", "ios")
+WEB_FORM_FIXTURES = ("web-form-interactions", "web-form-select-recheck")
 PNG_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\.png")
 
 
@@ -23,6 +24,8 @@ def plan():
     mode, source = os.environ["MODE"], os.environ["SOURCE_SHA"]
     platform, component = os.environ["PLATFORM"], os.environ["COMPONENT"]
     requested, matrix, expected = {}, [], {}
+    if os.environ.get("CASE", "").strip() in WEB_FORM_FIXTURES and mode != "visual-fixture":
+        raise SystemExit("Web form interactions require visual-fixture mode")
     if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
         raise SystemExit("Publication requires an approved source commit on main")
     if os.environ["GITHUB_EVENT_NAME"] == "pull_request_target":
@@ -45,10 +48,13 @@ def plan():
         platforms_by_fixture["button-default-held-windows-clean"] = ("windows",)
         platforms_by_fixture["button-default-held-android-clean"] = ("android",)
         platforms_by_fixture["dropdown-menu-default-motion"] = ("web",)
+        platforms_by_fixture.update(dict.fromkeys(WEB_FORM_FIXTURES, ("web",)))
         if case not in platforms_by_fixture or component:
             raise SystemExit("Select one exact visual fixture case")
         if case == "dropdown-menu-default-motion" and platform != "web":
             raise SystemExit("Dropdown Menu motion requires the Web visual fixture platform")
+        if case in WEB_FORM_FIXTURES and platform != "web":
+            raise SystemExit("Web form interactions require the Web visual fixture platform")
         device = os.environ["DEVICE"]
         supported = platforms_by_fixture[case]
         if platform not in (*supported, "all") or (device and platform not in ("android", "ios")):

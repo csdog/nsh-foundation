@@ -291,3 +291,43 @@ python scripts/ui-baseline/report.py target/ui-baseline
 Keep the full directory with the report so all image links resolve. The
 summary lists platforms that are still pending and checks the source
 checkout and approved baseline SHA across the collected reports.
+
+### Web form interaction review
+
+In a disposable checkout, set the app entry to
+`apps/docs/tests/ui-visual-form-states.tsx` in `nsh.json`. Keep the existing
+Rust module and assets. Build the package once and run both browser captures
+with the Chromium revision from the pinned Playwright dependency.
+
+```bash
+scripts/docs-web.sh package --target web --out target/web-form-package
+python -B scripts/ui-baseline/visual_fixture_web_forms.py \
+  --site target/web-form-package/nsh-foundation \
+  --output target/ui-visual-fixture/web-forms
+```
+
+The desktop uses keyboard focus, typing, and selection. The phone viewport
+uses Chromium touch and includes one narrow layout with the Basic Input and
+Checkbox demo together. The original screenshots cover both themes, use the
+entire viewport, and follow the real input assertions. The report records the
+built package, renderer, Chromium arguments, state, control bounds and image
+hashes. This Web form fixture uses `--disable-partial-raster` in both browser
+processes. The same setting applies to the desktop Select recheck. Independent
+browser processes must produce identical RGB pixels before review can pass.
+
+For a desktop Select recheck, dispatch **NSH UI baseline** with
+`platform=web`, `mode=visual-fixture`, and `case=web-form-select-recheck`.
+Both independent browser sessions record the original 384 × 480 focus,
+open, and selected images in both themes, with CSS transition and animation
+observations. Extract `web-select-package.tar.gz` from the separate
+`web-select-package` artifact and use `--site PATH/nsh-foundation --select-only`
+to replay the built site without rebuilding.
+
+If capture order affects rendering, keep the complete reports from two independent manual
+runs with the same package and source. Compare the predeclared first
+phase across attempts and retain the second-phase comparison for diagnosis.
+
+```bash
+python -B scripts/ui-baseline/visual_fixture_web_forms.py \
+  --compare-first "$first_report" "$second_report" --output "$comparison"
+```
