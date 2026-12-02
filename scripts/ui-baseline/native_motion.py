@@ -38,6 +38,8 @@ ANDROID_SHEET_BATCH = {"drawer", "carousel", "carousel-last-edge", "sheet", "swi
 ANDROID_SHEET_BATCH_WITH_NESTED = ANDROID_SHEET_BATCH | {"carousel-nested"}
 SHEET_FRAME_FAILURE = "sheet has fewer than two distinct intermediate changes"
 SCREEN_MATCH_LIMIT = 12
+IOS_FIRST_READY_TIMEOUT = 48 * 60
+IOS_READY_HEARTBEAT = 5 * 60
 RETRYABLE_CAPTURE_EXIT = 75
 ANDROID_OFFLINE_EXIT = 76
 ANDROID_CHECK_DEVICE_EXIT = 77
@@ -659,6 +661,24 @@ def recapture_sheet(output, device, evidence, sibling_cases):
     shutil.rmtree(backup, ignore_errors=True)
 
 
+def stop_ios_runner(runner):
+    # This session contains only the NSH test runner and its owned children.
+    for action in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(runner.pid, action)
+        except ProcessLookupError:
+            return
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            runner.poll()  # Reap the leader even if a child is still stopping.
+            try:
+                os.killpg(runner.pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+    raise RuntimeError("iOS native motion runner did not stop after its cleanup deadline")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", required=True, choices=("android", "ios"))
@@ -687,10 +707,15 @@ def main():
             (folder / "nested-ios-release.csv").unlink(missing_ok=True)
 
     # Capture each case independently within the same Native Shell test run.
+    ios = args.platform == "ios"
     runner = subprocess.Popen([
         sys.executable, str(Path(__file__).resolve()), "--capture",
         json.dumps([args.platform, args.device, str(output), selected]),
-    ], cwd=ROOT)
+    ], cwd=ROOT, **({"start_new_session": True} if ios else {}))
+    started = time.monotonic() if ios else None
+    first_ready_deadline = started + IOS_FIRST_READY_TIMEOUT if started is not None else None
+    next_heartbeat = started + IOS_READY_HEARTBEAT if started is not None else None
+    first_ready_timed_out = False
     recorded = []
     failures = []
     unusable = []
@@ -703,8 +728,20 @@ def main():
                 if runner.poll() is not None:
                     failures.extend(f"{component} never reached its input checkpoint" for component in sorted(pending))
                     break
+                if first_ready_deadline is not None:
+                    now = time.monotonic()
+                    if now >= first_ready_deadline:
+                        failures.append("iOS native runner did not reach its first ready checkpoint within "
+                                        f"{IOS_FIRST_READY_TIMEOUT // 60} minutes: {', '.join(sorted(pending))}")
+                        first_ready_timed_out = True
+                        break
+                    if now >= next_heartbeat:
+                        print(f"Waiting for the first iOS motion checkpoint ({int(now - started) // 60} minutes)",
+                              flush=True)
+                        next_heartbeat = now + IOS_READY_HEARTBEAT
                 time.sleep(0.05)
                 continue
+            first_ready_deadline = None
             for component in ready:
                 pending.remove(component)
                 try:
@@ -714,23 +751,36 @@ def main():
                     unusable.append(f"{component}: {error}")
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                     failures.append(f"{component} recording: {error}")
-        if runner.wait(timeout=30):
-            if args.platform == "android":
-                transport_exit = android_transport_exit(junit, selected, failures, args.device)
-            if transport_exit is not None:
-                reason = ("ADB lost the device during a native test command" if transport_exit == ANDROID_OFFLINE_EXIT
-                          else "Native tests stopped without confirming an ADB transport failure")
-                unusable.extend([reason, *failures])
-                failures.clear()
+        if not first_ready_timed_out:
+            try:
+                status = runner.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                if not ios:
+                    raise
+                failures.append("iOS native runner did not exit within 30 seconds after capture")
             else:
-                failures.append("Native gesture assertions failed")
+                if status:
+                    if args.platform == "android":
+                        transport_exit = android_transport_exit(junit, selected, failures, args.device)
+                    if transport_exit is not None:
+                        reason = ("ADB lost the device during a native test command"
+                                  if transport_exit == ANDROID_OFFLINE_EXIT
+                                  else "Native tests stopped without confirming an ADB transport failure")
+                        unusable.extend([reason, *failures])
+                        failures.clear()
+                    else:
+                        failures.append("Native gesture assertions failed")
     finally:
-        if runner.poll() is None:
-            runner.terminate()
-            runner.wait(timeout=30)
-        if args.platform == "ios":
+        if ios:
+            try:
+                stop_ios_runner(runner)
+            except (RuntimeError, OSError) as error:
+                failures.append(f"iOS native runner cleanup failed: {error}")
             for case in selected:
                 ios_recorder_status(output / case).unlink(missing_ok=True)
+        elif runner.poll() is None:
+            runner.terminate()
+            runner.wait(timeout=30)
 
     report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
               f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
