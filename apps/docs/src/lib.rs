@@ -4,6 +4,7 @@ mod blocks;
 mod demo_source;
 mod docs;
 mod examples;
+mod mobile_sheet_diagnostic;
 pub mod native_examples;
 mod native_variants;
 mod tsx_examples;
@@ -15,6 +16,7 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
     registry.register::<WebGallery>();
     registry.register::<native_variants::GalleryVariant>();
+    registry.register::<mobile_sheet_diagnostic::MobileSheetDiagnostic>();
     components::drawer::tsx::register(registry);
     components::avatar::tsx::register(registry);
     components::badge::tsx::register(registry);

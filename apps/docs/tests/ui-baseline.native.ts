@@ -9,6 +9,8 @@ for (const fixture of cases) {
       || fixture.state === "switch-mobile-reduced-motion";
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
     const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
+    const sheetDiagnostic = fixture.state.startsWith("sheet-diagnostic-")
+      ? fixture.state.slice("sheet-diagnostic-".length) : undefined;
     const carouselLastEdge = fixture.state === "carousel-last-edge";
     const nestedCarouselMotion = fixture.state === "carousel-nested";
     const popoverEdge = fixture.state === "popover-edge";
@@ -24,18 +26,19 @@ for (const fixture of cases) {
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
+      : sheetDiagnostic ? "../apps/docs/tests/ui-baseline-sheet-motion-diagnostic.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...(formState && !fixture.mobile ? formCanvas : windowSize),
-      reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
+      reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion" || sheetDiagnostic === "reduced",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
-        || nestedCarouselMotion)
+        || nestedCarouselMotion || sheetDiagnostic)
         ? {} : { clock: { time: clockTime } }),
-      ...(staticFixture ? {
+      ...(sheetDiagnostic ? { host: { params: { mode: sheetDiagnostic } } } : staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}) } },
       } : {}),
     });
@@ -71,6 +74,25 @@ for (const fixture of cases) {
       await frame(before);
       return true;
     };
+    if (sheetDiagnostic) {
+      if (!fixture.mobile || !fixture.motion) throw new Error("Mobile Sheet diagnostic requires real motion capture");
+      const trigger = "id:sheet-diagnostic-trigger";
+      await app.waitFor(trigger);
+      for (const name of ["cadence", "marker"]) {
+        const region = app.layout(`id:sheet-diagnostic-${name}`);
+        if (!region || region.hidden || region.clipped || region.width <= 0 || region.height <= 0) {
+          throw new Error(`Sheet ${name} is not visible`);
+        }
+        await frame(`${name}_${[region.x, region.y, region.width, region.height].map(Math.round).join("_")}`);
+      }
+      if (!await beginGesture()) return;
+      await app.press(trigger);
+      await app.waitFor("Cycle completed");
+      await app.waitFor("id:sheet-panel", { state: "gone" });
+      await app.waitFor("role:dialog[Edit profile]", { state: "gone" });
+      await frame("settled");
+      return;
+    }
     const gesture = async (selector: string, by: { x?: number; y?: number }) => {
       if (fixture.motion && fixture.platform === "ios") {
         await app.dragAndHold(selector, by);

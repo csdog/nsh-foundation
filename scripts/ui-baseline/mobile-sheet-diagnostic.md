@@ -1,0 +1,19 @@
+# Mobile Sheet reversal and reduced-motion pilot
+
+Run this diagnostic manually on a dedicated emulator or simulator from one isolated checkout. The existing mobile baseline routes and published checkpoints keep their original inputs.
+
+```sh
+python -B scripts/ui-baseline/mobile_sheet_diagnostic.py \
+  --platform android --device emulator-5554 --output target/sheet-diagnostics
+```
+
+Use `--platform ios` with an explicit simulator UDID on macOS. The command starts one Native Shell test build with ordinary, reverse and reduced tests in order. It keeps each original recording, original and best-effort PTS, native screenshots, the position of both markers, and JUnit. The native fixture opens the public Sheet through its trigger. Its app-owned task calls `Sheet::close` after a real frame clock reaches 90 ms for reversal or 700 ms for the ordinary and reduced cycles. Only the reduced case sets Native Shell's `reducedMotion` option. Closing and modal removal are asserted by the native driver. The recorder's existing Android and iOS startup behavior is reused.
+
+## Evidence required before a motion verdict
+
+- Review source frames with their original ordered PTS. The left strip uses 11 vertical cells for a black guard, eight counter bits, even parity and a white guard. It must be readable through the modal scrim and advance across captured frames. A color square above it marks the open request in yellow and close request in blue. Match both markers in the original recording to calibrate logical layout coordinates against display pixels. The color changes bracket requests on the recording timeline.
+- Use the same build, simulator configuration, recorder and diagnostic content for all three modes. For ordinary open and close, require correct endpoints, an advancing counter and adjacent raw PTS gaps no greater than 50 ms across each input interval plus 100 ms of context on each side. Both directions must record a genuinely displaced and fading Sheet panel. Measure its left edge independently of the scrim and outside the marker area.
+- In reversal, require at least two distinct visible panel positions moving left before the close request and two moving right afterwards, with at least 2 px of motion in each direction at the same 660 px analysis width. Confirm the panel never reached the fully opened endpoint before reversing, then verify teardown and the original closed pose. Timing that reaches the fully opened endpoint or misses a direction leaves the motion result unverified.
+- In reduced motion, require the same original counter and PTS coverage at both requests and all open and closed endpoints. Under those conditions report whether any intermediate moving or fading pose was observed. Screen recordings are sampled evidence. An obscured marker, repeated frame or missing intermediate frame in the ordinary control makes the reduced-motion result unverified.
+
+This prototype archives evidence and reports motion as `unverified`. It checks original timestamp integrity, but its whole-clip gap statistic does not certify cadence in either transition interval. Confirm visibility and the motion criteria with real simulator recordings before integrating automated classification. These artifacts bypass the regular baseline publication workflow.
