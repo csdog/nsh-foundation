@@ -4,6 +4,8 @@
 
 The collector has yet to emit this record on a Windows runner. The existing WGC and PresentMon paths remain the sources for the current report.
 
+Build the optional one-frame capability smoke on a Windows test desktop with `pwsh -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -DesktopDuplicationSmoke`. Invoke `target/wgc-sheet-probe/nsh-desktop-duplication-smoke.exe <HWND> <PID> 1000` while the verified Sheet window is open. Use its JSON HRESULT, QPC frequency, acquisition bounds, `LastPresentTime`, and accumulation count to record whether desktop output is available. Timeout and pointer-only updates carry no image. The smoke samples one composed desktop pixel. The continuous pixel strips below require a separate collector.
+
 ## Capture input
 
 - `capability` has `status: "available"` after Desktop Duplication initializes. A recognized initialization error has `status: "unsupported"`, a named `hresult` and boolean `forced`. Set `forced` only for the explicit CI smoke. Other failures are inconclusive.

@@ -1,0 +1,291 @@
+// Standalone WinSDK capability/one-frame probe for a specific visible HWND.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define _WIN32_WINNT 0x0A00
+#include <windows.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <winrt/base.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <cwchar>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <string_view>
+
+struct Failure {
+    const char* stage;
+    HRESULT hr;
+};
+
+void check(HRESULT hr, const char* stage) {
+    if (FAILED(hr)) throw Failure{stage, hr};
+}
+
+struct Result {
+    const char* status = "error";
+    const char* stage = "arguments";
+    HRESULT hr = S_OK;
+    HWND hwnd = nullptr;
+    DWORD pid = 0;
+    HMONITOR monitor = nullptr;
+    RECT desktop{};
+    LUID adapter{};
+    std::int64_t qpc_hz = 0, acquire_start = 0, acquire_end = 0;
+    DXGI_OUTDUPL_FRAME_INFO frame{};
+    bool release_attempted = false;
+    HRESULT release_hr = S_OK;
+    bool image_observed = false;
+    LONG sample_x = 0, sample_y = 0;
+    UINT red = 0, green = 0, blue = 0;
+};
+
+std::int64_t qpc() {
+    LARGE_INTEGER ticks{};
+    if (!QueryPerformanceCounter(&ticks)) throw Failure{"QueryPerformanceCounter", E_FAIL};
+    return ticks.QuadPart;
+}
+
+std::uint64_t number(const wchar_t* value, std::uint64_t limit) {
+    if (*value < L'0' || *value > L'9') throw Failure{"arguments", E_INVALIDARG};
+    errno = 0;
+    wchar_t* end = nullptr;
+    const auto base = *value == L'0' && (value[1] == L'x' || value[1] == L'X') ? 16 : 10;
+    const auto parsed = std::wcstoull(value, &end, base);
+    if (errno == ERANGE || end == value || *end != L'\0' || parsed == 0 || parsed > limit) {
+        throw Failure{"arguments", E_INVALIDARG};
+    }
+    return parsed;
+}
+
+struct Geometry {
+    HMONITOR monitor;
+    RECT desktop;
+    RECT client;
+};
+
+Geometry target_geometry(HWND hwnd, DWORD pid) {
+    DWORD owner = 0;
+    if (!IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)
+        || !GetWindowThreadProcessId(hwnd, &owner) || owner != pid) {
+        throw Failure{"window-identity", HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)};
+    }
+    const auto monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    RECT client{};
+    if (!monitor || !GetMonitorInfoW(monitor, &info) || !GetClientRect(hwnd, &client)) {
+        throw Failure{"window-geometry", E_FAIL};
+    }
+    POINT a{client.left, client.top}, b{client.right, client.bottom};
+    if (!ClientToScreen(hwnd, &a) || !ClientToScreen(hwnd, &b)) {
+        throw Failure{"client-screen-coordinates", E_FAIL};
+    }
+    return {monitor, info.rcMonitor, {a.x, a.y, b.x, b.y}};
+}
+
+struct Output {
+    winrt::com_ptr<IDXGIAdapter1> adapter;
+    winrt::com_ptr<IDXGIOutput1> output;
+};
+
+Output output_for(const Geometry& target) {
+    winrt::com_ptr<IDXGIFactory1> factory;
+    check(CreateDXGIFactory1(IID_PPV_ARGS(factory.put())), "CreateDXGIFactory1");
+    Output match;
+    for (UINT i = 0;; ++i) {
+        winrt::com_ptr<IDXGIAdapter1> adapter;
+        const HRESULT next_adapter = factory->EnumAdapters1(i, adapter.put());
+        if (next_adapter == DXGI_ERROR_NOT_FOUND) break;
+        check(next_adapter, "EnumAdapters1");
+        for (UINT j = 0;; ++j) {
+            winrt::com_ptr<IDXGIOutput> output;
+            const HRESULT next_output = adapter->EnumOutputs(j, output.put());
+            if (next_output == DXGI_ERROR_NOT_FOUND) break;
+            check(next_output, "EnumOutputs");
+            DXGI_OUTPUT_DESC desc{};
+            check(output->GetDesc(&desc), "output-description");
+            if (desc.Monitor != target.monitor) continue;
+            if (!desc.AttachedToDesktop || desc.Rotation != DXGI_MODE_ROTATION_IDENTITY
+                || !EqualRect(&desc.DesktopCoordinates, &target.desktop) || match.output) {
+                throw Failure{"monitor-desktop-coordinates", DXGI_ERROR_INVALID_CALL};
+            }
+            check(output->QueryInterface(IID_PPV_ARGS(match.output.put())), "IDXGIOutput1");
+            match.adapter = adapter;
+        }
+    }
+    if (!match.output || !factory->IsCurrent()) throw Failure{"monitor-output", DXGI_ERROR_NOT_FOUND};
+    return match;
+}
+
+class FrameLease {
+public:
+    FrameLease(IDXGIOutputDuplication* duplication, Result& result) : duplication_(duplication), result_(result) {}
+    FrameLease(const FrameLease&) = delete;
+    FrameLease& operator=(const FrameLease&) = delete;
+    ~FrameLease() { release(); }
+
+    HRESULT release() noexcept {
+        if (!result_.release_attempted) {
+            result_.release_attempted = true;
+            result_.release_hr = duplication_->ReleaseFrame();
+        }
+        return result_.release_hr;
+    }
+
+private:
+    IDXGIOutputDuplication* duplication_;
+    Result& result_;
+};
+
+void read_pixel(ID3D11Device* device, ID3D11DeviceContext* context, IDXGIResource* resource, Result& result) {
+    if (!resource) throw Failure{"acquired-resource", E_UNEXPECTED};
+    winrt::com_ptr<ID3D11Texture2D> texture;
+    check(resource->QueryInterface(IID_PPV_ARGS(texture.put())), "acquired-texture");
+    D3D11_TEXTURE2D_DESC source_desc{};
+    texture->GetDesc(&source_desc);
+    if (source_desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM || source_desc.SampleDesc.Count != 1
+        || source_desc.Width != static_cast<UINT>(result.desktop.right - result.desktop.left)
+        || source_desc.Height != static_cast<UINT>(result.desktop.bottom - result.desktop.top)) {
+        throw Failure{"acquired-texture-geometry", E_UNEXPECTED};
+    }
+    const auto x = static_cast<UINT>(result.sample_x - result.desktop.left);
+    const auto y = static_cast<UINT>(result.sample_y - result.desktop.top);
+    D3D11_TEXTURE2D_DESC staging_desc{};
+    staging_desc.Width = staging_desc.Height = staging_desc.MipLevels = staging_desc.ArraySize = 1;
+    staging_desc.Format = source_desc.Format;
+    staging_desc.SampleDesc.Count = 1;
+    staging_desc.Usage = D3D11_USAGE_STAGING;
+    staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    winrt::com_ptr<ID3D11Texture2D> staging;
+    check(device->CreateTexture2D(&staging_desc, nullptr, staging.put()), "one-pixel-staging");
+    const D3D11_BOX box{x, y, 0, x + 1, y + 1, 1};
+    context->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, texture.get(), 0, &box);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    check(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped), "map-one-pixel");
+    if (!mapped.pData || mapped.RowPitch < 4) {
+        context->Unmap(staging.get(), 0);
+        throw Failure{"mapped-pixel", E_UNEXPECTED};
+    }
+    const auto* pixel = static_cast<const std::uint8_t*>(mapped.pData);
+    result.red = pixel[2];
+    result.green = pixel[1];
+    result.blue = pixel[0];
+    context->Unmap(staging.get(), 0);
+}
+
+void capture(Result& result, UINT timeout_ms) {
+    if (!SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+        throw Failure{"per-monitor-DPI", E_FAIL};
+    }
+    LARGE_INTEGER frequency{};
+    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
+        throw Failure{"QueryPerformanceFrequency", E_FAIL};
+    }
+    result.qpc_hz = frequency.QuadPart;
+    const auto initial = target_geometry(result.hwnd, result.pid);
+    result.monitor = initial.monitor;
+    result.desktop = initial.desktop;
+    RECT visible{};
+    if (!IntersectRect(&visible, &initial.desktop, &initial.client)) {
+        throw Failure{"visible-client-intersection", DXGI_ERROR_NOT_FOUND};
+    }
+    result.sample_x = visible.left + (visible.right - visible.left) / 2;
+    result.sample_y = visible.top + (visible.bottom - visible.top) / 2;
+
+    const auto selected = output_for(initial);
+    DXGI_ADAPTER_DESC1 adapter_desc{};
+    check(selected.adapter->GetDesc1(&adapter_desc), "adapter-description");
+    result.adapter = adapter_desc.AdapterLuid;
+    winrt::com_ptr<ID3D11Device> device;
+    winrt::com_ptr<ID3D11DeviceContext> context;
+    check(D3D11CreateDevice(selected.adapter.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+                            D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+                            device.put(), nullptr, context.put()), "D3D11CreateDevice");
+    winrt::com_ptr<IDXGIOutputDuplication> duplication;
+    check(selected.output->DuplicateOutput(device.get(), duplication.put()), "DuplicateOutput");
+    winrt::com_ptr<IDXGIResource> resource;
+    result.acquire_start = qpc();
+    result.hr = duplication->AcquireNextFrame(timeout_ms, &result.frame, resource.put());
+    if (FAILED(result.hr)) result.frame = {};
+    if (result.hr == DXGI_ERROR_WAIT_TIMEOUT) {
+        result.acquire_end = qpc();
+        result.status = "timeout";
+        result.stage = "AcquireNextFrame";
+        return;
+    }
+    check(result.hr, "AcquireNextFrame");
+    FrameLease lease(duplication.get(), result);
+    result.acquire_end = qpc();
+    const auto present = result.frame.LastPresentTime.QuadPart;
+    if (!present && result.frame.AccumulatedFrames == 0) {
+        check(lease.release(), "ReleaseFrame");
+        result.status = "pointer-only";
+        result.stage = "AcquireNextFrame";
+        return;
+    }
+    if (present <= 0 || present > result.acquire_end || result.frame.AccumulatedFrames == 0) {
+        throw Failure{"frame-timing", E_UNEXPECTED};
+    }
+    read_pixel(device.get(), context.get(), resource.get(), result);
+    check(lease.release(), "ReleaseFrame");
+    const auto final = target_geometry(result.hwnd, result.pid);
+    if (final.monitor != initial.monitor || !EqualRect(&final.desktop, &initial.desktop)
+        || !EqualRect(&final.client, &initial.client)) {
+        throw Failure{"geometry-changed", DXGI_ERROR_ACCESS_LOST};
+    }
+    result.image_observed = true;
+    result.status = "desktop-frame";
+    result.stage = "one-pixel-readback";
+}
+
+void write_hresult(HRESULT hr) {
+    std::cout << "\"0x" << std::hex << std::setw(8) << std::setfill('0')
+              << static_cast<std::uint32_t>(hr) << std::dec << "\"";
+}
+
+void report(const Result& r) {
+    std::cout << "{\"status\":\"" << r.status << "\",\"stage\":\"" << r.stage << "\",\"hresult\":";
+    write_hresult(r.hr);
+    std::cout << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(r.hwnd)
+              << ",\"pid\":" << r.pid << ",\"monitor\":" << reinterpret_cast<std::uintptr_t>(r.monitor)
+              << ",\"desktop_coordinates\":[" << r.desktop.left << ',' << r.desktop.top << ','
+              << r.desktop.right << ',' << r.desktop.bottom << ']'
+              << ",\"adapter_luid\":[" << r.adapter.HighPart << ',' << r.adapter.LowPart << ']'
+              << ",\"qpc_hz\":" << r.qpc_hz << ",\"acquire_start_qpc\":" << r.acquire_start
+              << ",\"acquire_end_qpc\":" << r.acquire_end
+              << ",\"last_present_qpc\":" << r.frame.LastPresentTime.QuadPart
+              << ",\"accumulated_frames\":" << r.frame.AccumulatedFrames << ",\"release_hresult\":";
+    if (r.release_attempted) write_hresult(r.release_hr);
+    else std::cout << "null";
+    std::cout << ",\"image_observed\":" << (r.image_observed ? "true" : "false");
+    if (r.image_observed) {
+        std::cout << ",\"sample_screen\":[" << r.sample_x << ',' << r.sample_y << "],\"sample_rgb\":["
+                  << r.red << ',' << r.green << ',' << r.blue << ']';
+    }
+    std::cout << "}\n";
+}
+
+int wmain(int argc, wchar_t** argv) {
+    Result result;
+    try {
+        if (argc != 3 && argc != 4) throw Failure{"arguments: HWND PID [TIMEOUT_MS]", E_INVALIDARG};
+        result.hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(
+            number(argv[1], std::numeric_limits<std::uintptr_t>::max())));
+        result.pid = static_cast<DWORD>(number(argv[2], std::numeric_limits<DWORD>::max()));
+        capture(result, argc == 4 ? static_cast<UINT>(number(argv[3], 2000)) : 1000);
+    } catch (const Failure& error) {
+        result.stage = error.stage;
+        result.hr = error.hr;
+        if (error.hr == DXGI_ERROR_UNSUPPORTED) result.status = "unsupported";
+        else if (error.hr == E_ACCESSDENIED || error.hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE
+                 || error.hr == DXGI_ERROR_SESSION_DISCONNECTED || error.hr == DXGI_ERROR_ACCESS_LOST) {
+            result.status = "unavailable";
+        }
+    }
+    report(result);
+    if (result.image_observed) return 0;
+    return std::string_view(result.status) == "timeout" || std::string_view(result.status) == "pointer-only" ? 2 : 1;
+}

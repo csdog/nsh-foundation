@@ -1,3 +1,5 @@
+param([switch]$DesktopDuplicationSmoke)
+
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "../..")
 $output = Join-Path $root "target/wgc-sheet-probe"
@@ -24,6 +26,10 @@ Push-Location $output
 try {
     & cl.exe /nologo /std:c++20 /EHsc /O2 /W4 (Join-Path $PSScriptRoot "wgc-sheet-probe.cpp") /Fe:wgc-sheet-probe.exe /link d3d11.lib windowsapp.lib dwmapi.lib user32.lib
     if ($LASTEXITCODE -ne 0) { throw "WGC probe compilation failed" }
+    if ($DesktopDuplicationSmoke) {
+        & cl.exe /nologo /std:c++20 /EHsc /O2 /W4 (Join-Path $PSScriptRoot "wgc-desktop-duplication-smoke.cpp") /Fe:nsh-desktop-duplication-smoke.exe /link d3d11.lib dxgi.lib windowsapp.lib user32.lib
+        if ($LASTEXITCODE -ne 0) { throw "Desktop Duplication smoke compilation failed" }
+    }
 }
 finally {
     Pop-Location
