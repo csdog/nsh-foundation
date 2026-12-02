@@ -18,4 +18,6 @@ The Drawer diagnostic requests a three-second live recording tail after the nati
 
 The moving Drawer trials wait 600 ms after the last MOVE before requesting `held-display.png`. A second request, at least 120 ms after the first returns, writes `plateau-display.png` with its own clock bracket. The host acknowledges the core archive before attempting the bounded transfer of the second screenshot. The optional `hold_plateau` observation requires both original screenshots to show the same fully displaced Drawer and both brackets to fit inside the same verified input stream. Missing or unreadable supplemental files leave that observation unverified. The original video gate still uses the first screenshot and its own bracket.
 
+The optional `encoded_hold_advisory` records a fully displaced original MP4 sample and its next original sample when the packet duration covers both independent PNG brackets. It describes encoded playback. Only an actual original sample inside the first PNG bracket satisfies the moving video gate.
+
 The trace field numbers are pinned to [Perfetto v52](https://github.com/google/perfetto/tree/v52.0/protos/perfetto/trace). Replay against another Android trace schema needs independent validation.

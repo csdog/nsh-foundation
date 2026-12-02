@@ -181,7 +181,48 @@ def video_frames(path, count, extent, seconds=DECODE_SECONDS):
             decoder.stdout.close()
 
 
-def inspect_video(files, trial, mode, images, roi, first, held, aperture, events, offsets):
+def encoded_hold_advisory(path, frames, scale, plateau, events, offsets):
+    """An original MP4 sample covers two independent PNGs in playback only."""
+    if plateau.get("status") != "observed":
+        return None
+    primary = plateau["primary_capture_boot_ns"]
+    supplemental = plateau["supplemental_capture_boot_ns"]
+    last_move = events[-2]["finished_boot_ns"]
+    terminal = tuple(events[-1]["dispatch_monotonic_ns"] + offset for offset in offsets)
+    candidate = next(((frame, successor) for frame, successor in zip(frames, frames[1:])
+                      if last_move < frame["boot_ns"] < primary[0] < primary[1] < supplemental[0]
+                      < supplemental[1] < terminal[0] <= terminal[1] < successor["boot_ns"]
+                      and frame["grip_y"] == plateau["grip_y"]
+                      and frame["roi_mean_gray_delta"]["held-display"] <= 2), None)
+    if candidate is None:
+        return None
+    frame, successor = candidate
+    packets = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", f"%+#{MAX_FRAMES + 1}",
+        "-show_entries", "packet=pts,duration", "-of", "json", str(path),
+    ], timeout=15))["packets"]
+    durations = {int(packet["pts"]): packet.get("duration") for packet in packets}
+    need(len(packets) == len(durations) == len(frames) and durations.keys() == {item["pts"] for item in frames},
+         "Advisory packet PTS do not match the original decoded frames")
+    duration = int(durations[frame["pts"]])
+    need(duration > 0 and frame["pts"] + duration == successor["pts"],
+         "Advisory packet duration does not reach exactly the next original PTS")
+    tick = scale * NANOSECONDS
+    # The original clock check bounds each sample relative to the first. Use
+    # twice that margin when comparing two samples' presentation bounds.
+    guard = 2 * (tick + 1000)
+    need(frame["boot_ns"] + guard < primary[0]
+         and terminal[1] + guard < min(successor["boot_ns"], frame["boot_ns"] + duration * tick),
+         "Advisory packet does not safely cover both shutters and the terminal boundary")
+    return {
+        "status": "witnessed", "scope": "encoded-mp4-playback-only",
+        "sample": frame, "next_sample": successor, "packet_duration_pts": duration, "time_base": str(scale),
+        "primary_capture_boot_ns": primary, "supplemental_capture_boot_ns": supplemental,
+        "last_move_finished_boot_ns": last_move, "terminal_dispatch_boot_ns_bounds": terminal,
+    }
+
+
+def inspect_video(files, trial, mode, images, roi, first, held, aperture, events, offsets, *, trial_report=None):
     with TemporaryDirectory(prefix="nsh-drawer-verify-") as scratch:
         path = Path(scratch) / "gesture.mp4"
         path.write_bytes(files["gesture.mp4"])
@@ -227,31 +268,38 @@ def inspect_video(files, trial, mode, images, roi, first, held, aperture, events
                 summaries.append({"frame": index + 1, "pts": pts[index], "pts_seconds": stamp[index],
                                   "boot_ns": boot[index] if boot else None,
                                   "grip_y": band[0][0] if len(band) == 1 else None, "roi_mean_gray_delta": distances})
-    initial = [frame for frame in summaries if frame["grip_y"] == first and frame["roi_mean_gray_delta"]["before"] <= 2]
-    matched = [frame for frame in summaries if frame["grip_y"] == held and frame["roi_mean_gray_delta"]["held-display"] <= 2]
-    final = [frame for frame in summaries if frame["grip_y"] == (None if mode == "up" else first)
-             and frame["roi_mean_gray_delta"]["settled"] <= 2]
-    farthest = max((f["grip_y"] for f in summaries if f["grip_y"] is not None), default=None)
-    need(initial and final and initial[0]["frame"] < final[-1]["frame"] and final[-1]["frame"] == len(pts),
-         "Original MP4 lacks ordered open and settled reference poses")
-    if mode != "no-move":
-        need(matched and farthest > first and initial[0]["frame"] < matched[0]["frame"] < final[-1]["frame"],
-             "Original MP4 does not show the displaced held screenshot pose before settlement")
-    else:
-        need(farthest == first and all(f["grip_y"] == first for f in summaries),
-             "Stationary CANCEL motion is inconsistent with its original MP4")
-    report = {"visual_status": "observed", "frames": len(pts), "time_base": str(scale),
-              "clock": clock, "farthest_grip_y": farthest,
-              "open_frame": initial[0], "matching_held_frames": matched, "settled_frame": final[-1]}
-    if boot:
-        before_down = events[0]["dispatch_monotonic_ns"] + offsets[0]
-        after_terminal = events[-1]["acknowledged_boot_ns"]
-        need(initial[0]["boot_ns"] < before_down and final[-1]["boot_ns"] > after_terminal,
-             "MP4 initial/settled frames do not bound target input receipts")
-        inside = [frame for frame in matched if aperture[0] <= frame["boot_ns"] <= aperture[1]]
-        need(mode == "no-move" or inside, "No matching original moving hold frame inside the proven capture aperture")
-        report["held_frames_in_aperture"] = inside
-    return report
+        initial = [frame for frame in summaries if frame["grip_y"] == first and frame["roi_mean_gray_delta"]["before"] <= 2]
+        matched = [frame for frame in summaries if frame["grip_y"] == held and frame["roi_mean_gray_delta"]["held-display"] <= 2]
+        final = [frame for frame in summaries if frame["grip_y"] == (None if mode == "up" else first)
+                 and frame["roi_mean_gray_delta"]["settled"] <= 2]
+        farthest = max((f["grip_y"] for f in summaries if f["grip_y"] is not None), default=None)
+        need(initial and final and initial[0]["frame"] < final[-1]["frame"] and final[-1]["frame"] == len(pts),
+             "Original MP4 lacks ordered open and settled reference poses")
+        if mode != "no-move":
+            need(matched and farthest > first and initial[0]["frame"] < matched[0]["frame"] < final[-1]["frame"],
+                 "Original MP4 does not show the displaced held screenshot pose before settlement")
+        else:
+            need(farthest == first and all(f["grip_y"] == first for f in summaries),
+                 "Stationary CANCEL motion is inconsistent with its original MP4")
+        report = {"visual_status": "observed", "frames": len(pts), "time_base": str(scale),
+                  "clock": clock, "farthest_grip_y": farthest,
+                  "open_frame": initial[0], "matching_held_frames": matched, "settled_frame": final[-1]}
+        if boot:
+            before_down = events[0]["dispatch_monotonic_ns"] + offsets[0]
+            after_terminal = events[-1]["acknowledged_boot_ns"]
+            need(initial[0]["boot_ns"] < before_down and final[-1]["boot_ns"] > after_terminal,
+                 "MP4 initial/settled frames do not bound target input receipts")
+            if mode != "no-move" and trial_report is not None:
+                try:
+                    advisory = encoded_hold_advisory(path, summaries, scale, trial_report.get("hold_plateau", {}), events, offsets)
+                except (*INVALID, OverflowError):
+                    advisory = None
+                if advisory is not None:
+                    trial_report["encoded_hold_advisory"] = advisory
+            inside = [frame for frame in matched if aperture[0] <= frame["boot_ns"] <= aperture[1]]
+            need(mode == "no-move" or inside, "No matching original moving hold frame inside the proven capture aperture")
+            report["held_frames_in_aperture"] = inside
+        return report
 
 
 def inspect_hold_plateau(files, trial, mode, session, events, offsets, primary, images, roi, held):
@@ -308,7 +356,7 @@ def verify_trial(files, trial, mode, session, report, *, plateau=None):
         except (*INVALID, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
             report["hold_plateau"] = {"status": "unverified", "reason": str(error)}
         report["hold_plateau"]["sha256"] = hashes
-    report["video"] = inspect_video(files, trial, mode, images, roi, first, held, aperture, events, offsets)
+    report["video"] = inspect_video(files, trial, mode, images, roi, first, held, aperture, events, offsets, trial_report=report)
     report["status"] = report["video"]["clock"]["status"]
 
 

@@ -1,6 +1,7 @@
 """Focused archive-structure and bounded-decoder checks for the offline verifier."""
 
 from io import BytesIO
+from fractions import Fraction
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -42,6 +43,42 @@ def native_junit():
 
 
 class VerifyDrawerCancelTest(unittest.TestCase):
+    def test_advisory_requires_one_original_packet_across_both_shutters_and_terminal(self):
+        start = 1_000_000_000
+        scale = Fraction(1, 1_000_000)
+        plateau = {"status": "observed", "grip_y": 1779,
+                   "primary_capture_boot_ns": (start + 200_000_000, start + 250_000_000),
+                   "supplemental_capture_boot_ns": (start + 350_000_000, start + 400_000_000)}
+        events = [{"finished_boot_ns": start + 50_000_000}, {"dispatch_monotonic_ns": start + 450_000_000}]
+
+        def frame(index, pts, grip):
+            return {"frame": index, "pts": pts, "boot_ns": start + pts * 1000, "grip_y": grip,
+                    "roi_mean_gray_delta": {"held-display": 0.725}}
+
+        before, held, following = frame(1, 0, 1307), frame(2, 100_000, 1779), frame(3, 700_000, 1703)
+
+        def packets(duration):
+            return json.dumps({"packets": [{"pts": 0, "duration": 100_000},
+                                           {"pts": 100_000} | ({"duration": duration} if duration else {}),
+                                           {"pts": 700_000, "duration": 10_000}]})
+
+        def inspect(frames=(before, held, following), evidence=plateau):
+            return verifier.encoded_hold_advisory(Path("original.mp4"), frames, scale, evidence, events, (-200, -100))
+
+        with patch.object(verifier.subprocess, "check_output", return_value=packets(600_000)) as probe:
+            observed = inspect()
+            self.assertEqual(observed["scope"], "encoded-mp4-playback-only")
+            self.assertEqual(observed["sample"], held)
+            self.assertEqual(observed["next_sample"], following)
+            self.assertEqual(observed["packet_duration_pts"], 600_000)
+            self.assertIsNone(inspect((before, held, frame(3, 280_000, 1779), following)))
+            self.assertIsNone(inspect(evidence={}))
+            probe.assert_called_once()
+        for duration in (599_999, 600_001, None):
+            with self.subTest(duration=duration), patch.object(verifier.subprocess, "check_output", return_value=packets(duration)):
+                with self.assertRaises((ValueError, TypeError)):
+                    inspect()
+
     def test_valid_archive_member_with_oversized_png_does_not_change_core_verdict(self):
         for extent, error in ((100_000, Image.DecompressionBombError), (10_000, Image.DecompressionBombWarning)):
             with self.subTest(extent=extent), warnings.catch_warnings():
