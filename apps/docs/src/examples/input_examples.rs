@@ -77,7 +77,9 @@ pub fn disabled() -> impl IntoElement {
         FieldLabel::new("Email"),
         entry("Email", "Email")
             .keyboard_type(KeyboardType::Email)
-            .disabled(true),
+            .disabled(true)
+            .readonly(true)
+            .pointer_events(PointerEvents::None),
         Some("This field is currently disabled."),
     ))
 }

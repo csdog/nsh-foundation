@@ -1,9 +1,9 @@
 import { colorScheme, host, mount, setColorScheme, View } from "nsh";
-import { CheckboxExample, GalleryVariant, SelectExample } from "nsh-foundation/native";
+import { GalleryVariant, SelectExample } from "nsh-foundation/native";
 
 function FormStates() {
   const state = host.params.state;
-  const example = state === "checkbox-focused" ? <CheckboxExample />
+  const example = state === "checkbox-focused" ? <GalleryVariant variant="variant_checkbox_basic" />
     : state === "input-disabled" ? <GalleryVariant variant="variant_input_disabled" />
     : state === "select-focused" || state === "select-touch-open" ? <SelectExample />
     : undefined;

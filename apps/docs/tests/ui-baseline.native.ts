@@ -299,7 +299,7 @@ for (const fixture of cases) {
         await app.screenshot(fixture.output);
       };
       if (fixture.state === "checkbox-focused") {
-        const terms = `${root} >> id:terms-checkbox`;
+        const terms = `${root} >> role:checkbox[Accept terms and conditions]`;
         await app.waitFor(terms);
         expect(app.accessibility(terms)?.checked).toBe("false");
         await app.keyboard.press("tab");
