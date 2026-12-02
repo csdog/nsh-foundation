@@ -10,7 +10,7 @@ case "$probe" in
         fixture=--android-drawer-cancel
         ;;
     drawer-cancel-standalone-probe)
-        ref=refs/heads/baseline-android-drawer-standalone
+        ref=refs/heads/baseline-android-drawer-clean-window
         fixture=--android-drawer-cancel-standalone
         ;;
     *) exit 1 ;;
@@ -127,6 +127,8 @@ if sys.argv[1] == "drawer-cancel-standalone-probe":
     if not entry.is_file() or entry.with_name("nsh.json").exists():
         raise ValueError("Expected the standalone Drawer entry to use the root configuration")
     config["entry"] = entry.as_posix()
+    # This fixture owns its system bar setting. Keep the full original PNG.
+    config["statusBar"] = {"hidden": True}
 environment = config.setdefault("capabilities", {}).setdefault("process", {}).setdefault("env", [])
 name = "NSH_DRAWER_REDRAW_PROBE"
 if name not in environment:
