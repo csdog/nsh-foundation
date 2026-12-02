@@ -89,6 +89,23 @@ def window_snapshot(text, *, require_focus=True):
     return focused[0] if focused else None, app_windows
 
 
+def display0_window_identities(text):
+    """Read every window under InputDispatcher's display-zero window table."""
+    displays = re.findall(r"(?m)^  Display: 0\n((?: {4,}[^\n]*\n)+)", text)
+    need(len(displays) == 1, "Missing unique display-zero InputDispatcher inventory")
+    tables = re.split(r"(?m)^    Windows:\n", displays[0])
+    need(len(tables) == 2, "Missing unique display-zero InputDispatcher window table")
+    entries = re.findall(r"(?m)^      ([0-9]+):([^\n]*)$", tables[1])
+    need(entries and [int(index) for index, _ in entries] == list(range(len(entries))),
+         "Incomplete display-zero InputDispatcher window table")
+    identities = []
+    for _, row in entries:
+        match = re.match(r" name=(.+), id=(-?[0-9]+), displayId=0, inputConfig=", row)
+        need(match is not None, "Malformed display-zero InputDispatcher window row")
+        identities.append((match[1], int(match[2])))
+    return identities
+
+
 def injector_events(text, mode, origin, dy, screenshot, session):
     result_rows = re.findall(r"(?m)^INSTRUMENTATION_RESULT: (\w+)=([^\r\n]+)$", text)
     result = dict(result_rows)

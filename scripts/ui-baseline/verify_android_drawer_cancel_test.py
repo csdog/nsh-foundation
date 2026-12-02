@@ -48,14 +48,16 @@ class VerifyDrawerCancelTest(unittest.TestCase):
         activity = Window(f"b {ACTIVITY}", 131, 301, 10)
         restart = Window(f"c {ACTIVITY}", 131, 302, 10)
         renamed = Window(f"d {ACTIVITY}", 141, 301, 10)
+        foreign_id = Window("renamed foreign window", 141, 400, 11)
+        foreign = Window("unrelated foreign window", 142, 400, 11)
         files = {"settled.png": b"original PNG", "gesture.mp4": b"original video"}
 
         def check(focused=activity, windows=(activity,), mode="up", terminal=10_999_999_999,
                   start=5_000_000_000, source=SOURCE, hash_value=None):
             snapshot = "NSH_DRAWER_WINDOW_BEGIN 11.00 234.56\n  FocusedWindows:\n"
-            snapshot += f"    displayId=0, name='{focused.name}'\n\n  Windows:\n"
+            snapshot += f"    displayId=0, name='{focused.name}'\n\n  Display: 0\n    Windows:\n"
             for index, window in enumerate(windows):
-                snapshot += (f"    {index}: name={window.name}, id={window.window_id}, displayId=0, "
+                snapshot += (f"      {index}: name={window.name}, id={window.window_id}, displayId=0, inputConfig=0x0, "
                              f"ownerPid={window.pid}, ownerUid={window.uid},\n")
             snapshot = (snapshot + "NSH_DRAWER_WINDOW_END 11.42 234.56\n").encode()
             case = {key: name for name, key in verifier.TRIALS.items()}[mode]
@@ -77,13 +79,14 @@ class VerifyDrawerCancelTest(unittest.TestCase):
                 SOURCE, "run-test", case, mode, drawer, [drawer, activity], {"acknowledged_boot_ns": terminal},
             )
 
-        self.assertEqual(check()["window"]["window_id"], 131)
+        self.assertEqual(check(windows=(activity, foreign))["window"]["window_id"], 131)
         self.assertEqual(check()["device_boottime_bounds_ns"], [11_000_000_000, 11_430_000_000])
         for mode in ("cancel", "no-move"):
             self.assertEqual(check(drawer, (drawer, activity), mode)["window"]["window_id"], 141)
             with self.assertRaisesRegex(ValueError, "same focused Drawer window"):
                 check(mode=mode)
-        for focused, remaining in ((restart, (restart,)), (activity, (activity, drawer)), (activity, (activity, renamed))):
+        for focused, remaining in ((restart, (restart,)), (activity, (activity, drawer)),
+                                   (activity, (activity, renamed)), (activity, (activity, foreign_id))):
             with self.assertRaisesRegex(ValueError, "retire the original Drawer"):
                 check(focused, remaining)
         with self.assertRaisesRegex(ValueError, "terminal receipt"):

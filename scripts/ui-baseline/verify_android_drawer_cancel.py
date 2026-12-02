@@ -21,7 +21,7 @@ from zlib import error as DeflateError
 
 from PIL import Image, ImageChops
 
-from android_drawer_input_trace import injector_events, need, verify_input, window_snapshot
+from android_drawer_input_trace import display0_window_identities, injector_events, need, verify_input, window_snapshot
 from screenrecord_clock import NANOSECONDS, read_frame_clock, winscope_clock
 
 TRIALS = {"drawer-cancel": "cancel", "drawer-cancel-up": "up", "drawer-cancel-no-move": "no-move"}
@@ -353,7 +353,8 @@ def verify_settled_window(files, late, source, session, case, mode, before, init
          and (0 < recorder["host_settled_observed_monotonic_ns"] < recorder["host_sigint_requested_monotonic_ns"]
               < start < end < deadline * NANOSECONDS),
          "Settled window was not captured within the owned host archive interval")
-    lines = snapshot.decode().splitlines()
+    text = snapshot.decode()
+    lines = text.splitlines()
 
     def uptime(index, label):
         match = re.fullmatch(r"NSH_DRAWER_WINDOW_" + label + r" ([0-9]{1,10}\.[0-9]{2}) [0-9]+\.[0-9]{2}", lines[index])
@@ -364,12 +365,13 @@ def verify_settled_window(files, late, source, session, case, mode, before, init
     upper = uptime(-1, "END") + 10_000_000  # /proc/uptime truncates to centiseconds.
     need(terminal["acknowledged_boot_ns"] < lower < upper and upper - lower <= 3 * NANOSECONDS,
          "Settled window did not follow the original target terminal receipt")
-    focused, remaining = window_snapshot(snapshot.decode())
+    focused, _ = window_snapshot(text)
     if mode == "up":
+        remaining = display0_window_identities(text)
         original_activity = [item for item in initial if item != before
                              and (item.pid, item.uid) == (before.pid, before.uid)]
-        need(original_activity == [focused]
-             and not any(item.name == before.name or item.window_id == before.window_id for item in remaining),
+        need(original_activity == [focused] and (focused.name, focused.window_id) in remaining
+             and not any(name == before.name or window_id == before.window_id for name, window_id in remaining),
              "UP did not retire the original Drawer window and focus the same NSH activity")
     else:
         need(focused == before, "CANCEL did not keep the same focused Drawer window after settlement")
