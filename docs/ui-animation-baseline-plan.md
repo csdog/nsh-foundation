@@ -501,5 +501,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | PR #9 五端正式门禁通过并合并 | iOS 定向复拍补齐普通 Switch 中间帧。五端采集和逐帧比对、Web 静态与当前提交审查均通过。合并后核对五个改动文件，与受测合并树的 Git blob 完全一致 | `3c309d6`、`74c9820` / `4cf1c70` | [合并 PR #9](https://github.com/csdog/nsh-foundation/pull/9) · [五端正式比对](https://github.com/csdog/nsh-foundation/actions/runs/46878788381/attempts/2) · [iOS 复拍原图](https://github.com/csdog/nsh-foundation/actions/runs/46878788381/artifacts/15615841867) |
 | 2026-12-02 | Button 四端持久按压源码已提 PR | 48 张首拍原图和来源 SHA 已验证。源码 PR #11 使用合并后的门禁运行常规检查，源码通过后才提交基准仓库归档 | `232f850` / `4cf1c70` | [源码 PR #11](https://github.com/csdog/nsh-foundation/pull/11) |
 | 2026-12-02 | Button 源码复核修正运行时选择 | 恢复此前实拍验证的默认 iPhone 16 Pro Max 和 iOS 26.2 组合，记录实际 UDID 与 SDK，保留其他显式设备。Android clean 用例提前拒绝非受管设备。独立复核、18 项本地模拟和工作流语法检查通过，一次性更新 PR #11 头提交，旧门禁由工作流取消 | `b226101` / `4cf1c70` | [PR #11](https://github.com/csdog/nsh-foundation/pull/11) · [五端门禁](https://github.com/csdog/nsh-foundation/actions/runs/46902742156) |
+| 2026-12-02 | P5 源码草稿 PR | 已将 P5 与 Button 最新门禁分支合并，保留两个夹具的精确路由。八个规划器正反向用例通过。草稿目标为 Button 源码分支，目前无完整回归任务，待 Button 合并后切到 `main` 再运行标准门禁 | `fed46c7` / `4cf1c70` | [P5 草稿 PR #12](https://github.com/csdog/nsh-foundation/pull/12) · [Button PR #11](https://github.com/csdog/nsh-foundation/pull/11) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
