@@ -41,9 +41,11 @@ Android 入场录像通过动作检查后，选帧优先使用同时拍到面板
 移动端反向和减少动态效果仍待补齐。
 
 Android 可用 `native_motion.py --platform android --device <device> --case sheet-close --sheet-close-timeline`
-保留同轮的 SurfaceFlinger FrameTimeline 和录屏设备时钟。离线运行
-`python scripts/ui-baseline/android_sheet_close_evidence.py <sheet-close目录> --timeline <同轮trace> --output <输出目录>`。
-输出分别标明早期姿态、录屏时钟和 FrameTimeline 的状态，缺少 trace 时可省略 `--timeline`。
+保留同轮的 SurfaceFlinger FrameTimeline 和录屏设备时钟。每次在
+`android/sheet-close-attempt-*/sheet-close/` 中独立保存录像、端点和 trace，清单记录源码提交及文件 SHA-256。
+离线运行 `python scripts/ui-baseline/android_sheet_close_evidence.py <单轮sheet-close目录> --output <输出目录>`。
+回放先校验清单再自动读取同轮 trace，并分别报告早期姿态、录屏时钟和 FrameTimeline。
+没有清单的旧归档可以通过 `--timeline <trace>` 补充证据，报告会标记来源未经校验。
 早期姿态使用原始 PTS 与同轮端点筛选。收到 trace 后仍须按应用图层核对真正的呈现事件。
 诊断不会替换正式的可比帧、触发补拍或变更发布门槛。
 

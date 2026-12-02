@@ -10,7 +10,9 @@ from tempfile import TemporaryDirectory, mkdtemp
 
 from PIL import Image
 
-from android_frame_timeline import CLOCK, DIAGNOSTIC_ERRORS, write_screenrecord_clock
+from android_frame_timeline import (
+    ATTEMPT_PREFIX, CLOCK, DIAGNOSTIC_ERRORS, MANIFEST, TRACE, read_attempt_manifest, write_screenrecord_clock,
+)
 from animation import sheet_pose
 from native_motion import UnusableRecording, frames
 
@@ -76,7 +78,25 @@ def replay_pose(capture, output):
     return pose
 
 
-def replay(capture, timeline, output):
+def capture_provenance(capture, timeline):
+    if not (capture / MANIFEST).is_file():
+        if capture.parent.name.startswith(ATTEMPT_PREFIX):
+            raise ValueError("No manifest for this opt-in Sheet close capture")
+        return {"status": "legacy-unverified", "reason": "No capture manifest binds the supplied files"}, timeline
+    manifest = read_attempt_manifest(capture)
+    bound_trace = (capture / TRACE).resolve() if TRACE in manifest["files"] else None
+    if timeline is not None and timeline != bound_trace:
+        raise ValueError("The supplied trace is outside this capture manifest")
+    return {key: manifest[key] for key in ("attempt_id", "source_sha")} | {"status": "manifest-verified"}, bound_trace
+
+
+def inspect_capture(capture, timeline, output):
+    try:
+        provenance, timeline = capture_provenance(capture, timeline)
+    except (OSError, ValueError) as error:
+        unavailable = {"status": "unavailable", "reason": str(error)}
+        return dict.fromkeys(("provenance", "early_pose", "screenrecord_clock", "frame_timeline"), unavailable)
+
     raw = capture / "gesture.mp4"
     clock = {"status": "unavailable", "reason": "No original screenrecord MP4"}
     if raw.is_file():
@@ -92,8 +112,12 @@ def replay(capture, timeline, output):
                  "reason": "Match actual presents from the Native Shell layer to the device clock before attribution"}
     else:
         trace = {"status": "unavailable", "reason": "No nonempty same-capture FrameTimeline supplied"}
-    report = {"capture": str(capture), "early_pose": replay_pose(capture, output),
-              "screenrecord_clock": clock, "frame_timeline": trace}
+    return {"provenance": provenance, "early_pose": replay_pose(capture, output),
+            "screenrecord_clock": clock, "frame_timeline": trace}
+
+
+def replay(capture, timeline, output):
+    report = {"capture": str(capture), **inspect_capture(capture, timeline, output)}
     path = output / "evidence.json"
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(path)
@@ -102,7 +126,7 @@ def replay(capture, timeline, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path, help="Android sheet-close artifact folder")
-    parser.add_argument("--timeline", type=Path, help="FrameTimeline from the same capture")
+    parser.add_argument("--timeline", type=Path, help="Trace supplied manually for a legacy archive")
     parser.add_argument("--output", type=Path, required=True, help="Parent folder for a fresh replay report")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)

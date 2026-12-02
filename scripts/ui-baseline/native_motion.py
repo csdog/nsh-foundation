@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
-from android_frame_timeline import FrameTimelineCapture, frame_timeline_support
+from android_frame_timeline import ATTEMPT_PREFIX, MANIFEST, FrameTimelineCapture, frame_timeline_support, write_attempt_manifest
 from animation import component_list, selected_cases, sheet_pose
 from motion_samples import thumb_center
 from run import Case, ROOT, capture_native, cases, revision
@@ -700,6 +700,9 @@ def main():
 
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
+    if args.sheet_close_timeline:
+        output = Path(mkdtemp(prefix=ATTEMPT_PREFIX, dir=output))
+        print(f"Android Sheet close attempt: {output}", flush=True)
     junit = output / "native-test.xml"
     junit.unlink(missing_ok=True)
 
@@ -718,8 +721,7 @@ def main():
 
     timeline = None
     if args.sheet_close_timeline:
-        timeline_folder = Path(mkdtemp(prefix="closing-timeline-", dir=output / "sheet-close"))
-        timeline = FrameTimelineCapture(args.device, timeline_folder, frame_timeline_support(args.device))
+        timeline = FrameTimelineCapture(args.device, output / "sheet-close", frame_timeline_support(args.device))
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
@@ -810,8 +812,13 @@ def main():
     if timeline is not None:
         report += ["", "## Android Sheet close FrameTimeline", "", timeline.status()]
         for name in timeline.evidence:
-            path = timeline_folder / name if name != "gesture.mp4" else output / "sheet-close" / name
-            report.append(f"- [{name}]({path.relative_to(output).as_posix()})")
+            report.append(f"- [{name}](sheet-close/{name})")
+        try:
+            write_attempt_manifest(output / "sheet-close", output.name, revision(ROOT))
+        except OSError as error:
+            report.append(f"Capture manifest unavailable: {error}")
+        else:
+            report.append(f"- [Capture manifest](sheet-close/{MANIFEST})")
     selected_batch = set(selected)
     if (args.platform == "android" and sys.platform == "linux"
             and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)

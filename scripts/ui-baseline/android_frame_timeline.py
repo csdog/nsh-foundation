@@ -1,6 +1,9 @@
 """Collect optional Android Sheet timing evidence alongside screenrecord."""
 
 import csv
+from hashlib import file_digest
+import json
+import re
 import subprocess
 from uuid import uuid4
 
@@ -11,11 +14,42 @@ SOURCE = "android.surfaceflinger.frametimeline"
 TRACE = "frame-timeline.pftrace"
 LOG = "frame-timeline.log"
 CLOCK = "screenrecord-clock.csv"
+MANIFEST = "capture-manifest.json"
+ATTEMPT_PREFIX = "sheet-close-attempt-"
+ATTEMPT_FILES = ("gesture.mp4", "before.png", "settled.png", TRACE, CLOCK, LOG)
 CONFIG = f"""buffers {{ size_kb: 4096 fill_policy: RING_BUFFER }}
 duration_ms: 12000
 data_sources {{ config {{ name: "{SOURCE}" }} }}
 """.encode()
 DIAGNOSTIC_ERRORS = (OSError, ValueError, KeyError, TypeError, ZeroDivisionError, subprocess.SubprocessError)
+
+
+def attempt_hashes(folder):
+    files = {}
+    for name in ATTEMPT_FILES:
+        path = folder / name
+        if path.is_file():
+            with path.open("rb") as file:
+                files[name] = file_digest(file, "sha256").hexdigest()
+    return files
+
+
+def write_attempt_manifest(folder, attempt_id, source_sha):
+    manifest = {"version": 1, "attempt_id": attempt_id, "source_sha": source_sha,
+                "files": attempt_hashes(folder)}
+    (folder / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
+def read_attempt_manifest(folder):
+    manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+    if (not isinstance(manifest, dict) or manifest.get("version") != 1
+            or not isinstance(manifest.get("attempt_id"), str) or not manifest["attempt_id"]
+            or not isinstance(manifest.get("source_sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", manifest["source_sha"])):
+        raise ValueError("Invalid Sheet close capture manifest")
+    if manifest.get("files") != attempt_hashes(folder):
+        raise ValueError("Sheet close capture files do not match the attempt manifest")
+    return manifest
 
 
 def frame_timeline_support(device):
