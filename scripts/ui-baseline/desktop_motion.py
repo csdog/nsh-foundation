@@ -32,7 +32,7 @@ class SheetSamplingGap(RuntimeError):
     """Windows sampled backdrop and panel motion on opposite sides of a gap."""
 
 
-def window_capture(platform, title):
+def window_capture(platform, title, *, window=None):
     if platform == "linux":
         info = subprocess.check_output(["xwininfo", "-name", title], text=True)
         x, y, width, height = (
@@ -63,7 +63,7 @@ def window_capture(platform, title):
                          ctypes.POINTER(ctypes.c_void_p), win.HANDLE, win.DWORD)
     select = bind(gdi, "SelectObject", win.HGDIOBJ, win.HDC, win.HGDIOBJ)
     delete_bitmap = bind(gdi, "DeleteObject", win.BOOL, win.HGDIOBJ)
-    hwnd, rect = find(None, title), win.RECT()
+    hwnd, rect = (find(None, title) if window is None else window), win.RECT()
     if not hwnd or not client_rect(hwnd, ctypes.byref(rect)):
         raise RuntimeError(f"Cannot locate the window {title!r}")
     width, height = rect.right, rect.bottom
@@ -71,6 +71,10 @@ def window_capture(platform, title):
     info = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
 
     def capture():
+        if window is not None:
+            current = win.RECT()
+            if not client_rect(hwnd, ctypes.byref(current)) or (current.right, current.bottom) != (width, height):
+                raise RuntimeError("The selected NSH client area changed during capture")
         bits = ctypes.c_void_p()
         dc = create_dc(None)
         if not dc:
