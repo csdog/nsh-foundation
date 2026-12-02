@@ -6,9 +6,13 @@ from dataclasses import asdict, dataclass
 from io import StringIO
 import json
 from pathlib import Path
+import re
 import subprocess
 
 from android_frame_timeline import CLOCK, TRACE, read_attempt_manifest
+
+
+FRAME_PATH_CONTEXT_NS = 500_000_000
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,39 @@ ORDER BY surface_start_ns;
     return rows
 
 
+def graphics_activity(processor, trace, first, start, end):
+    # Perfetto's FrameTimeline TX label is prefixed; FrameTracer uses the layer's own name.
+    layer = first["layer"].removeprefix("TX - ")
+    literal = layer.replace("'", "''")
+    lo, hi = start - FRAME_PATH_CONTEXT_NS, end + FRAME_PATH_CONTEXT_NS
+    sql = f"""
+SELECT g.name AS event, g.ts AS start_ns, g.ts + g.dur AS end_ns, g.frame_number,
+       t.name AS buffer_track
+FROM frame_slice AS g
+JOIN track AS t ON t.id = g.track_id
+WHERE g.layer_name = '{literal}' AND g.dur >= 0
+  AND g.ts <= {hi} AND g.ts + g.dur >= {lo}
+  AND g.name IN ('Queue', 'AcquireFenceSignaled', 'Latch', 'PresentFenceSignaled')
+  AND t.name GLOB 'Buffer: *'
+ORDER BY g.ts, g.id
+LIMIT 513;
+"""
+    output = subprocess.check_output([str(processor), "-Q", sql, str(trace)], text=True, timeout=30)
+    track = re.compile(r"Buffer: ([0-9]+) " + re.escape(layer))
+    events = []
+    for row in csv.DictReader(StringIO(output)):
+        match = track.fullmatch(row["buffer_track"])
+        number, a, b = (int(row[key]) for key in ("frame_number", "start_ns", "end_ns"))
+        if not match or number <= 0 or not 0 < a <= b:
+            raise ValueError("Graphics frame event is missing exact layer or buffer provenance")
+        events.append({"event": row["event"], "buffer_id": int(match[1]), "frame_number": number,
+                       "start_ns": a, "end_ns": b})
+    if len(events) > 512:
+        raise ValueError("Graphics frame diagnostic exceeds its bounded row limit")
+    return {"status": "observed" if events else "unverified", "layer": layer, "window_ns": [lo, hi],
+            "events": events, **({} if events else {"reason": "No attributable GraphicsFrameEvent rows"})}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path, help="A manifest-bound sheet-close capture directory")
@@ -97,6 +134,7 @@ def main():
     parser.add_argument("--after-frame", required=True, type=int)
     parser.add_argument("--before-frame", required=True, type=int)
     parser.add_argument("--association-ms", type=int, default=10)
+    parser.add_argument("--frame-path", action="store_true", help="Also read exact-layer graphics buffer events")
     args = parser.parse_args()
     try:
         manifest = read_attempt_manifest(args.capture)
@@ -119,6 +157,12 @@ def main():
         verdict = attribute(source, start, end, guard)
         verdict["overlapping_surface_slices"] = surface_activity(args.trace_processor, args.capture / TRACE,
                                                                  verdict["first"], start, end)
+        if args.frame_path:
+            try:
+                verdict["frame_path"] = graphics_activity(args.trace_processor, args.capture / TRACE,
+                                                          verdict["first"], start, end)
+            except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+                verdict["frame_path"] = {"status": "unverified", "reason": str(error)}
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(json.dumps({"status": "unverified", "reason": str(error)}))
         return 2

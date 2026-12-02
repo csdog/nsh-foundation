@@ -11,6 +11,7 @@ from screenrecord_clock import read_frame_clock
 
 
 SOURCE = "android.surfaceflinger.frametimeline"
+FRAME_SOURCE = "android.surfaceflinger.frame"
 TRACE = "frame-timeline.pftrace"
 LOG = "frame-timeline.log"
 CLOCK = "screenrecord-clock.csv"
@@ -52,7 +53,7 @@ def read_attempt_manifest(folder):
     return manifest
 
 
-def frame_timeline_support(device):
+def frame_timeline_support(device, source=SOURCE):
     try:
         providers = subprocess.check_output(
             ["adb", "-s", device, "shell", "perfetto", "--query"],
@@ -60,7 +61,8 @@ def frame_timeline_support(device):
         )
     except DIAGNOSTIC_ERRORS as error:
         return f"could not query Perfetto providers ({error})"
-    return None if SOURCE in providers else f"Perfetto provider {SOURCE} is unavailable"
+    names = {line.split(maxsplit=1)[0] for line in providers.splitlines() if line.strip()}
+    return None if source in names else f"Perfetto provider {source} is unavailable"
 
 
 def write_screenrecord_clock(video, output):
@@ -73,13 +75,20 @@ def write_screenrecord_clock(video, output):
 
 
 class FrameTimelineCapture:
-    def __init__(self, device, folder, unsupported):
+    def __init__(self, device, folder, unsupported, *, frame_path=False):
         self.adb = ["adb", "-s", device]
         self.folder = folder
         self.remote = f"/data/misc/perfetto-traces/nsh-sheet-{uuid4().hex}.pftrace"
         self.process = None
         self.issues = [unsupported] if unsupported else []
         self.evidence = []
+        self.config = CONFIG
+        self.frame_path_report = None
+        if frame_path:
+            self.frame_path_report = unsupported or frame_timeline_support(device, FRAME_SOURCE)
+            if self.frame_path_report is None:
+                self.config += f'data_sources {{ config {{ name: "{FRAME_SOURCE}" }} }}\n'.encode()
+                self.frame_path_report = f"{FRAME_SOURCE} enabled for diagnostic extraction"
         try:
             for name in (TRACE, LOG, CLOCK):
                 (folder / name).unlink(missing_ok=True)
@@ -96,7 +105,7 @@ class FrameTimelineCapture:
                     *self.adb, "shell", "-T", "perfetto", "--txt", "-c", "-", "-o", self.remote,
                 ], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
             with self.process.stdin as config:
-                config.write(CONFIG)
+                config.write(self.config)
         except DIAGNOSTIC_ERRORS as error:
             self.issues.append(f"could not start FrameTimeline ({error})")
 
@@ -138,4 +147,6 @@ class FrameTimelineCapture:
         details = ". ".join(self.issues) or (
             "trace and screenrecord clock retained. Inspect the NSH layer and its actual display presents offline"
         )
+        if self.frame_path_report:
+            details += ". " + self.frame_path_report
         return f"Unverified · {details}"

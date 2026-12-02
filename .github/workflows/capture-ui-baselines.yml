@@ -28,6 +28,9 @@ on:
       sheet_close_timeline:
         type: boolean
         default: false
+      sheet_close_frame_path:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -208,6 +211,7 @@ jobs:
           MOTION_CASE: ${{ inputs.case }}
           MOTION_DEVICE: ${{ inputs.device }}
           SHEET_CLOSE_TIMELINE: ${{ inputs.sheet_close_timeline }}
+          SHEET_CLOSE_FRAME_PATH: ${{ inputs.sheet_close_frame_path }}
         run: |
           args=()
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
@@ -225,6 +229,7 @@ jobs:
               ;;
             android)
               if [[ "$SHEET_CLOSE_TIMELINE" == true ]]; then args+=(--sheet-close-timeline); fi
+              if [[ "$SHEET_CLOSE_FRAME_PATH" == true ]]; then args+=(--sheet-close-frame-path); fi
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
                 sudo apt-get -o Acquire::Retries=3 update
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg

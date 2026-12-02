@@ -36,6 +36,10 @@ on:
         description: Record Android Sheet close FrameTimeline (motion mode, sheet-close case)
         type: boolean
         default: false
+      sheet_close_frame_path:
+        description: Also record Android Sheet close buffer events with FrameTimeline
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,9 +69,15 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - name: Validate Android Sheet close diagnostic inputs
-        if: github.event_name == 'workflow_dispatch' && inputs.sheet_close_timeline
+        if: github.event_name == 'workflow_dispatch' && (inputs.sheet_close_timeline || inputs.sheet_close_frame_path)
         shell: bash
+        env:
+          FRAME_TIMELINE: ${{ inputs.sheet_close_timeline }}
         run: |
+          if [[ "$FRAME_TIMELINE" != true ]]; then
+            echo '::error::sheet_close_frame_path requires sheet_close_timeline.'
+            exit 1
+          fi
           if [[ "$MODE" != motion || "$PLATFORM" != android || "$CASE" != sheet-close ]]; then
             echo '::error::sheet_close_timeline requires motion mode, android platform, and exact sheet-close case.'
             exit 1
@@ -100,6 +110,7 @@ jobs:
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
       sheet_close_timeline: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_close_timeline }}
+      sheet_close_frame_path: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_close_frame_path }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'

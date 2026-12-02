@@ -693,7 +693,11 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     parser.add_argument("--sheet-close-timeline", action="store_true",
                         help="Retain diagnostic FrameTimeline evidence for one Android Sheet close")
+    parser.add_argument("--sheet-close-frame-path", action="store_true",
+                        help="Also collect Android graphics buffer events for this Sheet close")
     args = parser.parse_args()
+    if args.sheet_close_frame_path and not args.sheet_close_timeline:
+        parser.error("--sheet-close-frame-path requires --sheet-close-timeline")
     selected = selected_cases(CASES, args.case)
     if args.sheet_close_timeline and (args.platform != "android" or selected != ["sheet-close"]):
         parser.error("--sheet-close-timeline requires --platform android --case sheet-close")
@@ -721,7 +725,8 @@ def main():
 
     timeline = None
     if args.sheet_close_timeline:
-        timeline = FrameTimelineCapture(args.device, output / "sheet-close", frame_timeline_support(args.device))
+        timeline = FrameTimelineCapture(args.device, output / "sheet-close", frame_timeline_support(args.device),
+                                        frame_path=args.sheet_close_frame_path)
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
