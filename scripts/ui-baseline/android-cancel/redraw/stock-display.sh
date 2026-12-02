@@ -59,5 +59,16 @@ demo() {
     demo battery -e level 100 -e plugged false
     demo network -e airplane hide -e wifi show -e level 4 -e mobile hide
     demo notifications -e visible false
-    guest settings get global sysui_tuner_demo_on | tr -d '\r' | grep -Fx 1
 } > "$output/display-demo.log"
+
+enabled=false
+for attempt in {1..8}; do
+    if guest 'dumpsys -T 1600 activity service com.android.systemui/.SystemUIService DemoModeController | grep -E "isInDemoMode|isDemoModeAllowed"' > "$output/display-demo-state.log" &&
+       grep -Fxq '  isInDemoMode=true' "$output/display-demo-state.log" &&
+       grep -Fxq '  isDemoModeAllowed=true' "$output/display-demo-state.log"; then
+        enabled=true
+        break
+    fi
+    sleep 1
+done
+"$enabled"
