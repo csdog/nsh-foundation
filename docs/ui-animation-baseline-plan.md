@@ -526,5 +526,7 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | PR #12 当前提交 Android 定向通过 | 七项原生断言全部通过。Sheet 原始第 18 帧时间 3.058989 秒，未触发同宿主补拍。复验仍用既定 3% 门槛。GitHub 延迟启动该提交的自动 PR 检查，等待最新五端矩阵 | `1df801c` / `b36cf70` | [Android 动画结果](https://github.com/csdog/nsh-foundation/actions/runs/46928034729) · [当前五端 PR 检查](https://github.com/csdog/nsh-foundation/actions/runs/46930934550) |
 | 2026-12-02 | Android Drawer 取消时窗实录通过 | 三个原生用例均通过。离线原有门禁确认 CANCEL 和无移动对照。CANCEL 三张原始 MP4 帧在主截图时窗内，面板下移 472 像素后复位到同一窗口，前后原图逐字节一致。UP 的原生断言通过，原窗口清单早于稳定截图，整组离线验收继续待验证 | `e4d8080` | [原始视频、窗口与 trace](https://github.com/csdog/nsh-foundation/actions/runs/46926903898/artifacts/15633367452) |
 | 2026-12-02 | iOS 录屏预检重排 | 首次排队约 15 分钟后未获 Runner，未执行任何步骤。已对同一任务重排一次 | `ab8c5ea` | [录屏预检](https://github.com/csdog/nsh-foundation/actions/runs/46926820241) |
+| 2026-12-02 | Android Drawer UP 采集时序修订 | 原实录的最后 MOVE 到达目标窗口时已延迟约 139 毫秒，超过旧探针 75 毫秒限制。采集版本根据实际派发完成时间安排重绘，并在稳定截图后保存当前窗口清单。旧窗口 ID 仍在时拒绝，历史 ANR 清单不参与；原始录像与时窗门槛保持不变。已启动独立定向采集 | `15f357f` | [原始对照](https://github.com/csdog/nsh-foundation/actions/runs/46926903898/artifacts/15633367452) · [本轮定向采集](https://github.com/csdog/nsh-foundation/actions/runs/46932484629) |
+| 2026-12-02 | iOS 录屏预检找到冷启动阻断 | Runner 已验证 ARM64、Xcode 26.2、FFmpeg 与录屏工具 SHA。专用 DeviceSet 的运行时列表在 15 秒超时，未进入录制。已保留审计；继续按同一 Xcode、iOS 和设备调整冷启动探测 | `91fa3b4` | [环境与超时报告](https://github.com/csdog/nsh-foundation/actions/runs/46932304205/artifacts/15633978917) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
