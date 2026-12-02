@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import re
+from shlex import quote
 import subprocess
 import sys
 from xml.etree import ElementTree
@@ -21,6 +22,7 @@ FILTERS = (
     "NshDrawerRecovery:I NshDrawerRedraw:I AndroidRuntime:E DEBUG:E libc:F ActivityManager:I ActivityTaskManager:I "
     "nsh:V RustStdoutStderr:V am_proc_died:I am_kill:I am_crash:I am_anr:I lmkd:I adbd:I '*:S'"
 )
+JOURNAL_LIMIT = 262144
 BOOT_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 OFFLINE_STATE = re.compile(r"(?:(?:adb|error): )?(?:offline|device offline|device disconnected|device 'emulator-5554' not found)")
 
@@ -69,6 +71,8 @@ def offline_attempt(output, *, standalone=False):
 
 
 def guest_continuity(log, nonce):
+    if not log.endswith("\n") or len(log.encode()) >= JOURNAL_LIMIT:
+        return False
     rows = []
     for line in log.splitlines():
         if row := THREADTIME.fullmatch(line):
@@ -97,6 +101,24 @@ def guest_path(nonce):
     return f"/data/local/tmp/nsh-drawer-recovery-{nonce}.log"
 
 
+def journal_command(path):
+    # Stock logcat line-flushes stdout, but buffers -f files. Toybox head
+    # writes received bytes directly and stops at the hard evidence limit.
+    fresh = " && ".join(f"test ! -e {quote(name)} && test ! -L {quote(name)}"
+                        for name in (path, path + ".1", path + ".stderr"))
+    pipeline = (f"logcat -T 1 -v threadtime -b crash -b events -b main -b system -s {FILTERS} "
+                f"| head -c {JOURNAL_LIMIT} > {quote(path)}")
+    return (f'umask 077; test "$(id -u)" = 0 && {fresh} || exit 1; '
+            f"nohup timeout 1440 sh -c {quote(pipeline)} </dev/null >/dev/null 2>{quote(path + '.stderr')} &")
+
+
+def healthy_journal(path):
+    journal, rotated, errors = (quote(name) for name in (path, path + ".1", path + ".stderr"))
+    return (f"test -f {journal} && test ! -L {journal} && test ! -e {rotated} && test ! -L {rotated} && "
+            f"test -f {errors} && test ! -L {errors} && test ! -s {errors} && "
+            f'test "$(wc -c < {journal})" -lt {JOURNAL_LIMIT}')
+
+
 def start(device, output, nonce):
     path = guest_path(nonce)
     boot = adb(device, "shell", "cat", "/proc/sys/kernel/random/boot_id").strip()
@@ -104,15 +126,12 @@ def start(device, output, nonce):
         raise ValueError("Missing Drawer guest boot identity")
     (output / "redraw-guest-boot.txt").write_text(boot + "\n")
     # A background compound command can retain the ADB shell streams.
-    adb(device, "shell", "-T", 'test "$(id -u)" = 0 && '
-        f"test ! -e {path} && test ! -L {path} && test ! -e {path}.1 && test ! -L {path}.1 || exit 1; "
-        "nohup timeout 1440 logcat -T 1 -v threadtime "
-        f"-b crash -b events -b main -b system -f {path} -r 256 -n 1 -s {FILTERS} "
-        "</dev/null >/dev/null 2>&1 &")
-    adb(device, "shell", f"test -f {path} || (sleep 1; test -f {path})")
+    adb(device, "shell", "-T", journal_command(path))
+    health = healthy_journal(path)
+    adb(device, "shell", "-T", f"{health} || (sleep 1; {health})")
     adb(device, "shell", "log", "-p", "i", "-t", "NshDrawerRecovery", f"begin:{nonce}")
-    begin = f"grep -E ' NshDrawerRecovery:[[:space:]]+begin:{nonce}$' {path}"
-    receipt = adb(device, "shell", f"{begin} || (sleep 1; {begin})")
+    begin = f"grep -E ' NshDrawerRecovery:[[:space:]]+begin:{nonce}$' {quote(path)}"
+    receipt = adb(device, "shell", "-T", f"set -e; {begin} || (sleep 1; {begin}); {health}")
     row = THREADTIME.fullmatch(receipt.rstrip("\n"))
     if not row or row[3].strip() != "NshDrawerRecovery" or row[4] != f"begin:{nonce}":
         raise ValueError("Missing exact Drawer guest journal begin receipt")
@@ -134,9 +153,10 @@ def recover(device, output, nonce, *, standalone=False):
     if not BOOT_ID.fullmatch(boot) or boot != (output / "redraw-guest-boot.txt").read_text().strip():
         return False
     adb(device, "shell", "log", "-p", "i", "-t", "NshDrawerRecovery", f"end:{nonce}")
-    log = adb(device, "shell", f"set -e; test ! -e {path}.1; "
-              f"grep -q 'end:{nonce}' {path} || (sleep 1; grep -q 'end:{nonce}' {path}); "
-              f"test ! -e {path}.1; test $(wc -c < {path}) -lt 262144; cat {path}; test ! -e {path}.1")
+    health = healthy_journal(path)
+    end = f"grep -E -q ' NshDrawerRecovery:[[:space:]]+end:{nonce}$' {quote(path)}"
+    log = adb(device, "shell", "-T", f"set -e; {health} || exit 1; {end} || (sleep 1; {end}); "
+              f"{health} || exit 1; cat {quote(path)}; {health}")
     (output / "redraw-guest.log").write_text(log)
     return guest_continuity(log, nonce)
 
