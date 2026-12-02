@@ -19,10 +19,11 @@ SOURCE = f"{CRATE}-{VERSION}"
 REVISION = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 ARCHIVE_SHA = "a0753429c805d2f04fa826668702aadb484a4f4c77439f3ef6e90a62006fc6ff"
 PATCH_SHA = "a7114e174ad3460dbf276400bcf66a729d40af89d5776166c2b7e262af7e0d1f"
-FOREGROUND_PATCH_SHA = "3dbbb38ec9e044b07f661041372bca3657100b9c44ccc3f61148ac6b60aabaae"
+FOREGROUND_PATCH_SHA = "752e22b0bf2d29f798106e1262d9b8ca709fc5f36011e2a51a9933cade054fbe"
 LIFECYCLE_PATCH_SHA = "d95cf45cf6c3addc56dcbd0272319796669f39deb7ed390c90a0de3519c51112"
 ORIGINALS = {
     "src/app.rs": "e13e35a3a044e6b5e4ed3528dbbe177c501a014cad80e132a790e64c40f1fbae",
+    "src/synth.rs": "19a61fde1c3bea9ea23b350c0b1bd625101b96fb3108aad088817072589959cf",
     "src/touch.rs": "2e59034ec3d98fcb07cb62711512a88d35768c5fb9a6cacc5a1b37b752e9022d",
     "src/mount.rs": "23f2e5783503c459d994445a662800ab62cbf8a79c85a15d321fcfe798125e39",
 }
@@ -195,7 +196,7 @@ def main():
         if opts.command:
             parser.error("--check accepts no command")
         suffix = ", plus the foreground pan witness patch" if opts.foreground_pan else ""
-        print(f"Verified {SOURCE} {REVISION}, three source files and both diagnostic patches{suffix}")
+        print(f"Verified {SOURCE} {REVISION}, four source files and both diagnostic patches{suffix}")
         return
     command = opts.command[1:] if opts.command[:1] == ["--"] else opts.command
     if not opts.project or not command:

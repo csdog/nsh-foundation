@@ -1,6 +1,9 @@
+diff --git a/src/agent.rs b/src/agent.rs
+index 47d752f..09d1e8e 100644
 --- a/src/agent.rs
 +++ b/src/agent.rs
-@@ -884,6 +884,15 @@
+@@ -883,8 +883,17 @@ impl Native for IosNative {
+     }
 
      fn screenshot(&self) -> Result<Vec<u8>, String> {
 -        self.on_main(|_, window| synth::screenshot(window))
@@ -18,64 +21,21 @@
 +        .unwrap_or_else(|| Err("the window is gone".into()))
      }
 
---- a/src/touch.rs
-+++ b/src/touch.rs
-@@ -627,4 +627,8 @@
- }
-
-+#[cfg(target_abi = "sim")]
-+#[path = "foreground_pan.rs"]
-+mod foreground_pan;
-+
- // A passive observer for the diagnostic standalone simulator window. The
- // production TouchTracker never has to be attached for these raw UIKit rows.
-@@ -646,4 +650,5 @@
-     pub(crate) struct WindowIvars {
-         trace: RefCell<Option<Trace>>,
-+        foreground: Option<super::foreground_pan::Probe>,
-     }
-
-@@ -670,10 +675,24 @@
-                     }
-                 }
-+                if let Some(probe) = &self.ivars().foreground {
-+                    probe.observe(window, event, false);
-+                }
-                 // SAFETY: UIWindow implements this selector with the UIEvent
-                 // argument supplied by UIKit. Forward once, without mutation.
-                 let _: () = unsafe { msg_send![super(self), sendEvent: event] };
-+                if let Some(probe) = &self.ivars().foreground {
-+                    probe.observe(window, event, true);
-+                }
-             }
-         }
-     );
-+
-+    pub(crate) fn witness_screenshot(window: &UIWindow) {
-+        if let Some(window) = window.downcast_ref::<TouchTraceWindow>()
-+            && let Some(probe) = &window.ivars().foreground
-+        {
-+            probe.captured(window);
-+        }
-+    }
-
-     pub(crate) fn create(
-@@ -715,4 +734,5 @@
-         let window = TouchTraceWindow::alloc(mtm).set_ivars(WindowIvars {
-             trace: RefCell::new(Some(trace)),
-+            foreground: super::foreground_pan::Probe::new(),
-         });
-         // SAFETY: UIWindow's initializer for the scene passed to the actual
+     fn resize(&self, _: Points, _: Points) -> Result<(), String> {
+diff --git a/src/foreground_pan.rs b/src/foreground_pan.rs
+new file mode 100644
+index 0000000..bd1da86
 --- /dev/null
 +++ b/src/foreground_pan.rs
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,272 @@
 +//! Simulator-only foreground witness for the stock Carousel scroll pan.
 +use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel};
++use objc2_core_foundation::CGPoint;
 +use objc2_ui_kit::{
 +    UIEvent, UIEventType, UIGestureRecognizerState, UIPanGestureRecognizer, UISceneActivationState,
 +    UIScrollView, UITouchPhase, UIWindow,
 +};
-+use serde_json::json;
++use serde_json::{Value, json};
 +use std::{
 +    cell::{Cell, RefCell},
 +    fs::File,
@@ -88,10 +48,19 @@
 +    window: usize,
 +    scene: usize,
 +    before: f64,
++    last_position: Cell<Option<CGPoint>>,
++    cancelled_delivery: Cell<bool>,
++    cancelled_action: Cell<bool>,
 +}
 +
 +impl Contact {
-+    fn write(&self, mut file: &File, phase: &str, pan: &UIPanGestureRecognizer) -> bool {
++    fn write(
++        &self,
++        mut file: &File,
++        phase: &str,
++        pan: &UIPanGestureRecognizer,
++        digitizer: Option<Value>,
++    ) -> bool {
 +        let rect = self.scroll.convertRect_toView(
 +            self.scroll.bounds(),
 +            self.scroll.window().as_deref().map(|w| &**w),
@@ -107,7 +76,8 @@
 +                "ca_s": objc2_quartz_core::CACurrentMediaTime(),
 +                "x": self.scroll.contentOffset().x, "y": self.scroll.contentOffset().y,
 +                "rect": [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height],
-+                "state": pan.state().0, "dragging": self.scroll.isDragging()
++                "state": pan.state().0, "dragging": self.scroll.isDragging(),
++                "digitizer": digitizer
 +            })
 +        )
 +        .is_ok()
@@ -145,10 +115,12 @@
 +        fn changed(&self, pan: &UIPanGestureRecognizer) {
 +            let state = self.ivars();
 +            if pan.state() == UIGestureRecognizerState::Cancelled
++                && state.contact.cancelled_delivery.get()
 +                && std::ptr::eq(&*state.contact.scroll.panGestureRecognizer(), pan)
 +                && state.contact.scroll.window().is_some_and(|window| state.contact.matches(&window))
++                && !state.contact.cancelled_action.replace(true)
 +            {
-+                state.contact.write(&state.file, "cancelled", pan);
++                state.contact.write(&state.file, "cancelled", pan, None);
 +            }
 +        }
 +    }
@@ -187,7 +159,7 @@
 +        })
 +    }
 +
-+    pub(super) fn observe(&self, window: &UIWindow, event: &UIEvent, delivered: bool) {
++    pub(super) fn observe(&self, window: &UIWindow, event: &UIEvent) {
 +        if event.r#type() != UIEventType::Touches {
 +            return;
 +        }
@@ -207,23 +179,26 @@
 +            return;
 +        }
 +        let identity = Retained::as_ptr(&touch) as usize;
-+        if delivered {
-+            if matches!(touch.phase(), UITouchPhase::Ended | UITouchPhase::Cancelled)
-+                && self
-+                    .contact
-+                    .borrow()
-+                    .as_ref()
-+                    .is_some_and(|c| c.touch == identity)
-+            {
-+                if let Some(observer) = self.observer.borrow_mut().take() {
-+                    let pan = observer.ivars().contact.scroll.panGestureRecognizer();
-+                    // The observer was registered with this exact pan and action.
-+                    unsafe {
-+                        pan.removeTarget_action(Some(&observer), Some(sel!(witnessPanChanged:)))
-+                    };
-+                    pan.setEnabled(true);
++        if let Some(contact) = self.contact.borrow().as_ref() {
++            if contact.touch != identity || !contact.matches(window) {
++                return;
++            }
++            match touch.phase() {
++                UITouchPhase::Moved if !self.requested.get() => {
++                    contact.last_position.set(Some(touch.locationInView(None)));
 +                }
-+                self.contact.borrow_mut().take();
++                UITouchPhase::Cancelled
++                    if self.requested.get() && !contact.cancelled_delivery.get() =>
++                {
++                    let pan = contact.scroll.panGestureRecognizer();
++                    contact.cancelled_delivery.set(contact.write(
++                        &self.file,
++                        "cancel-delivery",
++                        &pan,
++                        None,
++                    ));
++                }
++                _ => {}
 +            }
 +            return;
 +        }
@@ -254,9 +229,12 @@
 +            window: window as *const UIWindow as usize,
 +            scene: Retained::as_ptr(&scene) as usize,
 +            before,
++            last_position: Cell::new(None),
++            cancelled_delivery: Cell::new(false),
++            cancelled_action: Cell::new(false),
 +        });
 +        let pan = contact.scroll.panGestureRecognizer();
-+        if contact.matches(window) && contact.write(&self.file, "began", &pan) {
++        if contact.matches(window) && contact.write(&self.file, "began", &pan, None) {
 +            self.contact.replace(Some(contact));
 +        }
 +    }
@@ -269,13 +247,21 @@
 +        if !contact.matches(window) {
 +            return;
 +        }
-+        if self.requested.get() {
-+            if !self.restored.replace(true) {
-+                contact.write(&self.file, "restored", &pan);
++        if self.requested.replace(true) {
++            if contact.cancelled_action.get() && !self.restored.replace(true) {
++                contact.write(&self.file, "restored", &pan, None);
++                if let Some(observer) = self.observer.borrow_mut().take() {
++                    // The observer was registered with this exact pan and action.
++                    unsafe {
++                        pan.removeTarget_action(Some(&observer), Some(sel!(witnessPanChanged:)))
++                    };
++                }
 +            }
 +            return;
 +        }
-+        self.requested.set(true);
++        let Some(point) = contact.last_position.get() else {
++            return;
++        };
 +        if !contact.scroll.isDragging()
 +            || !pan.isEnabled()
 +            || pan.numberOfTouches() != 1
@@ -284,18 +270,193 @@
 +                UIGestureRecognizerState::Began | UIGestureRecognizerState::Changed
 +            )
 +            || contact.scroll.contentOffset().x - contact.before < 4.0
-+            || !contact.write(&self.file, "request", &pan)
 +        {
 +            return;
 +        }
 +        let Ok(file) = self.file.try_clone() else {
 +            return;
 +        };
-+        let observer = PanObserver::alloc(window.mtm()).set_ivars(TargetIvars { contact, file });
++        let observer = PanObserver::alloc(window.mtm()).set_ivars(TargetIvars {
++            contact: contact.clone(),
++            file,
++        });
 +        // NSObject initialization and public UIKit target-action for the exact stock pan.
 +        let observer: Retained<PanObserver> = unsafe { msg_send![super(observer), init] };
 +        unsafe { pan.addTarget_action(&observer, sel!(witnessPanChanged:)) };
 +        self.observer.replace(Some(observer));
-+        pan.setEnabled(false);
++        if !crate::synth::cancel_touch(window, point.x, point.y, |collection_mask, finger_mask| {
++            contact.write(
++                &self.file,
++                "request",
++                &pan,
++                Some(json!({
++                    "collection_mask": collection_mask, "finger_mask": finger_mask,
++                    "position": [point.x, point.y],
++                })),
++            )
++        }) && let Some(observer) = self.observer.borrow_mut().take()
++        {
++            unsafe { pan.removeTarget_action(Some(&observer), Some(sel!(witnessPanChanged:))) };
++        }
 +    }
 +}
+diff --git a/src/synth.rs b/src/synth.rs
+index 60ebcdc..56faab4 100644
+--- a/src/synth.rs
++++ b/src/synth.rs
+@@ -86,6 +86,9 @@ const HAND: u32 = 3;
+ const RANGE: u32 = 1 << 0;
+ const TOUCH: u32 = 1 << 1;
+ const POSITION: u32 = 1 << 2;
++/// A digitizer cancellation, distinct from the range/touch changes on lift.
++#[cfg(target_abi = "sim")]
++const CANCEL: u32 = 1 << 7;
+ /// `IOHIDDigitizerEventMask`'s `FromEdgeTip`: the touch screen's mark on
+ /// a finger that came in over the screen's edge. UIKit reads it into the
+ /// touch, and screen edge pans (the navigation stack's back swipe among
+@@ -187,6 +190,8 @@ pub(crate) enum Phase {
+     Down,
+     Move,
+     Up,
++    #[cfg(target_abi = "sim")]
++    Cancel,
+ }
+
+ thread_local! {
+@@ -206,6 +211,28 @@ fn at_edge(window: &UIWindow, x: f64, y: f64) -> bool {
+
+ /// One finger touching at `(x, y)` (the window's points), in `phase`.
+ pub(crate) fn touch(window: &UIWindow, x: f64, y: f64, phase: Phase) -> bool {
++    touch_packet(window, x, y, phase, |_, _| true)
++}
++
++/// Queue one simulator digitizer cancellation through the ordinary native test
++/// route. The receipt runs only after the actual hand and finger are available.
++#[cfg(target_abi = "sim")]
++pub(crate) fn cancel_touch(
++    window: &UIWindow,
++    x: f64,
++    y: f64,
++    record: impl FnOnce(u32, u32) -> bool,
++) -> bool {
++    touch_packet(window, x, y, Phase::Cancel, record)
++}
++
++fn touch_packet(
++    window: &UIWindow,
++    x: f64,
++    y: f64,
++    phase: Phase,
++    record: impl FnOnce(u32, u32) -> bool,
++) -> bool {
+     let Some(hid) = hid() else { return false };
+     let mtm = window.mtm();
+     let touching = u8::from(phase != Phase::Up);
+@@ -225,7 +252,15 @@ pub(crate) fn touch(window: &UIWindow, x: f64, y: f64, phase: Phase) -> bool {
+     let mask = match phase {
+         Phase::Move => POSITION,
+         Phase::Down | Phase::Up => RANGE | TOUCH,
++        #[cfg(target_abi = "sim")]
++        Phase::Cancel => CANCEL,
+     };
++    // The diagnostic accepts only the non-edge finger of this fixture.
++    #[cfg(target_abi = "sim")]
++    if phase == Phase::Cancel && edge != 0 {
++        return false;
++    }
++    let finger_mask = mask | edge;
+     let time = now();
+     // SAFETY: IOKit's constructors with their documented arguments; the
+     // finger event is owned here and released once appended.
+@@ -256,7 +291,7 @@ pub(crate) fn touch(window: &UIWindow, x: f64, y: f64, phase: Phase) -> bool {
+             time,
+             1,
+             2,
+-            mask | edge,
++            finger_mask,
+             x,
+             y,
+             0.0,
+@@ -266,6 +301,11 @@ pub(crate) fn touch(window: &UIWindow, x: f64, y: f64, phase: Phase) -> bool {
+             touching,
+             0,
+         );
++        #[cfg(target_abi = "sim")]
++        if phase == Phase::Cancel && finger.is_null() {
++            (hid.release)(hand.cast_const().cast());
++            return false;
++        }
+         if !finger.is_null() {
+             (hid.set_float)(finger, MAJOR_RADIUS, 5.0);
+             (hid.set_float)(finger, MINOR_RADIUS, 5.0);
+@@ -273,6 +313,10 @@ pub(crate) fn touch(window: &UIWindow, x: f64, y: f64, phase: Phase) -> bool {
+             (hid.append)(hand, finger, 0);
+             (hid.release)(finger.cast_const().cast());
+         }
++        if !record(mask, finger_mask) {
++            (hid.release)(hand.cast_const().cast());
++            return false;
++        }
+         enqueue(hid, hand, window, mtm);
+     }
+     true
+diff --git a/src/touch.rs b/src/touch.rs
+index 9a8a5fa..26acc2d 100644
+--- a/src/touch.rs
++++ b/src/touch.rs
+@@ -626,6 +626,10 @@ fn tilt(altitude: f64, azimuth: f64) -> (f32, f32) {
+     (x as f32, y as f32)
+ }
+
++#[cfg(all(feature = "dev", target_abi = "sim"))]
++#[path = "foreground_pan.rs"]
++mod foreground_pan;
++
+ // A passive observer for the diagnostic standalone simulator window. The
+ // production TouchTracker never has to be attached for these raw UIKit rows.
+ #[cfg(target_abi = "sim")]
+@@ -645,6 +649,8 @@ pub(crate) mod diagnostic_window {
+
+     pub(crate) struct WindowIvars {
+         trace: RefCell<Option<Trace>>,
++        #[cfg(feature = "dev")]
++        foreground: Option<super::foreground_pan::Probe>,
+     }
+
+     define_class!(
+@@ -669,6 +675,10 @@ pub(crate) mod diagnostic_window {
+                         }
+                     }
+                 }
++                #[cfg(feature = "dev")]
++                if let Some(probe) = &self.ivars().foreground {
++                    probe.observe(window, event);
++                }
+                 // SAFETY: UIWindow implements this selector with the UIEvent
+                 // argument supplied by UIKit. Forward once, without mutation.
+                 let _: () = unsafe { msg_send![super(self), sendEvent: event] };
+@@ -676,6 +686,15 @@ pub(crate) mod diagnostic_window {
+         }
+     );
+
++    #[cfg(feature = "dev")]
++    pub(crate) fn witness_screenshot(window: &UIWindow) {
++        if let Some(window) = window.downcast_ref::<TouchTraceWindow>()
++            && let Some(probe) = &window.ivars().foreground
++        {
++            probe.captured(window);
++        }
++    }
++
+     pub(crate) fn create(
+         mtm: MainThreadMarker,
+         scene: &UIWindowScene,
+@@ -714,6 +733,8 @@ pub(crate) mod diagnostic_window {
+         };
+         let window = TouchTraceWindow::alloc(mtm).set_ivars(WindowIvars {
+             trace: RefCell::new(Some(trace)),
++            #[cfg(feature = "dev")]
++            foreground: super::foreground_pan::Probe::new(),
+         });
+         // SAFETY: UIWindow's initializer for the scene passed to the actual
+         // standalone app window. This subclass inherits its behavior.

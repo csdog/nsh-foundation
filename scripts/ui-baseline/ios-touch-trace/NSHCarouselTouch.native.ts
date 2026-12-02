@@ -61,16 +61,11 @@ for (const { mode, output, recordMarker, finalizeMarker, resumeMarker } of trial
     };
     await app.dragAndHold(mountain, { x: -distance });
     if (mode === "foreground-pan") {
-      try {
-        // The SDK hook requests pan cancellation only after producing these PNG bytes.
-        await app.screenshot(`${output}/held.png`);
-        await app.wait(800);
-        await frameRestored();
-        await waitForHost(finalizeMarker, "archived");
-      } finally {
-        // The recording and original touch trace have been archived before cleanup.
-        await app.drop();
-      }
+      // The simulator hook queues a native digitizer cancellation after this held PNG.
+      await app.screenshot(`${output}/held.png`);
+      await app.wait(800);
+      await frameRestored();
+      await waitForHost(finalizeMarker, "archived");
       return;
     }
     if (mode === "lift") {

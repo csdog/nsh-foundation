@@ -16,7 +16,7 @@ from PIL import Image, ImageChops, ImageStat
 
 import verify_phases as phases
 from nsh_ios_home_auto import PendingEvidence, publish_file
-from nsh_ios_home_evidence import held_touch, read_file, scene_prefix
+from nsh_ios_home_evidence import read_file, scene_prefix
 from nsh_ios_home_harness import (FIRST_GEOMETRY_LIMIT, Harness, check_junit, complete_png)
 from nsh_ios_home_xcode import booted_ios, destination
 from prepare_host import FOREGROUND_PATCH_SHA
@@ -33,9 +33,9 @@ def require(condition, text):
 
 def verify_events(pan, touch, scene, geometry, pid):
     rows = [json.loads(line) for line in pan.decode().splitlines()]
-    require([row["phase"] for row in rows] == ["began", "request", "cancelled", "restored"],
-            "The original target-action did not report one cancelled pan")
-    begin, request, cancelled, restored = rows
+    require([row["phase"] for row in rows] == ["began", "request", "cancel-delivery", "cancelled", "restored"],
+            "Expected a digitizer request, raw UIKit delivery, and one stock pan cancellation")
+    begin, request, delivery, cancelled, restored = rows
     keys = ("pid", "window", "scene", "touch", "scroll", "pan", "rect")
     require(all(tuple(row[k] for k in keys) == tuple(begin[k] for k in keys) for row in rows)
             and pid == begin["pid"] and all(type(begin[k]) is int and begin[k] > 0 for k in keys[:-1]),
@@ -43,20 +43,41 @@ def verify_events(pan, touch, scene, geometry, pid):
     clocks = [row["ca_s"] for row in rows]
     require(all(isfinite(t) and t > 0 for t in clocks) and all(a < b for a, b in zip(clocks, clocks[1:])),
             "Native pan observation times are unordered")
-    host, last_move = held_touch(phases, touch, geometry[:4], 4, geometry[4])
+
+    raw = phases.extract(touch, "uikit-cancelled", geometry[:4], geometry[4], 4, "left")
     _, touches = phases.load_trace(touch)
-    require(all(row["touch"] == begin["touch"] for row in touches) and
-            (host["pid"], int(host["window"], 16), int(host["scene"], 16)) ==
-            (pid, begin["window"], begin["scene"]) and
-            touches[0]["ca_observed_s"] <= clocks[0] < last_move < clocks[1] < clocks[2] < clocks[3],
-            "The actual held UIKit touch does not bracket the pan request")
+    identity = {key: int(raw["identity"][key], 16) for key in phases.IDENTITY}
+    require(raw["pid"] == pid and [row["row"] for row in touches] == raw["rows"]
+            and all(identity[key] == begin[key] for key in ("window", "scene", "touch"))
+            and identity["observer"] == identity["window"],
+            "The original UIWindow touch cancellation has a different contact identity")
+    raw_begin, last_move, raw_cancel = raw["ca_observed_s"]
+    require(raw_begin <= clocks[0] < last_move < clocks[1] < raw_cancel <= clocks[2] < clocks[3] < clocks[4],
+            "Original UIKit input and native pan observations do not bracket digitizer delivery")
+    host = {"pid": pid, **{key: raw["identity"][key] for key in ("window", "scene")}}
     scene_prefix(phases, scene, host, "interrupt", last_move)
-    require(request["dragging"] is True and request["state"] in (1, 2) and cancelled["state"] == 4
-            and restored["dragging"] is False, "No stock pan cancelled while it owned the drag")
+
+    packet = request.get("digitizer")
+    last = touches[-2]
+    terminal = touches[-1]
+    require(isinstance(packet, dict) and packet.keys() == {"collection_mask", "finger_mask", "position"}
+            and all(type(packet[key]) is int and packet[key] == 1 << 7 for key in ("collection_mask", "finger_mask"))
+            and all(row["digitizer"] is None for row in (begin, delivery, cancelled, restored)),
+            "Expected one complete native digitizer Cancel mask on both the hand and finger")
+    position = packet["position"]
+    require(isinstance(position, list) and len(position) == 2 and all(isfinite(point) for point in position)
+            and all(abs(point - row[key]) <= 1 for point, key in zip(position, ("x_points", "y_points"))
+                    for row in (last, terminal)),
+            "The digitizer request and true UIKit cancellation do not share the original held coordinates")
+
+    require(request["dragging"] is True and request["state"] in (1, 2)
+            and delivery["dragging"] is True and delivery["state"] in (1, 2)
+            and cancelled["state"] == 4 and restored["dragging"] is False,
+            "The exact stock pan did not own the drag at UIKit delivery and later report cancellation")
     shift = request["x"] - begin["x"]
     require(all(isfinite(row["x"]) and isfinite(row["y"]) for row in rows)
             and 4 <= shift <= geometry[5] + 2 and shift < geometry[4]
-            and abs(cancelled["x"] - request["x"]) <= 2 and abs(restored["x"] - begin["x"]) <= 2
+            and abs(delivery["x"] - request["x"]) <= 2 and abs(restored["x"] - begin["x"]) <= 2
             and all(abs(row["y"] - begin["y"]) <= 2 for row in rows),
             "Stock Carousel offset did not return from the measured held pose")
     left, top, width, height = begin["rect"]
@@ -153,7 +174,7 @@ def main():
     args = parser.parse_args()
     project, output = args.project.resolve(), args.output.resolve()
     output.mkdir()
-    report = {"status": "unverified", "scope": "foreground UIKit scroll-pan cancellation and original MOV only"}
+    report = {"status": "unverified", "scope": "foreground UIKit digitizer cancellation, stock scroll pan, and original MOV"}
     harness = Harness(project, output, args.udid, None)
     try:
         destination(args.udid)
@@ -181,10 +202,10 @@ def main():
         require(trial.recorder.returncode == 0
                 and touch == read_file(trial.touch, "UIKit touch after recorder stop", trace=True)
                 and scene == read_file(trial.scene, "UIKit scene after recorder stop", trace=True),
-                "The same live UIKit contact and foreground scene must outlast the original recorder")
+                "The original UIKit contact and foreground scene receipts changed after the recorder stopped")
         rect, shift, rows = verify_events(pan, touch, scene, trial.geometry, trial.pid)
-        report.update(native_pan=rows, native_pan_sha256=sha256(pan).hexdigest())
-        # Only this acknowledgement allows the fixture's ordinary cleanup UP.
+        report.update(native_pan=rows, native_pan_sha256=sha256(pan).hexdigest(),
+                      touch_sha256=sha256(touch).hexdigest(), scene_sha256=sha256(scene).hexdigest())
         publish_file(trial.finalize_marker, b"archived")
         require(harness.nsh.wait(timeout=30) == 0, "The foreground native fixture failed")
         check_junit(harness.junit, (MODE,))

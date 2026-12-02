@@ -18,19 +18,21 @@ the published nsh-platform-ios-0.7.0 crate are required.
 The diagnostic branch can run the same capture with `ui-baseline.yml` using
 `platform=ios`, `mode=motion` and `case=carousel-foreground-pan-diagnostic`.
 
-The test uses its regular dragAndHold to move the real stock scroll view.
-After the held screenshot bytes have been read, an opt-in simulator hook asks
-UIKit to disable that same active pan. The hook traces the genuine target
-action and native geometry and offsets. The original app and UIKit still
-choose where the scroll view ends. The test releases the finger in cleanup,
-after the host archives the native receipts and finishes the recorder.
+The standard `dragAndHold` moves the real Carousel scroll view. After the held
+PNG, the simulator-only diagnostic uses the same NSH digitizer queue,
+window context, and contact as the drag. It sends one `kIOHIDDigitizerEventCancel`
+on both the collection and its finger at the last observed position, with no
+separate lift, recognizer toggle, or scroll offset command. The contact
+states stay as reported on the preceding move. Apple's driver defines
+cancellation on the [collection](https://github.com/apple-oss-distributions/IOHIDFamily/blob/777ccd9698845aadf711e32d843c8c9b777431d9/IOHIDFamily/IOHIDEventDriver.cpp#L3675-L3679)
+and [finger](https://github.com/apple-oss-distributions/IOHIDFamily/blob/777ccd9698845aadf711e32d843c8c9b777431d9/IOHIDFamily/IOHIDEventDriver.cpp#L4190-L4197).
+UIKit recognition of this exact simulator packet remains a runtime check.
 
-The verifier requires one continuous raw UIKit contact on the recorded window,
-the stock pan's real cancelled action during that contact, unchanged scene and
-view identities, and restored offsets before cleanup. It checks original MOV
-PTS and matches the native rail before, held, at two distinct points returning,
-and at rest. It keeps the UIKit observation clock and MOV PTS independent.
-This verifies the ordered original samples. A measured cancellation-to-recoil
-interval or a complete presentation cadence would require independent clock
-alignment. A missing callback, missing recoil poses, obscured samples, or early
-lift stays unverified.
+The verifier requires a true raw `UITouchPhase.cancelled` for the same window,
+scene and touch. At that event's entry to the window it also checks the held
+offset of the still-dragging stock scroll view. The stock pan must independently
+report cancellation before the restored position. The full-size original MOV
+must show the before and held poses, two distinct positions returning, and
+the resting pose. The native observation clock and original MOV PTS are
+independent. Missing delivery, an early lift, a changed owner, obscured frames,
+or an immediate reset with no visible intermediate poses remains unverified.
