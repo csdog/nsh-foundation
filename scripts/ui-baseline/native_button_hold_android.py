@@ -150,7 +150,8 @@ def capture(command, output, device, diagnostics, apk):
                     inject = [*adb, "shell", "am", "instrument", "-w", "-r", "-e", "x", str(px),
                               "-e", "y", str(py), "-e", "release", release, f"{PACKAGE}/.ButtonHoldProbe"]
                     with artifact("input.log").open("wb") as stream:
-                        with subprocess.Popen(inject, stdout=stream, stderr=subprocess.STDOUT) as input_child:
+                        input_child = subprocess.Popen(inject, stdout=stream, stderr=subprocess.STDOUT)
+                        try:
                             wait_for(lambda: app_progress(index + 1), input_child, seconds=8)
                             atomic_json(artifact("down.json"), {"status": "down"})
                             # During this wait, only the device watchdog can send up.
@@ -161,6 +162,14 @@ def capture(command, output, device, diagnostics, apk):
                             device_command("shell", "touch", remote, timeout=2)
                             if input_child.wait(timeout=5):
                                 raise Unverified("Android touch injector exited unsuccessfully")
+                        finally:
+                            # Give the device a chance to send UP before ending the host ADB client.
+                            if input_child.poll() is None:
+                                try:
+                                    input_child.wait(timeout=5)
+                                except subprocess.TimeoutExpired:
+                                    input_child.kill()
+                                    input_child.wait(timeout=2)
                     found = wait_for(lambda: app_progress(count), child, seconds=4)
                     timing = verify_gate(artifact("input.log").read_text(), release, found[index:index + 2])
                     atomic_json(artifact("up.json"), {"status": "up"})

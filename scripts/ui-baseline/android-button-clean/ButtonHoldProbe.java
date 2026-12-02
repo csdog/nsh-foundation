@@ -9,7 +9,7 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import java.io.File;
 
-/** Same touchscreen injection as the Carousel probe, with a bounded stationary hold. */
+/** Same touchscreen injection as the Carousel probe, with a deadline for the release signal. */
 public final class ButtonHoldProbe extends Instrumentation {
     private Bundle arguments;
 
@@ -34,7 +34,9 @@ public final class ButtonHoldProbe extends Instrumentation {
             gate.getParentFile().mkdirs();
             if (gate.exists()) throw new IllegalStateException("Release gate already exists");
             UiAutomation automation = getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
+            if (automation == null) throw new IllegalStateException("Could not connect to UiAutomation");
             long down = SystemClock.uptimeMillis();
+            long deadline = down + 2400;
             result.putLong("downMs", down);
             result.putString("release", release);
             long seen = -1;
@@ -45,11 +47,13 @@ public final class ButtonHoldProbe extends Instrumentation {
                 Bundle live = new Bundle();
                 live.putString("downAccepted", release);
                 sendStatus(1, live);
-                while (SystemClock.uptimeMillis() < down + 2400 && !gate.exists()) {
-                    SystemClock.sleep(5);
+                long remaining = deadline - SystemClock.uptimeMillis();
+                while (remaining > 0 && !gate.exists()) {
+                    SystemClock.sleep(Math.min(5, remaining));
+                    remaining = deadline - SystemClock.uptimeMillis();
                 }
                 if (gate.exists()) seen = SystemClock.uptimeMillis();
-                long remaining = downReturned + 600 - SystemClock.uptimeMillis();
+                remaining = Math.min(deadline, downReturned + 600) - SystemClock.uptimeMillis();
                 if (remaining > 0) SystemClock.sleep(remaining);
             } finally {
                 long up = SystemClock.uptimeMillis();
@@ -57,7 +61,7 @@ public final class ButtonHoldProbe extends Instrumentation {
                 result.putLong("upMs", up);
                 gate.delete();
             }
-            if (seen < down || seen >= down + 2400 || result.getLong("upMs") - down > 2400) {
+            if (seen < down || seen >= deadline || result.getLong("upMs") > deadline) {
                 throw new IllegalStateException("App screenshots did not authorize release before timeout");
             }
             result.putLong("releaseSeenMs", seen);
