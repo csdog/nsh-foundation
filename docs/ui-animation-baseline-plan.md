@@ -354,5 +354,8 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Linux 表单同提交复拍 | 单一构建连续两轮采集 Checkbox 焦点、Input 禁用与 Select 焦点的双主题原图 | `bae6263` / `53afeae` | [合批复拍](https://github.com/csdog/nsh-foundation/actions/runs/46833051823) |
 | 2026-12-02 | Windows Sheet 探针接入 | 仅首个固定等待试验可选运行探针。在确认打开帧后、允许关闭前记录同一原生窗口和显示器的结果。诊断不参与已有 WGC 像素门槛。参数入口和 Python 代码已验证，Windows SDK 编译及原生结果待验证 | `f526789` / 待验证 | [实验分支提交](https://github.com/csdog/nsh-foundation/commit/f526789) |
 | 2026-12-02 | iOS Carousel Home 协调脚本 | loopback 协调器以同一 UIKit 进程、窗口和场景的证据授权 Home 与恢复，保留原始日志前缀。四项本地模拟测试通过，真实模拟器共存、取消回调和视觉恢复仍待验证 | `dd223f4` / 待验证 | [实验分支提交](https://github.com/csdog/nsh-foundation/commit/dd223f4) |
+| 2026-12-02 | Windows Sheet 可选探针门禁 | 实验工作流仅在手动 Windows Sheet motion 调用启用 Desktop Duplication 探针。独立审查复现可选编译失败时会中止 WGC，现已改为继续 WGC 并记录探针不可用。YAML 及 Bash 检查通过，Windows SDK 实际编译仍待验证 | `ae83ace` | [实验分支提交](https://github.com/csdog/nsh-foundation/commit/ae83ace) |
+| 2026-12-02 | iOS Carousel 日志启动竞态 | 独立审查发现合法表头早于首个 UIKit 回调时会误判，修订后保持等待并接受同一日志的后续回调。五项本地协调器测试通过 | `d1c6af4` | [回归与修复](https://github.com/csdog/nsh-foundation/commit/d1c6af4) |
+| 2026-12-02 | Button 同构建复拍入口 | 实验路由在 Linux 或 iOS 的一次构建中分别启动两次原生测试，独立复算两主题位移并逐像素比较 12 张原图。已检查脚本、工作流和模拟比较，待 PR #8 正式门禁通过后安排实拍 | `d1b6914` | [复拍脚本与路由](https://github.com/csdog/nsh-foundation/commit/d1b6914) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
