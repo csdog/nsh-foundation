@@ -22,6 +22,11 @@ check([ImageEvent(100, 4, 0x100, "rundown.dll")], 21, "candidate: rundown.dll")
 check([ImageEvent(100, 4, 0x100, "rundown.dll"), remap], 21, "0x1020")
 check([load], 21, "0x1020", pid=27)
 check([load, ImageEvent(20, 10, 0x100, "another.dll")], 21, "candidate: another.dll, first.dll")
+conflicting_rundown = ImageEvent(25, 4, 0x100, "rundown.dll")
+check([load, conflicting_rundown], 24, "first.dll")
+check([load, conflicting_rundown], 25, "candidate: first.dll, rundown.dll")
+check([load, conflicting_rundown], 26, "candidate: first.dll, rundown.dll")
+check([load, ImageEvent(25, 3, 0x100, "First.dll")], 25, "first.dll")
 assert resolve_stack_image(0x1020, 21, 12, {
     (12, 0x1000): [load],
     (12, 0x1010): [ImageEvent(15, 10, 0x50, "overlap.dll")],

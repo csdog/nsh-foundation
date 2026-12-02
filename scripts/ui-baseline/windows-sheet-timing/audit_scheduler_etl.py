@@ -85,7 +85,17 @@ def resolve_stack_image(address, qpc, pid, images):
             active = [event for event in prior if event.qpc == latest]
             matches = {(owner, base, event.name) for event in active if event.name and address < base + event.size}
             if len(active) == 1 and active[0].opcode == 10 and latest < qpc:
-                confirmed.update(matches)
+                conflicts = {
+                    (owner, base, event.name)
+                    for event in events
+                    if event.opcode in (3, 4) and latest <= event.qpc <= qpc
+                    and event.name and event.name.casefold() != active[0].name.casefold()
+                    and address < base + event.size
+                }
+                if conflicts:
+                    candidates.update(matches | conflicts)
+                else:
+                    confirmed.update(matches)
             elif len(active) > 1 or latest == qpc:
                 candidates.update(matches)
             continue
