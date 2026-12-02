@@ -136,13 +136,21 @@ def main():
         print(f"Invalid fixture capture log ({error})")
         status = status or 1
         geometry = {}
+    expected_presentations = {
+        "android": ("touch-sheet",),
+        "ios": ("anchored", "touch-sheet"),
+    }.get(args.platform, ("anchored",))
     for theme in THEMES:
         raw = directory / f"{theme}-window.png"
-        row = {"theme": theme, "presentation": "touch-sheet" if mobile else "anchored-below",
+        row = {"theme": theme, "presentation": None,
                "reference": "unavailable", "raw": raw.name if raw.is_file() else None, "geometry": geometry.get(theme)}
         try:
             if not raw.is_file() or theme not in geometry:
                 raise ValueError("Capture or native geometry is missing")
+            presentation = geometry[theme].get("presentation")
+            if presentation not in expected_presentations:
+                raise ValueError("Unexpected or missing native menu presentation")
+            row["presentation"] = presentation
             with Image.open(raw) as image:
                 if image.format != "PNG":
                     raise ValueError("The raw native capture is not a PNG")
@@ -153,19 +161,22 @@ def main():
                 if mobile:
                     popup = rectangle(geometry[theme].get("popup"))
                     if not within(popup, viewport):
-                        raise ValueError("The touch sheet extends outside the device viewport")
+                        raise ValueError("The native menu extends outside the device viewport")
                     for key in ("first", "last"):
                         if not within(rectangle(geometry[theme].get(key)), popup):
-                            raise ValueError("A menu endpoint is outside the touch sheet")
+                            raise ValueError("A menu endpoint is outside the native menu")
                     row["image"] = raw.name
                 else:
                     row["image"] = desktop_canvas(raw.name, geometry[theme], viewport)
+                    row["presentation"] = "anchored-below"
                     row["reference"] = "anchored-reference-candidate"
         except (KeyError, OSError, TypeError, ValueError) as error:
             row["reason"] = str(error)
             status = status or 1
-        if mobile:
-            note = "This device uses a touch sheet. The pinned shadcn open state is an anchored menu."
+        if mobile and row["presentation"]:
+            note = ("This device uses a touch sheet. The pinned shadcn open state is an anchored menu."
+                    if row["presentation"] == "touch-sheet"
+                    else "The anchored native menu is captured in the full device viewport.")
             row["reason"] = " ".join(filter(None, (row.get("reason"), note)))
         rows.append(row)
     report = {"schema_version": 1, "case": CASE, "canvas": CANVAS, "source": source,

@@ -1,11 +1,16 @@
-import { colorScheme, host, mount, setColorScheme, View } from "nsh";
+import { colorScheme, horizontalSizeClass, host, mount, platform, setColorScheme, View } from "nsh";
 import { DropdownMenuExample } from "nsh-foundation/native";
 
 function DropdownMenuFixture() {
+  // Keep this in step with nsh-base's menu presentation and use the live UIKit size class.
+  const regularIPad =
+    platform.os === "ios" && platform.idiom === "pad" && !platform.catalyst && horizontalSizeClass() === "regular";
+  const presentation = platform.desktop || regularIPad ? "anchored" : "touch-sheet";
+  const viewport = `visual-fixture-viewport-${colorScheme()}`;
   return (
     <View
       class="flex-1 items-center justify-center bg-background text-foreground"
-      testID={`visual-fixture-viewport-${colorScheme()}`}
+      testID={platform.os === "web" ? viewport : `${viewport}-${presentation}`}
     >
       <View class="shrink-0 items-start p-6" style={{ width: 384, height: 480 }} testID="visual-fixture-canvas">
         <DropdownMenuExample />
