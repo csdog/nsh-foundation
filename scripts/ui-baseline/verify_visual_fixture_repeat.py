@@ -62,14 +62,20 @@ def capture_row(platform, directory, row):
     name = f"nsh-{CASE}-{theme}.png" if platform == "web" else f"{theme}-window.png"
     require(row["image"] == name, f"Unexpected capture filename for {theme}")
     path = directory / name
+    if platform != "web":
+        require(row["raw"] == name, "Expected the original native window PNG")
+    validate_capture_geometry(platform, row, path)
+    return path
+
+
+def validate_capture_geometry(platform, row, path):
     with open_png(path) as image:
         if platform == "web":
             require(image.size == SIZE, "Web screenshot does not match the canvas")
             validate_anchored(web_bounds(row["trigger"]), web_bounds(row["menu"]))
-            return path
-        require(row["raw"] == name, "Expected the original native window PNG")
+            return
         geometry = row["geometry"]
-        require(geometry["theme"] == theme, "Native geometry theme differs from the capture")
+        require(geometry["theme"] == row["theme"], "Native geometry theme differs from the capture")
         viewport = rectangle(geometry["viewport"])
         x, y = scale_for(image, viewport)
         require(row["scale"] == {"x": x, "y": y}, "Reported native scale differs from the PNG")
@@ -84,12 +90,10 @@ def capture_row(platform, directory, row):
         else:
             require(row["presentation"] == "anchored-below" and geometry["presentation"] == "anchored"
                     and row["reference"] == "anchored-reference-candidate", "Invalid desktop menu presentation")
-            desktop_canvas(name, geometry, viewport)
-    return path
+            desktop_canvas(path.name, geometry, viewport)
 
 
-def capture_run(root, platform, source):
-    directory, report = artifact(root, platform)
+def validate_capture_report(report, platform, source):
     require(isinstance(report, dict) and report.get("source") == source
             and report.get("case") == CASE and report.get("platform") == platform
             and report.get("canvas") == CANVAS and report.get("shadcn") == FIXTURE["shadcn"],
@@ -103,13 +107,16 @@ def capture_run(root, platform, source):
                 "Unexpected native capture environment or missing device")
     captures = report["captures"]
     require(sorted(row["theme"] for row in captures) == sorted(THEMES), "Expected exactly one screenshot per theme")
-    images = {row["theme"]: capture_row(platform, directory, row) for row in captures}
-    return {**report, "captures": sorted(captures, key=lambda row: row["theme"])}, images
+    return {**report, "captures": sorted(captures, key=lambda row: row["theme"])}
 
 
-def shadcn_run(root, web):
-    directory = root / f"web-visual-fixture-report-{CASE}" / "shadcn" / "dropdown-menu"
-    provenance = read_json(directory / "provenance.json")
+def capture_run(root, platform, source):
+    directory, report = artifact(root, platform)
+    report = validate_capture_report(report, platform, source)
+    return report, {row["theme"]: capture_row(platform, directory, row) for row in report["captures"]}
+
+
+def validate_shadcn_provenance(directory, provenance, web):
     revision = FIXTURE["shadcn"]["revision"]
     require(provenance["fixture"] == CASE and provenance["sourceRevision"] == revision
             and provenance["fixtureSha256"] == digest(HERE / "visual-fixtures.json")
@@ -124,10 +131,17 @@ def shadcn_run(root, web):
     source_hashes = provenance["sourceSha256"]
     hashes = [source_hashes[DEMO], *source_hashes.values(), provenance["fontSha256"], provenance["runnerSha256"]]
     require(all(re.fullmatch(r"[0-9a-f]{64}", value) for value in hashes), "Incomplete shadcn source provenance")
-    images = {}
     for theme in THEMES:
         layout = provenance["measurements"][theme]
         validate_anchored(web_bounds(layout["trigger"]), web_bounds(layout["openPanel"]))
+
+
+def shadcn_run(root, web):
+    directory = root / f"web-visual-fixture-report-{CASE}" / "shadcn" / "dropdown-menu"
+    provenance = read_json(directory / "provenance.json")
+    validate_shadcn_provenance(directory, provenance, web)
+    images = {}
+    for theme in THEMES:
         name = f"{CASE}-{theme}.png"
         path = directory / name
         require(provenance["images"][name] == digest(path), f"The shadcn {theme} PNG does not match its provenance")
@@ -144,9 +158,7 @@ def same_android_host_environment(first, second):
     return a is not None and b is not None and a.groups() == b.groups()
 
 
-def compare(scope, first, second, report):
-    metadata, images = first
-    repeat_metadata, repeat_images = second
+def compare_metadata(scope, metadata, repeat_metadata, report):
     for key in sorted(metadata.keys() | repeat_metadata.keys()):
         before, after = metadata.get(key), repeat_metadata.get(key)
         if before == after:
@@ -157,6 +169,12 @@ def compare(scope, first, second, report):
             })
         else:
             report["mismatches"].append(f"{scope}: {key} differs")
+
+
+def compare(scope, first, second, report):
+    metadata, images = first
+    repeat_metadata, repeat_images = second
+    compare_metadata(scope, metadata, repeat_metadata, report)
     for theme in THEMES:
         left, right = images[theme], repeat_images[theme]
         with open_png(left) as a, open_png(right) as b:
