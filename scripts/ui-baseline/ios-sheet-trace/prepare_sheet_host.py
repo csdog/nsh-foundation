@@ -179,6 +179,8 @@ def main():
     parser.add_argument("--patch", type=Path, default=Path(__file__).with_name("nsh-0.7.0-sheet-motion-trace.patch"))
     parser.add_argument("--check", action="store_true", help="Check published inputs without extracting or running")
     parser.add_argument("--project", type=Path)
+    parser.add_argument("--foundation-revision", default="cd93e8db94239b12fbe149dd4b7abeb26997562b",
+                        help="Exact frozen descendant to use for an explicit diagnostic harness")
     parser.add_argument("--cargo", default="cargo")
     parser.add_argument("--receipt", type=Path, help="Create an attempt manifest even if the diagnostic test fails")
     parser.add_argument("--temp-root", type=Path, default=Path("/tmp"))
@@ -198,8 +200,11 @@ def main():
     if not (project / "nsh.json").is_file():
         parser.error("--project must name the app's NSH workspace")
     foundation = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip()
-    if foundation != "cd93e8db94239b12fbe149dd4b7abeb26997562b":
-        parser.error("--project must be a disposable checkout at the pinned cd93e8d revision")
+    base = "cd93e8db94239b12fbe149dd4b7abeb26997562b"
+    if foundation != opts.foundation_revision or subprocess.run(
+        ["git", "merge-base", "--is-ancestor", base, foundation], cwd=project,
+    ).returncode:
+        parser.error("--project must be a disposable checkout at the exact frozen Foundation revision")
     if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=project).returncode:
         parser.error("--project contains tracked changes to the pinned Foundation source")
     if receipt_output.exists() or not receipt_output.parent.is_dir():

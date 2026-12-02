@@ -13,14 +13,14 @@ Stage a disposable clean Foundation checkout of this diagnostic branch. Use an e
 ```sh
 python3 -B "$probe/prepare_sheet_host.py" --archive "$crate" --check
 python3 -B "$probe/prepare_sheet_host.py" --archive "$crate" --project "$checkout" \
-    --receipt "$evidence/host.json" -- \
+    --foundation-revision "$frozen_sha" --receipt "$evidence/host.json" -- \
     python3 -B scripts/ui-baseline/native_motion.py --platform ios --device "$udid" \
-        --case sheet-close --ios-sheet-codecs --output "$evidence"
+        --case sheet-close --ios-sheet-codecs --ios-sheet-trace --output "$evidence"
 ```
 
 Both codec fixtures run the existing native close action in one generated host build. `host.json` is written even when a successfully built command exits due to the existing recorder/pose gate. Keep that exit code plus both native output folders intact.
 
-The wrapper does not automatically copy simulator files. For the first live check, resolve `xcrun simctl get_app_container "$udid" com.longbridge.nsh.host data` for the selected device. Read only regular files from its `tmp` directory matching `nsh-ios-sheet-trace-<host.json trace_nonce>-<pid>.ready` and `...csv`. The next harness stage can reuse P3's container and fresh-live-PID lookup at the existing per-codec `ready.png` marker before calling the recorder. A new PID per codec is required to bind each trace reliably. CSV PID, window and scene must match its ready receipt, and the ready receipt must carry the exact nonce. Keep the two files as native-source sidecars and keep both deployment identity and original test evidence. A failed/ambiguous pairing stays inconclusive. Ordering files by modification time alone is insufficient.
+Before each existing simctl recorder starts, the optional archive matches a single fresh live host PID by the launch nonce and the ready screenshot's filesystem interval. It verifies the process executable name and pins the simulator app temporary directory with its original descriptor. On completion it reads that PID's original native CSV from that descriptor, verifies the window/scene identity against the saved ready receipt, and saves both files as-is. Each trial records the device, nonce, PID, window, scene and copy hashes in `presentation-trace.json`. Binding and archival failures produce a diagnostic reason. The sidecar cannot alter capture status, frame selection or comparison thresholds. The first macOS run still needs to verify filesystem timing, temporary directory visibility, and the native process name on the runner.
 
 ## What the trace measures
 

@@ -742,9 +742,19 @@ def main():
     available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
     parser.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
+    parser.add_argument("--ios-sheet-trace", action="store_true",
+                        help="Archive the opt-in presentation sidecar from the verified iOS diagnostic host")
     parser.add_argument("--ios-sheet-codecs", action="store_true", help="Record fixed iOS Sheet closing with H.264 and HEVC in one build")
     args = parser.parse_args()
     selected = selected_cases(CASES, args.case)
+    trace_archive = None
+    trace_reports = set()
+    if args.ios_sheet_trace:
+        nonce = os.environ.get("SIMCTL_CHILD_NSH_IOS_SHEET_TRACE", "")
+        if not args.ios_sheet_codecs or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+            parser.error("--ios-sheet-trace requires --ios-sheet-codecs and the verified host launcher")
+        from ios_sheet_archive import ERRORS as trace_errors, REPORT as trace_report, SheetArchive
+        trace_archive = SheetArchive(args.device, nonce, time.time_ns())
     output = args.output.resolve() / args.platform
     codecs = {}
     if args.ios_sheet_codecs:
@@ -789,8 +799,8 @@ def main():
     failures = []
     unusable = []
     transport_exit = None
+    pending = set(selected)
     try:
-        pending = set(selected)
         while pending:
             ready = sorted(component for component in pending if (folders[component] / "ready.png").is_file())
             if not ready:
@@ -801,6 +811,14 @@ def main():
                 continue
             for component in ready:
                 pending.remove(component)
+                folder = folders[component]
+                lock = None
+                if trace_archive is not None:
+                    state = trace_archive.attempt(component)
+                    try:
+                        lock = trace_archive.bind(folder, state)
+                    except trace_errors as error:
+                        state["reason"] = f"Unbound before recording: {error}"
                 try:
                     raw, start = record(args.platform, args.device, folders[component], runner,
                                         ios_codec=codecs.get(component, "h264"), ios_fixture=component)
@@ -809,6 +827,18 @@ def main():
                     unusable.append(f"{component}: {error}")
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                     failures.append(f"{component} recording: {error}")
+                finally:
+                    if trace_archive is not None:
+                        if lock is not None:
+                            try:
+                                trace_archive.archive(folder, state, lock)
+                            except trace_errors as error:
+                                state["reason"] = f"Bound native trace unavailable or unverified: {error}"
+                        try:
+                            trace_archive.write(folder, state)
+                            trace_reports.add(component)
+                        except OSError as error:
+                            print(f"{component} presentation report could not be saved: {error}", file=sys.stderr)
         if runner.wait(timeout=30):
             if args.platform == "android":
                 transport_exit = android_transport_exit(junit, selected, failures, args.device)
@@ -820,6 +850,15 @@ def main():
             else:
                 failures.append("Native gesture assertions failed")
     finally:
+        if trace_archive is not None:
+            for case in pending:
+                state = trace_archive.attempt(case)
+                state["reason"] = "Fixture never reached the native ready checkpoint"
+                try:
+                    trace_archive.write(folders[case], state)
+                    trace_reports.add(case)
+                except OSError as error:
+                    print(f"{case} presentation report could not be saved: {error}", file=sys.stderr)
         if runner.poll() is None:
             runner.terminate()
             runner.wait(timeout=30)
@@ -897,6 +936,11 @@ def main():
                 path = folder / file
                 if path.is_file():
                     report.append(f"- [{fixture} {label}]({path.relative_to(output).as_posix()})")
+    if trace_reports:
+        report.extend(["", "## iOS Sheet presentation sidecars", ""])
+        for case in sorted(trace_reports):
+            path = (folders[case] / trace_report).relative_to(output).as_posix()
+            report.append(f"- [{case} diagnostic archive]({path})")
     selected_batch = set(selected)
     if (args.platform == "android" and sys.platform == "linux"
             and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)
