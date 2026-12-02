@@ -21,15 +21,24 @@ def pose(shade, panel=None, edge=None):
     return image
 
 
+def detached_stripe(luma):
+    image = pose(214, 216, 350)
+    draw = ImageDraw.Draw(image)
+    for percent in (24, 32, 53, 65):
+        y = HEIGHT * percent // 100
+        draw.rectangle((139, y, 143, y), fill=luma)
+    return image
+
+
 class SheetOpeningPose(unittest.TestCase):
-    def select(self, first, second, *, order=((1, 1), (2, 2)), stable=3):
+    def select(self, first, second, *, order=((1, 1), (2, 2)), stable=3, require_connected=False):
         with TemporaryDirectory() as folder:
             names = []
             for index, image in enumerate((pose(254), first, second, pose(174, 254, 100))):
                 path = Path(folder) / f"{index}.png"
                 image.save(path)
                 names.append(path)
-            return android_sheet_opening_panel(names, 0, 3, order, 1, stable)
+            return android_sheet_opening_panel(names, 0, 3, order, 1, stable, require_connected=require_connected)
 
     def test_weak_motion_uses_capture_fade_to_choose_midpoint(self):
         self.assertEqual(self.select(pose(238, 240, 142), pose(222, 224, 139)), 2)
@@ -52,18 +61,21 @@ class SheetOpeningPose(unittest.TestCase):
 
     def test_bright_stripe_with_detached_fill_is_not_a_panel(self):
         early = pose(238, 240, 142)
-        detached = pose(214, 216, 350)
-        draw = ImageDraw.Draw(detached)
-        for percent in (24, 32, 53, 65):
-            y = HEIGHT * percent // 100
-            draw.rectangle((139, y, 142, y), fill=216)
-        self.assertIsNone(self.select(early, detached))
+        self.assertIsNone(self.select(early, detached_stripe(216)))
 
         # Global fill can still look sufficient with a large gap after the
         # initial stripe. The panel needs to be connected to the edge.
         interrupted = pose(214, 216, 139)
         ImageDraw.Draw(interrupted).rectangle((145, 0, 165, HEIGHT - 1), fill=214)
         self.assertIsNone(self.select(early, interrupted))
+
+    def test_new_check_rejects_strong_detached_stripe_without_changing_old_selection(self):
+        for luma in (218, 219, 222):
+            with self.subTest(luma=luma):
+                stripe = detached_stripe(luma)
+                self.assertEqual(self.select(pose(238), stripe), 2)
+                self.assertIsNone(self.select(pose(238), stripe, require_connected=True))
+                self.assertEqual(self.select(pose(218, 224, 142), stripe, require_connected=True), 1)
 
 
 def samples(*times):
@@ -91,7 +103,7 @@ class RecordedSheetOpening(unittest.TestCase):
             recording(folder, [pose(254), pose(214), pose(174, 254, 100)], timeline)
             with patch("native_motion.original_video_samples", return_value=timeline):
                 self.assertEqual(sheet_opening_gap(folder), 0.220)
-                self.assertEqual(recorded_android_sheet_opening(folder), (None, 0.033))
+                self.assertEqual(recorded_android_sheet_opening(folder), (None, False, 0.033))
 
     def test_gap_uses_original_adjacent_opening_frames_and_selected_png(self):
         timeline = samples("0.000000", "0.200000", "0.300000", "0.319000")
@@ -100,7 +112,7 @@ class RecordedSheetOpening(unittest.TestCase):
             poses = [pose(254), pose(240), pose(234), pose(174, 254, 100)]
             self.assertGreaterEqual(recording(folder, poses, timeline), 2)
             with patch("native_motion.original_video_samples", return_value=timeline):
-                self.assertEqual(recorded_android_sheet_opening(folder), (None, 0.100))
+                self.assertEqual(recorded_android_sheet_opening(folder), (None, False, 0.100))
                 self.assertIsNone(sheet_opening_gap(folder))
                 (folder / "opening.png").write_bytes((folder / "settled.png").read_bytes())
                 self.assertIsNone(recorded_android_sheet_opening(folder))
@@ -121,8 +133,10 @@ class RecordedSheetOpening(unittest.TestCase):
         timeline = samples("0.000000", "0.200000", "0.300000", "0.319000")
         first_poses = [pose(254), pose(240), pose(234), pose(174, 254, 100)]
         physical_poses = [pose(254), pose(240), pose(218, 220, 140), pose(174, 254, 100)]
+        different_connected_pose = [pose(254), pose(224, 226, 140), detached_stripe(222), pose(174, 254, 100)]
         for require_panel, repeat_poses, allowed in (
-                (False, first_poses, True), (True, first_poses, False), (True, physical_poses, True)):
+                (False, first_poses, True), (True, first_poses, False), (True, physical_poses, True),
+                (True, different_connected_pose, False)):
             with self.subTest(require_panel=require_panel, allowed=allowed), TemporaryDirectory() as temp:
                 output = Path(temp)
                 evidence = output / "evidence"
@@ -138,6 +152,10 @@ class RecordedSheetOpening(unittest.TestCase):
                     repeat = evidence / "repeat/android"
                     recording(repeat / "sheet", repeat_poses, timeline)
                     (repeat / "native-test.xml").write_text("retry result")
+                    if repeat_poses is different_connected_pose:
+                        observed = recorded_android_sheet_opening(repeat / "sheet")
+                        self.assertEqual(observed.connected, 1)
+                        self.assertFalse(observed.selected_is_connected)
                     return runner
 
                 with (patch("native_motion.subprocess.Popen", side_effect=capture) as launch,

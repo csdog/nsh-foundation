@@ -14,6 +14,7 @@ import subprocess
 import sys
 from tempfile import mkdtemp
 import time
+from typing import NamedTuple
 import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
@@ -278,7 +279,7 @@ def nested_ios_release(folder, names, samples, decoded, read_frame, inner_index)
     return distinct_changes(decoded[begin:held_index + 1])
 
 
-def faint_android_sheet_edge(frame, search_start, rest_edge, shade):
+def connected_android_sheet_edge(frame, search_start, rest_edge, shade):
     gray = frame.convert("L")
     width, height = gray.size
     span = max(2, width // 100)
@@ -302,7 +303,7 @@ def faint_android_sheet_edge(frame, search_start, rest_edge, shade):
     return max(edges) - min(edges) <= span
 
 
-def android_sheet_opening_panel(names, begin, end, candidates, onset, stable):
+def android_sheet_opening_panel(names, begin, end, candidates, onset, stable, *, require_connected=False):
     # The right-hand phone Sheet starts near a quarter of the viewport.
     with Image.open(names[begin]) as closed, Image.open(names[end]) as opened:
         search_start = opened.width // 5
@@ -317,7 +318,8 @@ def android_sheet_opening_panel(names, begin, end, candidates, onset, stable):
             with Image.open(names[index]) as frame:
                 shade, panel, edge = sheet_pose(frame, search_start, edge_contrast=contrast)
                 if (edge is not None and rest_edge < edge < frame.width // 2
-                        and dark < shade < light and shade < panel < solid_panel):
+                        and dark < shade < light and shade < panel < solid_panel
+                        and (not require_connected or connected_android_sheet_edge(frame, search_start, rest_edge, shade))):
                     return index
     # The weakest panel edges must agree across all four rows. Restrict this
     # fallback to the central backdrop transition, measured from this capture.
@@ -327,7 +329,7 @@ def android_sheet_opening_panel(names, begin, end, candidates, onset, stable):
             shade, panel, _ = sheet_pose(frame, search_start)
             progress = (light - shade) / (light - dark)
             if (0.25 <= progress <= 0.75 and shade + 2 <= panel < solid_panel
-                    and faint_android_sheet_edge(frame, search_start, rest_edge, shade)):
+                    and connected_android_sheet_edge(frame, search_start, rest_edge, shade)):
                 faint.append((abs(progress - 0.5), index))
     # The existing candidate order breaks ties between equally dim backdrops.
     return min(faint, key=lambda result: result[0])[1] if faint else None
@@ -658,6 +660,12 @@ def sheet_opening_gap(folder):
         return None
 
 
+class RecordedAndroidSheetOpening(NamedTuple):
+    connected: int | None
+    selected_is_connected: bool
+    gap: float
+
+
 def recorded_android_sheet_opening(folder):
     """Recheck the physical checkpoint and cadence using the existing capture."""
     try:
@@ -665,13 +673,23 @@ def recorded_android_sheet_opening(folder):
         _, pts = sheet_original_pts(folder, names)
         decoded = [comparable(name) for name in names]
         begin, end, candidates, middle, onset, stable = sheet_checkpoints(folder, decoded, "opening")
-        panel = android_sheet_opening_panel(names, begin, end, candidates, onset, stable)
-        expected = middle if panel is None else panel
+        expected = middle
+        if distinct_changes(decoded[onset - 1:stable + 1]) >= 2 and len(candidates) > 1:
+            panel = android_sheet_opening_panel(names, begin, end, candidates, onset, stable)
+            if panel is not None:
+                expected = panel
         if (folder / "opening.png").read_bytes() != names[expected].read_bytes():
             return None
+        connected = android_sheet_opening_panel(names, begin, end, candidates, onset, stable, require_connected=True)
+        selected_is_connected = connected == expected
+        if connected is not None and not selected_is_connected:
+            chosen = [(score, index) for score, index in candidates if index == expected]
+            selected_is_connected = android_sheet_opening_panel(
+                names, begin, end, chosen, onset, stable, require_connected=True,
+            ) is not None
         # ffprobe reports original PTS to six decimal places.
         gap = max(round(pts[index + 1] - pts[index], 6) for index in range(onset, stable))
-        return panel, gap
+        return RecordedAndroidSheetOpening(connected, selected_is_connected, gap)
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         return None
 
@@ -710,7 +728,7 @@ def recapture_sheet(output, device, evidence, sibling_cases, *, require_panel=Fa
         raise RuntimeError("Sheet follow-up did not record a passing native test")
     if require_panel:
         retry_opening = recorded_android_sheet_opening(retry / "sheet")
-        if retry_opening is None or retry_opening[0] is None:
+        if retry_opening is None or not retry_opening.selected_is_connected:
             raise RuntimeError("Sheet follow-up did not record a verified moving panel in its opening checkpoint")
     for phase in ("before", "settled"):
         with Image.open(initial / "sheet" / f"{phase}.png") as first, Image.open(retry / "sheet" / f"{phase}.png") as second:
@@ -903,8 +921,8 @@ def main():
                           f"PTS gap of {gap * 1000:.3f} ms.")
         elif motion_counts["sheet"] >= 2 and not failures:
             opening = recorded_android_sheet_opening(output / "sheet")
-            if opening is not None and opening[0] is None and opening[1] >= SHEET_RETRY_PTS_GAP:
-                gap = opening[1]
+            if opening is not None and opening.connected is None and opening.gap >= SHEET_RETRY_PTS_GAP:
+                gap = opening.gap
                 require_panel = True
                 reason = ("No opening frame showed a verified moving panel, and adjacent original frames in "
                           f"the opening interval were {gap * 1000:.3f} ms apart.")
