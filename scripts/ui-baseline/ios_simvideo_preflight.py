@@ -24,6 +24,9 @@ WIDTH, HEIGHT = 1320, 2868
 SAMPLE_WIDTH, SAMPLE_HEIGHT = 96, 160
 SAMPLE_SIZE = SAMPLE_WIDTH * SAMPLE_HEIGHT
 CONTROL_ERROR = 12
+REFERENCE_EDGE = 20
+OBSERVED_EDGE = 14
+EDGE_MATCH_FRACTION = 0.70
 
 
 def check_binary(binary):
@@ -82,6 +85,29 @@ def original_timeline(data):
     return stream, frames
 
 
+def settings_content_edges(light, dark):
+    # Keep the Settings list body and leave out system bars and bottom gestures.
+    matches = []
+    for y in range(28, 144):
+        for x in range(8, 87):
+            point = y * SAMPLE_WIDTH + x
+            for stride in (1, SAMPLE_WIDTH):
+                light_edge = light[point + stride] - light[point]
+                dark_edge = dark[point + stride] - dark[point]
+                if min(abs(light_edge), abs(dark_edge)) >= REFERENCE_EDGE:
+                    matches.append((point, stride, 1 if light_edge > 0 else -1, 1 if dark_edge > 0 else -1))
+    rows = {point // SAMPLE_WIDTH // 12 for point, stride, _, _ in matches if stride == SAMPLE_WIDTH}
+    if len(matches) < 32 or len(rows) < 3:
+        raise ValueError("Native Settings references lack shared foreground or row edges in the content area")
+    return matches
+
+
+def retained_settings_edges(image, matches, *, dark):
+    retained = sum((image[point + stride] - image[point]) * (dark_sign if dark else light_sign) >= OBSERVED_EDGE
+                   for point, stride, light_sign, dark_sign in matches)
+    return retained / len(matches)
+
+
 def matching_controls(raw, frames, light, dark):
     if len(light) != SAMPLE_SIZE or len(dark) != SAMPLE_SIZE:
         raise ValueError("Stock Settings screenshots are missing their control pixels")
@@ -90,16 +116,24 @@ def matching_controls(raw, frames, light, dark):
         raise ValueError("The native control screenshots do not show a visible light-to-dark transition")
     if len(raw) != len(frames) * SAMPLE_SIZE:
         raise ValueError("Decoded samples and original PTS do not agree")
+    content = settings_content_edges(light, dark)
     light_frame = None
     for index, frame in enumerate(frames):
         image = raw[index * SAMPLE_SIZE:(index + 1) * SAMPLE_SIZE]
         to_light, to_dark = mean_difference(image, light), mean_difference(image, dark)
         if light_frame is None and to_light <= CONTROL_ERROR and to_dark >= contrast - CONTROL_ERROR:
-            light_frame = {"index_zero_based": index, "original_pts_seconds": frame["pts_time"], "mean_luma_error": to_light}
+            retained = retained_settings_edges(image, content, dark=False)
+            if retained >= EDGE_MATCH_FRACTION:
+                light_frame = {"index_zero_based": index, "original_pts_seconds": frame["pts_time"],
+                               "mean_luma_error": to_light, "settings_content_edge_fraction": round(retained, 4)}
         elif light_frame is not None and to_dark <= CONTROL_ERROR and to_light >= contrast - CONTROL_ERROR:
-            return {"light": light_frame, "dark": {"index_zero_based": index,
-                    "original_pts_seconds": frame["pts_time"], "mean_luma_error": to_dark},
-                    "control_endpoints_mean_luma_difference": contrast}
+            retained = retained_settings_edges(image, content, dark=True)
+            if retained >= EDGE_MATCH_FRACTION:
+                return {"light": light_frame, "dark": {"index_zero_based": index,
+                        "original_pts_seconds": frame["pts_time"], "mean_luma_error": to_dark,
+                        "settings_content_edge_fraction": round(retained, 4)},
+                        "control_endpoints_mean_luma_difference": contrast,
+                        "shared_settings_content_edges": len(content)}
     raise ValueError("Original video does not contain the independent light and dark Settings control in order")
 
 
