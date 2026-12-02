@@ -18,6 +18,11 @@ ACTIVITY = f"{HOST_PACKAGE}/com.longbridge.nsh.DevActivity"
 ANR = f"Application Not Responding: {LAUNCHER}"
 MANAGED = ["adb", "-s", "emulator-5554"]
 BUDGET_SECONDS = 8
+INPUT_HEADER = b"INPUT MANAGER (dumpsys input)\n"
+BUFFERED_INPUT_DUMP = (
+    "set -e; snapshot=$(mktemp /data/local/tmp/nsh-sheet-input.XXXXXXXX); "
+    "trap 'rm -f \"$snapshot\"' EXIT; dumpsys -T 1200 input > \"$snapshot\"; cat \"$snapshot\""
+)
 
 
 @dataclass(frozen=True)
@@ -73,7 +78,7 @@ def recover_launcher(adb, folder, obscured, before_input, check_visibility, log)
         raise ValueError("Launcher recovery requires the managed fixture before recording or input")
     deadline = time.monotonic() + BUDGET_SECONDS
     receipt = {"status": "unverified", "force_stop_attempted": False,
-               "force_stop_confirmed": False, "focus_confirmations": 0}
+               "force_stop_confirmed": False, "focus_confirmations": 0, "input_transport": "direct"}
 
     def bound(limit):
         remaining = deadline - time.monotonic()
@@ -95,7 +100,23 @@ def recover_launcher(adb, folder, obscured, before_input, check_visibility, log)
         return data.decode()
 
     def snapshot(name):
-        input_dump = archive(f"{name}-input", "dumpsys", "input")
+        if receipt["input_transport"] == "direct":
+            try:
+                input_dump = archive(f"{name}-input", "dumpsys", "input")
+            except subprocess.CalledProcessError as error:
+                partial = error.output or b""
+                # One original hosted attempt lost exactly the first dumpsys buffer.
+                # Keep those bytes and use a regular file for the service's stdout.
+                if (name != "before" or error.returncode != 255 or len(partial) != 4096
+                        or not partial.startswith(INPUT_HEADER) or partial.endswith(b"\n")):
+                    raise
+                receipt["input_transport"] = "buffered-after-partial-direct-dump"
+        if receipt["input_transport"] != "direct":
+            input_dump = archive(f"{name}-input-buffered", BUFFERED_INPUT_DUMP)
+            if (not input_dump.startswith(INPUT_HEADER.decode()) or not input_dump.endswith("\n")
+                    or "\nInput Manager Service (Java) State:\n" not in input_dump
+                    or "DUMP TIMEOUT" in input_dump or "Failed to " in input_dump):
+                raise ValueError("Incomplete buffered InputDispatcher snapshot")
         wm_dump = archive(f"{name}-wm", "dumpsys", "window")
         return confirmed_windows(input_dump, wm_dump)
 
