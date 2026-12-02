@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 import mobile_sheet_diagnostic as sheet
 
@@ -86,22 +86,46 @@ class SheetRecorder(unittest.TestCase):
         with TemporaryDirectory() as temp:
             folder = Path(temp)
             raw = folder / "gesture.mp4"
-            before = Image.new("RGB", (100, 160), "#eeeeee")
-            settled = before.copy()
-            ImageDraw.Draw(settled).rectangle((45, 65, 68, 72), fill="#222222")
-            before.save(folder / "before.png")
+            blank = Image.new("RGB", (400, 800), "#f5f5f5")
+            trigger = blank.copy()
+            trigger_draw = ImageDraw.Draw(trigger)
+            trigger_draw.rounded_rectangle((133, 365, 267, 397), radius=10, outline="#777777")
+            trigger_draw.text((200, 380), "Open Sheet", fill="#222222", anchor="mm",
+                              font=ImageFont.load_default(size=18))
+            before, settled = trigger.copy(), trigger.copy()
+            draw = ImageDraw.Draw(before)
+            font = ImageFont.load_default(size=24)
+            ready_area = draw.textbbox((200, 426), "Ready", font=font, anchor="mm")
+            draw.text((200, 426), "Ready", fill="#222222", font=font, anchor="mm")
+            ImageDraw.Draw(settled).text((200, 426), "Cycle completed after panel layout",
+                                         fill="#222222", font=font, anchor="mm")
+            left, top, right, bottom = ready_area
+            points = (left, top, right - left, bottom - top, before.width, before.height)
+            before_path = folder / ("before_" + "_".join(str(p * 1000) for p in points) + ".png")
+            before.save(before_path)
             settled.save(folder / "settled.png")
             # Recorder activity at the left is ignored.
             frame = before.copy()
-            ImageDraw.Draw(frame).rectangle((0, 20, 18, 120), fill="#111111")
-            for image, expected in ((frame, "observed"), (settled, "unverified")):
+            ImageDraw.Draw(frame).rectangle((0, 20, 36, 330), fill="#111111")
+            for image, codec, expected in ((frame, "JPEG", "observed"), (settled, "PNG", "unverified"),
+                                           (blank, "PNG", "unverified"), (trigger, "PNG", "unverified")):
                 packet = BytesIO()
-                image.save(packet, format="PNG")
+                image.save(packet, format=codec, quality=55)
                 with patch.object(sheet.subprocess, "check_output", return_value=packet.getvalue()):
-                    self.assertEqual(sheet.closed_before(raw)["status"], expected)
-            before.save(folder / "settled.png")
+                    with self.subTest(image=expected, codec=codec):
+                        outcome = sheet.closed_before(raw)
+                        self.assertEqual(outcome["status"], expected)
+                        if image in (blank, trigger):
+                            self.assertEqual(outcome["retained_ready_ink_fraction"], 0.0)
+            trigger.save(before_path)
+            packet = BytesIO()
+            before.save(packet, format="PNG")
             with patch.object(sheet.subprocess, "check_output", return_value=packet.getvalue()):
-                with self.assertRaisesRegex(ValueError, "outside the marker"):
+                with self.assertRaisesRegex(ValueError, "lacks positive Ready"):
+                    sheet.closed_before(raw)
+                before.save(before_path)
+                before_path.rename(folder / "before_0_0_1_1_400000_800000.png")
+                with self.assertRaisesRegex(ValueError, "outside the central closed fixture"):
                     sheet.closed_before(raw)
 
     def test_archive_retains_bytes_on_transport_failure(self):
@@ -182,6 +206,12 @@ class SheetRecorder(unittest.TestCase):
             self.assertEqual((report["capture_status"], report["motion_status"]), ("failed", "unverified"))
 
     def test_bad_ordinary_analysis_preserves_later_trials_and_fails_report(self):
+        for error in (ValueError("duplicate original PTS"), Image.DecompressionBombError("unsafe frame"),
+                      Image.DecompressionBombWarning("unsafe native PNG dimensions")):
+            with self.subTest(error=error):
+                self.assert_later_trials_retained(error)
+
+    def assert_later_trials_retained(self, error):
         with TemporaryDirectory() as temp:
             folder = Path(temp)
             runner = Mock(poll=Mock(side_effect=(0,)), wait=Mock(return_value=0))
@@ -195,16 +225,21 @@ class SheetRecorder(unittest.TestCase):
 
             def analyze(raw):
                 events.append(("analyze", raw.parent.name))
-                if raw.parent.name.endswith("ordinary"):
-                    raise ValueError("duplicate original PTS")
+                if raw.parent.name.endswith("ordinary") and isinstance(error, ValueError):
+                    raise error
                 return {"frames": 3, "first_original_pts_seconds": "0.000000"}
+
+            def verify(raw):
+                if raw.parent.name.endswith("ordinary"):
+                    raise error
+                return {"status": "observed"}
 
             with (patch.object(sheet.subprocess, "Popen", return_value=runner) as processes,
                   patch.object(sheet, "wait_ready"),
                   patch.object(sheet, "ios_recorder_status", side_effect=lambda trial: trial / "status.txt"),
                   patch.object(sheet, "record_android", side_effect=record),
                   patch.object(sheet, "analyze_timestamps", side_effect=analyze),
-                  patch.object(sheet, "closed_before", return_value={"status": "observed"}),
+                  patch.object(sheet, "closed_before", side_effect=verify),
                   patch.object(sheet, "revision", return_value="source")):
                 self.assertEqual(sheet.capture("android", "emulator-test", folder), 1)
                 processes.assert_called_once()
@@ -213,7 +248,7 @@ class SheetRecorder(unittest.TestCase):
                              + [("analyze", trial) for trial in ordered])
             report = json.loads((folder / "report.json").read_text())
             self.assertEqual((report["capture_status"], report["motion_status"]), ("failed", "unverified"))
-            self.assertEqual(report["video"]["ordinary"]["analysis_error"], "duplicate original PTS")
+            self.assertEqual(report["video"]["ordinary"]["analysis_error"], str(error))
             self.assertEqual(report["video"]["reverse"]["closed_before"]["status"], "observed")
             self.assertEqual(report["video"]["reduced"]["closed_before"]["status"], "observed")
             for trial in ordered:

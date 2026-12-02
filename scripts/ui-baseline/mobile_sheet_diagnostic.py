@@ -10,6 +10,7 @@ import re
 import select
 from shlex import join, quote
 import signal
+from statistics import median
 import subprocess
 import sys
 from tempfile import mkdtemp
@@ -27,7 +28,9 @@ from run import Case, ROOT, capture_native, revision
 
 MODES = ("ordinary", "reverse", "reduced")
 CAPTURE_ERRORS = (OSError, RuntimeError, ValueError, ArithmeticError, KeyError, subprocess.SubprocessError)
+ANALYSIS_ERRORS = (*CAPTURE_ERRORS, Image.DecompressionBombError, Image.DecompressionBombWarning)
 PNG_END = b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
+BEFORE_CAPTION = re.compile(r"before_" + "_".join([r"(\d{1,7})"] * 6) + r"\.png")
 
 
 def native_cases(output):
@@ -63,20 +66,66 @@ def analyze_timestamps(raw):
             "largest_clip_gap_ms": float(max(b - a for a, b in zip(pts, pts[1:])) * 1000)}
 
 
+def ready_caption_regions(path, before, observed):
+    match = BEFORE_CAPTION.fullmatch(path.name)
+    if match is None:
+        raise ValueError("Missing geometry bound to the original native Ready screenshot")
+    x, y, w, h, vw, vh = (int(value) / 1000 for value in match.groups())
+    width, height = before.size
+    if (not 0 < vw or not 0 < vh or not 0 < w <= vw / 4 or not 0 < h <= vh / 10
+            or not 0.40 <= (x + w / 2) / vw <= 0.60 or not 0.42 <= (y + h / 2) / vh <= 0.72):
+        raise ValueError("Native Ready geometry is outside the central closed fixture")
+    scale = width / vw
+    ow, oh = observed.size
+    if (not 0.5 <= scale <= 6 or abs(vh * scale - height) > height * 0.12
+            or abs((ow / width) / (oh / height) - 1) > 0.02):
+        raise ValueError("Original video and native Ready viewport have incompatible geometry")
+    pad = max(2, round(5 * scale))
+    left, top, right, bottom = (round(value * scale) for value in (x, y, x + w, y + h))
+    roi = left - pad, top - pad, right + pad, bottom + pad
+    if (right <= left or bottom <= top or not width / 5 <= roi[0] < roi[2] <= width
+            or not height / 12 <= roi[1] < roi[3] <= height * 11 / 12):
+        raise ValueError("Native Ready pixels are outside the marker-free content")
+    if observed.size != before.size:
+        observed = observed.resize(before.size, Image.Resampling.BILINEAR)
+    return before.crop(roi).convert("L"), observed.crop(roi).convert("L"), roi
+
+
+def ready_ink(image, contrast):
+    width, height = image.size
+    pixels = image.tobytes()
+    boundary = pixels[:width] + pixels[-width:] + pixels[width:-width:width] + pixels[2 * width - 1:-width:width]
+    backdrop = median(boundary)
+    flat = backdrop >= 160 and sum(abs(value - backdrop) <= 8 for value in boundary) >= len(boundary) * 0.9
+    return backdrop, {i for i, value in enumerate(pixels) if backdrop - value >= contrast}, flat
+
+
 def closed_before(raw):
+    anchors = list(raw.parent.glob("before_*.png"))
+    if len(anchors) != 1:
+        raise ValueError("Expected one original native screenshot bound to the Ready caption")
     first = subprocess.check_output([
         "ffmpeg", "-v", "error", "-i", str(raw), "-map", "0:v:0", "-frames:v", "1",
         "-f", "image2pipe", "-c:v", "png", "pipe:1",
     ], timeout=15)
 
-    def content(source):
-        with Image.open(source) as image:
-            # Exclude the recorder marker strip and the system bars.
-            width, height = image.size
-            return image.crop((width // 5, height // 12, width, height * 11 // 12)).resize((96, 160)).convert("L")
+    def content(image):
+        # Exclude the recorder marker strip and the system bars.
+        width, height = image.size
+        return image.crop((width // 5, height // 12, width, height * 11 // 12)).resize((96, 160)).convert("L")
 
-    before, settled = (content(raw.with_name(f"{phase}.png")) for phase in ("before", "settled"))
-    observed = content(BytesIO(first))
+    with Image.open(anchors[0]) as before_png, Image.open(raw.with_name("settled.png")) as settled_png, \
+            Image.open(BytesIO(first)) as video_frame:
+        native_label, observed_label, roi = ready_caption_regions(anchors[0], before_png, video_frame)
+        before, settled, observed = map(content, (before_png, settled_png, video_frame))
+    native_backdrop, native_ink, native_flat = ready_ink(native_label, 40)
+    if not native_flat:
+        raise ValueError("Native Ready caption lacks a flat light local backdrop")
+    label_pixels = native_label.width * native_label.height
+    if not max(8, label_pixels * 0.01) <= len(native_ink) <= label_pixels * 0.45:
+        raise ValueError("Native before screenshot lacks positive Ready caption ink")
+    observed_backdrop, observed_ink, observed_flat = ready_ink(observed_label, 32)
+    retained = len(native_ink & observed_ink) / len(native_ink)
     witness = ImageChops.difference(before, settled).point(lambda value: 255 if value > 24 else 0)
     count = witness.histogram()[255]
     if count < 8:
@@ -85,8 +134,14 @@ def closed_before(raw):
     final_error = ImageChops.difference(observed, settled)
     pre = ImageStat.Stat(initial_error, witness).mean[0]
     post = ImageStat.Stat(final_error, witness).mean[0]
-    evidence = {"witness_pixels": count, "first_to_before_luma": round(pre, 3),
+    evidence = {"native_before": anchors[0].name, "ready_caption_roi": roi, "native_ready_ink_pixels": len(native_ink),
+                "retained_ready_ink_fraction": round(retained, 4),
+                "ready_backdrop_luma": [native_backdrop, observed_backdrop],
+                "original_ready_backdrop_flat": observed_flat,
+                "witness_pixels": count, "first_to_before_luma": round(pre, 3),
                 "first_to_settled_luma": round(post, 3)}
+    if not observed_flat or retained < 0.70 or abs(native_backdrop - observed_backdrop) > 18:
+        return {**evidence, "status": "unverified", "reason": "Original first frame does not retain the native Ready caption"}
     if ImageStat.Stat(initial_error).mean[0] > SCREEN_MATCH_LIMIT or pre + 6 >= post:
         return {**evidence, "status": "unverified", "reason": "Original first frame does not show the native pre-input state"}
     return {**evidence, "status": "observed"}
@@ -269,7 +324,7 @@ def capture(platform, device, output):
                 result["closed_before"] = {"original_pts_seconds": result["first_original_pts_seconds"], **evidence}
                 if evidence["status"] != "observed":
                     failures.append(f"{mode} original pre-input evidence: {evidence['reason']}")
-        except CAPTURE_ERRORS as error:
+        except ANALYSIS_ERRORS as error:
             result["analysis_error"] = str(error)
             failures.append(f"{mode} original recording analysis: {error}")
     report = {

@@ -49,7 +49,7 @@ for (const fixture of cases) {
       const path = fixture.output.replace(/\.png$/, `-${name}.png`);
       await app.screenshot(path).catch((error) => console.warn(String(error)));
     };
-    const beginGesture = async (before = "before") => {
+    const beginGesture = async (before: string | (() => string) = "before") => {
       if (!fixture.motion) return true;
       await frame("ready");
       if (fixture.platform === "ios" || sheetDiagnostic) {
@@ -75,7 +75,7 @@ for (const fixture of cases) {
       } else {
         await app.wait(2500);
       }
-      await frame(before);
+      await frame(typeof before === "string" ? before : before());
       return true;
     };
     if (sheetDiagnostic) {
@@ -89,7 +89,19 @@ for (const fixture of cases) {
         }
         await frame(`${name}_${[region.x, region.y, region.width, region.height].map(Math.round).join("_")}`);
       }
-      if (!await beginGesture()) return;
+      if (!await beginGesture(() => {
+        const viewport = app.layout("id:sheet-diagnostic-viewport");
+        const ready = "id:sheet-diagnostic-viewport >> text:Ready";
+        const label = app.layout(ready);
+        if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+          || !label || label.hidden || label.clipped || label.width <= 0 || label.height <= 0
+          || app.count(ready) !== 1 || label.x < viewport.x || label.y < viewport.y
+          || label.x + label.width > viewport.x + viewport.width || label.y + label.height > viewport.y + viewport.height) {
+          throw new Error("Cannot locate a unique native Ready caption before Sheet input");
+        }
+        const geometry = [label.x, label.y, label.width, label.height, viewport.width, viewport.height];
+        return `before_${geometry.map((points) => Math.round(points * 1000)).join("_")}`;
+      })) return;
       await app.press(trigger);
       await app.waitFor(sheetDiagnostic === "reverse" ? "text:Cycle completed" : "text:Cycle completed after panel layout");
       await app.waitFor("id:sheet-panel", { state: "gone" });

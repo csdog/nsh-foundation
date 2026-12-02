@@ -64,6 +64,7 @@ pub fn MobileSheetDiagnostic(props: MobileSheetDiagnosticProps) -> impl IntoElem
     });
     view()
         .style_with(viewport_style)
+        .test_id("sheet-diagnostic-viewport")
         .child(SheetTrigger::new(sheet, "Open Sheet").test_id("sheet-diagnostic-trigger"))
         .child(
             SheetContent::new(sheet, SheetHeader::new(SheetTitle::new("Edit profile"))).body(
