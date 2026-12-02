@@ -36,6 +36,10 @@ on:
         description: Compare H.264 and HEVC recording for iOS Sheet closing in motion mode
         type: boolean
         default: false
+      ios_sheet_trace:
+        description: Archive iOS Sheet presentation from the pinned diagnostic host
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,9 +69,15 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - name: Validate iOS Sheet codec diagnostic inputs
-        if: github.event_name == 'workflow_dispatch' && inputs.ios_sheet_codecs
+        if: github.event_name == 'workflow_dispatch' && (inputs.ios_sheet_codecs || inputs.ios_sheet_trace)
         shell: bash
+        env:
+          IOS_SHEET_CODECS: ${{ inputs.ios_sheet_codecs }}
         run: |
+          if [[ "$IOS_SHEET_CODECS" != true ]]; then
+            echo '::error::ios_sheet_trace requires ios_sheet_codecs.'
+            exit 1
+          fi
           if [[ "$MODE" != motion || "$PLATFORM" != ios || "$CASE" != sheet-close ]]; then
             echo '::error::ios_sheet_codecs requires motion mode, ios platform, and exact sheet-close case.'
             exit 1
@@ -100,6 +110,7 @@ jobs:
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
       ios_sheet_codecs: ${{ github.event_name == 'workflow_dispatch' && inputs.ios_sheet_codecs }}
+      ios_sheet_trace: ${{ github.event_name == 'workflow_dispatch' && inputs.ios_sheet_trace }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'

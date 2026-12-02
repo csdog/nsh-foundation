@@ -28,6 +28,10 @@ on:
       ios_sheet_codecs:
         type: boolean
         default: false
+      ios_sheet_trace:
+        description: Archive iOS Sheet presentation from the pinned diagnostic host
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,8 +66,13 @@ jobs:
           CAPTURE_PLATFORM: ${{ inputs.platform }}
           CAPTURE_CASE: ${{ inputs.case }}
           IOS_SHEET_CODECS: ${{ inputs.ios_sheet_codecs }}
+          IOS_SHEET_TRACE: ${{ inputs.ios_sheet_trace }}
         run: |
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo 'A full source commit SHA is required'; exit 1; }
+          if [[ "$IOS_SHEET_TRACE" == true && "$IOS_SHEET_CODECS" != true ]]; then
+            echo '::error::ios_sheet_trace requires ios_sheet_codecs.'
+            exit 1
+          fi
           if [[ "$IOS_SHEET_CODECS" == true && ( "$CAPTURE_MODE" != motion || "$CAPTURE_PLATFORM" != ios || "$CAPTURE_CASE" != sheet-close ) ]]; then
             echo '::error::ios_sheet_codecs requires motion mode, ios platform, and exact sheet-close case.'
             exit 1
@@ -73,6 +82,7 @@ jobs:
           repository: csdog/nsh-foundation
           ref: ${{ inputs.source_sha }}
           path: source
+          fetch-depth: ${{ inputs.ios_sheet_trace && '0' || '1' }}
           persist-credentials: false
       - name: Resolve the approved baseline revision
         shell: bash
@@ -216,6 +226,7 @@ jobs:
           MOTION_CASE: ${{ inputs.case }}
           MOTION_DEVICE: ${{ inputs.device }}
           IOS_SHEET_CODECS: ${{ inputs.ios_sheet_codecs }}
+          IOS_SHEET_TRACE: ${{ inputs.ios_sheet_trace }}
         run: |
           args=()
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
@@ -316,6 +327,19 @@ jobs:
                 brew install ffmpeg
               fi
               device="${MOTION_DEVICE:-iPhone 16 Pro Max}"
+              if [[ "$IOS_SHEET_TRACE" == true ]]; then
+                device=$(python -B scripts/ui-baseline/boot_ios.py "$device")
+                archive="$RUNNER_TEMP/nsh-platform-ios-0.7.0.crate"
+                curl --proto '=https' -fsSL --retry 2 --max-time 45 \
+                  https://static.crates.io/crates/nsh-platform-ios/nsh-platform-ios-0.7.0.crate -o "$archive"
+                mkdir -p target/ui-motion/ios
+                python -B scripts/ui-baseline/ios-sheet-trace/prepare_sheet_host.py \
+                  --archive "$archive" --project . --foundation-revision "$(git rev-parse HEAD)" \
+                  --receipt target/ui-motion/ios/host.json -- \
+                  python -B scripts/ui-baseline/native_motion.py --platform ios --device "$device" \
+                    --case sheet-close --ios-sheet-codecs --ios-sheet-trace
+                exit 0
+              fi
               if [[ "$IOS_SHEET_CODECS" == true ]]; then
                 exec python scripts/ui-baseline/native_motion.py --platform ios --device "$device" "${args[@]}" --ios-sheet-codecs
               fi
