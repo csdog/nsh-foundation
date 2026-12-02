@@ -36,6 +36,7 @@ for (const fixture of cases) {
     const captureScreenshot = async (
       selectors?: string[],
       viewportSelector = "id:baseline-viewport",
+      alternatives: string[][] = [],
     ) => {
       if (!fixture.motion && fixture.output.includes("/actual/") && fixture.label) {
         try {
@@ -51,11 +52,22 @@ for (const fixture of cases) {
             fixture.state === "carousel-swipe-next" ? ["role:region[Featured places]"] :
             [preview]
           );
-          const boxes = targets.map((selector) => app.layout(selector));
-          if (viewport && boxes.every((box) => box && !box.hidden && !box.clipped)) {
-            console.log(`NSH_COMPONENT_BOUNDS ${JSON.stringify({
-              name: fixture.name, viewport, boxes,
-            })}`);
+          if (viewport) {
+            for (const group of [targets, ...alternatives]) {
+              const boxes = group.map((selector) => {
+                try {
+                  return app.layout(selector);
+                } catch {
+                  return null;
+                }
+              });
+              if (boxes.every((box) => box && !box.hidden && !box.clipped)) {
+                console.log(`NSH_COMPONENT_BOUNDS ${JSON.stringify({
+                  name: fixture.name, viewport, boxes,
+                })}`);
+                break;
+              }
+            }
           }
         } catch (error) {
           console.warn(`Component crop unavailable for ${fixture.name}: ${String(error)}`);
@@ -502,6 +514,15 @@ for (const fixture of cases) {
           ? `${card} >> role:alert >> text:Enter a valid email address.`
           : `${card} >> text:Sample form validated.`;
         const submit = `${card} >> role:button[Submit]`;
+        const captureInput = () => captureScreenshot(
+          ["id:input-field-group-preview"],
+          centeredInput ? card : "id:baseline-viewport",
+          [
+            [`${card} >> text:Name`, `${card} >> label:Name`, `${card} >> text:Email`,
+              email, feedback, `${card} >> role:button[Reset]`, submit],
+            [centeredInput ? card : `${card} >> id:baseline-preview-content`],
+          ],
+        );
         let phase = "wait for the blank Email field";
         let observed: string | null = null;
         const waitForValue = (expected: string) => app.waitUntil(() => {
@@ -557,16 +578,17 @@ for (const fixture of cases) {
                 throw new Error(`Input baseline control is outside the capture area: ${selector} · ${layout}`);
               }
             }
-            phase = "capture the validated Input";
-            await captureScreenshot(["id:input-field-group-preview"], card);
-            return;
+          } else {
+            await app.wait(settleMs);
           }
+          phase = "capture the validated Input";
+          await captureInput();
+          return;
         } catch (error) {
           if (!iosInput) throw error;
           await diagnosticFrame("input-failed");
           throw new Error(`iOS Input could not ${phase}. Expected typed value ${JSON.stringify(value)}, last read ${JSON.stringify(observed)}. ${String(error)}`);
         }
-        break;
       }
       case "select-selected": {
         const trigger = `${card} >> role:combobox[Fruit]`;
@@ -720,8 +742,7 @@ for (const fixture of cases) {
       }
     }
     await app.wait(settleMs);
-    await captureScreenshot(inputValidation ? ["id:input-field-group-preview"] :
-      fixture.state === "select-selected" ? [`${card} >> role:combobox[Fruit]`] : undefined);
+    await captureScreenshot(fixture.state === "select-selected" ? [`${card} >> role:combobox[Fruit]`] : undefined);
     if (fixture.motion && !fixture.mobile) await app.wait(350);
   }, fixture.motion ? (fixture.platform === "ios" ? 120000 : 90000)
     : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
