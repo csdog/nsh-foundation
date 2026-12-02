@@ -364,6 +364,16 @@ for (const fixture of cases) {
           await app.keyboard.press("tab");
           await app.waitFor(focusedInput);
           if (linuxBasicInput) expect(Boolean(app.layout(linuxParking))).toBe(false);
+          if (fixture.platform === "windows") {
+            // RichEdit's Tab selection can include its invisible final paragraph mark.
+            expect(active()).toBe(true);
+            expect(app.value(focusedInput)).toBe("");
+            await app.screenshot(fixture.output.replace(/\.png$/, "-tab-selection.png"));
+            await app.keyboard.press("home");
+            expect(active()).toBe(true);
+            assertVisible(focusedInput);
+            expect(app.value(focusedInput)).toBe("");
+          }
           // The OS paints the caret on its own clock.
           await new Promise((resolve) => setTimeout(resolve, 400));
           expect(active()).toBe(true);
