@@ -5,6 +5,7 @@ import json
 from math import ceil, floor
 import os
 from pathlib import Path
+import re
 import shutil
 from statistics import median
 import subprocess
@@ -18,6 +19,26 @@ from native_visual_fixture import ROOT, rectangle, scale_for
 
 MARKER = "NSH_BUTTON_HELD "
 THEMES = ("light", "dark")
+DEFAULT_IOS_DEVICE = "iPhone 16 Pro Max"
+DEFAULT_IOS_RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
+
+
+def default_ios_button_simulator():
+    catalog = json.loads(subprocess.check_output(
+        ["xcrun", "simctl", "list", "-j", "devices", "available"], cwd=ROOT, text=True, timeout=15,
+    ))
+    matches = [device for device in catalog["devices"].get(DEFAULT_IOS_RUNTIME, [])
+               if device.get("isAvailable") is True and device["name"] == DEFAULT_IOS_DEVICE]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one available {DEFAULT_IOS_DEVICE} on iOS 26.2, found {len(matches)}")
+    udid = matches[0]["udid"]
+    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", udid, re.IGNORECASE):
+        raise ValueError(f"Invalid simulator UDID for {DEFAULT_IOS_DEVICE} on iOS 26.2")
+    sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"],
+                                  cwd=ROOT, text=True, timeout=15).strip()
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", sdk):
+        raise ValueError(f"Unexpected iOS simulator SDK version {sdk!r}")
+    return {"name": DEFAULT_IOS_DEVICE, "udid": udid, "runtime": DEFAULT_IOS_RUNTIME, "sdk": sdk}
 
 
 def button_edges(path, viewport, box):
@@ -137,6 +158,17 @@ def main():
     work.mkdir(exist_ok=True)
     log = directory / "capture.log"
     with TemporaryDirectory(prefix="button-held-", dir=work) as scratch, log.open("wb") as diagnostics:
+        device = args.device
+        if args.platform == "ios" and device == DEFAULT_IOS_DEVICE:
+            try:
+                simulator = default_ios_button_simulator()
+            except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+                message = f"Could not resolve the default iOS Button simulator: {error}"
+                diagnostics.write((message + "\n").encode())
+                print(message, file=sys.stderr)
+                return 1
+            device = simulator["udid"]
+            (directory / "simulator.json").write_text(json.dumps(simulator, indent=2) + "\n", encoding="utf-8")
         folder = Path(scratch)
         rows = [{"theme": theme, "output": directory.as_posix()} for theme in THEMES]
         folder.joinpath("ui-visual-button-held-cases.ts").write_text(
@@ -149,8 +181,8 @@ def main():
         shutil.copyfile(fixture, entry)
         command = [os.environ.get("NSH_BASELINE_BASH", "bash"), "scripts/docs-web.sh", "test", entry.as_posix(),
                    "--target", args.platform, "--junit", str(directory / "native-test.xml")]
-        if args.device:
-            command += ["--device", args.device]
+        if device:
+            command += ["--device", device]
         if clean:
             from native_button_hold_capture import COLD_READY_SECONDS, WARM_READY_SECONDS
 
