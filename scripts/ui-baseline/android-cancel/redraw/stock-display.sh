@@ -64,8 +64,8 @@ demo() {
 enabled=false
 for attempt in {1..8}; do
     if guest 'dumpsys -T 1600 activity service com.android.systemui/.SystemUIService DemoModeController | grep -E "isInDemoMode|isDemoModeAllowed"' > "$output/display-demo-state.log" &&
-       grep -Fxq '  isInDemoMode=true' "$output/display-demo-state.log" &&
-       grep -Fxq '  isDemoModeAllowed=true' "$output/display-demo-state.log"; then
+       grep -Eq '^[[:space:]]*isInDemoMode=true$' "$output/display-demo-state.log" &&
+       grep -Eq '^[[:space:]]*isDemoModeAllowed=true$' "$output/display-demo-state.log"; then
         enabled=true
         break
     fi
