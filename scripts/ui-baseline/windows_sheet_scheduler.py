@@ -48,6 +48,15 @@ class Scheduler:
         self.state["commands"].append({"command": label, "exit": result.returncode})
         return result.returncode == 0
 
+    def start_named(self, profile):
+        try:
+            self.started = self.wpr_command("-start", profile, instance=True)
+        finally:
+            if not self.started:
+                # The child may have created this instance before failing or being interrupted.
+                self.cancel()
+        return self.started
+
     def check(self):
         try:
             if not self.wpr.is_file():
@@ -59,20 +68,20 @@ class Scheduler:
                 raise OSError("WPR rejected the explicit CSwitch/ReadyThread profile")
             with TemporaryDirectory(prefix="nsh-sheet-wpr-smoke-") as directory:
                 etl = Path(directory) / "scheduler-smoke.etl"
-                stopped = False
                 try:
-                    if not self.wpr_command("-start", profile, instance=True):
+                    if not self.start_named(profile):
                         raise OSError("WPR could not start the named preflight trace")
                     time.sleep(2)
-                    stopped = self.wpr_command("-stop", str(etl.resolve()), timeout=20, instance=True)
-                    if not stopped:
+                    if not self.wpr_command("-stop", str(etl.resolve()), timeout=20, instance=True):
                         raise OSError("WPR could not save the named preflight trace")
+                    self.started = False
                     size = etl.stat().st_size if etl.is_file() else 0
                     if not size:
                         raise OSError("WPR produced no ETL during preflight")
                     self.state["smoke_etl_bytes"] = size
                 finally:
-                    if not stopped:
+                    if self.started:
+                        self.started = False
                         self.cancel()
             self.state["status"] = "named-smoke-accepted"
         except (OSError, subprocess.SubprocessError) as error:
@@ -86,13 +95,7 @@ class Scheduler:
             if pid != frame["pid"]:
                 raise ValueError("The live WGC HWND owner disagrees with the saved frame")
             self.state.update(pid=pid, hwnd=frame["hwnd"], tid=tid, qpc_hz=frame["qpc_hz"])
-            try:
-                self.started = self.wpr_command("-start", f"{PROFILE.resolve()}!NshSheet", instance=True)
-            except subprocess.TimeoutExpired:
-                # The child may have created this unique named session just before timing out.
-                self.cancel()
-                raise
-            if not self.started:
+            if not self.start_named(f"{PROFILE.resolve()}!NshSheet"):
                 raise OSError("WPR could not start an independent named trace")
             self.begin = time.perf_counter_ns()
             self.state["start_ack_qpc_ns"] = self.begin

@@ -42,10 +42,11 @@ logs and its result in `sheet/scheduler-preflight/`. An unavailable prerequisite
 leaves the diagnostic unverified before the NSH build.
 The single trial uses the original 800 ms fixture. The memory-mode WPR
 instance starts after WGC verifies the before checkpoint and before the app
-gets its acknowledgement. Stop it after the settled checkpoint. If no
-checkpoint arrives, the host polling loop expires the observation after 20
-seconds and records it as unverified. Start, status, stop and cancellation
-are scoped to that run's unique WPR instance. The profile allocates 32 MiB
+gets its acknowledgement. Stop it after the settled checkpoint. A complete
+cycle must be observed within 20 seconds. If the host exceeds this
+observation limit, it records the evidence as unverified. Stopping, exporting
+and cleaning up WPR can continue after the observation limit. All WPR
+commands that manage the recording use that run's unique instance. The profile allocates 32 MiB
 of event buffers. Command logs, named collector status and any retained ETL
 are in `sheet/presentmon-trials/800ms/sheet/`.
 
