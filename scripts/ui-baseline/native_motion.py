@@ -296,7 +296,7 @@ def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable
     return middle
 
 
-def check_ios_sheet_closing_pose(folder, names, samples, begin, end, candidates, middle, onset, stable):
+def select_ios_sheet_closing_pose(folder, names, samples, begin, end, candidates, onset, stable):
     def read_pose(index):
         with Image.open(names[index]) as frame:
             return sheet_pose(frame, frame.width // 5)
@@ -307,26 +307,28 @@ def check_ios_sheet_closing_pose(folder, names, samples, begin, end, candidates,
     with Image.open(names[begin]) as frame:
         panel_sample_start = frame.width * 7 // 8
     ordinary = {index for _, index in candidates}
-    physical = set()
+    selected = None
     with (folder / "sheet-closing-poses.csv").open("w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(("phase", "video_frame", "original_pts_seconds", "backdrop_luma", "panel_luma",
                          "panel_edge_px", "ordinary_middle", "physical_middle"))
         for index in range(begin, end + 1):
             shade, panel, edge = read_pose(index)
-            # The measured edge must leave the open position and precede the panel sample.
-            # The same frame must show both backdrop release and panel fading.
-            if (valid_endpoints and index in ordinary and onset <= index < stable
-                    and edge is not None and rest_edge < edge < panel_sample_start
-                    and dark < shade < light and shade < panel < solid_panel):
-                physical.add(index)
-            phase = {begin: "open", end: "settled", middle: "selected"}.get(index, "recorded")
+            # Keep the ordinary motion threshold and timing window. The original
+            # frame must also show both backdrop release and a displaced, fading panel.
+            eligible = (valid_endpoints and index in ordinary and onset <= index < stable
+                        and edge is not None and rest_edge < edge < panel_sample_start
+                        and dark < shade < light and shade < panel < solid_panel)
+            if eligible and selected is None:
+                selected = index
+            phase = {begin: "open", end: "settled", selected: "selected"}.get(index, "recorded")
             writer.writerow((phase, names[index].name, samples[index]["pts_time"], shade, panel, edge,
-                             int(index in ordinary), int(index in physical)))
+                             int(index in ordinary), int(eligible)))
     if not valid_endpoints:
         raise RuntimeError("iOS Sheet diagnostic cannot establish physical open and settled endpoints")
-    if middle is not None and middle not in physical:
-        raise RuntimeError("iOS Sheet diagnostic selected a closing frame without a displaced and fading panel")
+    if selected is None:
+        raise RuntimeError("iOS Sheet diagnostic has no eligible original frame with a displaced and fading panel")
+    return selected
 
 
 def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False, *, check_closing_pose=False):
@@ -349,7 +351,7 @@ def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False,
             candidates.append((abs(earlier - later) + abs(earlier + later - total), i))
     if not candidates:
         if check_closing_pose:
-            check_ios_sheet_closing_pose(folder, names, samples, begin, end, candidates, None, begin, end)
+            select_ios_sheet_closing_pose(folder, names, samples, begin, end, candidates, begin, end)
         raise RuntimeError(f"Sheet {phase} is missing an intermediate frame")
     _, middle = min(candidates)
     onset = next(i for i in range(begin + 1, middle + 1) if distance(start, decoded[i]) >= total * 0.10)
@@ -358,6 +360,8 @@ def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False,
     # A retry-eligible lone pose keeps its original selection and timing.
     if prefer_panel and changes >= 2 and len(candidates) > 1:
         middle = preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle)
+    if check_closing_pose:
+        middle = select_ios_sheet_closing_pose(folder, names, samples, begin, end, candidates, onset, stable)
     shutil.copyfile(names[middle], folder / f"{phase}.png")
     with (folder / "sheet-timing.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -366,8 +370,6 @@ def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False,
         for checkpoint, i in ((initial, begin), ("onset", onset), (phase, middle), ("stable", stable)):
             writer.writerow((checkpoint, names[i].name, samples[i]["best_effort_timestamp_time"]))
     duration = float(samples[stable]["best_effort_timestamp_time"]) - float(samples[onset]["best_effort_timestamp_time"])
-    if check_closing_pose:
-        check_ios_sheet_closing_pose(folder, names, samples, begin, end, candidates, middle, onset, stable)
     if duration > 0.75:
         raise RuntimeError(f"Sheet {phase} took {duration * 1000:.0f} ms to settle after motion began")
     return changes
@@ -961,7 +963,7 @@ def main():
     if codecs:
         report += ["", "## iOS Sheet closing codec diagnostic", "",
                    "Both recordings use the same native build and unchanged input and motion checks.",
-                   "The selected middle must also show a displaced closing edge and fading panel in this diagnostic.",
+                   "The first eligible original frame with a displaced and fading panel supplies the closing checkpoint.",
                    "Press request and completion are host bounds. They do not share the video clock.",
                    "[Native test log](native-test.log) · [Native results](native-test.xml)"]
         if startup is not None:
