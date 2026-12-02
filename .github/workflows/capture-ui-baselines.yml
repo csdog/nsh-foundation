@@ -236,7 +236,7 @@ jobs:
             fi
           fi
           if [[ "$MOTION_DEVICE" == dwm-vblank-preflight || "$MOTION_DEVICE" == dxgi-vblank-preflight ||
-                "$MOTION_DEVICE" == windows-owned-deadline-smoke ]]; then
+                "$MOTION_DEVICE" == dxgi-phase-calibration || "$MOTION_DEVICE" == windows-owned-deadline-smoke ]]; then
             if [[ "$BASELINE_PLATFORM" != windows || "$MOTION_CASE" != sheet ||
                   "$DESKTOP_DUPLICATION_SMOKE" != true || "$SHEET_DESKTOP_STREAM" == true ||
                   "$SHEET_HELD_DESKTOP" == true || "$SHEET_RENDERER_TIMING" == true || "$SHEET_SCHEDULER" == true ]]; then
@@ -255,6 +255,16 @@ jobs:
             if [[ "$MOTION_DEVICE" == dxgi-vblank-preflight ]]; then
               clock+=(--wait-vblank)
               output=target/ui-motion/windows/wait-vblank-preflight
+            elif [[ "$MOTION_DEVICE" == dxgi-phase-calibration ]]; then
+              ref=refs/heads/baseline-windows-sheet-phase-calibration
+              if [[ "$GITHUB_REF" != "$ref" ||
+                    "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                    "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+                echo '::error::Windows phase calibration requires the exact diagnostic branch.'
+                exit 1
+              fi
+              clock+=(--sheet-calibration)
+              output=target/ui-motion/windows/phase-calibration
             fi
             pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -DesktopDuplicationSmoke
             exec python -B scripts/ui-baseline/windows_vblank_preflight.py --source-sha "$(git rev-parse HEAD)" \
