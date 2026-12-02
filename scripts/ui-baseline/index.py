@@ -26,7 +26,7 @@ def generate(root, platforms=PLATFORMS):
         ["git", "-C", upstream, "ls-tree", "-r", "--name-only", revision], text=True,
     ).splitlines())
     reference_index = f"[shadcn 上游组件索引]({UPSTREAM}/blob/{revision}/Index.md)"
-    paths = [write(root / "Index.md", [
+    overview = [
         "# 组件截图索引", "",
         f"平台索引按组件展示本端截图与同状态的 shadcn 参考。{reference_index}", "",
         "| 序号 | 图集 | 索引 |", "| ---: | --- | --- |",
@@ -34,7 +34,12 @@ def generate(root, platforms=PLATFORMS):
           for i, (platform, name) in enumerate(PLATFORMS.items(), 1)],
         "", "截图文件名保留用例、视口和深浅色。",
         "", "[动画基准](./animations/Index.md)" if (root / "animations/Index.md").is_file() else "",
-    ])]
+    ]
+    for fixture_index in sorted(root.glob("fixtures/*/Index.md")):
+        title = fixture_index.parent.name.replace("-", " ").title()
+        target = fixture_index.relative_to(root).as_posix()
+        overview.extend(("", f"[独立组件夹具 · {title}](./{target})"))
+    paths = [write(root / "Index.md", overview)]
     for platform in platforms:
         name = PLATFORMS[platform]
         folder = root / platform
