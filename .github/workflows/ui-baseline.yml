@@ -21,7 +21,7 @@ on:
         options: [verify, review, capture, motion, component-review, publish, visual-fixture]
         default: verify
       case:
-        description: Case names or globs separated by commas for static captures
+        description: Case names or globs for static captures, or an exact motion case
         type: string
       device:
         description: Device name or serial
@@ -91,6 +91,18 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the Android Drawer redraw dispatch before planning
+        shell: bash
+        run: |
+          if [[ "${CASE//[[:space:]]/}" != drawer-cancel-redraw-probe ]]; then exit 0; fi
+          ref=refs/heads/baseline-android-drawer-redraw-probe
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                "$CASE" != drawer-cancel-redraw-probe || "$MODE" != motion || "$PLATFORM" != android ||
+                -n "$COMPONENT" || (-n "$DEVICE" && "$DEVICE" != emulator-5554) ]]; then
+            echo '::error::The Android Drawer redraw probe requires the exact diagnostic branch and managed motion dispatch.'
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_SHA }}
