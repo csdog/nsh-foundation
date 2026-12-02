@@ -1,7 +1,10 @@
 //! Shared Rhea menu rows for anchored and context menus.
 
 use nsh_base::{menu_item, menu_separator, submenu, theme};
-use nsh_core::{element::LayoutDirection, prelude::*};
+use nsh_core::{
+    element::{LayoutDirection, StyleRefinement},
+    prelude::*,
+};
 
 use crate::{
     button::{Button, ButtonVariant},
@@ -258,6 +261,15 @@ impl MenuSubmenu {
     }
 }
 
+fn submenu_back_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .w_full()
+        .justify_start()
+        .gap_2()
+        .rounded(px(12.0))
+        .px_2()
+}
+
 impl IntoElement for MenuSubmenu {
     fn into_element(self) -> AnyElement {
         let direction = self.direction.map_or_else(
@@ -266,6 +278,7 @@ impl IntoElement for MenuSubmenu {
         );
         let arrow = direction.clone();
         let back_arrow = direction.clone();
+        let trigger = element_ref();
         submenu()
             .offset(px(4.0))
             .back(
@@ -274,24 +287,29 @@ impl IntoElement for MenuSubmenu {
                     .icon_start(
                         text(move || {
                             if back_arrow.get() == LayoutDirection::Rtl {
-                                "›"
+                                "→"
                             } else {
-                                "‹"
+                                "←"
                             }
                         })
                         .text_xs()
                         .text_color(move || theme().muted_foreground),
                     )
                     .surface()
+                    .role(AccessibilityRole::Menuitem)
                     .direction(direction.clone())
-                    .w_full()
-                    .justify_start()
-                    .gap_2()
-                    .rounded(px(12.0))
-                    .px_2(),
+                    .style_with(submenu_back_style)
+                    .on_press(move || {
+                        // The sheet remounts its parent rows when the Back slot closes the submenu.
+                        spawn(async move {
+                            next_frame().await;
+                            trigger.focus();
+                        });
+                    }),
             )
             .trigger(
                 view()
+                    .element_ref(&trigger)
                     .label(self.label)
                     .min_h(px(32.0))
                     .flex_row()
