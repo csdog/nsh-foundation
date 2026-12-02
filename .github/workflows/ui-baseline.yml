@@ -16,9 +16,9 @@ on:
         options: [web, linux, windows, android, ios, all]
         default: web
       mode:
-        description: Verify, capture, record motion, review a component, or publish
+        description: Verify, capture, record motion, review or publish a component, or capture a visual fixture
         type: choice
-        options: [verify, review, capture, motion, component-review, publish]
+        options: [verify, review, capture, motion, component-review, publish, visual-fixture]
         default: verify
       case:
         description: Case names or globs separated by commas for static captures

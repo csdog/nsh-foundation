@@ -211,6 +211,12 @@ and `--shadcn-checkout`. The capture records the renderer, bounds, and
 caller-supplied build provenance. Published shadcn images at a different
 canvas size remain available as historical references.
 
+Run **NSH UI baseline** with `mode=visual-fixture` and
+`case=dropdown-menu-default-open` to collect a fixture report on a selected
+platform. Specify only the platforms needed for the current review. This
+mode uploads capture evidence for review. Existing baseline publication
+continues through its own approved workflow.
+
 ## Published baselines and shadcn references
 
 Check out `csdog/nsh-foundation-baselines` with its `shadcn-baselines`
