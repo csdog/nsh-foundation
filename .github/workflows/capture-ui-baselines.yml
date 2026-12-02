@@ -28,6 +28,9 @@ on:
       sheet_desktop_stream:
         type: boolean
         default: false
+      sheet_held_desktop:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -209,7 +212,13 @@ jobs:
           MOTION_DEVICE: ${{ inputs.device }}
           DESKTOP_DUPLICATION_SMOKE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'motion' }}
           SHEET_DESKTOP_STREAM: ${{ inputs.sheet_desktop_stream }}
+          SHEET_HELD_DESKTOP: ${{ inputs.sheet_held_desktop }}
         run: |
+          if [[ "$SHEET_HELD_DESKTOP" == true && ( "$BASELINE_PLATFORM" != windows || "$MOTION_CASE" != sheet ||
+                "$DESKTOP_DUPLICATION_SMOKE" != true || "$SHEET_DESKTOP_STREAM" != true ) ]]; then
+            echo '::error::Held desktop requires the manually dispatched Windows Sheet stream diagnostic.'
+            exit 1
+          fi
           args=()
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
           case "$BASELINE_PLATFORM" in
@@ -230,6 +239,9 @@ jobs:
                   executable=target/wgc-sheet-probe/nsh-desktop-duplication-smoke.exe
                   if [[ "$SHEET_DESKTOP_STREAM" == true ]]; then
                     desktop_probe+=(--desktop-duplication-stream "$executable")
+                    if [[ "$SHEET_HELD_DESKTOP" == true ]]; then
+                      desktop_probe+=(--held-desktop)
+                    fi
                   else
                     desktop_probe+=(--desktop-duplication-smoke "$executable")
                   fi
