@@ -12,8 +12,11 @@ function DropdownMenuFixture() {
       class="flex-1 items-center justify-center bg-background text-foreground"
       testID={platform.os === "web" ? viewport : `${viewport}-${presentation}`}
     >
-      <View class="shrink-0 items-start p-6" style={{ width: 384, height: 480 }} testID="visual-fixture-canvas">
+      <View class="relative shrink-0 items-start p-6" style={{ width: 384, height: 480 }} testID="visual-fixture-canvas">
         <DropdownMenuExample />
+        {platform.desktop && platform.os !== "web" && (
+          <View class="absolute bottom-0 right-0" style={{ width: 4, height: 4 }} testID="visual-fixture-pointer-corner" />
+        )}
       </View>
     </View>
   );
