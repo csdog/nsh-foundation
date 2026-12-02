@@ -46,8 +46,10 @@ jobs:
       github.event_name == 'workflow_dispatch'
       && inputs.platform == 'ios' && inputs.mode == 'motion'
       && ((github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preflight' && inputs.case == 'ios-sim-video-preflight')
-        || (github.ref == 'refs/heads/baseline-ios-sheet-simvideo-standard-set' && inputs.case == 'ios-sim-video-standard-set-preflight'))
-    runs-on: macos-15
+        || ((github.ref == 'refs/heads/baseline-ios-sheet-simvideo-standard-set'
+          || github.ref == 'refs/heads/baseline-ios-sheet-simvideo-macos26')
+          && inputs.case == 'ios-sim-video-standard-set-preflight'))
+    runs-on: ${{ github.ref == 'refs/heads/baseline-ios-sheet-simvideo-macos26' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 17
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
@@ -60,6 +62,7 @@ jobs:
           mkdir -p "$evidence"
           printf 'Source: %s\nRunner architecture: %s\nDeveloper directory: %s\n' \
             "$GITHUB_SHA" "$RUNNER_ARCH" "$DEVELOPER_DIR" > "$evidence/preflight.log"
+          sw_vers >> "$evidence/preflight.log"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
