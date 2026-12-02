@@ -40,6 +40,7 @@ DECODE_SECONDS = 30
 GEOMETRY = ("touch_origin_points", "drawer_bounds_points", "display_pixels", "scale", "touch_pixels",
             "delta_x_pixels", "delta_y_pixels", "handle_display_mapping")
 PLATEAU_FILES = ("plateau-display.png", "plateau-display.json")
+STANDALONE_FIXTURE = "Fixture `variant_drawer_swipe_handle` · standalone app window"
 SETTLED_WINDOW_FILES = ("windows-settled.log", "windows-settled.json", "recorder-process.json")
 
 
@@ -450,15 +451,15 @@ def verify_junit(raw):
          "Expected three exact passing native trials")
 
 
-def verify_archive(path, source):
+def verify_archive(path, source, *, standalone=False):
     need(re.fullmatch(r"[a-f0-9]{40}", source), "An exact source SHA is required")
     with (nullcontext(path) if hasattr(path, "read") else Path(path).open("rb")) as stream:
         need(0 < stream.seek(0, 2) <= MAX_ARCHIVE_BYTES, "Drawer archive exceeds its compressed byte limit")
         with ZipFile(stream) as archive:
-            return verify_contents(archive, source)
+            return verify_contents(archive, source, standalone=standalone)
 
 
-def verify_contents(archive, source):
+def verify_contents(archive, source, *, standalone=False):
     members = archive_members(archive)
     roots = [name.removesuffix("/report.md") for name in members
              if re.fullmatch(r"drawer-cancel-probe/run-[A-Za-z0-9_-]+/report\.md", name)]
@@ -466,6 +467,9 @@ def verify_contents(archive, source):
     root = roots[0]
     header = read_member(archive, members, root + "/report.md").decode()
     need(re.findall(r"Source `([a-f0-9]{40})`", header) == [source], "Diagnostic source SHA does not match")
+    if standalone:
+        fixture_lines = [line for line in header.splitlines() if line.startswith("Fixture ")]
+        need(fixture_lines == [STANDALONE_FIXTURE], "Expected the exact standalone Drawer fixture")
     verify_junit(read_member(archive, members, root + "/native-test.xml"))
     evidence = {}
     geometry = None
@@ -496,7 +500,8 @@ def verify_contents(archive, source):
         try:
             sidecar["sha256"] = {name: sha256(raw).hexdigest() for name, raw in files.items()}
             late = None
-            if any(f"{root}/{name}/{filename}" in members for filename in SETTLED_WINDOW_FILES[:2]):
+            has_settled_window = any(f"{root}/{name}/{filename}" in members for filename in SETTLED_WINDOW_FILES[:2])
+            if standalone or has_settled_window:
                 late = {filename: read_member(archive, members, f"{root}/{name}/{filename}")
                         for filename in SETTLED_WINDOW_FILES}
                 sidecar["sha256"].update({filename: sha256(raw).hexdigest() for filename, raw in late.items()})
@@ -512,9 +517,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--source", required=True)
+    parser.add_argument("--standalone", action="store_true",
+                        help="Require the standalone fixture and original settled-window receipts for all trials")
     args = parser.parse_args()
     try:
-        report = verify_archive(args.archive, args.source)
+        report = verify_archive(args.archive, args.source, standalone=args.standalone)
     except (*INVALID, BadZipFile, ElementTree.ParseError) as error:
         print(json.dumps({"status": "invalid", "reason": str(error)}, indent=2))
         return 1

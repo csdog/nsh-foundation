@@ -285,6 +285,36 @@ class VerifyDrawerCancelTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing original Drawer archive file"):
             verifier.verify_archive(packed(missing), SOURCE)
 
+    def test_standalone_requires_exact_fixture_and_all_original_late_receipts(self):
+        entries = [(f"{SESSION}/report.md", f"Source `{SOURCE}`\n{verifier.STANDALONE_FIXTURE}\n"),
+                   (f"{SESSION}/native-test.xml", ElementTree.tostring(native_junit()))]
+        for name, mode in verifier.TRIALS.items():
+            prefix = f"{SESSION}/{name}"
+            originals = (*verifier.FILES, *verifier.SETTLED_WINDOW_FILES, "region_1_2_3_4_5_6.png")
+            entries.extend((f"{prefix}/{filename}", b"raw") for filename in originals if filename != "trial.json")
+            details = dict.fromkeys(verifier.GEOMETRY, "same")
+            entries.append((f"{prefix}/trial.json", json.dumps(details | {"mode": mode})))
+
+        def accept_trial(_files, _trial, _mode, _session, report, **_kwargs):
+            report["status"] = "verified"
+
+        with patch.object(verifier, "verify_trial", side_effect=accept_trial):
+            self.assertEqual(verifier.verify_archive(packed(entries), SOURCE, standalone=True)["status"], "verified")
+            for missing in (verifier.SETTLED_WINDOW_FILES, verifier.SETTLED_WINDOW_FILES[:2],
+                            ("recorder-process.json",)):
+                omitted = {f"{SESSION}/drawer-cancel/{filename}" for filename in missing}
+                partial = [(name, raw) for name, raw in entries if name not in omitted]
+                report = verifier.verify_archive(packed(partial), SOURCE, standalone=True)
+                self.assertEqual(report["status"], "unverified")
+                self.assertIn("Missing original Drawer archive file", report["trials"]["drawer-cancel"]["reason"])
+            without_windows = [(name, raw) for name, raw in entries if "/windows-settled." not in name]
+            self.assertEqual(verifier.verify_archive(packed(without_windows), SOURCE)["status"], "verified")
+
+        for marker in ("", verifier.STANDALONE_FIXTURE + " suffix", (verifier.STANDALONE_FIXTURE + "\n") * 2):
+            bad_header = [(entries[0][0], f"Source `{SOURCE}`\n{marker}"), *entries[1:]]
+            with self.assertRaisesRegex(ValueError, "exact standalone Drawer fixture"):
+                verifier.verify_archive(packed(bad_header), SOURCE, standalone=True)
+
     def test_streaming_decodes_only_expected_frames(self):
         popen = subprocess.Popen
 

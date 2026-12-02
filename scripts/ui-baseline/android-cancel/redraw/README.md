@@ -33,9 +33,14 @@ display at 2.625× before injecting each gesture. If the viewport mapping or
 original PNGs fail the existing handle registration, capture stops before input.
 The app-window PNG and full original MP4 are retained without cropping. The
 same detached guest journal can verify transport loss before injection. The
-standalone route additionally recognizes the observed partial first window
-snapshot and requires the exact original window PNGs and native failure. A
-restart still requires matching reset and offline events in the same guest
-boot, intact logs, and the owned emulator. Any evidence of injection or later
-capture prevents a retry. An independent repeat and visual publication require
-separate review.
+legacy retry signature recognizes the exact 4096-byte cutoff from the earlier
+direct window dump. The current standalone route buffers the dump on the guest
+and requires its full InputDispatcher tail before promoting the pulled file.
+An incomplete buffered snapshot stops capture before input. Recovery requires
+matching reset and offline events in the same guest boot, intact logs, and the
+owned emulator. Any evidence of injection or later capture prevents a retry.
+
+For review and publication, run `python3 scripts/ui-baseline/verify_android_drawer_cancel.py ARCHIVE --source SHA --standalone`.
+This requires the standalone fixture marker and each trial's original settled
+window dump, hash receipt, and recorder receipt alongside the existing input
+and video checks. Verify two independent captures before publishing.
