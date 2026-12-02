@@ -53,10 +53,7 @@ fi
 
 cpu_args=()
 if [[ "${1:-}" == --sheet-sched-4vcpu ]]; then
-  timeout 8 "$ANDROID_HOME/emulator/emulator" -version
-  cores_help=$(timeout 8 "$ANDROID_HOME/emulator/emulator" -help-cores 2>&1)
-  printf '%s\n' "$cores_help"
-  grep -Eq -- '(^|[[:space:]])-cores([[:space:]]|$)' <<< "$cores_help"
+  grep -E '^Pkg\.Revision=' "$ANDROID_HOME/emulator/source.properties"
   cpu_args=(-cores 4)
 fi
 
