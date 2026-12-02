@@ -358,5 +358,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | iOS Carousel 日志启动竞态 | 独立审查发现合法表头早于首个 UIKit 回调时会误判，修订后保持等待并接受同一日志的后续回调。五项本地协调器测试通过 | `d1c6af4` | [回归与修复](https://github.com/csdog/nsh-foundation/commit/d1c6af4) |
 | 2026-12-02 | Button 同构建复拍入口 | 实验路由在 Linux 或 iOS 的一次构建中分别启动两次原生测试，独立复算两主题位移并逐像素比较 12 张原图。已检查脚本、工作流和模拟比较，待 PR #8 正式门禁通过后安排实拍 | `d1b6914` | [复拍脚本与路由](https://github.com/csdog/nsh-foundation/commit/d1b6914) |
 | 2026-12-02 | iOS Home 侧车构建预检 | 使用独立占位应用和 XCTest runner，构建后核对实际包标识及模拟器。四项本地构建模拟通过，已启动单个 macOS 构建预检。此任务只编译侧车，真实 Home 交付、取消回调和滑轨恢复留待后续完整实拍 | `a0d161f` / 待验证 | [macOS 预检](https://github.com/csdog/nsh-foundation/actions/runs/46834054141) |
+| 2026-12-02 | 表单独立审查 | Linux Input 实拍覆盖文档中的 disabled、readonly 和 pointer-events 组合，以及无障碍禁用标记和输入值不变。单独调用 Native Shell 0.7 的 disabled 仍需在上游编辑器修复后独立验证。已在示例注明原因。四个候选用例均为可选，桌面以外仍需原生实拍 | `bae6263` 实拍、`f38a642` 注释 / `53afeae` | [示例注释](https://github.com/csdog/nsh-foundation/commit/f38a642) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
