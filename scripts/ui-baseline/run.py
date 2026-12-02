@@ -22,8 +22,9 @@ from threading import Thread
 import traceback
 
 from PIL import Image, ImageChops
-from playwright.async_api import async_playwright, expect
+from playwright.async_api import Error as PlaywrightError, async_playwright, expect
 from report import write_report
+from visual_crop import PADDING, envelope, native_crop, read_native_bounds, trim_background
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -186,6 +187,36 @@ async def check_button_link(page, *, touch):
         await probe.dispose()
 
 
+async def web_component_crop(page, card, case, destination):
+    if case.state in ("drawer-open", "drawer-nested"):
+        targets = [page.get_by_test_id("drawer-panel").last]
+    elif case.state in ("popover-open", "popover-edge"):
+        name = "Open popover" if case.state == "popover-open" else "End"
+        targets = [card.get_by_role("button", name=name, exact=True), page.get_by_test_id("popover-panel")]
+    else:
+        targets = [card.get_by_test_id("baseline-preview-content")]
+    bounds = []
+    for target in targets:
+        if await target.count() != 1 or not await target.is_visible():
+            return
+        box = await target.bounding_box()
+        if box is None:
+            return
+        bounds.append(box)
+    x1, y1, x2, y2 = envelope(bounds)
+    viewport = page.viewport_size
+    x, y = max(0, x1 - PADDING), max(0, y1 - PADDING)
+    width = min(viewport["width"], x2 + PADDING) - x
+    height = min(viewport["height"], y2 + PADDING) - y
+    if width <= 0 or height <= 0:
+        return
+    scroll_x, scroll_y = await page.evaluate("() => [window.scrollX, window.scrollY]")
+    png = await page.screenshot(clip={"x": x + scroll_x, "y": y + scroll_y, "width": width, "height": height},
+                                animations="disabled", caret="hide", scale="css", timeout=20000)
+    with Image.open(BytesIO(png)) as image:
+        trim_background(image.convert("RGB"), bounded=True).save(destination)
+
+
 async def web_case(page, origin, case, theme, destination, *, touch=False):
     response = await page.goto(origin + case.path, wait_until="load")
     if response is None or not response.ok:
@@ -298,6 +329,12 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             await page.screenshot(**options, clip=clip)
         else:
             await card.screenshot(**options)
+        if case.label and destination.parent.name == "actual":
+            component = destination.parent.parent / "component" / destination.name
+            try:
+                await web_component_crop(page, card, case, component)
+            except (OSError, ValueError, RuntimeError, PlaywrightError) as error:
+                print(f"{destination.stem}: component crop unavailable ({error})", flush=True)
 
     if case.state == "button-held":
         button = card.get_by_role("button", name="Save", exact=True)
@@ -509,8 +546,31 @@ def snapshot_shadcn(args, captures, output, baseline_commit):
     return references, commit
 
 
+def visual_pair(output, actual, upstream, native_bounds):
+    component = output / "component" / actual.name
+    reference = output / "shadcn-component" / actual.name
+    detail = []
+    if not component.is_file() and actual.is_file() and native_bounds is not None:
+        try:
+            native_crop(actual, component, *native_bounds)
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            detail.append(f"NSH 取景无效 · {error}")
+    if not component.is_file() and not detail:
+        detail.append("没有可用的 NSH 组件边界")
+    if upstream is None:
+        detail.append("暂无同变体、状态和主题的 shadcn 图")
+    else:
+        try:
+            with Image.open(upstream) as image:
+                trim_background(image.convert("RGB")).save(reference)
+        except (OSError, ValueError):
+            detail.append("shadcn 原图无法可靠裁剪")
+    return {"component": component, "shadcn-component": reference}, " · ".join(detail)
+
+
 def evaluate(output, captures, references, mode, platform):
     rows = []
+    bounds = read_native_bounds(output / "capture.log") if platform != "web" else {}
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
         paths["actual"] = actual
@@ -519,6 +579,10 @@ def evaluate(output, captures, references, mode, platform):
             upstream, source = references[actual.name]
             if (output / upstream).is_file():
                 paths.update(shadcn=output / upstream, source=output / source)
+        crop_detail = ""
+        if case.label:
+            pair, crop_detail = visual_pair(output, actual, paths.get("shadcn"), bounds.get(actual.stem))
+            paths.update(pair)
         try:
             for kind in ("actual", "expected", "repeat", "shadcn"):
                 path = paths.get(kind)
@@ -546,7 +610,7 @@ def evaluate(output, captures, references, mode, platform):
             status, detail = "failed", f"截图读取或比对失败 · {error}"
         rows.append({
             "name": actual.stem, "case": f"{case.component}/{case.variant}/{case.screenshot_state}", "profile": profile, "platform": platform,
-            "theme": theme, "status": status, "detail": detail,
+            "theme": theme, "status": status, "detail": detail, "crop_detail": crop_detail,
             "files": {kind: path.relative_to(output).as_posix() for kind, path in paths.items() if path.is_file()},
         })
     return rows
@@ -618,7 +682,7 @@ def main():
                            "themes": themes, "required": case.required} for case in selected], indent=2))
         return 0
     output = args.output.resolve() / args.platform
-    for name in ("actual", "repeat", "expected", "diff", "candidate", "shadcn"):
+    for name in ("actual", "repeat", "expected", "diff", "candidate", "shadcn", "component", "shadcn-component"):
         folder = output / name
         if folder.exists():
             shutil.rmtree(folder)

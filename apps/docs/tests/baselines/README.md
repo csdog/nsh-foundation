@@ -187,8 +187,12 @@ The runner reads the approved PNGs and upstream submodule pointer directly
 from that commit.
 Use `--shadcn-references ../nsh-foundation-baselines/shadcn-baselines` to add
 upstream screenshots to a local run. The report links the upstream sample
-and its coverage metadata. Upstream screenshots support visual review.
-The regression check compares the same NSH case and platform.
+and its coverage metadata. Open `shadcn.md` for component-only crops of
+the same variant, state, and theme. NSH uses the live component bounds and
+converts native pixels to logical units. Menu and popover crops include the
+trigger and visible overlay. The shadcn crop removes a verified flat surround
+from the pinned hosted screenshot. The report marks missing references and
+unreliable bounds. The regression check compares the same NSH case and platform.
 
 ## GitHub Actions
 
@@ -212,7 +216,8 @@ source repository with **Contents** and **Pull requests** write access to
 ## Read the report
 
 Under `target/ui-baseline/<platform>/`, open `report.md` for the case table,
-`failures.md` for diagnosis, `overview.png` for side-by-side images, and
+`failures.md` for diagnosis, `overview.png` for regression evidence,
+`shadcn.md` for the component crops, and
 `result.json` for machine-readable evidence. Use `--output` to retain
 several independent runs. Place reports from the same revision in a shared
 output directory and generate the cross-platform summary there.

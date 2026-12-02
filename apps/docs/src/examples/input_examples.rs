@@ -419,7 +419,12 @@ fn form_preview(full_form: bool) -> impl IntoElement {
                 None,
             ));
     }
-    view().w_full().max_w(px(384.0)).child(
+    let preview = view().test_id(if full_form {
+        "input-full-form-preview"
+    } else {
+        "input-field-group-preview"
+    });
+    preview.w_full().max_w(px(384.0)).child(
         fields
             .child(
                 view()

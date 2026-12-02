@@ -268,8 +268,10 @@ the Rust demo as a whole.
   pinned `shadcn-baselines` submodule for upstream visual review. Run local
   verification against that checkout and the SHA resolved by the source repository workflow.
 - Run `scripts/ui-baseline/run.py verify` for comparison. Examine `report.md`,
-  `failures.md`, and `overview.png`. Preserve the full report bundle so the
-  links to original captures, expected images, differences, and upstream
+  `failures.md`, and `overview.png`. Use `shadcn.md` to review the component
+  bounds, variant, state, and theme against the pinned reference. Include the
+  trigger and floating panel when their placement matters. Preserve the full
+  report bundle so the links to original captures, expected images, differences, and upstream
   provenance still resolve. Mark missing or unavailable platform coverage
   explicitly. Source PRs run Web verification against the public
   baseline repository and upload diagnostic reports from the source workflow. Native evidence

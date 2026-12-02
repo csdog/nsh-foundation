@@ -33,6 +33,36 @@ for (const fixture of cases) {
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
+    const captureScreenshot = async (
+      selectors?: string[],
+      viewportSelector = "id:baseline-viewport",
+    ) => {
+      if (!fixture.motion && fixture.output.includes("/actual/") && fixture.label) {
+        try {
+          const preview = fixture.preview
+            ? `role:region[${fixture.preview}] >> id:baseline-preview-content`
+            : "id:baseline-preview-content >> nth=0";
+          const viewport = app.layout(viewportSelector);
+          const targets = selectors ?? (
+            fixture.state === "drawer-open" ? ["id:drawer-panel"] :
+            fixture.state === "drawer-swipe-dismissed" ? ["id:swipe-trigger"] :
+            fixture.state === "popover-open" ? [`role:region[${fixture.preview}] >> role:button[Open popover]`, "id:popover-panel"] :
+            fixture.state === "carousel-next" ? ["role:region[Carousel composition] >> id:baseline-preview-content"] :
+            fixture.state === "carousel-swipe-next" ? ["role:region[Featured places]"] :
+            [preview]
+          );
+          const boxes = targets.map((selector) => app.layout(selector));
+          if (viewport && boxes.every((box) => box && !box.hidden && !box.clipped)) {
+            console.log(`NSH_COMPONENT_BOUNDS ${JSON.stringify({
+              name: fixture.name, viewport, boxes,
+            })}`);
+          }
+        } catch (error) {
+          console.warn(`Component crop unavailable for ${fixture.name}: ${String(error)}`);
+        }
+      }
+      await app.screenshot(fixture.output);
+    };
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
@@ -128,7 +158,7 @@ for (const fixture of cases) {
         throw new Error(`The outside swipe did not stay in the page: ${JSON.stringify(outer)}`);
       }
       console.log(`Nested Carousel offsets: ${JSON.stringify({ before, inner, outer })}`);
-      await app.screenshot(fixture.output);
+      await captureScreenshot();
       // Let the recorder see the final viewport before the test host exits.
       await app.wait(350);
       return;
@@ -156,7 +186,7 @@ for (const fixture of cases) {
       await app.drag(carousel, { x: -48 });
       await app.wait(settleMs);
       if (!app.shows(next) || app.enabled(next)) throw new Error("Outward swipe left the last slide");
-      await app.screenshot(fixture.output);
+      await captureScreenshot();
       return;
     }
     if (mobileSwitchMotion) {
@@ -179,7 +209,7 @@ for (const fixture of cases) {
       await app.press(control);
       await app.waitFor(`${root} >> text:Off`);
       await app.wait(settleMs);
-      await app.screenshot(fixture.output);
+      await captureScreenshot();
       return;
     }
     if (popoverEdge) {
@@ -195,7 +225,7 @@ for (const fixture of cases) {
         throw new Error("The bottom-edge popover must flip above its trigger");
       }
       await app.wait(settleMs);
-      await app.screenshot(fixture.output);
+      await captureScreenshot([trigger, dialog], `id:popover-edge-${fixture.theme}`);
       return;
     }
     if (buttonDisabled) {
@@ -206,7 +236,7 @@ for (const fixture of cases) {
         throw new Error("Unavailable Button must be visible and disabled");
       }
       await app.wait(settleMs);
-      await app.screenshot(fixture.output);
+      await captureScreenshot([disabled], `id:button-disabled-${fixture.theme}`);
       return;
     }
     if (dropdownMenuEdge) {
@@ -226,7 +256,7 @@ for (const fixture of cases) {
         throw new Error(`The edge menu must flip above its trigger and stay in the viewport: ${JSON.stringify({ viewport, anchor, popup })}`);
       }
       await app.wait(settleMs);
-      await app.screenshot(fixture.output);
+      await captureScreenshot([trigger, menu], root);
       await app.keyboard.press("escape");
       await app.waitFor(menu, { state: "gone" });
       await app.keyboard.press("enter");
@@ -254,7 +284,7 @@ for (const fixture of cases) {
             >= Math.min(row.height, anchor.height) / 2;
       });
       await app.wait(settleMs);
-      await app.screenshot(fixture.output);
+      await captureScreenshot([trigger, list], root);
       await app.keyboard.press("escape");
       await app.waitFor(list, { state: "gone" });
       await app.press(align);
@@ -458,7 +488,7 @@ for (const fixture of cases) {
         await app.waitUntil(() => app.accessibility(terms)?.checked === "true");
         expect(app.accessibility(disabled)?.checked).toBe("false");
         await app.wait(settleMs);
-        await app.screenshot(fixture.output);
+        await captureScreenshot();
         await app.press(terms);
         await app.waitUntil(() => app.accessibility(terms)?.checked === "false");
         return;
@@ -528,7 +558,7 @@ for (const fixture of cases) {
               }
             }
             phase = "capture the validated Input";
-            await app.screenshot(fixture.output);
+            await captureScreenshot(["id:input-field-group-preview"], card);
             return;
           }
         } catch (error) {
@@ -570,7 +600,7 @@ for (const fixture of cases) {
           await app.keyboard.press("shift+tab");
         }
         await app.wait(settleMs);
-        await app.screenshot(fixture.output);
+        await captureScreenshot([dialog]);
         if (keyboard) {
           await app.keyboard.press("enter");
           await app.waitFor(dialog, { state: "gone" });
@@ -591,7 +621,7 @@ for (const fixture of cases) {
         expect(app.enabled(api)).toBe(false);
         await expect(app.press(api)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
         await app.wait(settleMs);
-        await app.screenshot(fixture.output);
+        await captureScreenshot([`${card} >> id:dropdown-menu-demo-trigger`, menu]);
         await app.press(`${menu} >> role:menuitem[Invite users]`);
         await app.waitFor(email);
         await app.press(email);
@@ -608,7 +638,7 @@ for (const fixture of cases) {
         await app.keyboard.press("right");
         await app.waitFor(`${card} >> text:You have 12 active projects and 3 pending tasks.`);
         await app.wait(settleMs);
-        await app.screenshot(fixture.output);
+        await captureScreenshot();
         // Activating after the screenshot proves the arrow key moved focus while selection stayed put.
         await app.keyboard.press("enter");
         await app.waitFor(`${card} >> text:Page views are up 25% compared to last month.`);
@@ -622,7 +652,7 @@ for (const fixture of cases) {
           await app.keyboard.press("shift+tab");
           await app.wait(settleMs);
           await app.waitFor(dialog);
-          await app.screenshot(fixture.output);
+          await captureScreenshot();
           // Enter closing the popover verifies the trigger owned focus at capture time.
           await app.keyboard.press("enter");
           await app.waitFor(dialog, { state: "gone" });
@@ -690,7 +720,8 @@ for (const fixture of cases) {
       }
     }
     await app.wait(settleMs);
-    await app.screenshot(fixture.output);
+    await captureScreenshot(inputValidation ? ["id:input-field-group-preview"] :
+      fixture.state === "select-selected" ? [`${card} >> role:combobox[Fruit]`] : undefined);
     if (fixture.motion && !fixture.mobile) await app.wait(350);
   }, fixture.motion ? (fixture.platform === "ios" ? 120000 : 90000)
     : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);

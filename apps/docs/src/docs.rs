@@ -341,6 +341,7 @@ fn docs_layout(
     }
     view()
         .flex_1()
+        .test_id("baseline-viewport")
         .bg(|| theme().background)
         .text_color(|| theme().foreground)
         .child(dynamic(move || {
@@ -4278,6 +4279,7 @@ fn example_with_rsx(
         .content(
             TabsContent::new("preview", move || {
                 view()
+                    .test_id("baseline-preview-content")
                     .min_h(px(248.0))
                     .p_4()
                     .items_center()

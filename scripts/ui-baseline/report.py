@@ -16,7 +16,7 @@ IMAGES = {
     "repeat": "重拍图",
     "candidate": "候选图",
     "diff": "差异图",
-    "shadcn": "shadcn 参考图",
+    "shadcn": "shadcn 原图",
     "source": "上游来源",
 }
 
@@ -31,7 +31,7 @@ def link(label, path):
 
 def overview(output, rows):
     # Each row keeps the evidence for the same viewport, theme, and state together.
-    columns = ("expected", "actual", "repeat", "diff", "shadcn")
+    columns = ("expected", "actual", "repeat", "diff")
     columns = tuple(column for column in columns if any(column in row["files"] for row in rows))
     tile_width, tile_height, label_width = 150, 106, 190
     panel_size = min(32, len(rows))
@@ -100,8 +100,9 @@ def write_report(output, metadata, rows, issues):
         reports.append(f"待验 · {', '.join(pending)}")
     full = [
         *header, f"[失败报告（{failure_count} 项）](failures.md) · [截图总览](overview.png) · [机器可读结果](result.json)",
-        "", " · ".join(reports), *diagnostics, "", *table, *map(render, rows), "",
-        "shadcn 参考供人工核对组件变体、状态和样式。像素校验使用同平台 NSH 基准。", "",
+        "", "[shadcn 组件对照](shadcn.md)", "",
+        " · ".join(reports), *diagnostics, "", *table, *map(render, rows), "",
+        "组件对照用于人工核对同变体、状态和主题。像素校验使用同平台 NSH 基准。", "",
     ]
     failed = [row for row in rows if row["status"] == "failed"]
     failures = [
@@ -111,6 +112,7 @@ def write_report(output, metadata, rows, issues):
     ]
     (output / "report.md").write_text("\n".join(full), encoding="utf-8")
     (output / "failures.md").write_text("\n".join(failures), encoding="utf-8")
+    write_visual_comparison(output, rows)
     (output / "result.json").write_text(
         json.dumps({"run": metadata, "counts": dict(counts), "issues": issues, "cases": rows}, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -124,6 +126,28 @@ def write_report(output, metadata, rows, issues):
             stream.write("\n".join([*header, evidence, ""]))
     print(f"Report: {output / 'report.md'}")
     return bool(failure_count)
+
+
+def write_visual_comparison(output, rows):
+    lines = [
+        "# shadcn 组件截图对照", "", "[采集和像素校验报告](report.md)", "",
+        "NSH 组件图以实际布局定位，原生截图换算到逻辑尺寸。"
+        "shadcn 图从固定上游参考裁掉可识别的空白边界。", "",
+        "| 用例 | NSH 组件 | shadcn 组件 | 取景说明 |",
+        "| --- | --- | --- | --- |",
+    ]
+    for row in rows:
+        files = row["files"]
+        detail = row.get("crop_detail", "")
+        if not detail and "component" not in files and "shadcn-component" not in files:
+            continue
+        previews = [
+            f"![{label}]({quote(files[key])})" if key in files else "—"
+            for label, key in (("NSH", "component"), ("shadcn", "shadcn-component"))
+        ]
+        context = escape(f"{row['platform']} · {row['case']} · {row['profile']} · {row['theme']}")
+        lines.append("| " + " | ".join((context, *previews, escape(detail) or "—")) + " |")
+    (output / "shadcn.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main():
