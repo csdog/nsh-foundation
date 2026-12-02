@@ -150,6 +150,10 @@ jobs:
           mv fixture-nsh.json nsh.json
           scripts/docs-web.sh package --target web --out target/ui-fixture-package
           python scripts/ui-baseline/visual_fixture_web.py --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web
+      - name: Capture the pinned shadcn fixture on the same canvas
+        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture'
+        working-directory: source
+        run: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs target/ui-visual-fixture/web
       - uses: android-actions/setup-android@v3
         if: inputs.platform == 'android'
         with:

@@ -205,11 +205,14 @@ packaged directory containing `index.html`.
 python scripts/ui-baseline/visual_fixture_web.py --site "$fixture_site" --output "$audit_output"
 ```
 
-For a shadcn comparison, serve a local build of the pinned example and
-pass its loopback origin and clean source checkout with `--shadcn-origin`
-and `--shadcn-checkout`. The capture records the renderer, bounds, and
-caller-supplied build provenance. Published shadcn images at a different
-canvas size remain available as historical references.
+Capture the pinned shadcn Base Nova example with the same viewport, inset,
+and browser. The standalone runner saves both themes, layout measurements,
+and a provenance report with the source, dependency lockfile, and image
+checksums. It uses the Chromium installation from the Web baseline setup.
+
+```sh
+node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs "$audit_output"
+```
 
 Run **NSH UI baseline** with `mode=visual-fixture` and
 `case=dropdown-menu-default-open` to collect a fixture report on a selected

@@ -1,20 +1,17 @@
-"""Capture the standalone Dropdown Menu fixture and an optional local shadcn build."""
+"""Capture the standalone NSH Dropdown Menu fixture."""
 
 import argparse
 import asyncio
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from playwright.async_api import async_playwright, expect
 
-from run import FIXED_TIME, ROOT, git, revision, serve
+from run import FIXED_TIME, ROOT, revision, serve
 
 CASE = "dropdown-menu-default-open"
 FIXTURE = json.loads(Path(__file__).with_name("visual-fixtures.json").read_text(encoding="utf-8"))[CASE]
 CANVAS = FIXTURE["canvas"]
-SHADCN_REVISION = FIXTURE["shadcn"]["revision"]
-SHADCN_PATH = FIXTURE["shadcn"]["path"]
 
 
 async def capture(page, canvas, trigger, destination):
@@ -41,15 +38,15 @@ async def capture(page, canvas, trigger, destination):
             raise ValueError(f"{name} extends outside fixture canvas: {box}")
     if popup["y"] < anchor["y"] + anchor["height"] - 0.5 or abs(popup["x"] - anchor["x"]) > 1:
         raise ValueError(f"Expected the complete menu below and aligned with the trigger: {anchor}, {popup}")
-    # Capture the canvas from the viewport so the portaled overlay is included.
-    await page.screenshot(path=destination, clip=bounds, animations="disabled", caret="hide", scale="css")
+    # The canvas already fills the viewport, including space for the portaled overlay.
+    await page.screenshot(path=destination, animations="disabled", caret="hide", scale="css")
     return {"trigger": anchor, "menu": popup}
 
 
 async def run(args, origin):
     metadata = {
         "case": CASE, "platform": "web", "canvas": CANVAS, "scale": 1,
-        "source": revision(ROOT), "references": [], "captures": [],
+        "source": revision(ROOT), "shadcn": FIXTURE["shadcn"], "captures": [],
     }
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(executable_path=args.chromium_executable)
@@ -67,23 +64,9 @@ async def run(args, origin):
                     geometry = await capture(page, page.get_by_test_id("visual-fixture-canvas"),
                                              page.get_by_test_id("dropdown-menu-demo-trigger"), args.output / name)
                     metadata["captures"].append({"theme": theme, "image": name, **geometry})
-                    if args.shadcn_origin:
-                        await page.goto(args.shadcn_origin + SHADCN_PATH, wait_until="load")
-                        # Apply the matching Nova theme to the isolated upstream example.
-                        await page.evaluate("(dark) => document.documentElement.classList.toggle('dark', dark)",
-                                            theme == "dark")
-                        name = f"shadcn-{CASE}-{theme}.png"
-                        geometry = await capture(page, page.locator("body"),
-                                                 page.get_by_role("button", name="Open", exact=True), args.output / name)
-                        metadata["references"].append({"theme": theme, "image": name, **geometry})
         finally:
             await browser.close()
-    if args.shadcn_origin:
-        metadata["shadcn"] = {"revision": SHADCN_REVISION, "path": SHADCN_PATH,
-                              "origin": args.shadcn_origin, "build": "caller-supplied local build"}
-    else:
-        metadata["shadcn"] = {"status": "matching-canvas reference unavailable", "revision": SHADCN_REVISION}
-    (args.output / "web-result.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+            (args.output / "web-result.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
 
 def main():
@@ -91,19 +74,7 @@ def main():
     parser.add_argument("--site", type=Path, required=True, help="Packaged standalone NSH fixture")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--chromium-executable", help="Use an installed Chromium")
-    parser.add_argument("--shadcn-origin", help="Loopback origin for a local build of the pinned shadcn example")
-    parser.add_argument("--shadcn-checkout", type=Path, help="Clean source checkout used to build that reference")
     args = parser.parse_args()
-    if bool(args.shadcn_origin) != bool(args.shadcn_checkout):
-        parser.error("--shadcn-origin and --shadcn-checkout must be supplied together")
-    if args.shadcn_origin:
-        origin = urlsplit(args.shadcn_origin)
-        if (origin.scheme != "http" or origin.hostname not in ("127.0.0.1", "localhost", "::1")
-                or origin.username or origin.password or origin.path not in ("", "/") or origin.query or origin.fragment):
-            parser.error("shadcn must be served from a loopback HTTP origin")
-        args.shadcn_origin = args.shadcn_origin.rstrip("/")
-        if revision(args.shadcn_checkout) != SHADCN_REVISION or git(args.shadcn_checkout, "status", "--porcelain"):
-            parser.error(f"shadcn checkout must be clean and pinned to {SHADCN_REVISION}")
     args.output.mkdir(parents=True, exist_ok=True)
     with serve(args.site) as origin:
         asyncio.run(run(args, origin))

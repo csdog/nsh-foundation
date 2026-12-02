@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url"
 const [output, fixturePath] = process.argv.slice(2)
 if (output === "--help") {
   console.log("Usage: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs OUTPUT [VISUAL_FIXTURES_JSON]")
-  console.log("Install Chromium with Playwright 1.58.2 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
+  console.log("Install Chromium with Playwright 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
   console.log("Set NSH_SHADCN_LOCKFILE to reuse the package-lock.json from a previous capture.")
   process.exit(0)
 }
@@ -42,7 +42,7 @@ const dependencies = {
   react: "19.2.3", "react-dom": "19.2.3", "@base-ui/react": "1.6.0",
   "class-variance-authority": "0.7.1", cn: "0.2.4", "lucide-react": "0.474.0",
   tailwindcss: "4.3.0", "@tailwindcss/cli": "4.3.0", "tw-animate-css": "1.4.0",
-  geist: "1.9.2", esbuild: "0.25.12", playwright: "1.58.2",
+  geist: "1.9.2", esbuild: "0.25.12", playwright: "1.62.0",
 }
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const work = await mkdtemp(join(tmpdir(), "nsh-shadcn-dropdown-"))
