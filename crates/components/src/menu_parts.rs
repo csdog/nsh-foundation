@@ -3,7 +3,10 @@
 use nsh_base::{menu_item, menu_separator, submenu, theme};
 use nsh_core::{element::LayoutDirection, prelude::*};
 
-use crate::direction::use_direction;
+use crate::{
+    button::{Button, ButtonVariant},
+    direction::use_direction,
+};
 
 pub struct MenuItem {
     label: &'static str,
@@ -262,8 +265,31 @@ impl IntoElement for MenuSubmenu {
             Reactive::Static,
         );
         let arrow = direction.clone();
+        let back_arrow = direction.clone();
         submenu()
             .offset(px(4.0))
+            .back(
+                Button::new("Back")
+                    .variant(ButtonVariant::Ghost)
+                    .icon_start(
+                        text(move || {
+                            if back_arrow.get() == LayoutDirection::Rtl {
+                                "›"
+                            } else {
+                                "‹"
+                            }
+                        })
+                        .text_xs()
+                        .text_color(move || theme().muted_foreground),
+                    )
+                    .surface()
+                    .direction(direction.clone())
+                    .w_full()
+                    .justify_start()
+                    .gap_2()
+                    .rounded(px(12.0))
+                    .px_2(),
+            )
             .trigger(
                 view()
                     .label(self.label)
