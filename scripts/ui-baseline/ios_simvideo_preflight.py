@@ -201,7 +201,7 @@ def preflight(official_archive, output, evidence):
                 check_binary(binary)
             if platform.system() != "Darwin" or platform.machine() != "arm64" or int(platform.mac_ver()[0].split(".")[0]) < 15:
                 raise ValueError("This preflight requires macOS 15+ arm64")
-            version = command(["xcodebuild", "-version"], 12)
+            version = command(["xcrun", "xcodebuild", "-version"], 12)
             if re.match(r"Xcode 26\.2(?:\.0)?\n", version) is None:
                 raise ValueError("This preflight requires Xcode 26.2 and the matching installed simulator runtime")
             evidence.update(xcode=version, runtime=RUNTIME, device_type=DEVICE_TYPE)

@@ -47,10 +47,17 @@ jobs:
       && github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preflight'
       && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'ios-sim-video-preflight'
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 14
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
+      - name: Initialize recorder preflight evidence
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/sim-video-preflight"
+          mkdir -p "$evidence"
+          printf 'Source: %s\nRunner architecture: %s\nDeveloper directory: %s\n' \
+            "$GITHUB_SHA" "$RUNNER_ARCH" "$DEVELOPER_DIR" > "$evidence/preflight.log"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -58,16 +65,59 @@ jobs:
         with:
           python-version: '3.12'
       - name: Observe stock iOS Settings from the simulator framebuffer
+        timeout-minutes: 11
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/sim-video-preflight"
-          mkdir -p "$evidence"
-          [[ "$RUNNER_ARCH" == ARM64 && -x "$DEVELOPER_DIR/usr/bin/xcodebuild" ]]
-          command -v ffmpeg
-          command -v ffprobe
+          exec 3>&1
+          exec >> "$evidence/preflight.log" 2>&1
+          trap 'status=$?; echo "Preflight exit status: $status"; cat "$evidence/preflight.log" >&3; exit "$status"' EXIT
+
+          arch="$(uname -m)"
+          echo "macOS machine architecture: $arch"
+          if [[ "$RUNNER_ARCH" != ARM64 || "$arch" != arm64 ]]; then
+            echo '::error::Recorder preflight requires a native macOS ARM64 runner.'
+            exit 1
+          fi
+          if [[ ! -d "$DEVELOPER_DIR" ]]; then
+            echo "::error::The requested Xcode developer directory is missing: $DEVELOPER_DIR"
+            exit 1
+          fi
+          if ! xcrun --find xcodebuild || ! xcode_version="$(xcrun xcodebuild -version)"; then
+            echo '::error::xcrun could not resolve or run xcodebuild for the requested Xcode.'
+            exit 1
+          fi
+          printf '%s\n' "$xcode_version"
+          case "${xcode_version%%$'\n'*}" in
+            'Xcode 26.2'|'Xcode 26.2.0') ;;
+            *) echo '::error::Recorder preflight requires Xcode 26.2.'; exit 1 ;;
+          esac
+          if ! xcrun --find simctl; then
+            echo '::error::xcrun could not resolve simctl for Xcode 26.2.'
+            exit 1
+          fi
+
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            echo 'FFmpeg or ffprobe is missing. Installing the FFmpeg formula (240-second limit).'
+            if ! command -v brew || ! HOMEBREW_NO_AUTO_UPDATE=1 python -c \
+              'import subprocess; subprocess.run(["brew", "install", "ffmpeg"], check=True, timeout=240)'; then
+              echo '::error::Could not install FFmpeg within the preflight budget.'
+              exit 1
+            fi
+          fi
+          if ! command -v ffmpeg || ! command -v ffprobe || ! ffmpeg -version || ! ffprobe -version; then
+            echo '::error::FFmpeg and ffprobe must both be available and executable.'
+            exit 1
+          fi
+
+          echo 'Downloading official idb v1.8.0 macOS ARM64 recorder.'
           release="$RUNNER_TEMP/idb-companion.macos-arm64.tar.gz"
-          curl --fail --location --retry 1 --max-time 45 --output "$release" \
-            https://github.com/meta/idb/releases/download/v1.8.0/idb-companion.macos-arm64.tar.gz
+          if ! curl --fail --location --retry 1 --max-time 45 --output "$release" \
+            https://github.com/meta/idb/releases/download/v1.8.0/idb-companion.macos-arm64.tar.gz; then
+            echo '::error::Could not download the official recorder archive.'
+            exit 1
+          fi
+          echo 'Verifying the recorder archive and starting the pinned iOS 26.2 simulator.'
           python -B scripts/ui-baseline/ios_simvideo_preflight.py --archive "$release" --output "$evidence"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
