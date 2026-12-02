@@ -225,7 +225,8 @@ jobs:
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
-              if [[ "$MOTION_CASE" == carousel-cancel-probe ]]; then
+              if [[ "$MOTION_CASE" == carousel-cancel-probe || "$MOTION_CASE" == drawer-cancel-probe ]]; then
+                probe="${MOTION_CASE%-probe}"
                 mkdir -p target/ui-motion/android
                 (
                   if [[ "$device" != emulator-5554 ]]; then
@@ -251,9 +252,9 @@ jobs:
                     echo '::error::Root ADB connection did not recover within 30 seconds.'
                     exit 1
                   fi
-                ) 2>&1 | tee target/ui-motion/android/carousel-cancel-bootstrap.log
+                ) 2>&1 | tee "target/ui-motion/android/$probe-bootstrap.log"
                 exec python scripts/ui-baseline/native_motion.py --platform android --device "$device" \
-                  --android-carousel-cancel
+                  "--android-$probe"
               fi
               capture_android_motion() {
                 local guest_log=target/ui-motion/android/android-logcat.log
