@@ -502,5 +502,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Button 四端持久按压源码已提 PR | 48 张首拍原图和来源 SHA 已验证。源码 PR #11 使用合并后的门禁运行常规检查，源码通过后才提交基准仓库归档 | `232f850` / `4cf1c70` | [源码 PR #11](https://github.com/csdog/nsh-foundation/pull/11) |
 | 2026-12-02 | Button 源码复核修正运行时选择 | 恢复此前实拍验证的默认 iPhone 16 Pro Max 和 iOS 26.2 组合，记录实际 UDID 与 SDK，保留其他显式设备。Android clean 用例提前拒绝非受管设备。独立复核、18 项本地模拟和工作流语法检查通过，一次性更新 PR #11 头提交，旧门禁由工作流取消 | `b226101` / `4cf1c70` | [PR #11](https://github.com/csdog/nsh-foundation/pull/11) · [五端门禁](https://github.com/csdog/nsh-foundation/actions/runs/46902742156) |
 | 2026-12-02 | P5 源码草稿 PR | 已将 P5 与 Button 最新门禁分支合并，保留两个夹具的精确路由。八个规划器正反向用例通过。草稿目标为 Button 源码分支，目前无完整回归任务，待 Button 合并后切到 `main` 再运行标准门禁 | `fed46c7` / `4cf1c70` | [P5 草稿 PR #12](https://github.com/csdog/nsh-foundation/pull/12) · [Button PR #11](https://github.com/csdog/nsh-foundation/pull/11) |
+| 2026-12-02 | PR #11 Android Sheet 首轮录像缺有效入场 | 原生 7/7，其他六个场景采集通过。Sheet 第 18–20 张原始图重复同一浅遮罩且没有面板边缘，第 21 张已稳定。第 18→19 张相邻 PTS 间隔 171.844 毫秒，结果只有一次可区分变化。现有单姿态补拍要求稳定帧紧邻入选帧，本原片未满足。保留原始证据，等待其他端结束后定向重跑失败项 | `b226101`、检查树 `fd62283` / `4cf1c70` | [Android 原始录像](https://github.com/csdog/nsh-foundation/actions/runs/46902742156/artifacts/15616203958) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
