@@ -84,15 +84,16 @@ final class DrawerRedrawProbe {
         }
         if (++moves == STEPS) {
             long now = SystemClock.uptimeMillis();
-            long latency = now - event.getEventTime();
-            if (latency < 0 || latency > 75) {
+            long eventTime = event.getEventTime();
+            if (eventTime < downTime || eventTime > now || now - eventTime >= FIRST_MS) {
                 reset();
                 return;
             }
-            deadline = event.getEventTime() + STOP_MS;
+            // The injector starts its quiet hold after this dispatch finishes.
+            deadline = now + STOP_MS;
             log("armed", 0);
-            decor.postDelayed(redraw, event.getEventTime() + FIRST_MS - now);
-            decor.postDelayed(expire, deadline - now);
+            decor.postDelayed(redraw, FIRST_MS);
+            decor.postDelayed(expire, STOP_MS);
         }
     }
 
