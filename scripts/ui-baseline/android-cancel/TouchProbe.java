@@ -33,14 +33,15 @@ public final class TouchProbe extends Instrumentation {
             int x = Integer.parseInt(arguments.getString("x"));
             int y = Integer.parseInt(arguments.getString("y"));
             int dx = Integer.parseInt(arguments.getString("dx"));
+            int dy = Integer.parseInt(arguments.getString("dy", "0"));
             String end = arguments.getString("end", "cancel");
             int terminalAction = switch (end) {
                 case "cancel", "no-move" -> MotionEvent.ACTION_CANCEL;
                 case "up" -> MotionEvent.ACTION_UP;
                 default -> throw new IllegalArgumentException("Expected cancel, up, or no-move");
             };
-            if (x < 0 || y < 0 || x + dx < 0 || dx == 0) {
-                throw new IllegalArgumentException("Expected display pixels and a nonzero horizontal move");
+            if (x < 0 || y < 0 || x + dx < 0 || y + dy < 0 || (dx == 0) == (dy == 0)) {
+                throw new IllegalArgumentException("Expected display pixels and a nonzero move on exactly one axis");
             }
             UiAutomation automation = getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
             long downTime = SystemClock.uptimeMillis();
@@ -48,6 +49,18 @@ public final class TouchProbe extends Instrumentation {
             long holdMs = 450;
             if (end.equals("no-move")) {
                 SystemClock.sleep(16L * MOVE_STEPS);
+            } else {
+                for (int step = 1; step <= MOVE_STEPS; step++) {
+                    SystemClock.sleep(16);
+                    float progress = (float) step / MOVE_STEPS;
+                    inject(automation, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE,
+                           x + dx * progress, y + dy * progress);
+                }
+                x += dx;
+                y += dy;
+            }
+            String heldFile = arguments.getString("heldFile");
+            if (heldFile != null) {
                 long holdUntil = SystemClock.uptimeMillis() + holdMs;
                 result.putLong("heldCaptureStartBootNs", SystemClock.elapsedRealtimeNanos());
                 try {
@@ -59,19 +72,12 @@ public final class TouchProbe extends Instrumentation {
                     result.putLong("heldCaptureEndBootNs", SystemClock.elapsedRealtimeNanos());
                 }
                 holdMs = Math.max(0, holdUntil - SystemClock.uptimeMillis());
-            } else {
-                for (int step = 1; step <= MOVE_STEPS; step++) {
-                    SystemClock.sleep(16);
-                    inject(automation, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE,
-                           x + dx * ((float) step / MOVE_STEPS), y);
-                }
-                x += dx;
             }
             SystemClock.sleep(holdMs);
             inject(automation, downTime, SystemClock.uptimeMillis(), terminalAction, x, y);
             if (heldDisplay != null) {
                 // Save only after the terminal event, so encoding cannot delay input.
-                saveHeldDisplay(heldDisplay, arguments.getString("heldFile"), result);
+                saveHeldDisplay(heldDisplay, heldFile, result);
             }
             result.putString("result", end);
             finish(Activity.RESULT_OK, result);

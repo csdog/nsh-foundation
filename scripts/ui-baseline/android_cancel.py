@@ -1,4 +1,4 @@
-"""Collect Android Carousel cancellation evidence for offline verification."""
+"""Collect Android touch cancellation evidence for offline verification."""
 
 from pathlib import Path
 import json
@@ -15,7 +15,12 @@ from PIL import Image
 from run import ROOT
 
 
-TRIALS = {"carousel-cancel": "cancel", "carousel-cancel-up": "up", "carousel-cancel-no-move": "no-move"}
+TRIALS = {
+    component: {f"{component}-cancel{suffix}": mode
+                for suffix, mode in (("", "cancel"), ("-up", "up"), ("-no-move", "no-move"))}
+    for component in ("carousel", "drawer")
+}
+DRAWER_SWIPE_POINTS = 180
 PROBE = Path(__file__).with_name("android-cancel")
 INJECTOR = "com.nshfoundation.baseline.inputprobe"
 ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
@@ -41,21 +46,21 @@ def collect_held_display(adb, folder, result, name, screen):
     bundle = dict(line.removeprefix(prefix).split("=", 1) for line in result
                   if line.startswith(prefix) and "=" in line)
     if bundle.get("heldFile") != name:
-        raise RuntimeError(bundle.get("heldCaptureError", "Missing no-MOVE held display evidence"))
+        raise RuntimeError(bundle.get("heldCaptureError", "Missing held display evidence"))
     start = int(bundle.get("heldCaptureStartBootNs", "0"))
     end = int(bundle.get("heldCaptureEndBootNs", "0"))
     if not 0 < start < end:
-        raise RuntimeError("Invalid no-MOVE display capture clock bracket")
+        raise RuntimeError("Invalid held display capture clock bracket")
     remote = f"/data/user/0/{INJECTOR}/files/{name}"
     png = folder / "held-display.png"
     adb_output(adb, "pull", remote, str(png))
     with Image.open(png) as image:
         if image.format != "PNG" or image.size != screen:
-            raise RuntimeError("No-MOVE hold screenshot does not match the full Android display")
+            raise RuntimeError("Held screenshot does not match the full Android display")
         try:
             image.verify()
         except SyntaxError as error:
-            raise ValueError("Invalid no-MOVE hold PNG") from error
+            raise ValueError("Invalid held PNG") from error
     (folder / "held-display.json").write_text(json.dumps({
         "clock": "CLOCK_BOOTTIME", "capture_start_ns": start, "capture_end_ns": end,
         "image": png.name,
@@ -63,13 +68,26 @@ def collect_held_display(adb, folder, result, name, screen):
     adb_output(adb, "shell", "rm", remote)
 
 
-def inject(adb, folder, runner, status, traces, failures):
+def touch_path(component, region, scale, screen):
+    x, y, left, top, width, height = region
+    px, py = round(x * scale), round(y * scale)
+    dx = -round(width * scale / 3) if component == "carousel" else 0
+    dy = round(DRAWER_SWIPE_POINTS * scale) if component == "drawer" else 0
+    if not (left < x < left + width and top < y < top + height
+            and 0 < px < screen[0] and 0 < py < screen[1]
+            and 0 < px + dx < screen[0] and 0 < py + dy < screen[1]
+            and (dx < 0 or dy > 0)):
+        raise RuntimeError(f"{component.title()} touch path is outside the captured viewport")
+    return px, py, dx, dy
+
+
+def inject(adb, folder, runner, status, traces, failures, component):
     outcome = "unavailable"
     try:
         wait_for_file(folder / "before.png", runner, 12)
         region = next(folder.glob("region_*.png"), None)
         if region is None:
-            raise RuntimeError("Missing Carousel touch target")
+            raise RuntimeError(f"Missing {component.title()} touch target")
         x, y, left, top, width, height = map(int, region.stem.removeprefix("region_").split("_"))
         density = adb_output(adb, "shell", "wm", "density")
         (folder / "density.log").write_text(density)
@@ -77,17 +95,17 @@ def inject(adb, folder, runner, status, traces, failures):
         if not densities:
             raise RuntimeError("Missing Android display density")
         scale = int(densities[-1]) / 160
-        px, py, dx = round(x * scale), round(y * scale), -round(width * scale / 3)
         with Image.open(folder / "display.png") as display:
             screen = display.size
-        if not (left < x < left + width and top < y < top + height
-                and 0 < px + dx < px < screen[0] and 0 < py < screen[1]):
-            raise RuntimeError("Carousel touch path is outside the captured viewport")
-        mode = TRIALS[folder.name]
-        (folder / "trial.json").write_text(json.dumps({
-            "mode": mode, "touch_origin_points": [x, y], "carousel_bounds_points": [left, top, width, height],
+        px, py, dx, dy = touch_path(component, (x, y, left, top, width, height), scale, screen)
+        mode = TRIALS[component][folder.name]
+        evidence = {
+            "mode": mode, "touch_origin_points": [x, y], f"{component}_bounds_points": [left, top, width, height],
             "display_pixels": screen, "scale": scale, "touch_pixels": [px, py], "delta_x_pixels": dx,
-        }, indent=2) + "\n")
+        }
+        if component == "drawer":
+            evidence["delta_y_pixels"] = dy
+        (folder / "trial.json").write_text(json.dumps(evidence, indent=2) + "\n")
         (folder / "windows-before.log").write_text(adb_output(adb, "shell", "dumpsys", "input"))
         remote = f"/data/misc/perfetto-traces/nsh-{folder.parent.name}-{folder.name}.pftrace"
         # Preserve any trace Perfetto produced, including a partial one on setup failure.
@@ -97,12 +115,14 @@ def inject(adb, folder, runner, status, traces, failures):
                            stdin=config, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=5)
         # The device closes the trace at 15 seconds. Pull after it has finalized.
         traces[remote] = (folder, time.monotonic() + 16)
-        held_file = f"{folder.parent.name}-held.png" if mode == "no-move" else None
+        held_file = f"{folder.parent.name}-{mode}-held.png" if component == "drawer" else (
+            f"{folder.parent.name}-held.png" if mode == "no-move" else None)
+        direction = ["-e", "dy", str(dy)] if component == "drawer" else []
         held_args = ["-e", "heldFile", held_file] if held_file else []
         with (folder / "instrumentation.log").open("wb") as log:
             subprocess.run([*adb, "shell", "am", "instrument", "-w",
                             "-e", "x", str(px), "-e", "y", str(py), "-e", "dx", str(dx), "-e", "end", mode,
-                            *held_args, f"{INJECTOR}/.TouchProbe"],
+                            *direction, *held_args, f"{INJECTOR}/.TouchProbe"],
                            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=10)
         result = (folder / "instrumentation.log").read_text(errors="replace").splitlines()
         if f"INSTRUMENTATION_RESULT: result={mode}" not in result or "INSTRUMENTATION_CODE: -1" not in result:
@@ -120,12 +140,14 @@ def inject(adb, folder, runner, status, traces, failures):
         status.write_text(outcome)
 
 
-def capture_probe(device, output, record, source):
+def capture_probe(device, output, record, source, component="carousel"):
+    trials = TRIALS[component]
+    label = component.title()
     output.mkdir(parents=True, exist_ok=True)
     root = Path(mkdtemp(prefix="run-", dir=output))
-    print(f"Carousel cancellation evidence directory {root}", flush=True)
+    print(f"{label} cancellation evidence directory {root}", flush=True)
     adb = ["adb", "-s", device]
-    statuses = {trial: ROOT / ".nsh" / f"ui-motion-inject-{trial}-light-motion.txt" for trial in TRIALS}
+    statuses = {trial: ROOT / ".nsh" / f"ui-motion-inject-{trial}-light-motion.txt" for trial in trials}
     (ROOT / ".nsh").mkdir(exist_ok=True)
     for status in statuses.values():
         status.unlink(missing_ok=True)
@@ -140,22 +162,22 @@ def capture_probe(device, output, record, source):
         apk = root / "injector.apk"
         subprocess.run([str(PROBE / "build.sh"), str(apk)], check=True, timeout=40)
         (root / "install.log").write_text(adb_output(adb, "install", "-t", str(apk), timeout=20))
-        for trial in TRIALS:
+        for trial in trials:
             (root / trial).mkdir()
         with runner_log.open("wb") as log:
             runner = subprocess.Popen([
-                sys.executable, str(Path(__file__).with_name("native_motion.py")), "--capture-carousel-cancel",
-                json.dumps(["android", device, str(root), list(TRIALS)]),
+                sys.executable, str(Path(__file__).with_name("native_motion.py")), f"--capture-{component}-cancel",
+                json.dumps(["android", device, str(root), list(trials)]),
             ], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         # The first fixture waits for the cold Native Shell Android build.
-        first = next(iter(TRIALS))
+        first = next(iter(trials))
         wait_for_file(root / first / "ready.png", runner, 20 * 60)
         for trial, status in statuses.items():
             folder = root / trial
             try:
                 wait_for_file(folder / "ready.png", runner, 45)
                 raw, _ = record("android", device, folder, runner,
-                                on_started=lambda: inject(adb, folder, runner, status, traces, failures))
+                                on_started=lambda: inject(adb, folder, runner, status, traces, failures, component))
                 with (folder / "video-pts.json").open("wb") as timestamps:
                     subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                     "frame=best_effort_timestamp_time", "-of", "json", str(raw)],
@@ -164,9 +186,9 @@ def capture_probe(device, output, record, source):
                 status.write_text("unavailable")
                 failures.append(f"{trial} video collection failed ({error})")
         if runner.wait(timeout=15):
-            failures.append("Native Carousel fixture failed. See native-test.xml.")
+            failures.append(f"Native {label} fixture failed. See native-test.xml.")
     except ERRORS as error:
-        failures.append(f"Carousel cancellation setup failed ({error})")
+        failures.append(f"{label} cancellation setup failed ({error})")
     finally:
         if runner is not None and runner.poll() is None:
             # Stop the test wrapper and its Native Shell/Cargo children.
@@ -194,14 +216,18 @@ def capture_probe(device, output, record, source):
             adb_output(adb, "shell", "rm", remote)
         except ERRORS as error:
             failures.append(f"{folder.name} trace collection failed ({error})")
-    report = ["# Android Carousel cancellation diagnostic", "", f"Device `{device}` · Source `{source}`", "",
+    visual_evidence = ("For Drawer, confirm the held display timestamp falls between the last MOVE and terminal event. "
+                       "Match the displaced panel to the video, verify return to the open pose after CANCEL, "
+                       "dismissal after UP and unchanged panel during no-MOVE.")
+    report = [f"# Android {label} cancellation diagnostic", "", f"Device `{device}` · Source `{source}`", "",
               "Result **Unverified**", "",
               "Offline verification must confirm window receipt of CANCEL and match the input clock to real video "
               "movement and restoration. Verify that UP lacks CANCEL. Confirm the no-MOVE screenshot is bracketed "
-              "between DOWN receipt and CANCEL dispatch and matches the before and settled track.", "",
+              "between DOWN receipt and CANCEL dispatch and matches the before and settled pose.",
+              *([visual_evidence] if component == "drawer" else []), "",
               *(["[Native test process log](./native-test.log)", ""] if runner_log.is_file() else []),
-              *[f"- [{trial}](./{trial}/)" for trial in TRIALS if (root / trial).is_dir()], "",
+              *[f"- [{trial}](./{trial}/)" for trial in trials if (root / trial).is_dir()], "",
               *[f"- {failure}" for failure in failures]]
     (root / "report.md").write_text("\n".join(report) + "\n")
-    print("Android Carousel cancellation evidence is unverified pending window trace and video analysis.")
+    print(f"Android {label} cancellation evidence is unverified pending window trace and video analysis.")
     return int(bool(failures))

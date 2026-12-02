@@ -482,16 +482,19 @@ def main():
     scope.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
     scope.add_argument("--android-carousel-cancel", action="store_true",
                        help="capture an unpublished Android Carousel cancellation diagnostic")
+    scope.add_argument("--android-drawer-cancel", action="store_true",
+                       help="capture an unpublished Android Drawer cancellation diagnostic")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
-    if args.android_carousel_cancel:
+    if args.android_carousel_cancel or args.android_drawer_cancel:
+        component = "drawer" if args.android_drawer_cancel else "carousel"
         if args.platform != "android":
-            parser.error("--android-carousel-cancel requires --platform android")
+            parser.error(f"--android-{component}-cancel requires --platform android")
         from android_cancel import capture_probe
 
-        return capture_probe(args.device, output / "carousel-cancel-probe", record, revision(ROOT))
+        return capture_probe(args.device, output / f"{component}-cancel-probe", record, revision(ROOT), component)
     junit = output / "native-test.xml"
     junit.unlink(missing_ok=True)
 
@@ -603,11 +606,18 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] in (["--capture"], ["--capture-carousel-cancel"]):
+    capture_command = sys.argv[1] if len(sys.argv) > 1 else ""
+    if capture_command in ("--capture", "--capture-carousel-cancel", "--capture-drawer-cancel"):
         platform, device, root, selected = json.loads(sys.argv[2])
         specs = CASES
-        if sys.argv[1] == "--capture-carousel-cancel":
-            specs = {key: ("carousel", "carousel-cancel") for key in selected}
+        if capture_command != "--capture":
+            from android_cancel import TRIALS
+
+            state = capture_command.removeprefix("--capture-")
+            component = state.removesuffix("-cancel")
+            if platform != "android" or selected != list(TRIALS[component]):
+                raise SystemExit(f"Expected the dedicated Android {component} cancellation trials")
+            specs = {key: (component, state) for key in selected}
         captures = []
         routes = {case.name: case for case in cases()}
         for key in selected:
