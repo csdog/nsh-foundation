@@ -20,8 +20,9 @@ MANAGED = ["adb", "-s", "emulator-5554"]
 BUDGET_SECONDS = 8
 INPUT_HEADER = b"INPUT MANAGER (dumpsys input)\n"
 BUFFERED_INPUT_DUMP = (
-    "set -e; snapshot=$(mktemp /data/local/tmp/nsh-sheet-input.XXXXXXXX); "
-    "trap 'rm -f \"$snapshot\"' EXIT; dumpsys -T 1200 input > \"$snapshot\"; cat \"$snapshot\""
+    "snapshot=$(mktemp /data/local/tmp/nsh-sheet-input.XXXXXXXX) || exit; "
+    "trap 'rm -f \"$snapshot\"' EXIT; dumpsys -T 1200 input > \"$snapshot\" 2>&1; result=$?; "
+    "cat \"$snapshot\" || exit; exit \"$result\""
 )
 
 
@@ -31,6 +32,17 @@ class Window:
     input_id: int
     pid: int
     uid: int
+
+
+def require_complete_buffered_dump(dump):
+    # Android 15's Java dump ends with the mic-mute LED count and that many rows.
+    tail = re.search(r"(?m)^ +KeyboardLedController: (\d+) keyboard mic mute lights\n([\s\S]*)$", dump)
+    if (not dump.startswith(INPUT_HEADER.decode()) or not dump.endswith("\n") or tail is None
+            or "\nInput Manager Service (Java) State:\n" not in dump[:tail.start()]
+            or int(tail[1]) != len(tail[2].strip().splitlines())
+            or any(error in dump for error in ("DUMP TIMEOUT", "Failed to ", "Error in poll while dumping service",
+                                                "Error with service 'input' while dumping"))):
+        raise ValueError("Incomplete buffered InputDispatcher snapshot")
 
 
 def confirmed_windows(input_dump, wm_dump):
@@ -113,10 +125,7 @@ def recover_launcher(adb, folder, obscured, before_input, check_visibility, log)
                 receipt["input_transport"] = "buffered-after-partial-direct-dump"
         if receipt["input_transport"] != "direct":
             input_dump = archive(f"{name}-input-buffered", BUFFERED_INPUT_DUMP)
-            if (not input_dump.startswith(INPUT_HEADER.decode()) or not input_dump.endswith("\n")
-                    or "\nInput Manager Service (Java) State:\n" not in input_dump
-                    or "DUMP TIMEOUT" in input_dump or "Failed to " in input_dump):
-                raise ValueError("Incomplete buffered InputDispatcher snapshot")
+            require_complete_buffered_dump(input_dump)
         wm_dump = archive(f"{name}-wm", "dumpsys", "window")
         return confirmed_windows(input_dump, wm_dump)
 

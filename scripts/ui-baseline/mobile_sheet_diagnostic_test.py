@@ -71,7 +71,8 @@ class SheetRecorder(unittest.TestCase):
         obscured, clear = png("black"), png("white")
         partial = launcher.INPUT_HEADER.ljust(4096, b"x")
         success = {"valid", "buffered"}
-        for case, total_stops in (("valid", 1), ("buffered", 1), ("buffered-incomplete", 0), ("adb-offline", 0),
+        for case, total_stops in (("valid", 1), ("buffered", 1), ("buffered-incomplete", 0), ("buffered-poll-error", 0),
+                                  ("buffered-service-error", 0), ("adb-offline", 0),
                                   ("refocus-other", 0), ("replaced", 1), ("still-obscured", 1),
                                   ("input-started", 0), ("wrong-device", 0)):
             with self.subTest(case=case), TemporaryDirectory() as temp:
@@ -100,7 +101,12 @@ class SheetRecorder(unittest.TestCase):
                     if args[-1] == launcher.BUFFERED_INPUT_DUMP:
                         buffered.append(args)
                         observed = iter(next(states))
-                        trailer = b"" if case == "buffered-incomplete" else b"\nInput Manager Service (Java) State:\n"
+                        trailer = b"\nInput Manager Service (Java) State:\n"
+                        failures = {"buffered-poll-error": b"Error in poll while dumping service input\n",
+                                    "buffered-service-error": b"Error with service 'input' while dumping: -1\n"}
+                        trailer += failures.get(case, b"")
+                        if case != "buffered-incomplete":
+                            trailer += b"  KeyboardLedController: 0 keyboard mic mute lights\n"
                         return launcher.INPUT_HEADER + next(observed).encode() + trailer
                     if args[-1] == "window":
                         if case == "input-started" and (folder / "launcher-recovery-before-wm.log").exists():
@@ -133,7 +139,7 @@ class SheetRecorder(unittest.TestCase):
                 audit = json.loads((folder / "launcher-recovery-audit.json").read_text())
                 self.assertEqual(audit["force_stop_attempted"], bool(total_stops))
                 self.assertEqual(audit["status"], "recovered" if case in success else "unverified")
-                self.assertEqual(len(buffered), {"buffered": 4, "buffered-incomplete": 1}.get(case, 0))
+                self.assertEqual(len(buffered), 4 if case == "buffered" else int(case.startswith("buffered")))
                 if case.startswith("buffered"):
                     self.assertEqual((folder / "launcher-recovery-before-input.log").read_bytes(), partial)
                     self.assertEqual(audit["input_transport"], "buffered-after-partial-direct-dump")
