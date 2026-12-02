@@ -34,6 +34,10 @@
     {"name": "input-value", "component": "input", "variant": "field-group", "preview": "Field Group", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "input-error", "component": "input", "variant": "field-group", "preview": "Field Group", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "select-selected", "component": "select", "variant": "default", "preview": "Select demo", "platforms": ["linux", "windows", "android", "ios"]},
-    {"name": "select-aligned", "component": "select", "variant": "align-item-with-trigger", "platforms": ["linux", "windows"]}
+    {"name": "select-aligned", "component": "select", "variant": "align-item-with-trigger", "platforms": ["linux", "windows"]},
+    {"name": "checkbox-focused", "component": "checkbox", "variant": "default", "state": "keyboard-focused", "preview": "Checkbox demo", "platforms": ["linux", "windows"]},
+    {"name": "input-disabled", "component": "input", "variant": "disabled", "state": "initial", "preview": "Disabled", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "select-focused", "component": "select", "variant": "default", "state": "keyboard-focused", "preview": "Select demo", "platforms": ["linux", "windows"]},
+    {"name": "select-touch-open", "component": "select", "variant": "default", "state": "open", "preview": "Select demo", "platforms": ["android", "ios"]}
   ]
 }
