@@ -129,6 +129,39 @@ The child is bounded by 256 calls and four seconds, and the harness
 can terminate a blocked call. The raw wait logs and result are under
 `target/ui-motion/windows/wait-vblank-preflight/`.
 
+### Held output dry calibration
+
+On an interactive Windows desktop, reuse the two existing probe executables
+to compare the current one-period wake rule with one isolated two-period wake.
+The probe holds the same 1440 × 900, 64 Hz, 96 DPI output and 1028 × 749 client
+as the Sheet trial. It restores the original display mode before scoring.
+
+```powershell
+python -B scripts/ui-baseline/windows_vblank_preflight.py --sheet-calibration `
+  --source-sha (git rev-parse HEAD) `
+  --wgc-probe target/wgc-sheet-probe/wgc-sheet-probe.exe `
+  --desktop-probe target/wgc-sheet-probe/nsh-desktop-duplication-smoke.exe `
+  --output target/ui-motion/windows/held-phase-calibration
+```
+
+The two policies use the same original arm timestamp and select the first
+qualifying raw wake. A two-period gap must immediately follow a healthy
+one-period gap. The report retains the observed wake age, actual dry
+callback QPC, rejects a superseded wake, and requires one real
+Desktop Duplication color within a quarter-period of the selected wait
+return. The existing 20 ms guard, 20 ms acquisition limit, and 5 ms poll
+gap limit also apply. An absent or late result stays unverified.
+
+Replay with `python -B scripts/ui-baseline/windows_phase_calibration.py ROOT
+--desktop ROOT/desktop-output-ID`. For the old Sheet artifact, use its
+`800ms/sheet` trial as ROOT and pass `--sheet-phase-native` with the original
+`phase-native.json`. Historical archives retain their color and cadence
+diagnostics and cannot satisfy the live arm and callback requirements.
+
+The callback runs on the Win32 witness message thread and records feasibility
+only. The Sheet's own semantic Press, independent WGC and Desktop Duplication
+first frame, and full-client 0.5% comparison remain separate requirements.
+
 ### Native close receipt
 
 Add `--sheet-press-receipt` to the existing held runner command to observe the

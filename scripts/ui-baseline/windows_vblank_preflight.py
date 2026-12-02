@@ -14,6 +14,8 @@ import sys
 import time
 
 from windows_desktop_output import DesktopOutput, controls_in_capture
+from windows_held_desktop import held_desktop
+from windows_phase_calibration import CLIENT, IDENTITY, MODE, MONITOR, LiveCalibration, replay
 
 TITLE = "NSH vblank preflight witness"
 MIN_WITNESS_STATES = 8
@@ -104,7 +106,7 @@ def wait_quality(rows, witnesses, frequency, refresh_hz):
             "absolute_residual_qpc": residuals, "planned_phase_fractions": ["1/4", "3/4"]}
 
 
-def run_control(args, original, poll=None):
+def run_control(args, original, poll=None, *, interval=0.002):
     with (args.output / "present-control.log").open("wb") as log, subprocess.Popen(
         [str(args.wgc_probe), "--present-control", TITLE, str(original), "--held-geometry"],
         stdout=log, stderr=subprocess.STDOUT,
@@ -113,7 +115,7 @@ def run_control(args, original, poll=None):
         while process.poll() is None and time.monotonic() < deadline:
             if poll is not None:
                 poll()
-            time.sleep(0.002)
+            time.sleep(interval)
         if process.poll() is None:
             process.kill()
         result = process.wait(timeout=1)
@@ -151,7 +153,7 @@ def output_waiter(executable, observer_layout, folder):
         raise ValueError("DXGI waiter did not finish cleanly; see wait-vblank.json")
 
 
-def observe_control(args, target, frequency, counter):
+def observe_control(args, target, frequency, counter, calibration=None):
     folder = args.output
     original = folder / "present-control.jsonl"
     observer = DesktopOutput(folder, args.desktop_probe, original)
@@ -163,7 +165,14 @@ def observe_control(args, target, frequency, counter):
             raise ValueError("Desktop Duplication monitor or QPC does not match the primary witness")
         if args.wait_vblank:
             with output_waiter(args.desktop_probe, observer.layout, folder) as layout:
-                result = run_control(args, original)
+                if calibration is None:
+                    result = run_control(args, original)
+                else:
+                    if layout["monitor"] != MONITOR or layout["client"] != CLIENT or layout["refresh_hz"] != 64:
+                        raise ValueError("The Win32 witness does not match the held Sheet output and client")
+                    calibration.frequency, calibration.period = frequency, frequency // layout["refresh_hz"]
+                    calibration.identity = {key: layout[key] for key in IDENTITY}
+                    result = run_control(args, original, calibration.poll, interval=0.00025)
         else:
             timing = bind(c.WinDLL("dwmapi"), "DwmGetCompositionTimingInfo", c.c_int32, w.HWND, c.POINTER(DwmTiming))
             raw_timing = DwmTiming()
@@ -200,6 +209,8 @@ def observe_control(args, target, frequency, counter):
     receipt = json.loads((observer.folder / "observer.json").read_text(encoding="utf-8"))
     if observer.process.returncode or receipt["status"] != "desktop-stream":
         raise ValueError("Desktop Duplication did not complete; see observer.json")
+    if calibration is not None:
+        return observer.folder
     with (observer.folder / "polls.csv").open(newline="", encoding="utf-8") as file:
         polls = [{k: v if k == "kind" else int(v) for k, v in row.items()} for row in csv.DictReader(file)]
     witnesses = controls_in_capture(observer.folder, observer.layout, original, polls)
@@ -237,7 +248,9 @@ def native_preflight(args):
                   c.c_int, c.c_int, c.c_int, c.c_int, w.HWND, w.HMENU, w.HINSTANCE, c.c_void_p)
     destroy = bind(user, "DestroyWindow", w.BOOL, w.HWND)
     instance = bind(kernel, "GetModuleHandleW", w.HINSTANCE, w.LPCWSTR)
-    hwnd = create(0, "STATIC", TITLE, 0x10CF0000, 32, 32, 640, 480, None, None, instance(None), None)
+    # The held client in the Sheet receipt starts at (8, 31) within a 1044 × 788 frame.
+    x, y, width, height = (0, 0, 1044, 788) if args.sheet_calibration else (32, 32, 640, 480)
+    hwnd = create(0, "STATIC", TITLE, 0x10CF0000, x, y, width, height, None, None, instance(None), None)
     if not hwnd:
         raise c.WinError(c.get_last_error())
     try:
@@ -245,13 +258,28 @@ def native_preflight(args):
         dispatch = bind(user, "DispatchMessageW", c.c_ssize_t, c.POINTER(w.MSG))
         message = w.MSG()
         frequency = clock(qpf)
+        counter = lambda: clock(query)
+        calibration = LiveCalibration(args.output, counter) if args.sheet_calibration else None
         with ThreadPoolExecutor(max_workers=1) as worker:
-            work = worker.submit(observe_control, args, hwnd, frequency, lambda: clock(query))
-            while not work.done():
-                while peek(c.byref(message), None, 0, 0, 1):
-                    dispatch(c.byref(message))
-                time.sleep(0.003)
-            monitor, witnesses, result = work.result()
+            work = worker.submit(observe_control, args, hwnd, frequency, counter, calibration)
+            try:
+                while not work.done():
+                    while peek(c.byref(message), None, 0, 0, 1):
+                        dispatch(c.byref(message))
+                    if calibration is not None:
+                        calibration.pump()
+                    time.sleep(0.00025 if calibration is not None else 0.003)
+                observed = work.result()
+            finally:
+                if calibration is not None:
+                    try:
+                        calibration.pump()
+                    finally:
+                        (args.output / "phase-calibration-native.json").write_text(
+                            json.dumps(calibration.receipt(), indent=2) + "\n", encoding="utf-8")
+        if calibration is not None:
+            return observed
+        monitor, witnesses, result = observed
         return {"status": "phase-correlated-control", "monitor": monitor,
                 "qpc_hz": frequency, "witnesses": witnesses, **result}
     finally:
@@ -264,22 +292,34 @@ def main():
     parser.add_argument("--wgc-probe", type=Path, required=True)
     parser.add_argument("--desktop-probe", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--wait-vblank", action="store_true",
-                        help="Use output-specific DXGI waits in place of DWM timing queries")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--wait-vblank", action="store_true",
+                      help="Use output-specific DXGI waits in place of DWM timing queries")
+    mode.add_argument("--sheet-calibration", action="store_true",
+                      help="Compare one-period and isolated two-period waits on the held Sheet display without an app")
     args = parser.parse_args()
+    args.wait_vblank = args.wait_vblank or args.sheet_calibration
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     report = {"source": args.source_sha, "clock": "dxgi-wait" if args.wait_vblank else "dwm"}
     try:
         if sys.platform != "win32":
             raise ValueError("An interactive Windows desktop is required")
-        report.update(native_preflight(args))
+        if args.sheet_calibration:
+            with held_desktop(args.wgc_probe, args.output) as display:
+                if display["monitor"] != MONITOR or display["mode"] != MODE:
+                    raise ValueError("Expected the original 1440 × 900, 64 Hz held Sheet display")
+                desktop = native_preflight(args)
+            report.update(replay(args.output, desktop))
+        else:
+            report.update(native_preflight(args))
     except (OSError, ValueError, KeyError, TypeError, IndexError, csv.Error, subprocess.SubprocessError) as error:
         report.update(status="unverified", reason=str(error))
     result = json.dumps(report, indent=2)
     (args.output / "report.json").write_text(result + "\n", encoding="utf-8")
     print(result, flush=True)
-    return int(report["status"] != "phase-correlated-control")
+    expected = "2p-dry-calibration" if args.sheet_calibration else "phase-correlated-control"
+    return int(report["status"] != expected)
 
 
 if __name__ == "__main__":
