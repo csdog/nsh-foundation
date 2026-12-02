@@ -196,6 +196,21 @@ screenshots and recordings for those assertions. For example, exercise a
 Dropdown Menu near the bottom of the real viewport to verify that it
 flips upward. The component fixture covers the below-trigger appearance.
 
+The Dropdown Menu pilot uses the canvas and pinned upstream example in
+[`visual-fixtures.json`](../../../../scripts/ui-baseline/visual-fixtures.json).
+Package its standalone entry for Web, then run the capture against the
+packaged directory containing `index.html`.
+
+```sh
+python scripts/ui-baseline/visual_fixture_web.py --site "$fixture_site" --output "$audit_output"
+```
+
+For a shadcn comparison, serve a local build of the pinned example and
+pass its loopback origin and clean source checkout with `--shadcn-origin`
+and `--shadcn-checkout`. The capture records the renderer, bounds, and
+caller-supplied build provenance. Published shadcn images at a different
+canvas size remain available as historical references.
+
 ## Published baselines and shadcn references
 
 Check out `csdog/nsh-foundation-baselines` with its `shadcn-baselines`
