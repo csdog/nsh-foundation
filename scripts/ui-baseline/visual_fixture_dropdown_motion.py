@@ -79,14 +79,15 @@ async def capture_transition(animation, capture, menu, phase, popup):
                 animation.currentTime = ms;
                 return Number(getComputedStyle(animation.effect.target).opacity);
             }""", ms)
+            bounds = await menu.bounding_box()
+            if bounds != popup:
+                raise AssertionError(f"Dropdown Menu geometry changed at {phase} {ms} ms: {bounds}, expected {popup}")
             opacities.append(alpha)
             pictures.append(await capture(phase, ms, alpha))
         progress = opacities if phase == "opening" else list(reversed(opacities))
         if not (progress[0] <= 0.001 and progress[-1] >= 0.999
                 and all(left < right for left, right in zip(progress, progress[1:]))):
             raise AssertionError(f"Dropdown Menu {phase} opacity did not interpolate between 0 and 1: {opacities}")
-        if await menu.bounding_box() != popup:
-            raise AssertionError(f"Dropdown Menu geometry changed during its {phase} fade")
         x, y, width, height = (int(popup[key]) for key in ("x", "y", "width", "height"))
         bounds = (x + 1, y + 1, x + width - 1, y + height - 1)
         for left, right in zip(pictures, pictures[1:]):
