@@ -37,15 +37,14 @@
 +            redrawProbe.observe(ModalHost.this.window(), e);
              return handled;
          }
-@@ -516,5 +518,12 @@
-
+@@ -493,4 +495,5 @@
+                 keys.focusLost();
+                 if (mounter.handle() != 0) Native.keyReset(mounter.handle());
++                redrawProbe.reset();
+             } else if (findFocus() == null) {
+                 requestFocus();
+@@ -517,4 +520,5 @@
          @Override
-+        public void onWindowFocusChanged(boolean hasWindowFocus) {
-+            super.onWindowFocusChanged(hasWindowFocus);
-+            if (!hasWindowFocus) redrawProbe.reset();
-+        }
-+
-+        @Override
          protected void onDetachedFromWindow() {
 +            redrawProbe.reset();
              getViewTreeObserver().removeOnTouchModeChangeListener(keyboardFocus);
