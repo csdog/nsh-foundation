@@ -180,8 +180,13 @@ Record the platform, renderer or device, and scale with the capture.
 | Platform | Comparison capture |
 | --- | --- |
 | Web | Size the browser viewport to the fixture canvas. Capture that viewport with the complete overlay. |
-| Linux and Windows | Open a component-only test window with its client area sized to the fixture canvas. Capture that client area, which contains only the fixture and its padding. |
+| Linux and Windows | Launch a window that mounts only the fixture. Set the client area to the fixture canvas size before rendering, then capture the client area directly. The image contains the component, its padding, and any open overlay. |
 | Android and iOS | Mount only the fixture and keep the raw app-window screenshot. Record whether the menu opens as a touch sheet or an anchored popup. A touch sheet needs a touch-sheet reference for comparison. |
+
+For the desktop Dropdown Menu fixture, the client area is 384 × 480 at
+100% scale. The image excludes the docs header, sidebar, native title
+bar, and desktop. For another case, use its declared size and allow
+enough space for the entire state before capture.
 
 Give anchored overlays enough room to open in the same direction and
 alignment as the reference. For a Dropdown Menu that opens below its
