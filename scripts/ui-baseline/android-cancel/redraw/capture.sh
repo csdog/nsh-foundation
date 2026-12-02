@@ -111,12 +111,19 @@ new_nonce() {
 } 2>&1 | tee "$output/redraw-staging.log"
 export NSH_RUNTIME="$work/runtime"
 
-python - <<'PY'
+python - "$probe" <<'PY'
 import json
 from pathlib import Path
+import sys
 
 path = Path("nsh.json")
 config = json.loads(path.read_text())
+if sys.argv[1] == "drawer-cancel-standalone-probe":
+    # Native Shell 0.7 only applies ancestor config to its named entry.
+    entry = Path("apps/docs/tests/ui-baseline-drawer-cancel-standalone.tsx")
+    if not entry.is_file() or entry.with_name("nsh.json").exists():
+        raise ValueError("Expected the standalone Drawer entry to use the root configuration")
+    config["entry"] = entry.as_posix()
 environment = config.setdefault("capabilities", {}).setdefault("process", {}).setdefault("env", [])
 name = "NSH_DRAWER_REDRAW_PROBE"
 if name not in environment:

@@ -19,8 +19,10 @@ The wrapper can make one warm retry for the exact pre-input recorder/offline fai
 Dispatch `ui-baseline.yml` on `baseline-android-drawer-standalone` using
 `platform=android`, `mode=motion`, and `case=drawer-cancel-standalone-probe`.
 One Native Shell test invocation opens the existing Swipe Handle demo in three
-separate app sessions without the documentation shell. The recorder and offline
-verifier use the same three raw receipt names and archive layout. The report
+separate app sessions without the documentation shell. The disposable
+`nsh.json` names that entry so Native Shell 0.7 forwards the staged runtime
+nonce through the test launch. The wrapper restores the original config on
+exit. The recorder and offline verifier use the same raw receipts and layout. The report
 identifies the standalone fixture. The real documentation route retains its
 separate dispatch and recovery behavior.
 
