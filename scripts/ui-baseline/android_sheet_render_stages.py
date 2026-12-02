@@ -142,8 +142,9 @@ ORDER BY ts
 
 
 def verify_scheduling_trace(processor, trace):
+    # Older TraceProcessor CSV output leaves quotes in multiline protobuf text unescaped.
     rows = sql_rows(processor, trace, """
-SELECT 'config' AS kind, str_value AS name, 0 AS cpu, 0 AS value
+SELECT 'config' AS kind, hex(CAST(str_value AS BLOB)) AS name, 0 AS cpu, 0 AS value
 FROM metadata WHERE name = 'trace_config_pbtxt'
 UNION ALL
 SELECT 'health', name, idx, value FROM stats
@@ -157,7 +158,7 @@ SELECT 'switch', '', 0, COUNT(*) FROM sched_slice WHERE dur > 0
 UNION ALL
 SELECT 'wake', '', 0, COUNT(*) FROM thread_state WHERE waker_utid IS NOT NULL AND dur > 0
 """)
-    configs = [row["name"] for row in rows if row["kind"] == "config"]
+    configs = [bytes.fromhex(row["name"]).decode() for row in rows if row["kind"] == "config"]
     if len(configs) != 1 or tuple(re.findall(r'\bftrace_events:\s*"([^"]+)"', configs[0])) != SCHEDULER_EVENTS:
         raise ValueError("Trace does not declare the exact guest scheduling events")
     cpu_health = defaultdict(list)

@@ -102,7 +102,7 @@ class RenderStageTests(unittest.TestCase):
     @patch("android_sheet_render_stages.sql_rows")
     def test_scheduler_requires_exact_config_and_loss_free_switch_and_wake_records(self, sql_rows):
         rows = [
-            {"kind": "config", "name": SCHEDULER_CONFIG.decode()},
+            {"kind": "config", "name": SCHEDULER_CONFIG.hex()},
             {"kind": "switch", "value": "40"},
             {"kind": "wake", "value": "21"},
             {"kind": "buffer", "value": "0"},
@@ -121,7 +121,7 @@ class RenderStageTests(unittest.TestCase):
             with self.subTest(loss=index), self.assertRaisesRegex(ValueError, "dropped"):
                 sql_rows.return_value = rows[:index] + [rows[index] | {"value": "1"}] + rows[index + 1:]
                 verify_scheduling_trace(*inputs)
-        sql_rows.return_value = [rows[0] | {"name": RENDER_CONFIG.decode()}, *rows[1:]]
+        sql_rows.return_value = [rows[0] | {"name": RENDER_CONFIG.hex()}, *rows[1:]]
         with self.assertRaisesRegex(ValueError, "exact guest scheduling events"):
             verify_scheduling_trace(*inputs)
 
