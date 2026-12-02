@@ -302,7 +302,9 @@ for (const fixture of cases) {
       };
       if (fixture.state === "input-empty" || fixture.state === "select-placeholder") {
         const input = fixture.state === "input-empty";
-        const control = `${root} >> ${input ? "label:Text" : "role:combobox[Fruit]"}`;
+        const trigger = "role:combobox[Fruit]";
+        const list = "role:listbox";
+        const control = `${root} >> ${input ? "label:Text" : trigger}`;
         await app.waitFor(control);
         await app.wait(settleMs);
         if (app.layout(`${root}-focused`)) throw new Error(`Expected ${fixture.state} to start without focus`);
@@ -314,9 +316,29 @@ for (const fixture of cases) {
           const accessible = app.accessibility(control);
           expect(accessible?.value).toBe("Select a fruit");
           expect(accessible?.expanded).toBe(false);
-          expect(Boolean(app.layout("role:listbox"))).toBe(false);
+          expect(Boolean(app.layout(list))).toBe(false);
         }
         await app.screenshot(fixture.output);
+        // Exercise the focus observer after capture so the initial frame stays untouched.
+        if (input) {
+          await app.press(control);
+          await app.waitFor(`${root}-focused`);
+          return;
+        }
+        if (fixture.mobile) {
+          await app.press(control);
+        } else {
+          await app.keyboard.press("tab");
+          await app.waitFor(`${root}-focused`);
+          await app.keyboard.press("down");
+        }
+        const banana = `${list} >> role:option[Banana]`;
+        await app.waitFor(banana);
+        await app.press(banana);
+        await app.waitFor(list, { state: "gone" });
+        const selected = app.accessibility(trigger);
+        expect(selected?.value).toBe("Banana");
+        expect(selected?.expanded).toBe(false);
         return;
       }
       if (fixture.state === "checkbox-focused") {
