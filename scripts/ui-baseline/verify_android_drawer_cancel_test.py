@@ -114,6 +114,31 @@ class VerifyDrawerCancelTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "original Drawer recording"):
                 check(**mismatch)
 
+    def test_trial_snapshots_ignore_historical_anr_windows(self):
+        drawer = f"a {ACTIVITY}"
+        activity = f"b {ACTIVITY}"
+
+        def window(name, window_id):
+            return f"      0: name={name}, id={window_id}, displayId=0, ownerPid=301, ownerUid=10,\n"
+
+        def dispatcher(focus, windows):
+            return f"  FocusedWindows:\n    displayId=0, name='{focus}'\n  Display: 0\n    Windows:\n{windows}"
+
+        old = dispatcher(drawer, window(drawer, 141))
+        current = {
+            "windows-before.log": ("Input Dispatcher State:\n" + old).encode(),
+            "windows-after.log": ("Input Dispatcher State:\n" + dispatcher(activity, window(activity, 131))).encode(),
+            "held-display.json": b"{}",
+            "instrumentation.log": b"",
+        }
+        stale = ("Input Dispatcher State at time of last ANR:\n" + old).encode()
+        with patch.object(verifier, "injector_events", side_effect=RuntimeError("Reached actual input verification")):
+            for snapshots in (("windows-before.log",), ("windows-after.log",), ("windows-before.log", "windows-after.log")):
+                files = current | {name: current[name] + stale for name in snapshots}
+                with self.assertRaisesRegex(RuntimeError, "Reached actual input verification"):
+                    verifier.verify_trial(files, {"touch_pixels": [1, 2], "delta_y_pixels": 472},
+                                          "up", "run-test", {})
+
     def test_advisory_requires_one_original_packet_across_both_shutters_and_terminal(self):
         start = 1_000_000_000
         scale = Fraction(1, 1_000_000)
@@ -170,7 +195,8 @@ class VerifyDrawerCancelTest(unittest.TestCase):
         png, receipt = verifier.PLATEAU_FILES
         with ZipFile(packed([(png, archive_bytes)])) as archive:
             companion = verifier.read_member(archive, verifier.archive_members(archive), png)
-        core = {"windows-before.log": b"window", "windows-after.log": b"window",
+        dump = b"Input Dispatcher State:\nwindow"
+        core = {"windows-before.log": dump, "windows-after.log": dump,
                 "held-display.json": b'{"capture_start_ns":1600000000,"capture_end_ns":1680000000}',
                 "input.pftrace": b"trace", "instrumentation.log": (
                     b"INSTRUMENTATION_RESULT: plateauFile=run-probe-cancel-plateau.png\n"

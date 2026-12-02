@@ -178,6 +178,14 @@ check_owner
     second_boot=$(cat "$output/redraw-guest-boot.txt")
     [[ "$second_boot" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ &&
         "$second_boot" != "$(cat "$output/first-attempt/redraw-guest-boot.txt")" ]]
+    # The diagnostic injector is signed with a fresh key on every capture.
+    # A warm emulator restart keeps user data and the first installed APK.
+    injector=com.nshfoundation.baseline.inputprobe
+    installed=$(timeout 5 "${adb_device[@]}" shell pm list packages --user 0 "$injector" | tr -d '\r')
+    if [[ -n "$installed" ]]; then
+        [[ "$installed" == "package:$injector" ]]
+        [[ $(timeout 15 "${adb_device[@]}" uninstall "$injector" | tr -d '\r') == Success ]]
+    fi
     rm -f .nsh/test/android/installed
 } > "$output/redraw-restart.log" 2>&1
 # Use the same staged runtime and warm native build in a new diagnostic session.

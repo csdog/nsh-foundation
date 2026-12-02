@@ -382,8 +382,9 @@ def verify_settled_window(files, late, source, session, case, mode, before, init
 
 
 def verify_trial(files, trial, mode, session, report, *, plateau=None, late=None, source=None, case=None):
-    before, initial = window_snapshot(files["windows-before.log"].decode())
-    after, remaining = window_snapshot(files["windows-after.log"].decode(), require_focus=mode != "up")
+    before, initial = window_snapshot(current_dispatcher_state(files["windows-before.log"].decode()))
+    after_dump = current_dispatcher_state(files["windows-after.log"].decode())
+    after, remaining = window_snapshot(after_dump, require_focus=mode != "up")
     if mode == "up":
         if late is None:
             need(before not in remaining and any((item.pid, item.uid) == (before.pid, before.uid) for item in remaining),
