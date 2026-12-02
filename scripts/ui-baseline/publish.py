@@ -36,6 +36,18 @@ def plan():
         if not SLUG.fullmatch(component):
             raise SystemExit("An exact component slug is required")
         requested[component] = set(PLATFORMS if platform == "all" else (platform,))
+    elif mode == "visual-fixture":
+        case = os.environ["CASE"].strip()
+        fixtures = json.loads(Path(__file__).with_name("visual-fixtures.json").read_text(encoding="utf-8"))
+        if case not in fixtures or component:
+            raise SystemExit("Select one exact visual fixture case")
+        device = os.environ["DEVICE"]
+        if platform not in (*PLATFORMS, "all") or (device and platform not in ("android", "ios")):
+            raise SystemExit("Choose a visual fixture platform. A device applies only to Android or iOS.")
+        for target in PLATFORMS if platform == "all" else (platform,):
+            matrix.append(dict(platform=target, mode=mode, case=case, component="",
+                               device=device or ("iPhone 16 Pro Max" if target == "ios" else ""),
+                               suffix=f"-{case}"))
     else:
         selected_cases = os.environ["CASE"].strip()
         device = os.environ["DEVICE"]

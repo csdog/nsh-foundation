@@ -179,9 +179,9 @@ Record the platform, renderer or device, and scale with the capture.
 
 | Platform | Comparison capture |
 | --- | --- |
-| Web | Screenshot the fixture container, including any visible overlay defined by the case. |
+| Web | Size the browser viewport to the fixture canvas. Capture that viewport with the complete overlay. |
 | Linux and Windows | Open a component-only test window with its client area sized to the fixture canvas. Capture that client area, which contains only the fixture and its padding. |
-| Android and iOS | Mount only the fixture and capture the fixed fixture canvas from the device screenshot. Native Shell 0.7 exposes window screenshots on these platforms. Use direct node capture when the driver provides it. |
+| Android and iOS | Mount only the fixture and keep the raw app-window screenshot. Record whether the menu opens as a touch sheet or an anchored popup. A touch sheet needs a touch-sheet reference for comparison. |
 
 Give anchored overlays enough room to open in the same direction and
 alignment as the reference. For a Dropdown Menu that opens below its
@@ -195,6 +195,33 @@ scrolling, focus recovery, and touch gestures. Preserve full-window
 screenshots and recordings for those assertions. For example, exercise a
 Dropdown Menu near the bottom of the real viewport to verify that it
 flips upward. The component fixture covers the below-trigger appearance.
+
+The Dropdown Menu pilot uses the canvas and pinned upstream example in
+[`visual-fixtures.json`](../../../../scripts/ui-baseline/visual-fixtures.json).
+To package it locally, use a checkout whose `nsh.json` declares
+`apps/docs/tests/ui-visual-dropdown-menu.tsx` as its `entry`, then run
+`scripts/docs-web.sh package --target web --out target/ui-fixture-package`.
+Pass the resulting `target/ui-fixture-package/nsh-foundation` directory
+to the capture command.
+
+```sh
+python scripts/ui-baseline/visual_fixture_web.py --site "$fixture_site" --output "$audit_output"
+```
+
+Capture the pinned shadcn Base Nova example with the same viewport, inset,
+and browser. The standalone runner saves both themes, layout measurements,
+and a provenance report with the source, dependency lockfile, and image
+checksums. It uses the Chromium installation from the Web baseline setup.
+
+```sh
+node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs "$audit_output"
+```
+
+Run **NSH UI baseline** with `mode=visual-fixture` and
+`case=dropdown-menu-default-open` to collect a fixture report on a selected
+platform. Specify only the platforms needed for the current review. This
+mode uploads capture evidence for review. Existing baseline publication
+continues through its own approved workflow.
 
 ## Published baselines and shadcn references
 

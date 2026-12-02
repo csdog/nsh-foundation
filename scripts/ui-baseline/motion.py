@@ -180,6 +180,16 @@ async def carousel(page, capture, reduced):
     return None
 
 
+async def sheet_values(panel, overlay):
+    values = {"panels": await panel.count()}
+    if values["panels"]:
+        box = await panel.bounding_box()
+        values.update(x=box["x"], right=box["x"] + box["width"],
+                      panel_opacity=float(await panel.evaluate("node => getComputedStyle(node).opacity")),
+                      overlay_opacity=float(await overlay.evaluate("node => getComputedStyle(node).opacity")))
+    return values
+
+
 async def sheet(page, capture, reduced):
     trigger = page.get_by_test_id("sheet-profile-trigger").first
     panel = page.get_by_test_id("sheet-panel")
@@ -193,12 +203,7 @@ async def sheet(page, capture, reduced):
         if delta:
             await page.clock.run_for(delta)
             elapsed += delta
-        values = {"panels": await panel.count()}
-        if values["panels"]:
-            box = await panel.bounding_box()
-            values.update(x=box["x"], right=box["x"] + box["width"],
-                          panel_opacity=float(await panel.evaluate("node => getComputedStyle(node).opacity")),
-                          overlay_opacity=float(await overlay.evaluate("node => getComputedStyle(node).opacity")))
+        values = await sheet_values(panel, overlay)
         await capture(phase, elapsed, values)
         return values
 
@@ -239,8 +244,74 @@ async def sheet(page, capture, reduced):
         raise AssertionError("The interrupted sheet must unmount")
 
 
+async def verify_sheet_lifecycle(page, reduced, measurements):
+    trigger = page.get_by_test_id("sheet-profile-trigger").first
+    panel = page.get_by_test_id("sheet-panel")
+    overlay = page.get_by_test_id("sheet-overlay")
+
+    async def record(phase):
+        samples = measurements[phase] = []
+        previous = 0
+        for ms in (32,) if reduced else (32, *range(96, 273, 16)):
+            await page.clock.run_for(ms - previous)
+            samples.append({"ms": ms, **await sheet_values(panel, overlay)})
+            previous = ms
+        return samples
+
+    def panel_open(sample):
+        return (sample["panels"] == 1 and abs(sample["right"] - DESKTOP[0]) <= 1
+                and sample["panel_opacity"] == 1)
+
+    def fully_open(sample):
+        return panel_open(sample) and sample["overlay_opacity"] == 1
+
+    def panel_hidden(sample):
+        return not sample["panels"] or sample["panel_opacity"] == 0
+
+    await press(trigger)
+    opening = await record("opening")
+    if not fully_open(opening[-1]):
+        raise AssertionError("Sheet opening did not reach the opaque right-edge endpoint")
+    opened = opening[-1]
+
+    # Click the real backdrop outside the panel.
+    backdrop = await overlay.bounding_box()
+    if not backdrop or backdrop["x"] >= opened["x"]:
+        raise AssertionError("No visible backdrop beside the Sheet panel")
+    await page.mouse.click((backdrop["x"] + opened["x"]) / 2, backdrop["y"] + backdrop["height"] / 2)
+    closing = await record("backdrop_closing")
+    if closing[-1]["panels"] or await overlay.count():
+        raise AssertionError("Backdrop dismissal must unmount the Sheet and its overlay")
+
+    if not reduced:
+        # Window sizes account for the next animation frame after input and
+        # endpoint sampling. The 150 ms backdrop must finish before the 200 ms panel.
+        for phase, samples, opacity, panel_finished in (
+            ("opening", opening, 1, panel_open), ("closing", closing, 0, panel_hidden),
+        ):
+            backdrop_ms = next((s["ms"] for s in samples if s.get("overlay_opacity") == opacity), None)
+            panel_ms = next((s["ms"] for s in samples if panel_finished(s)), None)
+            measurements[f"{phase}_endpoints_ms"] = {"backdrop": backdrop_ms, "panel": panel_ms}
+            if (backdrop_ms is None or panel_ms is None or not 144 <= backdrop_ms <= 192
+                    or not 192 <= panel_ms <= 272 or backdrop_ms >= panel_ms):
+                raise AssertionError(f"Unexpected Sheet {phase} endpoints: backdrop={backdrop_ms}, panel={panel_ms}")
+        if not any(s["panels"] and s["x"] > opened["x"] + 1 and 0 < s["panel_opacity"] < 1 for s in closing):
+            raise AssertionError("Backdrop dismissal must slide and fade the Sheet panel")
+
+    await page.clock.run_for(32)
+    measurements["focus_restored"] = await trigger.evaluate("(node) => node === document.activeElement")
+    if not measurements["focus_restored"]:
+        raise AssertionError("Backdrop dismissal must return focus to the Sheet trigger")
+    await page.keyboard.press("Enter")
+    await page.clock.run_for(32 if reduced else 272)
+    measurements["keyboard_reopened"] = await sheet_values(panel, overlay)
+    if not fully_open(measurements["keyboard_reopened"]):
+        raise AssertionError("Enter on the restored trigger must reopen one Sheet at its right-edge endpoint")
+
+
 async def run(args):
     rows = []
+    sheet_measurements = {}
     requested = set(selected_cases(WEB_CASES, args.case))
     async with async_playwright() as playwright:
         with serve(args.site.resolve()) as origin:
@@ -273,6 +344,9 @@ async def run(args):
                         await page.get_by_test_id(f"{component}-docs-scroll").wait_for()
                         await page.evaluate("document.fonts.ready")
                         pending = await SCENARIOS[component](page, capture, reduced)
+                        if component == "sheet":
+                            sheet_measurements[name] = {}
+                            await verify_sheet_lifecycle(page, reduced, sheet_measurements[name])
                         if pending:
                             status, detail = "pending", pending
                     except Exception as error:
@@ -289,7 +363,8 @@ async def run(args):
             renderer = browser.version
             await browser.close()
     return write_report(args.output, {"platform": "web", "mode": "motion", "checkout": revision(ROOT),
-        "baseline": "逐帧行为断言", "shadcn": "—", "renderer": renderer, "build": ""}, rows, [])
+        "baseline": "逐帧行为断言", "shadcn": "—", "renderer": renderer, "build": "",
+        **({"sheet_measurements": sheet_measurements} if sheet_measurements else {})}, rows, [])
 
 
 SCENARIOS = {"drawer": drawer, "switch": switch, "carousel": carousel, "sheet": sheet}

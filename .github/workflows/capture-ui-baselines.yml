@@ -72,12 +72,14 @@ jobs:
           [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || exit 1
           echo "BASELINE_SHA=$pin" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        if: inputs.mode != 'visual-fixture'
         with:
           repository: csdog/nsh-foundation-baselines
           ref: ${{ env.BASELINE_SHA }}
           path: baselines
           persist-credentials: false
       - name: Check out the pinned public shadcn references
+        if: inputs.mode != 'visual-fixture'
         shell: bash
         working-directory: baselines
         run: git submodule update --init --depth 1
@@ -127,12 +129,31 @@ jobs:
           rustup target add wasm32-unknown-unknown
           python -m playwright install --with-deps --only-shell chromium
       - name: Build Web docs
-        if: inputs.platform == 'web'
+        if: inputs.platform == 'web' && inputs.mode != 'visual-fixture'
         working-directory: source
         env:
           CC_wasm32_unknown_unknown: clang
           AR_wasm32_unknown_unknown: llvm-ar
         run: scripts/docs-web.sh
+      - name: Capture the standalone Web fixture
+        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture'
+        shell: bash
+        working-directory: source
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+          VISUAL_CASE: ${{ inputs.case }}
+        run: |
+          [[ "$VISUAL_CASE" == dropdown-menu-default-open ]]
+          # Keep the root app ID, Rust module, and assets when packaging the fixture entry.
+          jq '.entry = "apps/docs/tests/ui-visual-dropdown-menu.tsx"' nsh.json > fixture-nsh.json
+          mv fixture-nsh.json nsh.json
+          scripts/docs-web.sh package --target web --out target/ui-fixture-package
+          python scripts/ui-baseline/visual_fixture_web.py --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web
+      - name: Capture the pinned shadcn fixture on the same canvas
+        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture'
+        working-directory: source
+        run: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs target/ui-visual-fixture/web
       - uses: android-actions/setup-android@v3
         if: inputs.platform == 'android'
         with:
@@ -159,8 +180,28 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios-sim
           xcrun simctl list devices booted available
+      - name: Capture the standalone native fixture
+        if: inputs.platform != 'web' && inputs.mode == 'visual-fixture'
+        shell: bash
+        working-directory: source
+        env:
+          VISUAL_PLATFORM: ${{ inputs.platform }}
+          VISUAL_CASE: ${{ inputs.case }}
+          VISUAL_DEVICE: ${{ inputs.device }}
+        run: |
+          command=(python scripts/ui-baseline/native_visual_fixture.py --platform "$VISUAL_PLATFORM" --case "$VISUAL_CASE")
+          case "$VISUAL_PLATFORM" in
+            android) command+=(--device "${VISUAL_DEVICE:-emulator-5554}") ;;
+            ios) command+=(--device "${VISUAL_DEVICE:-iPhone 16 Pro Max}") ;;
+            windows) export NSH_BASELINE_BASH=$(cygpath -w "$BASH") ;;
+            linux)
+              export GDK_BACKEND=x11 GTK_A11Y=none GSETTINGS_BACKEND=memory LC_ALL=C.UTF-8 TZ=UTC
+              exec xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' "${command[@]}"
+              ;;
+          esac
+          "${command[@]}"
       - name: Capture and compare screenshots
-        if: inputs.mode != 'motion'
+        if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
         shell: bash
         working-directory: source
         env:
@@ -321,7 +362,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && (failure() || inputs.mode != 'verify') }}
         with:
-          name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
-          path: source/target/${{ inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
+          name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
+          path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
           if-no-files-found: ignore
           retention-days: 7
