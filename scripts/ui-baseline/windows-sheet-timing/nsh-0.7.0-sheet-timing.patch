@@ -1,3 +1,44 @@
+diff --git a/src/agent.rs b/src/agent.rs
+index 32e1557..26c832d 100644
+--- a/src/agent.rs
++++ b/src/agent.rs
+@@ -162,8 +162,14 @@ impl WindowsNative {
+             // A real pointer arrives before it presses (hover state).
+             synth::pointer(s, PointerKind::Move, x, y, 0, 0);
++            let receipt = crate::sheet_timing::start_test_pointer(s, button);
+             synth::pointer(s, PointerKind::Down, x, y, button, 1 << button);
++            crate::sheet_timing::end(receipt, "sheet-test-pointer-down");
+         });
+         std::thread::sleep(hold);
+-        self.in_target(move |s| synth::pointer(s, PointerKind::Up, x, y, button, 0));
++        self.in_target(move |s| {
++            crate::sheet_timing::with_test_pointer_up(s, button, || {
++                synth::pointer(s, PointerKind::Up, x, y, button, 0)
++            });
++        });
+     }
+ }
+diff --git a/src/input.rs b/src/input.rs
+index 5acad8e..0f78974 100644
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -2202,5 +2202,16 @@ fn press_event(surface: &Surface, press: &Press, kind: EventKind, (x, y): (f32,
+         clicks: press.clicks,
+     };
++    #[cfg(feature = "dev")]
++    let receipt = if kind == EventKind::Press
++        && press.target(kind) == press.view.id()
++        && press.view.state().props.test_id.as_deref() == Some("sheet-corner-close")
++    {
++        crate::sheet_timing::start_close_press(surface)
++    } else {
++        None
++    };
+     surface.event(press.target(kind), kind, EventPayload::Press(event));
++    #[cfg(feature = "dev")]
++    crate::sheet_timing::end(receipt, "sheet-close-press");
+ }
+
 diff --git a/src/lib.rs b/src/lib.rs
 index acb4999..b345149 100644
 --- a/src/lib.rs
@@ -112,10 +153,10 @@ index a3141e0..d84085a 100644
                  *swap = None;
 diff --git a/src/sheet_timing.rs b/src/sheet_timing.rs
 new file mode 100644
-index 0000000..bcb2c00
+index 0000000..3603a70
 --- /dev/null
 +++ b/src/sheet_timing.rs
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,288 @@
 +//! Development-host timing sidecar for the existing Windows Sheet fixture.
 +
 +use std::{
@@ -132,6 +173,8 @@ index 0000000..bcb2c00
 +        Threading::GetCurrentThreadId,
 +    },
 +};
++
++use crate::surface::Surface;
 +
 +const LIMIT: usize = 2048;
 +
@@ -158,6 +201,8 @@ index 0000000..bcb2c00
 +    count: usize,
 +    rows: Vec<Row>,
 +    truncated: bool,
++    watch_close_press: bool,
++    test_pointer_up: bool,
 +}
 +
 +impl Trace {
@@ -179,6 +224,9 @@ index 0000000..bcb2c00
 +            count: 1,
 +            rows: Vec::with_capacity(LIMIT),
 +            truncated: false,
++            watch_close_press: std::env::var_os("NSH_WINDOWS_SHEET_PRESS_RECEIPT")
++                .is_some_and(|value| value == "1"),
++            test_pointer_up: false,
 +        }
 +    }
 +
@@ -324,6 +372,64 @@ index 0000000..bcb2c00
 +            trace.truncated = true;
 +            None
 +        }
++    })
++}
++
++fn input_hwnd(surface: &Surface) -> Option<HWND> {
++    match surface.input_root.borrow().as_ref() {
++        Some(root) => crate::app_window::hwnd_of(surface, root.id()),
++        None => Some(surface.hwnd()),
++    }
++}
++
++pub(crate) fn start_test_pointer(surface: &Surface, button: u8) -> Option<Stamp> {
++    TRACE.with_borrow(|state| {
++        let trace = state.as_ref()?;
++        if !trace.watch_close_press
++            || button != 0
++            || trace.count != 2
++            || trace.test_pointer_up
++            || !trace.active(input_hwnd(surface)?.0 as usize)
++        {
++            return None;
++        }
++        Some(Stamp {
++            hwnd: trace.hwnd,
++            begin: qpc()?,
++        })
++    })
++}
++
++pub(crate) fn with_test_pointer_up(surface: &Surface, button: u8, release: impl FnOnce()) {
++    let stamp = start_test_pointer(surface, button);
++    if stamp.is_some() {
++        TRACE.with_borrow_mut(|state| {
++            if let Some(trace) = state {
++                trace.test_pointer_up = true;
++            }
++        });
++    }
++    release();
++    if let Some(stamp) = stamp {
++        TRACE.with_borrow_mut(|state| {
++            if let Some(trace) = state {
++                trace.test_pointer_up = false;
++            }
++        });
++        end(Some(stamp), "sheet-test-pointer-up");
++    }
++}
++
++pub(crate) fn start_close_press(surface: &Surface) -> Option<Stamp> {
++    TRACE.with_borrow(|state| {
++        let trace = state.as_ref()?;
++        if !trace.test_pointer_up || !trace.active(input_hwnd(surface)?.0 as usize) {
++            return None;
++        }
++        Some(Stamp {
++            hwnd: trace.hwnd,
++            begin: qpc()?,
++        })
 +    })
 +}
 +

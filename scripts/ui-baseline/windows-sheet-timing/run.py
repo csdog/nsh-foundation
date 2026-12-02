@@ -22,7 +22,7 @@ PACKAGE = f"{CRATE}-{VERSION}"
 NSH_REV = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 BASE = "b48883a979431b4b9bf23f1b936e39a362e3bffb"
 ARCHIVE_SHA = "021898e353b95ab66c13664bea74fe9e0de40af2bced920d5ccebc5902880cba"
-PATCH_SHA = "8a2cc640d6497639eb9fc949a7120d7813d4553b987bdec25d9b9cc6582b5471"
+PATCH_SHA = "58fe28653bc12401ee1c2f0457fb0ff5a3970f2b3583c4f9101f2881ee1a2f11"
 TARGET = "x86_64-pc-windows-msvc"
 PATCH = Path(__file__).with_name("nsh-0.7.0-sheet-timing.patch")
 
@@ -92,7 +92,9 @@ HEADER = re.compile(
     r"# nsh-sheet-renderer/(1|2) pid=(\d+) hwnd=(\d+) qpc_hz=(\d+) before_qpc=(\d+) open_qpc=(\d+) "
     r"settled_qpc=(\d+) truncated=([01])(?: surface_hwnd=(\d+) drawable=(app-window|surface))?(?: tid=(\d+))?"
 )
-KINDS = {"ticker", "deadline", "swap-ready", "swap-deferred", "draw", "draw-error", "present", "present-error"}
+PRESS_STAGES = ("sheet-test-pointer-down", "sheet-test-pointer-up", "sheet-close-press")
+KINDS = {"ticker", "deadline", "swap-ready", "swap-deferred", "draw", "draw-error", "present", "present-error",
+         *PRESS_STAGES}
 
 
 def parse_trace(path):
@@ -143,7 +145,22 @@ def capture_boundaries(folder, frequency, checkpoints):
     return boundaries
 
 
-def bind_trial(archives, folder):
+def bind_press_receipt(rows, frequency, open_ack_ns, native_settled):
+    events = {stage: [(start, end) for name, start, end in rows if name == stage] for stage in PRESS_STAGES}
+    if any(len(stamps) != 1 for stamps in events.values()):
+        raise ValueError("Expected one native pointer Down, Up and Sheet close Press on the bound window")
+    (down_start, down_end), (up_start, up_end), (press_start, press_end) = (
+        events[stage][0] for stage in PRESS_STAGES)
+    if not ((open_ack_ns + 800_000_000) * frequency <= down_start * 1_000_000_000
+            and 60 * frequency <= (up_start - down_end) * 1000
+            and down_start <= down_end < up_start <= press_start <= press_end <= up_end < native_settled):
+        raise ValueError("Native close Press must fall inside one pointer Up after the 800 ms open and 60 ms down holds")
+    return {"status": "native-press-observed", "target": "sheet-corner-close",
+            "down_qpc": [down_start, down_end], "up_qpc": [up_start, up_end], "press_qpc": [press_start, press_end],
+            "phase_scheduling": "unverified"}
+
+
+def bind_trial(archives, folder, *, press_receipt=False):
     trial = json.loads((folder / "trial-status.json").read_text(encoding="utf-8"))
     if trial["capture"] != "passed" or set(trial["endpoints"]) != {"before", "open", "settled"}:
         raise ValueError("WGC did not accept the native checkpoint pixels and held window")
@@ -169,9 +186,12 @@ def bind_trial(archives, folder):
     count_presents = [sum(row[0] == "present" for row in samples) for samples in (opening, closes)]
     if not all(count_presents):
         raise ValueError("Expected original successful target-window presents in both phases")
-    return {"status": "same-window-timing", "pid": pid, "hwnd": hwnd, "qpc_hz": frequency, "traces": names,
-            "native_checkpoint_qpc": [a, b, c], "wgc_host_boundaries": boundaries,
-            "drawable": drawable, "surface_hwnd": surface, "successful_present_calls": count_presents}
+    result = {"status": "same-window-timing", "pid": pid, "hwnd": hwnd, "qpc_hz": frequency, "traces": names,
+              "native_checkpoint_qpc": [a, b, c], "wgc_host_boundaries": boundaries,
+              "drawable": drawable, "surface_hwnd": surface, "successful_present_calls": count_presents}
+    if press_receipt:
+        result["close_input"] = bind_press_receipt(complete, frequency, int(boundaries[1]["acknowledgement_qpc_ns"]), c)
+    return result
 
 
 def bind_scheduler(archives, folder, trial):
@@ -213,6 +233,8 @@ def main():
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--sheet-scheduler", action="store_true")
+    parser.add_argument("--sheet-press-receipt", action="store_true",
+                        help="Observe native Sheet close input on the held window without scheduling it")
     parser.add_argument("--foundation-revision")
     for name in ("probe", "presentmon", "desktop-duplication-stream"):
         parser.add_argument(f"--{name}", type=Path)
@@ -236,6 +258,10 @@ def main():
         artifacts = folder / "renderer-timing"
         artifacts.mkdir(parents=True)
         env = {**os.environ, "NSH_WINDOWS_SHEET_TIMING_DIR": str(artifacts)}
+        if args.sheet_press_receipt:
+            env["NSH_WINDOWS_SHEET_PRESS_RECEIPT"] = "1"
+        else:
+            env.pop("NSH_WINDOWS_SHEET_PRESS_RECEIPT", None)
         command = [sys.executable, str(Path(__file__).resolve().parents[1] / "wgc_sheet_probe.py"),
                    "--probe", str(args.probe.resolve(strict=True)), "--presentmon", str(args.presentmon.resolve(strict=True)),
                    "--desktop-duplication-stream", str(args.desktop_duplication_stream.resolve(strict=True)),
@@ -258,7 +284,7 @@ def main():
         for trial in (("800ms",) if args.sheet_scheduler else ("800ms", "800-repeat")):
             attempt = folder / "presentmon-trials" / trial / "sheet"
             try:
-                state["trials"][trial] = bind_trial(artifacts, attempt)
+                state["trials"][trial] = bind_trial(artifacts, attempt, press_receipt=args.sheet_press_receipt)
             except (OSError, ValueError, KeyError) as error:
                 state["trials"][trial] = {"status": "unverified", "reason": str(error)}
         if args.sheet_scheduler:

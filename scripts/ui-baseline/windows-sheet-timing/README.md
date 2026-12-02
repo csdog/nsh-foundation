@@ -128,3 +128,14 @@ with no fitted phase offset, immediate-return or missing-refresh waits.
 The child is bounded by 256 calls and four seconds, and the harness
 can terminate a blocked call. The raw wait logs and result are under
 `target/ui-motion/windows/wait-vblank-preflight/`.
+
+### Native close receipt
+
+Add `--sheet-press-receipt` to the existing held runner command to observe the
+stock Windows test driver's close input. The opt-in path logs QPC around the
+native left-button Down and Up and around dispatch of the `sheet-corner-close`
+Press during that Up. Its existing renderer trace binds all three to the
+accepted WGC HWND, PID and QPC frequency. The report requires one causal
+receipt after the 800 ms open hold and at least 60 ms between Down and Up.
+The receipt does not establish DXGI wake delivery, frame phase, or independent
+desktop-output coverage. The capture and comparison rules are unchanged.

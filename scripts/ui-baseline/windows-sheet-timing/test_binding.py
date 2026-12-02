@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from run import bind_trial, parse_trace
+from run import bind_press_receipt, bind_trial, parse_trace
 
 
 def rejected(action, expected):
@@ -58,6 +58,7 @@ with TemporaryDirectory(prefix="nsh-sheet-binding-") as room:
     result = bind()
     assert result["drawable"] == "app-window" and result["surface_hwnd"] == 2
     assert result["successful_present_calls"] == [1, 1]
+    rejected(lambda: bind_trial(archives, trial, press_receipt=True), "Expected one native pointer")
 
     for options in ({"open_seen": 49000}, {"open_ack": 50000}, {"prior_ack": 50000},
                     {"open_status": "failed"}):
@@ -78,3 +79,25 @@ with TemporaryDirectory(prefix="nsh-sheet-binding-") as room:
     rejected(lambda: parse_trace(called), "valid row footer")
 
 print("Causal WGC bindings, drawable scopes, and distinct empty/truncated/missing raw evidence passed.")
+
+
+frequency = 10_000_000
+open_ack_ns = 60_000
+down_start = 8_000_600
+up_start = down_start + 600_010
+down = ("sheet-test-pointer-down", down_start, down_start + 10)
+press = ("sheet-close-press", up_start + 2, up_start + 10)
+up = ("sheet-test-pointer-up", up_start, up_start + 12)
+settled = up_start + 1_000_000
+receipt = bind_press_receipt([down, press, up], frequency, open_ack_ns, settled)
+assert receipt["target"] == "sheet-corner-close" and receipt["press_qpc"] == list(press[1:])
+assert receipt["phase_scheduling"] == "unverified"
+for rows in ([down, up], [down, up, press, press]):
+    rejected(lambda: bind_press_receipt(rows, frequency, open_ack_ns, settled), "Expected one native pointer")
+early_press = ("sheet-close-press", up_start - 1, up_start)
+rejected(lambda: bind_press_receipt([down, up, early_press], frequency, open_ack_ns, settled), "pointer Up")
+rejected(lambda: bind_press_receipt([down, press, up], frequency, open_ack_ns + 1, settled), "800 ms open")
+rejected(lambda: bind_press_receipt([down, press, up], frequency, open_ack_ns, up[-1]), "pointer Up")
+short = ("sheet-test-pointer-down", down_start, down_start + 11)
+rejected(lambda: bind_press_receipt([short, press, up], frequency, open_ack_ns, settled), "60 ms down")
+print("Native Sheet close receipt rejects incomplete, duplicate, out-of-window and insufficient-hold input.")
