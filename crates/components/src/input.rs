@@ -29,7 +29,7 @@ pub fn invalid_input(invalid: impl IntoReactive<bool>) -> Input {
         style.placeholder_color(move || theme().muted_foreground)
     });
     #[cfg(target_os = "ios")]
-    let input = input.style_with(|style| style.placeholder_color(theme().muted_foreground));
+    let input = input.style_with(|style| style.placeholder_color(move || theme().muted_foreground));
     input
 }
 
