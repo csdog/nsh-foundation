@@ -73,11 +73,37 @@ def measure(directory, geometry):
     return result
 
 
-def capture_external(command, directory, platform, device, log):
+def capture_external(command, directory, platform, device, log, *, clean_windows=False):
     from native_button_hold_capture import android_source, sample, windows_source
 
     factory = (lambda: android_source(device)) if platform == "android" else (lambda: windows_source(None))
     with subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT) as child:
+        if clean_windows:
+            from native_button_hold_clean import capture_theme, events_since
+            from native_button_hold_frame import Unverified
+
+            log_path = directory / "capture.log"
+            seen = {}
+            try:
+                for theme in THEMES:
+                    capture_theme(directory, theme, log_path, child, factory, seen)
+            except Unverified as error:
+                print(f"Clean capture unverified: {error}", file=sys.stderr)
+                return 2
+            except (KeyError, TypeError, ValueError, OSError) as error:
+                print(f"Clean capture failed: {error}", file=sys.stderr)
+                return 1
+            status = child.wait()
+            if status:
+                return status
+            if any(events_since(log_path, theme) != seen[theme] for theme in THEMES):
+                print("Unexpected extra input receipt after clean capture", file=sys.stderr)
+                return 1
+            reports = [json.loads((directory / f"{theme}-sampler-report.json").read_text(
+                encoding="utf-8")) for theme in THEMES]
+            directory.joinpath("measurements.json").write_text(
+                json.dumps(reports, indent=2) + "\n", encoding="utf-8")
+            return 0
         for theme in THEMES:
             request = directory / f"{theme}-sampler-request.json"
             # Cold builds can take longer than a test case. Wait for the real window
@@ -95,7 +121,11 @@ def main():
     parser.add_argument("--platform", required=True, choices=("linux", "ios", "windows", "android"))
     parser.add_argument("--device", help="iOS Simulator or Android emulator name or ID")
     parser.add_argument("--output", type=Path, default=ROOT / "target/native-button-held")
+    parser.add_argument("--clean-windows", action="store_true",
+                        help="Collect original Windows client images without diagnostic overlays")
     args = parser.parse_args()
+    if args.clean_windows and args.platform != "windows":
+        parser.error("--clean-windows requires --platform windows")
     desktop = args.platform in ("linux", "windows")
     external = args.platform in ("android", "windows")
     if desktop == bool(args.device):
@@ -115,7 +145,7 @@ def main():
             f"export const desktop = {json.dumps(desktop)};\n", encoding="utf-8",
         )
         entry = folder / "button-held.test.ts"
-        suffix = "-external" if external else ""
+        suffix = "-clean" if args.clean_windows else "-external" if external else ""
         fixture = ROOT / f"apps/docs/tests/ui-visual-button-held{suffix}.native.ts"
         shutil.copyfile(fixture, entry)
         command = [os.environ.get("NSH_BASELINE_BASH", "bash"), "scripts/docs-web.sh", "test", entry.as_posix(),
@@ -131,12 +161,13 @@ def main():
                 evidence_root = directory.as_posix()
                 permissions = {"capabilities": {"fs": {"read": [evidence_root], "write": [evidence_root]}}}
                 generated_test.joinpath("nsh.json").write_text(json.dumps(permissions), encoding="utf-8")
-                status = capture_external(command, directory, args.platform, args.device, diagnostics)
+                status = capture_external(command, directory, args.platform, args.device, diagnostics,
+                                          clean_windows=args.clean_windows)
             finally:
                 shutil.rmtree(generated_test)
         else:
             status = subprocess.run(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT).returncode
-    if status:
+    if status or args.clean_windows:
         return status
     if external:
         with directory.joinpath("measurements.json").open("wb") as report:

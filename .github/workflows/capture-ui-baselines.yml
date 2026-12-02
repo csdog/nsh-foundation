@@ -189,7 +189,9 @@ jobs:
           VISUAL_CASE: ${{ inputs.case }}
           VISUAL_DEVICE: ${{ inputs.device }}
         run: |
-          if [[ "$VISUAL_CASE" == button-default-held || "$VISUAL_CASE" == button-default-held-external ]]; then
+          if [[ "$VISUAL_CASE" == button-default-held-windows-clean ]]; then
+            command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --clean-windows --output target/ui-visual-fixture)
+          elif [[ "$VISUAL_CASE" == button-default-held || "$VISUAL_CASE" == button-default-held-external ]]; then
             command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --output target/ui-visual-fixture)
           else
             command=(python scripts/ui-baseline/native_visual_fixture.py --platform "$VISUAL_PLATFORM" --case "$VISUAL_CASE")

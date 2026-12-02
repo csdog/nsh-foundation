@@ -17,6 +17,7 @@ const phaseColors: Record<PressPhase, string> = {
 function ButtonHeldFixture() {
   const activations = signal(0);
   const observeInput = host.params.observeInput === true;
+  const cleanEvidence = host.params.cleanButtonEvidence === true;
   const phase = signal<PressPhase>("rest");
   let contact: { button: ButtonTarget; identifier: number; pointerType: string; target: number } | undefined;
   let step: "enable" | "enable-release" | "activate" | "disable" | "disable-release" | "done" | "invalid" = "enable";
@@ -88,7 +89,7 @@ function ButtonHeldFixture() {
           ) : element;
         })}
       </View>
-      {observeInput && (
+      {observeInput && !cleanEvidence && (
         <>
           <View
             testID="button-held-input-phase"
@@ -103,7 +104,7 @@ function ButtonHeldFixture() {
         </>
       )}
       <View class="mt-3 h-6">
-        <Text>{`Activations ${activations()}`}</Text>
+        {!cleanEvidence && <Text>{`Activations ${activations()}`}</Text>}
       </View>
     </View>
   );
