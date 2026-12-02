@@ -32,6 +32,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      ios_sheet_codecs:
+        description: Compare H.264 and HEVC recording for iOS Sheet closing in motion mode
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,6 +64,14 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate iOS Sheet codec diagnostic inputs
+        if: github.event_name == 'workflow_dispatch' && inputs.ios_sheet_codecs
+        shell: bash
+        run: |
+          if [[ "$MODE" != motion || "$PLATFORM" != ios || "$CASE" != sheet-close ]]; then
+            echo '::error::ios_sheet_codecs requires motion mode, ios platform, and exact sheet-close case.'
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_SHA }}
@@ -87,6 +99,7 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
+      ios_sheet_codecs: ${{ github.event_name == 'workflow_dispatch' && inputs.ios_sheet_codecs }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
