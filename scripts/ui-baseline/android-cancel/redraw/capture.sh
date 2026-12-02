@@ -17,38 +17,65 @@ output=target/ui-motion/android
 trace=scripts/ui-baseline/android-cancel/input-trace.textproto
 mkdir -p "$output"
 adb_device=(adb -s "$device")
-timeout 5 "${adb_device[@]}" emu avd name > "$output/redraw-avd.log"
-[[ $(tr -d '\r' < "$output/redraw-avd.log") == $'nsh-baseline\nOK' ]]
-[[ $(timeout 5 "${adb_device[@]}" shell id -u | tr -d '\r') == 0 ]]
 
-timeout 8 "${adb_device[@]}" shell perfetto --query > "$output/redraw-providers.log"
-for provider in android.surfaceflinger.frametimeline android.surfaceflinger.frame; do
-    if ! awk -v name="$provider" '$1 == name { found=1 } END { exit !found }' "$output/redraw-providers.log"; then
-        echo "Unverified: managed Android image did not list $provider" >&2
-        exit 1
+check_owner() {
+    local pid start stat
+    local -a fields
+    read -r pid start < "$RUNNER_TEMP/nsh-emulator.pid" || return 1
+    [[ "$pid" =~ ^[1-9][0-9]*$ && "$start" =~ ^[0-9]+$ ]] || return 1
+    read -r stat < "/proc/$pid/stat" || return 1
+    read -r -a fields <<< "${stat##*) }" || return 1
+    [[ "${fields[0]:-}" != Z && "${fields[19]:-}" == "$start" ]] || return 1
+    case "$(ps -o comm= -p "$pid")" in emulator*|qemu-system-*) ;; *) return 1 ;; esac
+}
+
+check_device() {
+    check_owner || return 1
+    timeout 5 "${adb_device[@]}" emu avd name > "$output/redraw-avd.log"
+    [[ $(tr -d '\r' < "$output/redraw-avd.log") == $'nsh-baseline\nOK' ]]
+    [[ $(timeout 5 "${adb_device[@]}" shell getprop ro.build.version.sdk | tr -d '\r') == 35 ]]
+    [[ $(timeout 5 "${adb_device[@]}" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]
+    local type
+    type=$(timeout 5 "${adb_device[@]}" shell getprop ro.build.type | tr -d '\r')
+    [[ "$type" == userdebug || "$type" == eng ]]
+    if [[ "${1:-}" == root ]]; then
+        timeout 10 "${adb_device[@]}" root
+        timeout 30 bash -c '
+            adb -s "$1" wait-for-device || exit
+            until [[ $(adb -s "$1" shell id -u 2>/dev/null | tr -d "\r") == 0 ]]; do sleep 1; done
+        ' _ "$device"
     fi
-done
+    [[ $(timeout 5 "${adb_device[@]}" shell id -u | tr -d '\r') == 0 ]]
+    timeout 8 "${adb_device[@]}" shell perfetto --query > "$output/redraw-providers.log"
+    local provider
+    for provider in android.surfaceflinger.frametimeline android.surfaceflinger.frame; do
+        awk -v name="$provider" '$1 == name { found=1 } END { exit !found }' "$output/redraw-providers.log"
+    done
+}
+check_device
 
 work=$(mktemp -d "$RUNNER_TEMP/nsh-drawer-redraw.XXXXXX")
 cp nsh.json "$work/nsh.json"
 cp "$trace" "$work/input-trace.textproto"
 started=false
+collect_redraw() {
+    local logcat_status=0
+    timeout 10 "${adb_device[@]}" logcat -d -v threadtime -b main -s NshDrawerRedraw:I \
+        > "$output/redraw-logcat.log" 2> "$output/redraw-logcat.stderr" || logcat_status=$?
+    {
+        printf 'logcat_exit=%s\n' "$logcat_status"
+        if grep -Fq "nonce=$NSH_DRAWER_REDRAW_PROBE " "$output/redraw-logcat.log"; then
+            echo 'nonce_observed=true'
+        else
+            echo 'nonce_observed=false'
+        fi
+    } > "$output/redraw-logcat-status.txt"
+    started=false
+}
 finish() {
     local status=$?
     trap - EXIT
-    if $started; then
-        local logcat_status=0
-        timeout 10 "${adb_device[@]}" logcat -d -v threadtime -b main -s NshDrawerRedraw:I \
-            > "$output/redraw-logcat.log" 2> "$output/redraw-logcat.stderr" || logcat_status=$?
-        {
-            printf 'logcat_exit=%s\n' "$logcat_status"
-            if grep -Fq "nonce=$NSH_DRAWER_REDRAW_PROBE " "$output/redraw-logcat.log"; then
-                echo 'nonce_observed=true'
-            else
-                echo 'nonce_observed=false'
-            fi
-        } > "$output/redraw-logcat-status.txt"
-    fi
+    if $started; then collect_redraw; fi
     cp "$work/nsh.json" nsh.json
     cp "$work/input-trace.textproto" "$trace"
     rm -rf -- "$work"
@@ -59,8 +86,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 export NSH_DRAWER_REDRAW_PROBE
-NSH_DRAWER_REDRAW_PROBE=$(python -c 'from uuid import uuid4; print(uuid4().hex)')
-printf '%s\n' "$NSH_DRAWER_REDRAW_PROBE" > "$output/redraw-nonce.txt"
+new_nonce() {
+    NSH_DRAWER_REDRAW_PROBE=$(python -c 'from uuid import uuid4; print(uuid4().hex)')
+    printf '%s\n' "$NSH_DRAWER_REDRAW_PROBE" > "$output/redraw-nonce.txt"
+}
 
 {
     timeout --kill-after=5 240 nsh component add android
@@ -93,5 +122,45 @@ data_sources {
 }
 TRACE
 cp "$trace" "$output/redraw-perfetto.textproto"
+new_nonce
+owner=$(cat "$RUNNER_TEMP/nsh-emulator.pid")
+journal=false
+if python -B "$here/retry.py" start "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" \
+    > "$output/redraw-guest-start.log" 2>&1; then
+    journal=true
+fi
+started=true
+result=0
+python -B scripts/ui-baseline/native_motion.py --platform android --device "$device" --android-drawer-cancel || result=$?
+retry=false
+if [[ "$result" == 1 ]] && $journal && check_owner &&
+    cp "$RUNNER_TEMP/nsh-emulator.log" "$output/redraw-emulator.log" &&
+    python -B "$here/retry.py" recover "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" \
+        > "$output/redraw-guest-recovery.log" 2>&1; then
+    retry=true
+fi
+collect_redraw
+if ! $retry; then exit "$result"; fi
+
+# Preserve all original files before touching the owned emulator or installed sentinel.
+mkdir "$output/first-attempt"
+for file in "$output"/*; do
+    if [[ "$file" != "$output/first-attempt" ]]; then mv -- "$file" "$output/first-attempt/"; fi
+done
+[[ $(cat "$RUNNER_TEMP/nsh-emulator.pid") == "$owner" ]]
+check_owner
+{
+    timeout --kill-after=5 40 bash scripts/ui-baseline/boot-android.sh --stop
+    timeout --kill-after=5 330 bash scripts/ui-baseline/boot-android.sh
+    check_device root
+    timeout 5 "${adb_device[@]}" shell cat /proc/sys/kernel/random/boot_id | tr -d '\r' > "$output/redraw-guest-boot.txt"
+    second_boot=$(cat "$output/redraw-guest-boot.txt")
+    [[ "$second_boot" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ &&
+        "$second_boot" != "$(cat "$output/first-attempt/redraw-guest-boot.txt")" ]]
+    rm -f .nsh/test/android/installed
+} > "$output/redraw-restart.log" 2>&1
+# Use the same staged runtime and warm native build in a new diagnostic session.
+cp "$trace" "$output/redraw-perfetto.textproto"
+new_nonce
 started=true
 python -B scripts/ui-baseline/native_motion.py --platform android --device "$device" --android-drawer-cancel
