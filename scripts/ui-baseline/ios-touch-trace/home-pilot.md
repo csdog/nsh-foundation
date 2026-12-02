@@ -8,9 +8,23 @@
 2. Start a host-only HTTP coordinator bound to `127.0.0.1` and reserve a fresh port and a randomly generated 32-character lowercase hex run ID. Pass them as `NSH_HOME_PILOT_PORT` and `NSH_HOME_PILOT_RUN_ID` in the *test runner* environment via the scheme/test plan or generated `xctestrun` supported by the installed Xcode. Confirm this runner can reach the loopback service before using an NSH fixture. Direct simulator network access and any local-network permission requirements need a Mac smoke test.
 3. Build the disposable target with `xcodebuild build-for-testing -scheme <sidecar> -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath <temp>`. Start the built test with `xcodebuild test-without-building -xctestrun <file> -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO -resultBundlePath <new-result>`. Restrict it to this single XCTest. Start the probe once the NSH build is ready. The probe waits up to 30 seconds for the running NSH host to be foregrounded. Verify that startup leaves the independently built NSH process and its dev-test connection intact.
 4. From an isolated NSH checkout use [`prepare_host.py`](prepare_host.py) with [`NSHCarouselTouch.native.ts`](NSHCarouselTouch.native.ts). Copy it to `.nsh/<fresh-trial>/ios-carousel-touch.test.ts` before the call. Beside it generate `ios-carousel-touch-case.ts` with the `mode` export set to `"lift"` or `"interruption"`, `output` set to the absolute artifact directory, and `resumeMarker` set to a unique `ios-carousel-resume-<id>.txt` filename. Start the host through `scripts/docs-web.sh test <file> --target ios --device <same-UDID> --junit <file>`. Run the two trials in different host processes and output directories.
-5. The ordinary control sends `app.drop()` after the held screenshot. The interruption keeps the touch held and waits for the coordinator's `.nsh/<resumeMarker>` file. Record `foreground-observed` there only after the sidecar returned to the foreground and the independent lifecycle evidence was captured. Record `interruption-failed` to end an unsuccessful trial and preserve its attachments. The test prints exact start coordinates and its half-page bound as `NSH_CAROUSEL_TOUCH`. The coordinator still needs to supply the HTTP permits, the independent recording, and the resume file.
+5. The ordinary control sends `app.drop()` after the held screenshot. The interruption keeps the touch held and waits for the coordinator's `.nsh/<resumeMarker>` file. Record `foreground-observed` there only after the sidecar returned to the foreground and the independent lifecycle evidence was captured. Record `interruption-failed` to end an unsuccessful trial and preserve its attachments. The test prints exact start coordinates and its half-page bound as `NSH_CAROUSEL_TOUCH`. The host harness still needs to start the recording and supply its liveness check.
 
 ## Coordinator contract
+
+Use [`nsh_ios_home_auto.py`](nsh_ios_home_auto.py) to run the loopback
+coordinator. Call `run(marker_dir, run_parent, verify, announce)` from the
+host harness. The announcement provides the fresh runner token and port,
+the private run directory and the marker filename. Use
+[`FileEvidence`](nsh_ios_home_evidence.py) with the original touch and scene
+trace paths, original screenshots, the fixture geometry and a recorder
+liveness callback. The coordinator preserves the trace prefixes and only
+releases the driver after the same native scene returns to the foreground.
+
+Run `python3 -B scripts/ui-baseline/ios-touch-trace/nsh_ios_home_auto_test.py`
+for the local HTTP and trace rehearsal. Simulator coexistence, the system
+Home screen, native cancellation and visual recovery require the separate
+evidence below.
 
 All paths are under `/v1/pilot/<run-id>`. The coordinator is external to both apps and keeps its own ordered log.
 
