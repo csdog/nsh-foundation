@@ -1,7 +1,10 @@
 import { open, test } from "nsh/test";
 import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
-for (const fixture of cases) {
+const drawerArchiveStatus = (name: string) => fetch(`asset:/.nsh/ui-motion-archive-${name}.txt`,
+  { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+
+for (const [index, fixture] of cases.entries()) {
   test(fixture.name, async () => {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
@@ -10,6 +13,11 @@ for (const fixture of cases) {
     const carouselLastEdge = fixture.state === "carousel-last-edge";
     const carouselCancel = fixture.state === "carousel-cancel";
     const drawerCancel = fixture.state === "drawer-cancel";
+    const preceding = cases[index - 1];
+    if (drawerCancel && preceding?.state === "drawer-cancel"
+        && await drawerArchiveStatus(preceding.name) !== "archived") {
+      throw new Error("Previous Android Drawer evidence was not archived");
+    }
     const nestedCarouselMotion = fixture.state === "carousel-nested";
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
@@ -490,7 +498,14 @@ for (const fixture of cases) {
                 || Math.abs(final.width - before.width) > 1 || Math.abs(final.height - before.height) > 1) {
                 throw new Error("Drawer did not return to its original open pose");
               }
-              return;
+              const archiveDeadline = Date.now() + 30000;
+              while (Date.now() < archiveDeadline) {
+                const archived = await drawerArchiveStatus(fixture.name);
+                // The native assertions above still supply evidence if archival fails.
+                if (archived === "archived" || archived === "unavailable") return;
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
+              throw new Error("Android Drawer evidence archive did not respond");
             }
             await new Promise((resolve) => setTimeout(resolve, 100));
           }

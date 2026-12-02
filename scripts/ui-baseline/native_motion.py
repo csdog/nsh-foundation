@@ -2,10 +2,12 @@
 
 import argparse
 import csv
+from contextlib import nullcontext
 from io import BytesIO
 import json
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -347,7 +349,7 @@ def record_ios(device, folder, capture, raw, recording_end):
         raise UnusableRecording("iOS recorder did not produce a usable video")
 
 
-def record(platform, device, folder, capture, *, on_started=None, recover_obscured=None):
+def record(platform, device, folder, capture, *, on_started=None, recover_obscured=None, adb_log=None):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
@@ -358,45 +360,53 @@ def record(platform, device, folder, capture, *, on_started=None, recover_obscur
         start = time.time()
         record_ios(device, folder, capture, raw, recording_end)
     else:
-        display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
-        (folder / "display.png").write_bytes(display)
-        reference = comparable(folder / "ready.png")
-        try:
-            require_visible(reference, [comparable(BytesIO(display))], "ready")
-        except UnusableRecording:
-            if recover_obscured is None:
-                raise
-            (folder / "obscured-display.png").write_bytes(display)
-            if not recover_obscured(folder):
-                raise
-            display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
+        with (adb_log.open("ab") if adb_log is not None else nullcontext()) as errors:
+            display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5, stderr=errors)
             (folder / "display.png").write_bytes(display)
-            require_visible(reference, [comparable(BytesIO(display))], "ready")
-        start = time.time()
-        recorder = subprocess.Popen(
-            [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
-            stdout=subprocess.PIPE, text=True,
-        )
-        pid = None
-        try:
-            pid = int(recorder.stdout.readline())
-            if on_started is not None:
-                on_started()
-            wait_for_recording_end(recorder, capture, recording_end, 40)
-        finally:
-            if recorder.poll() is None:
-                if pid is not None:
-                    subprocess.run([*adb, "shell", "kill", "-2", str(pid)], check=False)
-                else:
-                    recorder.terminate()
+            reference = comparable(folder / "ready.png")
             try:
-                recorder.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                recorder.kill()
-                recorder.wait()
-                raise
-        subprocess.run([*adb, "pull", remote, str(raw)], check=True)
-        subprocess.run([*adb, "shell", "rm", remote], check=True)
+                require_visible(reference, [comparable(BytesIO(display))], "ready")
+            except UnusableRecording:
+                if recover_obscured is None:
+                    raise
+                (folder / "obscured-display.png").write_bytes(display)
+                if not recover_obscured(folder):
+                    raise
+                display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5, stderr=errors)
+                (folder / "display.png").write_bytes(display)
+                require_visible(reference, [comparable(BytesIO(display))], "ready")
+            start = time.time()
+            recorder = subprocess.Popen(
+                [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
+                stdout=subprocess.PIPE, stderr=errors, text=True,
+            )
+            pid = None
+            try:
+                if adb_log is not None and not select.select([recorder.stdout], [], [], 5)[0]:
+                    raise RuntimeError("Android recorder did not report its PID")
+                pid = int(recorder.stdout.readline())
+                if on_started is not None:
+                    on_started()
+                wait_for_recording_end(recorder, capture, recording_end, 40)
+            finally:
+                try:
+                    if recorder.poll() is None:
+                        if pid is not None:
+                            subprocess.run([*adb, "shell", "kill", "-2", str(pid)], check=False, stderr=errors,
+                                           timeout=5 if adb_log is not None else None)
+                        else:
+                            recorder.terminate()
+                finally:
+                    try:
+                        recorder.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        recorder.kill()
+                        recorder.wait()
+                        raise
+            subprocess.run([*adb, "pull", remote, str(raw)], check=True, stderr=errors,
+                           timeout=10 if adb_log is not None else None)
+            subprocess.run([*adb, "shell", "rm", remote], check=True, stderr=errors,
+                           timeout=10 if adb_log is not None else None)
     if not recording_end.is_file():
         raise RuntimeError(f"Missing settled frame for {folder.name}")
     if not raw.is_file() or raw.stat().st_size == 0:

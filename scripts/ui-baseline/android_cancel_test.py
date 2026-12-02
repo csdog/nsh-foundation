@@ -1,0 +1,96 @@
+"""Local contract checks for the Drawer capture archive handshake."""
+
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+import android_cancel as probe
+
+
+class DrawerArchive(unittest.TestCase):
+    def run_capture(self, trace_error=None):
+        with TemporaryDirectory() as directory:
+            checkout = Path(directory)
+            events = []
+
+            def marker(trial):
+                return checkout / ".nsh" / f"ui-motion-archive-{trial}-light-motion.txt"
+
+            def record(platform, device, folder, runner, *, on_started, recover_obscured, adb_log):
+                if events:
+                    predecessor = events[-1][1]
+                    self.assertEqual(marker(predecessor).read_text(), "archived")
+                events.append(("record", folder.name))
+                on_started()
+                raw = folder / "gesture.mp4"
+                raw.write_bytes(b"original movie")
+                return raw, 0
+
+            def inject(adb, folder, runner, status, traces, failures, component):
+                self.assertFalse(marker(folder.name).exists())
+                for name in ("windows-before.log", "windows-after.log", "held-display.png"):
+                    (folder / name).write_bytes(b"original input evidence")
+                traces[folder.name] = (folder, 0)
+                status.write_text("injected")
+
+            def adb(adb, *args, timeout=5):
+                if args == ("shell", "getprop", "ro.build.type"):
+                    return "userdebug"
+                if args == ("shell", "id", "-u"):
+                    return "0"
+                if args[:1] == ("install",) or args[:2] == ("shell", "rm"):
+                    return "OK"
+                if args[:1] == ("pull",):
+                    _, trial, output = args
+                    self.assertFalse(marker(trial).exists())
+                    if trace_error is not None:
+                        raise subprocess.CalledProcessError(1, args, output=trace_error)
+                    Path(output).write_bytes(b"original trace")
+                    events.append(("archive", trial))
+                    return "pulled"
+                raise AssertionError(args)
+
+            runner = Mock()
+            runner.poll.return_value = 0
+
+            def wait(*, timeout):
+                final = "drawer-cancel" if trace_error else "drawer-cancel-no-move"
+                self.assertEqual(marker(final).read_text(), "unavailable" if trace_error else "archived")
+                return 1 if trace_error else 0
+
+            runner.wait.side_effect = wait
+            output = checkout / "output"
+            with (patch.object(probe, "ROOT", checkout), patch.object(probe, "inject", side_effect=inject),
+                  patch.object(probe, "wait_for_file"), patch.object(probe, "adb_output", side_effect=adb),
+                  patch.object(probe.subprocess, "run"), patch.object(probe.subprocess, "Popen", return_value=runner)):
+                result = probe.capture_probe("emulator-5554", output, record, "test-source", "drawer")
+
+            evidence, = output.iterdir()
+            first = evidence / "drawer-cancel"
+            self.assertEqual((first / "gesture.mp4").read_bytes(), b"original movie")
+            self.assertTrue((first / "windows-after.log").is_file())
+            self.assertTrue((first / "held-display.png").is_file())
+            self.assertFalse(any(marker(trial).exists() for trial in probe.TRIALS["drawer"]))
+            return result, events, (first / "trace-pull.log").read_bytes(), (evidence / "report.md").read_text()
+
+    def test_next_native_trial_requires_archived_predecessor(self):
+        result, events, trace_log, _ = self.run_capture()
+        self.assertEqual(result, 0)
+        self.assertEqual(events, [(step, trial) for trial in probe.TRIALS["drawer"]
+                                  for step in ("record", "archive")])
+        self.assertEqual(trace_log, b"pulled")
+
+    def test_trace_failures_preserve_originals_and_block_further_input(self):
+        for reason in (b"adb: device offline\n", b"adb: remote object does not exist\n"):
+            with self.subTest(reason=reason):
+                result, events, trace_log, report = self.run_capture(trace_error=reason)
+                self.assertEqual(result, 1)
+                self.assertEqual(events, [("record", "drawer-cancel")])
+                self.assertEqual(trace_log, reason)
+                self.assertIn("evidence archive unavailable", report)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -253,6 +253,20 @@ jobs:
                     exit 1
                   fi
                 ) 2>&1 | tee "target/ui-motion/android/$probe-bootstrap.log"
+                if [[ "$probe" == drawer-cancel ]]; then
+                  result=0
+                  python scripts/ui-baseline/native_motion.py --platform android --device "$device" \
+                    --android-drawer-cancel || result=$?
+                  if [[ "$result" != 0 ]]; then
+                    cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/drawer-emulator.log || true
+                    timeout 5 adb -s "$device" get-state > target/ui-motion/android/drawer-adb-state.log 2>&1 || true
+                    timeout 10 adb -s "$device" logcat -d -t 3000 -v threadtime -b crash -b events -b main -b system \
+                      AndroidRuntime:E DEBUG:E libc:F ActivityManager:I ActivityTaskManager:I nsh:V RustStdoutStderr:V \
+                      am_proc_died:I am_crash:I am_anr:I lmkd:I adbd:I '*:S' \
+                      > target/ui-motion/android/drawer-guest.log 2>&1 || true
+                  fi
+                  exit "$result"
+                fi
                 exec python scripts/ui-baseline/native_motion.py --platform android --device "$device" \
                   "--android-$probe"
               fi

@@ -34,20 +34,23 @@ def adb_output(adb, *arguments, timeout=5):
     return subprocess.check_output([*adb, *arguments], text=True, stderr=subprocess.STDOUT, timeout=timeout)
 
 
+def adb_archive(adb, path, *arguments, timeout=5):
+    try:
+        output = adb_output(adb, *arguments, timeout=timeout)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raw = error.output or b""
+        path.write_bytes(raw.encode() if isinstance(raw, str) else raw)
+        raise
+    path.write_text(output)
+    return output
+
+
 def clear_launcher_anr(adb, folder):
     if adb != ["adb", "-s", "emulator-5554"]:
         return False
 
     def archive(log, *args):
-        path = folder / log
-        try:
-            output = adb_output(adb, "shell", *args, timeout=3)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            raw = error.output or b""
-            path.write_bytes(raw.encode() if isinstance(raw, str) else raw)
-            raise
-        path.write_text(output)
-        return output
+        return adb_archive(adb, folder / log, "shell", *args, timeout=3)
 
     def focus(log):
         output = archive(log, "dumpsys", "input")
@@ -197,6 +200,14 @@ def touch_path(component, region, scale, screen, display_center=None):
 
 def inject(adb, folder, runner, status, traces, failures, component):
     outcome = "unavailable"
+
+    def snapshot(phase):
+        path = folder / f"windows-{phase}.log"
+        if component == "drawer":
+            adb_archive(adb, path, "shell", "dumpsys", "input")
+        else:
+            path.write_text(adb_output(adb, "shell", "dumpsys", "input"))
+
     try:
         wait_for_file(folder / "before.png", runner, 12)
         region = next(folder.glob("region_*.png"), None)
@@ -226,7 +237,7 @@ def inject(adb, folder, runner, status, traces, failures, component):
             evidence["delta_y_pixels"] = dy
             evidence["handle_display_mapping"] = mark
         (folder / "trial.json").write_text(json.dumps(evidence, indent=2) + "\n")
-        (folder / "windows-before.log").write_text(adb_output(adb, "shell", "dumpsys", "input"))
+        snapshot("before")
         remote = f"/data/misc/perfetto-traces/nsh-{folder.parent.name}-{folder.name}.pftrace"
         # Preserve any trace Perfetto produced, including a partial one on setup failure.
         traces[remote] = (folder, time.monotonic() + 21)
@@ -247,7 +258,7 @@ def inject(adb, folder, runner, status, traces, failures, component):
         result = (folder / "instrumentation.log").read_text(errors="replace").splitlines()
         if f"INSTRUMENTATION_RESULT: result={mode}" not in result or "INSTRUMENTATION_CODE: -1" not in result:
             raise RuntimeError(f"Touch injector did not complete {mode}")
-        (folder / "windows-after.log").write_text(adb_output(adb, "shell", "dumpsys", "input"))
+        snapshot("after")
         outcome = "injected"
         if held_file:
             try:
@@ -260,6 +271,26 @@ def inject(adb, folder, runner, status, traces, failures, component):
         status.write_text(outcome)
 
 
+def collect_trace(adb, remote, folder, deadline, failures, *, archive_errors=False):
+    time.sleep(max(0, deadline - time.monotonic()))
+    trace = folder / "input.pftrace"
+    try:
+        if archive_errors:
+            adb_archive(adb, folder / "trace-pull.log", "pull", remote, str(trace))
+        else:
+            adb_output(adb, "pull", remote, str(trace))
+        if not trace.stat().st_size:
+            raise RuntimeError("Empty Perfetto trace")
+        if archive_errors:
+            adb_archive(adb, folder / "trace-cleanup.log", "shell", "rm", remote)
+        else:
+            adb_output(adb, "shell", "rm", remote)
+    except ERRORS as error:
+        failures.append(f"{folder.name} trace collection failed ({error})")
+        return False
+    return True
+
+
 def capture_probe(device, output, record, source, component="carousel"):
     trials = TRIALS[component]
     label = component.title()
@@ -268,9 +299,13 @@ def capture_probe(device, output, record, source, component="carousel"):
     print(f"{label} cancellation evidence directory {root}", flush=True)
     adb = ["adb", "-s", device]
     statuses = {trial: ROOT / ".nsh" / f"ui-motion-inject-{trial}-light-motion.txt" for trial in trials}
+    drawer = component == "drawer"
+    archives = ({trial: ROOT / ".nsh" / f"ui-motion-archive-{trial}-light-motion.txt" for trial in trials}
+                if drawer else {})
+    markers = [*statuses.values(), *archives.values()]
     (ROOT / ".nsh").mkdir(exist_ok=True)
-    for status in statuses.values():
-        status.unlink(missing_ok=True)
+    for marker in markers:
+        marker.unlink(missing_ok=True)
     failures = []
     traces = {}
     runner = None
@@ -303,11 +338,13 @@ def capture_probe(device, output, record, source, component="carousel"):
         wait_for_file(root / first / "ready.png", runner, 20 * 60)
         for trial, status in statuses.items():
             folder = root / trial
+            previous_failures = len(failures)
             try:
                 wait_for_file(folder / "ready.png", runner, 45)
+                options = {"recover_obscured": recover_obscured, "adb_log": folder / "recorder-adb.log"} if drawer else {}
                 raw, _ = record("android", device, folder, runner,
                                 on_started=lambda: inject(adb, folder, runner, status, traces, failures, component),
-                                recover_obscured=recover_obscured if component == "drawer" else None)
+                                **options)
                 with (folder / "video-pts.json").open("wb") as timestamps:
                     subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                     "frame=best_effort_timestamp_time", "-of", "json", str(raw)],
@@ -315,6 +352,17 @@ def capture_probe(device, output, record, source, component="carousel"):
             except ERRORS as error:
                 status.write_text("unavailable")
                 failures.append(f"{trial} video collection failed ({error})")
+            if drawer:
+                pending = [remote for remote, (owner, _) in traces.items() if owner == folder]
+                trace_ready = False
+                for remote in pending:
+                    _, deadline = traces.pop(remote)
+                    trace_ready = collect_trace(adb, remote, folder, deadline, failures, archive_errors=True)
+                archived = trace_ready and len(failures) == previous_failures
+                archives[trial].write_text("archived" if archived else "unavailable")
+                if not archived:
+                    failures.append(f"{trial} evidence archive unavailable; stopping before the next Drawer input")
+                    break
         if runner.wait(timeout=15):
             failures.append(f"Native {label} fixture failed. See native-test.xml.")
     except ERRORS as error:
@@ -334,18 +382,10 @@ def capture_probe(device, output, record, source, component="carousel"):
                 except ProcessLookupError:
                     pass
                 runner.wait()
-        for status in statuses.values():
-            status.unlink(missing_ok=True)
+        for marker in markers:
+            marker.unlink(missing_ok=True)
     for remote, (folder, deadline) in traces.items():
-        time.sleep(max(0, deadline - time.monotonic()))
-        try:
-            trace = folder / "input.pftrace"
-            adb_output(adb, "pull", remote, str(trace))
-            if not trace.stat().st_size:
-                raise RuntimeError("Empty Perfetto trace")
-            adb_output(adb, "shell", "rm", remote)
-        except ERRORS as error:
-            failures.append(f"{folder.name} trace collection failed ({error})")
+        collect_trace(adb, remote, folder, deadline, failures, archive_errors=drawer)
     visual_evidence = ("For Drawer, confirm the held display timestamp falls between the last MOVE and terminal event. "
                        "Match the displaced panel to the video, verify return to the open pose after CANCEL, "
                        "dismissal after UP and unchanged panel during no-MOVE.")
