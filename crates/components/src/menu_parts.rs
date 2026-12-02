@@ -1,8 +1,9 @@
 //! Shared Rhea menu rows for anchored and context menus.
 
-use nsh_base::{menu_item, menu_separator, submenu, theme};
+use nsh_base::{OpenChangeReason, SubmenuEvent, menu_item, menu_separator, submenu, theme};
 use nsh_core::{
     element::{LayoutDirection, StyleRefinement},
+    platform::{Idiom, Os},
     prelude::*,
 };
 
@@ -270,6 +271,16 @@ fn submenu_back_style(style: StyleRefinement) -> StyleRefinement {
         .px_2()
 }
 
+// Match the pinned nsh-base menu presentation, including split-view iPads.
+fn submenu_uses_sheet() -> bool {
+    if is_desktop() {
+        return false;
+    }
+
+    let ipad = os() == Os::Ios && idiom() == Idiom::Pad && !is_catalyst();
+    !(ipad && horizontal_size_class() == SizeClass::Regular)
+}
+
 impl IntoElement for MenuSubmenu {
     fn into_element(self) -> AnyElement {
         let direction = self.direction.map_or_else(
@@ -281,6 +292,19 @@ impl IntoElement for MenuSubmenu {
         let trigger = element_ref();
         submenu()
             .offset(px(4.0))
+            .on_open_change(move |event: &SubmenuEvent| {
+                if matches!(
+                    event,
+                    SubmenuEvent::OpenChange(false, OpenChangeReason::Cancel)
+                ) && submenu_uses_sheet()
+                {
+                    // A touch submenu remounts its parent rows after cancellation.
+                    spawn(async move {
+                        next_frame().await;
+                        trigger.focus();
+                    });
+                }
+            })
             .back(
                 Button::new("Back")
                     .variant(ButtonVariant::Ghost)
@@ -298,14 +322,7 @@ impl IntoElement for MenuSubmenu {
                     .surface()
                     .role(AccessibilityRole::Menuitem)
                     .direction(direction.clone())
-                    .style_with(submenu_back_style)
-                    .on_press(move || {
-                        // The sheet remounts its parent rows when the Back slot closes the submenu.
-                        spawn(async move {
-                            next_frame().await;
-                            trigger.focus();
-                        });
-                    }),
+                    .style_with(submenu_back_style),
             )
             .trigger(
                 view()
