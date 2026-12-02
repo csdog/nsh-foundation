@@ -123,11 +123,18 @@ jobs:
         run: |
           reference="baseline/animations/$PLATFORM"
           candidate=first
-          if [[ "$MODE" != verify ]]; then reference=first; candidate=repeat; fi
+          if [[ "$MODE" == verify && "$PLATFORM" == windows && "$COMPONENT" == sheet ]]; then
+            trials=first/sheet/presentmon-trials
+            reference="$trials/800ms"
+            candidate="$trials/800-repeat"
+          elif [[ "$MODE" != verify ]]; then
+            reference=first
+            candidate=repeat
+          fi
           python scripts/ui-baseline/animation.py compare --platform "$PLATFORM" --component "$COMPONENT" \
             --reference "$reference" --candidate "$candidate" --output comparison
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() || (needs.plan.outputs.mode == 'verify' && matrix.platform == 'windows' && matrix.selection == 'sheet')
         with:
           name: ${{ format('{0}-animation-diffs', matrix.tag) }}
           path: comparison

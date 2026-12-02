@@ -217,8 +217,7 @@ def capture_close_trials(probe, folder, title, presentmon=None):
         prepare_output(output)
         clear_acknowledgements(delay)
         if presentmon is not None:
-            mode = "display" if delay == 800 else "submit"
-            collectors[output] = PresentMonCapture(output, binary, probe, mode, error)
+            collectors[output] = PresentMonCapture(output, binary, probe, "submit", error)
         fixture = replace(route, name=f"sheet-wgc-close-{delay}", state=f"sheet-desktop-wgc-probe-{delay}")
         captures.append((fixture, "desktop", "light", output / "settled.png"))
 
@@ -280,14 +279,15 @@ def capture_close_trials(probe, folder, title, presentmon=None):
         report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}){sidecar} |")
     if collectors:
         report.extend(["", "Each ETW session requires a successful DXGI control before WGC begins capturing the Sheet.",
-                       "The display trial can report events in guarded WGC gaps. The submit trial reports",
-                       "DXGI submissions independently of display timestamps. ETW provides timing evidence",
-                       "independently of pixel contents. Inconclusive evidence leaves cadence unverified.",
+                       "Both 800 ms trials use the same DXGI submit tracing. Each must observe attributed",
+                       "submissions. Display cadence remains unverified.",
                        "Windows can share a host PID. Attributed submissions are limited to each window's measured",
                        "QPC range. Multiple swap chains within that range leave the result unverified."])
     write(folder.parent / "report.md", report)
     if native_error or any(s[key] != "passed" for s in results for key in ("capture", "opening", "closing")):
         raise RuntimeError("One or more scheduled Windows Sheet trials failed. See the full trial report.")
+    if collectors and any(s["presentmon"] != "submissions-observed" for s in results):
+        raise RuntimeError("Windows Sheet submit evidence is incomplete. See the full trial report.")
 
 
 def main():
