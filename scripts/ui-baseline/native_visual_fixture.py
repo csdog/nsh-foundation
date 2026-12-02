@@ -50,33 +50,24 @@ def scale_for(image, viewport):
     return x_scale, y_scale
 
 
-def isolate_canvas(image, raw_name, output, platform, geometry, viewport, scale):
+def desktop_canvas(raw_name, geometry, viewport):
     canvas = rectangle(geometry.get("canvas"))
     expected = CANVAS["width"], CANVAS["height"]
     if not within(canvas, viewport) or any(abs(a - b) > 0.51 for a, b in zip(dimensions(canvas), expected)):
         raise ValueError(f"The fixed {expected[0]}×{expected[1]} canvas is outside the viewport or has the wrong size")
-    mobile = platform in MOBILE
-    if not mobile and any(abs(a - b) > 0.51 for a, b in zip(canvas, viewport)):
+    if any(abs(a - b) > 0.51 for a, b in zip(canvas, viewport)):
         raise ValueError("The desktop client area is not the requested fixture canvas")
-    trigger = rectangle(geometry.get("anchor" if mobile else "trigger"))
+    trigger = rectangle(geometry.get("trigger"))
     popup = rectangle(geometry.get("popup"))
     if not within(trigger, canvas) or not within(popup, canvas):
         raise ValueError("The complete trigger and menu are outside the fixed fixture canvas")
     for key in ("first", "last"):
         if not within(rectangle(geometry.get(key)), popup):
             raise ValueError("A menu endpoint is outside the popup")
-    if not mobile and (popup[1] < trigger[3] - 1 or abs(popup[0] - trigger[0]) > 1):
+    if popup[1] < trigger[3] - 1 or abs(popup[0] - trigger[0]) > 1:
         raise ValueError("The desktop menu did not open below and aligned with its trigger")
 
-    if not mobile:
-        return raw_name
-    sx, sy = scale
-    region = (round((canvas[0] - viewport[0]) * sx), round((canvas[1] - viewport[1]) * sy),
-              round((canvas[2] - viewport[0]) * sx), round((canvas[3] - viewport[1]) * sy))
-    if not (0 <= region[0] < region[2] <= image.width and 0 <= region[1] < region[3] <= image.height):
-        raise ValueError("The fixture maps outside the raw device image")
-    image.crop(region).save(output)
-    return output.name
+    return raw_name
 
 
 def read_geometry(log):
@@ -159,14 +150,20 @@ def main():
                 viewport = rectangle(geometry[theme].get("viewport"))
                 scale = scale_for(image, viewport)
                 row["scale"] = dict(zip(("x", "y"), scale))
-                row["image"] = isolate_canvas(image, raw.name, directory / f"{theme}-canvas.png", args.platform,
-                                              geometry[theme], viewport, scale)
-            if not mobile:
-                row["reference"] = "anchored-reference-candidate"
+                if mobile:
+                    popup = rectangle(geometry[theme].get("popup"))
+                    if not within(popup, viewport):
+                        raise ValueError("The touch sheet extends outside the device viewport")
+                    for key in ("first", "last"):
+                        if not within(rectangle(geometry[theme].get(key)), popup):
+                            raise ValueError("A menu endpoint is outside the touch sheet")
+                    row["image"] = raw.name
+                else:
+                    row["image"] = desktop_canvas(raw.name, geometry[theme], viewport)
+                    row["reference"] = "anchored-reference-candidate"
         except (KeyError, OSError, TypeError, ValueError) as error:
             row["reason"] = str(error)
-            if not mobile or not raw.is_file() or theme not in geometry:
-                status = status or 1
+            status = status or 1
         if mobile:
             note = "This device uses a touch sheet. The pinned shadcn open state is an anchored menu."
             row["reason"] = " ".join(filter(None, (row.get("reason"), note)))
