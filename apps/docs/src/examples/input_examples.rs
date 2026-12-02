@@ -77,7 +77,10 @@ pub fn disabled() -> impl IntoElement {
         FieldLabel::new("Email"),
         entry("Email", "Email")
             .keyboard_type(KeyboardType::Email)
-            .disabled(true),
+            .disabled(true)
+            // Native Shell 0.7's Linux editor can still receive pointer and keyboard input.
+            .readonly(true)
+            .pointer_events(PointerEvents::None),
         Some("This field is currently disabled."),
     ))
 }

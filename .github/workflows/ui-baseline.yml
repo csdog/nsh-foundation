@@ -41,8 +41,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  shadcn-form-reference:
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install the pinned Chromium shell
+        run: npx --yes playwright-core@1.62.0 install --with-deps --only-shell chromium
+      - name: Capture the upstream form states
+        shell: bash
+        run: |
+          lock="$RUNNER_TEMP/shadcn-form-package-lock.json"
+          curl --fail --location --retry 2 --max-time 40 --output "$lock" \
+            https://raw.githubusercontent.com/csdog/nsh-foundation-baselines/53afeaeea6c15aa9f9c68f91bdf31cf80458bbbf/fixtures/dropdown-menu/default-open/shadcn/package-lock.json
+          [[ "$(git hash-object "$lock")" == 7edeffc79960397171a5d578ade2f4e767677f71 ]]
+          NSH_SHADCN_LOCKFILE="$lock" node scripts/ui-baseline/capture_shadcn_form_reference.mjs \
+            "$RUNNER_TEMP/shadcn-form-reference"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shadcn-form-reference
+          path: ${{ runner.temp }}/shadcn-form-reference/
+          if-no-files-found: error
+          retention-days: 7
+
   plan:
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
+    if: >-
+      (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference')
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}

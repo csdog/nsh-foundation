@@ -1,6 +1,8 @@
 import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
+const formCanvas = { width: 384, height: 480 };
+
 for (const fixture of cases) {
   test(fixture.name, async () => {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
@@ -18,20 +20,24 @@ for (const fixture of cases) {
     const iosInput = fixture.platform === "ios" && inputValidation;
     const iosDropdown = fixture.platform === "ios" && fixture.state === "dropdown-menu-open";
     const centeredInput = linuxInput || iosInput;
-    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput;
+    const formState = ["checkbox-focused", "input-disabled", "select-focused", "select-touch-open"].includes(fixture.state);
+    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
+      : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
-      ...windowSize,
+      ...(formState && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
         || nestedCarouselMotion)
         ? {} : { clock: { time: clockTime } }),
-      ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
+      ...(staticFixture ? {
+        host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}) } },
+      } : {}),
     });
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
@@ -267,6 +273,114 @@ for (const fixture of cases) {
       });
       await app.keyboard.press("escape");
       await app.waitFor(list, { state: "gone" });
+      return;
+    }
+    if (formState) {
+      const root = `id:form-states-${fixture.theme}`;
+      await app.waitFor(root);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped) throw new Error("Cannot locate the form fixture viewport");
+      if (!fixture.mobile && (Math.abs(viewport.width - formCanvas.width) > 0.5
+        || Math.abs(viewport.height - formCanvas.height) > 0.5)) {
+        throw new Error(`Expected a 384×480 form fixture client area: ${JSON.stringify(viewport)}`);
+      }
+      const assertVisible = (selector: string) => {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
+          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
+          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
+          throw new Error(`Expected ${selector} fully inside the form fixture: ${JSON.stringify({ bounds, viewport })}`);
+        }
+        return bounds;
+      };
+      const screenshot = async (...selectors: string[]) => {
+        await app.wait(settleMs);
+        for (const selector of selectors) assertVisible(selector);
+        await app.screenshot(fixture.output);
+      };
+      if (fixture.state === "checkbox-focused") {
+        const terms = `${root} >> role:checkbox[Accept terms and conditions]`;
+        await app.waitFor(terms);
+        expect(app.accessibility(terms)?.checked).toBe("false");
+        await app.keyboard.press("tab");
+        expect(app.accessibility(terms)?.checked).toBe("false");
+        await screenshot(terms);
+        // Space verifies that the focused Checkbox owned keyboard input during capture.
+        await app.keyboard.press("space");
+        await app.waitUntil(() => app.accessibility(terms)?.checked === "true");
+        return;
+      }
+      if (fixture.state === "input-disabled") {
+        const email = `${root} >> label:Email`;
+        const help = `${root} >> text:This field is currently disabled.`;
+        await app.waitFor(email);
+        expect(app.enabled(email)).toBe(false);
+        expect(app.accessibility(email)?.disabled).toBe(true);
+        expect(app.value(email)).toBe("");
+        // A stationary drag supplies real pointer input even when normal press rejects a disabled control.
+        await app.drag(email, { x: 0, y: 0 });
+        await app.keyboard.press("x");
+        expect(app.enabled(email)).toBe(false);
+        expect(app.accessibility(email)?.disabled).toBe(true);
+        expect(app.value(email)).toBe("");
+        await screenshot(email, help);
+        return;
+      }
+      const trigger = `${root} >> role:combobox[Fruit]`;
+      const list = "role:listbox";
+      const apple = `${list} >> role:option[Apple]`;
+      const banana = `${list} >> role:option[Banana]`;
+      await app.waitFor(trigger);
+      expect(app.accessibility(trigger)?.value).toBe("Select a fruit");
+      expect(app.accessibility(trigger)?.expanded).toBe(false);
+      if (fixture.state === "select-focused") {
+        await app.keyboard.press("tab");
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        await screenshot(trigger);
+        await app.keyboard.press("down");
+        await app.waitFor(banana);
+        await app.keyboard.press("escape");
+        await app.waitFor(list, { state: "gone" });
+        // Enter without another Tab proves Escape restored focus to the trigger.
+        await app.keyboard.press("enter");
+        await app.waitFor(banana);
+        return;
+      }
+      await app.press(trigger);
+      await app.waitFor(apple);
+      await app.waitFor(banana);
+      expect(app.accessibility(trigger)?.expanded).toBe(true);
+      await app.wait(settleMs);
+      try {
+        const popup = assertVisible(list);
+        const epsilon = 0.001;
+        const hasRoundingDifference = (origin: number, size: number) => {
+          const reconstructed = Math.fround(Math.fround(origin + size) - origin);
+          return reconstructed !== size && Math.abs(reconstructed - size) <= epsilon;
+        };
+        for (const selector of [apple, banana]) {
+          const bounds = app.layout(selector);
+          // NSH 0.7's f32 intersection can round an option's extent when its origin is fractional.
+          if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0
+            || (bounds.clipped && !hasRoundingDifference(bounds.x, bounds.width)
+              && !hasRoundingDifference(bounds.y, bounds.height))
+            || [popup, viewport].some((parent) =>
+              bounds.x < parent.x - epsilon || bounds.y < parent.y - epsilon
+              || bounds.x + bounds.width > parent.x + parent.width + epsilon
+              || bounds.y + bounds.height > parent.y + parent.height + epsilon)) {
+            throw new Error(`Expected ${selector} fully inside the touch Select viewport: ${JSON.stringify({ bounds, popup, viewport })}`);
+          }
+        }
+      } catch (error) {
+        await app.screenshot(fixture.output.replace(/\.png$/, "-visibility-unverified.png")).catch(() => undefined);
+        throw error;
+      }
+      await app.screenshot(fixture.output);
+      await app.press(banana);
+      await app.waitFor(list, { state: "gone" });
+      expect(app.accessibility(trigger)?.value).toBe("Banana");
+      expect(app.accessibility(trigger)?.expanded).toBe(false);
       return;
     }
     if (!centeredInput) {

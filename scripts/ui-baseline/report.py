@@ -2,9 +2,12 @@
 
 import argparse
 from collections import Counter
+from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 from urllib.parse import quote
 
 from PIL import Image, ImageDraw
@@ -126,10 +129,70 @@ def write_report(output, metadata, rows, issues):
     return bool(failure_count)
 
 
+def attach_fixture_references(output, rows, fixture):
+    provenance_path = fixture / "provenance.json"
+    provenance_bytes = provenance_path.read_bytes()
+    metadata = json.loads(provenance_bytes)
+    revision = metadata["sourceRevision"]
+    if not re.fullmatch(r"[a-f0-9]{40}", revision) or metadata["deviceScaleFactor"] != 1:
+        raise ValueError("Expected a pinned fixture reference at scale 1")
+    viewport = metadata["viewport"]
+    size = (viewport["width"], viewport["height"])
+    references = {}
+    for case in metadata["captures"]:
+        key = (case["case"], case["theme"])
+        if key in references:
+            raise ValueError(f"Duplicate fixture reference for {key}")
+        references[key] = case
+
+    matched = False
+    attached = False
+    relative_folder = Path("shadcn-fixtures")
+    for row in rows:
+        if row["platform"] not in ("linux", "windows") or row["profile"] != "desktop":
+            continue
+        suffix = f"-desktop-{row['theme']}"
+        if not row["name"].endswith(suffix):
+            continue
+        item = references.get((row["name"].removesuffix(suffix), row["theme"]))
+        if not item:
+            continue
+        if row["case"].split("/")[1:] != [item["variant"], item["state"]]:
+            raise ValueError(f"Reference state differs from {row['case']}")
+        matched = True
+        actual_name = row["files"].get("actual")
+        if not actual_name:
+            row["files"].pop("shadcn", None)
+            row["files"].pop("source", None)
+            continue
+        ref_name = item["image"]
+        if not re.fullmatch(r"[a-z0-9-]+[.]png", ref_name):
+            raise ValueError("Expected a plain fixture PNG filename")
+        image = (fixture / ref_name).read_bytes()
+        if not item["repeatMatches"] or sha256(image).hexdigest() != item["sha256"] or item["sha256"] != item["repeatSha256"]:
+            raise ValueError(f"Reference capture and repeat do not match for {ref_name}")
+        with Image.open(BytesIO(image)) as reference, Image.open(output / actual_name) as actual:
+            if reference.format != "PNG" or reference.size != size or actual.size != size:
+                raise ValueError(f"Fixture canvas differs for {row['name']}")
+            reference.verify()
+        target = relative_folder / ref_name
+        (output / target).parent.mkdir(parents=True, exist_ok=True)
+        (output / target).write_bytes(image)
+        row["files"].update(shadcn=target.as_posix(), source=(relative_folder / "provenance.json").as_posix())
+        attached = True
+    if not matched:
+        raise ValueError("No desktop report rows matched the fixture references")
+    if attached:
+        (output / relative_folder / "provenance.json").write_bytes(provenance_bytes)
+        return revision
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description="Combine existing platform reports into a cross-platform report.")
     parser.add_argument("output", type=Path)
     parser.add_argument("--platform", choices=("web", "linux", "windows", "android", "ios"), action="append")
+    parser.add_argument("--shadcn-fixtures", type=Path, help="Same-size shadcn fixture images and provenance for desktop review")
     args = parser.parse_args()
     platforms = list(dict.fromkeys(args.platform or ("web", "linux", "windows", "android", "ios")))
     runs, pending, rows, issues = {}, [], [], []
@@ -154,10 +217,18 @@ def main():
     published = {item for item in baseline if len(item) == 40 and all(char in "0123456789abcdef" for char in item)}
     if published and (len(published) != 1 or len(baseline) != 1):
         issues.append("平台报告未使用同一个已批准的基准提交")
+    shadcn = set(run["shadcn"] for run in runs.values())
+    if args.shadcn_fixtures:
+        try:
+            fixture_revision = attach_fixture_references(args.output, rows, args.shadcn_fixtures)
+            if fixture_revision:
+                shadcn.add(f"{fixture_revision} · 独立夹具参考")
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            parser.error(str(error))
     return int(write_report(args.output, {
         "platform": "跨平台", "mode": "summary", "checkout": ", ".join(sorted(checkout)),
         "baseline": ", ".join(sorted(published)) if published else "本地基准 · 详见平台报告",
-        "shadcn": ", ".join(sorted({run["shadcn"] for run in runs.values()})),
+        "shadcn": ", ".join(sorted(shadcn)),
         "renderer": "详见平台报告", "build": runs.get("web", {}).get("build"),
         "platform_reports": list(runs), "pending_platforms": pending,
     }, rows, issues))
