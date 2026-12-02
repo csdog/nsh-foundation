@@ -41,7 +41,9 @@ def plan():
         fixtures = json.loads(Path(__file__).with_name("visual-fixtures.json").read_text(encoding="utf-8"))
         platforms_by_fixture = dict.fromkeys(fixtures, PLATFORMS)
         # Keep separate capture routes out of the archived Dropdown fixture digest.
-        platforms_by_fixture["button-default-held"] = ("linux", "ios")
+        platforms_by_fixture.update(dict.fromkeys(
+            ("button-default-held", "button-default-held-review"), ("linux", "ios")
+        ))
         if case not in platforms_by_fixture or component:
             raise SystemExit("Select one exact visual fixture case")
         device = os.environ["DEVICE"]

@@ -189,7 +189,10 @@ jobs:
           VISUAL_CASE: ${{ inputs.case }}
           VISUAL_DEVICE: ${{ inputs.device }}
         run: |
-          if [[ "$VISUAL_CASE" == button-default-held ]]; then
+          if [[ "$VISUAL_CASE" == button-default-held-review ]]; then
+            command=(python scripts/ui-baseline/native_button_review.py --repo . --source "$(git rev-parse HEAD)"
+              capture --platform "$VISUAL_PLATFORM" --output "target/ui-visual-fixture/$VISUAL_PLATFORM")
+          elif [[ "$VISUAL_CASE" == button-default-held ]]; then
             command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --output target/ui-visual-fixture)
           else
             command=(python scripts/ui-baseline/native_visual_fixture.py --platform "$VISUAL_PLATFORM" --case "$VISUAL_CASE")
