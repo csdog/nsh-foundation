@@ -377,5 +377,7 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | 表单同画布报告接线 | 共用报告器以用例、主题、变体、状态、尺寸和复拍 SHA 配对官方参考。原生采集失败时仍生成失败报告，留空缺失图。本地回放六项真实记录、错误尺寸和缺图场景通过 | `314d829` / `53afeae` | [报告修订](https://github.com/csdog/nsh-foundation/commit/314d829) |
 | 2026-12-02 | Windows Sheet 连续 DXGI 诊断准备 | 单次构建的首轮可选采样器保存原始可见区域、实际 QPC 轮询和累积帧记录，并观察原生标题栏对照。通过独立 ROI 几何和握手模拟，新增手动入口只允许 Windows 的 Sheet motion 单案。已启动真实 WinSDK 编译与采集 | `b216c9c`、`105c3f7` | [实验分支提交](https://github.com/csdog/nsh-foundation/commit/b216c9c) · [连续采集任务](https://github.com/csdog/nsh-foundation/actions/runs/46840236291) |
 | 2026-12-02 | iOS Carousel 双用例驱动 | 同一 NSH 测试文件先注册普通抬手，再注册 Home 中断。每轮有独立原始录屏、就绪和归档确认。TS 语法验证通过，仍需连接预检和真实模拟器原始记录 | `28f6c6e` | [驱动与运行说明](https://github.com/csdog/nsh-foundation/commit/28f6c6e) |
+| 2026-12-02 | Windows 表单两轮通过 | 一个构建的两轮原生测试各 6 项通过。Windows 深浅主题的六张 384×480 原图逐字节一致。目检已核对焦点、禁用空值和帮助文字，六张与固定 shadcn 参考逐项配对。Linux 至 Windows 的夹具源码仅多一行解释 Linux 兼容的注释。iOS 的两案同构建已排队 | `f38a642` Windows、`314d829` iOS / `53afeae` | [Windows 两轮原图](https://github.com/csdog/nsh-foundation/actions/runs/46836433388/artifacts/15584267423) · [iOS 两轮](https://github.com/csdog/nsh-foundation/actions/runs/46840579386) |
+| 2026-12-02 | iOS XCTest 真实连通性通过 | iOS 18.5 实际 XCTest 通过，一个有效 loopback 请求、无其他请求。模拟器预检前没有安装 NSH，产物报告确认生成的 Runner 没有 ATS 放行改动。NSH 共存及真实 Home 中断仍待同一构建双用例验证 | `e5ab153` | [原始 XCT 日志及结果包](https://github.com/csdog/nsh-foundation/actions/runs/46838029011/artifacts/15584810528) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
