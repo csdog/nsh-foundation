@@ -351,5 +351,8 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | PR #8 正式动画比对 | Web、Linux、Windows、iOS 通过。Android 的 Drawer 首帧差异为 11.876%，超过 3% 门槛，其余 22 个检查点通过。ADB 断开前的就绪帧与已批准基准逐字节一致，恢复采集后原生窗口上移 65 像素。只重跑 Android 原生采集及依赖比对，保留原始证据和阈值 | `e40f51d` / `53afeae` | [首轮 Android 比对](https://github.com/csdog/nsh-foundation/actions/runs/46823609074/artifacts/15580796486) · [定向重跑](https://github.com/csdog/nsh-foundation/actions/runs/46823609074/attempts/2) |
 | 2026-12-02 | Linux 表单修订后通过 | Checkbox 单一焦点态和 Input 禁用态的浅色、深色原生断言共四项全通过。核对四张 384×480 原图，焦点环、禁用外观和内容均完整 | `bae6263` / `53afeae` | [Linux 测试和原图](https://github.com/csdog/nsh-foundation/actions/runs/46830282485/artifacts/15580189157) |
 | 2026-12-02 | 桌面夹具截图边界 | 文档 PR 明确 Linux 和 Windows 启动只挂载组件的测试窗口，在渲染前设定客户区尺寸。Dropdown Menu 示例使用 384×480，完整保留触发器和展开菜单。真实页面继续用于边缘翻转和嵌套滚动等验证 | `6a88f9d` | [文档 PR #9](https://github.com/csdog/nsh-foundation/pull/9) |
+| 2026-12-02 | Linux 表单同提交复拍 | 单一构建连续两轮采集 Checkbox 焦点、Input 禁用与 Select 焦点的双主题原图 | `bae6263` / `53afeae` | [合批复拍](https://github.com/csdog/nsh-foundation/actions/runs/46833051823) |
+| 2026-12-02 | Windows Sheet 探针接入 | 仅首个固定等待试验可选运行探针。在确认打开帧后、允许关闭前记录同一原生窗口和显示器的结果。诊断不参与已有 WGC 像素门槛。参数入口和 Python 代码已验证，Windows SDK 编译及原生结果待验证 | `f526789` / 待验证 | [实验分支提交](https://github.com/csdog/nsh-foundation/commit/f526789) |
+| 2026-12-02 | iOS Carousel Home 协调脚本 | loopback 协调器以同一 UIKit 进程、窗口和场景的证据授权 Home 与恢复，保留原始日志前缀。四项本地模拟测试通过，真实模拟器共存、取消回调和视觉恢复仍待验证 | `dd223f4` / 待验证 | [实验分支提交](https://github.com/csdog/nsh-foundation/commit/dd223f4) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
