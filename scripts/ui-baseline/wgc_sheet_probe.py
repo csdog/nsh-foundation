@@ -18,6 +18,7 @@ from animation import TOLERANCE
 from desktop_motion import select_middle
 from index import write
 from run import ROOT, capture_native, cases, revision
+from windows_desktop_output import DesktopOutput, REPORT as DESKTOP_STREAM_REPORT
 from windows_presentmon import PresentMonCapture, verified_binary
 
 
@@ -173,13 +174,15 @@ def write_desktop_smoke(folder, result, rows, boundaries):
         print(f"Desktop Duplication smoke report unavailable: {error}", file=sys.stderr)
 
 
-def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None, *, desktop_smoke=None):
+def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None, *,
+                  desktop_smoke=None, desktop_stream=None):
     acknowledgements = acknowledgements_for(close_wait)
     rows = []
     boundaries = []
     stream = None
     stream_log = None
     smoke = None
+    desktop = None
     try:
         for phase, ack in acknowledgements.items():
             while not (folder / f"{phase}.png").exists():
@@ -192,6 +195,12 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                     if stream is None:
                         command = [str(probe), "--stream", title, str(folder)]
                         if presentmon is not None:
+                            if desktop_stream is not None:
+                                try:
+                                    desktop = DesktopOutput(folder, desktop_stream, presentmon.control_data)
+                                    desktop.start(title)
+                                except (OSError, ValueError) as error:
+                                    print(f"Desktop Duplication was not started: {error}", file=sys.stderr)
                             presentmon.start(title)
                             command.append("--record-geometry")
                         stream_log = (folder / "wgc-stream.log").open("w", encoding="utf-8")
@@ -213,6 +222,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                 raise
             if desktop_smoke is not None and phase == "open":
                 smoke = run_desktop_smoke(desktop_smoke, window)
+            if desktop is not None and phase == "settled":
+                desktop.stop()
             boundaries.append((phase, observed, time.perf_counter_ns(), "captured"))
             ack.write_text("captured", encoding="utf-8")
         if stream is not None and stream.wait(timeout=15):
@@ -232,6 +243,11 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
             write_desktop_smoke(folder, smoke or {
                 "status": "unverified", "reason": "No validated open checkpoint before close",
             }, rows, boundaries)
+        if desktop is not None:
+            try:
+                desktop.finish(rows, boundaries)
+            except OSError as error:
+                print(f"Desktop Duplication report unavailable: {error}", file=sys.stderr)
     return rows
 
 
@@ -300,11 +316,11 @@ def prepare_output(folder):
             (folder / f"{phase}{suffix}").unlink(missing_ok=True)
         for sample in (folder / "samples" / phase).glob("*.png"):
             sample.unlink()
-    for item in ("trial-status.json", "wgc-boundaries.csv", "wgc-stream.log", DESKTOP_SMOKE_REPORT):
+    for item in ("trial-status.json", "wgc-boundaries.csv", "wgc-stream.log", DESKTOP_SMOKE_REPORT, DESKTOP_STREAM_REPORT):
         (folder / item).unlink(missing_ok=True)
 
 
-def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None):
+def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None):
     route = next(route for route in cases() if route.name == "sheet")
     delays = CLOSE_WAITS if presentmon is None else (800, "800-repeat")
     batch = folder / ("close-trials" if presentmon is None else "presentmon-trials")
@@ -338,7 +354,8 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
                 results.append(status)
                 try:
                     rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:],
-                                         collectors.get(output), desktop_smoke=desktop_smoke if i == 0 else None)
+                                         collectors.get(output), desktop_smoke=desktop_smoke if i == 0 else None,
+                                         desktop_stream=desktop_stream if i == 0 else None)
                     window = rows[0][1]
                     if window in windows:
                         raise RuntimeError("Native Sheet trials reused the same compositor window")
@@ -385,6 +402,10 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
         if desktop_smoke is not None and smoke_report.is_file():
             path = smoke_report.relative_to(folder.parent).as_posix()
             sidecar += f" · [Desktop Duplication smoke]({path})"
+        stream_report = output / DESKTOP_STREAM_REPORT
+        if desktop_stream is not None and stream_report.is_file():
+            path = stream_report.relative_to(folder.parent).as_posix()
+            sidecar += f" · [Desktop Duplication raw ROI]({path})"
         report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}){sidecar} |")
     if collectors:
         report.extend(["", "Each ETW session requires a successful DXGI control before WGC begins capturing the Sheet.",
@@ -406,11 +427,16 @@ def main():
     parser.add_argument("--close-trials", action="store_true", help="Run all four fixed Windows Sheet close waits")
     parser.add_argument("--presentmon", type=Path,
                         help="Use a checksum-pinned PresentMon binary in two unchanged 800 ms trials")
-    parser.add_argument("--desktop-duplication-smoke", type=Path,
+    desktop = parser.add_mutually_exclusive_group()
+    desktop.add_argument("--desktop-duplication-smoke", type=Path,
                         help="Run a bounded one-frame smoke before the first fixed Windows Sheet close")
+    desktop.add_argument("--desktop-duplication-stream", type=Path,
+                         help="Collect bounded desktop-output ROI in the first fixed Windows Sheet trial")
     args = parser.parse_args()
     if args.desktop_duplication_smoke is not None and args.presentmon is None:
         parser.error("--desktop-duplication-smoke requires the fixed --presentmon trials")
+    if args.desktop_duplication_stream is not None and args.presentmon is None:
+        parser.error("--desktop-duplication-stream requires the fixed --presentmon trials")
     if args.close_trials and not args.motion:
         parser.error("--close-trials requires --motion")
     if args.presentmon is not None and (not args.motion or args.close_trials):
@@ -426,7 +452,8 @@ def main():
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
     if args.close_trials or args.presentmon is not None:
         capture_close_trials(probe, folder, title, args.presentmon,
-                             desktop_smoke=args.desktop_duplication_smoke)
+                             desktop_smoke=args.desktop_duplication_smoke,
+                             desktop_stream=args.desktop_duplication_stream)
         return
     try:
         rows = capture_endpoints(probe, folder, title, args.motion)

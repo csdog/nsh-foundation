@@ -7,13 +7,20 @@
 #include <dxgi1_2.h>
 #include <winrt/base.h>
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cwchar>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 struct Failure {
     const char* stage;
@@ -241,6 +248,261 @@ void capture(Result& result, UINT timeout_ms) {
     result.stage = "one-pixel-readback";
 }
 
+bool same_target(const Geometry& a, const Geometry& b) {
+    return a.monitor == b.monitor && EqualRect(&a.desktop, &b.desktop) && EqualRect(&a.client, &b.client);
+}
+
+bool contained(const RECT& inner, const RECT& outer) {
+    return inner.left < inner.right && inner.top < inner.bottom
+        && outer.left <= inner.left && outer.top <= inner.top
+        && inner.right <= outer.right && inner.bottom <= outer.bottom;
+}
+
+std::array<RECT, 6> sheet_regions(const Geometry& target) {
+    const auto [left, top, right, bottom] = target.client;
+    const auto width = right - left;
+    const auto height = bottom - top;
+    const auto scan_right = std::min(right, target.desktop.right);
+    const auto line = [&](LONG fraction) -> RECT {
+        const LONG y = top + height * fraction / 100;
+        return {left + width / 2, y, scan_right, y + 1};
+    };
+    const std::array<RECT, 6> regions{{
+        {left + width / 24, top + height / 8, left + width / 5, top + height / 6},
+        {left + 7 * width / 8, top + height / 2, left + 15 * width / 16, top + 5 * height / 8},
+        line(24), line(32), line(53), line(65),
+    }};
+    for (const auto& region : regions) {
+        if (!contained(region, target.client) || !contained(region, target.desktop)) {
+            throw Failure{"sheet-roi-unavailable", DXGI_ERROR_UNSUPPORTED};
+        }
+    }
+    return regions;
+}
+
+std::size_t rgb_bytes(const RECT& rect) {
+    return static_cast<std::size_t>(rect.right - rect.left) * (rect.bottom - rect.top) * 3;
+}
+
+void write_rect(std::ostream& out, const RECT& rect) {
+    out << '[' << rect.left << ',' << rect.top << ',' << rect.right << ',' << rect.bottom << ']';
+}
+
+class Readback {
+public:
+    Readback(ID3D11Device* device, const RECT* areas, std::size_t count) : areas_(areas), count_(count) {
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& area = areas[i];
+            width_ = std::max(width_, static_cast<UINT>(area.right - area.left));
+            height_ += static_cast<UINT>(area.bottom - area.top);
+            stride_ += rgb_bytes(area);
+        }
+        if (!width_ || !height_ || stride_ > 65536) throw Failure{"readback-size", E_INVALIDARG};
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = width_;
+        desc.Height = height_;
+        desc.MipLevels = desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        check(device->CreateTexture2D(&desc, nullptr, staging_.put()), "roi-staging");
+    }
+
+    std::vector<std::uint8_t> read(ID3D11DeviceContext* context, ID3D11Texture2D* texture, const RECT& desktop) {
+        std::vector<std::uint8_t> rgb(stride_);
+        UINT row = 0;
+        for (std::size_t i = 0; i < count_; ++i) {
+            const auto& area = areas_[i];
+            const D3D11_BOX box{
+                static_cast<UINT>(area.left - desktop.left), static_cast<UINT>(area.top - desktop.top), 0,
+                static_cast<UINT>(area.right - desktop.left), static_cast<UINT>(area.bottom - desktop.top), 1,
+            };
+            context->CopySubresourceRegion(staging_.get(), 0, 0, row, 0, texture, 0, &box);
+            row += box.bottom - box.top;
+        }
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        check(context->Map(staging_.get(), 0, D3D11_MAP_READ, 0, &mapped), "map-roi");
+        if (!mapped.pData || mapped.RowPitch < width_ * 4) {
+            context->Unmap(staging_.get(), 0);
+            throw Failure{"mapped-roi", E_UNEXPECTED};
+        }
+        const auto* source = static_cast<const std::uint8_t*>(mapped.pData);
+        auto dest = rgb.begin();
+        row = 0;
+        for (std::size_t i = 0; i < count_; ++i) {
+            const auto& area = areas_[i];
+            for (LONG y = area.top; y < area.bottom; ++y, ++row) {
+                const auto* pixel = source + static_cast<std::size_t>(row) * mapped.RowPitch;
+                for (LONG x = area.left; x < area.right; ++x, pixel += 4) {
+                    *dest++ = pixel[2];
+                    *dest++ = pixel[1];
+                    *dest++ = pixel[0];
+                }
+            }
+        }
+        context->Unmap(staging_.get(), 0);
+        return rgb;
+    }
+
+    std::size_t stride() const { return stride_; }
+
+private:
+    const RECT* areas_;
+    std::size_t count_;
+    UINT width_{}, height_{};
+    std::size_t stride_{};
+    winrt::com_ptr<ID3D11Texture2D> staging_;
+};
+
+class RawFrames {
+public:
+    explicit RawFrames(const std::filesystem::path& path) : bytes_(path, std::ios::binary) {
+        bytes_.exceptions(std::ios::badbit | std::ios::failbit);
+    }
+
+    int append(std::vector<std::uint8_t> next) {
+        if (next == last_) return index_;
+        if (index_ == 95) throw Failure{"roi-frame-cap", HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW)};
+        bytes_.write(reinterpret_cast<const char*>(next.data()), next.size());
+        bytes_.flush();
+        last_ = std::move(next);
+        return ++index_;
+    }
+
+private:
+    std::ofstream bytes_;
+    std::vector<std::uint8_t> last_;
+    int index_ = -1;
+};
+
+void observe(Result& result, const std::filesystem::path& folder) {
+    if (!SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+        throw Failure{"per-monitor-DPI", E_FAIL};
+    }
+    LARGE_INTEGER frequency{};
+    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
+        throw Failure{"QueryPerformanceFrequency", E_FAIL};
+    }
+    result.qpc_hz = frequency.QuadPart;
+    const auto initial = target_geometry(result.hwnd, result.pid);
+    result.monitor = initial.monitor;
+    result.desktop = initial.desktop;
+    const auto regions = sheet_regions(initial);
+    const auto selected = output_for(initial);
+    DXGI_ADAPTER_DESC1 adapter_desc{};
+    check(selected.adapter->GetDesc1(&adapter_desc), "adapter-description");
+    result.adapter = adapter_desc.AdapterLuid;
+    winrt::com_ptr<ID3D11Device> device;
+    winrt::com_ptr<ID3D11DeviceContext> context;
+    check(D3D11CreateDevice(selected.adapter.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+                            D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+                            device.put(), nullptr, context.put()), "D3D11CreateDevice");
+    winrt::com_ptr<IDXGIOutputDuplication> duplication;
+    check(selected.output->DuplicateOutput(device.get(), duplication.put()), "DuplicateOutput");
+
+    Readback sheet(device.get(), regions.data(), regions.size());
+    RECT control{};
+    std::optional<Readback> control_readback;
+    RawFrames sheet_frames(folder / "sheet.rgb"), control_frames(folder / "control.rgb");
+    std::ofstream polls(folder / "polls.csv");
+    polls.exceptions(std::ios::badbit | std::ios::failbit);
+    polls << "begin_qpc,acquired_qpc,released_qpc,kind,present_qpc,accumulated_frames,sheet_index,control_index,hresult\n";
+    {
+        std::ofstream ready(folder / "layout.partial");
+        ready.exceptions(std::ios::badbit | std::ios::failbit);
+        ready << "{\"pid\":" << result.pid << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(result.hwnd)
+              << ",\"monitor_id\":" << reinterpret_cast<std::uintptr_t>(result.monitor)
+              << ",\"qpc_hz\":" << result.qpc_hz << ",\"poll_timeout_ms\":5,\"adapter_luid\":["
+              << result.adapter.HighPart << ',' << result.adapter.LowPart << "],\"monitor\":";
+        write_rect(ready, initial.desktop);
+        ready << ",\"client\":";
+        write_rect(ready, initial.client);
+        ready << ",\"sheet_stride\":" << sheet.stride() << ",\"sheet_rects\":[";
+        for (std::size_t i = 0; i < regions.size(); ++i) {
+            if (i) ready << ',';
+            write_rect(ready, regions[i]);
+        }
+        ready << "]}\n";
+        ready.close();
+    }
+    std::filesystem::rename(folder / "layout.partial", folder / "layout.json");
+
+    const auto deadline = qpc() + 12 * result.qpc_hz;
+    const auto stop = folder / "stop";
+    const auto control_path = folder / "control.rect";
+    int image_samples = 0;
+    int iteration = 0;
+    for (; iteration < 3500 && qpc() < deadline && !std::filesystem::exists(stop); ++iteration) {
+        if (!same_target(initial, target_geometry(result.hwnd, result.pid))) {
+            throw Failure{"geometry-changed", DXGI_ERROR_ACCESS_LOST};
+        }
+        if (!control_readback && std::filesystem::exists(control_path)) {
+            std::ifstream slot(control_path);
+            if (!(slot >> control.left >> control.top >> control.right >> control.bottom)
+                || !contained(control, initial.desktop) || control.right - control.left != 16
+                || control.bottom - control.top != 16) {
+                throw Failure{"control-roi", E_INVALIDARG};
+            }
+            RECT overlap{};
+            if (IntersectRect(&overlap, &control, &initial.client)) throw Failure{"control-client-overlap", E_INVALIDARG};
+            control_readback.emplace(device.get(), &control, 1);
+        }
+
+        Result frame;
+        winrt::com_ptr<IDXGIResource> resource;
+        int sheet_index = -1, control_index = -1;
+        const auto begin = qpc();
+        const HRESULT acquired = duplication->AcquireNextFrame(5, &frame.frame, resource.put());
+        const auto arrived = qpc();
+        const auto presented = frame.frame.LastPresentTime.QuadPart;
+        const auto count = frame.frame.AccumulatedFrames;
+        const char* kind = "error";
+        HRESULT status = acquired;
+        if (acquired == DXGI_ERROR_WAIT_TIMEOUT) {
+            kind = "timeout";
+        } else if (SUCCEEDED(acquired)) {
+            FrameLease lease(duplication.get(), frame);
+            if (!presented && !count) {
+                kind = "pointer";
+            } else if (presented > 0 && presented <= arrived && count && resource) {
+                winrt::com_ptr<ID3D11Texture2D> texture;
+                check(resource->QueryInterface(IID_PPV_ARGS(texture.put())), "acquired-texture");
+                D3D11_TEXTURE2D_DESC desc{};
+                texture->GetDesc(&desc);
+                if (desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM || desc.SampleDesc.Count != 1
+                    || desc.Width != static_cast<UINT>(result.desktop.right - result.desktop.left)
+                    || desc.Height != static_cast<UINT>(result.desktop.bottom - result.desktop.top)) {
+                    throw Failure{"acquired-texture-geometry", E_UNEXPECTED};
+                }
+                auto pixels = sheet.read(context.get(), texture.get(), initial.desktop);
+                std::vector<std::uint8_t> control_pixels;
+                if (control_readback) control_pixels = control_readback->read(context.get(), texture.get(), initial.desktop);
+                status = lease.release();
+                const auto released = qpc();
+                check(status, "ReleaseFrame");
+                sheet_index = sheet_frames.append(std::move(pixels));
+                if (control_readback) control_index = control_frames.append(std::move(control_pixels));
+                ++image_samples;
+                polls << begin << ',' << arrived << ',' << released << ",desktop," << presented << ',' << count
+                      << ',' << sheet_index << ',' << control_index << ",0\n" << std::flush;
+                continue;
+            } else {
+                status = E_UNEXPECTED;
+            }
+            const HRESULT released = lease.release();
+            if (FAILED(released)) status = released;
+        }
+        polls << begin << ',' << arrived << ',' << qpc() << ',' << kind << ',' << presented << ',' << count
+              << ",-1,-1," << static_cast<std::uint32_t>(status) << '\n' << std::flush;
+        if (acquired != DXGI_ERROR_WAIT_TIMEOUT) check(status, "AcquireNextFrame-or-ReleaseFrame");
+    }
+    if (!std::filesystem::exists(stop)) throw Failure{"observer-coverage-limit", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
+    if (!image_samples) throw Failure{"observer-no-desktop-frames", E_UNEXPECTED};
+    result.status = "desktop-stream";
+    result.stage = "roi-readback";
+}
+
 void write_hresult(HRESULT hr) {
     std::cout << "\"0x" << std::hex << std::setw(8) << std::setfill('0')
               << static_cast<std::uint32_t>(hr) << std::dec << "\"";
@@ -271,11 +533,13 @@ void report(const Result& r) {
 int wmain(int argc, wchar_t** argv) {
     Result result;
     try {
-        if (argc != 3 && argc != 4) throw Failure{"arguments: HWND PID [TIMEOUT_MS]", E_INVALIDARG};
+        const bool watching = argc == 5 && std::wstring_view(argv[1]) == L"--observe";
+        if (!watching && argc != 3 && argc != 4) throw Failure{"arguments: HWND PID [TIMEOUT_MS]", E_INVALIDARG};
         result.hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(
-            number(argv[1], std::numeric_limits<std::uintptr_t>::max())));
-        result.pid = static_cast<DWORD>(number(argv[2], std::numeric_limits<DWORD>::max()));
-        capture(result, argc == 4 ? static_cast<UINT>(number(argv[3], 2000)) : 1000);
+            number(argv[watching ? 2 : 1], std::numeric_limits<std::uintptr_t>::max())));
+        result.pid = static_cast<DWORD>(number(argv[watching ? 3 : 2], std::numeric_limits<DWORD>::max()));
+        if (watching) observe(result, argv[4]);
+        else capture(result, argc == 4 ? static_cast<UINT>(number(argv[3], 2000)) : 1000);
     } catch (const Failure& error) {
         result.stage = error.stage;
         result.hr = error.hr;
@@ -284,8 +548,12 @@ int wmain(int argc, wchar_t** argv) {
                  || error.hr == DXGI_ERROR_SESSION_DISCONNECTED || error.hr == DXGI_ERROR_ACCESS_LOST) {
             result.status = "unavailable";
         }
+    } catch (const std::exception& error) {
+        result.stage = "observer-io";
+        result.hr = E_FAIL;
+        std::cerr << error.what() << '\n';
     }
     report(result);
-    if (result.image_observed) return 0;
+    if (result.image_observed || std::string_view(result.status) == "desktop-stream") return 0;
     return std::string_view(result.status) == "timeout" || std::string_view(result.status) == "pointer-only" ? 2 : 1;
 }
