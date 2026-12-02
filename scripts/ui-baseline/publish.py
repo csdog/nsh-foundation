@@ -42,12 +42,16 @@ def plan():
         platforms_by_fixture = dict.fromkeys(fixtures, PLATFORMS)
         # Keep separate capture routes out of the archived Dropdown fixture digest.
         platforms_by_fixture["button-default-held"] = ("linux", "ios")
+        platforms_by_fixture["button-default-held-windows-clean"] = ("windows",)
+        platforms_by_fixture["button-default-held-android-clean"] = ("android",)
         if case not in platforms_by_fixture or component:
             raise SystemExit("Select one exact visual fixture case")
         device = os.environ["DEVICE"]
         supported = platforms_by_fixture[case]
         if platform not in (*supported, "all") or (device and platform not in ("android", "ios")):
             raise SystemExit("Choose a visual fixture platform. A device applies only to Android or iOS.")
+        if case == "button-default-held-android-clean" and device not in ("", "emulator-5554"):
+            raise SystemExit("Clean Android Button capture requires the managed emulator-5554")
         for target in supported if platform == "all" else (platform,):
             matrix.append(dict(platform=target, mode=mode, case=case, component="",
                                device=device or ("iPhone 16 Pro Max" if target == "ios" else ""),
