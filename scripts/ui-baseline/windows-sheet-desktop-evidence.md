@@ -28,3 +28,11 @@ The classifier requires ordered control alternation, a verified PresentMon submi
 - `wgc-omission-observed` requires a positively observed Desktop Duplication image inside both guarded anchors, different from both anchor images, with the same desktop Sheet translation and fade constraints. It is independent evidence for that composed output frame.
 
 These report statuses cover the selected gap and common ROI. The production selector, publication, full-window pixel gate and scanout verification are outside the prototype.
+
+## Held desktop opening diagnostic
+
+An explicit Windows Sheet motion dispatch with both `sheet_desktop_stream` and `sheet_held_desktop` uses the same two 800 ms trials and temporary desktop mode. The runner must expose one primary, landscape, 96 DPI output at (0, 0). If needed the probe selects an enumerated larger mode of the same refresh rate and pixel format, verifies it with Win32, and restores the original mode after capture. The diagnostic stops before native capture if a suitable mode or work area cannot be verified. It never requests a persistent desktop mode.
+
+Only this mode requests a 1028×749 NSH window. Each of the three WGC checkpoints must verify those actual client dimensions and stay fully inside the held work area, at 96 DPI, in the same foreground HWND, without moving between checkpoints. The title-bar positive control retains its existing 16×16 geometry. Actual screen coordinates can vary by native placement and are archived beside each checkpoint. Endpoint comparison, original motion pose selection, and the 0.5% Windows pixel gate remain in effect. Compare the held geometry against the prior raw endpoints and the owner submission cadence to interpret any remaining entry gap.
+
+`sheet/held-desktop-*/` contains the original display snapshot, setup/restore QPC and geometry JSONL, and process diagnostics. A timeout or failed restore is reported as a job failure. This is a runner-only experiment, and its sampled frames require the standard independent comparison before approval.

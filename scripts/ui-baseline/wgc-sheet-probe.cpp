@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <chrono>
 #include <cstring>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -152,15 +153,17 @@ void write_geometry(std::ostream& output, const WindowGeometry& geometry) {
     output << '}';
 }
 
+#include "wgc-held-desktop.h"
+
 struct ControlSlot {
     RECT bounds{};
     const char* placement{};
 };
 
-ControlSlot choose_control_slot(const WindowGeometry& window, bool native_caption) {
+ControlSlot choose_control_slot(const WindowGeometry& window, bool native_caption, bool held_title_control) {
     const auto& work = window.work;
     constexpr LONG corner_side = 80;
-    if (work.right - work.left >= corner_side && work.bottom - work.top >= corner_side) {
+    if (!held_title_control && work.right - work.left >= corner_side && work.bottom - work.top >= corner_side) {
         const RECT corners[]{
             {work.left, work.top, work.left + corner_side, work.top + corner_side},
             {work.right - corner_side, work.top, work.right, work.top + corner_side},
@@ -202,7 +205,7 @@ struct WindowCapture {
 
     WindowCapture(Device&, const wchar_t*);
     bool read(Sample&);
-    void metadata(const std::filesystem::path&, const Sample&, bool = false) const;
+    void metadata(const std::filesystem::path&, const Sample&, bool = false, bool = false) const;
     void close();
 };
 
@@ -289,7 +292,8 @@ void WindowCapture::close() {
     pool.Close();
 }
 
-void WindowCapture::metadata(const std::filesystem::path& path, const Sample& sample, bool record_geometry) const {
+void WindowCapture::metadata(const std::filesystem::path& path, const Sample& sample,
+                             bool record_geometry, bool held_geometry) const {
     std::ofstream info{path};
     info << "{\"width\":" << width << ",\"height\":" << height << ",\"crop\":["
          << crop.x << ',' << crop.y << ',' << crop.width << ',' << crop.height << "],\"pid\":" << pid
@@ -297,7 +301,8 @@ void WindowCapture::metadata(const std::filesystem::path& path, const Sample& sa
          << ",\"frame_100ns\":" << sample.presented << ",\"receive_qpc\":" << sample.received
          << ",\"copied_qpc\":" << sample.copied
          << ",\"qpc_hz\":" << frequency.QuadPart << ",\"driver\":\"" << device.driver << '"';
-    if (record_geometry) {
+    if (held_geometry) info << ",\"dpi\":" << GetDpiForWindow(hwnd);
+    if (record_geometry || held_geometry) {
         WindowGeometry actual{};
         if (read_geometry(hwnd, actual) && actual.pid == pid) {
             info << ",\"geometry\":";
@@ -347,7 +352,7 @@ void write_segment(const std::filesystem::path& folder, const std::string& segme
     if (!timeline) throw std::runtime_error("Could not write the compositor timeline");
 }
 
-void stream(Device& device, const wchar_t* title, const std::filesystem::path& folder, bool record_geometry) {
+void stream(Device& device, const wchar_t* title, const std::filesystem::path& folder, bool record_geometry, bool held_geometry) {
     using Clock = std::chrono::steady_clock;
     WindowCapture window(device, title);
     Sample latest;
@@ -386,13 +391,13 @@ void stream(Device& device, const wchar_t* title, const std::filesystem::path& f
         times.push_back({latest.presented, latest.received, latest.copied, 0});
         auto pending = ready;
         pending += ".tmp";
-        window.metadata(pending, latest, initial && record_geometry);
+        window.metadata(pending, latest, initial && record_geometry, held_geometry);
         std::filesystem::rename(pending, ready);
     }
     window.close();
 }
 
-void present_control(Device& device, const wchar_t* title, const std::filesystem::path& path) {
+void present_control(Device& device, const wchar_t* title, const std::filesystem::path& path, bool held_title_control) {
     check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
     const auto target = FindWindowW(nullptr, title);
     WindowGeometry reference{};
@@ -407,7 +412,8 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
     if (!output) throw std::runtime_error("Could not write Present control geometry");
 
     const auto style = GetWindowLongPtrW(target, GWL_STYLE);
-    const auto [slot, placement] = choose_control_slot(reference, (style & WS_CAPTION) == WS_CAPTION);
+    const auto [slot, placement] = choose_control_slot(
+        reference, (style & WS_CAPTION) == WS_CAPTION, held_title_control);
     if (!placement) {
         throw std::runtime_error("No safe desktop corner or visible native title bar for the Present control");
     }
@@ -502,17 +508,26 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
 
 int wmain(int argc, wchar_t** argv) {
     try {
+        const auto option = argc > 1 ? std::wstring_view(argv[1]) : std::wstring_view{};
+        if (argc == 3 && (option == L"--hold-desktop" || option == L"--restore-desktop")) {
+            check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
+            if (option == L"--hold-desktop") enter_held_display(argv[2]);
+            else restore_held_display(argv[2]);
+            return 0;
+        }
         init_apartment(apartment_type::multi_threaded);
         auto device = start_device();
         if (argc == 2 && std::wstring_view(argv[1]) == L"--check") {
             std::cout << "WGC and D3D11 initialization passed: " << device.driver << '\n';
         } else if (argc == 5 && std::wstring_view(argv[1]) == L"--capture") {
             capture(device, argv[2], argv[3], argv[4]);
-        } else if ((argc == 4 || (argc == 5 && std::wstring_view(argv[4]) == L"--record-geometry"))
-                   && std::wstring_view(argv[1]) == L"--stream") {
-            stream(device, argv[2], argv[3], argc == 5);
-        } else if (argc == 4 && std::wstring_view(argv[1]) == L"--present-control") {
-            present_control(device, argv[2], argv[3]);
+        } else if ((argc == 4 || (argc == 5 && std::wstring_view(argv[4]) == L"--record-geometry")
+                    || (argc == 6 && std::wstring_view(argv[4]) == L"--record-geometry"
+                        && std::wstring_view(argv[5]) == L"--held-geometry")) && option == L"--stream") {
+            stream(device, argv[2], argv[3], argc >= 5, argc == 6);
+        } else if ((argc == 4 || (argc == 5 && std::wstring_view(argv[4]) == L"--held-geometry"))
+                   && option == L"--present-control") {
+            present_control(device, argv[2], argv[3], argc == 5);
         } else {
             throw std::runtime_error("Expected --check, --capture TITLE FRAME.bgra FRAME.json, --stream TITLE OUTPUT [--record-geometry], or --present-control TITLE OUTPUT");
         }

@@ -177,10 +177,11 @@ def correlate(folder, rows, trace_start_ns, mode):
 
 
 class PresentMonCapture:
-    def __init__(self, folder, binary, probe, mode, setup_error=None):
+    def __init__(self, folder, binary, probe, mode, setup_error=None, *, held_geometry=False):
         self.folder = folder
         self.binary = binary
         self.probe = probe
+        self.held_geometry = held_geometry
         self.mode = mode
         self.session = f"nsh-sheet-{uuid4().hex}"
         self.csv = folder / "presentmon.csv"
@@ -218,9 +219,11 @@ class PresentMonCapture:
             self.state["reason"] = str(error)
             return
         try:
+            control = [str(self.probe), "--present-control", title, str(self.control_data)]
+            if self.held_geometry:
+                control.append("--held-geometry")
             with self.control_log.open("wb") as log:
-                result = subprocess.run([str(self.probe), "--present-control", title,
-                                         str(self.control_data)], stdout=log, stderr=subprocess.STDOUT,
+                result = subprocess.run(control, stdout=log, stderr=subprocess.STDOUT,
                                         creationflags=subprocess.CREATE_NO_WINDOW, timeout=4)
             self.state["control_return_code"] = result.returncode
             if result.returncode:

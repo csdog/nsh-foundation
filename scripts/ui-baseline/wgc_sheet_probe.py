@@ -19,6 +19,7 @@ from desktop_motion import select_middle
 from index import write
 from run import ROOT, capture_native, cases, revision
 from windows_desktop_output import DesktopOutput, REPORT as DESKTOP_STREAM_REPORT
+from windows_held_desktop import CLIENT_SIZE, held_desktop, verify_held_frame
 from windows_presentmon import PresentMonCapture, verified_binary
 
 
@@ -175,7 +176,7 @@ def write_desktop_smoke(folder, result, rows, boundaries):
 
 
 def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None, *,
-                  desktop_smoke=None, desktop_stream=None):
+                  desktop_smoke=None, desktop_stream=None, held_display=None):
     acknowledgements = acknowledgements_for(close_wait)
     rows = []
     boundaries = []
@@ -183,6 +184,7 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
     stream_log = None
     smoke = None
     desktop = None
+    first_geometry = None
     try:
         for phase, ack in acknowledgements.items():
             while not (folder / f"{phase}.png").exists():
@@ -203,6 +205,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                                     print(f"Desktop Duplication was not started: {error}", file=sys.stderr)
                             presentmon.start(title)
                             command.append("--record-geometry")
+                            if held_display is not None:
+                                command.append("--held-geometry")
                         stream_log = (folder / "wgc-stream.log").open("w", encoding="utf-8")
                         stream = subprocess.Popen(command, stdout=stream_log, stderr=subprocess.STDOUT)
                     request_stream_frame(stream, folder, phase)
@@ -213,6 +217,9 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                             str(folder / f"{phase}-frame.json"),
                         ], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
                 window, presented, difference = check_frame(folder, phase)
+                if held_display is not None:
+                    info = json.loads((folder / f"{phase}-frame.json").read_text(encoding="utf-8"))
+                    first_geometry = verify_held_frame(info, held_display, first_geometry)
                 if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
                     raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
                 rows.append((phase, window, presented, difference))
@@ -320,7 +327,7 @@ def prepare_output(folder):
         (folder / item).unlink(missing_ok=True)
 
 
-def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None):
+def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None, held_display=None):
     route = next(route for route in cases() if route.name == "sheet")
     delays = CLOSE_WAITS if presentmon is None else (800, "800-repeat")
     batch = folder / ("close-trials" if presentmon is None else "presentmon-trials")
@@ -337,7 +344,8 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
         prepare_output(output)
         clear_acknowledgements(delay)
         if presentmon is not None:
-            collectors[output] = PresentMonCapture(output, binary, probe, "submit", error)
+            collectors[output] = PresentMonCapture(output, binary, probe, "submit", error,
+                                                  held_geometry=held_display is not None)
         fixture = replace(route, name=f"sheet-wgc-close-{delay}", state=f"sheet-desktop-wgc-probe-{delay}")
         captures.append((fixture, "desktop", "light", output / "settled.png"))
 
@@ -347,7 +355,8 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
     capture_errors = (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError)
     try:
         with ThreadPoolExecutor(max_workers=1) as worker:
-            running = worker.submit(capture_native, "windows", captures, None, motion=True)
+            options = {"window_size": dict(zip(("width", "height"), CLIENT_SIZE))} if held_display is not None else {}
+            running = worker.submit(capture_native, "windows", captures, None, motion=True, **options)
             for i, (delay, output) in enumerate(zip(delays, trials)):
                 status = {"close_hold_ms": 800 if delay == "800-repeat" else delay,
                           "capture": "passed", "opening": "not checked", "closing": "not checked"}
@@ -355,7 +364,8 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
                 try:
                     rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:],
                                          collectors.get(output), desktop_smoke=desktop_smoke if i == 0 else None,
-                                         desktop_stream=desktop_stream if i == 0 else None)
+                                         desktop_stream=desktop_stream if i == 0 else None,
+                                         held_display=held_display)
                     window = rows[0][1]
                     if window in windows:
                         raise RuntimeError("Native Sheet trials reused the same compositor window")
@@ -432,7 +442,11 @@ def main():
                         help="Run a bounded one-frame smoke before the first fixed Windows Sheet close")
     desktop.add_argument("--desktop-duplication-stream", type=Path,
                          help="Collect bounded desktop-output ROI in the first fixed Windows Sheet trial")
+    parser.add_argument("--held-desktop", action="store_true",
+                        help="Temporarily hold a 96 DPI desktop large enough for the existing Sheet client")
     args = parser.parse_args()
+    if args.held_desktop and args.desktop_duplication_stream is None:
+        parser.error("--held-desktop requires the fixed --desktop-duplication-stream diagnostic")
     if args.desktop_duplication_smoke is not None and args.presentmon is None:
         parser.error("--desktop-duplication-smoke requires the fixed --presentmon trials")
     if args.desktop_duplication_stream is not None and args.presentmon is None:
@@ -450,6 +464,11 @@ def main():
     with (folder / "wgc-preflight.log").open("w", encoding="utf-8") as log:
         subprocess.run([str(probe), "--check"], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
+    if args.held_desktop:
+        with held_desktop(probe, folder) as display:
+            capture_close_trials(probe, folder, title, args.presentmon,
+                                 desktop_stream=args.desktop_duplication_stream, held_display=display)
+        return
     if args.close_trials or args.presentmon is not None:
         capture_close_trials(probe, folder, title, args.presentmon,
                              desktop_smoke=args.desktop_duplication_smoke,
