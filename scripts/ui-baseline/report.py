@@ -145,7 +145,8 @@ def attach_fixture_references(output, rows, fixture):
             raise ValueError(f"Duplicate fixture reference for {key}")
         references[key] = case
 
-    matched = 0
+    matched = False
+    attached = False
     relative_folder = Path("shadcn-fixtures")
     for row in rows:
         if row["platform"] not in ("linux", "windows") or row["profile"] != "desktop":
@@ -158,13 +159,19 @@ def attach_fixture_references(output, rows, fixture):
             continue
         if row["case"].split("/")[1:] != [item["variant"], item["state"]]:
             raise ValueError(f"Reference state differs from {row['case']}")
+        matched = True
+        actual_name = row["files"].get("actual")
+        if not actual_name:
+            row["files"].pop("shadcn", None)
+            row["files"].pop("source", None)
+            continue
         ref_name = item["image"]
         if not re.fullmatch(r"[a-z0-9-]+[.]png", ref_name):
             raise ValueError("Expected a plain fixture PNG filename")
         image = (fixture / ref_name).read_bytes()
         if not item["repeatMatches"] or sha256(image).hexdigest() != item["sha256"] or item["sha256"] != item["repeatSha256"]:
             raise ValueError(f"Reference capture and repeat do not match for {ref_name}")
-        with Image.open(BytesIO(image)) as reference, Image.open(output / row["files"]["actual"]) as actual:
+        with Image.open(BytesIO(image)) as reference, Image.open(output / actual_name) as actual:
             if reference.format != "PNG" or reference.size != size or actual.size != size:
                 raise ValueError(f"Fixture canvas differs for {row['name']}")
             reference.verify()
@@ -172,11 +179,13 @@ def attach_fixture_references(output, rows, fixture):
         (output / target).parent.mkdir(parents=True, exist_ok=True)
         (output / target).write_bytes(image)
         row["files"].update(shadcn=target.as_posix(), source=(relative_folder / "provenance.json").as_posix())
-        matched += 1
+        attached = True
     if not matched:
         raise ValueError("No desktop report rows matched the fixture references")
-    (output / relative_folder / "provenance.json").write_bytes(provenance_bytes)
-    return revision
+    if attached:
+        (output / relative_folder / "provenance.json").write_bytes(provenance_bytes)
+        return revision
+    return None
 
 
 def main():
@@ -212,7 +221,8 @@ def main():
     if args.shadcn_fixtures:
         try:
             fixture_revision = attach_fixture_references(args.output, rows, args.shadcn_fixtures)
-            shadcn.add(f"{fixture_revision} · 独立夹具参考")
+            if fixture_revision:
+                shadcn.add(f"{fixture_revision} · 独立夹具参考")
         except (OSError, KeyError, TypeError, ValueError) as error:
             parser.error(str(error))
     return int(write_report(args.output, {
