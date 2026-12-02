@@ -128,16 +128,22 @@ def main():
                         help="Collect original Windows client images without diagnostic overlays")
     parser.add_argument("--clean-android-probe", type=Path,
                         help="Collect Android app-native PNGs with a locally built stationary touch probe")
+    parser.add_argument("--attempt", choices=("first", "repeat"),
+                        help="Retain one independent Android clean capture under its own evidence root")
     args = parser.parse_args()
     if args.clean_android_probe and args.platform != "android":
         parser.error("--clean-android-probe requires --platform android")
     if args.clean_windows and args.platform != "windows":
         parser.error("--clean-windows requires --platform windows")
+    if args.attempt and not args.clean_android_probe:
+        parser.error("--attempt requires --clean-android-probe")
     desktop = args.platform in ("linux", "windows")
     external = args.platform in ("android", "windows")
     if desktop == bool(args.device):
         parser.error("An explicit --device is required for mobile platforms only")
     output = args.output.resolve() / args.platform
+    if args.attempt:
+        output /= args.attempt
     output.mkdir(parents=True, exist_ok=True)
     directory = Path(mkdtemp(prefix="button-held-", dir=output))
     print(f"Fixture evidence directory {directory}", flush=True)

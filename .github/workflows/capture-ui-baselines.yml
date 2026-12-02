@@ -196,8 +196,12 @@ jobs:
             timeout 25 adb -s "$device" wait-for-device
             probe="$RUNNER_TEMP/nsh-button-hold-probe.apk"
             bash scripts/ui-baseline/android-button-clean/build.sh "$probe"
-            command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM"
-              --clean-android-probe "$probe" --output target/ui-visual-fixture)
+            export NSH_MANAGED_ANDROID_BUTTON=1
+            for attempt in first repeat; do
+              python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --device "$device" \
+                --clean-android-probe "$probe" --output target/ui-visual-fixture --attempt "$attempt"
+            done
+            exit 0
           elif [[ "$VISUAL_CASE" == button-default-held-windows-clean ]]; then
             command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --clean-windows --output target/ui-visual-fixture)
           elif [[ "$VISUAL_CASE" == button-default-held || "$VISUAL_CASE" == button-default-held-external ]]; then

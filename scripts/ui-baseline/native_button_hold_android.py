@@ -3,6 +3,7 @@
 from hashlib import sha256
 import json
 from math import ceil, floor
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -10,7 +11,7 @@ import time
 
 from PIL import Image, ImageChops
 
-from native_button_hold_capture import atomic_json
+from native_button_hold_capture import PIXEL_LAUNCHER, android_source, atomic_json, clear_launcher_dialog
 from native_button_hold_clean import events_since, verify_pose
 from native_button_hold_frame import Unverified
 from native_button_hold_verify import EXPECTED, THEMES, check_input
@@ -30,21 +31,76 @@ def wait_for(predicate, child, seconds=10):
     raise Unverified("Timed out or native agent exited before the Android Button handshake")
 
 
-def focused_window(text):
+def display_focus(text):
     group = re.search(r"(?m)^  FocusedWindows:\s*\n((?:    [^\n]+\n)+)", text)
     if group is None:
         raise Unverified("No focused Android input window")
-    names = re.findall(r"(?m)^    displayId=0, name='([^']+)'$", group[1])
-    if len(names) != 1 or not names[0].endswith(" " + ACTIVITY):
-        raise Unverified("The target NSH activity does not have Android input focus")
+    return re.findall(r"(?m)^    displayId=0, name='([^']+)'$", group[1])
+
+
+def fixture_window(text, name_pattern):
     windows = re.findall(
-        rf"(?m)^ +\d+: name={re.escape(names[0])}, id=(\d+), displayId=0, [^\n]*?"
+        rf"(?m)^ +\d+: name=({name_pattern}), id=(\d+), displayId=0, [^\n]*?"
         r"frame=\[0,0\]\[1080,2400\], globalScale=1, [^\n]*?"
         r"touchableRegion=\[0,0\]\[1080,2400\], ownerPid=(\d+),", text,
     )
     if len(windows) != 1:
         raise Unverified("NSH window does not match the full native fixture canvas")
-    return dict(name=names[0], window_id=int(windows[0][0]), pid=int(windows[0][1]))
+    name, window_id, pid = windows[0]
+    return dict(name=name, window_id=int(window_id), pid=int(pid))
+
+
+def focused_window(text):
+    names = display_focus(text)
+    if len(names) != 1 or not names[0].endswith(" " + ACTIVITY):
+        raise Unverified("The target NSH activity does not have Android input focus")
+    return fixture_window(text, re.escape(names[0]))
+
+
+def focus_before_input(device, artifact, execute, *, allow_recovery, pause=time.sleep):
+    def read_focus(timeout):
+        return execute(["adb", "-s", device, "shell", "dumpsys", "input"], timeout=timeout)
+
+    focus = read_focus(3)
+    artifact("focus-before.log").write_bytes(focus)
+    text = focus.decode("utf-8")
+    names = display_focus(text)
+    launcher = rf"[a-f0-9]+ Application Not Responding: {re.escape(PIXEL_LAUNCHER)}"
+    if (not allow_recovery or device != "emulator-5554" or len(names) != 1
+            or not re.fullmatch(launcher, names[0])):
+        return focused_window(text), False
+
+    artifact("obstructed-focus.log").write_bytes(focus)
+    original = fixture_window(text, rf"[a-f0-9]+ {re.escape(ACTIVITY)}")
+    capture_display, _ = android_source(device, execute=execute)
+    display = capture_display()
+    artifact("obstructed-display.png").write_bytes(display)
+    with Image.open(artifact("obstructed-display.png")) as image:
+        if image.format != "PNG" or image.size != SIZE:
+            raise Unverified("Could not record the obstructed Android display")
+        image.verify()
+    if not clear_launcher_dialog(device, artifact("launcher-window.log"), execute=execute):
+        raise Unverified("Window Manager did not independently confirm the focused Pixel Launcher ANR")
+
+    # Require two separate InputDispatcher reads of the same app window. The
+    # original obstructed focus remains available even if focus never returns.
+    confirmations = 0
+    for attempt in range(1, 5):
+        pause(0.1)
+        focus = read_focus(1)
+        artifact(f"recovery-focus-{attempt}.log").write_bytes(focus)
+        try:
+            recovered = focused_window(focus.decode("utf-8"))
+        except Unverified:
+            confirmations = 0
+            continue
+        if recovered != original:
+            raise Unverified("NSH window identity changed during launcher recovery")
+        confirmations += 1
+        if confirmations == 2:
+            artifact("focus-before.log").write_bytes(focus)
+            return recovered, True
+    raise Unverified("Could not confirm stable NSH input focus after launcher recovery")
 
 
 def verify_gate(log, release, input_events):
@@ -104,9 +160,10 @@ def capture(command, output, device, diagnostics, apk):
 
     if device_command("shell", "id", "-u").strip() != "0":
         raise Unverified("Clean Android Button probe needs rooted ADB on the managed emulator")
-    (output / "probe-install.log").write_text(device_command("install", "-t", str(apk), timeout=30))
+    (output / "probe-install.log").write_text(device_command("install", "-r", "-t", str(apk), timeout=30))
     app_log = output / "capture.log"
     completed = []
+    allow_recovery = os.environ.get("NSH_MANAGED_ANDROID_BUTTON") == "1"
     with subprocess.Popen(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT) as child:
         for theme in THEMES:
             evidence = {"theme": theme, "contacts": {}}
@@ -138,9 +195,10 @@ def capture(command, output, device, diagnostics, apk):
                     if (viewport[0:2] != (0, 0) or not all(within(b, viewport, slack=0) for b in buttons)):
                         raise ValueError("Button geometry is not inside the app viewport")
                     before = clean_png(artifact("before.png"), viewport, buttons)
-                    focus = device_command("shell", "dumpsys", "input")
-                    artifact("focus-before.log").write_text(focus)
-                    window = focused_window(focus)
+                    window, recovered = focus_before_input(device, artifact, subprocess.check_output,
+                                                           allow_recovery=allow_recovery)
+                    if recovered:
+                        allow_recovery = False
                     x, y, right, bottom = rectangle(geo[kind])
                     width, height = viewport[2:]
                     px, py = round((x + right) * SIZE[0] / (2 * width)), round((y + bottom) * SIZE[1] / (2 * height))
@@ -193,7 +251,7 @@ def capture(command, output, device, diagnostics, apk):
                     finished = found
                     evidence["contacts"][kind] = dict(window=window, timing=timing, before=before, held=held,
                                                        released=released, scale_y=scale,
-                                                       receipts=found[index:count])
+                                                       receipts=found[index:count], launcher_recovered=recovered)
                     atomic_json(artifact("report.json"), {"status": "captured"})
                 except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
                     for stage in ("down", "up", "report"):
