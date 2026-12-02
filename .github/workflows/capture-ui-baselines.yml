@@ -124,7 +124,7 @@ jobs:
           "$RUNNER_TEMP/nsh/bin/nsh" --version
           echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
       - name: Install the pinned Native Shell Windows distribution
-        if: inputs.platform == 'windows'
+        if: inputs.platform == 'windows' && !(github.event_name == 'workflow_dispatch' && inputs.mode == 'motion' && inputs.case == 'sheet' && inputs.device == 'dwm-vblank-preflight')
         shell: pwsh
         run: |
           $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
@@ -223,6 +223,19 @@ jobs:
           SHEET_RENDERER_TIMING: ${{ inputs.sheet_renderer_timing }}
           SHEET_SCHEDULER: ${{ inputs.sheet_scheduler }}
         run: |
+          if [[ "$MOTION_DEVICE" == dwm-vblank-preflight ]]; then
+            if [[ "$BASELINE_PLATFORM" != windows || "$MOTION_CASE" != sheet ||
+                  "$DESKTOP_DUPLICATION_SMOKE" != true || "$SHEET_DESKTOP_STREAM" == true ||
+                  "$SHEET_HELD_DESKTOP" == true || "$SHEET_RENDERER_TIMING" == true || "$SHEET_SCHEDULER" == true ]]; then
+              echo '::error::DWM preflight requires manual Windows Sheet motion without other diagnostics.'
+              exit 1
+            fi
+            pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -DesktopDuplicationSmoke
+            exec python -B scripts/ui-baseline/windows_vblank_preflight.py --source-sha "$(git rev-parse HEAD)" \
+              --wgc-probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
+              --desktop-probe target/wgc-sheet-probe/nsh-desktop-duplication-smoke.exe \
+              --output target/ui-motion/windows/vblank-preflight
+          fi
           if [[ "$SHEET_SCHEDULER" == true && "$SHEET_RENDERER_TIMING" != true ]]; then
             echo '::error::The scheduling diagnostic requires renderer timing.'
             exit 1

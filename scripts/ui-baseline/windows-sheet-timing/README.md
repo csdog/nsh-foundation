@@ -98,3 +98,22 @@ Ready and 0.3338 ms Running. Later unload records for the same PID yield
 trace confirms the application thread was waiting inside Present. These
 candidate names cannot establish the exact function, synchronization
 object, or scanout timing. The original visual gate determines the verdict.
+
+## No-app-build DWM phase preflight
+
+On the diagnostic ref, manually dispatch `ui-baseline.yml` with
+`platform=windows`, `mode=motion`, `case=sheet`, and
+`device=dwm-vblank-preflight`. Leave other Sheet diagnostic inputs off.
+The single Windows job builds the two existing probes and opens a plain
+Win32 witness window on the runner's one monitor. It runs the existing
+alternating DXGI color control and Desktop Duplication observer.
+Native Shell and the Sheet are outside this probe.
+
+`target/ui-motion/windows/vblank-preflight/` retains the checked-out SHA,
+raw DWM QPC queries, native control calls, and Desktop Duplication pixels
+and timestamps. A successful preflight requires eight observed alternating
+color states, an advancing DWM clock with stable period, and a maximum
+phase residual of one quarter refresh between real desktop output and
+the DWM vblank lattice. A passing preflight supports testing input at
+phase fractions 1/4 and 3/4 in a later native run. A failure marks
+phase feasibility unverified. The Sheet pixel gate remains 0.5%.
