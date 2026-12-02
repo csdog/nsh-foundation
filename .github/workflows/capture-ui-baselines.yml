@@ -124,7 +124,7 @@ jobs:
           "$RUNNER_TEMP/nsh/bin/nsh" --version
           echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
       - name: Install the pinned Native Shell Windows distribution
-        if: inputs.platform == 'windows' && !(github.event_name == 'workflow_dispatch' && inputs.mode == 'motion' && inputs.case == 'sheet' && (inputs.device == 'dwm-vblank-preflight' || inputs.device == 'dxgi-vblank-preflight'))
+        if: inputs.platform == 'windows' && !(github.event_name == 'workflow_dispatch' && inputs.mode == 'motion' && inputs.case == 'sheet' && (inputs.device == 'dwm-vblank-preflight' || inputs.device == 'dxgi-vblank-preflight' || inputs.device == 'windows-owned-deadline-smoke'))
         shell: pwsh
         run: |
           $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
@@ -223,12 +223,20 @@ jobs:
           SHEET_RENDERER_TIMING: ${{ inputs.sheet_renderer_timing }}
           SHEET_SCHEDULER: ${{ inputs.sheet_scheduler }}
         run: |
-          if [[ "$MOTION_DEVICE" == dwm-vblank-preflight || "$MOTION_DEVICE" == dxgi-vblank-preflight ]]; then
+          if [[ "$MOTION_DEVICE" == dwm-vblank-preflight || "$MOTION_DEVICE" == dxgi-vblank-preflight ||
+                "$MOTION_DEVICE" == windows-owned-deadline-smoke ]]; then
             if [[ "$BASELINE_PLATFORM" != windows || "$MOTION_CASE" != sheet ||
                   "$DESKTOP_DUPLICATION_SMOKE" != true || "$SHEET_DESKTOP_STREAM" == true ||
                   "$SHEET_HELD_DESKTOP" == true || "$SHEET_RENDERER_TIMING" == true || "$SHEET_SCHEDULER" == true ]]; then
-              echo '::error::Vblank preflight requires manual Windows Sheet motion without other diagnostics.'
+              echo '::error::Windows Sheet preflight requires manual motion without other diagnostics.'
               exit 1
+            fi
+            if [[ "$MOTION_DEVICE" == windows-owned-deadline-smoke ]]; then
+              output=target/ui-motion/windows/owned-deadline-smoke
+              mkdir -p "$output"
+              printf 'Source: %s\n' "$(git rev-parse HEAD)" > "$output/result.log"
+              python -B scripts/ui-baseline/windows-sheet-timing/test_owned_deadline.py 2>&1 | tee -a "$output/result.log"
+              exit
             fi
             clock=()
             output=target/ui-motion/windows/vblank-preflight
