@@ -17,6 +17,7 @@ pub fn MobileSheetDiagnostic(props: MobileSheetDiagnosticProps) -> impl IntoElem
     let sheet = Sheet::new(signal(false));
     let phase = signal(0u8);
     let frame = signal(0u8);
+    let panel_laid_out = signal(false);
     let reverse = props.reverse.get_untracked();
     let owner = Owner::current();
     effect(move || {
@@ -64,10 +65,22 @@ pub fn MobileSheetDiagnostic(props: MobileSheetDiagnosticProps) -> impl IntoElem
     view()
         .style_with(viewport_style)
         .child(SheetTrigger::new(sheet, "Open Sheet").test_id("sheet-diagnostic-trigger"))
-        .child(SheetContent::new(
-            sheet,
-            SheetHeader::new(SheetTitle::new("Edit profile")),
-        ))
+        .child(
+            SheetContent::new(sheet, SheetHeader::new(SheetTitle::new("Edit profile"))).body(
+                move || {
+                    view().style_with(|style| style.h(px(24.0))).on_layout(
+                        move |bounds: &Bounds<Points>| {
+                            if sheet.open.get_untracked()
+                                && bounds.size.width.0 > 0.0
+                                && bounds.size.height.0 > 0.0
+                            {
+                                panel_laid_out.set(true);
+                            }
+                        },
+                    )
+                },
+            ),
+        )
         .child(
             view()
                 .style_with(marker_style)
@@ -91,6 +104,8 @@ pub fn MobileSheetDiagnostic(props: MobileSheetDiagnosticProps) -> impl IntoElem
             0 => "Ready",
             1 => "Opening requested",
             2 => "Closing requested",
+            _ if !reverse && panel_laid_out.get() => "Cycle completed after panel layout",
+            _ if !reverse => "Sheet panel layout was not observed",
             _ => "Cycle completed",
         }))
 }

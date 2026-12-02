@@ -87,7 +87,7 @@ for (const fixture of cases) {
       }
       if (!await beginGesture()) return;
       await app.press(trigger);
-      await app.waitFor("Cycle completed");
+      await app.waitFor(sheetDiagnostic === "reverse" ? "text:Cycle completed" : "text:Cycle completed after panel layout");
       await app.waitFor("id:sheet-panel", { state: "gone" });
       await app.waitFor("role:dialog[Edit profile]", { state: "gone" });
       await frame("settled");
