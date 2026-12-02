@@ -143,13 +143,107 @@ jobs:
           CC_wasm32_unknown_unknown: clang
           AR_wasm32_unknown_unknown: llvm-ar
           VISUAL_CASE: ${{ inputs.case }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           [[ "$VISUAL_CASE" == dropdown-menu-default-open ]]
           # Keep the root app ID, Rust module, and assets when packaging the fixture entry.
           jq '.entry = "apps/docs/tests/ui-visual-dropdown-menu.tsx"' nsh.json > fixture-nsh.json
           mv fixture-nsh.json nsh.json
           scripts/docs-web.sh package --target web --out target/ui-fixture-package
-          python scripts/ui-baseline/visual_fixture_web.py --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web
+          site=target/ui-fixture-package/nsh-foundation
+          output=target/ui-visual-fixture/web
+          status=0
+          python -B scripts/ui-baseline/visual_fixture_web.py --site "$site" --output "$output" || status=1
+          python -B scripts/ui-baseline/visual_fixture_dropdown_motion.py --site "$site" --output "$output/motion/first" || status=1
+          python -B scripts/ui-baseline/visual_fixture_web.py --site "$site" --output "$output/repeat/static" || status=1
+          python -B scripts/ui-baseline/visual_fixture_dropdown_motion.py --site "$site" --output "$output/motion/repeat" || status=1
+          PYTHONPATH=scripts/ui-baseline python -B - "$output" "$SOURCE_SHA" <<'PY' || status=1
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          import sys
+
+          from PIL import Image, ImageChops
+
+          from animation import TOLERANCE
+          from visual_fixture_dropdown_motion import SAMPLES_MS
+          from visual_fixture_web import CANVAS, CASE, FIXTURE
+
+          output, checkout = Path(sys.argv[1]), sys.argv[2]
+          threshold, tolerance = TOLERANCE["web"]
+          size = (CANVAS["width"], CANVAS["height"])
+          phases = {("before", None), ("closed", None)} | {
+              (phase, ms) for phase in ("opening", "closing") for ms in SAMPLES_MS
+          }
+          report = {"checkout_revision": checkout, "threshold": threshold,
+                    "motion_tolerance": tolerance, "frames": [], "errors": []}
+
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+          def compare(kind, theme, first, repeat, first_hash=None, repeat_hash=None):
+              paths = (first.relative_to(output).as_posix(), repeat.relative_to(output).as_posix())
+              hashes = [sha256(path.read_bytes()).hexdigest() for path in (first, repeat)]
+              if kind == "motion":
+                  require(hashes == [first_hash, repeat_hash], f"{theme} PNG provenance mismatch: {paths}")
+              with Image.open(first) as a, Image.open(repeat) as b:
+                  require(a.size == b.size == size, f"{theme} screenshot dimensions differ: {paths}")
+                  r, g, b = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).split()
+              histogram = ImageChops.lighter(ImageChops.lighter(r, g), b).histogram()
+              different = sum(histogram[1:])
+              ratio = sum(histogram[threshold + 1:]) / (size[0] * size[1])
+              report["frames"].append({"kind": kind, "theme": theme, "paths": paths, "sha256": hashes,
+                                       "same_png_bytes": hashes[0] == hashes[1], "same_rgb_pixels": different == 0,
+                                       "rgb_pixels_different": different, "over_threshold_ratio": ratio})
+              if (kind == "static" and different) or (kind == "motion" and ratio > tolerance):
+                  report["errors"].append(f"{kind} {theme} repeated pixels differ: {paths}, ratio {ratio:.6%}")
+
+          for kind, first, repeat, manifest in (
+                  ("static", output, output / "repeat/static", "web-result.json"),
+                  ("motion", output / "motion/first", output / "motion/repeat", "motion-result.json")):
+              try:
+                  a, b = (json.loads((path / manifest).read_text()) for path in (first, repeat))
+                  source = "checkout_revision" if kind == "motion" else "source"
+                  require(a[source] == b[source] == checkout and a["case"] == b["case"] == CASE,
+                          f"{kind} fixture or checkout differs")
+                  require(a["canvas"] == b["canvas"] == CANVAS and a["scale"] == b["scale"] == 1
+                          and a["renderer"] == b["renderer"], f"{kind} canvas or renderer differs")
+                  if kind == "motion":
+                      require(a["package_stable"] and b["package_stable"] and a["package"] == b["package"]
+                              and a["reduced_motion"] is b["reduced_motion"] is False,
+                              "Motion package, stability or motion preference differs")
+                      report["package"] = a["package"]
+                  left, right = ({row["theme"]: row for row in entry["captures"]} for entry in (a, b))
+                  require(left.keys() == right.keys() == set(FIXTURE["themes"])
+                          and len(a["captures"]) == len(b["captures"]) == len(left), f"{kind} themes differ")
+                  for theme in FIXTURE["themes"]:
+                      old, new = left[theme], right[theme]
+                      require(old["trigger"] == new["trigger"] and old["menu"] == new["menu"],
+                              f"{kind} {theme} trigger or menu geometry differs")
+                      if kind == "static":
+                          name = f"nsh-{CASE}-{theme}.png"
+                          require(old["image"] == new["image"] == name, f"{theme} static screenshot name differs")
+                          compare(kind, theme, first / name, repeat / name)
+                          continue
+                      require(old["status"] == new["status"] == "passed", f"{theme} motion capture did not pass")
+                      originals, repetitions = ({(frame["phase"], frame["transition_ms"]): frame
+                                                  for frame in entry["frames"]} for entry in (old, new))
+                      require(originals.keys() == repetitions.keys() == phases
+                              and len(old["frames"]) == len(new["frames"]) == len(phases), f"{theme} motion phases differ")
+                      for (phase, ms), frame in originals.items():
+                          other = repetitions[phase, ms]
+                          suffix = "" if ms is None else f"-{ms:03d}"
+                          name = f"{theme}-{phase}{suffix}.png"
+                          require(frame["image"] == other["image"] == name and frame["opacity"] == other["opacity"],
+                                  f"{theme} motion checkpoint differs: {phase} {ms}")
+                          compare(kind, theme, first / name, repeat / name, frame["sha256"], other["sha256"])
+              except (OSError, KeyError, TypeError, ValueError) as error:
+                  report["errors"].append(f"{kind}: {error}")
+          (output / "nsh-repeat-result.json").write_text(json.dumps(report, indent=2) + "\n")
+          raise SystemExit(bool(report["errors"]))
+          PY
+          exit "$status"
       - name: Capture the pinned shadcn fixture on the same canvas
         if: inputs.platform == 'web' && inputs.mode == 'visual-fixture'
         working-directory: source
