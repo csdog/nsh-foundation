@@ -1,0 +1,132 @@
+"""Attribute original Android Sheet recording gaps to actual target-layer presents."""
+
+import argparse
+import csv
+from dataclasses import asdict, dataclass
+from io import StringIO
+import json
+from pathlib import Path
+import subprocess
+
+from android_frame_timeline import CLOCK, TRACE, read_attempt_manifest
+
+
+@dataclass(frozen=True)
+class DisplayPresent:
+    token: int
+    pid: int
+    layer: str
+    end_ns: int
+
+
+def closest(presents, point, guard):
+    eligible = [present for present in presents if abs(present.end_ns - point) <= guard]
+    if len(eligible) != 1:
+        raise ValueError("Expected one actual target-layer display near the recording checkpoint")
+    return eligible[0]
+
+
+def attribute(presents, start, end, guard):
+    if not 0 < guard * 2 < end - start:
+        raise ValueError("Recording checkpoints must have a nonempty guarded interval")
+    groups = {(item.pid, item.layer) for item in presents}
+    if len(groups) != 1:
+        raise ValueError("Expected one process and one Native Shell DevActivity layer in the diagnostic interval")
+    first = closest(presents, start, guard)
+    last = closest(presents, end, guard)
+    matching = sorted((item for item in presents if start + guard < item.end_ns < end - guard),
+                      key=lambda item: item.end_ns)
+    return {"first": asdict(first), "last": asdict(last),
+            "first_delta_ms": (first.end_ns - start) / 1e6,
+            "last_delta_ms": (last.end_ns - end) / 1e6,
+            "interior_presents": [asdict(item) for item in matching]}
+
+
+def query(processor, trace, start, end, guard):
+    sql = f"""
+SELECT DISTINCT 'present' AS kind, d.display_frame_token AS token, p.pid AS pid, s.layer_name AS label,
+                d.ts + d.dur AS value
+FROM actual_frame_timeline_slice AS d
+JOIN actual_frame_timeline_slice AS s ON s.display_frame_token = d.display_frame_token
+JOIN process AS p ON p.upid = s.upid
+WHERE d.surface_frame_token IS NULL AND d.dur > 0
+  AND s.layer_name GLOB '*com.longbridge.nsh.host/com.longbridge.nsh.DevActivity#*'
+  AND d.ts + d.dur BETWEEN {start - guard} AND {end + guard}
+UNION ALL
+SELECT 'trace-health', 0, 0, name, value FROM stats
+WHERE value > 0 AND (name LIKE '%loss%' OR name LIKE '%overwrite%' OR name LIKE '%discard%')
+ORDER BY value;
+"""
+    result = subprocess.check_output([str(processor), "-Q", sql, str(trace)], text=True, timeout=30)
+    rows = list(csv.DictReader(StringIO(result)))
+    warnings = [item["label"] for item in rows if item["kind"] == "trace-health"]
+    if warnings:
+        raise ValueError(f"Trace reports data loss: {', '.join(warnings)}")
+    return [DisplayPresent(int(row["token"]), int(row["pid"]), row["label"], int(row["value"])) for row in rows]
+
+
+def surface_activity(processor, trace, first, start, end):
+    layer = first["layer"].replace("'", "''")
+    sql = f"""
+SELECT DISTINCT s.surface_frame_token, s.display_frame_token, s.ts AS surface_start_ns,
+       s.ts + s.dur AS surface_end_ns, e.ts + e.dur AS expected_surface_end_ns,
+       d.ts + d.dur AS display_end_ns, s.present_type, s.jank_type
+FROM actual_frame_timeline_slice AS s
+JOIN process AS p ON p.upid = s.upid
+LEFT JOIN expected_frame_timeline_slice AS e ON e.surface_frame_token = s.surface_frame_token AND e.upid = s.upid
+LEFT JOIN actual_frame_timeline_slice AS d ON d.display_frame_token = s.display_frame_token
+    AND d.surface_frame_token IS NULL AND d.dur > 0
+WHERE p.pid = {first['pid']} AND s.layer_name = '{layer}' AND s.dur > 0
+    AND s.ts < {end} AND s.ts + s.dur > {start}
+ORDER BY surface_start_ns;
+"""
+    result = subprocess.check_output([str(processor), "-Q", sql, str(trace)], text=True, timeout=30)
+    numbers = ("surface_frame_token", "display_frame_token", "surface_start_ns", "surface_end_ns",
+               "expected_surface_end_ns", "display_end_ns")
+    rows = list(csv.DictReader(StringIO(result)))
+    for row in rows:
+        for key in numbers:
+            row[key] = None if row[key] == "[NULL]" else int(row[key])
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("capture", type=Path, help="A manifest-bound sheet-close capture directory")
+    parser.add_argument("--trace-processor", required=True, type=Path)
+    parser.add_argument("--after-frame", required=True, type=int)
+    parser.add_argument("--before-frame", required=True, type=int)
+    parser.add_argument("--association-ms", type=int, default=10)
+    args = parser.parse_args()
+    try:
+        manifest = read_attempt_manifest(args.capture)
+        if not {CLOCK, TRACE}.issubset(manifest["files"]):
+            raise ValueError("Capture manifest is missing a device clock or FrameTimeline")
+        clock = []
+        with (args.capture / CLOCK).open(newline="", encoding="utf-8") as file:
+            for expected, row in enumerate(csv.DictReader(file), 1):
+                if int(row["frame"]) != expected:
+                    raise ValueError("Screenrecord frame indices are not consecutive")
+                clock.append(int(row["boot_time_ns"]))
+        if (not 1 <= args.after_frame < args.before_frame <= len(clock)
+                or clock[0] < 0 or any(a >= b for a, b in zip(clock, clock[1:]))):
+            raise ValueError("Screenrecord boot clock or selected recording frame interval is invalid")
+        start, end = clock[args.after_frame - 1], clock[args.before_frame - 1]
+        guard = args.association_ms * 1_000_000
+        if not 0 < guard * 2 < end - start:
+            raise ValueError("Recording checkpoints must have a nonempty guarded interval")
+        source = query(args.trace_processor, args.capture / TRACE, start, end, guard)
+        verdict = attribute(source, start, end, guard)
+        verdict["overlapping_surface_slices"] = surface_activity(args.trace_processor, args.capture / TRACE,
+                                                                 verdict["first"], start, end)
+    except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+        print(json.dumps({"status": "unverified", "reason": str(error)}))
+        return 2
+    print(json.dumps({"status": "target-layer-presents-observed", "attempt_id": manifest["attempt_id"],
+                      "source_sha": manifest["source_sha"], "after_frame": args.after_frame,
+                      "before_frame": args.before_frame, "guard_ms": args.association_ms, **verdict}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
