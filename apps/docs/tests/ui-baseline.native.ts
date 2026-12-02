@@ -20,6 +20,7 @@ for (const fixture of cases) {
     const iosInput = fixture.platform === "ios" && inputValidation;
     const iosDropdown = fixture.platform === "ios" && fixture.state === "dropdown-menu-open";
     const centeredInput = linuxInput || iosInput;
+    const linuxEmptyInput = fixture.platform === "linux" && fixture.state === "input-empty";
     const formState = ["checkbox-focused", "input-disabled", "input-empty", "select-focused", "select-touch-open",
       "select-placeholder"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
@@ -37,7 +38,8 @@ for (const fixture of cases) {
         || nestedCarouselMotion)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
-        host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}) } },
+        host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
+          ...(linuxEmptyInput ? { linuxInput: "true" } : {}) } },
       } : {}),
     });
     const frame = async (phase: string) => {
@@ -278,6 +280,31 @@ for (const fixture of cases) {
     }
     if (formState) {
       const root = `id:form-states-${fixture.theme}`;
+      const linuxNeutral = `${root} >> id:input-field-neutral >> label:Text`;
+      const linuxFocused = `${root} >> id:input-field-focused >> label:Text`;
+      const linuxParking = `${root} >> id:input-parking-focused`;
+      let parkedAtStartup = false;
+      if (linuxEmptyInput) {
+        const control = `${root} >> label:Text`;
+        try {
+          await app.waitFor(control);
+          await app.wait(settleMs);
+          const initiallyFocused = Boolean(app.layout(linuxFocused));
+          const initiallyNeutral = Boolean(app.layout(linuxNeutral));
+          console.log(`Linux empty Input startup: focused=${initiallyFocused}, neutral=${initiallyNeutral}`);
+          if (initiallyFocused === initiallyNeutral) throw new Error("Expected one initial Linux Input focus state");
+          if (initiallyFocused) {
+            await diagnosticFrame("startup-focused");
+            await app.keyboard.press("shift+tab");
+            await app.waitFor(linuxParking);
+            await app.waitFor(linuxNeutral);
+            parkedAtStartup = true;
+          }
+        } catch (error) {
+          await diagnosticFrame("startup-unverified");
+          throw error;
+        }
+      }
       await app.waitFor(root);
       const viewport = app.layout(root);
       if (!viewport || viewport.hidden || viewport.clipped) throw new Error("Cannot locate the form fixture viewport");
@@ -305,10 +332,25 @@ for (const fixture of cases) {
         const trigger = "role:combobox[Fruit]";
         const list = "role:listbox";
         const control = `${root} >> ${input ? "label:Text" : trigger}`;
-        await app.waitFor(control);
+        const neutral = linuxEmptyInput ? linuxNeutral : control;
+        const focusedInput = linuxEmptyInput ? linuxFocused : `${root}-focused >> label:Text`;
+        await app.waitFor(neutral);
         await app.wait(settleMs);
-        if (app.layout(`${root}-focused`)) throw new Error(`Expected ${fixture.state} to start without focus`);
-        assertVisible(control);
+        if (app.layout(linuxEmptyInput ? focusedInput : `${root}-focused`)) {
+          if (linuxEmptyInput) await diagnosticFrame("focus-before-capture");
+          throw new Error(`Expected ${fixture.state} to start without focus`);
+        }
+        if (parkedAtStartup && !app.layout(linuxParking)) {
+          await diagnosticFrame("parking-before-capture-unverified");
+          throw new Error("Linux Input's parking view lost focus before capture");
+        }
+        const bounds = assertVisible(neutral);
+        if (linuxEmptyInput && (Math.abs(bounds.width - 320) > 0.5 || Math.abs(bounds.height - 32) > 0.5
+          || Math.abs(bounds.x + bounds.width / 2 - viewport.x - viewport.width / 2) > 0.5
+          || Math.abs(bounds.y + bounds.height / 2 - viewport.y - viewport.height / 2) > 0.5)) {
+          await diagnosticFrame("input-layout-unverified");
+          throw new Error(`Expected the unchanged centered 320×32 Basic Input: ${JSON.stringify(bounds)}`);
+        }
         expect(app.enabled(control)).toBe(true);
         if (input) {
           expect(app.value(control)).toBe("");
@@ -323,9 +365,9 @@ for (const fixture of cases) {
         if (input) {
           // A digit stays unchanged with iOS's initial capitalization.
           await app.type(control, "7");
-          const focusedInput = `${root}-focused >> label:Text`;
           await app.waitFor(focusedInput);
           await app.waitUntil(() => app.value(focusedInput) === "7");
+          if (linuxEmptyInput) expect(Boolean(app.layout(linuxParking))).toBe(false);
           return;
         }
         if (fixture.mobile) {
