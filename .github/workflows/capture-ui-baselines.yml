@@ -38,7 +38,14 @@ jobs:
   baseline:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
-    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || 45 }}
+    # The explicit Sheet pilot has a 48-minute cold-ready bound plus serial
+    # recording, finalization and offline analysis. Leave time for setup and upload.
+    timeout-minutes: >-
+      ${{ (inputs.platform == 'windows' ||
+           (github.event_name == 'workflow_dispatch' && github.event.inputs.platform == 'android' &&
+            github.event.inputs.mode == 'motion' && github.event.inputs.case == 'sheet-mobile-diagnostic' &&
+            inputs.platform == 'android' && inputs.mode == 'motion' && inputs.case == 'sheet-mobile-diagnostic'))
+          && 75 || 45 }}
     steps:
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
@@ -249,7 +256,15 @@ jobs:
           BASELINE_PLATFORM: ${{ inputs.platform }}
           MOTION_CASE: ${{ inputs.case }}
           MOTION_DEVICE: ${{ inputs.device }}
+          SHEET_MOBILE_DIAGNOSTIC: >-
+            ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.platform == 'android' &&
+                github.event.inputs.mode == 'motion' && github.event.inputs.case == 'sheet-mobile-diagnostic' &&
+                inputs.platform == 'android' && inputs.mode == 'motion' && inputs.case == 'sheet-mobile-diagnostic' }}
         run: |
+          if [[ "$MOTION_CASE" == sheet-mobile-diagnostic && "$SHEET_MOBILE_DIAGNOSTIC" != true ]]; then
+            echo '::error::The mobile Sheet pilot requires an explicit Android motion workflow dispatch.'
+            exit 1
+          fi
           args=()
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
           case "$BASELINE_PLATFORM" in
@@ -270,6 +285,28 @@ jobs:
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
+              if [[ "$SHEET_MOBILE_DIAGNOSTIC" == true ]]; then
+                if [[ "$device" != emulator-5554 ]]; then
+                  echo '::error::The mobile Sheet pilot requires the managed emulator-5554 device.'
+                  exit 1
+                fi
+                output=target/ui-motion/android
+                mkdir -p "$output"
+                pilot="$output/sheet-mobile-diagnostic.log"
+                printf 'Source: %s\nDevice: %s\n' "$(git rev-parse HEAD)" "$device" > "$pilot"
+                # SIGINT lets Python unwind and tear down its owned native group.
+                # The capture budget is smaller than the job to retain partial evidence.
+                result=0
+                timeout --foreground --signal=INT --kill-after=30s 58m \
+                  python -B scripts/ui-baseline/mobile_sheet_diagnostic.py \
+                    --platform android --device "$device" --output "$output" || result=$?
+                printf 'Exit: %s\n' "$result" >> "$pilot"
+                if [[ "$result" != 0 && -f "$RUNNER_TEMP/nsh-emulator.log" ]]; then
+                  cp "$RUNNER_TEMP/nsh-emulator.log" "$output/emulator.log" ||
+                    echo '::warning::Could not preserve the managed emulator log.'
+                fi
+                exit "$result"
+              fi
               capture_android_motion() {
                 local guest_log=target/ui-motion/android/android-logcat.log
                 guest_log_available=0
