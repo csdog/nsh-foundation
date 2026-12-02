@@ -78,6 +78,7 @@ function ButtonHeldFixture() {
             onPress={() => activate(button)}><Text>{label}</Text></Button>;
           return observeInput ? (
             <View
+              testID={disabled ? "button-held-disabled-contact" : undefined}
               onTouchStartCapture={(event) => record("start", button, event)}
               onTouchEndCapture={(event) => record("end", button, event)}
               onTouchCancelCapture={(event) => record("cancel", button, event)}

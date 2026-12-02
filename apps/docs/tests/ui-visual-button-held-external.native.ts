@@ -35,6 +35,7 @@ for (const { theme, output } of captures) {
     const disabled = `${viewport} >> role:button[Unavailable]`;
     const phase = `${viewport} >> id:button-held-input-phase`;
     const activations = `${viewport} >> id:button-held-activation-counter`;
+    const disabledContact = `${viewport} >> id:button-held-disabled-contact`;
     const sampling = `${output}/${theme}-sampler`;
     const countIs = (count: number) => app.texts().includes(`Activations ${count}`);
     await app.waitFor(enabled);
@@ -65,7 +66,22 @@ for (const { theme, output } of captures) {
       await app.screenshot(`${output}/${theme}-native-enabled-released.png`);
       if (desktop) await app.hover(disabled);
       await app.screenshot(`${output}/${theme}-native-disabled-before.png`);
-      await app.drag(disabled, { x: 0, y: 0 });
+      if (desktop) {
+        await app.drag(disabled, { x: 0, y: 0 });
+      } else {
+        // The view only supplies coordinates. The real disabled Button still
+        // receives the physical contact at the same center point.
+        const button = app.layout(disabled);
+        const contact = app.layout(disabledContact);
+        if (!button || !contact || button.hidden || button.clipped || contact.hidden || contact.clipped) {
+          throw new Error("The disabled Button contact area is not visible");
+        }
+        const center = (rect: { x: number; y: number; width: number; height: number }) =>
+          [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        expect(app.enabled(disabledContact)).toBe(true);
+        expect(center(contact)).toEqual(center(button));
+        await app.longPress(disabledContact);
+      }
       expect(countIs(1)).toBe(true);
       await app.screenshot(`${output}/${theme}-native-disabled-released.png`);
       completed = true;

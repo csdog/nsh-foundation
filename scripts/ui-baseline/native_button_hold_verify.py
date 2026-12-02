@@ -51,6 +51,12 @@ def check_input(calls, request, pointer):
                 raise ValueError(f"Input outside the {event['button']} button: {event}")
         if (start["identifier"], start["target"]) != (end["identifier"], end["target"]):
             raise ValueError(f"{start['button']} input changed identity before release")
+        if pointer == "touch" and start["button"] == "disabled":
+            center_x, center_y = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+            if any(abs(event["pageX"] - center_x) > 1 or abs(event["pageY"] - center_y) > 1 for event in (start, end)):
+                raise ValueError("The extended contact missed the disabled Button center")
+            if end["timestamp"] - start["timestamp"] < 500:
+                raise ValueError("The disabled Button did not receive at least 500 ms of continuous contact")
 
 
 def inner_marker(box):
