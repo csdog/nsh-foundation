@@ -388,5 +388,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | iOS Sheet UIKit 呈现诊断准备 | 固定 0.7 crate 的隔离补丁在真实关闭回调上绑定同一 modal、window、scene，复用现有 display link 记录模型与 presentation layer。七项纯 Rust 契约模拟及独立固定归档和 Cargo 路径核对通过。新 UIKit 代码、容器 sidecar 路径和双编码同轮实拍待 macOS 验证，原全帧验收门槛保持不变 | `591dde5` | [诊断分支](https://github.com/csdog/nsh-foundation/commit/591dde5) |
 | 2026-12-02 | Android Button 应用窗口原图试采 | 测试探针注入真实触屏 DOWN 和 UP。NSH 在收到按下回执后连拍两张窗口原图，探针取得采集确认后才放开。至少按住 600 ms，超时自动释放并标记未验证。检测 PixelCopy 回退及应用外像素。原图与时序模拟通过，已发实际 Android APK 编译和采集 | `ebeac9d` / `53afeae` | [应用窗口采集](https://github.com/csdog/nsh-foundation/actions/runs/46843707363) |
 | 2026-12-02 | iOS Sheet 双编码 sidecar 归档试采 | 每轮以部署 nonce、实际 PID、原窗口及容器身份归档真实 UIKit 原档，保留 H.264 和 HEVC 原视频及既有门槛。源码七项契约、固定归档、原文件保真及错 PID/容器模拟均通过。已启动同一 macOS 构建的两种编码 | `f0a30cc`、`645abe9` / `53afeae` | [原生诊断任务](https://github.com/csdog/nsh-foundation/actions/runs/46843911965) |
+| 2026-12-02 | Android Select 触屏展开复拍通过 | 两轮各两项原生测试通过，确认触屏打开、选项完整可见、选择 Banana 后收起并更新触发器。浅色和深色 1080×2400 原图均逐字节一致，独立图审确认原生底部菜单的五个选项均可读。两张已备作入库候选，iOS 同批待复验 | `b625bb9` / `53afeae` | [两轮原图和报告](https://github.com/csdog/nsh-foundation/actions/runs/46841918150/artifacts/15585969122) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
