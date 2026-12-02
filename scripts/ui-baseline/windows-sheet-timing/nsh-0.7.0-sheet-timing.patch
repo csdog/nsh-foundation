@@ -10,7 +10,7 @@ index acb4999..b345149 100644
  mod richedit;
  mod scroll;
 diff --git a/src/render.rs b/src/render.rs
-index a3141e0..fd31a6c 100644
+index a3141e0..d84085a 100644
 --- a/src/render.rs
 +++ b/src/render.rs
 @@ -1544,4 +1544,6 @@ pub(crate) fn frame(surface: &Rc<Surface>) -> bool {
@@ -59,12 +59,63 @@ index a3141e0..fd31a6c 100644
 +            if let Err(err) = presented {
                  log::warn!("present failed: {err}");
                  drop(swap);
+@@ -1909,4 +1928,6 @@ pub(crate) fn window_frame(surface: &Rc<Surface>, frame: WindowFrame<'_>) -> boo
+     // As the main window's ([`frame`]): resized, it draws once its frame in
+     // flight is shown; otherwise it waits until its swap chain has room.
++    #[cfg(feature = "dev")]
++    let sheet_ready = crate::sheet_timing::start(hwnd);
+     let ready = if resized {
+         chain.wait_ready()
+@@ -1914,4 +1935,9 @@ pub(crate) fn window_frame(surface: &Rc<Surface>, frame: WindowFrame<'_>) -> boo
+         chain.ready()
+     };
++    #[cfg(feature = "dev")]
++    crate::sheet_timing::end(
++        sheet_ready,
++        if ready { "swap-ready" } else { "swap-deferred" },
++    );
+     if !ready {
+         return true;
+@@ -1928,5 +1954,7 @@ pub(crate) fn window_frame(surface: &Rc<Surface>, frame: WindowFrame<'_>) -> boo
+     };
+     let window = Some((root, size));
+-    match draw_into(
++    #[cfg(feature = "dev")]
++    let sheet_draw = crate::sheet_timing::start(hwnd);
++    let drawn = draw_into(
+         surface,
+         &gfx,
+@@ -1937,5 +1965,8 @@ pub(crate) fn window_frame(surface: &Rc<Surface>, frame: WindowFrame<'_>) -> boo
+         None,
+         window,
+-    ) {
++    );
++    #[cfg(feature = "dev")]
++    crate::sheet_timing::end(sheet_draw, if drawn.is_ok() { "draw" } else { "draw-error" });
++    match drawn {
+         Ok(drawn) => {
+             if let Some(c) = composition
+@@ -1947,5 +1978,13 @@ pub(crate) fn window_frame(surface: &Rc<Surface>, frame: WindowFrame<'_>) -> boo
+                 return false;
+             }
+-            if let Err(err) = chain.present(None) {
++            #[cfg(feature = "dev")]
++            let sheet_present = crate::sheet_timing::start(hwnd);
++            let presented = chain.present(None);
++            #[cfg(feature = "dev")]
++            crate::sheet_timing::end(
++                sheet_present,
++                if presented.is_ok() { "present" } else { "present-error" },
++            );
++            if let Err(err) = presented {
+                 log::warn!("present failed: {err}");
+                 *swap = None;
 diff --git a/src/sheet_timing.rs b/src/sheet_timing.rs
 new file mode 100644
-index 0000000..b9fb676
+index 0000000..6d2f6d3
 --- /dev/null
 +++ b/src/sheet_timing.rs
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,219 @@
 +//! Development-host timing sidecar for the existing Windows Sheet fixture.
 +
 +use std::{
@@ -97,6 +148,8 @@ index 0000000..b9fb676
 +struct Trace {
 +    directory: PathBuf,
 +    hwnd: usize,
++    surface_hwnd: usize,
++    app_window: bool,
 +    rate: i64,
 +    checkpoints: [i64; 3],
 +    count: usize,
@@ -105,10 +158,19 @@ index 0000000..b9fb676
 +}
 +
 +impl Trace {
-+    fn new(directory: PathBuf, hwnd: usize, rate: i64, first: i64) -> Self {
++    fn new(
++        directory: PathBuf,
++        hwnd: usize,
++        surface_hwnd: usize,
++        app_window: bool,
++        rate: i64,
++        first: i64,
++    ) -> Self {
 +        Self {
 +            directory,
 +            hwnd,
++            surface_hwnd,
++            app_window,
 +            rate,
 +            checkpoints: [first, 0, 0],
 +            count: 1,
@@ -141,17 +203,23 @@ index 0000000..b9fb676
 +        let pid = std::process::id();
 +        let basename = format!("sheet-renderer-{pid}-{}-{phase}.csv", self.hwnd);
 +        let path = self.directory.join(basename);
++        let drawable = if self.app_window {
++            "app-window"
++        } else {
++            "surface"
++        };
 +        let file = OpenOptions::new().write(true).create_new(true).open(path)?;
 +        let mut out = BufWriter::new(file);
 +        writeln!(
 +            out,
-+            "# nsh-sheet-renderer/1 pid={pid} hwnd={} qpc_hz={} before_qpc={} open_qpc={} settled_qpc={} truncated={}",
++            "# nsh-sheet-renderer/2 pid={pid} hwnd={} qpc_hz={} before_qpc={} open_qpc={} settled_qpc={} truncated={} surface_hwnd={} drawable={drawable}",
 +            self.hwnd,
 +            self.rate,
 +            self.checkpoints[0],
 +            self.checkpoints[1],
 +            self.checkpoints[2],
 +            u8::from(self.truncated),
++            self.surface_hwnd,
 +        )?;
 +        writeln!(out, "event,begin_qpc,end_qpc")?;
 +        for row in &self.rows {
@@ -173,14 +241,19 @@ index 0000000..b9fb676
 +    (value > 0).then_some(value)
 +}
 +
-+pub(crate) fn checkpoint(hwnd: HWND) {
++pub(crate) fn checkpoint(hwnd: HWND, surface_hwnd: HWND, app_window: bool) {
 +    let hwnd = hwnd.0 as usize;
++    let surface_hwnd = surface_hwnd.0 as usize;
 +    TRACE.with_borrow_mut(|state| {
-+        if hwnd == 0 {
++        if hwnd == 0 || surface_hwnd == 0 || app_window == (hwnd == surface_hwnd) {
 +            return;
 +        }
 +        if let Some(trace) = state {
 +            if trace.hwnd != hwnd || trace.count == 3 {
++                return;
++            }
++            if trace.surface_hwnd != surface_hwnd || trace.app_window != app_window {
++                trace.truncated = true;
 +                return;
 +            }
 +            if let Some(now) = qpc() {
@@ -205,21 +278,44 @@ index 0000000..b9fb676
 +                && rate > 0
 +                && let Some(first) = qpc()
 +            {
-+                *state = Some(Trace::new(directory, hwnd, rate, first));
++                *state = Some(Trace::new(
++                    directory,
++                    hwnd,
++                    surface_hwnd,
++                    app_window,
++                    rate,
++                    first,
++                ));
 +            }
 +        }
 +    });
 +}
 +
 +pub(crate) fn start(hwnd: HWND) -> Option<Stamp> {
++    stamp(hwnd, false)
++}
++
++pub(crate) fn start_surface(hwnd: HWND) -> Option<Stamp> {
++    stamp(hwnd, true)
++}
++
++fn stamp(hwnd: HWND, scheduler: bool) -> Option<Stamp> {
 +    let hwnd = hwnd.0 as usize;
 +    TRACE.with_borrow_mut(|state| {
 +        let trace = state.as_mut()?;
-+        if !trace.active(hwnd) {
++        let expected = if scheduler {
++            trace.surface_hwnd
++        } else {
++            trace.hwnd
++        };
++        if hwnd != expected || !trace.active(trace.hwnd) {
 +            return None;
 +        }
 +        if let Some(begin) = qpc() {
-+            Some(Stamp { hwnd, begin })
++            Some(Stamp {
++                hwnd: trace.hwnd,
++                begin,
++            })
 +        } else {
 +            trace.truncated = true;
 +            None
@@ -240,14 +336,14 @@ index 0000000..b9fb676
 +    });
 +}
 diff --git a/src/surface.rs b/src/surface.rs
-index 36fbbde..35ad054 100644
+index 36fbbde..df197ec 100644
 --- a/src/surface.rs
 +++ b/src/surface.rs
 @@ -1215,4 +1215,6 @@ impl Surface {
      /// the real time ([`nsh_core::animation::Animator::tick_frame`]).
      fn frame(self: &Rc<Self>, drawn: bool) {
 +        #[cfg(feature = "dev")]
-+        let sheet_frame = crate::sheet_timing::start(self.hwnd());
++        let sheet_frame = crate::sheet_timing::start_surface(self.hwnd());
          let started = self
              .fps
 @@ -1252,4 +1254,6 @@ impl Surface {
@@ -258,12 +354,12 @@ index 36fbbde..35ad054 100644
      }
  }
 diff --git a/src/synth.rs b/src/synth.rs
-index 45b340b..6f1eb9c 100644
+index 45b340b..2b404ad 100644
 --- a/src/synth.rs
 +++ b/src/synth.rs
 @@ -242,4 +242,5 @@ fn picture(surface: &Rc<Surface>, hwnd: HWND, root: Option<&NshView>) -> Result<
          .write_to(&mut png, image::ImageFormat::Png)
          .map_err(|e| e.to_string())?;
-+    crate::sheet_timing::checkpoint(hwnd);
++    crate::sheet_timing::checkpoint(hwnd, surface.hwnd(), root.is_some());
      Ok(png.into_inner())
  }

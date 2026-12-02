@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+import csv
 from hashlib import sha256
 import io
 import json
@@ -21,7 +22,7 @@ PACKAGE = f"{CRATE}-{VERSION}"
 NSH_REV = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 BASE = "b48883a979431b4b9bf23f1b936e39a362e3bffb"
 ARCHIVE_SHA = "021898e353b95ab66c13664bea74fe9e0de40af2bced920d5ccebc5902880cba"
-PATCH_SHA = "62854639ca0c54e8e267711b216043893f721468e14d17aa886c93bfe68ffa5c"
+PATCH_SHA = "72fdcf9f5a088865167b8d7a1bc4edaf2be014ddf5c735b5c345448fd4308fe0"
 TARGET = "x86_64-pc-windows-msvc"
 PATCH = Path(__file__).with_name("nsh-0.7.0-sheet-timing.patch")
 
@@ -88,8 +89,8 @@ def resolved_renderer(metadata, host_path, crate):
 
 
 HEADER = re.compile(
-    r"# nsh-sheet-renderer/1 pid=(\d+) hwnd=(\d+) qpc_hz=(\d+) before_qpc=(\d+) open_qpc=(\d+) "
-    r"settled_qpc=(\d+) truncated=([01])"
+    r"# nsh-sheet-renderer/(1|2) pid=(\d+) hwnd=(\d+) qpc_hz=(\d+) before_qpc=(\d+) open_qpc=(\d+) "
+    r"settled_qpc=(\d+) truncated=([01])(?: surface_hwnd=(\d+) drawable=(app-window|surface))?"
 )
 KINDS = {"ticker", "deadline", "swap-ready", "swap-deferred", "draw", "draw-error", "present", "present-error"}
 
@@ -99,15 +100,22 @@ def parse_trace(path):
         raise ValueError("Original renderer trace exceeds its byte budget")
     lines = path.read_text(encoding="ascii").splitlines()
     header = HEADER.fullmatch(lines[0]) if lines else None
-    if header is None or len(lines) < 3 or lines[1] != "event,begin_qpc,end_qpc":
+    if header is None or len(lines) < 2 or lines[1] != "event,begin_qpc,end_qpc":
         raise ValueError("Original renderer trace header is missing")
-    pid, hwnd, hz, before, opened, settled, truncated = map(int, header.groups())
+    version, pid, hwnd, hz, before, opened, settled, truncated = map(int, header.groups()[:8])
+    surface, drawable = header.groups()[8:]
     count = len(lines) - 3
-    if truncated or not 0 < count <= 2048 or lines[-1] != f"# rows={count}":
-        raise ValueError("Original renderer trace is truncated or missing its footer")
+    if truncated or count > 2048:
+        raise ValueError("Original renderer trace was marked truncated or exceeds its row budget")
+    if count < 0 or lines[-1] != f"# rows={count}":
+        raise ValueError("Original renderer trace is missing its valid row footer")
+    if count == 0:
+        raise ValueError("Original renderer trace has zero rows for the bound screenshot target")
     end = settled or opened
     if not (0 < pid and 0 < hwnd and 0 < hz and 0 < before < opened <= end and (not settled or opened < settled)):
         raise ValueError("Original renderer trace has invalid identity or checkpoint ordering")
+    if version != 2 or surface is None or not int(surface) or (hwnd == int(surface)) != (drawable == "surface"):
+        raise ValueError("Original renderer trace lacks consistent drawable and surface identity")
     rows = []
     for line in lines[2:-1]:
         name, begin, last = line.split(",")
@@ -115,7 +123,24 @@ def parse_trace(path):
         if name not in KINDS or not before <= begin <= last <= end:
             raise ValueError("Original renderer stage or timing falls outside its checkpoints")
         rows.append((name, begin, last))
-    return (pid, hwnd, hz, before, opened, settled), rows
+    return (pid, hwnd, hz, before, opened, settled, int(surface), drawable), rows
+
+
+def capture_boundaries(folder, frequency, checkpoints):
+    with (folder / "wgc-boundaries.csv").open(newline="", encoding="utf-8") as file:
+        boundaries = list(csv.DictReader(file))
+    if [row["phase"] for row in boundaries] != ["before", "open", "settled"]:
+        raise ValueError("WGC did not retain exactly three ordered host phase markers")
+    previous = 0
+    for native, phase in zip(checkpoints, boundaries):
+        observed = int(phase["marker_observed_qpc_ns"])
+        ack = int(phase["acknowledgement_qpc_ns"])
+        native_scaled = native * 1_000_000_000
+        if (phase["status"] != "captured"
+                or not previous * frequency < native_scaled <= observed * frequency <= ack * frequency):
+            raise ValueError(f"Noncausal native screenshot, observed marker or WGC acknowledgement at {phase['phase']}")
+        previous = ack
+    return boundaries
 
 
 def bind_trial(archives, folder):
@@ -131,11 +156,11 @@ def bind_trial(archives, folder):
     names = {phase: f"sheet-renderer-{pid}-{hwnd}-{phase}.csv" for phase in ("open", "settled")}
     first, opening = parse_trace(archives / names["open"])
     both, complete = parse_trace(archives / names["settled"])
-    if first[:3] != key or both[:3] != key or first[3:5] != both[3:5] or first[5] != 0:
+    if (first[:3] != key or both[:3] != key or first[3:5] != both[3:5]
+            or first[5] != 0 or first[6:] != both[6:] or not both[5]):
         raise ValueError("Renderer traces do not bind to the same WGC owner and checkpoints")
-    _, _, _, a, b, c = both
-    if not (a <= before["receive_qpc"] < b <= opened["receive_qpc"] < c <= settled["receive_qpc"]):
-        raise ValueError("Native screenshots do not precede their WGC checkpoint receipts")
+    _, _, _, a, b, c, surface, drawable = both
+    boundaries = capture_boundaries(folder, frequency, [a, b, c])
     if complete[:len(opening)] != opening:
         raise ValueError("The settled trace does not keep the original opening rows")
     closes = complete[len(opening):]
@@ -145,7 +170,8 @@ def bind_trial(archives, folder):
     if not all(count_presents):
         raise ValueError("Expected original successful target-window presents in both phases")
     return {"status": "same-window-timing", "pid": pid, "hwnd": hwnd, "qpc_hz": frequency, "traces": names,
-            "native_checkpoint_qpc": [a, b, c], "successful_present_calls": count_presents}
+            "native_checkpoint_qpc": [a, b, c], "wgc_host_boundaries": boundaries,
+            "drawable": drawable, "surface_hwnd": surface, "successful_present_calls": count_presents}
 
 
 def main():
