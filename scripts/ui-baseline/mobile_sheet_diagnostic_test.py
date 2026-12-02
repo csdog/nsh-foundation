@@ -14,9 +14,90 @@ from zlib import crc32
 from PIL import Image, ImageDraw, ImageFont
 
 import mobile_sheet_diagnostic as sheet
+import android_frame_timeline as timeline
+import android_sheet_close_present as presents
 
 
 class SheetRecorder(unittest.TestCase):
+    def test_timeline_route_keeps_one_ordinary_case_when_sidecar_is_unavailable(self):
+        with TemporaryDirectory() as temp:
+            output = Path(temp)
+            runner = Mock(poll=Mock(return_value=0), wait=Mock(return_value=0))
+            observer = Mock(status=Mock(return_value="Unverified · provider unavailable"))
+            def record(_device, trial, _runner, **options):
+                self.assertEqual(options, {"timeline": observer})
+                raw = trial / "gesture.mp4"
+                raw.write_text("original")
+                return raw
+
+            with (patch.object(sheet.subprocess, "Popen", return_value=runner) as process,
+                  patch.object(sheet, "wait_ready"),
+                  patch.object(sheet, "ios_recorder_status", side_effect=lambda folder: folder / "status.txt"),
+                  patch.object(sheet, "FrameTimelineCapture", return_value=observer),
+                  patch.object(sheet, "record_android", side_effect=record) as record_case,
+                  patch.object(sheet, "analyze_timestamps",
+                               return_value={"frames": 3, "first_original_pts_seconds": "0.000000"}),
+                  patch.object(sheet, "closed_before", return_value={"status": "observed"}),
+                  patch.object(sheet, "closed_after", return_value={"status": "observed"}),
+                  patch.object(sheet, "revision", return_value="a" * 40)):
+                self.assertEqual(sheet.capture("android", "emulator-test", output, ordinary_frame_timeline=True), 0)
+            process.assert_called_once()
+            record_case.assert_called_once()
+            self.assertIn("--ordinary-frame-timeline", process.call_args.args[0])
+            observer.finish.assert_called_once_with(output / "sheet-diagnostic-ordinary" / "gesture.mp4")
+            report = json.loads((output / "report.json").read_text())
+            self.assertEqual(set(report["video"]), {"ordinary"})
+            self.assertIn("provider unavailable", report["frame_timeline"])
+            evidence = timeline.read_attempt_manifest(output / "sheet-diagnostic-ordinary")
+            self.assertEqual(set(evidence["files"]), {"gesture.mp4"})
+            self.assertEqual(len(sheet.native_cases(output)), 3)
+
+    def test_trace_window_rejects_wrong_host_and_cross_paired_bytes(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            pid = 4321
+            boot = {"pid": pid, "boot_id": "aabbccdd-1234-4321-9876-aabbccdd1122"}
+            for file in ("gesture.mp4", "settled.png", "before_1_2_3_4_5_6.png", timeline.TRACE):
+                (folder / file).write_bytes(file.encode())
+            (folder / timeline.TRACE_CONFIG).write_bytes(timeline.CONFIG)
+            (folder / timeline.CLOCK).write_text("frame,video_pts,boot_time_ns\n1,0,100\n2,901,200\n")
+            target = folder / timeline.HOST
+            target.write_text(json.dumps({"serial": "emulator-5554", "before": boot, "after": boot}))
+            timeline.write_attempt_manifest(folder, "trial", "a" * 40)
+            with patch.object(presents, "read_frame_clock", return_value=(None, [(0, 100), (901, 200)])):
+                self.assertEqual(presents.checked_window(folder)[1:], (pid, [100, 200]))
+                (folder / "gesture.mp4").write_bytes(b"unexpected other raw take")
+                with self.assertRaisesRegex(ValueError, "do not match"):
+                    presents.checked_window(folder)
+                target.write_text(json.dumps({"serial": "emulator-5554", "before": boot, "after": boot | {"pid": 4322}}))
+                timeline.write_attempt_manifest(folder, "trial", "a" * 40)
+                with self.assertRaisesRegex(ValueError, "single live"):
+                    presents.checked_window(folder)
+
+    def test_trace_rejects_loss_partial_coverage_and_wrong_layer(self):
+        name = "TX - com.longbridge.nsh.host/com.longbridge.nsh.DevActivity#21"
+        check = ("kind,token,pid,label,value\n"
+                 f"trace-config,0,0,{timeline.CONFIG.hex()},0\n"
+                 "trace-bounds,500,0,,4000\n"
+                 f"present,7,4321,{name},1000\n"
+                 f"present,8,4321,{name},3000\n")
+        plans = ((check + "trace-health,0,0,traced_chunks_discarded,1\n", "data loss"),
+                 (check.replace("500,0,,4000", "500,0,,3020"), "cover the original"),
+                 (check.replace(timeline.CONFIG.hex(), b'name: "linux.ftrace"'.hex()), "single requested"))
+        for rows, message in plans:
+            with (patch.object(presents.subprocess, "check_output", return_value=rows),
+                  self.assertRaisesRegex(ValueError, message)):
+                presents.query("trace-processor", "trace", 1000, 3000, 50)
+        with patch.object(presents.subprocess, "check_output", return_value=check):
+            frames = presents.query("trace-processor", "trace", 1000, 3000, 50)
+        presents.check_window_owner(frames, 4321)
+        self.assertEqual(presents.attribute(frames, 1000, 3000, 50)["interior_presents"], [])
+        with self.assertRaisesRegex(ValueError, "different host"):
+            presents.check_window_owner(frames, 4322)
+        other = presents.DisplayPresent(8, 4321, name.removesuffix("21") + "22", 3000)
+        with self.assertRaisesRegex(ValueError, "one Native Shell"):
+            presents.attribute([frames[0], other], 1000, 3000, 50)
+
     def test_ready_waits_for_the_complete_screenshot(self):
         with TemporaryDirectory() as temp:
             folder = Path(temp)

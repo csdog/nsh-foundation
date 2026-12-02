@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from PIL import Image, ImageChops, ImageStat
 
+from android_frame_timeline import FrameTimelineCapture, write_attempt_manifest
 from native_motion import (
     SCREEN_MATCH_LIMIT, comparable, ios_recorder_status, original_video_samples, record, require_visible,
 )
@@ -34,10 +35,10 @@ BEFORE_CAPTION = re.compile(r"before_" + "_".join([r"(\d{1,7})"] * 6) + r"\.png"
 ANDROID_TAIL_SECONDS = 1.5
 
 
-def native_cases(output):
+def native_cases(output, modes=MODES):
     return [(Case(f"sheet-diagnostic-{mode}", "/docs/components/sheet", "Sheet",
                   "sheet-diagnostic-trigger", f"sheet-diagnostic-{mode}"), "phone", "light",
-             output / f"sheet-diagnostic-{mode}" / "settled.png") for mode in MODES]
+             output / f"sheet-diagnostic-{mode}" / "settled.png") for mode in modes]
 
 
 def complete_png(path):
@@ -284,7 +285,7 @@ def acknowledge_android_recorder(adb, folder, recorder, capture, pid, command, l
     raise RuntimeError("Android Sheet recorder transport did not reach a verified live process")
 
 
-def record_android(device, folder, capture):
+def record_android(device, folder, capture, *, timeline=None):
     adb = ["adb", "-s", device]
     raw, settled = folder / "gesture.mp4", folder / "settled.png"
     partial = raw.with_suffix(".mp4.partial")
@@ -295,6 +296,8 @@ def record_android(device, folder, capture):
         display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], stderr=log, timeout=5)
         (folder / "display.png").write_bytes(display)
         require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
+        if timeline is not None:
+            timeline.start()
         recorder = subprocess.Popen([*adb, "shell", f"echo $$; exec {join(command)} >&2"],
                                     stdout=subprocess.PIPE, stderr=log, bufsize=0)
         pid = None
@@ -340,14 +343,17 @@ def record_android(device, folder, capture):
             failures.append(f"Could not archive the Sheet recording ({error})")
     if failures:
         raise RuntimeError("; ".join(failures))
+    if timeline is not None and capture.poll() is None:
+        timeline.confirm_host()
     if capture.poll() is not None:
         raise RuntimeError("Native Sheet fixture exited before the recording was archived")
     write_recorder_status(folder, "recording-archived")
     return raw
 
 
-def capture(platform, device, output):
-    folders = [item[3].parent for item in native_cases(output)]
+def capture(platform, device, output, *, ordinary_frame_timeline=False):
+    modes = ("ordinary",) if ordinary_frame_timeline else MODES
+    folders = [item[3].parent for item in native_cases(output, modes)]
     statuses = [ios_recorder_status(folder) for folder in folders]
     for folder in folders:
         folder.mkdir()
@@ -355,18 +361,23 @@ def capture(platform, device, output):
         status.unlink(missing_ok=True)
     recorded, results, failures = {}, {}, []
     runner = None
+    timeline = None
     try:
+        flags = ["--ordinary-frame-timeline"] if ordinary_frame_timeline else []
         with (output / "native-test.log").open("wb") as log:
             runner = subprocess.Popen([
                 sys.executable, str(Path(__file__).resolve()), "--native-child", "--platform", platform,
-                "--device", device, "--output", str(output),
+                "--device", device, "--output", str(output), *flags,
             ], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        for index, folder in enumerate(folders):
-            mode = MODES[index]
+        for index, (mode, folder) in enumerate(zip(modes, folders)):
             wait_ready(folder, runner, 48 * 60 if index == 0 else 45)
             if platform == "android":
                 try:
-                    raw = record_android(device, folder, runner)
+                    options = {}
+                    if ordinary_frame_timeline:
+                        timeline = FrameTimelineCapture(device, folder)
+                        options["timeline"] = timeline
+                    raw = record_android(device, folder, runner, **options)
                 except CAPTURE_ERRORS:
                     raw = folder / "gesture.mp4"
                     if raw.is_file():
@@ -417,6 +428,14 @@ def capture(platform, device, output):
         "reason": "Requires proof of visible marker, ordinary moving poses and original cadence at both inputs.",
         "video": results, "failures": failures,
     }
+    if timeline is not None:
+        try:
+            raw, _ = recorded.get("ordinary", (None, False))
+            timeline.finish(raw)
+            write_attempt_manifest(folders[0], output.name, report["source"])
+            report["frame_timeline"] = timeline.status()
+        except CAPTURE_ERRORS as error:
+            report["frame_timeline"] = f"Unverified · could not archive FrameTimeline evidence ({error})"
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(output / "report.json")
     return int(bool(failures))
@@ -427,14 +446,21 @@ def main():
     parser.add_argument("--platform", choices=("android", "ios"), required=True)
     parser.add_argument("--device", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--ordinary-frame-timeline", action="store_true",
+                        help="Run only the Android ordinary tail case with diagnostic FrameTimeline")
     parser.add_argument("--native-child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.ordinary_frame_timeline and args.platform != "android":
+        parser.error("The ordinary FrameTimeline sidecar requires Android")
     output = args.output.resolve()
     if args.native_child:
-        capture_native(args.platform, native_cases(output), args.device, motion=True, junit=output / "native-test.xml")
+        modes = ("ordinary",) if args.ordinary_frame_timeline else MODES
+        capture_native(args.platform, native_cases(output, modes), args.device, motion=True,
+                       junit=output / "native-test.xml")
         return 0
     output.mkdir(exist_ok=True, parents=True)
-    return capture(args.platform, args.device, Path(mkdtemp(prefix="sheet-diagnostic-", dir=output)))
+    return capture(args.platform, args.device, Path(mkdtemp(prefix="sheet-diagnostic-", dir=output)),
+                   ordinary_frame_timeline=args.ordinary_frame_timeline)
 
 
 if __name__ == "__main__":

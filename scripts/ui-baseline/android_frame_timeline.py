@@ -11,12 +11,17 @@ from screenrecord_clock import read_frame_clock
 
 
 SOURCE = "android.surfaceflinger.frametimeline"
+HOST_PACKAGE = "com.longbridge.nsh.host"
+HOST = "frame-timeline-host.json"
+PROVIDERS = "frame-timeline-providers.log"
+TRACE_CONFIG = "frame-timeline-config.pbtxt"
 TRACE = "frame-timeline.pftrace"
 LOG = "frame-timeline.log"
 CLOCK = "screenrecord-clock.csv"
 MANIFEST = "capture-manifest.json"
 ATTEMPT_PREFIX = "sheet-close-attempt-"
-ATTEMPT_FILES = ("gesture.mp4", "before.png", "settled.png", TRACE, CLOCK, LOG)
+ATTEMPT_FILES = ("gesture.mp4", "before.png", "settled.png", "recorder-handshake.json",
+                 TRACE, CLOCK, LOG, HOST, PROVIDERS, TRACE_CONFIG)
 CONFIG = f"""buffers {{ size_kb: 4096 fill_policy: RING_BUFFER }}
 duration_ms: 12000
 data_sources {{ config {{ name: "{SOURCE}" }} }}
@@ -26,7 +31,7 @@ DIAGNOSTIC_ERRORS = (OSError, ValueError, KeyError, TypeError, ZeroDivisionError
 
 def attempt_hashes(folder):
     files = {}
-    for name in ATTEMPT_FILES:
+    for name in (*ATTEMPT_FILES, *(path.name for path in sorted(folder.glob("before_*.png")))):
         path = folder / name
         if path.is_file():
             with path.open("rb") as file:
@@ -52,15 +57,28 @@ def read_attempt_manifest(folder):
     return manifest
 
 
-def frame_timeline_support(device):
+def frame_timeline_support(device, provider_log):
     try:
         providers = subprocess.check_output(
             ["adb", "-s", device, "shell", "perfetto", "--query"],
             text=True, stderr=subprocess.STDOUT, timeout=5,
         )
+        provider_log.write_text(providers, encoding="utf-8")
     except DIAGNOSTIC_ERRORS as error:
         return f"could not query Perfetto providers ({error})"
-    return None if SOURCE in providers else f"Perfetto provider {SOURCE} is unavailable"
+    names = {line.split(maxsplit=1)[0] for line in providers.splitlines() if line.strip()}
+    return None if SOURCE in names else f"Perfetto provider {SOURCE} is unavailable"
+
+
+def host_identity(adb):
+    text = subprocess.check_output([
+        *adb, "shell", f"cat /proc/sys/kernel/random/boot_id && pidof {HOST_PACKAGE}",
+    ], text=True, stderr=subprocess.STDOUT, timeout=3)
+    lines = text.splitlines()
+    if (len(lines) != 2 or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", lines[0]) is None
+            or re.fullmatch(r"[0-9]{1,10}", lines[1]) is None or not 1 < int(lines[1]) < 1 << 31):
+        raise ValueError("Expected one live Native Shell host PID and emulator boot ID")
+    return {"boot_id": lines[0], "pid": int(lines[1])}
 
 
 def write_screenrecord_clock(video, output):
@@ -73,13 +91,15 @@ def write_screenrecord_clock(video, output):
 
 
 class FrameTimelineCapture:
-    def __init__(self, device, folder, unsupported):
+    def __init__(self, device, folder):
         self.adb = ["adb", "-s", device]
         self.folder = folder
         self.remote = f"/data/misc/perfetto-traces/nsh-sheet-{uuid4().hex}.pftrace"
         self.process = None
+        unsupported = frame_timeline_support(device, folder / PROVIDERS)
         self.issues = [unsupported] if unsupported else []
         self.evidence = []
+        self.host = None
         try:
             for name in (TRACE, LOG, CLOCK):
                 (folder / name).unlink(missing_ok=True)
@@ -90,6 +110,8 @@ class FrameTimelineCapture:
         if self.issues:
             return
         try:
+            self.host = host_identity(self.adb)
+            (self.folder / TRACE_CONFIG).write_bytes(CONFIG)
             with (self.folder / LOG).open("wb") as log:
                 self.evidence.append(LOG)
                 self.process = subprocess.Popen([
@@ -99,6 +121,19 @@ class FrameTimelineCapture:
                 config.write(CONFIG)
         except DIAGNOSTIC_ERRORS as error:
             self.issues.append(f"could not start FrameTimeline ({error})")
+
+    def confirm_host(self):
+        if self.process is None or self.host is None:
+            return
+        try:
+            final = host_identity(self.adb)
+            if final != self.host:
+                raise ValueError("Native Shell host identity changed during the original recording")
+            (self.folder / HOST).write_text(json.dumps({
+                "serial": self.adb[2], "before": self.host, "after": final,
+            }, indent=2) + "\n", encoding="utf-8")
+        except DIAGNOSTIC_ERRORS as error:
+            self.issues.append(f"could not confirm the same host window owner ({error})")
 
     def finish(self, video):
         if self.process is not None:

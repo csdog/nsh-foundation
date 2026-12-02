@@ -6,9 +6,11 @@ from dataclasses import asdict, dataclass
 from io import StringIO
 import json
 from pathlib import Path
+import re
 import subprocess
 
-from android_frame_timeline import CLOCK, TRACE, read_attempt_manifest
+from android_frame_timeline import CLOCK, CONFIG, HOST, SOURCE, TRACE, TRACE_CONFIG, read_attempt_manifest
+from screenrecord_clock import read_frame_clock
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,12 @@ WHERE d.surface_frame_token IS NULL AND d.dur > 0
   AND d.ts + d.dur BETWEEN {start - guard} AND {end + guard}
 UNION ALL
 SELECT 'trace-health', 0, 0, name, value FROM stats
-WHERE value > 0 AND (name LIKE '%loss%' OR name LIKE '%overwrite%' OR name LIKE '%discard%')
+WHERE value > 0 AND (severity IN ('data_loss', 'error') OR name LIKE '%loss%'
+                     OR name LIKE '%overwrit%' OR name LIKE '%overrun%' OR name LIKE '%discard%')
+UNION ALL
+SELECT 'trace-bounds', start_ts, 0, '', end_ts FROM trace_bounds
+UNION ALL
+SELECT 'trace-config', 0, 0, hex(CAST(str_value AS BLOB)), 0 FROM metadata WHERE name = 'trace_config_pbtxt'
 ORDER BY value;
 """
     result = subprocess.check_output([str(processor), "-Q", sql, str(trace)], text=True, timeout=30)
@@ -62,7 +69,44 @@ ORDER BY value;
     warnings = [item["label"] for item in rows if item["kind"] == "trace-health"]
     if warnings:
         raise ValueError(f"Trace reports data loss: {', '.join(warnings)}")
-    return [DisplayPresent(int(row["token"]), int(row["pid"]), row["label"], int(row["value"])) for row in rows]
+    bounds = [(int(row["token"]), int(row["value"])) for row in rows if row["kind"] == "trace-bounds"]
+    if len(bounds) != 1 or not 0 < bounds[0][0] <= start - guard < end + guard <= bounds[0][1]:
+        raise ValueError("Trace does not cover the original guarded video interval")
+    configs = [bytes.fromhex(row["label"]).decode() for row in rows if row["kind"] == "trace-config"]
+    if len(configs) != 1 or re.findall(r'\bname:\s*"([^"]+)"', configs[0]) != [SOURCE]:
+        raise ValueError("Trace does not declare the single requested FrameTimeline provider")
+    return [DisplayPresent(int(row["token"]), int(row["pid"]), row["label"], int(row["value"]))
+            for row in rows if row["kind"] == "present"]
+
+
+def checked_window(folder):
+    manifest = read_attempt_manifest(folder)
+    required = {"gesture.mp4", "settled.png", CLOCK, HOST, TRACE, TRACE_CONFIG}
+    files = manifest["files"]
+    if not required.issubset(files) or sum(name.startswith("before_") for name in files) != 1:
+        raise ValueError("Capture manifest is missing the original video, host identity, endpoints or FrameTimeline")
+    if (folder / TRACE_CONFIG).read_bytes() != CONFIG:
+        raise ValueError("Capture used an unexpected FrameTimeline configuration")
+    identity = json.loads((folder / HOST).read_text(encoding="utf-8"))
+    before = identity["before"]
+    if (before != identity["after"] or not identity["serial"] or type(before["pid"]) is not int
+            or not 1 < before["pid"] < 1 << 31
+            or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", before["boot_id"]) is None):
+        raise ValueError("Capture lacks a single live device boot and Native Shell PID")
+    _, pairs = read_frame_clock(folder / "gesture.mp4")
+    with (folder / CLOCK).open(newline="", encoding="utf-8") as file:
+        clock = [(int(row["frame"]), int(row["video_pts"]), int(row["boot_time_ns"]))
+                 for row in csv.DictReader(file)]
+    if clock != [(index, pts, ns) for index, (pts, ns) in enumerate(pairs, 1)]:
+        raise ValueError("Clock CSV does not match this original MP4")
+    return manifest, before["pid"], [ns for _, ns in pairs]
+
+
+def check_window_owner(presents, pid):
+    if any(row.pid != pid or re.fullmatch(
+        r"(?:TX - )?com\.longbridge\.nsh\.host/com\.longbridge\.nsh\.DevActivity#[0-9]+", row.layer
+    ) is None for row in presents):
+        raise ValueError("Timeline contains a different host PID or DevActivity window")
 
 
 def surface_activity(processor, trace, first, start, end):
@@ -92,30 +136,22 @@ ORDER BY surface_start_ns;
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("capture", type=Path, help="A manifest-bound sheet-close capture directory")
+    parser.add_argument("capture", type=Path, help="A manifest-bound ordinary Sheet capture directory")
     parser.add_argument("--trace-processor", required=True, type=Path)
     parser.add_argument("--after-frame", required=True, type=int)
     parser.add_argument("--before-frame", required=True, type=int)
     parser.add_argument("--association-ms", type=int, default=10)
     args = parser.parse_args()
     try:
-        manifest = read_attempt_manifest(args.capture)
-        if not {CLOCK, TRACE}.issubset(manifest["files"]):
-            raise ValueError("Capture manifest is missing a device clock or FrameTimeline")
-        clock = []
-        with (args.capture / CLOCK).open(newline="", encoding="utf-8") as file:
-            for expected, row in enumerate(csv.DictReader(file), 1):
-                if int(row["frame"]) != expected:
-                    raise ValueError("Screenrecord frame indices are not consecutive")
-                clock.append(int(row["boot_time_ns"]))
-        if (not 1 <= args.after_frame < args.before_frame <= len(clock)
-                or clock[0] < 0 or any(a >= b for a, b in zip(clock, clock[1:]))):
-            raise ValueError("Screenrecord boot clock or selected recording frame interval is invalid")
+        manifest, pid, clock = checked_window(args.capture)
+        if not 1 <= args.after_frame < args.before_frame <= len(clock) or args.before_frame != args.after_frame + 1:
+            raise ValueError("Select two consecutive original video frames around the gap")
         start, end = clock[args.after_frame - 1], clock[args.before_frame - 1]
         guard = args.association_ms * 1_000_000
-        if not 0 < guard * 2 < end - start:
+        if not 0 < args.association_ms <= 10 or not 0 < guard * 2 < end - start:
             raise ValueError("Recording checkpoints must have a nonempty guarded interval")
         source = query(args.trace_processor, args.capture / TRACE, start, end, guard)
+        check_window_owner(source, pid)
         verdict = attribute(source, start, end, guard)
         verdict["overlapping_surface_slices"] = surface_activity(args.trace_processor, args.capture / TRACE,
                                                                  verdict["first"], start, end)

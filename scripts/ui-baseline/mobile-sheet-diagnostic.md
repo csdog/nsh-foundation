@@ -27,3 +27,16 @@ On Android the fixture keeps the completed closed window alive until it receives
 The last original frame is matched to the native completed closed screenshot at its original PTS. It must retain the completed caption ink outside the phase marker and match both neutral backdrop and former panel surfaces. A green square or an earlier closed control frame cannot satisfy this check. The tail verifies a closed endpoint and leaves sampling through the transitions unverified.
 
 The three recorders run in order in the same native build. Their original PTS and first-frame analyses run after capture, so an analysis failure leaves the valid siblings and failing originals available and returns a failure overall. On transport or native child loss, stop capture and retain `recorder-adb.log`, any complete original and any `gesture.mp4.partial` bytes. Motion remains unverified.
+
+## Android ordinary tail and presentation timeline
+
+Add `--ordinary-frame-timeline` to the Android command above to run only the ordinary case from one build. Its input, Sheet component, recorder and closed-tail acknowledgement use the same path. The sidecar asks only for the existing 12-second SurfaceFlinger FrameTimeline provider. Host queries take place before opening and after the original MP4 is archived. Setup, stop or provider failures leave the original video and tail report available.
+
+Read the report's `closed_after` first. Then pick two consecutive original frame indices bracketing one phase gap in the same video and run the existing present parser on the `sheet-diagnostic-ordinary` subdirectory:
+
+```sh
+python -B scripts/ui-baseline/android_sheet_close_present.py "$attempt/sheet-diagnostic-ordinary" \
+  --trace-processor "$trace_processor" --after-frame "$first_raw_frame" --before-frame "$last_raw_frame"
+```
+
+The parser binds the exact original MP4 and embedded BOOTTIME sample clock, raw trace, configuration and endpoint PNGs to the same manifest. It checks a stable device boot and host PID, one DevActivity window and uniquely matched display tokens at the bracketing frames. Trace loss, insufficient trace coverage or ambiguous endpoints leave attribution unverified. An interior display without an encoded sample establishes a recording gap for that take. Without an interior display the trace cannot determine why the window did not present. The sidecar does not certify performance equivalence or change the baseline gate.
