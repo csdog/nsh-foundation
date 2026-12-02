@@ -29,8 +29,13 @@ PATCH = Path(__file__).with_name("nsh-0.7.0-sheet-timing.patch")
 def source(archive_path, directory):
     archive = archive_path.read_bytes()
     patch = PATCH.read_bytes()
-    if sha256(archive).hexdigest() != ARCHIVE_SHA or sha256(patch).hexdigest() != PATCH_SHA:
-        raise ValueError("Published Windows 0.7 source archive or timing patch SHA-256 mismatch")
+    for label, content, expected in (
+        ("Published Windows 0.7 source archive", archive, ARCHIVE_SHA),
+        ("Windows Sheet renderer timing patch", patch, PATCH_SHA),
+    ):
+        observed = sha256(content).hexdigest()
+        if observed != expected:
+            raise ValueError(f"{label} SHA-256 mismatch (expected {expected}, observed {observed})")
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         for entry in tar.getmembers():
             name = PurePosixPath(entry.name)
