@@ -38,7 +38,7 @@ jobs:
   baseline:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
-    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || 45 }}
+    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
@@ -278,6 +278,7 @@ jobs:
           python scripts/ui-baseline/run.py "${args[@]}"
       - name: Capture motion evidence
         if: inputs.mode == 'motion'
+        timeout-minutes: ${{ inputs.platform == 'ios' && 60 || inputs.platform == 'windows' && 75 || 45 }}
         shell: bash
         working-directory: source
         env:
