@@ -27,6 +27,34 @@ class SheetRecorder(unittest.TestCase):
                 sheet.wait_ready(folder, Mock(poll=Mock(return_value=None)), 5)
                 pause.assert_called_once()
 
+    def test_tail_waits_for_a_complete_png_and_live_processes(self):
+        class Clock:
+            now = 0.0
+
+            def sleep(self, delay):
+                self.now += delay
+                if self.now >= 0.10 and not sheet.complete_png(path):
+                    Image.new("RGB", (10, 10)).save(path)
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "settled.png"
+            path.write_bytes(b"unfinished")
+            recorder = Mock(poll=Mock(return_value=None))
+            capture = Mock(poll=Mock(return_value=None))
+            clock = Clock()
+            with (patch.object(sheet.time, "monotonic", side_effect=lambda: clock.now),
+                  patch.object(sheet.time, "sleep", side_effect=clock.sleep)):
+                sheet.wait_for_sheet_tail(recorder, capture, path, 3)
+                self.assertGreaterEqual(clock.now, 0.10 + sheet.ANDROID_TAIL_SECONDS)
+                self.assertLess(clock.now, 1.7)
+                with self.assertRaisesRegex(RuntimeError, "complete settled tail"):
+                    sheet.wait_for_sheet_tail(recorder, capture, path, 0.20)
+                capture.poll.return_value = 0
+                before_exit = clock.now
+                with self.assertRaisesRegex(RuntimeError, "complete settled tail"):
+                    sheet.wait_for_sheet_tail(recorder, capture, path, 3)
+                self.assertEqual(clock.now, before_exit)
+
     def test_pid_requires_a_complete_bounded_line(self):
         read, write = os.pipe()
         with open(read, "rb", buffering=0) as stream, open(write, "wb", buffering=0) as sender:
@@ -84,6 +112,18 @@ class SheetRecorder(unittest.TestCase):
                 self.assertFalse(status.exists())
                 self.assertEqual(len(calls), 2)
 
+    def test_archive_ack_is_bound_to_the_current_case(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            ordinary, reverse = (root / f"sheet-diagnostic-{mode}" for mode in ("ordinary", "reverse"))
+            with patch.object(sheet, "ios_recorder_status", side_effect=lambda folder: root / f"{folder.name}.txt"):
+                for case in (ordinary, reverse):
+                    sheet.write_recorder_status(case, "transport-ready")
+                sheet.write_recorder_status(ordinary, "recording-archived")
+                self.assertEqual(sheet.ios_recorder_status(ordinary).read_text(), "recording-archived")
+                self.assertEqual(sheet.ios_recorder_status(reverse).read_text(), "transport-ready")
+                self.assertFalse(list(root.glob("*.tmp")))
+
     def test_marker_free_original_first_frame_must_precede_input(self):
         with TemporaryDirectory() as temp:
             folder = Path(temp)
@@ -130,13 +170,40 @@ class SheetRecorder(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "outside the central closed fixture"):
                     sheet.closed_before(raw)
 
+    def test_last_original_needs_completed_closed_content_outside_green_marker(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            raw = root / "gesture.mp4"
+            before = Image.new("RGB", (400, 800), "#f5f5f5")
+            font = ImageFont.load_default(size=24)
+            ImageDraw.Draw(before).text((200, 426), "Ready", fill="#222222", font=font, anchor="mm")
+            before.save(root / "before_170000_411000_60000_30000_400000_800000.png")
+            settled = Image.new("RGB", before.size, "#f5f5f5")
+            ImageDraw.Draw(settled).text((200, 426), "Cycle completed after panel layout",
+                                         fill="#222222", font=font, anchor="mm")
+            settled.save(root / "settled.png")
+            green_only = before.copy()
+            ImageDraw.Draw(green_only).rectangle((12, 56, 36, 80), fill="#15803d")
+            still_open = settled.copy()
+            ImageDraw.Draw(still_open).rectangle((120, 0, 399, 799), fill="white")
+            residual = settled.copy()
+            ImageDraw.Draw(residual).rectangle((322, 67, 399, 425), fill="#fbfbfb")
+            for frame, status in ((settled, "observed"), (green_only, "unverified"),
+                                  (still_open, "unverified"), (residual, "unverified")):
+                packet = BytesIO()
+                frame.save(packet, format="JPEG", quality=55)
+                with patch.object(sheet.subprocess, "check_output", return_value=packet.getvalue()) as decode:
+                    self.assertEqual(sheet.closed_after(raw, 15)["status"], status)
+                    self.assertIn(r"select=eq(n\,14)", decode.call_args.args[0])
+
     def test_archive_retains_bytes_on_transport_failure(self):
-        for failure in (None, "pid", "stop", "finalize", "pull"):
+        for failure in (None, "pid", "tail", "stop", "finalize", "pull", "native-exited"):
             with self.subTest(failure=failure), TemporaryDirectory() as temp:
                 root = Path(temp)
                 ready = root / "ready.png"
                 Image.new("RGB", (32, 64), "#eeeeee").save(ready)
                 recorder = Mock(stdout=BytesIO(b"321\n"), poll=Mock(return_value=None), wait=Mock(return_value=0))
+                capture = Mock(poll=Mock(return_value=0 if failure == "native-exited" else None))
                 if failure == "finalize":
                     recorder.wait.side_effect = (subprocess.TimeoutExpired("recorder", 12), 0)
                 commands = []
@@ -159,7 +226,14 @@ class SheetRecorder(unittest.TestCase):
 
                 def settle(proc, capture, marker, timeout):
                     self.assertEqual(timeout, 40)
+                    if failure == "tail":
+                        raise RuntimeError("no settled tail")
                     marker.touch()
+
+                def acknowledge(folder, phase):
+                    self.assertEqual(phase, "recording-archived")
+                    self.assertEqual((folder / "gesture.mp4").read_bytes(), b"raw recording")
+                    self.assertEqual(commands, ["guarded stop", "pull", "rm"])
 
                 with (patch.object(sheet.subprocess, "check_output", return_value=ready.read_bytes()),
                       patch.object(sheet.subprocess, "Popen", return_value=recorder),
@@ -167,12 +241,14 @@ class SheetRecorder(unittest.TestCase):
                       patch.object(sheet, "read_pid", side_effect=RuntimeError("incomplete PID") if failure == "pid" else None,
                                    return_value=321),
                       patch.object(sheet, "acknowledge_android_recorder"),
-                      patch.object(sheet, "wait_for_recording_end", side_effect=settle)):
+                      patch.object(sheet, "write_recorder_status", side_effect=acknowledge) as ack,
+                      patch.object(sheet, "wait_for_sheet_tail", side_effect=settle)):
                     if failure:
                         with self.assertRaises(RuntimeError):
-                            sheet.record_android("emulator-test", root, Mock())
+                            sheet.record_android("emulator-test", root, capture)
                     else:
-                        self.assertEqual(sheet.record_android("emulator-test", root, Mock()), root / "gesture.mp4")
+                        self.assertEqual(sheet.record_android("emulator-test", root, capture), root / "gesture.mp4")
+                    self.assertEqual(ack.call_count, int(failure is None))
                 archive = root / ("gesture.mp4.partial" if failure == "pull" else "gesture.mp4")
                 self.assertEqual(archive.read_bytes(), b"raw recording")
                 self.assertTrue((root / "display.png").is_file())
@@ -185,7 +261,7 @@ class SheetRecorder(unittest.TestCase):
                     recorder.terminate.assert_called_once()
                     self.assertEqual(commands, ["pull"])
                 else:
-                    self.assertEqual(commands, ["guarded stop", "pull"] + ([] if failure else ["rm"]))
+                    self.assertEqual(commands, ["guarded stop", "pull"] + (["rm"] if failure in (None, "native-exited") else []))
 
     def test_failed_capture_still_reports_retained_original(self):
         with TemporaryDirectory() as temp:
@@ -264,6 +340,7 @@ class SheetRecorder(unittest.TestCase):
                   patch.object(sheet, "record_android", side_effect=record),
                   patch.object(sheet, "analyze_timestamps", side_effect=analyze),
                   patch.object(sheet, "closed_before", side_effect=verify),
+                  patch.object(sheet, "closed_after", return_value={"status": "observed"}),
                   patch.object(sheet.subprocess, "check_output", return_value=frame),
                   patch.object(sheet, "revision", return_value="source")):
                 self.assertEqual(sheet.capture("android", "emulator-test", folder), 1)

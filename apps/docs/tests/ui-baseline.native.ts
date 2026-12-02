@@ -49,18 +49,19 @@ for (const fixture of cases) {
       const path = fixture.output.replace(/\.png$/, `-${name}.png`);
       await app.screenshot(path).catch((error) => console.warn(String(error)));
     };
+    const recorderStatus = () => fetch(`asset:/.nsh/ui-motion-recorder-${fixture.name}.txt`, { cache: "no-store" })
+      .then((response) => response.text()).catch(() => "");
     const beginGesture = async (before: string | (() => string) = "before") => {
       if (!fixture.motion) return true;
       await frame("ready");
       if (fixture.platform === "ios" || sheetDiagnostic) {
-        const uri = `asset:/.nsh/ui-motion-recorder-${fixture.name}.txt`;
         const ios = fixture.platform === "ios";
         const expected = ios ? "started" : "transport-ready";
         const deadline = Date.now() + (ios ? 55000 : 18000);
         let started = false;
         // This script runs on the host, so the test VM can read the recorder's status.
         while (Date.now() < deadline) {
-          const status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+          const status = await recorderStatus();
           if (status === expected) {
             started = true;
             break;
@@ -107,6 +108,15 @@ for (const fixture of cases) {
       await app.waitFor("id:sheet-panel", { state: "gone" });
       await app.waitFor("role:dialog[Edit profile]", { state: "gone" });
       await frame("settled");
+      if (fixture.platform === "android") {
+        // Keep this closed window on screen until the owned recording has been copied.
+        const deadline = Date.now() + 38000;
+        while (Date.now() < deadline) {
+          if (await recorderStatus() === "recording-archived") return;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error("Android Sheet recorder did not archive this settled case");
+      }
       return;
     }
     const gesture = async (selector: string, by: { x?: number; y?: number }) => {

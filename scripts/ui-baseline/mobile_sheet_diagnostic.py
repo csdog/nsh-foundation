@@ -22,7 +22,6 @@ from PIL import Image, ImageChops, ImageStat
 
 from native_motion import (
     SCREEN_MATCH_LIMIT, comparable, ios_recorder_status, original_video_samples, record, require_visible,
-    wait_for_recording_end,
 )
 from run import Case, ROOT, capture_native, revision
 
@@ -32,6 +31,7 @@ CAPTURE_ERRORS = (OSError, RuntimeError, ValueError, ArithmeticError, KeyError, 
 ANALYSIS_ERRORS = (*CAPTURE_ERRORS, Image.DecompressionBombError, Image.DecompressionBombWarning)
 PNG_END = b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
 BEFORE_CAPTION = re.compile(r"before_" + "_".join([r"(\d{1,7})"] * 6) + r"\.png")
+ANDROID_TAIL_SECONDS = 1.5
 
 
 def native_cases(output):
@@ -40,19 +40,37 @@ def native_cases(output):
              output / f"sheet-diagnostic-{mode}" / "settled.png") for mode in MODES]
 
 
+def complete_png(path):
+    try:
+        with path.open("rb") as image:
+            return image.seek(-len(PNG_END), os.SEEK_END) >= 8 and image.read() == PNG_END
+    except OSError:
+        return False
+
+
 def wait_ready(folder, runner, seconds):
     deadline = time.monotonic() + seconds
-    while True:
-        if runner.poll() is not None or time.monotonic() >= deadline:
-            raise RuntimeError(f"Native fixture did not reach ready for {folder.name}")
-        try:
-            with (folder / "ready.png").open("rb") as image:
-                if image.seek(-len(PNG_END), os.SEEK_END) >= 8 and image.read() == PNG_END:
-                    return
-        except OSError:
-            # The PNG can appear before the screenshot write has finished.
-            pass
+    while runner.poll() is None and time.monotonic() < deadline:
+        if complete_png(folder / "ready.png"):
+            return
         time.sleep(0.05)
+    raise RuntimeError(f"Native fixture did not reach ready for {folder.name}")
+
+
+def wait_for_sheet_tail(recorder, capture, settled, seconds):
+    deadline = time.monotonic() + seconds
+    tail_end = None
+    while recorder.poll() is None and capture.poll() is None:
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        if tail_end is not None:
+            if now >= tail_end:
+                return
+        elif complete_png(settled):
+            tail_end = now + ANDROID_TAIL_SECONDS
+        time.sleep(min(0.05, deadline - now))
+    raise RuntimeError("Android Sheet recorder or fixture did not retain a complete settled tail")
 
 
 def analyze_timestamps(raw):
@@ -64,6 +82,7 @@ def analyze_timestamps(raw):
             or pts != [Decimal(sample["best_effort_timestamp_time"]) for sample in samples]):
         raise ValueError("Video lacks matching original, finite, ordered presentation timestamps")
     return {"frames": len(pts), "first_original_pts_seconds": samples[0]["pts_time"],
+            "last_original_pts_seconds": samples[-1]["pts_time"],
             "largest_clip_gap_ms": float(max(b - a for a, b in zip(pts, pts[1:])) * 1000)}
 
 
@@ -113,6 +132,11 @@ def decoded_analysis_image(source, label):
         yield image
 
 
+def marker_free_content(image):
+    width, height = image.size
+    return image.crop((width // 5, height // 12, width, height * 11 // 12)).resize((96, 160)).convert("L")
+
+
 def closed_before(raw):
     anchors = list(raw.parent.glob("before_*.png"))
     if len(anchors) != 1:
@@ -122,16 +146,11 @@ def closed_before(raw):
         "-f", "image2pipe", "-c:v", "png", "pipe:1",
     ], timeout=15)
 
-    def content(image):
-        # Exclude the recorder marker strip and the system bars.
-        width, height = image.size
-        return image.crop((width // 5, height // 12, width, height * 11 // 12)).resize((96, 160)).convert("L")
-
     with (decoded_analysis_image(anchors[0], "native pre-input") as before_png,
           decoded_analysis_image(raw.with_name("settled.png"), "native settled") as settled_png,
           decoded_analysis_image(BytesIO(first), "original video frame") as video_frame):
         native_label, observed_label, roi = ready_caption_regions(anchors[0], before_png, video_frame)
-        before, settled, observed = map(content, (before_png, settled_png, video_frame))
+        before, settled, observed = map(marker_free_content, (before_png, settled_png, video_frame))
     native_backdrop, native_ink, native_flat = ready_ink(native_label, 40)
     if not native_flat:
         raise ValueError("Native Ready caption lacks a flat light local backdrop")
@@ -158,6 +177,47 @@ def closed_before(raw):
         return {**evidence, "status": "unverified", "reason": "Original first frame does not retain the native Ready caption"}
     if ImageStat.Stat(initial_error).mean[0] > SCREEN_MATCH_LIMIT or pre + 6 >= post:
         return {**evidence, "status": "unverified", "reason": "Original first frame does not show the native pre-input state"}
+    return {**evidence, "status": "observed"}
+
+
+def closed_after(raw, frame_count):
+    # Use the actual last decoded sample from the independently probed frame count.
+    last = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", str(raw), "-map", "0:v:0", "-vf",
+        rf"select=eq(n\,{frame_count - 1})", "-frames:v", "1",
+        "-f", "image2pipe", "-c:v", "png", "pipe:1",
+    ], timeout=15)
+    before_png, = raw.parent.glob("before_*.png")
+    with (decoded_analysis_image(before_png, "native pre-input") as before_image,
+          decoded_analysis_image(raw.with_name("settled.png"), "native settled") as settled_image,
+          decoded_analysis_image(BytesIO(last), "original last video frame") as last_frame):
+        if last_frame.size != settled_image.size or before_image.size != settled_image.size:
+            raise ValueError("Android Sheet settled evidence has incompatible screen geometry")
+        before, settled, observed = map(marker_free_content, (before_image, settled_image, last_frame))
+    # The completed caption adds dark ink near the center. The marker and
+    # the system bars have already been excluded from the witness and match.
+    band = (0, 80, 96, 96)
+    caption = tuple(image.crop(band) for image in (before, settled, observed))
+    native_before, native_settled, raw_settled = caption
+    new_ink = ImageChops.subtract(native_before, native_settled).point(lambda v: 255 if v >= 24 else 0)
+    if (count := new_ink.histogram()[255]) < 8:
+        raise ValueError("Native settled Sheet screenshot lacks completed caption ink")
+    settled_error = ImageChops.difference(raw_settled, native_settled)
+    retained = sum(error <= 18 for error, ink in zip(settled_error.tobytes(), new_ink.tobytes()) if ink) / count
+    pre = ImageStat.Stat(ImageChops.difference(raw_settled, native_before), new_ink).mean[0]
+    post = ImageStat.Stat(settled_error, new_ink).mean[0]
+    viewport_error = ImageStat.Stat(ImageChops.difference(observed, settled)).mean[0]
+    # Check both neutral backdrop and the former right panel interior away
+    # from the completed caption. A phase label alone does not prove teardown.
+    probes = ((0, 20, 4, 65), (80, 20, 95, 65))
+    surface_errors = [abs(ImageStat.Stat(observed.crop(box)).median[0]
+                          - ImageStat.Stat(settled.crop(box)).median[0]) for box in probes]
+    evidence = {"settled_caption_ink_pixels": count, "retained_settled_ink_fraction": round(retained, 4),
+                "last_to_before_luma": round(pre, 3), "last_to_settled_luma": round(post, 3),
+                "closed_content_mean_difference": round(viewport_error, 3),
+                "closed_surface_luma_differences": surface_errors}
+    if retained < 0.70 or post + 6 >= pre or viewport_error > SCREEN_MATCH_LIMIT or max(surface_errors) > 3:
+        return {**evidence, "status": "unverified", "reason": "Original last sample does not show the native completed closed state"}
     return {**evidence, "status": "observed"}
 
 
@@ -194,6 +254,13 @@ def stop_command(pid, command):
     return f"{recorder_identity_command(pid, command)}; kill -2 {pid}"
 
 
+def write_recorder_status(folder, value):
+    status = ios_recorder_status(folder)
+    temporary = status.with_suffix(".tmp")
+    temporary.write_text(value)
+    temporary.replace(status)
+
+
 def acknowledge_android_recorder(adb, folder, recorder, capture, pid, command, log):
     deadline = time.monotonic() + 5
     while recorder.poll() is None and capture.poll() is None:
@@ -207,14 +274,11 @@ def acknowledge_android_recorder(adb, folder, recorder, capture, pid, command, l
             time.sleep(0.05)
             continue
         if checked.returncode == 0 and recorder.poll() is None and capture.poll() is None:
-            status = ios_recorder_status(folder)
-            temporary = status.with_suffix(".tmp")
             (folder / "recorder-handshake.json").write_text(json.dumps({
                 "status": "transport-ready", "guest_pid": pid, "host_monotonic_ns": time.monotonic_ns(),
                 "first_original_frame": "pending offline verification",
             }, indent=2) + "\n")
-            temporary.write_text("transport-ready")
-            temporary.replace(status)
+            write_recorder_status(folder, "transport-ready")
             return
         time.sleep(0.05)
     raise RuntimeError("Android Sheet recorder transport did not reach a verified live process")
@@ -237,9 +301,7 @@ def record_android(device, folder, capture):
         try:
             pid = read_pid(recorder.stdout)
             acknowledge_android_recorder(adb, folder, recorder, capture, pid, command, log)
-            wait_for_recording_end(recorder, capture, settled, 40)
-            if not settled.is_file():
-                raise RuntimeError("Android Sheet never produced a settled window PNG")
+            wait_for_sheet_tail(recorder, capture, settled, 40)
         except CAPTURE_ERRORS as error:
             failures.append(str(error))
         finally:
@@ -278,6 +340,9 @@ def record_android(device, folder, capture):
             failures.append(f"Could not archive the Sheet recording ({error})")
     if failures:
         raise RuntimeError("; ".join(failures))
+    if capture.poll() is not None:
+        raise RuntimeError("Native Sheet fixture exited before the recording was archived")
+    write_recorder_status(folder, "recording-archived")
     return raw
 
 
@@ -338,6 +403,11 @@ def capture(platform, device, output):
                 result["closed_before"] = {"original_pts_seconds": result["first_original_pts_seconds"], **evidence}
                 if evidence["status"] != "observed":
                     failures.append(f"{mode} original pre-input evidence: {evidence['reason']}")
+                if platform == "android":
+                    tail = closed_after(raw, result["frames"])
+                    result["closed_after"] = tail
+                    if tail["status"] != "observed":
+                        failures.append(f"{mode} original post-settled evidence: {tail['reason']}")
         except ANALYSIS_ERRORS as error:
             result["analysis_error"] = str(error)
             failures.append(f"{mode} original recording analysis: {error}")
