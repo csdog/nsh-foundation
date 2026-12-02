@@ -22,7 +22,7 @@ PACKAGE = f"{CRATE}-{VERSION}"
 NSH_REV = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 BASE = "b48883a979431b4b9bf23f1b936e39a362e3bffb"
 ARCHIVE_SHA = "021898e353b95ab66c13664bea74fe9e0de40af2bced920d5ccebc5902880cba"
-PATCH_SHA = "fa02576061e365fd8793145ff2d6a676c9499ff0a28f3db8684a5a85bc71aa88"
+PATCH_SHA = "71f7bea4bfb59b3b47f04c72622c8f5a74b919108d25d713e42785993eff93fd"
 TARGET = "x86_64-pc-windows-msvc"
 PATCH = Path(__file__).with_name("nsh-0.7.0-sheet-timing.patch")
 

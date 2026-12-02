@@ -322,7 +322,7 @@ index a3141e0..d84085a 100644
                  *swap = None;
 diff --git a/src/sheet_phase.rs b/src/sheet_phase.rs
 new file mode 100644
-index 0000000..f6458f0
+index 0000000..e2451a9
 --- /dev/null
 +++ b/src/sheet_phase.rs
 @@ -0,0 +1,378 @@
@@ -349,8 +349,8 @@ index 0000000..f6458f0
 +                IDXGIFactory1, IDXGIOutput,
 +            },
 +            Gdi::{
-+                ClientToScreen, DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsExW,
-+                MONITOR_DEFAULTTONULL, MonitorFromWindow,
++                ClientToScreen, DEVMODEW, ENUM_CURRENT_SETTINGS, ENUM_DISPLAY_SETTINGS_FLAGS,
++                EnumDisplaySettingsExW, MONITOR_DEFAULTTONULL, MonitorFromWindow,
 +            },
 +        },
 +        System::Performance::QueryPerformanceFrequency,
@@ -479,7 +479,7 @@ index 0000000..f6458f0
 +                    PCWSTR(desc.DeviceName.as_ptr()),
 +                    ENUM_CURRENT_SETTINGS,
 +                    &mut mode,
-+                    0,
++                    ENUM_DISPLAY_SETTINGS_FLAGS(0),
 +                )
 +                .as_bool()
 +                    || !(30..=360).contains(&mode.dmDisplayFrequency)
