@@ -694,6 +694,21 @@ def recorded_android_sheet_opening(folder):
         return None
 
 
+def sheet_follow_up(folder, changes, failures):
+    if changes == 1 and failures == [SHEET_FRAME_FAILURE]:
+        gap = sheet_opening_gap(folder)
+        if gap is not None:
+            return (False, "One opening pose was bracketed by endpoint frames with an adjacent original "
+                    f"PTS gap of {gap * 1000:.3f} ms.")
+    elif changes < 2 or failures:
+        return None
+    opening = recorded_android_sheet_opening(folder)
+    if opening is not None and opening.connected is None and opening.gap >= SHEET_RETRY_PTS_GAP:
+        return (True, "No opening frame showed a verified moving panel, and adjacent original frames in "
+                f"the opening interval were {opening.gap * 1000:.3f} ms apart.")
+    return None
+
+
 def recapture_sheet(output, device, evidence, sibling_cases, *, require_panel=False):
     """Repeat the normal Sheet fixture once using the existing Android host build."""
     initial = evidence / "first-attempt"
@@ -912,21 +927,9 @@ def main():
             and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)
             and set(motion_counts) == selected_batch and not unusable and transport_exit is None
             and passing_motion_junit(junit, selected)):
-        gap = None
-        require_panel = False
-        if motion_counts["sheet"] == 1 and failures == [SHEET_FRAME_FAILURE]:
-            gap = sheet_opening_gap(output / "sheet")
-            if gap is not None:
-                reason = ("One opening pose was bracketed by endpoint frames with an adjacent original "
-                          f"PTS gap of {gap * 1000:.3f} ms.")
-        elif motion_counts["sheet"] >= 2 and not failures:
-            opening = recorded_android_sheet_opening(output / "sheet")
-            if opening is not None and opening.connected is None and opening.gap >= SHEET_RETRY_PTS_GAP:
-                gap = opening.gap
-                require_panel = True
-                reason = ("No opening frame showed a verified moving panel, and adjacent original frames in "
-                          f"the opening interval were {gap * 1000:.3f} ms apart.")
-        if gap is not None:
+        follow_up = sheet_follow_up(output / "sheet", motion_counts["sheet"], failures)
+        if follow_up is not None:
+            require_panel, reason = follow_up
             report += ["", "## Android Sheet follow-up", "", reason]
             first_report = [*report, "", "## Failures", "", f"- {SHEET_FRAME_FAILURE}"] if failures else report
             (output / "report.md").write_text("\n".join(first_report) + "\n")

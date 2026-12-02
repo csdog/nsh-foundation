@@ -7,8 +7,9 @@ from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw
 
-from native_motion import (android_sheet_opening_panel, comparable, recapture_sheet,
-                           recorded_android_sheet_opening, sheet_opening_gap, sheet_transition)
+from native_motion import (SHEET_FRAME_FAILURE, RecordedAndroidSheetOpening, android_sheet_opening_panel,
+                           comparable, recapture_sheet, recorded_android_sheet_opening, sheet_follow_up,
+                           sheet_opening_gap, sheet_transition)
 
 
 WIDTH, HEIGHT = 400, 600
@@ -96,6 +97,43 @@ def recording(folder, poses, timeline):
 
 
 class RecordedSheetOpening(unittest.TestCase):
+    def test_single_pose_cluster_can_trigger_strict_recovery(self):
+        poses = [pose(254), pose(253), pose(246), pose(246), pose(246), pose(174, 254, 100)]
+        timeline = samples("0.000000", "0.050000", "0.167111", "0.338955", "0.382933", "0.419000")
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            self.assertEqual(recording(folder, poses, timeline), 1)
+            with patch("native_motion.original_video_samples", return_value=timeline):
+                self.assertIsNone(sheet_opening_gap(folder))
+                strict, reason = sheet_follow_up(folder, 1, [SHEET_FRAME_FAILURE])
+                self.assertTrue(strict)
+                self.assertIn("171.844 ms", reason)
+                (folder / "opening.png").write_bytes((folder / "settled.png").read_bytes())
+                self.assertIsNone(sheet_follow_up(folder, 1, [SHEET_FRAME_FAILURE]))
+
+    def test_legacy_path_wins_and_other_failures_never_enter_panel_recovery(self):
+        folder = Path("unused")
+        lone_failure = [SHEET_FRAME_FAILURE]
+        with (patch("native_motion.sheet_opening_gap", return_value=0.200) as legacy,
+              patch("native_motion.recorded_android_sheet_opening") as opening):
+            self.assertEqual(sheet_follow_up(folder, 1, lone_failure),
+                             (False, "One opening pose was bracketed by endpoint frames with an adjacent original PTS gap of 200.000 ms."))
+            legacy.assert_called_once_with(folder)
+            opening.assert_not_called()
+        with (patch("native_motion.sheet_opening_gap", return_value=None),
+              patch("native_motion.recorded_android_sheet_opening") as opening):
+            for evidence in (None, RecordedAndroidSheetOpening(None, False, 0.099),
+                             RecordedAndroidSheetOpening(1, True, 0.250), RecordedAndroidSheetOpening(1, False, 0.250)):
+                opening.return_value = evidence
+                self.assertIsNone(sheet_follow_up(folder, 1, lone_failure))
+            opening.return_value = RecordedAndroidSheetOpening(None, False, 0.200)
+            self.assertEqual(sheet_follow_up(folder, 2, []),
+                             (True, "No opening frame showed a verified moving panel, and adjacent original frames in the opening interval were 200.000 ms apart."))
+            opening.reset_mock()
+            for changes, failures in ((1, []), (1, [*lone_failure, "Carousel failed"]), (2, lone_failure), (0, lone_failure)):
+                self.assertIsNone(sheet_follow_up(folder, changes, failures))
+            opening.assert_not_called()
+
     def test_legacy_gap_uses_immediate_lone_pose_neighbors(self):
         timeline = samples("0.000000", "0.220000", "0.253000")
         with TemporaryDirectory() as temp:
