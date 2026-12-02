@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.nshfoundation.baseline.buttonprobe">
+    <application android:hasCode="true" android:testOnly="true" />
+    <instrumentation android:name=".ButtonHoldProbe"
+        android:targetPackage="com.nshfoundation.baseline.buttonprobe" />
+</manifest>

@@ -126,7 +126,11 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "target/native-button-held")
     parser.add_argument("--clean-windows", action="store_true",
                         help="Collect original Windows client images without diagnostic overlays")
+    parser.add_argument("--clean-android-probe", type=Path,
+                        help="Collect Android app-native PNGs with a locally built stationary touch probe")
     args = parser.parse_args()
+    if args.clean_android_probe and args.platform != "android":
+        parser.error("--clean-android-probe requires --platform android")
     if args.clean_windows and args.platform != "windows":
         parser.error("--clean-windows requires --platform windows")
     desktop = args.platform in ("linux", "windows")
@@ -148,7 +152,10 @@ def main():
             f"export const desktop = {json.dumps(desktop)};\n", encoding="utf-8",
         )
         entry = folder / "button-held.test.ts"
-        suffix = "-clean" if args.clean_windows else "-external" if external else ""
+        if args.clean_android_probe:
+            suffix = "-clean-android"
+        else:
+            suffix = "-clean" if args.clean_windows else "-external" if external else ""
         fixture = ROOT / f"apps/docs/tests/ui-visual-button-held{suffix}.native.ts"
         shutil.copyfile(fixture, entry)
         command = [os.environ.get("NSH_BASELINE_BASH", "bash"), "scripts/docs-web.sh", "test", entry.as_posix(),
@@ -164,13 +171,18 @@ def main():
                 evidence_root = directory.as_posix()
                 permissions = {"capabilities": {"fs": {"read": [evidence_root], "write": [evidence_root]}}}
                 generated_test.joinpath("nsh.json").write_text(json.dumps(permissions), encoding="utf-8")
-                status = capture_external(command, directory, args.platform, args.device, diagnostics,
-                                          clean_windows=args.clean_windows)
+                if args.clean_android_probe:
+                    from native_button_hold_android import capture
+
+                    status = capture(command, directory, args.device, diagnostics, args.clean_android_probe.resolve())
+                else:
+                    status = capture_external(command, directory, args.platform, args.device, diagnostics,
+                                              clean_windows=args.clean_windows)
             finally:
                 shutil.rmtree(generated_test)
         else:
             status = subprocess.run(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT).returncode
-    if status or args.clean_windows:
+    if status or args.clean_windows or args.clean_android_probe:
         return status
     if external:
         with directory.joinpath("measurements.json").open("wb") as report:

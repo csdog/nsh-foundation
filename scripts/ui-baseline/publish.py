@@ -44,6 +44,7 @@ def plan():
         platforms_by_fixture["button-default-held"] = ("linux", "ios")
         platforms_by_fixture["button-default-held-external"] = ("windows", "android")
         platforms_by_fixture["button-default-held-windows-clean"] = ("windows",)
+        platforms_by_fixture["button-default-held-android-clean"] = ("android",)
         if case not in platforms_by_fixture or component:
             raise SystemExit("Select one exact visual fixture case")
         device = os.environ["DEVICE"]
