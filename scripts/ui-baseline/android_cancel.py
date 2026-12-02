@@ -339,19 +339,28 @@ def capture_probe(device, output, record, source, component="carousel"):
         for trial, status in statuses.items():
             folder = root / trial
             previous_failures = len(failures)
+            raw = None
             try:
                 wait_for_file(folder / "ready.png", runner, 45)
-                options = {"recover_obscured": recover_obscured, "adb_log": folder / "recorder-adb.log"} if drawer else {}
+                options = ({"recover_obscured": recover_obscured, "adb_log": folder / "recorder-adb.log", "drawer_tail": True}
+                           if drawer else {})
                 raw, _ = record("android", device, folder, runner,
                                 on_started=lambda: inject(adb, folder, runner, status, traces, failures, component),
                                 **options)
-                with (folder / "video-pts.json").open("wb") as timestamps:
-                    subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                    "frame=best_effort_timestamp_time", "-of", "json", str(raw)],
-                                   stdout=timestamps, check=True, timeout=10)
             except ERRORS as error:
                 status.write_text("unavailable")
                 failures.append(f"{trial} video collection failed ({error})")
+                if drawer and (folder / "gesture.mp4").is_file():
+                    raw = folder / "gesture.mp4"
+            if raw is not None:
+                try:
+                    with (folder / "video-pts.json").open("wb") as timestamps:
+                        subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                        "frame=best_effort_timestamp_time", "-of", "json", str(raw)],
+                                       stdout=timestamps, check=True, timeout=10)
+                except ERRORS as error:
+                    status.write_text("unavailable")
+                    failures.append(f"{trial} video collection failed ({error})")
             if drawer:
                 pending = [remote for remote, (owner, _) in traces.items() if owner == folder]
                 trace_ready = False
