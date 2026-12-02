@@ -136,7 +136,7 @@ jobs:
           print(json.dumps({
               "run_id": 46959320195,
               "source_sha": "a3b0e9ef58dcf6a48f85045fcd815ed618c0f9e5",
-              "reviewed_form_source": "f765c7269314fedebd2cba5fb237b66c9004d534",
+              "reviewed_form_source": "f42e5770bb6682a9ace4ba5980f6b514f3905f02",
               "package_artifact": "web-select-package",
               "package_artifact_id": 15650030029,
               "report_artifact_id": 15649725520,

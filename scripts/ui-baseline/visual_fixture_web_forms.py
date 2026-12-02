@@ -17,21 +17,12 @@ from visual_fixture_dropdown_motion import package_fingerprint
 FORM_CASE = "web-form-interactions"
 SELECT_CASE = "web-form-select-recheck"
 SELECT_STATES = ("select-focused", "select-open", "select-selected")
+# This fixture's stock partial raster varied at rounded edges with identical state and geometry.
+CHROMIUM_ARGS = ["--disable-partial-raster"]
 CANVAS = {"desktop": (384, 480), "phone": PHONE}
-STOCK_SCOPE = "stock"
-SELECT_SCOPE = "desktop-select"
-BROWSER_SCOPES = {
-    STOCK_SCOPE: {
-        "chromium_args": [],
-        "profiles": {
-            "desktop": ("checkbox", "input-basic", "input-disabled", "input-error", "input-value"),
-            "phone": ("checkbox", "input-disabled", "input-error", "input-value", "select", "narrow-form"),
-        },
-    },
-    SELECT_SCOPE: {
-        "chromium_args": ["--disable-partial-raster"],
-        "profiles": {"desktop": ("select",)},
-    },
+SCENARIOS = {
+    "desktop": ("checkbox", "input-basic", "input-disabled", "input-error", "input-value", "select"),
+    "phone": ("checkbox", "input-disabled", "input-error", "input-value", "select", "narrow-form"),
 }
 STATES = {
     "desktop": ("checkbox-focused", "checkbox-checked", "input-focused", "input-disabled",
@@ -224,8 +215,9 @@ async def select_evidence(surface):
     }""")
 
 
-async def collect(browser, output, origin, records, scope):
-    for profile, scenarios in BROWSER_SCOPES[scope]["profiles"].items():
+async def collect(browser, output, origin, records, select_only=False):
+    profiles = {"desktop": ("select",)} if select_only else SCENARIOS
+    for profile, scenarios in profiles.items():
         width, height = CANVAS[profile]
         for theme in ("light", "dark"):
             for scenario in scenarios:
@@ -250,34 +242,30 @@ async def collect(browser, output, origin, records, scope):
                         name = f"{state}-{profile}-{theme}.png"
                         if name in records:
                             raise ValueError(f"Duplicate capture {name}")
-                        evidence = await select_evidence(surface) if scope == SELECT_SCOPE else {}
+                        evidence = await select_evidence(surface) if select_only else {}
                         raw = await page.screenshot(path=output / name, animations="disabled", caret="hide", scale="css")
                         with Image.open(BytesIO(raw)) as png:
                             if png.format != "PNG" or png.size != (width, height):
                                 raise ValueError(f"{name} is not an original full viewport PNG")
                         records[name] = {"fixture": scenario, "state": state, "profile": profile, "theme": theme,
                                          "size": [width, height], "bounds": bounds, "sha256": sha256(raw).hexdigest(),
-                                         "browser_scope": scope, **evidence}
+                                         **evidence}
 
                     await operate(page, surface, scenario, profile, capture)
 
 
 def repeat_report(first, repeat, folders, select_only=False):
     states_by_profile = {"desktop": SELECT_STATES} if select_only else STATES
-    expected = {
-        f"{state}-{profile}-{theme}.png": SELECT_SCOPE if profile == "desktop" and state in SELECT_STATES else STOCK_SCOPE
-        for profile, states in states_by_profile.items() for state in states for theme in ("light", "dark")
-    }
-    if first.keys() != expected.keys() or repeat.keys() != expected.keys():
+    expected = {f"{state}-{profile}-{theme}.png" for profile, states in states_by_profile.items() for state in states
+                for theme in ("light", "dark")}
+    if first.keys() != expected or repeat.keys() != expected:
         raise ValueError("The form capture is missing a planned theme, profile or state")
     report = {}
-    for name, scope in sorted(expected.items()):
+    for name in sorted(expected):
         old, new = first[name], repeat[name]
         volatile = {"sha256", "before_screenshot"}
         if {k: v for k, v in old.items() if k not in volatile} != {k: v for k, v in new.items() if k not in volatile}:
             raise ValueError(f"Capture state or geometry changed for {name}")
-        if old.get("browser_scope") != scope:
-            raise ValueError(f"Wrong browser scope for {name}")
         images = []
         for folder, receipt in zip(folders, (old, new), strict=True):
             raw = (folder / name).read_bytes()
@@ -289,7 +277,7 @@ def repeat_report(first, repeat, folders, select_only=False):
                 images.append(png.convert("RGB"))
         same_pixels = ImageChops.difference(*images).getbbox() is None
         report[name] = {**old, "repeat_sha256": new["sha256"], "same_rgb_pixels": same_pixels}
-        if scope == SELECT_SCOPE:
+        if select_only:
             if not {"assertion", "trigger_bounds", "before_screenshot"} <= old.keys() or "before_screenshot" not in new:
                 raise ValueError(f"Missing Select capture evidence for {name}")
             report[name]["repeat_before_screenshot"] = new["before_screenshot"]
@@ -303,12 +291,10 @@ def github_attempt():
 
 
 async def review(args, origin):
-    scopes = (SELECT_SCOPE,) if args.select_only else (STOCK_SCOPE, SELECT_SCOPE)
-    browser_scopes = {scope: BROWSER_SCOPES[scope]["chromium_args"] for scope in scopes}
     manifest = {"case": SELECT_CASE if args.select_only else FORM_CASE, "status": "unverified", "checkout_revision": revision(ROOT),
                 "package": package_fingerprint(args.site), "scale": 1, "locale": "en-US", "timezone": "UTC",
                 "reduced_motion": True, "input": {"desktop": "keyboard", "phone": "Chromium touch and typing"},
-                "browser_scopes": browser_scopes}
+                "chromium_args": CHROMIUM_ARGS}
     if args.select_only:
         manifest["github_attempt"] = github_attempt()
         manifest["capture_errors"] = {}
@@ -322,21 +308,18 @@ async def review(args, origin):
                 folders.append(folder)
                 records = {}
                 passes.append(records)
+                browser = await playwright.chromium.launch(args=CHROMIUM_ARGS)
                 try:
-                    for scope, chromium_args in browser_scopes.items():
-                        browser = await playwright.chromium.launch(args=chromium_args)
-                        try:
-                            renderer = f"Chromium {browser.version}"
-                            if manifest.setdefault("renderer", renderer) != renderer:
-                                raise ValueError("Chromium version changed between scopes or passes")
-                            await collect(browser, folder, origin, records, scope)
-                        finally:
-                            await browser.close()
+                    renderer = f"Chromium {browser.version}"
+                    if manifest.setdefault("renderer", renderer) != renderer:
+                        raise ValueError("Chromium version changed between passes")
+                    await collect(browser, folder, origin, records, args.select_only)
                 except Exception as error:
                     if not args.select_only:
                         raise
                     manifest["capture_errors"][name] = str(error)
                 finally:
+                    await browser.close()
                     (folder / "result.json").write_text(json.dumps(records, indent=2) + "\n")
         if args.select_only and manifest["capture_errors"]:
             raise ValueError("At least one desktop Select capture failed its assertions")
@@ -369,13 +352,13 @@ def compare_first(directories, output):
             raise ValueError("Need two independent manual workflow attempts")
 
         provenance = ("checkout_revision", "package", "renderer", "scale", "locale", "timezone", "reduced_motion",
-                      "input", "browser_scopes")
+                      "input", "chromium_args")
         for key in provenance:
             if key not in reports[0] or reports[0][key] != reports[1].get(key):
                 raise ValueError(f"Desktop Select provenance differs: {key}")
             result[key] = reports[0][key]
-        if result["browser_scopes"] != {SELECT_SCOPE: BROWSER_SCOPES[SELECT_SCOPE]["chromium_args"]}:
-            raise ValueError("Desktop Select browser scope is invalid")
+        if result["chromium_args"] != CHROMIUM_ARGS:
+            raise ValueError("Desktop Select Chromium arguments are invalid")
         # Keep both same-phase results. The first phase is fixed in advance.
         for phase in ("first", "repeat"):
             folders = [directory / phase for directory in directories]

@@ -310,11 +310,10 @@ The desktop uses keyboard focus, typing, and selection. The phone viewport
 uses Chromium touch and includes one narrow layout with the Basic Input and
 Checkbox demo together. The original screenshots cover both themes, use the
 entire viewport, and follow the real input assertions. The report records the
-built package, browser settings, state, control bounds and image hashes.
-Desktop Select runs in its own Chromium process with partial rasterization
-disabled. The other Web form states use Chromium's default settings.
-Independent browser processes must produce identical RGB pixels before review
-can pass.
+built package, renderer, Chromium arguments, state, control bounds and image
+hashes. This Web form fixture uses `--disable-partial-raster` in both browser
+processes. The same setting applies to the desktop Select recheck. Independent
+browser processes must produce identical RGB pixels before review can pass.
 
 For a desktop Select recheck, dispatch **NSH UI baseline** with
 `platform=web`, `mode=visual-fixture`, and `case=web-form-select-recheck`.
