@@ -66,3 +66,33 @@ stacks or evidence of loss-free coverage leave the cause unverified.
 The WPR result is diagnostic and does not change the original WGC,
 native, pose or pixel outcomes. The two-trial offline correlator above
 still expects the original two-trial artifact.
+
+
+### Read a scheduler ZIP offline
+
+Pass the intact Actions artifact ZIP directly to the offline audit. It reads
+the scheduler ETL and its native receipts in memory and writes JSON to stdout.
+It does not invoke WPR or extract files. Put the ZIP and optional Python
+dependencies in `/dev/shm` on Linux if disk space is limited.
+
+```bash
+audit_deps=$(mktemp -d /dev/shm/nsh-sheet-etl.XXXXXX)
+TMPDIR=/dev/shm python3 -m pip install --no-cache-dir --target "$audit_deps" 'dissect.etl==3.14'
+PYTHONPATH="$audit_deps" python3 -B scripts/ui-baseline/windows-sheet-timing/audit_scheduler_etl.py /dev/shm/windows-motion-report.zip
+```
+
+The audit decodes the recorded CSwitch and ReadyThread layouts for this
+one-cycle diagnostic. It checks the window and native thread receipts, ETL
+QPC frequency, loss counters and thread ownership. It reports the target
+thread's Running, Ready and Waiting intervals during the longest opening
+Present. Its adjacent stacks are resolved to module names using the ETL's
+image-load records.
+
+In the [validated run](https://github.com/csdog/nsh-foundation/actions/runs/46919620367/artifacts/15628734583),
+WPR reported zero lost events and the ETL header reported zero lost events
+and buffers. The 75.268 ms Present contained 74.9058 ms Waiting, 0.0284 ms
+Ready and 0.3338 ms Running. Its target-thread stacks include
+`d3d10warp.dll`, `d3d11.dll`, and `dxgi.dll`. This locates the wait in
+the presentation path on that host. The module names do not identify an
+individual function, synchronization object, or when a frame reached
+scanout. This audit leaves the visual verdict to the original gate.
