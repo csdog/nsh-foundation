@@ -90,6 +90,7 @@ Carousel 移动端保留 `carousel` 和 `carousel-last-edge` 的既有路径，�
 - 子代理使用 `cursor-pr-roles` 分工，在独立工作区完成实现、验证或独立审查。交接时提供冻结的 SHA、改动范围、验证证据和未解决事项。主会话汇总 Cursor Bugbot 与 Security Review 对当前 SHA 的结论后处理发现。
 - 每个组件先补齐同一批次的相关状态、主题和输入，再集中采集。优先复用已有 Runner、测试驱动、采集脚本和报告。尽量让同一平台的一次构建覆盖批次内的用例，按失败平台或组件定向复验。
 - 共用采集机制、依赖同一实现的用例可进入同一个 PR。静态和动画需要独立审核，或改动有单独的风险与回滚范围时再拆分。冻结一批改动后再推送。新的 PR 提交会取消同一个 PR 上较旧的自动检查。手动采集与发布各自运行，保留独立复拍证据。
+- 命中基准路径规则的草稿 PR 也会触发五端动画门禁。Web 静态门禁覆盖全部 PR。通常先在候选分支定向验证新增夹具，再开 PR 跑常规门禁。定向采集记录新增用例的证据，常规门禁验证已有基准。
 
 ## 验收和进度更新
 
@@ -332,8 +333,9 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Dropdown Menu 审查修订后的复拍 | 审查修订已推送，桌面指针移至画布空角，参考采集使用同版本的 Chromium 驱动。当前提交的 Web 静态回归通过。同轮 Web 动画 35 个检查点离线对照已发布基准全部通过，最大差异 0.086%。Web、Linux、Android 独立夹具已复拍，每个主题的 NSH 图与上一提交逐像素一致。Web 与参考使用同版 Chromium，菜单尺寸及位置保持一致。Windows 与 iOS 独立夹具也已通过并与上一提交逐像素一致，首次五端采集完成。Linux 动画 18 个已发布检查点全部通过离线回放，最大差异 0.038%。同一提交第二轮的 Web、Linux、Android 浅色和深色 NSH 截图均逐像素一致，Windows 和 iOS 也已完成复拍，各主题逐像素一致。Android 两轮宿主机的 Linux 内核构建号分别为 1020-azure 和 1018-aws，模拟器、渲染器、几何及 PNG SHA-256 一致。shadcn 深色参考逐像素一致，浅色触发器的 22 个像素相差 1 个通道值，保留两轮参考来源及差异记录。Android 23 个已发布动画检查点全部达标，最大差异 2.710%。Windows 13 个已发布检查点也全部达标 | `b0946ee` / 待验收 | [源码 PR #7](https://github.com/csdog/nsh-foundation/pull/7) · [首轮五端](https://github.com/csdog/nsh-foundation/actions/runs/46809430638) · [同提交第二轮](https://github.com/csdog/nsh-foundation/actions/runs/46814007751) · [Linux 动画证据](https://github.com/csdog/nsh-foundation/actions/runs/46809429206/artifacts/15572575217) · [Web 动画证据](https://github.com/csdog/nsh-foundation/actions/runs/46809429206/artifacts/15571128596) · [Windows 动画证据](https://github.com/csdog/nsh-foundation/actions/runs/46809429206/artifacts/15573481171) · [Android 新动画证据](https://github.com/csdog/nsh-foundation/actions/runs/46809429206/artifacts/15572940952) · [Android 前次故障](https://github.com/csdog/nsh-foundation/actions/runs/46805736245/artifacts/15568599259) |
 | 2026-12-02 | Dropdown Menu 独立夹具发布 | 源码和基准 PR 均已合并，合并树与审核的树一致。五端正式动画回归的 112 个检查点通过。独立归档包含 10 张 NSH 双主题图、两张匹配状态的 shadcn 桌面参考，以及两轮环境和复核记录。发布后五端定向复验已启动 | `fee438c` / `53afeae` | [源码 PR #7](https://github.com/csdog/nsh-foundation/pull/7) · [五端动画正式门禁](https://github.com/csdog/nsh-foundation/actions/runs/46809429206) · [基准 PR #6](https://github.com/csdog/nsh-foundation-baselines/pull/6) · [复验](https://github.com/csdog/nsh-foundation/actions/runs/46819611365) |
 
-| 2026-12-02 | Dropdown Menu 发布后复验 | Web、Linux 浅色和深色实拍与发布的四张 NSH 图逐像素一致；新采的两张 shadcn 参考也与归档逐像素一致。其余三端采集中 | `fee438c` / `53afeae` | [五端定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46819611365) |
+| 2026-12-02 | Dropdown Menu 发布后复验 | Web、Linux、Android 浅色和深色实拍与发布的六张 NSH 图逐像素一致。新采的两张 shadcn 参考也与归档逐像素一致。Windows 和 iOS 采集中 | `fee438c` / `53afeae` | [五端定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46819611365) |
 | 2026-12-02 | 原生 Button 按住态独立夹具 | PR 已提。Linux 首轮定向实拍正在验证按住位移、松开复位和回调次数；iOS 待 Linux 结果确认后采集 | `4c40f43` / 待采集 | [源码 PR #8](https://github.com/csdog/nsh-foundation/pull/8) · [Linux 定向实拍](https://github.com/csdog/nsh-foundation/actions/runs/46820975518) |
 | 2026-12-02 | iOS Sheet 关闭姿态复核 | 双编码诊断保留原始 PTS 和各帧面板位置。旧录像重放确认首轮两种编码均有合格关闭帧；独立复拍的 H.264 缺帧，HEVC 当前选中帧缺面板位移 | `cd93e8d` / 待验证 | [诊断脚本](https://github.com/csdog/nsh-foundation/commit/cd93e8db94239b12fbe149dd4b7abeb26997562b) · [独立复拍原始证据](https://github.com/csdog/nsh-foundation/actions/runs/46814109024/artifacts/15575261867) |
+| 2026-12-02 | Android Sheet 关闭同提交复拍 | 已按同一源码和基准 SHA 定向启动。用原始 PTS、窗口时钟和逐像素门槛核对中间姿态及两个端点 | `dbf5d35` / `c32fdd8` | [首轮证据](https://github.com/csdog/nsh-foundation/actions/runs/46803948797/artifacts/15568977322) · [同提交复拍](https://github.com/csdog/nsh-foundation/actions/runs/46821862742) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
