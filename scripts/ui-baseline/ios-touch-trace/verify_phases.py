@@ -18,6 +18,12 @@ NSH_ONLY = {"nsh-scroll-takeover", "nsh-tracker-reset"}
 IDENTITY = ("tracker", "touch", "window", "scene")
 
 
+def pointer_value(value):
+    if not re.fullmatch(r"0[xX][0-9a-fA-F]+", value):
+        raise ValueError(f"Invalid UIKit pointer: {value}")
+    return int(value, 16)
+
+
 def load_trace(data):
     lines = data.decode("utf-8").splitlines()
     if len(lines) < 3 or not data.endswith(b"\n") or any(line.startswith("#") for line in lines[1:]):
@@ -41,9 +47,7 @@ def load_trace(data):
         if source in RAW_PHASES and RAW_PHASES[source] != row["phase"]:
             raise ValueError(f"UIKit callback and reported phase disagree at row {sequence}")
         for key in IDENTITY:
-            if not re.fullmatch(r"0[xX][0-9a-fA-F]+", row[key]):
-                raise ValueError(f"Invalid {key} pointer at row {sequence}")
-            row[key] = int(row[key], 16)
+            row[key] = pointer_value(row[key])
         for key in ("touch_uptime_s", "ui_event_uptime_s", "ca_observed_s", "x_points", "y_points"):
             row[key] = float(row[key])
             needs_finite = key != "ui_event_uptime_s" or source in RAW_PHASES
@@ -85,13 +89,42 @@ def extract(data, terminal, start_rect, maximum_slide, min_move, direction):
     return {"pid": pid, "sha256": sha256(data).hexdigest(), "identity": dict(zip(IDENTITY, map(hex, ident))),
             "rows": [row["row"] for row in chain], "terminal": terminal, "direction": direction,
             "start_points": [first["x_points"], first["y_points"]],
+            "ca_observed_s": [row["ca_observed_s"] for row in (first, chain[-2], chain[-1])],
             "peak_x_points": max(x * sign for x, _ in positions)}
+
+
+def verify_scene(data, interruption):
+    lines = data.decode("utf-8").splitlines()
+    expected_header = f"# nsh-ios-scene-trace/1 pid={interruption['pid']}"
+    if (len(lines) < 6 or not data.endswith(b"\n") or lines[0] != expected_header
+            or lines[1] != "event\twindow\tscene\tca_observed_s"):
+        raise ValueError("Expected a complete scene trace from the interruption process")
+    events, times = [], []
+    expected_window = pointer_value(interruption["identity"]["window"])
+    expected_scene = pointer_value(interruption["identity"]["scene"])
+    for line in lines[2:]:
+        event, window, scene, observed = line.split("\t")
+        identities = pointer_value(window), pointer_value(scene)
+        if not all(identities) or identities != (expected_window, expected_scene):
+            raise ValueError("Scene lifecycle changed the window or scene from the raw touch trace")
+        events.append(event)
+        times.append(float(observed))
+    expected_cycle = ["willDeactivate", "didEnterBackground", "didActivate"]
+    if events[:-3] not in (["window-attached"], ["window-attached", "didActivate"]) or events[-3:] != expected_cycle:
+        raise ValueError("Expected one background and resume cycle on the original window")
+    if not all(isfinite(t) and t >= 0 for t in times) or any(a >= b for a, b in zip(times, times[1:])):
+        raise ValueError("Scene observations are not ordered on the same Core Animation clock")
+    began, moved, cancelled = interruption["ca_observed_s"]
+    if not (times[0] <= began <= moved <= times[-3] and moved <= cancelled <= times[-1]):
+        raise ValueError("UIKit movement or cancellation falls outside the matched scene cycle")
+    return {"sha256": sha256(data).hexdigest(), "events": dict(zip(expected_cycle, times[-3:]))}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lift", type=Path, required=True)
     parser.add_argument("--interruption", type=Path, required=True)
+    parser.add_argument("--scene", type=Path, help="Original scene trace from the interruption process")
     parser.add_argument("--start-rect", type=float, nargs=4, required=True, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"))
     parser.add_argument("--minimum-move", type=float, default=4)
     parser.add_argument("--half-page", type=float, required=True)
@@ -109,6 +142,8 @@ def main():
                    for key, data, terminal in (("lift", lift, "uikit-ended"), ("interruption", interruption, "uikit-cancelled"))}
         if any(abs(a - b) > 2 for a, b in zip(verdict["lift"]["start_points"], verdict["interruption"]["start_points"])):
             raise ValueError("Lift and interruption use different Carousel start positions")
+        if args.scene:
+            verdict["scene_lifecycle"] = verify_scene(args.scene.read_bytes(), verdict["interruption"])
     except (OSError, ValueError) as error:
         print(json.dumps({"status": "unverified", "reason": str(error)}))
         return 2

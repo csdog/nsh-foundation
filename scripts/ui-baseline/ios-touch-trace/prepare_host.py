@@ -19,7 +19,9 @@ SOURCE = f"{CRATE}-{VERSION}"
 REVISION = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 ARCHIVE_SHA = "a0753429c805d2f04fa826668702aadb484a4f4c77439f3ef6e90a62006fc6ff"
 PATCH_SHA = "d9c210c39a03cbe82a7fa8043920eff055f1c50df1dbada4aacb578d97e807fa"
+LIFECYCLE_PATCH_SHA = "8145ec49f29c15a13b9072e50ff3b3ddda9782d1d39aa0512406dbb66d1c2c8e"
 ORIGINALS = {
+    "src/app.rs": "e13e35a3a044e6b5e4ed3528dbbe177c501a014cad80e132a790e64c40f1fbae",
     "src/touch.rs": "2e59034ec3d98fcb07cb62711512a88d35768c5fb9a6cacc5a1b37b752e9022d",
     "src/mount.rs": "23f2e5783503c459d994445a662800ab62cbf8a79c85a15d321fcfe798125e39",
 }
@@ -35,11 +37,13 @@ def check_digest(content, expected, description):
         raise ValueError(f"{description} SHA-256 mismatch")
 
 
-def verified_inputs(archive_path, patch_path):
+def verified_inputs(archive_path, patch_path, lifecycle_path):
     archive = archive_path.read_bytes()
     patch = patch_path.read_bytes()
+    lifecycle = lifecycle_path.read_bytes()
     check_digest(archive, ARCHIVE_SHA, "published crate archive")
-    check_digest(patch, PATCH_SHA, "UIKit diagnostic patch")
+    check_digest(patch, PATCH_SHA, "UIKit touch patch")
+    check_digest(lifecycle, LIFECYCLE_PATCH_SHA, "UIKit lifecycle patch")
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as release:
         def read(name):
             entry = release.extractfile(f"{SOURCE}/{name}")
@@ -55,10 +59,10 @@ def verified_inputs(archive_path, patch_path):
             raise ValueError("published crate has unexpected name or version")
         for name, expected in ORIGINALS.items():
             check_digest(read(name), expected, name)
-    return archive, patch
+    return archive, (patch, lifecycle)
 
 
-def prepare(session, project, cargo, archive, patch):
+def prepare(session, project, cargo, archive, patches):
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as release:
         members = release.getmembers()
         for member in members:
@@ -71,16 +75,18 @@ def prepare(session, project, cargo, archive, patch):
     crate = session / SOURCE
     for name, expected in ORIGINALS.items():
         check_digest((crate / name).read_bytes(), expected, name)
-    for action in (("--check",), (), ("--reverse", "--check")):
-        subprocess.run(["git", "apply", "--whitespace=error", *action, "-"],
-                       input=patch, cwd=crate, check=True)
+    for patch in patches:
+        for action in (("--check",), (), ("--reverse", "--check")):
+            subprocess.run(["git", "apply", "--whitespace=error", *action, "-"],
+                           input=patch, cwd=crate, check=True)
     config = session / "patch.toml"
     config.write_text(f"[patch.crates-io]\n{CRATE} = {{ path = {json.dumps(str(crate), ensure_ascii=False)} }}\n")
     state = {
         "cargo": str(cargo), "config": str(config), "crate": str(crate),
         "workspace": str(project / ".nsh/rust/Cargo.toml"),
         "files": {name: digest((crate / name).read_bytes()) for name in ORIGINALS},
-        "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA, "source_revision": REVISION,
+        "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA, "lifecycle_patch_sha256": LIFECYCLE_PATCH_SHA,
+        "source_revision": REVISION,
     }
     (session / "state.json").write_text(json.dumps(state) + "\n")
     (session / "cargo").symlink_to(Path(__file__).resolve())
@@ -156,7 +162,8 @@ def cargo_wrapper(args):
     package_id = verify_resolution(json.loads(result), crate, host_manifest.resolve())
     subprocess.run([*configured, *args, "--locked"], check=True)
     receipt = {"host": host_name, "target": target, "platform_package_id": package_id,
-               "source_revision": REVISION, "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA}
+               "source_revision": REVISION, "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA,
+               "lifecycle_patch_sha256": LIFECYCLE_PATCH_SHA}
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
     print(f"NSH iOS diagnostic host verified: {host_name} [{package_id}]", file=sys.stderr)
 
@@ -165,17 +172,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--patch", type=Path, default=Path(__file__).with_name("nsh-0.7.0-touch-tracker.patch"))
+    parser.add_argument("--lifecycle-patch", type=Path, default=Path(__file__).with_name("nsh-0.7.0-scene-lifecycle.patch"))
     parser.add_argument("--check", action="store_true", help="Check published inputs without extracting or running")
     parser.add_argument("--project", type=Path)
     parser.add_argument("--cargo", default="cargo")
     parser.add_argument("--temp-root", type=Path, default=Path("/tmp"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
-    archive, patch = verified_inputs(opts.archive, opts.patch)
+    archive, patches = verified_inputs(opts.archive, opts.patch, opts.lifecycle_patch)
     if opts.check:
         if opts.command:
             parser.error("--check accepts no command")
-        print(f"Verified {SOURCE} {REVISION}, both source files and the diagnostic patch")
+        print(f"Verified {SOURCE} {REVISION}, three source files and both diagnostic patches")
         return
     command = opts.command[1:] if opts.command[:1] == ["--"] else opts.command
     if not opts.project or not command:
@@ -191,7 +199,7 @@ def main():
         parser.error("--cargo must name the real Cargo executable")
     with tempfile.TemporaryDirectory(prefix="nsh-ios-touch-host-", dir=opts.temp_root) as directory:
         session = Path(directory).resolve()
-        prepare(session, project, real_cargo, archive, patch)
+        prepare(session, project, real_cargo, archive, patches)
         env = dict(os.environ, CARGO=str(session / "cargo"), SIMCTL_CHILD_NSH_IOS_TOUCH_TRACE_DIR="temp")
         subprocess.run(command, cwd=project, env=env, check=True)
         receipt = session / "host-build.json"
