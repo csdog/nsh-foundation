@@ -250,7 +250,7 @@ def touch_path(component, region, scale, screen, display_center=None):
     return px, py, dx, dy
 
 
-def inject(adb, folder, runner, status, traces, failures, component):
+def inject(adb, folder, runner, status, traces, failures, component, *, standalone=False):
     outcome = "unavailable"
 
     def snapshot(phase):
@@ -276,6 +276,12 @@ def inject(adb, folder, runner, status, traces, failures, component):
         with Image.open(folder / "display.png") as display:
             screen = display.size
             if component == "drawer":
+                if standalone:
+                    if screen != (1080, 2400) or scale != 2.625:
+                        raise RuntimeError("Uncalibrated standalone Drawer display or scale")
+                    ready_png = (folder / "ready.png").read_bytes()
+                    if ready_png != region.read_bytes() or ready_png != (folder / "before.png").read_bytes():
+                        raise RuntimeError("Standalone Drawer layout, ready and before images must match before injection")
                 with Image.open(folder / "ready.png") as ready:
                     mark = drawer_touch_evidence(ready, display, (x, y), scale)
         center = mark["display_center_pixels"] if mark is not None else None
@@ -293,6 +299,12 @@ def inject(adb, folder, runner, status, traces, failures, component):
             evidence["hold_plateau"] = DRAWER_HOLD_PLATEAU
         (folder / "trial.json").write_text(json.dumps(evidence, indent=2) + "\n")
         snapshot("before")
+        if standalone:
+            from android_drawer_input_trace import current_dispatcher_state, window_snapshot
+
+            focused, windows = window_snapshot(current_dispatcher_state((folder / "windows-before.log").read_text()))
+            if len([window for window in windows if (window.pid, window.uid) == (focused.pid, focused.uid)]) != 2:
+                raise RuntimeError("Expected the standalone Drawer window and its NSH activity before injection")
         remote = f"/data/misc/perfetto-traces/nsh-{folder.parent.name}-{folder.name}.pftrace"
         # Preserve any trace Perfetto produced, including a partial one on setup failure.
         traces[remote] = (folder, time.monotonic() + 21)
@@ -373,7 +385,7 @@ def collect_trace(adb, remote, folder, deadline, failures, *, archive=None):
     return True
 
 
-def capture_probe(device, output, record, source, component="carousel"):
+def capture_probe(device, output, record, source, component="carousel", *, standalone=False):
     trials = TRIALS[component]
     label = component.title()
     output.mkdir(parents=True, exist_ok=True)
@@ -411,9 +423,10 @@ def capture_probe(device, output, record, source, component="carousel"):
         (root / "install.log").write_text(adb_output(adb, "install", "-t", str(apk), timeout=20))
         for trial in trials:
             (root / trial).mkdir()
+        capture_command = f"--capture-{component}-cancel" + ("-standalone" if standalone else "")
         with runner_log.open("wb") as log:
             runner = subprocess.Popen([
-                sys.executable, str(Path(__file__).with_name("native_motion.py")), f"--capture-{component}-cancel",
+                sys.executable, str(Path(__file__).with_name("native_motion.py")), capture_command,
                 json.dumps(["android", device, str(root), list(trials)]),
             ], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         # The first fixture waits for the cold Native Shell Android build.
@@ -430,7 +443,7 @@ def capture_probe(device, output, record, source, component="carousel"):
 
             def start_input():
                 nonlocal plateau
-                plateau = inject(adb, folder, runner, status, traces, failures, component)
+                plateau = inject(adb, folder, runner, status, traces, failures, component, standalone=standalone)
 
             try:
                 wait_for_file(folder / "ready.png", runner, 45)
@@ -510,6 +523,7 @@ def capture_probe(device, output, record, source, component="carousel"):
                        "Match the displaced panel to the video, verify return to the open pose after CANCEL, "
                        "dismissal after UP and unchanged panel during no-MOVE.")
     report = [f"# Android {label} cancellation diagnostic", "", f"Device `{device}` · Source `{source}`", "",
+              *(["Fixture `variant_drawer_swipe_handle` · standalone app window", ""] if standalone else []),
               "Result **Unverified**", "",
               "Offline verification must confirm window receipt of CANCEL and match the input clock to real video "
               "movement and restoration. Verify that UP lacks CANCEL. Confirm the no-MOVE screenshot is bracketed "

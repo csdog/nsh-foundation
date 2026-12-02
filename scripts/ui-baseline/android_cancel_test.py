@@ -76,7 +76,8 @@ class DrawerArchive(unittest.TestCase):
                     raise RuntimeError("recorder exited before the settled tail finished")
                 return raw, 0
 
-            def inject(adb, folder, runner, status, traces, failures, component):
+            def inject(adb, folder, runner, status, traces, failures, component, *, standalone=False):
+                self.assertFalse(standalone)
                 self.assertFalse(marker(folder.name).exists())
                 for name in ("windows-before.log", "windows-after.log", "held-display.png"):
                     (folder / name).write_bytes(b"original input evidence")
@@ -220,6 +221,36 @@ class DrawerArchive(unittest.TestCase):
                     self.assertEqual(bool(optional), not primary_error)
                     self.assertEqual(bool(failures), primary_error)
                     self.assertEqual(status.read_text(), "unavailable" if primary_error else "injected")
+
+    def test_standalone_rejects_uncalibrated_extent_or_originals_before_injection(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory) / "drawer-cancel"
+            folder.mkdir()
+            status = folder / "status.txt"
+            ready = folder / "ready.png"
+            before = folder / "before.png"
+            region = folder / "region_206_452_8_437_395_420.png"
+            Image.new("RGB", (1080, 2400)).save(ready)
+            region.write_bytes(ready.read_bytes())
+            for pixels, density, originals_match, error in (
+                ((1080, 2300), 420, True, "Uncalibrated standalone Drawer display or scale"),
+                ((1080, 2400), 400, True, "Uncalibrated standalone Drawer display or scale"),
+                ((1080, 2400), 420, False, "layout, ready and before images must match"),
+                ((1080, 2400), 420, True, "different dimensions"),
+            ):
+                with self.subTest(pixels=pixels, density=density, originals_match=originals_match):
+                    if error == "different dimensions":
+                        Image.new("RGB", (1080, 2300)).save(ready)
+                        region.write_bytes(ready.read_bytes())
+                    Image.new("RGB", pixels).save(folder / "display.png")
+                    before.write_bytes(ready.read_bytes() if originals_match else b"different PNG")
+                    failures = []
+                    with (patch.object(probe, "adb_output", return_value=f"Physical density: {density}\n"),
+                          patch.object(probe.subprocess, "run") as command):
+                        probe.inject([], folder, Mock(), status, {}, failures, "drawer", standalone=True)
+                    command.assert_not_called()
+                    self.assertIn(error, failures[0])
+                    self.assertEqual(status.read_text(), "unavailable")
 
     def test_trace_failures_preserve_originals_and_block_further_input(self):
         for reason in (b"adb: device offline\n", b"adb: remote object does not exist\n"):

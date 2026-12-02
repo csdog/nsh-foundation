@@ -3,7 +3,18 @@
 set -euo pipefail
 
 device=${1:?Expected the managed emulator serial}
-ref=refs/heads/baseline-android-drawer-redraw-probe
+probe=${2:-drawer-cancel-redraw-probe}
+case "$probe" in
+    drawer-cancel-redraw-probe)
+        ref=refs/heads/baseline-android-drawer-redraw-probe
+        fixture=--android-drawer-cancel
+        ;;
+    drawer-cancel-standalone-probe)
+        ref=refs/heads/baseline-android-drawer-standalone
+        fixture=--android-drawer-cancel-standalone
+        ;;
+    *) exit 1 ;;
+esac
 if [[ "$device" != emulator-5554 || "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ||
       "${GITHUB_REF:-}" != "$ref" ||
       "${GITHUB_WORKFLOW_REF:-}" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]; then
@@ -125,13 +136,14 @@ cp "$trace" "$output/redraw-perfetto.textproto"
 new_nonce
 owner=$(cat "$RUNNER_TEMP/nsh-emulator.pid")
 journal=false
-if python -B "$here/retry.py" start "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" \
-    > "$output/redraw-guest-start.log" 2>&1; then
+if [[ "$probe" == drawer-cancel-redraw-probe ]] &&
+    python -B "$here/retry.py" start "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" \
+        > "$output/redraw-guest-start.log" 2>&1; then
     journal=true
 fi
 started=true
 result=0
-python -B scripts/ui-baseline/native_motion.py --platform android --device "$device" --android-drawer-cancel || result=$?
+python -B scripts/ui-baseline/native_motion.py --platform android --device "$device" "$fixture" || result=$?
 retry=false
 if [[ "$result" == 1 ]] && $journal && check_owner &&
     cp "$RUNNER_TEMP/nsh-emulator.log" "$output/redraw-emulator.log" &&

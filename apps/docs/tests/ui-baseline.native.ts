@@ -13,9 +13,10 @@ for (const [index, fixture] of cases.entries()) {
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
     const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
     const carouselLastEdge = fixture.state === "carousel-last-edge";
-    const drawerCancel = fixture.state === "drawer-cancel";
+    const standaloneDrawer = fixture.state === "drawer-cancel-standalone";
+    const drawerCancel = standaloneDrawer || fixture.state === "drawer-cancel";
     const preceding = cases[index - 1];
-    if (drawerCancel && preceding?.state === "drawer-cancel"
+    if (drawerCancel && preceding?.state === fixture.state
         && await drawerArchiveStatus(preceding.name) !== "archived") {
       throw new Error("Previous Android Drawer evidence was not archived");
     }
@@ -39,7 +40,7 @@ for (const [index, fixture] of cases.entries()) {
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
-      : staticFixture || carouselLastEdge || nestedCarouselMotion
+      : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
       ...(formState && !fixture.mobile ? formCanvas : windowSize),
@@ -518,7 +519,7 @@ for (const [index, fixture] of cases.entries()) {
       expect(app.accessibility(trigger)?.expanded).toBe(false);
       return;
     }
-    if (!centeredInput) {
+    if (!centeredInput && !standaloneDrawer) {
       // The first Android host can attach before the Drawer docs route renders.
       const coldDrawer = fixture.platform === "android" && fixture.motion
         && fixture.state === "drawer-swipe-dismissed";
@@ -886,12 +887,17 @@ for (const [index, fixture] of cases.entries()) {
         await app.press("role:region[Carousel composition] >> role:button[Next slide]");
         await app.waitFor("role:region[Carousel composition] >> role:group[Slide 2 of 3]");
         break;
+      case "drawer-cancel-standalone":
       case "drawer-cancel":
       case "drawer-swipe-dismissed": {
-        await app.press("id:docs-menu-trigger");
-        await app.press("On this page");
-        await app.press("role:link[Swipe Handle]");
-        if (fixture.motion) await app.wait(700);
+        if (standaloneDrawer) {
+          await app.waitFor("id:drawer-cancel-standalone");
+        } else {
+          await app.press("id:docs-menu-trigger");
+          await app.press("On this page");
+          await app.press("role:link[Swipe Handle]");
+          if (fixture.motion) await app.wait(700);
+        }
         await app.waitFor("id:swipe-trigger");
         await app.press("id:swipe-trigger");
         const handle = "id:drawer-swipe-handle";

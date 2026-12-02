@@ -40,23 +40,28 @@ jobs:
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
-      - name: Validate the Android Drawer redraw dispatch
-        if: inputs.case == 'drawer-cancel-redraw-probe'
+      - name: Validate the Android Drawer diagnostic dispatch
+        if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
         shell: bash
         env:
           DISPATCH_CASE: ${{ github.event.inputs.case }}
+          CAPTURE_CASE: ${{ inputs.case }}
           CAPTURE_PLATFORM: ${{ inputs.platform }}
           CAPTURE_MODE: ${{ inputs.mode }}
           CAPTURE_DEVICE: ${{ inputs.device }}
           CAPTURE_SOURCE: ${{ inputs.source_sha }}
         run: |
-          ref=refs/heads/baseline-android-drawer-redraw-probe
+          case "$CAPTURE_CASE" in
+            drawer-cancel-redraw-probe) ref=refs/heads/baseline-android-drawer-redraw-probe ;;
+            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-standalone ;;
+            *) exit 1 ;;
+          esac
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
                 "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
-                "$DISPATCH_CASE" != drawer-cancel-redraw-probe || "$CAPTURE_PLATFORM" != android ||
+                "$DISPATCH_CASE" != "$CAPTURE_CASE" || "$CAPTURE_PLATFORM" != android ||
                 "$CAPTURE_MODE" != motion || "$CAPTURE_SOURCE" != "$GITHUB_SHA" ||
                 (-n "$CAPTURE_DEVICE" && "$CAPTURE_DEVICE" != emulator-5554) ]]; then
-            echo '::error::The Android Drawer redraw probe requires the exact diagnostic branch and managed motion dispatch.'
+            echo '::error::The Android Drawer probe requires its exact diagnostic branch and managed motion dispatch.'
             exit 1
           fi
       - name: Set up the Linux renderer
@@ -325,7 +330,7 @@ jobs:
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
-              if [[ "$MOTION_CASE" == drawer-cancel-redraw-probe ]]; then
+              if [[ "$MOTION_CASE" == drawer-cancel-redraw-probe || "$MOTION_CASE" == drawer-cancel-standalone-probe ]]; then
                 probe_output=target/ui-motion/android
                 mkdir -p "$probe_output"
                 (
@@ -356,7 +361,7 @@ jobs:
                     exit 1
                   fi
                 ) 2>&1 | tee "$probe_output/drawer-cancel-redraw-bootstrap.log"
-                exec bash scripts/ui-baseline/android-cancel/redraw/capture.sh "$device"
+                exec bash scripts/ui-baseline/android-cancel/redraw/capture.sh "$device" "$MOTION_CASE"
               fi
               capture_android_motion() {
                 local guest_log=target/ui-motion/android/android-logcat.log

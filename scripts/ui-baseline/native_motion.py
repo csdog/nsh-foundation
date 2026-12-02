@@ -816,16 +816,19 @@ def main():
     scope.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
     scope.add_argument("--android-drawer-cancel", action="store_true",
                        help="capture the unpublished managed Android Drawer cancellation diagnostic")
+    scope.add_argument("--android-drawer-cancel-standalone", action="store_true",
+                       help="capture the same physical Drawer trials with only the demo mounted")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
-    if args.android_drawer_cancel:
+    if args.android_drawer_cancel or args.android_drawer_cancel_standalone:
         if args.platform != "android" or args.device != "emulator-5554":
-            parser.error("--android-drawer-cancel requires the managed Android emulator-5554")
+            flag = "--android-drawer-cancel-standalone" if args.android_drawer_cancel_standalone else "--android-drawer-cancel"
+            parser.error(f"{flag} requires the managed Android emulator-5554")
         from android_cancel import capture_probe
 
         return capture_probe(args.device, output / "drawer-cancel-probe", record_android_drawer_cancel,
-                             revision(ROOT), "drawer")
+                             revision(ROOT), "drawer", standalone=args.android_drawer_cancel_standalone)
     output.mkdir(parents=True, exist_ok=True)
     junit = output / "native-test.xml"
     junit.unlink(missing_ok=True)
@@ -1004,15 +1007,15 @@ def main():
 
 if __name__ == "__main__":
     capture_command = sys.argv[1] if len(sys.argv) > 1 else ""
-    if capture_command in ("--capture", "--capture-drawer-cancel"):
+    if capture_command in ("--capture", "--capture-drawer-cancel", "--capture-drawer-cancel-standalone"):
         platform, device, root, selected = json.loads(sys.argv[2])
         specs = CASES
-        if capture_command == "--capture-drawer-cancel":
+        if capture_command != "--capture":
             from android_cancel import TRIALS
 
             if platform != "android" or device != "emulator-5554" or selected != list(TRIALS["drawer"]):
                 raise SystemExit("Expected the managed Android Drawer cancellation trials")
-            specs = dict.fromkeys(selected, ("drawer", "drawer-cancel"))
+            specs = dict.fromkeys(selected, ("drawer", capture_command.removeprefix("--capture-")))
         captures = []
         routes = {case.name: case for case in cases()}
         for key in selected:

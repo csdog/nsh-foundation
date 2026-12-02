@@ -13,3 +13,20 @@ Apply the patch to a temporary copy of the pinned SDK Java sources. Run the sour
 The dedicated workflow case is `drawer-cancel-redraw-probe`. Dispatch `ui-baseline.yml` on `baseline-android-drawer-redraw-probe` with `platform=android` and `mode=motion`. The managed emulator checks run before the stager. The wrapper retains the attempt nonce, the exact Perfetto configuration with both graphics providers on their own buffer, and the original filtered `NshDrawerRedraw` log output. The standard Drawer recorder retains the original combined Perfetto trace and MP4. Check that the logged nonce, PID, dialog and actual DOWN identify the calibrated trial. A Java commit callback confirms the callback only. Android 15's ViewRootImpl posts it even when its internal producer flag is false. Verify a new queue, latch, and presentation on the exact Drawer layer separately, then look for its expected +472 px pose on a new original MP4 PTS inside the unchanged primary screenshot BOOTTIME interval. Only the existing verifier can accept the raw sample.
 
 The wrapper can make one warm retry for the exact pre-input recorder/offline failure. It requires the original ready images, exact failing native receipts, no artifacts after the `before.png` gate, a separate offline ADB observation and an intact bounded guest journal from the same boot. The journal must contain the matching native host connection reset and adbd offline records, with no recorded app crash or ANR. It is written on the guest from before app startup so a brief ADB loss does not truncate it. Missing coverage, a rotated journal or an emulator that stays offline ends the attempt. The wrapper archives the entire failed session under `first-attempt` before restarting the owned emulator. The second capture uses the staged runtime and warm build, a new boot and nonce, and separate evidence.
+
+## Standalone Android Drawer
+
+Dispatch `ui-baseline.yml` on `baseline-android-drawer-standalone` using
+`platform=android`, `mode=motion`, and `case=drawer-cancel-standalone-probe`.
+One Native Shell test invocation opens the existing Swipe Handle demo in three
+separate app sessions without the documentation shell. The recorder and offline
+verifier use the same three raw receipt names and archive layout. The report
+identifies the standalone fixture. The real documentation route retains its
+separate dispatch and recovery behavior.
+
+The standalone route checks the original app-window PNGs and the 1080×2400
+display at 2.625× before injecting each gesture. If the viewport mapping or
+original PNGs fail the existing handle registration, capture stops before input.
+The app-window PNG and full original MP4 are retained without cropping. This is
+an unpublished gesture diagnostic. An independent repeat and any component-only
+static PNGs for visual publication require separate review.
