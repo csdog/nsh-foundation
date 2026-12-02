@@ -33,17 +33,26 @@ for (const fixture of cases) {
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? { host: { params: { theme: fixture.theme } } } : {}),
     });
+    type Layout = ReturnType<typeof app.layout>;
+    const cropLayout = (selector: string): Layout | null => {
+      try {
+        return app.layout(selector);
+      } catch {
+        return null;
+      }
+    };
     const captureScreenshot = async (
       selectors?: string[],
       viewportSelector = "id:baseline-viewport",
       alternatives: string[][] = [],
+      mobileMenu?: { viewport: Layout | null; trigger: string; anchor: Layout | null },
     ) => {
       if (!fixture.motion && fixture.output.includes("/actual/") && fixture.label) {
         try {
           const preview = fixture.preview
             ? `role:region[${fixture.preview}] >> id:baseline-preview-content`
             : "id:baseline-preview-content >> nth=0";
-          const viewport = app.layout(viewportSelector);
+          const viewport = mobileMenu?.viewport ?? cropLayout(viewportSelector);
           const targets = selectors ?? (
             fixture.state === "drawer-open" ? ["id:drawer-panel"] :
             fixture.state === "drawer-swipe-dismissed" ? ["id:swipe-trigger"] :
@@ -55,11 +64,15 @@ for (const fixture of cases) {
           if (viewport) {
             for (const group of [targets, ...alternatives]) {
               const boxes = group.map((selector) => {
-                try {
-                  return app.layout(selector);
-                } catch {
-                  return null;
-                }
+                const box = mobileMenu && selector === mobileMenu.trigger
+                  ? mobileMenu.anchor ?? cropLayout(selector)
+                  : cropLayout(selector);
+                if (!mobileMenu || !box || box.hidden) return box;
+                const x = Math.max(viewport.x, box.x);
+                const y = Math.max(viewport.y, box.y);
+                const width = Math.min(viewport.x + viewport.width, box.x + box.width) - x;
+                const height = Math.min(viewport.y + viewport.height, box.y + box.height) - y;
+                return width > 0 && height > 0 ? { x, y, width, height, hidden: false, clipped: false } : null;
               });
               if (boxes.every((box) => box && !box.hidden && !box.clipped)) {
                 console.log(`NSH_COMPONENT_BOUNDS ${JSON.stringify({
@@ -638,12 +651,20 @@ for (const fixture of cases) {
         const menu = "role:menu";
         const api = `${menu} >> role:menuitem[API]`;
         const email = "role:menuitem[Email]";
-        await app.press(`${card} >> id:dropdown-menu-demo-trigger`);
+        const trigger = `${card} >> id:dropdown-menu-demo-trigger`;
+        // The iOS sheet can cover the bottom inset and hide the trigger from the accessibility tree.
+        const mobileMenu = fixture.platform === "ios" && !fixture.motion
+          ? { viewport: cropLayout("id:baseline-viewport"), trigger, anchor: cropLayout(trigger) }
+          : undefined;
+        await app.press(trigger);
         await app.waitFor(api);
         expect(app.enabled(api)).toBe(false);
         await expect(app.press(api)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
         await app.wait(settleMs);
-        await captureScreenshot([`${card} >> id:dropdown-menu-demo-trigger`, menu]);
+        await captureScreenshot([trigger, menu], "id:baseline-viewport", mobileMenu ? [
+          [trigger, `${menu} >> text:My Account`, `${menu} >> role:menuitem[Profile]`,
+            `${menu} >> role:menuitem[Log out]`],
+        ] : [], mobileMenu);
         await app.press(`${menu} >> role:menuitem[Invite users]`);
         await app.waitFor(email);
         await app.press(email);
