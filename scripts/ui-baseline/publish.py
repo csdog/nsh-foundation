@@ -39,12 +39,16 @@ def plan():
     elif mode == "visual-fixture":
         case = os.environ["CASE"].strip()
         fixtures = json.loads(Path(__file__).with_name("visual-fixtures.json").read_text(encoding="utf-8"))
-        if case not in fixtures or component:
+        platforms_by_fixture = dict.fromkeys(fixtures, PLATFORMS)
+        # Keep separate capture routes out of the archived Dropdown fixture digest.
+        platforms_by_fixture["button-default-held"] = ("linux", "ios")
+        if case not in platforms_by_fixture or component:
             raise SystemExit("Select one exact visual fixture case")
         device = os.environ["DEVICE"]
-        if platform not in (*PLATFORMS, "all") or (device and platform not in ("android", "ios")):
+        supported = platforms_by_fixture[case]
+        if platform not in (*supported, "all") or (device and platform not in ("android", "ios")):
             raise SystemExit("Choose a visual fixture platform. A device applies only to Android or iOS.")
-        for target in PLATFORMS if platform == "all" else (platform,):
+        for target in supported if platform == "all" else (platform,):
             matrix.append(dict(platform=target, mode=mode, case=case, component="",
                                device=device or ("iPhone 16 Pro Max" if target == "ios" else ""),
                                suffix=f"-{case}"))
