@@ -65,6 +65,31 @@ ORDER BY value;
     return [DisplayPresent(int(row["token"]), int(row["pid"]), row["label"], int(row["value"])) for row in rows]
 
 
+def surface_activity(processor, trace, first, start, end):
+    layer = first["layer"].replace("'", "''")
+    sql = f"""
+SELECT DISTINCT s.surface_frame_token, s.display_frame_token, s.ts AS surface_start_ns,
+       s.ts + s.dur AS surface_end_ns, e.ts + e.dur AS expected_surface_end_ns,
+       d.ts + d.dur AS display_end_ns, s.present_type, s.jank_type
+FROM actual_frame_timeline_slice AS s
+JOIN process AS p ON p.upid = s.upid
+LEFT JOIN expected_frame_timeline_slice AS e ON e.surface_frame_token = s.surface_frame_token AND e.upid = s.upid
+LEFT JOIN actual_frame_timeline_slice AS d ON d.display_frame_token = s.display_frame_token
+    AND d.surface_frame_token IS NULL AND d.dur > 0
+WHERE p.pid = {first['pid']} AND s.layer_name = '{layer}' AND s.dur > 0
+    AND s.ts < {end} AND s.ts + s.dur > {start}
+ORDER BY surface_start_ns;
+"""
+    result = subprocess.check_output([str(processor), "-Q", sql, str(trace)], text=True, timeout=30)
+    numbers = ("surface_frame_token", "display_frame_token", "surface_start_ns", "surface_end_ns",
+               "expected_surface_end_ns", "display_end_ns")
+    rows = list(csv.DictReader(StringIO(result)))
+    for row in rows:
+        for key in numbers:
+            row[key] = None if row[key] == "[NULL]" else int(row[key])
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path, help="A manifest-bound sheet-close capture directory")
@@ -92,6 +117,8 @@ def main():
             raise ValueError("Recording checkpoints must have a nonempty guarded interval")
         source = query(args.trace_processor, args.capture / TRACE, start, end, guard)
         verdict = attribute(source, start, end, guard)
+        verdict["overlapping_surface_slices"] = surface_activity(args.trace_processor, args.capture / TRACE,
+                                                                 verdict["first"], start, end)
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(json.dumps({"status": "unverified", "reason": str(error)}))
         return 2
