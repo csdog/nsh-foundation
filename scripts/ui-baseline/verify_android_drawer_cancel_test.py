@@ -1,0 +1,114 @@
+"""Focused archive-structure and bounded-decoder checks for the offline verifier."""
+
+from io import BytesIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+import warnings
+from xml.etree import ElementTree
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import verify_android_drawer_cancel as verifier
+
+
+SOURCE = "0" * 40
+SESSION = "drawer-cancel-probe/run-test"
+COUNTERS = {"tests": "3", "failures": "0", "errors": "0", "skipped": "0"}
+
+
+def packed(entries):
+    output = BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        for name, data in entries:
+            archive.writestr(name, data)
+    return output
+
+
+def native_junit():
+    root = ElementTree.Element("testsuites", COUNTERS)
+    suite = ElementTree.SubElement(root, "testsuite", COUNTERS)
+    for name in verifier.TRIALS:
+        ElementTree.SubElement(suite, "testcase", {"name": f"{name}-light-motion"})
+    return root
+
+
+class VerifyDrawerCancelTest(unittest.TestCase):
+    def test_archive_limits_and_duplicate_member(self):
+        with patch.object(verifier, "MAX_ARCHIVE_BYTES", 1):
+            with self.assertRaisesRegex(ValueError, "compressed byte limit"):
+                verifier.verify_archive(packed([("entry", b"payload")]), SOURCE)
+        for constant, limit, message in (("MAX_MEMBERS", 1, "number of Drawer archive"),
+                                         ("MAX_UNCOMPRESSED_BYTES", 2, "total uncompressed")):
+            with patch.object(verifier, constant, limit):
+                with self.assertRaisesRegex(ValueError, message):
+                    verifier.verify_archive(packed([("first", b"ab"), ("second", b"cd")]), SOURCE)
+        with patch.dict(verifier.MEMBER_LIMITS, {".png": 1}):
+            with self.assertRaisesRegex(ValueError, "member exceeds"):
+                verifier.verify_archive(packed([("image.png", b"ab")]), SOURCE)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            duplicate = packed([("image.png", b"a"), ("image.png", b"b")])
+        with self.assertRaisesRegex(ValueError, "Duplicate raw files"):
+            verifier.verify_archive(duplicate, SOURCE)
+
+    def test_junit_requires_direct_named_cases_and_suite_counters(self):
+        root = native_junit()
+        verifier.verify_junit(ElementTree.tostring(root))
+        root[0].set("failures", "1")
+        with self.assertRaisesRegex(ValueError, "one direct native JUnit suite"):
+            verifier.verify_junit(ElementTree.tostring(root))
+        root = native_junit()
+        case = root[0][0]
+        root[0].remove(case)
+        ElementTree.SubElement(root[0], "wrapper").append(case)
+        with self.assertRaisesRegex(ValueError, "three exact passing native trials"):
+            verifier.verify_junit(ElementTree.tostring(root))
+
+    def test_missing_member_and_different_control_geometry_fail_before_decode(self):
+        entries = [(f"{SESSION}/report.md", f"Source `{SOURCE}`"),
+                   (f"{SESSION}/native-test.xml", ElementTree.tostring(native_junit()))]
+        for name, mode in verifier.TRIALS.items():
+            prefix = f"{SESSION}/{name}"
+            entries.extend((f"{prefix}/{file}", b"raw") for file in verifier.FILES if file != "trial.json")
+            details = {key: "same" for key in verifier.GEOMETRY}
+            if mode == "up":
+                details["touch_pixels"] = "different"
+            entries.extend([(f"{prefix}/region_1_2_3_4_5_6.png", b"raw"),
+                            (f"{prefix}/trial.json", json.dumps(details | {"mode": mode}))])
+        with self.assertRaisesRegex(ValueError, "same geometry"):
+            verifier.verify_archive(packed(entries), SOURCE)
+        missing = [(name, raw) for name, raw in entries if not name.endswith("drawer-cancel/held-display.png")]
+        with self.assertRaisesRegex(ValueError, "Missing original Drawer archive file"):
+            verifier.verify_archive(packed(missing), SOURCE)
+
+    def test_streaming_decodes_only_expected_frames(self):
+        popen = subprocess.Popen
+
+        def ffmpeg(_command, **options):
+            return popen([sys.executable, "-c", "print('abcdef', end='')"], **options)
+
+        with patch.object(verifier.subprocess, "Popen", ffmpeg):
+            result = list(verifier.video_frames(Path("unused.mp4"), 2, (1, 1)))
+        self.assertEqual([im.tobytes() for im in result], [b"abc", b"def"])
+
+    def test_timeout_kills_and_reaps_our_direct_decoder(self):
+        popen = subprocess.Popen
+        started = []
+
+        def ffmpeg(_command, **options):
+            process = popen([sys.executable, "-c", "import time; print('x', end='', flush=True); time.sleep(20)"], **options)
+            started.append(process)
+            return process
+
+        with patch.object(verifier.subprocess, "Popen", ffmpeg):
+            with self.assertRaisesRegex(ValueError, r"decoder exceeded 0\.2s"):
+                list(verifier.video_frames(Path("unused.mp4"), 1, (1, 1), seconds=0.2))
+        self.assertIsNotNone(started[0].returncode)
+        self.assertTrue(started[0].stdout.closed)
+
+
+if __name__ == "__main__":
+    unittest.main()

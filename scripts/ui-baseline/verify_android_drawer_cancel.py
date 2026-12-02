@@ -1,17 +1,21 @@
 """Verify a completed Android Drawer cancellation diagnostic ZIP offline."""
 
 import argparse
+from contextlib import closing, nullcontext
 from dataclasses import asdict
 from fractions import Fraction
 from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+from queue import Empty, Full, Queue
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Event, Thread
+import time
 from xml.etree import ElementTree
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from PIL import Image, ImageChops
 
@@ -23,6 +27,15 @@ FILES = ("trial.json", "before.png", "ready.png", "display.png", "held-display.p
          "settled.png", "windows-before.log", "windows-after.log", "instrumentation.log", "input.pftrace",
          "gesture.mp4", "video-pts.json")
 INVALID = (OSError, ValueError, KeyError, TypeError, IndexError, SyntaxError, subprocess.SubprocessError)
+MIB = 1024 * 1024
+MAX_ARCHIVE_BYTES = 16 * MIB
+MAX_UNCOMPRESSED_BYTES = 32 * MIB
+MAX_MEMBERS = 128
+MEMBER_LIMITS = {".mp4": 12 * MIB, ".png": 4 * MIB, ".pftrace": 4 * MIB}
+MAX_FRAMES = 900
+DECODE_SECONDS = 30
+GEOMETRY = ("touch_origin_points", "drawer_bounds_points", "display_pixels", "scale", "touch_pixels",
+            "delta_x_pixels", "delta_y_pixels", "handle_display_mapping")
 
 
 def png(raw, extent):
@@ -106,17 +119,64 @@ def original_poses(files, trial, mode):
     return images, roi, first, held
 
 
-def video_frames(path, count, extent):
+def video_frames(path, count, extent, seconds=DECODE_SECONDS):
     width, height = extent
     size = width * height * 3
-    with subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "settb=1/60,setpts=N",
-                           "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as decoder:
+    need(0 < count <= MAX_FRAMES, "Original MP4 exceeds the supported frame count")
+    decoder = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "settb=1/60,setpts=N",
+                                "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    deadline = time.monotonic() + seconds
+    frames = Queue(maxsize=1)
+    stop = Event()
+
+    def read():
+        try:
+            for index in range(count + 1):
+                if stop.is_set():
+                    return
+                length = size if index < count else 1
+                data = decoder.stdout.read(length)
+                while not stop.is_set():
+                    try:
+                        frames.put(data, timeout=0.1)
+                        break
+                    except Full:
+                        continue
+                if len(data) != length:
+                    return
+        except OSError:
+            return  # The parent deadline reports a failed or interrupted pipe.
+
+    def next_frame():
+        remaining = deadline - time.monotonic()
+        need(remaining > 0, f"Original MP4 decoder exceeded {seconds:g}s")
+        try:
+            return frames.get(timeout=remaining)
+        except Empty as error:
+            raise ValueError(f"Original MP4 decoder exceeded {seconds:g}s") from error
+
+    worker = Thread(target=read, daemon=True)
+    worker.start()
+    try:
         for _ in range(count):
-            raw = decoder.stdout.read(size)
+            raw = next_frame()
             need(len(raw) == size, "MP4 does not decode one raw frame for every original PTS")
             yield Image.frombytes("RGB", extent, raw)
-        need(not decoder.stdout.read(1) and decoder.wait(timeout=15) == 0, "Unexpected extra MP4 outputs")
+        need(not next_frame() and decoder.wait(timeout=max(0, deadline - time.monotonic())) == 0,
+             "Unexpected extra MP4 outputs or decoder failure")
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(f"Original MP4 decoder exceeded {seconds:g}s") from error
+    finally:
+        stop.set()
+        try:
+            if decoder.poll() is None:
+                decoder.kill()
+            decoder.wait(timeout=3)
+        finally:
+            worker.join(timeout=2)
+            need(not worker.is_alive(), "Original MP4 decoder pipe did not close")
+            decoder.stdout.close()
 
 
 def inspect_video(files, trial, mode, images, roi, first, held, aperture, events, offsets):
@@ -124,7 +184,7 @@ def inspect_video(files, trial, mode, images, roi, first, held, aperture, events
         path = Path(scratch) / "gesture.mp4"
         path.write_bytes(files["gesture.mp4"])
         probe = json.loads(subprocess.check_output([
-            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", f"%+#{MAX_FRAMES + 1}", "-show_entries",
             "stream=width,height,time_base:frame=pts,best_effort_timestamp_time", "-of", "json", str(path),
         ], timeout=15))
         stream, = probe["streams"]
@@ -133,7 +193,7 @@ def inspect_video(files, trial, mode, images, roi, first, held, aperture, events
         pts = [int(row["pts"]) for row in probe["frames"]]
         stamp = [row["best_effort_timestamp_time"] for row in probe["frames"]]
         scale = Fraction(stream["time_base"])
-        need(len(pts) >= 3 and scale > 0 and all(a < b for a, b in zip(pts, pts[1:]))
+        need(3 <= len(pts) <= MAX_FRAMES and scale > 0 and all(a < b for a, b in zip(pts, pts[1:]))
              and stamp == [row["best_effort_timestamp_time"] for row in json.loads(files["video-pts.json"])["frames"]]
              and all(abs(float(point * scale) - float(t)) < 1e-6 for point, t in zip(pts, stamp)),
              "Archived and original MP4 presentation timestamps do not agree")
@@ -156,14 +216,15 @@ def inspect_video(files, trial, mode, images, roi, first, held, aperture, events
         summaries = []
         references = {name: img.crop(roi).resize((128, 142)).convert("L") for name, img in images.items()
                       if name in ("before", "held-display", "settled")}
-        for index, frame in enumerate(video_frames(path, len(pts), dims)):
-            mini = frame.crop(roi).resize((128, 142)).convert("L")
-            distances = {name: sum(level * count for level, count in enumerate(
-                ImageChops.difference(ref, mini).histogram())) / (128 * 142) for name, ref in references.items()}
-            band = grip_band(frame, trial)
-            summaries.append({"frame": index + 1, "pts": pts[index], "pts_seconds": stamp[index],
-                              "boot_ns": boot[index] if boot else None,
-                              "grip_y": band[0][0] if len(band) == 1 else None, "roi_mean_gray_delta": distances})
+        with closing(video_frames(path, len(pts), dims)) as decoded:
+            for index, frame in enumerate(decoded):
+                mini = frame.crop(roi).resize((128, 142)).convert("L")
+                distances = {name: sum(level * count for level, count in enumerate(
+                    ImageChops.difference(ref, mini).histogram())) / (128 * 142) for name, ref in references.items()}
+                band = grip_band(frame, trial)
+                summaries.append({"frame": index + 1, "pts": pts[index], "pts_seconds": stamp[index],
+                                  "boot_ns": boot[index] if boot else None,
+                                  "grip_y": band[0][0] if len(band) == 1 else None, "roi_mean_gray_delta": distances})
     initial = [frame for frame in summaries if frame["grip_y"] == first and frame["roi_mean_gray_delta"]["before"] <= 2]
     matched = [frame for frame in summaries if frame["grip_y"] == held and frame["roi_mean_gray_delta"]["held-display"] <= 2]
     final = [frame for frame in summaries if frame["grip_y"] == (None if mode == "up" else first)
@@ -191,9 +252,7 @@ def inspect_video(files, trial, mode, images, roi, first, held, aperture, events
     return report
 
 
-def verify_trial(files, mode, session, report):
-    trial = json.loads(files["trial.json"])
-    need(trial["mode"] == mode, "Trial identity or mode does not match the archive")
+def verify_trial(files, trial, mode, session, report):
     before, _ = window_snapshot(files["windows-before.log"].decode())
     after, remaining = window_snapshot(files["windows-after.log"].decode(), require_focus=mode != "up")
     if mode == "up":
@@ -215,36 +274,84 @@ def verify_trial(files, mode, session, report):
     report["status"] = report["video"]["clock"]["status"]
 
 
+def archive_members(archive):
+    entries = archive.infolist()
+    need(0 < len(entries) <= MAX_MEMBERS, "Unexpected number of Drawer archive members")
+    members = {item.filename: item for item in entries}
+    need(len(entries) == len(members), "Duplicate raw files in the diagnostic archive")
+    need(sum(item.file_size for item in entries) <= MAX_UNCOMPRESSED_BYTES,
+         "Drawer archive exceeds the total uncompressed byte limit")
+    for name, info in members.items():
+        need(len(name) <= 255 and 0 <= info.file_size <= MEMBER_LIMITS.get(Path(name).suffix, MIB // 2),
+             f"Drawer archive member exceeds its byte limit: {name[:255]}")
+        need(info.compress_type in (ZIP_STORED, ZIP_DEFLATED) and not info.flag_bits & 1,
+             f"Unsupported Drawer archive encoding: {name}")
+    return members
+
+
+def read_member(archive, members, name):
+    info = members.get(name)
+    need(info is not None and not info.is_dir() and info.file_size > 0, f"Missing original Drawer archive file: {name}")
+    with archive.open(info) as raw:
+        content = raw.read(info.file_size + 1)
+    need(len(content) == info.file_size, f"Drawer archive file does not match its declared length: {name}")
+    return content
+
+
+def verify_junit(raw):
+    junit = ElementTree.fromstring(raw)
+    suites = list(junit)
+    keys = ("tests", "failures", "errors", "skipped")
+    need(junit.tag == "testsuites" and len(suites) == 1 and suites[0].tag == "testsuite"
+         and all([element.get(key) for key in keys] == ["3", "0", "0", "0"] for element in (junit, suites[0])),
+         "Expected one direct native JUnit suite with three passing trials")
+    cases = list(suites[0])
+    need(len(cases) == 3 and all(item.tag == "testcase" and not len(item) for item in cases)
+         and {item.get("name") for item in cases} == {f"{trial}-light-motion" for trial in TRIALS},
+         "Expected three exact passing native trials")
+
+
 def verify_archive(path, source):
     need(re.fullmatch(r"[a-f0-9]{40}", source), "An exact source SHA is required")
-    with ZipFile(path) as archive:
-        names = archive.namelist()
-        need(len(names) == len(set(names)), "Duplicate raw files in the diagnostic archive")
-        roots = [name.removesuffix("/report.md") for name in names
-                 if re.fullmatch(r"drawer-cancel-probe/run-[A-Za-z0-9_-]+/report\.md", name)]
-        need(len(roots) == 1, "Expected one original Drawer diagnostic session")
-        root = roots[0]
-        header = archive.read(root + "/report.md").decode()
-        need(re.findall(r"Source `([a-f0-9]{40})`", header) == [source], "Diagnostic source SHA does not match")
-        junit = ElementTree.fromstring(archive.read(root + "/native-test.xml"))
-        cases = junit.findall(".//testcase")
-        need([junit.get(key) for key in ("tests", "failures", "errors", "skipped")] == ["3", "0", "0", "0"]
-             and {item.get("name") for item in cases} == {f"{trial}-light-motion" for trial in TRIALS}
-             and len(cases) == 3 and not any(len(item) for item in cases), "Expected three exact passing native trials")
-        report = {"source": source, "session": root.split("/")[-1], "native_junit_passes": 3, "trials": {}}
-        for trial, mode in TRIALS.items():
-            sidecar = {"mode": mode, "status": "unverified"}
-            report["trials"][trial] = sidecar
-            try:
-                prefix = root + f"/{trial}/"
-                regions = [name.removeprefix(prefix) for name in names
-                           if re.fullmatch(re.escape(prefix) + r"region_(?:-?[0-9]+_){5}-?[0-9]+\.png", name)]
-                need(len(regions) == 1, "Expected one original native Drawer layout screenshot")
-                files = {name: archive.read(prefix + name) for name in (*FILES, *regions)}
-                sidecar["sha256"] = {name: sha256(raw).hexdigest() for name, raw in files.items()}
-                verify_trial(files, mode, report["session"], sidecar)
-            except INVALID as error:
-                sidecar["reason"] = str(error)
+    with (nullcontext(path) if hasattr(path, "read") else Path(path).open("rb")) as stream:
+        need(0 < stream.seek(0, 2) <= MAX_ARCHIVE_BYTES, "Drawer archive exceeds its compressed byte limit")
+        with ZipFile(stream) as archive:
+            return verify_contents(archive, source)
+
+
+def verify_contents(archive, source):
+    members = archive_members(archive)
+    roots = [name.removesuffix("/report.md") for name in members
+             if re.fullmatch(r"drawer-cancel-probe/run-[A-Za-z0-9_-]+/report\.md", name)]
+    need(len(roots) == 1, "Expected one original Drawer diagnostic session")
+    root = roots[0]
+    header = read_member(archive, members, root + "/report.md").decode()
+    need(re.findall(r"Source `([a-f0-9]{40})`", header) == [source], "Diagnostic source SHA does not match")
+    verify_junit(read_member(archive, members, root + "/native-test.xml"))
+    evidence = {}
+    geometry = None
+    for name, mode in TRIALS.items():
+        prefix = root + f"/{name}/"
+        regions = [path.removeprefix(prefix) for path in members
+                   if re.fullmatch(re.escape(prefix) + r"region_(?:-?[0-9]+_){5}-?[0-9]+\.png", path)]
+        need(len(regions) == 1, "Expected one original native Drawer layout screenshot")
+        files = {name: read_member(archive, members, prefix + name) for name in (*FILES, *regions)}
+        trial = json.loads(files["trial.json"])
+        need(trial["mode"] == mode, "Trial identity or mode does not match the archive")
+        controlled = {key: trial[key] for key in GEOMETRY}
+        need(geometry is None or controlled == geometry, "Drawer controls do not share the same geometry and mapped touch path")
+        geometry = controlled
+        evidence[name] = (files, trial, mode)
+    report = {"source": source, "session": root.split("/")[-1], "native_junit_passes": 3,
+              "controlled_geometry": geometry, "trials": {}}
+    for name, (files, trial, mode) in evidence.items():
+        sidecar = {"mode": mode, "status": "unverified"}
+        report["trials"][name] = sidecar
+        try:
+            sidecar["sha256"] = {name: sha256(raw).hexdigest() for name, raw in files.items()}
+            verify_trial(files, trial, mode, report["session"], sidecar)
+        except INVALID as error:
+            sidecar["reason"] = str(error)
     report["status"] = "verified" if all(trial["status"] == "verified" for trial in report["trials"].values()) else "unverified"
     return report
 

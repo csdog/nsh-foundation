@@ -12,4 +12,6 @@ The moving CANCEL must show the displaced grip and return to the original open D
 
 Exit 0 means all three trials verified, 1 means invalid archive provenance, and 2 means that at least one trial remains unverified. Video pose observations are still reported when the full clock fails. They do not supply independently clocked motion evidence for that trial. This verifier does not change capture, CI or baseline files.
 
+The verifier accepts up to 128 ZIP entries, 16 MiB compressed and 32 MiB uncompressed. Each trial must use the same measured geometry and mapped touch path. Each original video may contain at most 900 frames, with a 30-second streaming decode deadline.
+
 The trace field numbers are pinned to [Perfetto v52](https://github.com/google/perfetto/tree/v52.0/protos/perfetto/trace). Replay against another Android trace schema needs independent validation.
