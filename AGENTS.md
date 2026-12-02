@@ -262,7 +262,9 @@ the Rust demo as a whole.
   motion settings. Compare the same state under matching conditions. Keep
   interaction, accessibility, and animation evidence with the acceptance
   record. Use standalone fixtures on all five platforms for shadcn visual
-  review. Run viewport behavior on the real page.
+  review. On Linux and Windows, size the test window before capture and
+  capture its client area with the fixture, its padding, and any open overlay.
+  Run viewport behavior on the real page.
   [Component fixture capture SOP](apps/docs/tests/baselines/README.md#component-fixture-capture-sop) ·
   [Compose Foundation SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md#L27-L74)
 - Use the same approved NSH baseline commit SHA for every platform in a
