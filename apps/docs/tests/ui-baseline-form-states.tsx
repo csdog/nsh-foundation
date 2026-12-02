@@ -5,12 +5,14 @@ function FormStates() {
   const state = host.params.state;
   const basicInput = state === "input-empty" || state === "input-focused";
   const linuxInput = basicInput && host.params.linuxInput === "true";
-  const observeFocus = !linuxInput && (basicInput || state === "select-placeholder");
+  const observeFocus = !linuxInput && (basicInput || state === "select-placeholder" || state === "switch-focus");
   const focused = signal(false);
   const parked = signal(false);
   const example = state === "checkbox-focused" ? <GalleryVariant variant="variant_checkbox_basic" />
     : state === "input-disabled" ? <GalleryVariant variant="variant_input_disabled" />
     : basicInput ? <GalleryVariant variant="variant_input_basic" />
+    : state === "switch-focus" ? <GalleryVariant variant="variant_switch_switch_demo" />
+    : state === "switch-disabled" ? <GalleryVariant variant="variant_switch_disabled" />
     : state === "select-focused" || state === "select-touch-open" || state === "select-placeholder" ? <SelectExample />
     : undefined;
   if (!example) throw new Error(`Unknown form fixture state: ${String(state)}`);
