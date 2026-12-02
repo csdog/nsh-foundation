@@ -359,7 +359,13 @@ for (const fixture of cases) {
           await frame("open");
         }
         await app.wait(beforeInput);
+        const codecTrial = fixture.platform === "ios"
+          && /^sheet-close-(h264|hevc)-light-motion$/.test(fixture.name);
+        const closeRequestedAt = codecTrial ? Date.now() : undefined;
         await app.press("id:sheet-corner-close");
+        if (closeRequestedAt !== undefined) {
+          console.warn(`NSH_SHEET_CLOSE_PRESS ${fixture.name} ${closeRequestedAt} ${Date.now()}`);
+        }
         await app.waitFor(panel, { state: "gone" });
         if (mobileSheetClose) await app.waitFor(dialog, { state: "gone" });
         break;

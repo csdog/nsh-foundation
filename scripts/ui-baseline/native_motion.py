@@ -42,6 +42,7 @@ RETRYABLE_CAPTURE_EXIT = 75
 ANDROID_OFFLINE_EXIT = 76
 ANDROID_CHECK_DEVICE_EXIT = 77
 RECORDING_STOPPED = "Simulator recording ended before the gesture settled"
+IOS_SHEET_CODECS = ("h264", "hevc")
 
 
 class UnusableRecording(RuntimeError):
@@ -388,8 +389,8 @@ def switch_frames(folder, names, samples):
     return sum(count for _, _, _, count, _ in report)
 
 
-def ios_recorder_status(folder):
-    return ROOT / ".nsh" / f"ui-motion-recorder-{folder.name}-light-motion.txt"
+def ios_recorder_status(folder, fixture=None):
+    return ROOT / ".nsh" / f"ui-motion-recorder-{fixture or folder.name}-light-motion.txt"
 
 
 def wait_for_recording_end(recorder, capture, recording_end, timeout):
@@ -400,13 +401,13 @@ def wait_for_recording_end(recorder, capture, recording_end, timeout):
         time.sleep(0.05)
 
 
-def record_ios(device, folder, capture, raw, recording_end):
-    status = ios_recorder_status(folder)
+def record_ios(device, folder, capture, raw, recording_end, codec, fixture):
+    status = ios_recorder_status(folder, fixture)
     log_path = folder / "recorder.log"
     started = False
     try:
         with log_path.open("w") as log:
-            recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(raw)],
+            recorder = subprocess.Popen(["xcrun", "simctl", "io", device, "recordVideo", f"--codec={codec}", str(raw)],
                                         stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 35
@@ -441,7 +442,7 @@ def record_ios(device, folder, capture, raw, recording_end):
         raise UnusableRecording("iOS recorder did not produce a usable video")
 
 
-def record(platform, device, folder, capture):
+def record(platform, device, folder, capture, *, ios_codec="h264", ios_fixture=None):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
@@ -450,7 +451,7 @@ def record(platform, device, folder, capture):
     recording_end = folder / "settled.png"
     if platform == "ios":
         start = time.time()
-        record_ios(device, folder, capture, raw, recording_end)
+        record_ios(device, folder, capture, raw, recording_end, ios_codec, ios_fixture)
     else:
         display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
         (folder / "display.png").write_bytes(display)
@@ -494,7 +495,7 @@ def original_video_samples(raw, *, timeout=None, include_pts=False):
     return json.loads(timestamps)["frames"]
 
 
-def frames(raw, start, platform=None):
+def frames(raw, start, platform=None, *, require_original_pts=False):
     folder = raw.parent
     target = folder / "frames"
     if target.exists():
@@ -505,14 +506,28 @@ def frames(raw, start, platform=None):
         "-vf", "scale='min(660,iw)':-2,settb=1/60,setpts=N", "-enc_time_base", "1:60",
         "-fps_mode", "passthrough", str(target / "%05d.png"),
     ], check=True)
-    samples = original_video_samples(raw)
+    samples = original_video_samples(raw, include_pts=require_original_pts, timeout=15 if require_original_pts else None)
     names = sorted(target.glob("*.png"))
     if len(names) != len(samples) or len(names) < 2:
         raise RuntimeError(f"Invalid video timeline for {folder.name}")
     with (folder / "frame-times.csv").open("w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(("frame", "presentation_seconds"))
-        writer.writerows((name.name, stamp["best_effort_timestamp_time"]) for name, stamp in zip(names, samples))
+        columns = ("frame", "presentation_seconds")
+        if require_original_pts:
+            writer.writerow((*columns, "original_pts_seconds"))
+            writer.writerows((name.name, stamp.get("best_effort_timestamp_time"), stamp.get("pts_time"))
+                             for name, stamp in zip(names, samples))
+        else:
+            writer.writerow(columns)
+            writer.writerows((name.name, stamp["best_effort_timestamp_time"]) for name, stamp in zip(names, samples))
+    if require_original_pts:
+        try:
+            original = [float(stamp["pts_time"]) for stamp in samples]
+            best = [float(stamp["best_effort_timestamp_time"]) for stamp in samples]
+        except (KeyError, TypeError, ValueError) as error:
+            raise RuntimeError("The original recording has missing presentation timestamps") from error
+        if original != best or not all(map(isfinite, original)) or any(b <= a for a, b in zip(original, original[1:])):
+            raise RuntimeError("The original recording has inconsistent presentation timestamps")
     phases = {}
     with (folder / "gesture-events.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -659,6 +674,27 @@ def recapture_sheet(output, device, evidence, sibling_cases):
     shutil.rmtree(backup, ignore_errors=True)
 
 
+def ios_codec_folder(output, fixture):
+    return output / fixture.removeprefix("sheet-close-") / "sheet-close"
+
+
+def write_ios_press_bounds(folder, fixture, log):
+    pattern = rf"NSH_SHEET_CLOSE_PRESS {re.escape(fixture)}-light-motion (\d+) (\d+)\b"
+    events = re.findall(pattern, log)
+    if len(events) != 1:
+        raise ValueError(f"Expected one host press bracket for {fixture}")
+    requested, returned = map(int, events[0])
+    before = (folder / "before.png").stat().st_mtime_ns // 1_000_000
+    settled = (folder / "settled.png").stat().st_mtime_ns // 1_000_000
+    if not before <= requested < returned <= settled:
+        raise ValueError(f"Host press bracket is outside the native checkpoints for {fixture}")
+    with (folder / "press-bounds.csv").open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(("event", "host_unix_milliseconds"))
+        writer.writerows((("before-screenshot-file", before), ("press-requested", requested),
+                          ("press-returned", returned), ("settled-screenshot-file", settled)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", required=True, choices=("android", "ios"))
@@ -666,18 +702,27 @@ def main():
     available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
     parser.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
+    parser.add_argument("--ios-sheet-codecs", action="store_true", help="Record fixed iOS Sheet closing with H.264 and HEVC in one build")
     args = parser.parse_args()
+    selected = selected_cases(CASES, args.case)
     output = args.output.resolve() / args.platform
-    output.mkdir(parents=True, exist_ok=True)
+    codecs = {}
+    if args.ios_sheet_codecs:
+        if args.platform != "ios" or selected != ["sheet-close"]:
+            parser.error("--ios-sheet-codecs requires --platform ios --case sheet-close")
+        output /= "sheet-close-codecs"
+        codecs = {f"sheet-close-{codec}": codec for codec in IOS_SHEET_CODECS}
+        selected = list(codecs)
+    output.mkdir(parents=True, exist_ok=not codecs)
     junit = output / "native-test.xml"
     junit.unlink(missing_ok=True)
 
-    selected = selected_cases(CASES, args.case)
+    folders = {case: ios_codec_folder(output, case) if codecs else output / case for case in selected}
     for case in selected:
-        folder = output / case
-        folder.mkdir(exist_ok=True)
+        folder = folders[case]
+        folder.mkdir(parents=True, exist_ok=True)
         if args.platform == "ios":
-            ios_recorder_status(folder).unlink(missing_ok=True)
+            ios_recorder_status(folder, case).unlink(missing_ok=True)
         for marker in folder.glob("region_*.png"):
             marker.unlink()
         for phase in (*PHASES, "ready", "toggling-on", "toggling-off"):
@@ -687,10 +732,19 @@ def main():
             (folder / "nested-ios-release.csv").unlink(missing_ok=True)
 
     # Capture each case independently within the same Native Shell test run.
-    runner = subprocess.Popen([
+    params = [args.platform, args.device, str(output), selected]
+    if codecs:
+        params.append(True)
+    command = [
         sys.executable, str(Path(__file__).resolve()), "--capture",
-        json.dumps([args.platform, args.device, str(output), selected]),
-    ], cwd=ROOT)
+        json.dumps(params),
+    ]
+    if codecs:
+        native_log = output / "native-test.log"
+        with native_log.open("w") as log:
+            runner = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+    else:
+        runner = subprocess.Popen(command, cwd=ROOT)
     recorded = []
     failures = []
     unusable = []
@@ -698,7 +752,7 @@ def main():
     try:
         pending = set(selected)
         while pending:
-            ready = sorted(component for component in pending if (output / component / "ready.png").is_file())
+            ready = sorted(component for component in pending if (folders[component] / "ready.png").is_file())
             if not ready:
                 if runner.poll() is not None:
                     failures.extend(f"{component} never reached its input checkpoint" for component in sorted(pending))
@@ -708,7 +762,8 @@ def main():
             for component in ready:
                 pending.remove(component)
                 try:
-                    raw, start = record(args.platform, args.device, output / component, runner)
+                    raw, start = record(args.platform, args.device, folders[component], runner,
+                                        ios_codec=codecs.get(component, "h264"), ios_fixture=component)
                     recorded.append((component, raw, start))
                 except UnusableRecording as error:
                     unusable.append(f"{component}: {error}")
@@ -730,15 +785,33 @@ def main():
             runner.wait(timeout=30)
         if args.platform == "ios":
             for case in selected:
-                ios_recorder_status(output / case).unlink(missing_ok=True)
+                ios_recorder_status(folders[case], case).unlink(missing_ok=True)
+
+    if codecs:
+        if not passing_motion_junit(junit, selected):
+            failures.append("Expected both iOS Sheet codec fixtures to pass native assertions")
+        log = native_log.read_text(errors="replace")
+        for fixture in selected:
+            try:
+                write_ios_press_bounds(folders[fixture], fixture, log)
+            except (OSError, ValueError) as error:
+                failures.append(f"{fixture}: {error}")
 
     report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
               f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
               "| --- | --- | --- | --- | --- | --- |"]
     motion_counts = {}
     for component, raw, start in recorded:
+        fixture_path = folders[component].relative_to(output).as_posix()
         try:
-            total, changes_by_case = frames(raw, start, args.platform)
+            total, changes_by_case = frames(raw, start, args.platform, require_original_pts=bool(codecs))
+            if codecs:
+                observed_codec = subprocess.check_output([
+                    "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                    "-of", "default=noprint_wrappers=1:nokey=1", str(raw),
+                ], text=True, timeout=15).strip()
+                if observed_codec != codecs[component]:
+                    raise RuntimeError(f"Expected {codecs[component]}, recorded {observed_codec}")
         except UnusableRecording as error:
             unusable.append(f"{component}: {error}")
             continue
@@ -751,7 +824,7 @@ def main():
             if case.startswith("switch-"):
                 measurements = f"[Switch travel]({case}/switch-motion.csv)"
             elif case in ("sheet", "sheet-close"):
-                measurements = f"[Sheet timing]({case}/sheet-timing.csv)"
+                measurements = f"[Sheet timing]({fixture_path}/sheet-timing.csv)"
             elif case == "carousel-last-edge":
                 measurements = "[Last edge before](carousel-last-edge/before.png) · [After](carousel-last-edge/settled.png)"
             elif case == "carousel-nested":
@@ -760,16 +833,28 @@ def main():
                                 f" · [Outer swipe]({case}/settled.png) · [Outer motion]({case}/nested-outer-motion.csv)")
                 if args.platform == "ios":
                     measurements += f" · [Release timing]({case}/nested-ios-release.csv)"
-            report.append(f"| {case} | [Video]({component}/{raw.name}) | "
-                          f"[{total} timestamped frames]({component}/frame-times.csv) | "
-                          f"[Host phase timestamps]({component}/gesture-events.csv) | {changes} | {measurements} |")
+            label = component if codecs else case
+            report.append(f"| {label} | [Video]({fixture_path}/{raw.name}) | "
+                          f"[{total} timestamped frames]({fixture_path}/frame-times.csv) | "
+                          f"[Host phase timestamps]({fixture_path}/gesture-events.csv) | {changes} | {measurements} |")
             if case not in ("switch-reduced", "carousel-last-edge") and changes < 2:
-                failures.append(f"{case} has fewer than two distinct intermediate changes")
+                failures.append(f"{label} has fewer than two distinct intermediate changes")
     report += ["", "Review the recording from the before checkpoint through release and settlement.",
                "Frame CSV times are video presentation timestamps. Phase CSV times are host observations.",
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
+    if codecs:
+        report += ["", "## iOS Sheet closing codec diagnostic", "",
+                   "Both recordings use the same native build and unchanged input and motion checks.",
+                   "Press request and completion are host bounds. They do not share the video clock.",
+                   "[Native test log](native-test.log) · [Native results](native-test.xml)"]
+        for fixture, folder in folders.items():
+            for file, label in (("recorder.log", "recorder log"), ("gesture.mov", "original video"),
+                                ("frame-times.csv", "frame times"), ("press-bounds.csv", "press bounds")):
+                path = folder / file
+                if path.is_file():
+                    report.append(f"- [{fixture} {label}]({path.relative_to(output).as_posix()})")
     selected_batch = set(selected)
     if (args.platform == "android" and sys.platform == "linux"
             and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)
@@ -806,7 +891,7 @@ def main():
         report += ["", "## Capture infrastructure failures", "", *[f"- {failure}" for failure in unusable]]
         print("\n".join(unusable), file=sys.stderr)
     (output / "report.md").write_text("\n".join(report) + "\n")
-    if failures:
+    if failures or (codecs and unusable):
         return 1
     if transport_exit is not None:
         return transport_exit
@@ -815,15 +900,17 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--capture"]:
-        platform, device, root, selected = json.loads(sys.argv[2])
+        platform, device, root, selected, *options = json.loads(sys.argv[2])
+        ios_sheet_codecs = options == [True]
         captures = []
         routes = {case.name: case for case in cases()}
         for key in selected:
-            component, state = CASES[key]
+            component, state = CASES["sheet-close" if ios_sheet_codecs else key]
             route = routes[component]
+            folder = ios_codec_folder(Path(root), key) if ios_sheet_codecs else Path(root) / key
             captures.append((Case(key, route.path, route.label, route.ready, state, True), "phone", "light",
-                             Path(root) / key / "settled.png"))
+                             folder / "settled.png"))
         capture_native(platform, captures, device, motion=True,
-                       junit=Path(root) / "native-test.xml" if platform == "android" else None)
+                       junit=Path(root) / "native-test.xml" if platform == "android" or ios_sheet_codecs else None)
     else:
         raise SystemExit(main())
