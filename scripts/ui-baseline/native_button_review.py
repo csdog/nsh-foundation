@@ -16,6 +16,11 @@ from PIL import Image, ImageChops
 
 
 THEMES = ("light", "dark")
+DEFAULT_IOS_DEVICE = "iPhone 16 Pro Max"
+IOS_RUNTIME_PREFIX = "com.apple.CoreSimulator.SimRuntime.iOS-"
+DEFAULT_IOS_RUNTIME = IOS_RUNTIME_PREFIX + "26-2"
+SIMULATOR_UDID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+SDK_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)+")
 ORIGINALS = {
     f"{theme}-{state}{phase}.png"
     for theme in THEMES
@@ -44,14 +49,21 @@ def resolved_device(platform_name, requested, repo):
     if platform_name == "linux":
         return None
     listed = json.loads(command(["xcrun", "simctl", "list", "-j", "devices", "available"], repo))
+    by_udid = SIMULATOR_UDID.fullmatch(requested) is not None
     matches = [
         {"name": device["name"], "udid": device["udid"], "runtime": runtime}
         for runtime, devices in listed["devices"].items()
+        if runtime.startswith(IOS_RUNTIME_PREFIX)
+        and (requested != DEFAULT_IOS_DEVICE or runtime == DEFAULT_IOS_RUNTIME)
         for device in devices
-        if device.get("isAvailable") and requested in (device["name"], device["udid"])
+        if device.get("isAvailable")
+        and (device["udid"].casefold() == requested.casefold() if by_udid else device["name"] == requested)
     ]
-    check(len(matches) == 1, f"Expected one available iOS simulator for {requested!r}, found {len(matches)}")
-    return matches[0]
+    pinned = " on iOS 26.2" if requested == DEFAULT_IOS_DEVICE else ""
+    check(len(matches) == 1, f"Expected one available iOS simulator for {requested!r}{pinned}, found {len(matches)}")
+    sdk = command(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], repo)
+    check(SDK_VERSION.fullmatch(sdk), f"Unexpected iOS simulator SDK version {sdk!r}")
+    return matches[0] | {"sdk": sdk}
 
 
 def capture_attempt(repo, source, output, platform_name, device):
@@ -95,7 +107,8 @@ def verify_attempt(directory, source, measure):
           "Missing or unsupported platform provenance")
     device = identity["device"]
     if identity["platform"] == "ios":
-        check(isinstance(device, dict) and all(device[key] for key in ("name", "udid", "runtime")),
+        check(isinstance(device, dict) and bool(device["name"]) and SIMULATOR_UDID.fullmatch(device["udid"])
+              and device["runtime"].startswith(IOS_RUNTIME_PREFIX) and SDK_VERSION.fullmatch(device["sdk"]),
               "Missing iOS simulator provenance")
     else:
         check(device is None, "A Linux capture cannot name an iOS simulator")
