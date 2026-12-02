@@ -1,172 +1,67 @@
-name: NSH UI baseline
+name: Package NSH Foundation for Sites
 
 on:
-  pull_request:
-    branches: [main]
-  pull_request_target:
-    branches: [main]
-    types: [closed]
-  push:
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      platform:
-        description: Capture platform
-        type: choice
-        options: [web, linux, windows, android, ios, all]
-        default: web
-      mode:
-        description: Verify, capture, record motion, review or publish a component, or capture a visual fixture
-        type: choice
-        options: [verify, review, capture, motion, component-review, publish, visual-fixture]
-        default: verify
-      case:
-        description: Case names or globs separated by commas for static captures
-        type: string
-      device:
-        description: Device name or serial
-        type: string
-      component:
-        description: Exact component slug for component-review and publish
-        type: string
-      baseline_revision:
-        description: Approved baseline commit SHA (defaults to baseline main)
-        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: ui-baseline-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  SOURCE_SHA: 69c42aab38628ad59cbcc29a626ccc4fca02a5e7
+  NSH_VERSION: v0.7.0
+  NO_HUSKY_HOOKS: 1
 
 jobs:
-  shadcn-form-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference'
+  package:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install the pinned Chromium shell
-        run: npx --yes playwright-core@1.62.0 install --with-deps --only-shell chromium
-      - name: Capture the upstream form states
-        shell: bash
-        run: |
-          lock="$RUNNER_TEMP/shadcn-form-package-lock.json"
-          curl --fail --location --retry 2 --max-time 40 --output "$lock" \
-            https://raw.githubusercontent.com/csdog/nsh-foundation-baselines/53afeaeea6c15aa9f9c68f91bdf31cf80458bbbf/fixtures/dropdown-menu/default-open/shadcn/package-lock.json
-          [[ "$(git hash-object "$lock")" == 7edeffc79960397171a5d578ade2f4e767677f71 ]]
-          NSH_SHADCN_LOCKFILE="$lock" node scripts/ui-baseline/capture_shadcn_form_reference.mjs \
-            "$RUNNER_TEMP/shadcn-form-reference"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shadcn-form-reference
-          path: ${{ runner.temp }}/shadcn-form-reference/
-          if-no-files-found: error
-          retention-days: 7
-
-  plan:
-    if: >-
-      (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
-      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference')
-    runs-on: ubuntu-24.04
-    env:
-      SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
-      MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.mode || 'verify' }}
-      PLATFORM: ${{ inputs.platform || 'web' }}
-      COMPONENT: ${{ inputs.component }}
-      CASE: ${{ inputs.case }}
-      DEVICE: ${{ inputs.device }}
-      BASELINE_REVISION: ${{ inputs.baseline_revision }}
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      count: ${{ steps.plan.outputs.count }}
-      expected: ${{ steps.plan.outputs.expected }}
-      revision: ${{ steps.plan.outputs.revision }}
-      source: ${{ steps.plan.outputs.source }}
-      mode: ${{ steps.plan.outputs.mode }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -r scripts/ui-baseline/requirements.txt
-      - id: plan
-        run: python scripts/ui-baseline/publish.py plan
-
-  capture:
-    needs: plan
-    if: needs.plan.outputs.count != '0'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    uses: ./.github/workflows/capture-ui-baselines.yml
-    with:
-      source_sha: ${{ needs.plan.outputs.source }}
-      baseline_revision: ${{ needs.plan.outputs.revision }}
-      platform: ${{ matrix.platform }}
-      mode: ${{ matrix.mode }}
-      case: ${{ matrix.case }}
-      component: ${{ matrix.component }}
-      device: ${{ matrix.device }}
-      artifact_suffix: ${{ matrix.suffix }}
-
-  prepare-publication:
-    if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
-    needs: [plan, capture]
-    runs-on: ubuntu-24.04
-    env:
-      EXPECTED: ${{ needs.plan.outputs.expected }}
-      REVISION: ${{ needs.plan.outputs.revision }}
-      SOURCE_SHA: ${{ needs.plan.outputs.source }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.source }}
-          persist-credentials: false
-          path: source
-      - uses: actions/checkout@v4
-        with:
-          repository: csdog/nsh-foundation-baselines
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-          path: baselines
-          submodules: true
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: '*-ui-report-*'
-          path: ${{ runner.temp }}/baseline-reports
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
-      - name: Validate and stage the approved candidates
-        env:
-          REPORTS: ${{ runner.temp }}/baseline-reports
-        working-directory: baselines
+      - name: Install the pinned Web toolchain
+        shell: bash
         run: |
-          python ../source/scripts/ui-baseline/publish.py publish
-          git diff --cached --binary > "${{ runner.temp }}/baseline.patch"
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          sudo apt-get update
+          sudo apt-get install -y clang llvm
+          cd "$RUNNER_TEMP"
+          asset="nsh-linux-$(uname -m).tar.gz"
+          release="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
+          for file in "$asset" "$asset.sha256"; do
+            curl -fsSL --retry 3 --retry-all-errors "$release/$file?sites=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o "$file"
+          done
+          sha256sum -c "$asset.sha256"
+          tar -xzf "$asset"
+          "$RUNNER_TEMP/nsh/bin/nsh" --version
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - name: Build and package the approved source
+        shell: bash
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          scripts/docs-web.sh
+          test -s dist/nsh-foundation/index.html
+          stage="$RUNNER_TEMP/nsh-sites"
+          mkdir -p "$stage/.openai" "$stage/dist"
+          cp .openai/hosting.json "$stage/.openai/hosting.json"
+          cp -a dist/nsh-foundation/. "$stage/dist/"
+          cmp .openai/hosting.json "$stage/.openai/hosting.json"
+          tar -C "$stage" -cf "$RUNNER_TEMP/nsh-foundation-sites.tar" .openai/hosting.json dist
+          git rev-parse HEAD > "$RUNNER_TEMP/nsh-foundation-source.txt"
+          cd "$RUNNER_TEMP"
+          sha256sum nsh-foundation-sites.tar > nsh-foundation-sites.tar.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: baseline-publication-patch
-          path: ${{ runner.temp }}/baseline.patch
+          name: nsh-foundation-sites-69c42aa
+          path: |
+            ${{ runner.temp }}/nsh-foundation-sites.tar
+            ${{ runner.temp }}/nsh-foundation-sites.tar.sha256
+            ${{ runner.temp }}/nsh-foundation-source.txt
           if-no-files-found: error
-
-  publish:
-    needs: [plan, prepare-publication]
-    uses: ./.github/workflows/publish-ui-baseline-patch.yml
-    with:
-      source_sha: ${{ needs.plan.outputs.source }}
-      title: Publish NSH UI baselines
-    secrets:
-      baseline_token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+          retention-days: 7
