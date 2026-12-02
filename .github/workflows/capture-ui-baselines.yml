@@ -145,6 +145,14 @@ jobs:
           VISUAL_CASE: ${{ inputs.case }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
+          if [[ "$VISUAL_CASE" == web-form-interactions ]]; then
+            [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+            jq '.entry = "apps/docs/tests/ui-visual-form-states.tsx"' nsh.json > fixture-nsh.json
+            mv fixture-nsh.json nsh.json
+            scripts/docs-web.sh package --target web --out target/ui-fixture-package
+            exec python -B scripts/ui-baseline/visual_fixture_web_forms.py \
+              --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web
+          fi
           [[ "$VISUAL_CASE" == dropdown-menu-default-open || "$VISUAL_CASE" == dropdown-menu-default-motion ]]
           # Keep the root app ID, Rust module, and assets when packaging the fixture entry.
           jq '.entry = "apps/docs/tests/ui-visual-dropdown-menu.tsx"' nsh.json > fixture-nsh.json
@@ -163,7 +171,7 @@ jobs:
           fi
           python scripts/ui-baseline/visual_fixture_web.py --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web
       - name: Capture the pinned shadcn fixture on the same canvas
-        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture' && inputs.case != 'dropdown-menu-default-motion'
+        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture' && inputs.case == 'dropdown-menu-default-open'
         working-directory: source
         run: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs target/ui-visual-fixture/web
       - uses: android-actions/setup-android@v3
