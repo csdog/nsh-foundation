@@ -47,12 +47,15 @@ jobs:
       && inputs.platform == 'ios' && inputs.mode == 'motion'
       && ((github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preflight' && inputs.case == 'ios-sim-video-preflight')
         || (github.ref == 'refs/heads/baseline-ios-sheet-simvideo-standard-set' && inputs.case == 'ios-sim-video-standard-set-preflight')
-        || (github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preseeded' && inputs.case == 'ios-sim-video-preseeded-preflight'))
+        || ((github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preseeded'
+          || github.ref == 'refs/heads/baseline-ios-sheet-simvideo-ios18-control')
+          && inputs.case == 'ios-sim-video-preseeded-preflight'))
     runs-on: macos-15
     timeout-minutes: 17
     env:
       DEVELOPER_DIR: ${{ inputs.case != 'ios-sim-video-preseeded-preflight' && '/Applications/Xcode_26.2.app/Contents/Developer' || '' }}
       PREFLIGHT_CASE: ${{ inputs.case }}
+      PREFLIGHT_DEVICE: ${{ inputs.device }}
     steps:
       - name: Initialize recorder preflight evidence
         shell: bash
@@ -84,6 +87,10 @@ jobs:
           fi
           if [[ "$PREFLIGHT_CASE" == ios-sim-video-preseeded-preflight ]]; then
             unset DEVELOPER_DIR
+            if [[ -n "$PREFLIGHT_DEVICE" && "$PREFLIGHT_DEVICE" != 18.5 ]]; then
+              echo '::error::The preseeded recorder accepts only an empty device input or the exact iOS 18.5 control.'
+              exit 1
+            fi
           elif [[ ! -d "$DEVELOPER_DIR" ]]; then
             echo "::error::The requested Xcode developer directory is missing: $DEVELOPER_DIR"
             exit 1
@@ -118,7 +125,11 @@ jobs:
           fi
 
           if [[ "$PREFLIGHT_CASE" == ios-sim-video-preseeded-preflight ]]; then
-            python -B scripts/ui-baseline/ios_simvideo_stock_preflight.py --output "$evidence"
+            args=(--output "$evidence")
+            if [[ -n "$PREFLIGHT_DEVICE" ]]; then
+              args+=(--runtime "$PREFLIGHT_DEVICE")
+            fi
+            python -B scripts/ui-baseline/ios_simvideo_stock_preflight.py "${args[@]}"
             exit
           fi
 

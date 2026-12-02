@@ -25,24 +25,28 @@ from ios_simvideo_preflight import (
 
 MODEL = "iPhone 16 Pro Max"
 IOS_RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-"
+CONTROL_RUNTIME = "18.5"
 SIMCTL = ("xcrun", "simctl")
 STOCK_APPS = (("calendar", "com.apple.mobilecal"), ("settings", "com.apple.Preferences"))
 IDB_URL = "https://github.com/meta/idb/releases/download/v1.8.0/idb-companion.macos-arm64.tar.gz"
 
 
-def stock_device(catalog):
+def stock_device(catalog, requested_runtime=None):
+    if requested_runtime not in (None, CONTROL_RUNTIME):
+        raise ValueError(f"Unsupported preseeded simulator control runtime: {requested_runtime}")
+    exact = IOS_RUNTIME + CONTROL_RUNTIME.replace(".", "-") if requested_runtime else None
     devices = [(runtime, item) for runtime, items in catalog["devices"].items()
-               if runtime.startswith(IOS_RUNTIME)
+               if runtime.startswith(IOS_RUNTIME) and (exact is None or runtime == exact)
                for item in items if item["name"] == MODEL and item.get("isAvailable")
                and item.get("deviceTypeIdentifier") == DEVICE_TYPE]
     if not devices:
-        raise ValueError(f"No preinstalled {MODEL} simulator is available")
+        raise ValueError(f"No preinstalled {MODEL} simulator is available for {requested_runtime or 'the default selection'}")
     # The runner's stock catalog can contain the same model on several runtimes.
     newest = max(tuple(map(int, runtime.removeprefix(IOS_RUNTIME).split("-"))) for runtime, _ in devices)
     latest = [(runtime, item) for runtime, item in devices
               if tuple(map(int, runtime.removeprefix(IOS_RUNTIME).split("-"))) == newest]
     if len(latest) != 1 or UDID.fullmatch(latest[0][1]["udid"]) is None:
-        raise ValueError("The newest preinstalled simulator does not identify one unique UDID")
+        raise ValueError("The selected preinstalled simulator does not identify one unique UDID")
     return latest[0]
 
 
@@ -158,16 +162,20 @@ def record(device, output, evidence, codec, tool=None):
                 "sha256": {path.name: digest(path) for path in (raw, calendar, settings)}}
 
 
-def preflight(output, evidence):
+def preflight(output, evidence, requested_runtime=None):
     if (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
             or os.environ.get("RUNNER_OS") != "macOS" or os.environ.get("RUNNER_ARCH") != "ARM64"
             or platform.system() != "Darwin"
             or platform.machine() != "arm64" or os.environ.get("DEVELOPER_DIR")):
         raise ValueError("Use the default toolchain on a disposable GitHub-hosted macOS ARM64 runner")
     evidence["xcode"] = command(["xcrun", "xcodebuild", "-version"], 20)
+    if requested_runtime:
+        evidence["requested_runtime"] = requested_runtime
+        if evidence["xcode"] != "Xcode 16.4\nBuild version 16F6":
+            raise ValueError("The iOS 18.5 capability control requires the default Xcode 16.4 (16F6)")
     catalog = simulator_command(evidence, "list-preinstalled-devices", [*SIMCTL, "list", "devices", "available", "--json"], 45)
     (output / "preinstalled-devices.json").write_text(catalog + "\n")
-    runtime, selected = stock_device(json.loads(catalog))
+    runtime, selected = stock_device(json.loads(catalog), requested_runtime)
     device = selected["udid"]
     evidence.update(runtime=runtime, device_type=DEVICE_TYPE, simulator_udid=device, model=MODEL)
     if selected["state"] != "Booted":
@@ -199,6 +207,7 @@ def preflight(output, evidence):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--runtime", choices=(CONTROL_RUNTIME,), help="Use the exact iOS 18.5 capability control")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     evidence = {"status": "unverified", "scope": "stock recorder capability only",
@@ -206,7 +215,7 @@ def main():
                 "idb_archive_sha256": ARCHIVE_SHA, "idb_binary_sha256": BINARY_SHA,
                 "pts_clock": "original recorder media PTS", "compositor_pts": "unavailable"}
     try:
-        preflight(args.output.resolve(), evidence)
+        preflight(args.output.resolve(), evidence, args.runtime)
         evidence["status"] = "stock-controls-observed"
     except (OSError, ValueError, TypeError, KeyError, struct.error, tarfile.TarError, subprocess.SubprocessError) as error:
         evidence["reason"] = str(error)
