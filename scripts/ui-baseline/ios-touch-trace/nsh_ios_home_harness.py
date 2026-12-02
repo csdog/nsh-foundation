@@ -126,7 +126,7 @@ def host_identity(resolved):
     return {"pid": resolved["pid"], **{key: resolved["identity"][key] for key in ("window", "scene")}}
 
 
-def check_junit(path):
+def check_junit(path, modes=MODES):
     root = ET.parse(path).getroot()
     if root.tag != "testsuites" or len(root) != 1 or root[0].tag != "testsuite":
         raise ValueError("Expected one native JUnit suite for the paired pilot")
@@ -134,7 +134,7 @@ def check_junit(path):
     suite = root[0]
     if not all(root.get(key) == suite.get(key) == value for key, value in counts.items()):
         raise ValueError("The native JUnit suite did not positively pass both cases")
-    expected = {f"ios-carousel-touch-{mode}" for mode in MODES}
+    expected = {f"ios-carousel-touch-{mode}" for mode in modes}
     if len(suite) != 2 or {case.get("name") for case in suite} != expected or any(
         case.tag != "testcase" or len(case) for case in suite
     ):
@@ -275,7 +275,7 @@ class Harness:
         print(f"iOS Carousel Home: waiting for Cargo, {entry['remaining_s']:.0f}s left, {size} log bytes"
               + (f" ({status})" if status else ""), flush=True)
 
-    def archive(self, trial):
+    def archive(self, trial, *, finalize=True):
         self.wait("waiting for restored Carousel", 30, lambda: complete_png(trial.folder / "restored.png"),
                   live=(self.nsh, trial.recorder))
         held_difference(trial.before.read_bytes(), complete_png(trial.folder / "held.png"), trial.crop)
@@ -298,11 +298,12 @@ class Harness:
         publish_file(trial.folder / "recording-status.json", json.dumps({
             "movie_frames": total, "recorder_exit": trial.recorder.returncode,
         }).encode())
-        publish_file(trial.finalize_marker, b"archived")
+        if finalize:
+            publish_file(trial.finalize_marker, b"archived")
         self.milestone("trial-archived", trial=trial.mode, frames=total)
         return result
 
-    def config(self, info):
+    def config(self, info, modes=MODES):
         root = self.project / ".nsh"
         run_id = info["run_id"]
         files = root / f"ios-carousel-home-{run_id}"
@@ -311,7 +312,7 @@ class Harness:
         shutil.copyfile(SOURCE / "NSHCarouselTouch.native.ts", driver)
         shutil.copyfile(SOURCE / "ios-carousel-pilot-fixture.tsx", files / "ios-carousel-pilot-fixture.tsx")
         entries = []
-        for mode in MODES:
+        for mode in modes:
             folder = self.output / mode
             folder.mkdir()
             record = root / f"ios-carousel-record-{run_id}-{mode}.txt"
@@ -322,17 +323,20 @@ class Harness:
         (files / "ios-carousel-touch-case.ts").write_text("export const trials = " + json.dumps(entries) + " as const;\n")
         return driver.relative_to(self.project)
 
-    def announce(self, info):
-        self.coordinator = Path(info["run_dir"])
-        driver = self.config(info)
+    def start_native(self, driver):
         first_boot_deadline = time.monotonic() + FIRST_BOOT_LIMIT
         self.nsh = capture_command([
             "bash", "scripts/docs-web.sh", "test", str(driver), "--target", "ios",
             "--device", self.udid, "--junit", str(self.junit), "-v",
         ], self.native_log, cwd=self.project)
         self.milestone("native-command-started", first_boot_limit_s=FIRST_BOOT_LIMIT)
-        lift, interruption = (self.trials[mode] for mode in MODES)
         self.wait_for_first_build(first_boot_deadline)
+        return first_boot_deadline
+
+    def announce(self, info):
+        self.coordinator = Path(info["run_dir"])
+        first_boot_deadline = self.start_native(self.config(info))
+        lift, interruption = (self.trials[mode] for mode in MODES)
         self.ready_recorder(lift, min(FIRST_GEOMETRY_LIMIT, first_boot_deadline - time.monotonic()))
         publish_file(lift.record_marker, b"recording")
         self.lift = self.archive(lift)

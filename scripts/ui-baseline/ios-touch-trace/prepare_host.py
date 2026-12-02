@@ -19,6 +19,7 @@ SOURCE = f"{CRATE}-{VERSION}"
 REVISION = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 ARCHIVE_SHA = "a0753429c805d2f04fa826668702aadb484a4f4c77439f3ef6e90a62006fc6ff"
 PATCH_SHA = "a7114e174ad3460dbf276400bcf66a729d40af89d5776166c2b7e262af7e0d1f"
+FOREGROUND_PATCH_SHA = "3dbbb38ec9e044b07f661041372bca3657100b9c44ccc3f61148ac6b60aabaae"
 LIFECYCLE_PATCH_SHA = "d95cf45cf6c3addc56dcbd0272319796669f39deb7ed390c90a0de3519c51112"
 ORIGINALS = {
     "src/app.rs": "e13e35a3a044e6b5e4ed3528dbbe177c501a014cad80e132a790e64c40f1fbae",
@@ -81,13 +82,16 @@ def prepare(session, project, cargo, archive, patches):
                            input=patch, cwd=crate, check=True)
     config = session / "patch.toml"
     config.write_text(f"[patch.crates-io]\n{CRATE} = {{ path = {json.dumps(str(crate), ensure_ascii=False)} }}\n")
+    witnessed = ("src/agent.rs", "src/foreground_pan.rs") if len(patches) == 3 else ()
     state = {
         "cargo": str(cargo), "config": str(config), "crate": str(crate),
         "workspace": str(project / ".nsh/rust/Cargo.toml"),
-        "files": {name: digest((crate / name).read_bytes()) for name in ORIGINALS},
+        "files": {name: digest((crate / name).read_bytes()) for name in (*ORIGINALS, *witnessed)},
         "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA, "lifecycle_patch_sha256": LIFECYCLE_PATCH_SHA,
         "source_revision": REVISION,
     }
+    if witnessed:
+        state["foreground_patch_sha256"] = FOREGROUND_PATCH_SHA
     (session / "state.json").write_text(json.dumps(state) + "\n")
     (session / "cargo").symlink_to(Path(__file__).resolve())
 
@@ -164,6 +168,8 @@ def cargo_wrapper(args):
     receipt = {"host": host_name, "target": target, "platform_package_id": package_id,
                "source_revision": REVISION, "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA,
                "lifecycle_patch_sha256": LIFECYCLE_PATCH_SHA}
+    if "foreground_patch_sha256" in state:
+        receipt["foreground_patch_sha256"] = state["foreground_patch_sha256"]
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
     print(f"NSH iOS diagnostic host verified: {host_name} [{package_id}]", file=sys.stderr)
 
@@ -173,6 +179,7 @@ def main():
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--patch", type=Path, default=Path(__file__).with_name("nsh-0.7.0-window-touch.patch"))
     parser.add_argument("--lifecycle-patch", type=Path, default=Path(__file__).with_name("nsh-0.7.0-scene-lifecycle.patch"))
+    parser.add_argument("--foreground-pan", action="store_true", help="Stage the optional simulator pan witness")
     parser.add_argument("--check", action="store_true", help="Check published inputs without extracting or running")
     parser.add_argument("--project", type=Path)
     parser.add_argument("--cargo", default="cargo")
@@ -180,10 +187,15 @@ def main():
     parser.add_argument("command", nargs=argparse.REMAINDER)
     opts = parser.parse_args()
     archive, patches = verified_inputs(opts.archive, opts.patch, opts.lifecycle_patch)
+    if opts.foreground_pan:
+        foreground = Path(__file__).with_name("nsh-0.7.0-foreground-pan.patch").read_bytes()
+        check_digest(foreground, FOREGROUND_PATCH_SHA, "UIKit foreground pan patch")
+        patches += (foreground,)
     if opts.check:
         if opts.command:
             parser.error("--check accepts no command")
-        print(f"Verified {SOURCE} {REVISION}, three source files and both diagnostic patches")
+        suffix = ", plus the foreground pan witness patch" if opts.foreground_pan else ""
+        print(f"Verified {SOURCE} {REVISION}, three source files and both diagnostic patches{suffix}")
         return
     command = opts.command[1:] if opts.command[:1] == ["--"] else opts.command
     if not opts.project or not command:
@@ -201,6 +213,8 @@ def main():
         session = Path(directory).resolve()
         prepare(session, project, real_cargo, archive, patches)
         env = dict(os.environ, CARGO=str(session / "cargo"), SIMCTL_CHILD_NSH_IOS_TOUCH_TRACE_DIR="temp")
+        if opts.foreground_pan:
+            env["SIMCTL_CHILD_NSH_IOS_FOREGROUND_PAN"] = "1"
         subprocess.run(command, cwd=project, env=env, check=True)
         receipt = session / "host-build.json"
         if not receipt.is_file():

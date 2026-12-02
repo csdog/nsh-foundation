@@ -19,7 +19,7 @@ async function waitForHost(name: string, phase: string) {
 
 for (const { mode, output, recordMarker, finalizeMarker, resumeMarker } of trials) {
   test(`ios-carousel-touch-${mode}`, async () => {
-    if (mode !== "lift" && mode !== "interruption") throw new Error("Choose one iOS touch trial");
+    if (mode !== "lift" && mode !== "interruption" && mode !== "foreground-pan") throw new Error("Choose one iOS touch trial");
     const app = await open("./ios-carousel-pilot-fixture.tsx", {
       locale: "en-US",
       colorScheme: "light",
@@ -50,7 +50,29 @@ for (const { mode, output, recordMarker, finalizeMarker, resumeMarker } of trial
     await app.screenshot(`${output}/before_${geometry}.png`);
     await waitForHost(recordMarker, "recording");
 
+    const frameRestored = async () => {
+      await app.waitUntil(() => {
+        const resting = app.layout(first);
+        return Boolean(resting && !resting.hidden && !resting.clipped
+          && Math.abs(resting.x - slide.x) <= 2 && Math.abs(resting.y - slide.y) <= 2
+          && !app.enabled(previous));
+      });
+      await app.screenshot(`${output}/restored.png`);
+    };
     await app.dragAndHold(mountain, { x: -distance });
+    if (mode === "foreground-pan") {
+      try {
+        // The SDK hook requests pan cancellation only after producing these PNG bytes.
+        await app.screenshot(`${output}/held.png`);
+        await app.wait(800);
+        await frameRestored();
+        await waitForHost(finalizeMarker, "archived");
+      } finally {
+        // The recording and original touch trace have been archived before cleanup.
+        await app.drop();
+      }
+      return;
+    }
     if (mode === "lift") {
       try {
         await app.screenshot(`${output}/held.png`);
@@ -63,13 +85,7 @@ for (const { mode, output, recordMarker, finalizeMarker, resumeMarker } of trial
       // UIKit owns the interrupted touch; an injected Up would invalidate the evidence.
       await waitForHost(resumeMarker, "foreground-observed");
     }
-    await app.waitUntil(() => {
-      const resting = app.layout(first);
-      return Boolean(resting && !resting.hidden && !resting.clipped
-        && Math.abs(resting.x - slide.x) <= 2 && Math.abs(resting.y - slide.y) <= 2
-        && !app.enabled(previous));
-    });
-    await app.screenshot(`${output}/restored.png`);
+    await frameRestored();
     // Keep this process alive while the host stops the recorder and copies raw traces.
     await waitForHost(finalizeMarker, "archived");
   }, 145_000);

@@ -1,0 +1,301 @@
+--- a/src/agent.rs
++++ b/src/agent.rs
+@@ -884,6 +884,15 @@
+
+     fn screenshot(&self) -> Result<Vec<u8>, String> {
+-        self.on_main(|_, window| synth::screenshot(window))
+-            .unwrap_or_else(|| Err("the window is gone".into()))
++        #[cfg(target_abi = "sim")]
++        let held = self.held.lock().unwrap().is_some();
++        self.on_main(|_, window| {
++            let png = synth::screenshot(window);
++            #[cfg(target_abi = "sim")]
++            if held && png.is_ok() {
++                crate::touch::diagnostic_window::witness_screenshot(window);
++            }
++            png
++        })
++        .unwrap_or_else(|| Err("the window is gone".into()))
+     }
+
+--- a/src/touch.rs
++++ b/src/touch.rs
+@@ -627,4 +627,8 @@
+ }
+
++#[cfg(target_abi = "sim")]
++#[path = "foreground_pan.rs"]
++mod foreground_pan;
++
+ // A passive observer for the diagnostic standalone simulator window. The
+ // production TouchTracker never has to be attached for these raw UIKit rows.
+@@ -646,4 +650,5 @@
+     pub(crate) struct WindowIvars {
+         trace: RefCell<Option<Trace>>,
++        foreground: Option<super::foreground_pan::Probe>,
+     }
+
+@@ -670,10 +675,24 @@
+                     }
+                 }
++                if let Some(probe) = &self.ivars().foreground {
++                    probe.observe(window, event, false);
++                }
+                 // SAFETY: UIWindow implements this selector with the UIEvent
+                 // argument supplied by UIKit. Forward once, without mutation.
+                 let _: () = unsafe { msg_send![super(self), sendEvent: event] };
++                if let Some(probe) = &self.ivars().foreground {
++                    probe.observe(window, event, true);
++                }
+             }
+         }
+     );
++
++    pub(crate) fn witness_screenshot(window: &UIWindow) {
++        if let Some(window) = window.downcast_ref::<TouchTraceWindow>()
++            && let Some(probe) = &window.ivars().foreground
++        {
++            probe.captured(window);
++        }
++    }
+
+     pub(crate) fn create(
+@@ -715,4 +734,5 @@
+         let window = TouchTraceWindow::alloc(mtm).set_ivars(WindowIvars {
+             trace: RefCell::new(Some(trace)),
++            foreground: super::foreground_pan::Probe::new(),
+         });
+         // SAFETY: UIWindow's initializer for the scene passed to the actual
+--- /dev/null
++++ b/src/foreground_pan.rs
+@@ -0,0 +1,230 @@
++//! Simulator-only foreground witness for the stock Carousel scroll pan.
++use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel};
++use objc2_ui_kit::{
++    UIEvent, UIEventType, UIGestureRecognizerState, UIPanGestureRecognizer, UISceneActivationState,
++    UIScrollView, UITouchPhase, UIWindow,
++};
++use serde_json::json;
++use std::{
++    cell::{Cell, RefCell},
++    fs::File,
++    io::Write,
++};
++
++struct Contact {
++    touch: usize,
++    scroll: Retained<UIScrollView>,
++    window: usize,
++    scene: usize,
++    before: f64,
++}
++
++impl Contact {
++    fn write(&self, mut file: &File, phase: &str, pan: &UIPanGestureRecognizer) -> bool {
++        let rect = self.scroll.convertRect_toView(
++            self.scroll.bounds(),
++            self.scroll.window().as_deref().map(|w| &**w),
++        );
++        writeln!(
++            file,
++            "{}",
++            json!({
++                "pid": std::process::id(), "phase": phase,
++                "window": self.window, "scene": self.scene, "touch": self.touch,
++                "scroll": Retained::as_ptr(&self.scroll) as usize,
++                "pan": pan as *const UIPanGestureRecognizer as usize,
++                "ca_s": objc2_quartz_core::CACurrentMediaTime(),
++                "x": self.scroll.contentOffset().x, "y": self.scroll.contentOffset().y,
++                "rect": [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height],
++                "state": pan.state().0, "dragging": self.scroll.isDragging()
++            })
++        )
++        .is_ok()
++    }
++
++    fn matches(&self, window: &UIWindow) -> bool {
++        window as *const UIWindow as usize == self.window
++            && window.isKeyWindow()
++            && window.windowScene().is_some_and(|scene| {
++                Retained::as_ptr(&scene) as usize == self.scene
++                    && scene.activationState() == UISceneActivationState::ForegroundActive
++            })
++            && self
++                .scroll
++                .window()
++                .is_some_and(|owned| std::ptr::eq(&*owned, window))
++    }
++}
++
++struct TargetIvars {
++    contact: RetainedProbeContact,
++    file: File,
++}
++
++type RetainedProbeContact = std::rc::Rc<Contact>;
++
++define_class!(
++    #[unsafe(super(objc2_foundation::NSObject))]
++    #[thread_kind = MainThreadOnly]
++    #[ivars = TargetIvars]
++    struct PanObserver;
++
++    impl PanObserver {
++        #[unsafe(method(witnessPanChanged:))]
++        fn changed(&self, pan: &UIPanGestureRecognizer) {
++            let state = self.ivars();
++            if pan.state() == UIGestureRecognizerState::Cancelled
++                && std::ptr::eq(&*state.contact.scroll.panGestureRecognizer(), pan)
++                && state.contact.scroll.window().is_some_and(|window| state.contact.matches(&window))
++            {
++                state.contact.write(&state.file, "cancelled", pan);
++            }
++        }
++    }
++);
++
++pub(super) struct Probe {
++    file: File,
++    contact: RefCell<Option<RetainedProbeContact>>,
++    observer: RefCell<Option<Retained<PanObserver>>>,
++    began: Cell<bool>,
++    requested: Cell<bool>,
++    restored: Cell<bool>,
++}
++
++impl Probe {
++    pub(super) fn new() -> Option<Self> {
++        if std::env::var("NSH_IOS_FOREGROUND_PAN").as_deref() != Ok("1") {
++            return None;
++        }
++        let path = std::env::temp_dir().join(format!(
++            "nsh-ios-foreground-pan-{}.jsonl",
++            std::process::id()
++        ));
++        let file = File::options()
++            .write(true)
++            .create_new(true)
++            .open(path)
++            .ok()?;
++        Some(Self {
++            file,
++            contact: RefCell::new(None),
++            observer: RefCell::new(None),
++            began: Cell::new(false),
++            requested: Cell::new(false),
++            restored: Cell::new(false),
++        })
++    }
++
++    pub(super) fn observe(&self, window: &UIWindow, event: &UIEvent, delivered: bool) {
++        if event.r#type() != UIEventType::Touches {
++            return;
++        }
++        let Some(touches) = event.touchesForWindow(window) else {
++            return;
++        };
++        if touches.count() != 1 {
++            return;
++        }
++        let Some(touch) = touches.anyObject() else {
++            return;
++        };
++        if !touch
++            .window()
++            .is_some_and(|owned| std::ptr::eq(&*owned, window))
++        {
++            return;
++        }
++        let identity = Retained::as_ptr(&touch) as usize;
++        if delivered {
++            if matches!(touch.phase(), UITouchPhase::Ended | UITouchPhase::Cancelled)
++                && self
++                    .contact
++                    .borrow()
++                    .as_ref()
++                    .is_some_and(|c| c.touch == identity)
++            {
++                if let Some(observer) = self.observer.borrow_mut().take() {
++                    let pan = observer.ivars().contact.scroll.panGestureRecognizer();
++                    // The observer was registered with this exact pan and action.
++                    unsafe {
++                        pan.removeTarget_action(Some(&observer), Some(sel!(witnessPanChanged:)))
++                    };
++                    pan.setEnabled(true);
++                }
++                self.contact.borrow_mut().take();
++            }
++            return;
++        }
++        if touch.phase() != UITouchPhase::Began || self.began.replace(true) {
++            return;
++        }
++        let Some(scene) = window.windowScene() else {
++            return;
++        };
++        let mut view = touch.view();
++        let mut selected = None;
++        while let Some(ancestor) = view {
++            view = ancestor.superview();
++            if let Some(scroll) = ancestor.downcast_ref::<UIScrollView>()
++                && scroll.contentSize().width > scroll.bounds().size.width
++            {
++                if selected.is_some() {
++                    return;
++                }
++                selected = Some(scroll.retain());
++            }
++        }
++        let Some(scroll) = selected else { return };
++        let before = scroll.contentOffset().x;
++        let contact = std::rc::Rc::new(Contact {
++            touch: identity,
++            scroll,
++            window: window as *const UIWindow as usize,
++            scene: Retained::as_ptr(&scene) as usize,
++            before,
++        });
++        let pan = contact.scroll.panGestureRecognizer();
++        if contact.matches(window) && contact.write(&self.file, "began", &pan) {
++            self.contact.replace(Some(contact));
++        }
++    }
++
++    pub(super) fn captured(&self, window: &UIWindow) {
++        let Some(contact) = self.contact.borrow().clone() else {
++            return;
++        };
++        let pan = contact.scroll.panGestureRecognizer();
++        if !contact.matches(window) {
++            return;
++        }
++        if self.requested.get() {
++            if !self.restored.replace(true) {
++                contact.write(&self.file, "restored", &pan);
++            }
++            return;
++        }
++        self.requested.set(true);
++        if !contact.scroll.isDragging()
++            || !pan.isEnabled()
++            || pan.numberOfTouches() != 1
++            || !matches!(
++                pan.state(),
++                UIGestureRecognizerState::Began | UIGestureRecognizerState::Changed
++            )
++            || contact.scroll.contentOffset().x - contact.before < 4.0
++            || !contact.write(&self.file, "request", &pan)
++        {
++            return;
++        }
++        let Ok(file) = self.file.try_clone() else {
++            return;
++        };
++        let observer = PanObserver::alloc(window.mtm()).set_ivars(TargetIvars { contact, file });
++        // NSObject initialization and public UIKit target-action for the exact stock pan.
++        let observer: Retained<PanObserver> = unsafe { msg_send![super(observer), init] };
++        unsafe { pan.addTarget_action(&observer, sel!(witnessPanChanged:)) };
++        self.observer.replace(Some(observer));
++        pan.setEnabled(false);
++    }
++}
