@@ -1,8 +1,10 @@
 """Focused archive-structure and bounded-decoder checks for the offline verifier."""
 
 from io import BytesIO
+from hashlib import sha256
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import unittest
@@ -10,9 +12,11 @@ from unittest.mock import patch
 import warnings
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
+from zlib import crc32
 
 from PIL import Image
 
+from android_drawer_input_trace import Window
 import verify_android_drawer_cancel as verifier
 
 
@@ -38,6 +42,53 @@ def native_junit():
 
 
 class VerifyDrawerCancelTest(unittest.TestCase):
+    def test_valid_archive_member_with_oversized_png_does_not_change_core_verdict(self):
+        for extent, error in ((100_000, Image.DecompressionBombError), (10_000, Image.DecompressionBombWarning)):
+            with self.subTest(extent=extent), warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                self.check_oversized_png_does_not_change_core_verdict(extent, error)
+
+    def check_oversized_png_does_not_change_core_verdict(self, extent, error):
+        original = BytesIO()
+        Image.new("RGB", (2, 3)).save(original, "PNG")
+        header = bytearray(original.getvalue())
+        # Keep a valid PNG header CRC without allocating the claimed pixel data.
+        struct.pack_into(">II", header, 16, extent, extent)
+        struct.pack_into(">I", header, 29, crc32(header[12:29]))
+        archive_bytes = bytes(header)
+        with self.assertRaises(error):
+            Image.open(BytesIO(archive_bytes))
+
+        png, receipt = verifier.PLATEAU_FILES
+        with ZipFile(packed([(png, archive_bytes)])) as archive:
+            companion = verifier.read_member(archive, verifier.archive_members(archive), png)
+        core = {"windows-before.log": b"window", "windows-after.log": b"window",
+                "held-display.json": b'{"capture_start_ns":1600000000,"capture_end_ns":1680000000}',
+                "input.pftrace": b"trace", "instrumentation.log": (
+                    b"INSTRUMENTATION_RESULT: plateauFile=run-probe-cancel-plateau.png\n"
+                    b"INSTRUMENTATION_RESULT: plateauCaptureStartBootNs=1800000000\n"
+                    b"INSTRUMENTATION_RESULT: plateauCaptureEndBootNs=1900000000\n")}
+        trial = {"hold_plateau": {"quiet_dwell_ms": 600, "capture_gap_ms": 120},
+                 "display_pixels": (2, 3), "touch_pixels": (1, 1), "delta_y_pixels": 1}
+        plateau = {png: companion, receipt: json.dumps({"clock": "CLOCK_BOOTTIME", "image": png,
+                   "capture_start_ns": 1_800_000_000, "capture_end_ns": 1_900_000_000}).encode()}
+        events = [{"finished_boot_ns": 1_000_000_000}, {"dispatch_monotonic_ns": 2_000_000_000}]
+        video = {"clock": {"status": "verified"}}
+        core_hashes = {name: sha256(raw).hexdigest() for name, raw in core.items()}
+        report = {"sha256": core_hashes}
+        with (patch.object(verifier, "window_snapshot", return_value=(Window("window", 1, 2, 3), [])),
+              patch.object(verifier, "injector_events"),
+              patch.object(verifier, "verify_input", return_value=(events, (0, 0))),
+              patch.object(verifier, "original_poses", return_value=({}, (0, 0, 2, 3), 100, 101)),
+              patch.object(verifier, "inspect_video", return_value=video) as inspect_video):
+            verifier.verify_trial(core, trial, "cancel", "run-probe", report, plateau=plateau)
+        inspect_video.assert_called_once()
+        self.assertEqual(report["status"], "verified")
+        self.assertEqual(report["sha256"], core_hashes)
+        self.assertEqual(report["hold_plateau"]["status"], "unverified")
+        self.assertIn("pixels", report["hold_plateau"]["reason"])
+        self.assertEqual(report["hold_plateau"]["sha256"][png], sha256(archive_bytes).hexdigest())
+
     def test_supplemental_hold_requires_independent_clocks_and_same_original_pose(self):
         roi = (0, 1, 2, 3)
         expected = Image.new("RGB", (2, 3), "white")

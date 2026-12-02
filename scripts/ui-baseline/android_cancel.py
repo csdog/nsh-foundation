@@ -137,7 +137,7 @@ def collect_held_display(adb, folder, result, name, screen, *, capture="held", t
 def collect_plateau_display(adb, folder, result, name, screen):
     try:
         collect_held_display(adb, folder, result, name, screen, capture="plateau", timeout=1)
-    except ERRORS as error:
+    except (*ERRORS, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
         try:
             (folder / "plateau-display-error.log").write_text(str(error) + "\n")
         except OSError as log_error:

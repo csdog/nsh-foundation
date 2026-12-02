@@ -12,6 +12,17 @@ import android_cancel as probe
 
 
 class DrawerArchive(unittest.TestCase):
+    def test_oversized_companion_is_only_logged(self):
+        for error in (Image.DecompressionBombError, Image.DecompressionBombWarning):
+            with self.subTest(error=error), TemporaryDirectory() as directory:
+                folder = Path(directory)
+                original = folder / "held-display.png"
+                original.write_bytes(b"original held screenshot")
+                with patch.object(probe, "collect_held_display", side_effect=error("oversized")):
+                    probe.collect_plateau_display([], folder, [], "companion.png", (2, 2))
+                self.assertEqual(original.read_bytes(), b"original held screenshot")
+                self.assertEqual((folder / "plateau-display-error.log").read_text(), "oversized\n")
+
     def test_failed_companion_leaves_the_original_primary_and_clock(self):
         with TemporaryDirectory() as directory:
             folder = Path(directory)

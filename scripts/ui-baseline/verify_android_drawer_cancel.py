@@ -305,7 +305,7 @@ def verify_trial(files, trial, mode, session, report, *, plateau=None):
         try:
             report["hold_plateau"] = inspect_hold_plateau(files | plateau, trial, mode, session, events, offsets,
                                                           aperture, images, roi, held)
-        except INVALID as error:
+        except (*INVALID, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
             report["hold_plateau"] = {"status": "unverified", "reason": str(error)}
         report["hold_plateau"]["sha256"] = hashes
     report["video"] = inspect_video(files, trial, mode, images, roi, first, held, aperture, events, offsets)
