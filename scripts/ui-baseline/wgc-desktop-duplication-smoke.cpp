@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cwchar>
 #include <filesystem>
@@ -19,6 +20,7 @@
 #include <limits>
 #include <optional>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -288,6 +290,8 @@ void write_rect(std::ostream& out, const RECT& rect) {
     out << '[' << rect.left << ',' << rect.top << ',' << rect.right << ',' << rect.bottom << ']';
 }
 
+constexpr std::size_t max_readback_rgb = 65536;
+
 class Readback {
 public:
     Readback(ID3D11Device* device, const RECT* areas, std::size_t count) : areas_(areas), count_(count) {
@@ -297,7 +301,7 @@ public:
             height_ += static_cast<UINT>(area.bottom - area.top);
             stride_ += rgb_bytes(area);
         }
-        if (!width_ || !height_ || stride_ > 65536) throw Failure{"readback-size", E_INVALIDARG};
+        if (!width_ || !height_ || stride_ > max_readback_rgb) throw Failure{"readback-size", E_INVALIDARG};
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = width_;
         desc.Height = height_;
@@ -401,9 +405,12 @@ void observe(Result& result, const std::filesystem::path& folder) {
     winrt::com_ptr<IDXGIOutputDuplication> duplication;
     check(selected.output->DuplicateOutput(device.get(), duplication.put()), "DuplicateOutput");
 
-    Readback sheet(device.get(), regions.data(), regions.size());
-    RECT control{};
+    std::array<RECT, std::tuple_size_v<decltype(regions)> + 1> packed_regions{};
+    auto& control = packed_regions.back();
+    std::optional<Readback> sheet(std::in_place, device.get(), regions.data(), regions.size());
+    const auto sheet_stride = sheet->stride();
     std::optional<Readback> control_readback;
+    bool packed_control = false;
     RawFrames sheet_frames(folder / "sheet.rgb"), control_frames(folder / "control.rgb");
     std::ofstream polls(folder / "polls.csv");
     polls.exceptions(std::ios::badbit | std::ios::failbit);
@@ -418,7 +425,7 @@ void observe(Result& result, const std::filesystem::path& folder) {
         write_rect(ready, initial.desktop);
         ready << ",\"client\":";
         write_rect(ready, initial.client);
-        ready << ",\"sheet_stride\":" << sheet.stride() << ",\"sheet_rects\":[";
+        ready << ",\"sheet_stride\":" << sheet_stride << ",\"sheet_rects\":[";
         for (std::size_t i = 0; i < regions.size(); ++i) {
             if (i) ready << ',';
             write_rect(ready, regions[i]);
@@ -437,7 +444,7 @@ void observe(Result& result, const std::filesystem::path& folder) {
         if (!same_target(initial, target_geometry(result.hwnd, result.pid))) {
             throw Failure{"geometry-changed", DXGI_ERROR_ACCESS_LOST};
         }
-        if (!control_readback && std::filesystem::exists(control_path)) {
+        if (!packed_control && !control_readback && std::filesystem::exists(control_path)) {
             std::ifstream slot(control_path);
             if (!(slot >> control.left >> control.top >> control.right >> control.bottom)
                 || !contained(control, initial.desktop) || control.right - control.left != 16
@@ -446,7 +453,14 @@ void observe(Result& result, const std::filesystem::path& folder) {
             }
             RECT overlap{};
             if (IntersectRect(&overlap, &control, &initial.client)) throw Failure{"control-client-overlap", E_INVALIDARG};
-            control_readback.emplace(device.get(), &control, 1);
+            if (rgb_bytes(control) <= max_readback_rgb - sheet_stride) {
+                std::copy(regions.begin(), regions.end(), packed_regions.begin());
+                // The original regions stay first and the disjoint control appends to the same staging texture.
+                sheet.emplace(device.get(), packed_regions.data(), packed_regions.size());
+                packed_control = true;
+            } else {
+                control_readback.emplace(device.get(), &control, 1);
+            }
         }
 
         Result frame;
@@ -475,14 +489,18 @@ void observe(Result& result, const std::filesystem::path& folder) {
                     || desc.Height != static_cast<UINT>(result.desktop.bottom - result.desktop.top)) {
                     throw Failure{"acquired-texture-geometry", E_UNEXPECTED};
                 }
-                auto pixels = sheet.read(context.get(), texture.get(), initial.desktop);
+                auto pixels = sheet->read(context.get(), texture.get(), initial.desktop);
                 std::vector<std::uint8_t> control_pixels;
                 if (control_readback) control_pixels = control_readback->read(context.get(), texture.get(), initial.desktop);
                 status = lease.release();
                 const auto released = qpc();
                 check(status, "ReleaseFrame");
+                if (packed_control) {
+                    control_pixels.assign(pixels.begin() + static_cast<std::ptrdiff_t>(sheet_stride), pixels.end());
+                    pixels.resize(sheet_stride);
+                }
                 sheet_index = sheet_frames.append(std::move(pixels));
-                if (control_readback) control_index = control_frames.append(std::move(control_pixels));
+                if (packed_control || control_readback) control_index = control_frames.append(std::move(control_pixels));
                 ++image_samples;
                 polls << begin << ',' << arrived << ',' << released << ",desktop," << presented << ',' << count
                       << ',' << sheet_index << ',' << control_index << ",0\n" << std::flush;
