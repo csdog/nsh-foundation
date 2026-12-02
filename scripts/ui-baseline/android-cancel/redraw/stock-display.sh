@@ -28,7 +28,7 @@ fi
 # Prove the actual stock window geometry before spending time building the app.
 read_geometry() {
     local file="$1"
-    guest 'dumpsys -T 1500 display | grep -F mBaseDisplayInfo' > "$file" || return 1
+    guest 'dumpsys -T 1500 display | grep -E "^[ ]*(DisplayDeviceInfo|mBaseDisplayInfo=DisplayInfo)[{]\"Built-in Screen\""' > "$file" || return 1
     guest 'dumpsys -T 1500 window displays | grep -m1 "InsetsSource.*type=statusBars"' >> "$file" || return 1
     grep -Fq 'real 1080 x 2400' "$file" &&
         grep -Fq 'Rect(492, 0 - 610, 128)' "$file" &&
