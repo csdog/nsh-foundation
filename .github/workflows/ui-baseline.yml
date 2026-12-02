@@ -2,12 +2,17 @@ name: Package NSH Foundation for Sites
 
 on:
   workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full SHA of the reviewed source on main
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 env:
-  SOURCE_SHA: 69c42aab38628ad59cbcc29a626ccc4fca02a5e7
+  SOURCE_SHA: ${{ inputs.source_sha }}
   NSH_VERSION: v0.7.0
   NO_HUSKY_HOOKS: 1
 
@@ -16,10 +21,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      - name: Validate the immutable source SHA
+        shell: bash
+        run: '[[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]'
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.SOURCE_SHA }}
+          ref: main
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check out the reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$SOURCE_SHA" HEAD
+          git checkout --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
       - name: Install the pinned Web toolchain
         shell: bash
         run: |
@@ -58,7 +74,7 @@ jobs:
           sha256sum nsh-foundation-sites.tar > nsh-foundation-sites.tar.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: nsh-foundation-sites-69c42aa
+          name: nsh-foundation-sites-${{ env.SOURCE_SHA }}
           path: |
             ${{ runner.temp }}/nsh-foundation-sites.tar
             ${{ runner.temp }}/nsh-foundation-sites.tar.sha256
