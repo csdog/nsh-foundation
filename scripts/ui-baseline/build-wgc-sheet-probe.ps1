@@ -28,7 +28,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "WGC probe compilation failed" }
     if ($DesktopDuplicationSmoke) {
         & cl.exe /nologo /std:c++20 /EHsc /O2 /W4 (Join-Path $PSScriptRoot "wgc-desktop-duplication-smoke.cpp") /Fe:nsh-desktop-duplication-smoke.exe /link d3d11.lib dxgi.lib windowsapp.lib user32.lib
-        if ($LASTEXITCODE -ne 0) { throw "Desktop Duplication smoke compilation failed" }
+        if ($LASTEXITCODE -ne 0) {
+            Remove-Item -Force "nsh-desktop-duplication-smoke.exe" -ErrorAction SilentlyContinue
+            Write-Warning "Desktop Duplication smoke compilation failed. WGC capture can still run."
+        }
     }
 }
 finally {
