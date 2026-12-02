@@ -315,11 +315,13 @@ for (const fixture of cases) {
         const help = `${root} >> text:This field is currently disabled.`;
         await app.waitFor(email);
         expect(app.enabled(email)).toBe(false);
+        expect(app.accessibility(email)?.disabled).toBe(true);
         expect(app.value(email)).toBe("");
         // A stationary drag supplies real pointer input even when normal press rejects a disabled control.
         await app.drag(email, { x: 0, y: 0 });
         await app.keyboard.press("x");
         expect(app.enabled(email)).toBe(false);
+        expect(app.accessibility(email)?.disabled).toBe(true);
         expect(app.value(email)).toBe("");
         await screenshot(email, help);
         return;
@@ -347,6 +349,7 @@ for (const fixture of cases) {
       await app.press(trigger);
       await app.waitFor(apple);
       await app.waitFor(banana);
+      expect(app.accessibility(trigger)?.expanded).toBe(true);
       await screenshot(list, apple, banana);
       await app.press(banana);
       await app.waitFor(list, { state: "gone" });
