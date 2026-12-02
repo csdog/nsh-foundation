@@ -357,5 +357,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Windows Sheet 可选探针门禁 | 实验工作流仅在手动 Windows Sheet motion 调用启用 Desktop Duplication 探针。独立审查复现可选编译失败时会中止 WGC，现已改为继续 WGC 并记录探针不可用。YAML 及 Bash 检查通过，Windows SDK 实际编译仍待验证 | `ae83ace` | [实验分支提交](https://github.com/csdog/nsh-foundation/commit/ae83ace) |
 | 2026-12-02 | iOS Carousel 日志启动竞态 | 独立审查发现合法表头早于首个 UIKit 回调时会误判，修订后保持等待并接受同一日志的后续回调。五项本地协调器测试通过 | `d1c6af4` | [回归与修复](https://github.com/csdog/nsh-foundation/commit/d1c6af4) |
 | 2026-12-02 | Button 同构建复拍入口 | 实验路由在 Linux 或 iOS 的一次构建中分别启动两次原生测试，独立复算两主题位移并逐像素比较 12 张原图。已检查脚本、工作流和模拟比较，待 PR #8 正式门禁通过后安排实拍 | `d1b6914` | [复拍脚本与路由](https://github.com/csdog/nsh-foundation/commit/d1b6914) |
+| 2026-12-02 | iOS Home 侧车构建预检 | 使用独立占位应用和 XCTest runner，构建后核对实际包标识及模拟器。四项本地构建模拟通过，已启动单个 macOS 构建预检。此任务只编译侧车，真实 Home 交付、取消回调和滑轨恢复留待后续完整实拍 | `a0d161f` / 待验证 | [macOS 预检](https://github.com/csdog/nsh-foundation/actions/runs/46834054141) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
