@@ -16,6 +16,8 @@ from visual_fixture_dropdown_motion import package_fingerprint
 
 FORM_CASE = "web-form-interactions"
 SELECT_CASE = "web-form-select-recheck"
+SELECT_RASTER_CASE = "web-form-select-raster-replay"
+DISABLE_PARTIAL_RASTER = "--disable-partial-raster"
 SELECT_STATES = ("select-focused", "select-open", "select-selected")
 CANVAS = {"desktop": (384, 480), "phone": PHONE}
 SCENARIOS = {
@@ -289,12 +291,16 @@ def github_attempt():
 
 
 async def review(args, origin):
-    manifest = {"case": SELECT_CASE if args.select_only else FORM_CASE, "status": "unverified", "checkout_revision": revision(ROOT),
+    case = SELECT_RASTER_CASE if args.disable_partial_raster else SELECT_CASE if args.select_only else FORM_CASE
+    launch_options = {"args": [DISABLE_PARTIAL_RASTER]} if args.disable_partial_raster else {}
+    manifest = {"case": case, "status": "unverified", "checkout_revision": revision(ROOT),
                 "package": package_fingerprint(args.site), "scale": 1, "locale": "en-US", "timezone": "UTC",
                 "reduced_motion": True, "input": {"desktop": "keyboard", "phone": "Chromium touch and typing"}}
     if args.select_only:
         manifest["github_attempt"] = github_attempt()
         manifest["capture_errors"] = {}
+    if args.disable_partial_raster:
+        manifest["chromium_args"] = launch_options["args"]
     try:
         passes = []
         folders = []
@@ -305,7 +311,7 @@ async def review(args, origin):
                 folders.append(folder)
                 records = {}
                 passes.append(records)
-                browser = await playwright.chromium.launch()
+                browser = await playwright.chromium.launch(**launch_options)
                 try:
                     renderer = f"Chromium {browser.version}"
                     if manifest.setdefault("renderer", renderer) != renderer:
@@ -380,10 +386,13 @@ def main():
     mode.add_argument("--site", type=Path)
     mode.add_argument("--compare-first", type=Path, nargs=2, metavar=("FIRST_REPORT", "SECOND_REPORT"))
     parser.add_argument("--select-only", action="store_true")
+    parser.add_argument(DISABLE_PARTIAL_RASTER, action="store_true", help="Opt in to a desktop Select raster diagnostic")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.compare_first and args.select_only:
         parser.error("--select-only applies to capture only")
+    if args.disable_partial_raster and not (args.site and args.select_only):
+        parser.error(f"{DISABLE_PARTIAL_RASTER} requires --site and --select-only")
     args.output.mkdir(parents=True, exist_ok=True)
     if args.compare_first:
         compare_first(args.compare_first, args.output)

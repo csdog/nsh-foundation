@@ -329,3 +329,9 @@ phase across attempts and retain the second-phase comparison for diagnosis.
 python -B scripts/ui-baseline/visual_fixture_web_forms.py \
   --compare-first "$first_report" "$second_report" --output "$comparison"
 ```
+
+The manual `platform=web mode=visual-fixture case=web-form-select-raster-replay`
+replays the archived package from run `46959320195`. It verifies the archive
+and package fingerprints, then checks two original captures per state with
+Chromium's `--disable-partial-raster` switch. The separate report records the
+original package source and current replay checkout.
