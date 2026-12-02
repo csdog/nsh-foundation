@@ -1,0 +1,15 @@
+# Offline Android Drawer cancellation verification
+
+Pass the original Actions ZIP and its exact capture source SHA to the verifier. It requires Pillow, `ffprobe` and `ffmpeg`. Use `TMPDIR` for the temporary decode directory if needed.
+
+```bash
+python -B scripts/ui-baseline/verify_android_drawer_cancel.py evidence.zip --source FULL_SOURCE_SHA > verification.json
+```
+
+The JSON binds the three passing native tests and the original files to the named capture. The API 35 Perfetto parser joins each injected event to the target window dispatch, then joins its socket write, client receipt, client `FINISHED` and server acknowledgement. The held PNG must lie entirely after the app sends `FINISHED` for the last nonterminal input and before terminal dispatch. The separate Winscope reader requires every original video PTS to fit its paired device timestamp within one MP4 tick plus 1µs. It reports offending frame indices and timestamps without accepting a partial clock match.
+
+The moving CANCEL must show the displaced grip and return to the original open Drawer. The matching UP must dismiss it. A stationary CANCEL must preserve the panel pixels in its original held PNG. A sparse stationary recording may have no frame while the contact was active. The held PNG supplies the stationary witness in that case.
+
+Exit 0 means all three trials verified, 1 means invalid archive provenance, and 2 means that at least one trial remains unverified. Video pose observations are still reported when the full clock fails. They do not supply independently clocked motion evidence for that trial. This verifier does not change capture, CI or baseline files.
+
+The trace field numbers are pinned to [Perfetto v52](https://github.com/google/perfetto/tree/v52.0/protos/perfetto/trace). Replay against another Android trace schema needs independent validation.
