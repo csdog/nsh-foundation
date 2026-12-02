@@ -39,6 +39,14 @@ Android 入场录像通过动作检查后，选帧优先使用同时拍到面板
 证据不足时沿用原选帧。有界补拍按独立的原始 PTS 和动作检查判定。
 同时选择入场和关闭时，两段共用一次原生测试构建，各自录屏。关闭录屏在面板完全展开后启动。
 移动端反向和减少动态效果仍待补齐。
+
+Android 可用 `native_motion.py --platform android --device <device> --case sheet-close --sheet-close-timeline`
+保留同轮的 SurfaceFlinger FrameTimeline 和录屏设备时钟。离线运行
+`python scripts/ui-baseline/android_sheet_close_evidence.py <sheet-close目录> --timeline <同轮trace> --output <输出目录>`。
+输出分别标明早期姿态、录屏时钟和 FrameTimeline 的状态，缺少 trace 时可省略 `--timeline`。
+早期姿态使用原始 PTS 与同轮端点筛选。收到 trace 后仍须按应用图层核对真正的呈现事件。
+诊断不会替换正式的可比帧、触发补拍或变更发布门槛。
+
 桌面以完全展开时的遮罩暗度为满量程，优先取入场约 70% 和关闭约 16% 的实拍帧。
 中间帧须同时显示位移和透明度变化。附件保留附近的原始采样帧，复验按遮罩暗度、
 面板亮度与边缘位置选取最接近基准的实际帧，整张图的像素阈值同其他桌面用例。

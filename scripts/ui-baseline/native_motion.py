@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
+from android_frame_timeline import FrameTimelineCapture, frame_timeline_support
 from animation import component_list, selected_cases, sheet_pose
 from motion_samples import thumb_center
 from run import Case, ROOT, capture_native, cases, revision
@@ -295,7 +296,7 @@ def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable
     return middle
 
 
-def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False):
+def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False, *, closing_selector=None):
     if len(decoded) < 3:
         raise RuntimeError(f"Sheet {phase} requires at least three recorded frames")
     before = comparable(folder / "before.png")
@@ -322,6 +323,11 @@ def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False)
     # A retry-eligible lone pose keeps its original selection and timing.
     if prefer_panel and changes >= 2 and len(candidates) > 1:
         middle = preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle)
+    if closing_selector is not None:
+        if changes < 2:
+            raise RuntimeError("Sheet closing has fewer than two distinct intermediate changes")
+        active = (index for _, index in candidates if onset <= index < stable)
+        middle = closing_selector(folder, names, samples, begin, end, active)
     shutil.copyfile(names[middle], folder / f"{phase}.png")
     with (folder / "sheet-timing.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -441,7 +447,7 @@ def record_ios(device, folder, capture, raw, recording_end):
         raise UnusableRecording("iOS recorder did not produce a usable video")
 
 
-def record(platform, device, folder, capture):
+def record(platform, device, folder, capture, *, timeline=None):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
@@ -455,6 +461,8 @@ def record(platform, device, folder, capture):
         display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
         (folder / "display.png").write_bytes(display)
         require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
+        if timeline is not None:
+            timeline.start()
         start = time.time()
         recorder = subprocess.Popen(
             [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
@@ -494,7 +502,20 @@ def original_video_samples(raw, *, timeout=None, include_pts=False):
     return json.loads(timestamps)["frames"]
 
 
-def frames(raw, start, platform=None):
+def original_presentation_times(samples):
+    try:
+        raw = [row["pts_time"] for row in samples]
+        seconds = [float(point) for point in raw]
+        if (any(point != row["best_effort_timestamp_time"] for point, row in zip(raw, samples))
+                or not all(map(isfinite, seconds))
+                or any(before >= after for before, after in zip(seconds, seconds[1:]))):
+            raise ValueError("Missing, inferred, or out-of-order presentation time")
+    except (KeyError, TypeError, ValueError) as error:
+        raise RuntimeError("Invalid original video presentation times") from error
+    return raw, seconds
+
+
+def frames(raw, start, platform=None, *, closing_selector=None):
     folder = raw.parent
     target = folder / "frames"
     if target.exists():
@@ -505,7 +526,9 @@ def frames(raw, start, platform=None):
         "-vf", "scale='min(660,iw)':-2,settb=1/60,setpts=N", "-enc_time_base", "1:60",
         "-fps_mode", "passthrough", str(target / "%05d.png"),
     ], check=True)
-    samples = original_video_samples(raw)
+    samples = original_video_samples(raw, include_pts=closing_selector is not None)
+    if closing_selector is not None:
+        original_presentation_times(samples)
     names = sorted(target.glob("*.png"))
     if len(names) != len(samples) or len(names) < 2:
         raise RuntimeError(f"Invalid video timeline for {folder.name}")
@@ -543,7 +566,9 @@ def frames(raw, start, platform=None):
     if folder.name in ("sheet", "sheet-close"):
         phase = "opening" if folder.name == "sheet" else "closing"
         prefer_panel = platform == "android" and phase == "opening"
-        return len(names), {folder.name: sheet_transition(folder, names, decoded, samples, phase, prefer_panel)}
+        return len(names), {folder.name: sheet_transition(
+            folder, names, decoded, samples, phase, prefer_panel, closing_selector=closing_selector,
+        )}
 
     if folder.name.startswith("switch-"):
         for phase in ("before", "on", "settled"):
@@ -666,13 +691,18 @@ def main():
     available = tuple(dict.fromkeys(component for component, _ in CASES.values()))
     parser.add_argument("--case", type=lambda value: component_list(value, (*available, *CASES)))
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
+    parser.add_argument("--sheet-close-timeline", action="store_true",
+                        help="Retain diagnostic FrameTimeline evidence for one Android Sheet close")
     args = parser.parse_args()
+    selected = selected_cases(CASES, args.case)
+    if args.sheet_close_timeline and (args.platform != "android" or selected != ["sheet-close"]):
+        parser.error("--sheet-close-timeline requires --platform android --case sheet-close")
+
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
     junit = output / "native-test.xml"
     junit.unlink(missing_ok=True)
 
-    selected = selected_cases(CASES, args.case)
     for case in selected:
         folder = output / case
         folder.mkdir(exist_ok=True)
@@ -685,6 +715,11 @@ def main():
         if case == "carousel-nested":
             (folder / "nested-outer-motion.csv").unlink(missing_ok=True)
             (folder / "nested-ios-release.csv").unlink(missing_ok=True)
+
+    timeline = None
+    if args.sheet_close_timeline:
+        timeline_folder = Path(mkdtemp(prefix="closing-timeline-", dir=output / "sheet-close"))
+        timeline = FrameTimelineCapture(args.device, timeline_folder, frame_timeline_support(args.device))
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
@@ -708,7 +743,7 @@ def main():
             for component in ready:
                 pending.remove(component)
                 try:
-                    raw, start = record(args.platform, args.device, output / component, runner)
+                    raw, start = record(args.platform, args.device, output / component, runner, timeline=timeline)
                     recorded.append((component, raw, start))
                 except UnusableRecording as error:
                     unusable.append(f"{component}: {error}")
@@ -725,6 +760,8 @@ def main():
             else:
                 failures.append("Native gesture assertions failed")
     finally:
+        if timeline is not None:
+            timeline.finish(recorded[0][1] if recorded else None)
         if runner.poll() is None:
             runner.terminate()
             runner.wait(timeout=30)
@@ -770,6 +807,11 @@ def main():
                "Android exposes the continuous input in the recording. iOS also records a held screenshot.",
                "Sheet opening and closing use independent videos and ordered endpoint references. "
                "The closing recorder starts with the panel fully open."]
+    if timeline is not None:
+        report += ["", "## Android Sheet close FrameTimeline", "", timeline.status()]
+        for name in timeline.evidence:
+            path = timeline_folder / name if name != "gesture.mp4" else output / "sheet-close" / name
+            report.append(f"- [{name}]({path.relative_to(output).as_posix()})")
     selected_batch = set(selected)
     if (args.platform == "android" and sys.platform == "linux"
             and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)
