@@ -98,10 +98,10 @@ def mean_difference(a, b):
     return statistics.mean(abs(x - y) for x, y in zip(a, b, strict=True))
 
 
-def original_timeline(data):
+def original_timeline(data, *, codec="hevc"):
     stream, = data["streams"]
     geometry(stream)
-    if stream["codec_name"] != "hevc" or Fraction(stream["time_base"]) <= 0:
+    if stream["codec_name"] != codec or Fraction(stream["time_base"]) <= 0:
         raise ValueError("Unexpected native video codec or time base")
     frames = data["frames"]
     pts = [int(frame["pts"]) for frame in frames]

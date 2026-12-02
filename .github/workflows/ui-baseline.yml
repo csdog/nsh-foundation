@@ -46,11 +46,12 @@ jobs:
       github.event_name == 'workflow_dispatch'
       && inputs.platform == 'ios' && inputs.mode == 'motion'
       && ((github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preflight' && inputs.case == 'ios-sim-video-preflight')
-        || (github.ref == 'refs/heads/baseline-ios-sheet-simvideo-standard-set' && inputs.case == 'ios-sim-video-standard-set-preflight'))
+        || (github.ref == 'refs/heads/baseline-ios-sheet-simvideo-standard-set' && inputs.case == 'ios-sim-video-standard-set-preflight')
+        || (github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preseeded' && inputs.case == 'ios-sim-video-preseeded-preflight'))
     runs-on: macos-15
     timeout-minutes: 17
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      DEVELOPER_DIR: ${{ inputs.case != 'ios-sim-video-preseeded-preflight' && '/Applications/Xcode_26.2.app/Contents/Developer' || '' }}
       PREFLIGHT_CASE: ${{ inputs.case }}
     steps:
       - name: Initialize recorder preflight evidence
@@ -81,7 +82,9 @@ jobs:
             echo '::error::Recorder preflight requires a native macOS ARM64 runner.'
             exit 1
           fi
-          if [[ ! -d "$DEVELOPER_DIR" ]]; then
+          if [[ "$PREFLIGHT_CASE" == ios-sim-video-preseeded-preflight ]]; then
+            unset DEVELOPER_DIR
+          elif [[ ! -d "$DEVELOPER_DIR" ]]; then
             echo "::error::The requested Xcode developer directory is missing: $DEVELOPER_DIR"
             exit 1
           fi
@@ -90,12 +93,14 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$xcode_version"
-          case "${xcode_version%%$'\n'*}" in
-            'Xcode 26.2'|'Xcode 26.2.0') ;;
-            *) echo '::error::Recorder preflight requires Xcode 26.2.'; exit 1 ;;
-          esac
+          if [[ "$PREFLIGHT_CASE" != ios-sim-video-preseeded-preflight ]]; then
+            case "${xcode_version%%$'\n'*}" in
+              'Xcode 26.2'|'Xcode 26.2.0') ;;
+              *) echo '::error::Recorder preflight requires Xcode 26.2.'; exit 1 ;;
+            esac
+          fi
           if ! xcrun --find simctl; then
-            echo '::error::xcrun could not resolve simctl for Xcode 26.2.'
+            echo '::error::xcrun could not resolve simctl.'
             exit 1
           fi
 
@@ -110,6 +115,11 @@ jobs:
           if ! command -v ffmpeg || ! command -v ffprobe || ! ffmpeg -version || ! ffprobe -version; then
             echo '::error::FFmpeg and ffprobe must both be available and executable.'
             exit 1
+          fi
+
+          if [[ "$PREFLIGHT_CASE" == ios-sim-video-preseeded-preflight ]]; then
+            python -B scripts/ui-baseline/ios_simvideo_stock_preflight.py --output "$evidence"
+            exit
           fi
 
           echo 'Downloading official idb v1.8.0 macOS ARM64 recorder.'
@@ -166,7 +176,7 @@ jobs:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference')
-      && !(github.event_name == 'workflow_dispatch' && (inputs.case == 'ios-sim-video-preflight' || inputs.case == 'ios-sim-video-standard-set-preflight'))
+      && !(github.event_name == 'workflow_dispatch' && (inputs.case == 'ios-sim-video-preflight' || inputs.case == 'ios-sim-video-standard-set-preflight' || inputs.case == 'ios-sim-video-preseeded-preflight'))
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
