@@ -292,6 +292,7 @@ for (const fixture of cases) {
           || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
           throw new Error(`Expected ${selector} fully inside the form fixture: ${JSON.stringify({ bounds, viewport })}`);
         }
+        return bounds;
       };
       const screenshot = async (...selectors: string[]) => {
         await app.wait(settleMs);
@@ -350,7 +351,32 @@ for (const fixture of cases) {
       await app.waitFor(apple);
       await app.waitFor(banana);
       expect(app.accessibility(trigger)?.expanded).toBe(true);
-      await screenshot(list, apple, banana);
+      await app.wait(settleMs);
+      try {
+        const popup = assertVisible(list);
+        const epsilon = 0.001;
+        const hasRoundingDifference = (origin: number, size: number) => {
+          const reconstructed = Math.fround(Math.fround(origin + size) - origin);
+          return reconstructed !== size && Math.abs(reconstructed - size) <= epsilon;
+        };
+        for (const selector of [apple, banana]) {
+          const bounds = app.layout(selector);
+          // NSH 0.7's f32 intersection can round an option's extent when its origin is fractional.
+          if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0
+            || (bounds.clipped && !hasRoundingDifference(bounds.x, bounds.width)
+              && !hasRoundingDifference(bounds.y, bounds.height))
+            || [popup, viewport].some((parent) =>
+              bounds.x < parent.x - epsilon || bounds.y < parent.y - epsilon
+              || bounds.x + bounds.width > parent.x + parent.width + epsilon
+              || bounds.y + bounds.height > parent.y + parent.height + epsilon)) {
+            throw new Error(`Expected ${selector} fully inside the touch Select viewport: ${JSON.stringify({ bounds, popup, viewport })}`);
+          }
+        }
+      } catch (error) {
+        await app.screenshot(fixture.output.replace(/\.png$/, "-visibility-unverified.png")).catch(() => undefined);
+        throw error;
+      }
+      await app.screenshot(fixture.output);
       await app.press(banana);
       await app.waitFor(list, { state: "gone" });
       expect(app.accessibility(trigger)?.value).toBe("Banana");
