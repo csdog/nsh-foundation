@@ -11,6 +11,7 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 
 /** Diagnostic Java runtime only. Observe input after the ordinary modal dispatch. */
 final class DrawerRedrawProbe {
@@ -70,7 +71,11 @@ final class DrawerRedrawProbe {
             downTime = event.getDownTime();
             downX = event.getRawX();
             downY = event.getRawY();
-            if (!ownsWindow() || !insideHandle()) reset();
+            if (ownsWindow() && insideHandle()) {
+                recordStatusBarInsets();
+            } else {
+                reset();
+            }
             return;
         }
 
@@ -95,6 +100,17 @@ final class DrawerRedrawProbe {
             decor.postDelayed(redraw, FIRST_MS);
             decor.postDelayed(expire, STOP_MS);
         }
+    }
+
+    private void recordStatusBarInsets() {
+        WindowInsets insets = decor.getRootWindowInsets();
+        if (insets == null) return;
+        int bars = WindowInsets.Type.statusBars();
+        int cutoutTop = insets.getDisplayCutout() == null ? 0 : insets.getDisplayCutout().getSafeInsetTop();
+        Log.i(TAG, "nonce=" + nonce + " pid=" + Process.myPid() + " dialog="
+                + System.identityHashCode(decor) + " down=" + downTime
+                + " statusBarsVisible=" + insets.isVisible(bars) + " statusBarsTop=" + insets.getInsets(bars).top
+                + " statusBarsStableTop=" + insets.getInsetsIgnoringVisibility(bars).top + " cutoutTop=" + cutoutTop);
     }
 
     private boolean ownsWindow() {

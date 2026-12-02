@@ -10,7 +10,7 @@ case "$probe" in
         fixture=--android-drawer-cancel
         ;;
     drawer-cancel-standalone-probe)
-        ref=refs/heads/baseline-android-drawer-standalone
+        ref=refs/heads/baseline-android-drawer-stock-display
         fixture=--android-drawer-cancel-standalone
         ;;
     *) exit 1 ;;
@@ -67,6 +67,12 @@ check_device() {
     done
 }
 check_device
+prepare_stock_display() {
+    if [[ "$GITHUB_REF" == refs/heads/baseline-android-drawer-stock-display ]]; then
+        bash "$here/stock-display.sh" "$device" "$output"
+    fi
+}
+prepare_stock_display
 
 work=$(mktemp -d "$RUNNER_TEMP/nsh-drawer-redraw.XXXXXX")
 cp nsh.json "$work/nsh.json"
@@ -174,6 +180,7 @@ check_owner
     timeout --kill-after=5 40 bash scripts/ui-baseline/boot-android.sh --stop
     timeout --kill-after=5 330 bash scripts/ui-baseline/boot-android.sh
     check_device root
+    prepare_stock_display
     timeout 5 "${adb_device[@]}" shell cat /proc/sys/kernel/random/boot_id | tr -d '\r' > "$output/redraw-guest-boot.txt"
     second_boot=$(cat "$output/redraw-guest-boot.txt")
     [[ "$second_boot" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ &&

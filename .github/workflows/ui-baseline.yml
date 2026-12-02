@@ -97,7 +97,7 @@ jobs:
           probe="${CASE//[[:space:]]/}"
           case "$probe" in
             drawer-cancel-redraw-probe) ref=refs/heads/baseline-android-drawer-redraw-probe ;;
-            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-standalone ;;
+            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-stock-display ;;
             *) exit 0 ;;
           esac
           if [[ "$probe" == drawer-cancel-standalone-probe && "$GITHUB_REF" == refs/heads/main ]]; then
