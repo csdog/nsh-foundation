@@ -353,3 +353,19 @@ phase across attempts and retain the second-phase comparison for diagnosis.
 python -B scripts/ui-baseline/visual_fixture_web_forms.py \
   --compare-first "$first_report" "$second_report" --output "$comparison"
 ```
+
+
+### Web overlay interaction review
+
+Dispatch **NSH UI baseline** with `platform=web`, `mode=visual-fixture`,
+and `case=web-overlay-interactions`. Both Chromium sessions reuse a single
+standalone package and save full-viewport original PNGs in both themes.
+
+The 480 × 520 desktop canvas includes the entire Dialog and stacked menu.
+The desktop uses keyboard focus restoration, submenu traversal, and Select
+alignment with the chosen item. A 390 × 844 touch viewport exercises
+opening a submenu, returning to the parent, and selecting an item. Open
+`web-overlay-review.json` for individual interaction failures and geometry.
+For a local run, set the disposable app entry to
+`apps/docs/tests/ui-visual-overlays.tsx`, run the package command above, and
+pass `--overlays` to the capture script.
