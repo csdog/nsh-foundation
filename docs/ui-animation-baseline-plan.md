@@ -469,5 +469,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | PR #9 Android Sheet 原录像验证和同机补拍 | 仅在完整 Android 批次自身和其他用例通过、没有可确认的连贯面板且原始过渡间隔达 100 毫秒时，同机补拍一次。两轮原始证据保留，补拍入选帧须可验证，端点和正式 3% 门槛维持。四份原始录像仅有失败样本符合新条件，间隔 204.056 毫秒。九项本地测试和独立复审通过，新提交正在跑常规门禁 | `3c309d6` / 基准由工作流固定 | [PR #9](https://github.com/csdog/nsh-foundation/pull/9) · [五端门禁](https://github.com/csdog/nsh-foundation/actions/runs/46878788381) |
 | 2026-12-02 | iOS Carousel UIKit 观察器原生编译 | 同一批次的 XCTest 预检成功。测试宿主编译在 `TouchTraceWindow.ivars()` 缺少 `objc2::DefinedClass` 导入时退出。已保存编译及预检附件，本轮没有新的视频和 UIKit 触点，取消与回弹继续待验证 | `ed49cde` / `53afeae` | [原始附件](https://github.com/csdog/nsh-foundation/actions/runs/46866465746/artifacts/15602496644) |
 | 2026-12-02 | Windows Sheet 采集模式复核 | 原附件证明当前 Runner 可选 1440×900 和 1280×1024，同为 64Hz，像素总量相差约 1.1%。原始 WGC 活动帧拷贝最长不足 4 毫秒，目标应用开场 Present 约 91–93 毫秒。默认显示区域不足以容纳完整窗口，已知替代模式不足以区分原因，保留 96DPI 完整客户区和现有门槛 | `b436a3c` / `53afeae` | [现有原始模式及采帧附件](https://github.com/csdog/nsh-foundation/actions/runs/46865017759/artifacts/15596659643) |
+| 2026-12-02 | iOS Carousel 编译修复与模拟器复验 | 只在模拟器诊断补丁导入 `DefinedClass`。锁定 crate 的两份补丁可应用和逆转，22 项测试及局部 Rust 类型检查通过，独立审查确认和实际报错一致。已提交一次定向模拟器复验，真实触点、取消与回弹待新的原始证据 | `4dd5539` / `53afeae` | [定向复验](https://github.com/csdog/nsh-foundation/actions/runs/46879402743) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
