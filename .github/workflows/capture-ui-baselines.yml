@@ -189,7 +189,11 @@ jobs:
           VISUAL_CASE: ${{ inputs.case }}
           VISUAL_DEVICE: ${{ inputs.device }}
         run: |
-          command=(python scripts/ui-baseline/native_visual_fixture.py --platform "$VISUAL_PLATFORM" --case "$VISUAL_CASE")
+          if [[ "$VISUAL_CASE" == button-default-held ]]; then
+            command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --output target/ui-visual-fixture)
+          else
+            command=(python scripts/ui-baseline/native_visual_fixture.py --platform "$VISUAL_PLATFORM" --case "$VISUAL_CASE")
+          fi
           case "$VISUAL_PLATFORM" in
             android) command+=(--device "${VISUAL_DEVICE:-emulator-5554}") ;;
             ios) command+=(--device "${VISUAL_DEVICE:-iPhone 16 Pro Max}") ;;

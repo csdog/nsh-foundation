@@ -42,9 +42,10 @@ def plan():
         if case not in fixtures or component:
             raise SystemExit("Select one exact visual fixture case")
         device = os.environ["DEVICE"]
-        if platform not in (*PLATFORMS, "all") or (device and platform not in ("android", "ios")):
+        supported = fixtures[case].get("platforms", PLATFORMS)
+        if platform not in (*supported, "all") or (device and platform not in ("android", "ios")):
             raise SystemExit("Choose a visual fixture platform. A device applies only to Android or iOS.")
-        for target in PLATFORMS if platform == "all" else (platform,):
+        for target in supported if platform == "all" else (platform,):
             matrix.append(dict(platform=target, mode=mode, case=case, component="",
                                device=device or ("iPhone 16 Pro Max" if target == "ios" else ""),
                                suffix=f"-{case}"))
