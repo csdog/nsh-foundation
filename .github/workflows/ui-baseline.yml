@@ -44,6 +44,10 @@ on:
         description: Capture HWND-bound renderer timings for the held Windows Sheet
         type: boolean
         default: false
+      sheet_scheduler:
+        description: Capture named WPR scheduling evidence for one held Windows Sheet cycle
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,13 +77,18 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - name: Validate the Windows Sheet stream diagnostic inputs
-        if: github.event_name == 'workflow_dispatch' && (inputs.sheet_desktop_stream || inputs.sheet_held_desktop || inputs.sheet_renderer_timing)
+        if: github.event_name == 'workflow_dispatch' && (inputs.sheet_desktop_stream || inputs.sheet_held_desktop || inputs.sheet_renderer_timing || inputs.sheet_scheduler)
         shell: bash
         env:
           SHEET_HELD_DESKTOP: ${{ inputs.sheet_held_desktop }}
           SHEET_DESKTOP_STREAM: ${{ inputs.sheet_desktop_stream }}
           SHEET_RENDERER_TIMING: ${{ inputs.sheet_renderer_timing }}
+          SHEET_SCHEDULER: ${{ inputs.sheet_scheduler }}
         run: |
+          if [[ "$SHEET_SCHEDULER" == true && "$SHEET_RENDERER_TIMING" != true ]]; then
+            echo '::error::sheet_scheduler requires sheet_renderer_timing.'
+            exit 1
+          fi
           if [[ "$SHEET_RENDERER_TIMING" == true && "$SHEET_HELD_DESKTOP" != true ]]; then
             echo '::error::sheet_renderer_timing requires sheet_held_desktop.'
             exit 1
@@ -122,6 +131,7 @@ jobs:
       sheet_desktop_stream: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_desktop_stream }}
       sheet_held_desktop: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_held_desktop }}
       sheet_renderer_timing: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_renderer_timing }}
+      sheet_scheduler: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_scheduler }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'

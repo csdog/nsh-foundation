@@ -112,10 +112,10 @@ index a3141e0..d84085a 100644
                  *swap = None;
 diff --git a/src/sheet_timing.rs b/src/sheet_timing.rs
 new file mode 100644
-index 0000000..6d2f6d3
+index 0000000..bcb2c00
 --- /dev/null
 +++ b/src/sheet_timing.rs
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,223 @@
 +//! Development-host timing sidecar for the existing Windows Sheet fixture.
 +
 +use std::{
@@ -127,7 +127,10 @@ index 0000000..6d2f6d3
 +
 +use windows::Win32::{
 +    Foundation::HWND,
-+    System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
++    System::{
++        Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
++        Threading::GetCurrentThreadId,
++    },
 +};
 +
 +const LIMIT: usize = 2048;
@@ -201,6 +204,7 @@ index 0000000..6d2f6d3
 +    fn write(&self) -> std::io::Result<()> {
 +        let phase = if self.count == 2 { "open" } else { "settled" };
 +        let pid = std::process::id();
++        let tid = unsafe { GetCurrentThreadId() };
 +        let basename = format!("sheet-renderer-{pid}-{}-{phase}.csv", self.hwnd);
 +        let path = self.directory.join(basename);
 +        let drawable = if self.app_window {
@@ -212,7 +216,7 @@ index 0000000..6d2f6d3
 +        let mut out = BufWriter::new(file);
 +        writeln!(
 +            out,
-+            "# nsh-sheet-renderer/2 pid={pid} hwnd={} qpc_hz={} before_qpc={} open_qpc={} settled_qpc={} truncated={} surface_hwnd={} drawable={drawable}",
++            "# nsh-sheet-renderer/2 pid={pid} hwnd={} qpc_hz={} before_qpc={} open_qpc={} settled_qpc={} truncated={} surface_hwnd={} drawable={drawable} tid={tid}",
 +            self.hwnd,
 +            self.rate,
 +            self.checkpoints[0],

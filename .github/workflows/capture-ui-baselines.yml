@@ -34,6 +34,9 @@ on:
       sheet_renderer_timing:
         type: boolean
         default: false
+      sheet_scheduler:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -218,7 +221,12 @@ jobs:
           SHEET_DESKTOP_STREAM: ${{ inputs.sheet_desktop_stream }}
           SHEET_HELD_DESKTOP: ${{ inputs.sheet_held_desktop }}
           SHEET_RENDERER_TIMING: ${{ inputs.sheet_renderer_timing }}
+          SHEET_SCHEDULER: ${{ inputs.sheet_scheduler }}
         run: |
+          if [[ "$SHEET_SCHEDULER" == true && "$SHEET_RENDERER_TIMING" != true ]]; then
+            echo '::error::The scheduling diagnostic requires renderer timing.'
+            exit 1
+          fi
           if [[ "$SHEET_RENDERER_TIMING" == true && "$SHEET_HELD_DESKTOP" != true ]]; then
             echo '::error::The renderer timing diagnostic requires the held Windows Sheet client.'
             exit 1
@@ -262,14 +270,22 @@ jobs:
                   rm -f "$presentmon"
                   echo 'PresentMon download failed. WGC still runs and ETW remains unverified.'
                 fi
-                echo 'WGC Sheet and ETW diagnostic batch: two identical 800 ms close input holds.'
+                if [[ "$SHEET_SCHEDULER" == true ]]; then
+                  echo 'WGC Sheet scheduling diagnostic: one 800 ms close input hold.'
+                else
+                  echo 'WGC Sheet and ETW diagnostic batch: two identical 800 ms close input holds.'
+                fi
                 if [[ "$SHEET_RENDERER_TIMING" == true ]]; then
                   archive="$RUNNER_TEMP/nsh-platform-windows-0.7.0.crate"
                   curl --proto '=https' --fail --location --retry 2 --max-time 45 --output "$archive" \
                     https://static.crates.io/crates/nsh-platform-windows/nsh-platform-windows-0.7.0.crate
+                  scheduler=()
+                  if [[ "$SHEET_SCHEDULER" == true ]]; then
+                    scheduler+=(--sheet-scheduler)
+                  fi
                   exec python -B scripts/ui-baseline/windows-sheet-timing/run.py --archive "$archive" \
                     --foundation-revision "$(git rev-parse HEAD)" --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
-                    --presentmon "$presentmon" --desktop-duplication-stream "$executable"
+                    --presentmon "$presentmon" --desktop-duplication-stream "$executable" "${scheduler[@]}"
                 fi
                 python scripts/ui-baseline/wgc_sheet_probe.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
                   --motion --presentmon "$presentmon" "${desktop_probe[@]}"

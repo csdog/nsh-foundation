@@ -21,6 +21,7 @@ from run import ROOT, capture_native, cases, revision
 from windows_desktop_output import DesktopOutput, REPORT as DESKTOP_STREAM_REPORT
 from windows_held_desktop import CLIENT_SIZE, held_desktop, verify_held_frame
 from windows_presentmon import PresentMonCapture, verified_binary
+from windows_sheet_scheduler import Scheduler
 
 
 PHASES = ("before", "open", "settled")
@@ -175,8 +176,15 @@ def write_desktop_smoke(folder, result, rows, boundaries):
         print(f"Desktop Duplication smoke report unavailable: {error}", file=sys.stderr)
 
 
+def finish_scheduler(scheduler):
+    try:
+        scheduler.finish()
+    except OSError as error:
+        print(f"Windows scheduling evidence could not be written: {error}", file=sys.stderr)
+
+
 def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None, *,
-                  desktop_smoke=None, desktop_stream=None, held_display=None):
+                  desktop_smoke=None, desktop_stream=None, held_display=None, scheduler=None):
     acknowledgements = acknowledgements_for(close_wait)
     rows = []
     boundaries = []
@@ -190,6 +198,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
             while not (folder / f"{phase}.png").exists():
                 if running.done() or any((other / "before.png").exists() for other in following):
                     raise RuntimeError(f"Native Sheet did not produce {phase}.png")
+                if scheduler is not None and scheduler.overdue():
+                    finish_scheduler(scheduler)
                 time.sleep(0.05)
             observed = time.perf_counter_ns()
             try:
@@ -231,11 +241,21 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                 smoke = run_desktop_smoke(desktop_smoke, window)
             if desktop is not None and phase == "settled":
                 desktop.stop()
+            if scheduler is not None:
+                info = json.loads((folder / f"{phase}-frame.json").read_text(encoding="utf-8"))
+                if phase == "before":
+                    scheduler.start(info)
+                elif phase == "settled":
+                    scheduler.observe(info)
             boundaries.append((phase, observed, time.perf_counter_ns(), "captured"))
             ack.write_text("captured", encoding="utf-8")
+            if scheduler is not None and phase == "settled":
+                finish_scheduler(scheduler)
         if stream is not None and stream.wait(timeout=15):
             raise RuntimeError("WGC stream failed. Read sheet/wgc-stream.log.")
     finally:
+        if scheduler is not None:
+            finish_scheduler(scheduler)
         if stream is not None and stream.poll() is None:
             stream.kill()
             stream.wait()
@@ -327,9 +347,9 @@ def prepare_output(folder):
         (folder / item).unlink(missing_ok=True)
 
 
-def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None, held_display=None):
+def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None, held_display=None, scheduler=False):
     route = next(route for route in cases() if route.name == "sheet")
-    delays = CLOSE_WAITS if presentmon is None else (800, "800-repeat")
+    delays = (800,) if scheduler else (CLOSE_WAITS if presentmon is None else (800, "800-repeat"))
     batch = folder / ("close-trials" if presentmon is None else "presentmon-trials")
     trials = [batch / (f"{delay}ms" if isinstance(delay, int) else delay) / "sheet"
               for delay in delays]
@@ -365,7 +385,7 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
                     rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:],
                                          collectors.get(output), desktop_smoke=desktop_smoke if i == 0 else None,
                                          desktop_stream=desktop_stream if i == 0 else None,
-                                         held_display=held_display)
+                                         held_display=held_display, scheduler=Scheduler(output) if scheduler else None)
                     window = rows[0][1]
                     if window in windows:
                         raise RuntimeError("Native Sheet trials reused the same compositor window")
@@ -416,11 +436,15 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
         if desktop_stream is not None and stream_report.is_file():
             path = stream_report.relative_to(folder.parent).as_posix()
             sidecar += f" · [Desktop Duplication raw ROI]({path})"
+        if scheduler and (output / "scheduler.json").is_file():
+            path = (output / "scheduler.json").relative_to(folder.parent).as_posix()
+            sidecar += f" · [Windows scheduling evidence]({path})"
         report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}){sidecar} |")
     if collectors:
         report.extend(["", "Each ETW session requires a successful DXGI control before WGC begins capturing the Sheet.",
-                       "Both 800 ms trials use the same DXGI submit tracing. Each must observe attributed",
-                       "submissions. Display cadence remains unverified.",
+                       "The fixed 800 ms trial must observe attributed submissions. Display cadence remains unverified."
+                       if scheduler else "Both 800 ms trials use the same DXGI submit tracing. Each must observe attributed"
+                       "\nsubmissions. Display cadence remains unverified.",
                        "Windows can share a host PID. Attributed submissions are limited to each window's measured",
                        "QPC range. Multiple swap chains within that range leave the result unverified."])
     write(folder.parent / "report.md", report)
@@ -444,7 +468,11 @@ def main():
                          help="Collect bounded desktop-output ROI in the first fixed Windows Sheet trial")
     parser.add_argument("--held-desktop", action="store_true",
                         help="Temporarily hold a 96 DPI desktop large enough for the existing Sheet client")
+    parser.add_argument("--sheet-scheduler", action="store_true",
+                        help="Collect named WPR scheduling evidence over one 800 ms held-desktop cycle")
     args = parser.parse_args()
+    if args.sheet_scheduler and not args.held_desktop:
+        parser.error("--sheet-scheduler requires --held-desktop")
     if args.held_desktop and args.desktop_duplication_stream is None:
         parser.error("--held-desktop requires the fixed --desktop-duplication-stream diagnostic")
     if args.desktop_duplication_smoke is not None and args.presentmon is None:
@@ -464,10 +492,15 @@ def main():
     with (folder / "wgc-preflight.log").open("w", encoding="utf-8") as log:
         subprocess.run([str(probe), "--check"], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
+    if args.sheet_scheduler:
+        preflight = folder / "scheduler-preflight"
+        preflight.mkdir()
+        if not Scheduler(preflight).check():
+            raise RuntimeError("Windows scheduling prerequisites are unverified. See scheduler-preflight/scheduler.json.")
     if args.held_desktop:
         with held_desktop(probe, folder) as display:
             capture_close_trials(probe, folder, title, args.presentmon,
-                                 desktop_stream=args.desktop_duplication_stream, held_display=display)
+                                 desktop_stream=args.desktop_duplication_stream, held_display=display, scheduler=args.sheet_scheduler)
         return
     if args.close_trials or args.presentmon is not None:
         capture_close_trials(probe, folder, title, args.presentmon,

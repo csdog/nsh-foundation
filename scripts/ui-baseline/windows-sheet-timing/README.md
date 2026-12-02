@@ -25,3 +25,40 @@ python -B scripts/ui-baseline/windows-sheet-timing/correlate.py /path/to/artifac
 ```
 
 The JSON joins original renderer interval clocks, host phase markers and raw PresentMon submissions for the identified swap chain. Per-phase distributions cover the interval around observed WGC changes, or the full native phase if PTS is missing. WGC samples are `[QPC milliseconds, raw index]` and preserve repeated indices. Desktop Duplication samples add an `AccumulatedFrames` field and appear when the matching output has a validated ROI. A long gap may overlap one or more native presents. The report gives the original timing for each reader and leaves frame selection and the baseline verdict to the existing capture and comparison tools.
+
+## One-cycle Windows scheduler diagnostic
+
+On this diagnostic ref only, dispatch Windows motion for case `sheet` with
+`sheet_desktop_stream=true`, `sheet_held_desktop=true`,
+`sheet_renderer_timing=true` and `sheet_scheduler=true`. To use the
+previous command locally, add `--sheet-scheduler`. Keep the ordinary
+Windows visual or publishing jobs on their existing routes.
+
+The scheduling preflight checks the system WPR binary, administrator status
+and the explicit in-repository kernel profile before building the test app.
+An unavailable prerequisite leaves `sheet/scheduler-preflight/scheduler.json`.
+The single trial uses the original 800 ms fixture. The memory-mode WPR
+instance starts after WGC verifies the before checkpoint and before the app
+gets its acknowledgement. Stop it after the settled checkpoint. If no
+checkpoint arrives, the host polling loop expires the observation after 20
+seconds and records it as unverified. Start, status, stop and cancellation
+are scoped to that run's unique WPR instance. The profile allocates 32 MiB
+of event buffers. Command logs, named collector status and any retained ETL
+are in `sheet/presentmon-trials/800ms/sheet/`.
+
+`sheet/renderer-timing/report.json` cross-checks the original renderer
+thread-local TID with live WGC HWND owners at both ends, then binds the
+scheduler timestamps to the same QPC phase receipts. Use Windows
+Performance Analyzer's CPU Usage (Precise) view on the retained ETL to
+verify process/thread lifetimes, the target UI TID, collector loss and
+trace coverage. Align the exact matched PresentMon/native QPC interval.
+A Ready interval establishes that the guest thread waited for CPU. A
+Waiting interval needs a corresponding blocking stack to identify a
+specific DXGI or DWM wait. Inspect Running intervals and their stacks
+before drawing a CPU conclusion. VM scheduling outside the guest and
+actual scanout are outside this trace. Missing timing, scheduler rows,
+stacks or evidence of loss-free coverage leave the cause unverified.
+
+The WPR result is diagnostic and does not change the original WGC,
+native, pose or pixel outcomes. The two-trial offline correlator above
+still expects the original two-trial artifact.

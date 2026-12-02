@@ -22,7 +22,7 @@ PACKAGE = f"{CRATE}-{VERSION}"
 NSH_REV = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 BASE = "b48883a979431b4b9bf23f1b936e39a362e3bffb"
 ARCHIVE_SHA = "021898e353b95ab66c13664bea74fe9e0de40af2bced920d5ccebc5902880cba"
-PATCH_SHA = "72fdcf9f5a088865167b8d7a1bc4edaf2be014ddf5c735b5c345448fd4308fe0"
+PATCH_SHA = "8a2cc640d6497639eb9fc949a7120d7813d4553b987bdec25d9b9cc6582b5471"
 TARGET = "x86_64-pc-windows-msvc"
 PATCH = Path(__file__).with_name("nsh-0.7.0-sheet-timing.patch")
 
@@ -90,7 +90,7 @@ def resolved_renderer(metadata, host_path, crate):
 
 HEADER = re.compile(
     r"# nsh-sheet-renderer/(1|2) pid=(\d+) hwnd=(\d+) qpc_hz=(\d+) before_qpc=(\d+) open_qpc=(\d+) "
-    r"settled_qpc=(\d+) truncated=([01])(?: surface_hwnd=(\d+) drawable=(app-window|surface))?"
+    r"settled_qpc=(\d+) truncated=([01])(?: surface_hwnd=(\d+) drawable=(app-window|surface))?(?: tid=(\d+))?"
 )
 KINDS = {"ticker", "deadline", "swap-ready", "swap-deferred", "draw", "draw-error", "present", "present-error"}
 
@@ -103,7 +103,7 @@ def parse_trace(path):
     if header is None or len(lines) < 2 or lines[1] != "event,begin_qpc,end_qpc":
         raise ValueError("Original renderer trace header is missing")
     version, pid, hwnd, hz, before, opened, settled, truncated = map(int, header.groups()[:8])
-    surface, drawable = header.groups()[8:]
+    surface, drawable = header.groups()[8:10]
     count = len(lines) - 3
     if truncated or count > 2048:
         raise ValueError("Original renderer trace was marked truncated or exceeds its row budget")
@@ -174,10 +174,45 @@ def bind_trial(archives, folder):
             "drawable": drawable, "surface_hwnd": surface, "successful_present_calls": count_presents}
 
 
+def bind_scheduler(archives, folder, trial):
+    path = folder / "scheduler.json"
+    if not path.is_file():
+        preflight = archives.parent / "scheduler-preflight" / path.name
+        if preflight.is_file():
+            report = json.loads(preflight.read_text(encoding="utf-8"))
+            if report["status"] == "unverified":
+                return report
+        raise ValueError("No scheduler receipt was produced for the measured trial")
+    report = json.loads(path.read_text(encoding="utf-8"))
+    if report["status"] != "etl-retained-pending-offline-verification":
+        return report
+    if trial["status"] != "same-window-timing":
+        raise ValueError("Scheduling ETL has no validated renderer and WGC window")
+    for key in ("pid", "hwnd", "qpc_hz"):
+        if report[key] != trial[key]:
+            raise ValueError(f"Scheduling ETL disagrees with validated renderer {key}")
+    for name in trial["traces"].values():
+        with (archives / name).open(encoding="ascii") as file:
+            native = HEADER.fullmatch(file.readline(512).rstrip())
+        if native is None or int(native.group(11) or 0) != report["tid"] or report["tid"] <= 0:
+            raise ValueError("Native thread-local renderer trace and live HWND have different TIDs")
+    hz = report["qpc_hz"]
+    boundaries = trial["wgc_host_boundaries"]
+    if not (int(boundaries[0]["marker_observed_qpc_ns"]) <= report["start_ack_qpc_ns"]
+            <= int(boundaries[0]["acknowledgement_qpc_ns"])
+            < int(boundaries[-1]["marker_observed_qpc_ns"]) <= report["settled_seen_qpc_ns"]
+            <= int(boundaries[-1]["acknowledgement_qpc_ns"])
+            and report["settled_seen_qpc_ns"] * hz >= trial["native_checkpoint_qpc"][-1] * 1_000_000_000):
+        raise ValueError("Scheduling ETL does not bracket the same causal WGC cycle")
+    return {**report, "binding": "native TLS and live WGC HWND",
+            "etl": (folder / "scheduler.etl").relative_to(archives.parent).as_posix()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--sheet-scheduler", action="store_true")
     parser.add_argument("--foundation-revision")
     for name in ("probe", "presentmon", "desktop-duplication-stream"):
         parser.add_argument(f"--{name}", type=Path)
@@ -205,6 +240,8 @@ def main():
                    "--probe", str(args.probe.resolve(strict=True)), "--presentmon", str(args.presentmon.resolve(strict=True)),
                    "--desktop-duplication-stream", str(args.desktop_duplication_stream.resolve(strict=True)),
                    "--motion", "--held-desktop"]
+        if args.sheet_scheduler:
+            command.append("--sheet-scheduler")
         state = {"source": head, "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA, "trials": {}}
         with renderer_config(project, crate):
             result = subprocess.run(command, cwd=project, env=env)
@@ -218,12 +255,17 @@ def main():
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 state["build_provenance_failure"] = str(error)
 
-        for trial in ("800ms", "800-repeat"):
+        for trial in (("800ms",) if args.sheet_scheduler else ("800ms", "800-repeat")):
             attempt = folder / "presentmon-trials" / trial / "sheet"
             try:
                 state["trials"][trial] = bind_trial(artifacts, attempt)
             except (OSError, ValueError, KeyError) as error:
                 state["trials"][trial] = {"status": "unverified", "reason": str(error)}
+        if args.sheet_scheduler:
+            try:
+                state["scheduler"] = bind_scheduler(artifacts, attempt, state["trials"]["800ms"])
+            except (OSError, ValueError, KeyError) as error:
+                state["scheduler"] = {"status": "unverified", "reason": str(error)}
         state["capture_exit"] = result.returncode
         (artifacts / "report.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
         return result.returncode or int("resolved_renderer" not in state or any(
