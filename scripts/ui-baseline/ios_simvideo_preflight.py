@@ -1,18 +1,20 @@
 """Check original recorder PTS and a visible iOS Settings appearance change."""
 
 import argparse
+from contextlib import contextmanager
 from fractions import Fraction
 from hashlib import file_digest
 import json
 from pathlib import Path
 import platform
 import re
+from shutil import rmtree
 import statistics
 import struct
 import subprocess
 import sys
 import tarfile
-from tempfile import TemporaryDirectory
+from tempfile import mkdtemp
 import time
 
 
@@ -42,21 +44,29 @@ def command(args, seconds):
     return subprocess.check_output(args, timeout=seconds, stderr=subprocess.STDOUT).decode().strip()
 
 
-def simulator_command(evidence, stage, args, seconds):
+@contextmanager
+def simulator_stage(evidence, stage, seconds=None):
     start = time.monotonic()
-    timing = {"stage": stage, "limit_seconds": seconds, "status": "failed"}
+    timing = {"stage": stage, "status": "failed"}
     evidence.setdefault("simulator_stages", []).append(timing)
-    print(f"CoreSimulator: {stage} (limit {seconds}s)", flush=True)
+    if seconds is not None:
+        timing["limit_seconds"] = seconds
+    limit = f" (limit {seconds}s)" if seconds is not None else ""
+    print(f"CoreSimulator: {stage}{limit}", flush=True)
     try:
-        result = command(args, seconds)
+        yield
     except subprocess.TimeoutExpired:
         timing["status"] = "timed-out"
         raise
     else:
         timing["status"] = "complete"
-        return result
     finally:
         timing["elapsed_seconds"] = round(time.monotonic() - start, 3)
+
+
+def simulator_command(evidence, stage, args, seconds):
+    with simulator_stage(evidence, stage, seconds):
+        return command(args, seconds)
 
 
 def probe(path, *, frames=False):
@@ -162,50 +172,84 @@ def stock_screenshot(simctl, device, name, output):
     return path
 
 
-def capture(tool, simctl, device_set, device, output):
-    command([*simctl, "ui", device, "appearance", "light"], 8)
-    receipt = command([*simctl, "launch", device, "com.apple.Preferences"], 15)
-    if re.fullmatch(r"com\.apple\.Preferences:\s*[1-9][0-9]*", receipt) is None:
-        raise ValueError("Could not verify the stock Settings launch")
-    (output / "settings-launch.txt").write_text(receipt + "\n")
+def capture(tool, simctl, device_set, device, output, evidence):
+    simulator_command(evidence, "set-light-appearance", [*simctl, "ui", device, "appearance", "light"], 8)
+    with simulator_stage(evidence, "launch-stock-settings", 15):
+        receipt = command([*simctl, "launch", device, "com.apple.Preferences"], 15)
+        (output / "settings-launch.txt").write_text(receipt + "\n")
+        if re.fullmatch(r"com\.apple\.Preferences:\s*[1-9][0-9]*", receipt) is None:
+            raise ValueError("Could not verify the stock Settings launch")
     time.sleep(1)
-    light = stock_screenshot(simctl, device, "light", output)
+    with simulator_stage(evidence, "capture-light-settings"):
+        light = stock_screenshot(simctl, device, "light", output)
     raw = output / "core-simulator-original.mov"
     log = output / "recorder.log"
     with log.open("wb") as file:
-        recorder = subprocess.Popen([str(tool), "record", str(raw), "--set", str(device_set), "--udid", device,
-                                     "--encoding", "hevc", "--fps", "0", "--scale", "1", "--duration", "12"],
-                                    stdout=file, stderr=subprocess.STDOUT)
+        with simulator_stage(evidence, "launch-recorder"):
+            recorder = subprocess.Popen([str(tool), "record", str(raw), "--set", str(device_set), "--udid", device,
+                                         "--encoding", "hevc", "--fps", "0", "--scale", "1", "--duration", "12"],
+                                        stdout=file, stderr=subprocess.STDOUT)
         try:
-            until = time.monotonic() + 12
-            while recorder.poll() is None and time.monotonic() < until:
-                if "Going into PLAYING state." in log.read_text(errors="replace"):
-                    break
-                time.sleep(0.1)
-            else:
-                raise ValueError("Verified recorder never reported PLAYING")
+            with simulator_stage(evidence, "wait-for-recorder-playing", 12):
+                until = time.monotonic() + 12
+                while recorder.poll() is None and time.monotonic() < until:
+                    if "Going into PLAYING state." in log.read_text(errors="replace"):
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise ValueError("Verified recorder never reported PLAYING")
             time.sleep(0.6)
-            command([*simctl, "ui", device, "appearance", "dark"], 6)
+            simulator_command(evidence, "set-dark-appearance", [*simctl, "ui", device, "appearance", "dark"], 6)
             time.sleep(1)
-            dark = stock_screenshot(simctl, device, "dark", output)
-            if recorder.wait(timeout=20) != 0:
-                raise ValueError("Original recorder stopped unsuccessfully")
+            with simulator_stage(evidence, "capture-dark-settings"):
+                dark = stock_screenshot(simctl, device, "dark", output)
+            with simulator_stage(evidence, "finalize-recorder", 20):
+                status = recorder.wait(timeout=20)
+                if status != 0:
+                    raise ValueError(f"Original recorder stopped unsuccessfully (exit {status})")
         finally:
-            if recorder.poll() is None:
-                recorder.terminate()
-                try:
-                    recorder.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    recorder.kill()
-                    recorder.wait(timeout=3)
-    metadata = probe(raw, frames=True)
-    (output / "original-pts.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    stream, original = original_timeline(metadata)
-    matches = matching_controls(samples(raw), original, samples(light), samples(dark))
-    with raw.open("rb") as file:
-        sha = file_digest(file, "sha256").hexdigest()
+            try:
+                if recorder.poll() is None:
+                    recorder.terminate()
+                    try:
+                        recorder.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        recorder.kill()
+                        recorder.wait(timeout=3)
+            except (OSError, subprocess.SubprocessError) as error:
+                evidence.setdefault("cleanup", []).append(f"recorder: {error}")
+                evidence["recorder_cleanup_failed"] = True
+    with simulator_stage(evidence, "verify-original-video-and-settings"):
+        metadata = probe(raw, frames=True)
+        (output / "original-pts.json").write_text(json.dumps(metadata, indent=2) + "\n")
+        stream, original = original_timeline(metadata)
+        matches = matching_controls(samples(raw), original, samples(light), samples(dark))
+        with raw.open("rb") as file:
+            sha = file_digest(file, "sha256").hexdigest()
     return {"video_sha256": sha, "original_frame_count": len(original), "time_base": stream["time_base"],
             "stock_control": matches}
+
+
+def release_private_device(simctl, device, evidence):
+    clean = True
+    for action in ("shutdown", "delete"):
+        try:
+            simulator_command(evidence, f"cleanup-{action}-private-device", [*simctl, action, device], 30)
+        except (OSError, subprocess.SubprocessError) as error:
+            evidence.setdefault("cleanup", []).append(f"{action}: {error}")
+            clean = False
+    if not clean:
+        return False
+    try:
+        with simulator_stage(evidence, "verify-private-device-deleted", 20):
+            raw = command([*simctl, "list", "devices", "-j"], 20)
+            devices = json.loads(raw)["devices"]
+            if not isinstance(devices, dict) or any(devices.values()):
+                raise ValueError("Private DeviceSet still has devices after deletion")
+    except (OSError, TypeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        evidence.setdefault("cleanup", []).append(f"verify delete: {error}")
+        return False
+    return True
 
 
 def preflight(official_archive, output, evidence):
@@ -222,8 +266,9 @@ def preflight(official_archive, output, evidence):
             if re.match(r"Xcode 26\.2(?:\.0)?\n", version) is None:
                 raise ValueError("This preflight requires Xcode 26.2 and the matching installed simulator runtime")
             evidence.update(xcode=version, runtime=RUNTIME, device_type=DEVICE_TYPE)
-            with TemporaryDirectory(prefix="nsh-simvideo-preflight-") as scratch:
-                root = Path(scratch)
+            root = Path(mkdtemp(prefix="nsh-simvideo-preflight-"))
+            safe_to_remove = True
+            try:
                 tool_dir = root / "official-idb"
                 tool_dir.mkdir()
                 archive.extractall(tool_dir, filter="data")
@@ -240,6 +285,8 @@ def preflight(official_archive, output, evidence):
                 installed = json.loads(raw)["runtimes"]
                 if sum(item["identifier"] == RUNTIME and item["isAvailable"] for item in installed) != 1:
                     raise ValueError("The fixed iOS 26.2 runtime is not available")
+                # A timed-out create can already have created a device the runner still owns.
+                safe_to_remove = False
                 device = simulator_command(evidence, "create-private-device",
                                            [*simctl, "create", "NSH Recorder Preflight", DEVICE_TYPE, RUNTIME], 60)
                 if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", device, flags=re.I) is None:
@@ -257,13 +304,20 @@ def preflight(official_archive, output, evidence):
                     boot = simulator_command(evidence, "wait-for-private-boot",
                                              [*simctl, "bootstatus", device, "-b"], 150)
                     (output / "boot.log").write_text(boot + "\n")
-                    return capture(tool, simctl, device_set, device, output)
+                    return capture(tool, simctl, device_set, device, output, evidence)
                 finally:
-                    for action in ("shutdown", "delete"):
-                        try:
-                            command([*simctl, action, device], 15)
-                        except (OSError, subprocess.SubprocessError) as error:
-                            evidence.setdefault("cleanup", []).append(str(error))
+                    released = release_private_device(simctl, device, evidence)
+                    safe_to_remove = released and not evidence.get("recorder_cleanup_failed")
+            finally:
+                if safe_to_remove:
+                    try:
+                        rmtree(root)
+                    except OSError as error:
+                        evidence.setdefault("cleanup", []).append(f"remove scratch: {error}")
+                        safe_to_remove = False
+                # Leave a live or uncertain private DeviceSet to ephemeral runner teardown.
+                if not safe_to_remove:
+                    evidence["retained_private_scratch"] = str(root)
 
 
 def main():
