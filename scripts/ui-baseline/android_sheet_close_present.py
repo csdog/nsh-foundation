@@ -13,6 +13,7 @@ from android_frame_timeline import CLOCK, RENDER_APP, RENDER_SOURCE, TRACE, read
 
 
 FRAME_PATH_CONTEXT_NS = 500_000_000
+RENDERER_ROW_LIMIT = 512
 
 
 @dataclass(frozen=True)
@@ -132,68 +133,112 @@ def renderer_activity(processor, trace, first, start, end):
         output = subprocess.check_output([str(processor), "-Q", sql, str(trace)], text=True, timeout=30)
         return list(csv.DictReader(StringIO(output)))
 
-    configs = read("SELECT str_value AS config FROM metadata WHERE name = 'trace_config_pbtxt';")
-    config = configs[0]["config"] if len(configs) == 1 else ""
-    ftrace = re.search(r"\bftrace_config\s*\{([^{}]*)\}", config)
-    categories = set(re.findall(r'\batrace_categories:\s*"([^"]+)"', ftrace[1])) if ftrace else set()
-    apps = set(re.findall(r'\batrace_apps:\s*"([^"]+)"', ftrace[1])) if ftrace else set()
-    if not (re.search(rf'\bname:\s*"{re.escape(RENDER_SOURCE)}"', config)
-            and {"gfx", "view"} <= categories and RENDER_APP in apps):
+    # trace_processor -Q emits embedded newlines from text columns as separate CSV records.
+    configs = read("""
+SELECT CASE WHEN length(CAST(str_value AS BLOB)) <= 65536
+            THEN hex(CAST(str_value AS BLOB)) END AS config_hex
+FROM metadata WHERE name = 'trace_config_pbtxt' LIMIT 2;
+""")
+    config_hex = configs[0]["config_hex"] if len(configs) == 1 else ""
+    config = bytes.fromhex(config_hex).decode("utf-8") if config_hex not in ("", "[NULL]") else ""
+    ftrace = re.findall(rf'\bname:\s*"{re.escape(RENDER_SOURCE)}"[^{{}}]*\bftrace_config\s*\{{([^{{}}]*)\}}', config)
+    source_config = ftrace[0] if len(ftrace) == 1 else ""
+    categories = set(re.findall(r'\batrace_categories:\s*"([^"]+)"', source_config))
+    apps = set(re.findall(r'\batrace_apps:\s*"([^"]+)"', source_config))
+    if not ({"gfx", "view"} <= categories and RENDER_APP in apps):
         return {"status": "unavailable", "reason": "Embedded trace config does not prove the requested app gfx/view source"}
 
-    health = read("""
+    health = read(f"""
 SELECT name, idx, value FROM stats
 WHERE name GLOB 'ftrace*' AND (name GLOB '*loss*' OR name GLOB '*lost*'
     OR name GLOB '*overrun_delta*' OR name GLOB '*overwrite*' OR name GLOB '*discard*'
-    OR name GLOB '*parse_error*' OR name GLOB '*setup_error*' OR name GLOB '*tokenizer_error*');
+    OR name GLOB '*parse_error*' OR name GLOB '*setup_error*' OR name GLOB '*tokenizer_error*')
+ORDER BY name, idx LIMIT {RENDERER_ROW_LIMIT + 1};
 """)
-    loss = [row for row in health if int(row["value"]) > 0]
+    if len(health) > RENDERER_ROW_LIMIT:
+        return {"status": "unavailable", "reason": "ftrace health exceeds its bounded row limit"}
+    loss_counters = [row for row in health if any(field in row["name"]
+                     for field in ("loss", "lost", "overrun_delta", "overwrite", "discard"))]
+    loss = [row for row in loss_counters if int(row["value"]) > 0]
+    setup = [row for row in health if "setup_error" in row["name"] and int(row["value"]) > 0]
+    importer = [row for row in health if ("parse_error" in row["name"] or "tokenizer_error" in row["name"])
+                and int(row["value"]) > 0]
     report = {"provider": RENDER_SOURCE, "categories": sorted(categories),
-              "loss": "reported" if loss else "none reported" if health else "counters unavailable",
-              "loss_events": loss}
-    if loss:
-        return report | {"status": "unavailable", "reason": "ftrace reported loss or parse errors"}
+              "loss": "reported" if loss else "none reported" if loss_counters else "counters unavailable",
+              "loss_events": loss, "import_errors": importer,
+              "setup": {"status": "partial" if setup else "none reported", "counters": setup}}
+    if setup:
+        details = report["setup"]
+        try:
+            logs = read(f"""
+SELECT l.id, CASE WHEN length(CAST(a.display_value AS BLOB)) BETWEEN 1 AND 2048
+                  THEN hex(CAST(a.display_value AS BLOB)) END AS message_hex
+FROM _trace_import_logs AS l JOIN args AS a USING(arg_set_id)
+WHERE l.name = 'ftrace_setup_errors' AND a.key = 'message'
+ORDER BY l.id LIMIT {RENDERER_ROW_LIMIT + 1};
+""")
+            expected = sum(int(row["value"]) for row in setup if row["name"] == "ftrace_setup_errors")
+            if (not expected or len(logs) != expected or len(logs) > RENDERER_ROW_LIMIT
+                    or len({int(row["id"]) for row in logs}) != expected
+                    or any(row["message_hex"] in ("", "[NULL]") for row in logs)):
+                raise ValueError("Setup messages do not match the reported counter")
+            details.update(messages=[bytes.fromhex(row["message_hex"]).decode("utf-8") for row in logs],
+                           details="observed")
+        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+            details.update(details="unavailable", reason=str(error))
+    if loss or importer:
+        return report | {"status": "unavailable", "reason": "ftrace reported data loss or import errors"}
 
     layer = first["layer"].replace("'", "''")
     pid = int(first["pid"])
     lo, hi = start - FRAME_PATH_CONTEXT_NS, end + FRAME_PATH_CONTEXT_NS
     source = f"""
-SELECT DISTINCT p.upid, p.name AS process
+SELECT DISTINCT p.upid, hex(CAST(p.name AS BLOB)) AS process_hex
 FROM actual_frame_timeline_slice AS s JOIN process AS p USING(upid)
 WHERE p.pid = {pid} AND s.layer_name = '{layer}' AND s.surface_frame_token IS NOT NULL
-  AND s.ts <= {hi} AND s.ts + s.dur >= {lo};
+  AND s.ts <= {hi} AND s.ts + s.dur >= {lo} LIMIT 2;
 """
     owners = read(source)
     if len(owners) != 1:
         return report | {"status": "unavailable", "reason": "No unique process for the matched Sheet display layer"}
     upid = int(owners[0]["upid"])
+    process_name = bytes.fromhex(owners[0]["process_hex"]).decode("utf-8") or None
+    coverage_complete = not setup and bool(loss_counters) and process_name is not None
     rows = read(f"""
-SELECT kind, tid, thread, name, ts AS start_ns, ts + dur AS end_ns
+SELECT kind, tid, hex(CAST(thread AS BLOB)) AS thread_hex, hex(CAST(name AS BLOB)) AS name_hex,
+       ts AS start_ns, ts + dur AS end_ns
 FROM (
   SELECT t.tid, t.name AS thread, s.name, s.ts, s.dur,
     CASE
-      WHEN t.tid = {pid} AND lower(s.name) GLOB 'choreographer*doframe*' THEN 'ui-frame'
-      WHEN t.tid = {pid} AND lower(s.name) GLOB '*syncanddrawframe*' THEN 'ui-render-sync'
-      WHEN lower(t.name) GLOB 'renderthread*'
+      WHEN t.tid = {pid} AND t.is_main_thread = 1 AND lower(s.name) GLOB 'choreographer#doframe [0-9]*'
+        AND substr(s.name, length('Choreographer#doFrame ') + 1) NOT GLOB '*[^0-9]*' THEN 'ui-frame'
+      WHEN t.tid = {pid} AND t.is_main_thread = 1 AND lower(s.name) GLOB '*syncanddrawframe*' THEN 'ui-render-sync'
+      WHEN {int(coverage_complete)} = 1 AND t.tid != {pid} AND lower(t.name) = 'renderthread'
         AND (lower(s.name) GLOB '*drawframe*' OR lower(s.name) GLOB '*draw frame*')
         THEN 'renderthread-draw'
+      WHEN t.tid != {pid} AND lower(s.name) GLOB 'drawframes [0-9]*'
+        AND substr(s.name, length('DrawFrames ') + 1) NOT GLOB '*[^0-9]*' THEN 'app-off-main-drawframes'
     END AS kind
   FROM slice AS s JOIN thread_track AS tt ON tt.id = s.track_id JOIN thread AS t USING(utid)
   WHERE t.upid = {upid} AND s.dur > 0 AND s.ts <= {hi} AND s.ts + s.dur >= {lo}
 )
 WHERE kind IS NOT NULL
-ORDER BY ts, tid, name LIMIT 513;
+ORDER BY ts, tid, name LIMIT {RENDERER_ROW_LIMIT + 1};
 """)
-    if len(rows) > 512:
+    if len(rows) > RENDERER_ROW_LIMIT:
         return report | {"status": "unavailable", "reason": "Renderer trace export exceeds its bounded row limit"}
     for row in rows:
+        for field in ("thread", "name"):
+            row[field] = bytes.fromhex(row.pop(f"{field}_hex")).decode("utf-8") or None
         for field in ("tid", "start_ns", "end_ns"):
             row[field] = int(row[field])
         row["overlaps_gap"] = row["start_ns"] < end and row["end_ns"] > start
-    groups = ("ui-frame", "ui-render-sync", "renderthread-draw")
+    groups = ("ui-frame", "ui-render-sync", "renderthread-draw", "app-off-main-drawframes")
     signals = {kind: sum(row["kind"] == kind for row in rows) for kind in groups}
-    report.update(pid=pid, upid=upid, process=owners[0]["process"], window_ns=[lo, hi],
+    report.update(pid=pid, upid=upid, process=process_name, window_ns=[lo, hi],
                   gap_ns=[start, end], signals=signals, events=rows)
+    if not coverage_complete:
+        return report | {"status": "unavailable", "reason": "Renderer coverage or process metadata is incomplete"}
     missing = [kind for kind in ("ui-frame", "renderthread-draw") if not signals[kind]]
     if missing:
         return report | {"status": "unavailable", "reason": "Missing exact-app sentinel(s): " + ", ".join(missing)}
