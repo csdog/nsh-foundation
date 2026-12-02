@@ -91,12 +91,12 @@ function ButtonHeldFixture() {
         <>
           <View
             testID="button-held-input-phase"
-            style={{ position: "absolute", top: 12, left: 12, width: 16, height: 16,
+            style={{ position: "absolute", top: "50%", left: 12, width: 16, height: 16,
               pointerEvents: "none", backgroundColor: phaseColors[phase()] }}
           />
           <View
             testID="button-held-activation-counter"
-            style={{ position: "absolute", top: 12, left: 32, width: 16, height: 16, pointerEvents: "none",
+            style={{ position: "absolute", top: "50%", left: 32, width: 16, height: 16, pointerEvents: "none",
               backgroundColor: ["#333333", "#eeeeee"][activations()] ?? "#df1542" }}
           />
         </>
