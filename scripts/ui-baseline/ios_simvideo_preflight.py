@@ -42,6 +42,23 @@ def command(args, seconds):
     return subprocess.check_output(args, timeout=seconds, stderr=subprocess.STDOUT).decode().strip()
 
 
+def simulator_command(evidence, stage, args, seconds):
+    start = time.monotonic()
+    timing = {"stage": stage, "limit_seconds": seconds, "status": "failed"}
+    evidence.setdefault("simulator_stages", []).append(timing)
+    print(f"CoreSimulator: {stage} (limit {seconds}s)", flush=True)
+    try:
+        result = command(args, seconds)
+    except subprocess.TimeoutExpired:
+        timing["status"] = "timed-out"
+        raise
+    else:
+        timing["status"] = "complete"
+        return result
+    finally:
+        timing["elapsed_seconds"] = round(time.monotonic() - start, 3)
+
+
 def probe(path, *, frames=False):
     entries = "stream=codec_name,width,height,time_base"
     if frames:
@@ -216,18 +233,29 @@ def preflight(official_archive, output, evidence):
                 device_set = root / "devices"
                 device_set.mkdir()
                 simctl = ["xcrun", "simctl", "--set", str(device_set)]
-                raw = command([*simctl, "list", "runtimes", "-j"], 15)
+                # Installed runtimes belong to Xcode/CoreSimulator, outside the private device inventory.
+                raw = simulator_command(evidence, "discover-installed-runtimes",
+                                        ["xcrun", "simctl", "list", "runtimes", "-j"], 60)
                 (output / "runtimes.json").write_text(raw + "\n")
                 installed = json.loads(raw)["runtimes"]
                 if sum(item["identifier"] == RUNTIME and item["isAvailable"] for item in installed) != 1:
                     raise ValueError("The fixed iOS 26.2 runtime is not available")
-                device = command([*simctl, "create", "NSH Recorder Preflight", DEVICE_TYPE, RUNTIME], 25)
+                device = simulator_command(evidence, "create-private-device",
+                                           [*simctl, "create", "NSH Recorder Preflight", DEVICE_TYPE, RUNTIME], 60)
                 if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", device, flags=re.I) is None:
                     raise ValueError("Simulator create did not return a device UUID")
                 evidence["simulator_udid"] = device
                 try:
-                    command([*simctl, "boot", device], 40)
-                    boot = command([*simctl, "bootstatus", device, "-b"], 150)
+                    raw = simulator_command(evidence, "list-private-devices", [*simctl, "list", "devices", "-j"], 20)
+                    (output / "private-devices.json").write_text(raw + "\n")
+                    devices = json.loads(raw)["devices"]
+                    if (sum(map(len, devices.values())) != 1
+                            or not any(item["udid"] == device and item["deviceTypeIdentifier"] == DEVICE_TYPE
+                                       and item["isAvailable"] for item in devices.get(RUNTIME, []))):
+                        raise ValueError("Private DeviceSet does not contain exactly the fresh pinned iPhone simulator")
+                    simulator_command(evidence, "boot-private-device", [*simctl, "boot", device], 40)
+                    boot = simulator_command(evidence, "wait-for-private-boot",
+                                             [*simctl, "bootstatus", device, "-b"], 150)
                     (output / "boot.log").write_text(boot + "\n")
                     return capture(tool, simctl, device_set, device, output)
                 finally:

@@ -47,7 +47,7 @@ jobs:
       && github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preflight'
       && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'ios-sim-video-preflight'
     runs-on: macos-15
-    timeout-minutes: 14
+    timeout-minutes: 17
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
@@ -65,7 +65,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Observe stock iOS Settings from the simulator framebuffer
-        timeout-minutes: 11
+        timeout-minutes: 15
         shell: bash
         run: |
           evidence="$RUNNER_TEMP/sim-video-preflight"
