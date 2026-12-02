@@ -264,7 +264,7 @@ async def capture_web(site, captures, cache):
             return renderer
 
 
-def capture_native(platform, captures, device, *, motion=False, diagnostics=None, window_size=None):
+def capture_native(platform, captures, device, *, motion=False, diagnostics=None, window_size=None, command_runner=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -302,8 +302,12 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             FONTCONFIG_FILE=str(HERE / "fonts.conf"),
             XDG_CONFIG_HOME=str(HERE / "linux-config"),
         )
-    subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
-                   stderr=subprocess.STDOUT if diagnostics is not None else None)
+    process_options = {"cwd": ROOT, "env": environment, "stdout": diagnostics,
+                       "stderr": subprocess.STDOUT if diagnostics is not None else None}
+    if command_runner is None:
+        subprocess.run(command, check=True, **process_options)
+    else:
+        command_runner(command, **process_options)
 
 
 def compare(reference, actual, destination, *, exact=False):

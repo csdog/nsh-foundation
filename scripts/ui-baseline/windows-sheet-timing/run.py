@@ -235,6 +235,7 @@ def main():
     parser.add_argument("--sheet-scheduler", action="store_true")
     parser.add_argument("--sheet-press-receipt", action="store_true",
                         help="Observe native Sheet close input on the held window without scheduling it")
+    parser.add_argument("--owned-native-deadline", type=int, metavar="SECONDS")
     parser.add_argument("--foundation-revision")
     for name in ("probe", "presentmon", "desktop-duplication-stream"):
         parser.add_argument(f"--{name}", type=Path)
@@ -268,6 +269,8 @@ def main():
                    "--motion", "--held-desktop"]
         if args.sheet_scheduler:
             command.append("--sheet-scheduler")
+        if args.owned_native_deadline is not None:
+            command.extend(["--owned-native-deadline", str(args.owned_native_deadline)])
         state = {"source": head, "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA, "trials": {}}
         with renderer_config(project, crate):
             result = subprocess.run(command, cwd=project, env=env)

@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
 from dataclasses import replace
+from functools import partial
 import gzip
 import json
 from pathlib import Path
@@ -21,6 +22,7 @@ from run import ROOT, capture_native, cases, revision
 from windows_desktop_output import DesktopOutput, REPORT as DESKTOP_STREAM_REPORT
 from windows_held_desktop import CLIENT_SIZE, held_desktop, verify_held_frame
 from windows_presentmon import PresentMonCapture, verified_binary
+from windows_owned_test import run_owned_native
 from windows_sheet_scheduler import Scheduler
 
 
@@ -347,7 +349,8 @@ def prepare_output(folder):
         (folder / item).unlink(missing_ok=True)
 
 
-def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None, held_display=None, scheduler=False):
+def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None, held_display=None,
+                         scheduler=False, native_deadline=None):
     route = next(route for route in cases() if route.name == "sheet")
     delays = (800,) if scheduler else (CLOSE_WAITS if presentmon is None else (800, "800-repeat"))
     batch = folder / ("close-trials" if presentmon is None else "presentmon-trials")
@@ -376,6 +379,10 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
     try:
         with ThreadPoolExecutor(max_workers=1) as worker:
             options = {"window_size": dict(zip(("width", "height"), CLIENT_SIZE))} if held_display is not None else {}
+            if native_deadline is not None:
+                options["command_runner"] = partial(
+                    run_owned_native, timeout=native_deadline, evidence=folder / "native-deadline.json",
+                )
             running = worker.submit(capture_native, "windows", captures, None, motion=True, **options)
             for i, (delay, output) in enumerate(zip(delays, trials)):
                 status = {"close_hold_ms": 800 if delay == "800-repeat" else delay,
@@ -395,7 +402,9 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
                     status["capture"] = f"failed: {error}"
             try:
                 running.result()
-            except subprocess.CalledProcessError as error:
+            except (OSError, subprocess.SubprocessError) as error:
+                if native_deadline is None and not isinstance(error, subprocess.CalledProcessError):
+                    raise
                 native_error = str(error)
     finally:
         for delay in delays:
@@ -408,7 +417,7 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
               "Every scheduled trial is diagnostic evidence.", "",
               "| Close hold | Capture | Opening | Closing | Evidence |", "| --- | --- | --- | --- | --- |"]
     if native_error:
-        report.extend([f"| — | Native test runner failed | — | — | See job log |"])
+        report.append("| — | Native test runner failed | — | — | See job log |")
     for status, output in zip(results, trials):
         try:
             if status["capture"] == "passed":
@@ -440,6 +449,8 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
             path = (output / "scheduler.json").relative_to(folder.parent).as_posix()
             sidecar += f" · [Windows scheduling evidence]({path})"
         report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}){sidecar} |")
+    if native_deadline is not None:
+        report.extend(["", f"[Owned native test deadline]({folder.name}/native-deadline.json)"])
     if collectors:
         report.extend(["", "Each ETW session requires a successful DXGI control before WGC begins capturing the Sheet.",
                        "The fixed 800 ms trial must observe attributed submissions. Display cadence remains unverified."
@@ -470,7 +481,11 @@ def main():
                         help="Temporarily hold a 96 DPI desktop large enough for the existing Sheet client")
     parser.add_argument("--sheet-scheduler", action="store_true",
                         help="Collect named WPR scheduling evidence over one 800 ms held-desktop cycle")
+    parser.add_argument("--owned-native-deadline", type=int, metavar="SECONDS",
+                        help="Own and bound the native test CLI process tree on the held Windows desktop")
     args = parser.parse_args()
+    if args.owned_native_deadline is not None and (not args.held_desktop or args.owned_native_deadline <= 0):
+        parser.error("--owned-native-deadline requires --held-desktop and a positive deadline")
     if args.sheet_scheduler and not args.held_desktop:
         parser.error("--sheet-scheduler requires --held-desktop")
     if args.held_desktop and args.desktop_duplication_stream is None:
@@ -487,6 +502,8 @@ def main():
         parser.error("This diagnostic requires a Windows desktop session")
     folder = ROOT / "target" / "ui-motion" / "windows" / "sheet"
     prepare_output(folder)
+    if args.owned_native_deadline is not None:
+        (folder / "native-deadline.json").unlink(missing_ok=True)
     (folder.parent / "report.md").unlink(missing_ok=True)
     probe = args.probe.resolve(strict=True)
     with (folder / "wgc-preflight.log").open("w", encoding="utf-8") as log:
@@ -500,7 +517,8 @@ def main():
     if args.held_desktop:
         with held_desktop(probe, folder) as display:
             capture_close_trials(probe, folder, title, args.presentmon,
-                                 desktop_stream=args.desktop_duplication_stream, held_display=display, scheduler=args.sheet_scheduler)
+                                 desktop_stream=args.desktop_duplication_stream, held_display=display,
+                                 scheduler=args.sheet_scheduler, native_deadline=args.owned_native_deadline)
         return
     if args.close_trials or args.presentmon is not None:
         capture_close_trials(probe, folder, title, args.presentmon,

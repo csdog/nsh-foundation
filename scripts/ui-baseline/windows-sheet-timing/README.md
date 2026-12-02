@@ -139,3 +139,11 @@ accepted WGC HWND, PID and QPC frequency. The report requires one causal
 receipt after the 800 ms open hold and at least 60 ms between Down and Up.
 The receipt does not establish DXGI wake delivery, frame phase, or independent
 desktop-output coverage. The capture and comparison rules are unchanged.
+
+Add `--owned-native-deadline SECONDS` to bound the entire native test command,
+including its cold build, on the held desktop. It assigns a waiting trampoline
+to a kill-on-close Windows Job before allowing it to launch Native Shell.
+A timeout preserves capture evidence, reports the exact owned-process cleanup
+in `sheet/native-deadline.json`, and exits through the existing held-desktop
+restoration. This can be used independently of the native close receipt or
+the scheduler trace.
