@@ -18,9 +18,136 @@ from PIL import Image, ImageDraw, ImageFont
 import mobile_sheet_diagnostic as sheet
 import android_frame_timeline as timeline
 import android_sheet_close_present as presents
+import android_sheet_launcher as launcher
+
+
+def launcher_snapshot(focus="alert", *, token="64805f0", pid=4615, wm_focus=None):
+    target = f"{token} {launcher.ACTIVITY}"
+    anr = f"c499ff3 {launcher.ANR}"
+    names = {"target": target, "alert": anr}
+    input_dump = (f"  FocusedWindows:\n    displayId=0, name='{names[focus]}'\n"
+                  "  Windows:\n"
+                  f"      7: name={anr}, id=118, displayId=0, alpha=1, ownerPid=557, ownerUid=1000,\n"
+                  f"      8: name={target}, id=138, displayId=0, alpha=1, "
+                  f"frame=[0,0][1080,2400], globalScale=1, ownerPid={pid}, ownerUid=10210,\n")
+    focused_token, focused_title = names[wm_focus or focus].split(" ", 1)
+    wm_dump = (
+        f"  mCurrentFocus=Window{{{focused_token} u0 {focused_title}}}\n"
+        f"  Window #0 Window{{c499ff3 u0 {launcher.ANR}}}:\n"
+        "    mDisplayId=0 mSession=Session{123abcd 557:1000}\n"
+        "    mOwnerUid=1000 showForAllUsers=true package=android appop=NONE\n"
+        "    mAttrs={(0,0) ty=SYSTEM_ALERT  fmt=TRANSLUCENT}\n"
+        "    mHasSurface=true\n"
+        "    isVisible=true\n"
+        f"  Window #1 Window{{{token} u0 {launcher.ACTIVITY}}}:\n"
+        f"    mDisplayId=0 rootTaskId=8 mSession=Session{{abcd123 {pid}:u0a10210}}\n"
+        f"    mOwnerUid=10210 showForAllUsers=false package={timeline.HOST_PACKAGE} appop=NONE\n"
+        "    mAttrs={(0,0) ty=BASE_APPLICATION wanim=0x108035a}\n"
+        "    mHasSurface=true\n"
+        "    isVisible=true\n"
+    )
+    return input_dump, wm_dump
 
 
 class SheetRecorder(unittest.TestCase):
+    def test_launcher_guard_requires_both_services_and_a_real_base_activity(self):
+        inputs, windows = launcher_snapshot()
+        target, alert = launcher.confirmed_windows(inputs, windows)
+        self.assertEqual((target.name.split()[0], target.input_id, target.pid), ("64805f0", 138, 4615))
+        self.assertEqual((alert.name.split()[0], alert.uid, alert.pid), ("c499ff3", 1000, 557))
+        for pair in (launcher_snapshot(wm_focus="target"), (inputs, windows.replace("BASE_APPLICATION", "APPLICATION")),
+                     (inputs, windows.replace("4615:", "4972:")),
+                     (inputs, windows.replace("package=android ", "package=android.foreign ")),
+                     (inputs, windows.replace("mHasSurface=true\n    isVisible=true", "mHasSurface=false\n    isVisible=true"))):
+            with self.assertRaises(ValueError):
+                launcher.confirmed_windows(*pair)
+
+    def test_managed_recovery_is_bounded_to_one_stop_and_original_window(self):
+        def png(color):
+            data = BytesIO()
+            Image.new("RGB", (1080, 2400), color).save(data, "PNG")
+            return data.getvalue()
+
+        obscured, clear = png("black"), png("white")
+        for case, total_stops in (("valid", 1), ("refocus-other", 0), ("replaced", 1),
+                                  ("still-obscured", 1), ("input-started", 0), ("wrong-device", 0)):
+            with self.subTest(case=case), TemporaryDirectory() as temp:
+                folder = Path(temp)
+                poll = Mock(return_value=True)
+                after = launcher_snapshot("target", token="64805f1" if case == "replaced" else "64805f0")
+                states = iter((launcher_snapshot(),
+                               launcher_snapshot(wm_focus="target" if case == "refocus-other" else "alert"),
+                               after, after))
+                observed = iter(())
+                stops = []
+
+                def execute(args, **opts):
+                    nonlocal observed
+                    if args[-1] == "ro.build.version.sdk":
+                        return b"35\n"
+                    if args[-1] == "ro.kernel.qemu":
+                        return b"1\n"
+                    if args[-1] == "input":
+                        observed = iter(next(states))
+                        return next(observed).encode()
+                    if args[-1] == "window":
+                        if case == "input-started" and (folder / "launcher-recovery-before-wm.log").exists():
+                            poll.return_value = False
+                        return next(observed).encode()
+                    if args[-2:] == ["force-stop", launcher.LAUNCHER]:
+                        stops.append(args)
+                        return b""
+                    self.assertEqual(args[-3:], ["exec-out", "screencap", "-p"])
+                    self.assertEqual(len(stops), 1)
+                    return obscured if case == "still-obscured" else clear
+
+                def check_visibility(image):
+                    sheet.require_visible(sheet.comparable(BytesIO(clear)), [sheet.comparable(BytesIO(image))], "ready")
+
+                adb = ["adb", "-s", "emulator-5556"] if case == "wrong-device" else launcher.MANAGED
+                with (patch.object(launcher.subprocess, "check_output", side_effect=execute),
+                      patch.object(launcher, "host_identity", return_value={"boot_id": "boot", "pid": 4615}),
+                      patch.object(launcher.time, "sleep")):
+                    if case == "valid":
+                        self.assertEqual(launcher.recover_launcher(adb, folder, obscured, poll, check_visibility, BytesIO()), clear)
+                    else:
+                        with self.assertRaises((ValueError, RuntimeError)):
+                            launcher.recover_launcher(adb, folder, obscured, poll, check_visibility, BytesIO())
+                self.assertEqual(len(stops), total_stops)
+                if case == "wrong-device":
+                    self.assertFalse(list(folder.iterdir()))
+                    continue
+                self.assertEqual((folder / "launcher-recovery-before.png").read_bytes(), obscured)
+                audit = json.loads((folder / "launcher-recovery-audit.json").read_text())
+                self.assertEqual(audit["force_stop_attempted"], bool(total_stops))
+                self.assertEqual(audit["status"], "recovered" if case == "valid" else "unverified")
+                if case == "valid":
+                    self.assertEqual(audit["focus_confirmations"], 2)
+                    self.assertEqual((folder / "launcher-recovery-after.png").read_bytes(), clear)
+
+    def test_recorder_never_starts_with_rejected_recovery_or_the_default_route(self):
+        for device, sidecar, opted_in in (("emulator-5554", None, "1"), ("emulator-5556", Mock(), "1"),
+                                         ("emulator-5554", Mock(), "0"), ("emulator-5554", Mock(), "1")):
+            with TemporaryDirectory() as temp:
+                folder = Path(temp)
+                reference = folder / "ready.png"
+                Image.new("RGB", (32, 64), "white").save(reference)
+                packet = BytesIO()
+                Image.new("RGB", (32, 64), "black").save(packet, format="PNG")
+                child = Mock(poll=Mock(return_value=None))
+                authorized = device == "emulator-5554" and sidecar is not None and opted_in == "1"
+                with (patch.dict(os.environ, {"NSH_MANAGED_ANDROID_SHEET": opted_in}),
+                      patch.object(sheet.subprocess, "check_output", return_value=packet.getvalue()),
+                      patch.object(sheet.subprocess, "Popen") as recorder,
+                      patch.object(sheet, "recover_launcher", side_effect=ValueError("target replaced")) as recover):
+                    with self.assertRaisesRegex((ValueError, RuntimeError), "target replaced" if authorized else "obscured"):
+                        sheet.record_android(device, folder, child, timeline=sidecar)
+                    self.assertEqual(recover.call_count, int(authorized))
+                    recorder.assert_not_called()
+                    if sidecar is not None:
+                        sidecar.start.assert_not_called()
+                self.assertEqual((folder / "display.png").read_bytes(), packet.getvalue())
+
     def test_timeline_route_keeps_one_ordinary_case_when_sidecar_is_unavailable(self):
         with TemporaryDirectory() as temp:
             output = Path(temp)

@@ -21,8 +21,9 @@ from uuid import uuid4
 from PIL import Image, ImageChops, ImageStat
 
 from android_frame_timeline import FrameTimelineCapture, write_attempt_manifest
+from android_sheet_launcher import MANAGED, recover_launcher
 from native_motion import (
-    SCREEN_MATCH_LIMIT, comparable, ios_recorder_status, original_video_samples, record, require_visible,
+    SCREEN_MATCH_LIMIT, UnusableRecording, comparable, ios_recorder_status, original_video_samples, record, require_visible,
 )
 from run import Case, ROOT, capture_native, revision
 
@@ -294,8 +295,25 @@ def record_android(device, folder, capture, *, timeline=None):
     failures = []
     with (folder / "recorder-adb.log").open("wb") as log:
         display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], stderr=log, timeout=5)
-        (folder / "display.png").write_bytes(display)
-        require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
+        display_path = folder / "display.png"
+        display_path.write_bytes(display)
+        ready = comparable(folder / "ready.png")
+
+        def check_visibility(original):
+            require_visible(ready, [comparable(BytesIO(original))], "ready")
+
+        try:
+            check_visibility(display)
+        except UnusableRecording:
+            if timeline is None or adb != MANAGED or os.environ.get("NSH_MANAGED_ANDROID_SHEET") != "1":
+                raise
+
+            def before_input():
+                return (capture.poll() is None and not ios_recorder_status(folder).exists()
+                        and not raw.exists() and not partial.exists() and not settled.exists()
+                        and not any(folder.glob("before_*.png")))
+
+            display_path.write_bytes(recover_launcher(adb, folder, display, before_input, check_visibility, log))
         if timeline is not None:
             timeline.start()
         recorder = subprocess.Popen([*adb, "shell", f"echo $$; exec {join(command)} >&2"],

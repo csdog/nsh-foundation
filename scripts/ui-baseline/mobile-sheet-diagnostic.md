@@ -32,6 +32,8 @@ The three recorders run in order in the same native build. Their original PTS an
 
 Add `--ordinary-frame-timeline` to the Android command above to run only the ordinary case from one build. Its input, Sheet component, recorder and closed-tail acknowledgement use the same path. The sidecar asks only for the existing 12-second SurfaceFlinger FrameTimeline provider. Host queries take place before opening and after the original MP4 is archived. Setup, stop or provider failures leave the original video and tail report available.
 
+The managed API 35 workflow permits one Pixel Launcher ANR recovery before the recorder or input handshake starts. It requires matching focused system-alert and visible NSH activity identities from InputDispatcher and Window Manager, then verifies the original boot, PID and activity token and checks two consecutive focus confirmations after stopping the launcher. The original display before and after, raw observations and audit JSON stay with the take. Recording starts only after the fresh display passes the existing Ready pixel check.
+
 Read the report's `closed_after` first. Then pick two consecutive original frame indices bracketing one phase gap in the same video and run the existing present parser on the `sheet-diagnostic-ordinary` subdirectory:
 
 ```sh

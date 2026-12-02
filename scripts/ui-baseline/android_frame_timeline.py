@@ -21,6 +21,7 @@ CLOCK = "screenrecord-clock.csv"
 MANIFEST = "capture-manifest.json"
 ATTEMPT_PREFIX = "sheet-close-attempt-"
 ATTEMPT_FILES = ("gesture.mp4", "before.png", "settled.png", "recorder-handshake.json",
+                 "launcher-recovery-before.png", "launcher-recovery-after.png", "launcher-recovery-audit.json",
                  TRACE, CLOCK, LOG, HOST, PROVIDERS, TRACE_CONFIG)
 CONFIG = f"""buffers {{ size_kb: 4096 fill_policy: RING_BUFFER }}
 duration_ms: 12000
@@ -70,10 +71,10 @@ def frame_timeline_support(device, provider_log):
     return None if SOURCE in names else f"Perfetto provider {SOURCE} is unavailable"
 
 
-def host_identity(adb):
+def host_identity(adb, *, timeout=3):
     text = subprocess.check_output([
         *adb, "shell", f"cat /proc/sys/kernel/random/boot_id && pidof {HOST_PACKAGE}",
-    ], text=True, stderr=subprocess.STDOUT, timeout=3)
+    ], text=True, stderr=subprocess.STDOUT, timeout=timeout)
     lines = text.splitlines()
     if (len(lines) != 2 or re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", lines[0]) is None
             or re.fullmatch(r"[0-9]{1,10}", lines[1]) is None or not 1 < int(lines[1]) < 1 << 31):
