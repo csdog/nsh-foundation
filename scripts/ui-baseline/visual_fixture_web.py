@@ -21,6 +21,7 @@ async def capture(page, canvas, trigger, destination):
     menu = page.get_by_role("menu")
     last_item = menu.get_by_text("Log out", exact=True)
     await expect(last_item).to_be_in_viewport(ratio=1)
+    await page.mouse.move(CANVAS["width"] - 1, CANVAS["height"] - 1)
     await page.evaluate("""async () => {
         await document.fonts.ready;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));

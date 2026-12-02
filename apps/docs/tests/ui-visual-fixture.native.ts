@@ -26,6 +26,7 @@ for (const { theme, output } of captures) {
     const anchor = app.layout(trigger);
     await app.press(trigger);
     await app.waitFor(first);
+    if (!mobile) await app.hover(root);
     await app.wait(settleMs);
     await app.screenshot(output);
     if (currentPresentation() !== presentation) throw new Error("The native menu presentation changed during capture");
