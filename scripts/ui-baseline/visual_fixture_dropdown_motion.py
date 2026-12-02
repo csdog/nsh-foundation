@@ -2,7 +2,7 @@
 
 import argparse
 import asyncio
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -31,6 +31,26 @@ FIND_TRANSITION = """phase => {
     const to = Number(keyframes.at(-1).opacity);
     return (phase === 'opening' ? from < to : from > to) ? animation : null;
 }"""
+
+
+def package_fingerprint(site):
+    """Hash the served package's relative paths and file contents in path order."""
+    digest = sha256(b"nsh-web-package-v1\0")
+    files = 0
+    for path in sorted(site.rglob("*"), key=lambda entry: entry.relative_to(site).as_posix()):
+        if path.is_symlink():
+            raise ValueError(f"A packaged site must not contain a symlink: {path.relative_to(site)}")
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            raise ValueError(f"Expected a regular package file: {path.relative_to(site)}")
+        name = path.relative_to(site).as_posix().encode("utf-8")
+        digest.update(len(name).to_bytes(8, "big"))
+        digest.update(name)
+        with path.open("rb") as file:
+            digest.update(file_digest(file, "sha256").digest())
+        files += 1
+    return {"format": "nsh-web-package-v1", "sha256": digest.hexdigest(), "files": files}
 
 
 async def get_opacity_transition(page, phase):
@@ -142,8 +162,8 @@ async def capture_menu(page, output, theme, result):
 
 
 async def run(args, origin):
-    report = {"case": CASE, "mode": "opacity-motion", "source": revision(ROOT), "reduced_motion": False,
-              "canvas": CANVAS, "scale": 1, "captures": []}
+    report = {"case": CASE, "mode": "opacity-motion", "checkout_revision": revision(ROOT), "reduced_motion": False,
+              "package": package_fingerprint(args.site), "canvas": CANVAS, "scale": 1, "captures": []}
     try:
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(executable_path=args.chromium_executable)
@@ -165,8 +185,12 @@ async def run(args, origin):
                     result.update(status="failed", detail=str(error))
             await browser.close()
     finally:
+        try:
+            report["package_stable"] = package_fingerprint(args.site) == report["package"]
+        except (OSError, ValueError) as error:
+            report.update(package_stable=False, package_error=str(error))
         (args.output / "motion-result.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    return int(any(capture["status"] != "passed" for capture in report["captures"]))
+    return int(not report["package_stable"] or any(capture["status"] != "passed" for capture in report["captures"]))
 
 
 def main():
@@ -175,6 +199,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--chromium-executable", help="Use an installed Chromium")
     args = parser.parse_args()
+    args.site = args.site.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
     with serve(args.site) as origin:
         return asyncio.run(run(args, origin))
