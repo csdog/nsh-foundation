@@ -123,7 +123,17 @@ def main():
         if args.device:
             command += ["--device", args.device]
         if external:
-            status = capture_external(command, directory, args.platform, args.device, diagnostics)
+            # NSH 0.7 bundles the host test through this generated entry, separate
+            # from the application. Grant only this attempt's evidence directory.
+            generated_test = work / "test" / folder.name
+            generated_test.mkdir(parents=True)
+            try:
+                evidence_root = directory.as_posix()
+                permissions = {"capabilities": {"fs": {"read": [evidence_root], "write": [evidence_root]}}}
+                generated_test.joinpath("nsh.json").write_text(json.dumps(permissions), encoding="utf-8")
+                status = capture_external(command, directory, args.platform, args.device, diagnostics)
+            finally:
+                shutil.rmtree(generated_test)
         else:
             status = subprocess.run(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT).returncode
     if status:
