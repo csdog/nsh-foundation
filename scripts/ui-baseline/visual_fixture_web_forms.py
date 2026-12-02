@@ -1,4 +1,4 @@
-"""Review two captures of standalone Web Checkbox, Input, and Select states."""
+"""Review two captures of standalone Web form or overlay states."""
 
 import argparse
 import asyncio
@@ -11,11 +11,13 @@ from pathlib import Path
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
 
+import web_overlay_states
 from run import FIXED_TIME, PHONE, ROOT, revision, serve
 from visual_fixture_dropdown_motion import package_fingerprint
 
 FORM_CASE = "web-form-interactions"
 SELECT_CASE = "web-form-select-recheck"
+OVERLAY_CASE = "web-overlay-interactions"
 SELECT_STATES = ("select-focused", "select-open", "select-selected")
 # This fixture's stock partial raster varied at rounded edges with identical state and geometry.
 CHROMIUM_ARGS = ["--disable-partial-raster"]
@@ -32,7 +34,7 @@ STATES = {
 }
 
 
-async def use_fixture(context, origin, scenario, theme):
+async def use_fixture(context, origin, scenario, theme, prefix):
     async def document(route):
         response = await route.fetch()
         html = await response.text()
@@ -49,8 +51,8 @@ async def use_fixture(context, origin, scenario, theme):
     await page.clock.set_fixed_time(FIXED_TIME)
     response = await page.goto(root, wait_until="load")
     if response is None or not response.ok:
-        raise ValueError("Could not load the standalone Web form")
-    surface = page.get_by_test_id(f"visual-form-{scenario}-{theme}")
+        raise ValueError("Could not load the standalone Web fixture")
+    surface = page.get_by_test_id(f"visual-{prefix}-{scenario}-{theme}")
     await expect(surface).to_be_visible(timeout=15000)
     return page, surface
 
@@ -215,10 +217,20 @@ async def select_evidence(surface):
     }""")
 
 
-async def collect(browser, output, origin, records, select_only=False):
-    profiles = {"desktop": ("select",)} if select_only else SCENARIOS
+async def collect(browser, output, origin, records, suite):
+    if suite == OVERLAY_CASE:
+        profiles = web_overlay_states.SCENARIOS
+        canvas = {**CANVAS, "desktop": web_overlay_states.DESKTOP_CANVAS}
+        prefix = "overlay"
+        interact = web_overlay_states.operate
+    else:
+        profiles = {"desktop": ("select",)} if suite == SELECT_CASE else SCENARIOS
+        canvas = CANVAS
+        prefix = "form"
+        interact = operate
+    errors = {}
     for profile, scenarios in profiles.items():
-        width, height = CANVAS[profile]
+        width, height = canvas[profile]
         for theme in ("light", "dark"):
             for scenario in scenarios:
                 async with await browser.new_context(
@@ -226,7 +238,7 @@ async def collect(browser, output, origin, records, select_only=False):
                     color_scheme=theme, locale="en-US", timezone_id="UTC", reduced_motion="reduce",
                     has_touch=profile == "phone", is_mobile=profile == "phone",
                 ) as context:
-                    page, surface = await use_fixture(context, origin, scenario, theme)
+                    page, surface = await use_fixture(context, origin, scenario, theme, prefix)
                     if await surface.bounding_box() != {"x": 0, "y": 0, "width": width, "height": height}:
                         raise ValueError("Expected a full fixture viewport")
 
@@ -242,7 +254,7 @@ async def collect(browser, output, origin, records, select_only=False):
                         name = f"{state}-{profile}-{theme}.png"
                         if name in records:
                             raise ValueError(f"Duplicate capture {name}")
-                        evidence = await select_evidence(surface) if select_only else {}
+                        evidence = await select_evidence(surface) if suite == SELECT_CASE else {}
                         raw = await page.screenshot(path=output / name, animations="disabled", caret="hide", scale="css")
                         with Image.open(BytesIO(raw)) as png:
                             if png.format != "PNG" or png.size != (width, height):
@@ -250,16 +262,27 @@ async def collect(browser, output, origin, records, select_only=False):
                         records[name] = {"fixture": scenario, "state": state, "profile": profile, "theme": theme,
                                          "size": [width, height], "bounds": bounds, "sha256": sha256(raw).hexdigest(),
                                          **evidence}
+                        return bounds
 
-                    await operate(page, surface, scenario, profile, capture)
+                    try:
+                        await interact(page, surface, scenario, profile, capture)
+                    except Exception as error:
+                        if suite != OVERLAY_CASE:
+                            raise
+                        errors[f"{scenario}-{profile}-{theme}"] = str(error)
+    return errors
 
 
-def repeat_report(first, repeat, folders, select_only=False):
-    states_by_profile = {"desktop": SELECT_STATES} if select_only else STATES
+def repeat_report(first, repeat, folders, suite):
+    states_by_profile = {
+        FORM_CASE: STATES,
+        SELECT_CASE: {"desktop": SELECT_STATES},
+        OVERLAY_CASE: web_overlay_states.STATES,
+    }[suite]
     expected = {f"{state}-{profile}-{theme}.png" for profile, states in states_by_profile.items() for state in states
                 for theme in ("light", "dark")}
     if first.keys() != expected or repeat.keys() != expected:
-        raise ValueError("The form capture is missing a planned theme, profile or state")
+        raise ValueError("The Web capture is missing a planned theme, profile or state")
     report = {}
     for name in sorted(expected):
         old, new = first[name], repeat[name]
@@ -277,7 +300,7 @@ def repeat_report(first, repeat, folders, select_only=False):
                 images.append(png.convert("RGB"))
         same_pixels = ImageChops.difference(*images).getbbox() is None
         report[name] = {**old, "repeat_sha256": new["sha256"], "same_rgb_pixels": same_pixels}
-        if select_only:
+        if suite == SELECT_CASE:
             if not {"assertion", "trigger_bounds", "before_screenshot"} <= old.keys() or "before_screenshot" not in new:
                 raise ValueError(f"Missing Select capture evidence for {name}")
             report[name]["repeat_before_screenshot"] = new["before_screenshot"]
@@ -291,13 +314,17 @@ def github_attempt():
 
 
 async def review(args, origin):
-    manifest = {"case": SELECT_CASE if args.select_only else FORM_CASE, "status": "unverified", "checkout_revision": revision(ROOT),
+    suite = args.suite
+    manifest = {"case": suite, "status": "unverified", "checkout_revision": revision(ROOT),
                 "package": package_fingerprint(args.site), "scale": 1, "locale": "en-US", "timezone": "UTC",
                 "reduced_motion": True, "input": {"desktop": "keyboard", "phone": "Chromium touch and typing"},
                 "chromium_args": CHROMIUM_ARGS}
-    if args.select_only:
+    if suite == SELECT_CASE:
         manifest["github_attempt"] = github_attempt()
+    if suite in (SELECT_CASE, OVERLAY_CASE):
         manifest["capture_errors"] = {}
+    if suite == OVERLAY_CASE:
+        manifest["input"]["phone"] = "Chromium touch"
     try:
         passes = []
         folders = []
@@ -313,29 +340,32 @@ async def review(args, origin):
                     renderer = f"Chromium {browser.version}"
                     if manifest.setdefault("renderer", renderer) != renderer:
                         raise ValueError("Chromium version changed between passes")
-                    await collect(browser, folder, origin, records, args.select_only)
+                    errors = await collect(browser, folder, origin, records, suite)
+                    if errors:
+                        manifest["capture_errors"][name] = errors
                 except Exception as error:
-                    if not args.select_only:
+                    if suite != SELECT_CASE:
                         raise
                     manifest["capture_errors"][name] = str(error)
                 finally:
                     await browser.close()
                     (folder / "result.json").write_text(json.dumps(records, indent=2) + "\n")
-        if args.select_only and manifest["capture_errors"]:
-            raise ValueError("At least one desktop Select capture failed its assertions")
-        manifest["captures"] = repeat_report(*passes, folders, args.select_only)
+        if suite in (SELECT_CASE, OVERLAY_CASE) and manifest["capture_errors"]:
+            raise ValueError(f"At least one {suite} capture failed its assertions")
+        manifest["captures"] = repeat_report(*passes, folders, suite)
         package_stable = manifest["package"] == package_fingerprint(args.site)
         manifest["package_stable"] = package_stable
         if not package_stable:
             raise ValueError("The served package changed between passes")
         if not all(frame["same_rgb_pixels"] for frame in manifest["captures"].values()):
-            raise ValueError("At least one original form image differs between passes")
+            raise ValueError("At least one original Web fixture image differs between passes")
         manifest["status"] = "review"
     except Exception as error:
         manifest["error"] = str(error)
         raise
     finally:
-        (args.output / "web-form-review.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        name = "web-overlay-review.json" if suite == OVERLAY_CASE else "web-form-review.json"
+        (args.output / name).write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def compare_first(directories, output):
@@ -368,7 +398,7 @@ def compare_first(directories, output):
                 if ({name: frame["sha256"] for name, frame in receipt.items()}
                         != {name: frame[hash_key] for name, frame in run["captures"].items()}):
                     raise ValueError(f"Desktop Select {phase} has inconsistent image receipts")
-            result["phases"][phase] = repeat_report(*records, folders, select_only=True)
+            result["phases"][phase] = repeat_report(*records, folders, SELECT_CASE)
         if not all(frame["same_rgb_pixels"] for frame in result["phases"]["first"].values()):
             raise ValueError("Desktop Select first-phase original pixels differ")
         result["status"] = "review"
@@ -384,11 +414,14 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--site", type=Path)
     mode.add_argument("--compare-first", type=Path, nargs=2, metavar=("FIRST_REPORT", "SECOND_REPORT"))
-    parser.add_argument("--select-only", action="store_true")
+    captures = parser.add_mutually_exclusive_group()
+    captures.add_argument("--select-only", dest="suite", action="store_const", const=SELECT_CASE)
+    captures.add_argument("--overlays", dest="suite", action="store_const", const=OVERLAY_CASE)
+    parser.set_defaults(suite=FORM_CASE)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.compare_first and args.select_only:
-        parser.error("--select-only applies to capture only")
+    if args.compare_first and args.suite != FORM_CASE:
+        parser.error("--select-only and --overlays apply to capture only")
     args.output.mkdir(parents=True, exist_ok=True)
     if args.compare_first:
         compare_first(args.compare_first, args.output)
