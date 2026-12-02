@@ -11,6 +11,8 @@ import warnings
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from PIL import Image
+
 import verify_android_drawer_cancel as verifier
 
 
@@ -36,6 +38,46 @@ def native_junit():
 
 
 class VerifyDrawerCancelTest(unittest.TestCase):
+    def test_supplemental_hold_requires_independent_clocks_and_same_original_pose(self):
+        roi = (0, 1, 2, 3)
+        expected = Image.new("RGB", (2, 3), "white")
+        events = [{"finished_boot_ns": 1_000_000_000}, {"dispatch_monotonic_ns": 2_000_000_000}]
+        trial = {"hold_plateau": {"quiet_dwell_ms": 600, "capture_gap_ms": 120}, "display_pixels": (2, 3),
+                 "handle_display_mapping": {"display_mark_pixels": [0, 100, 10, 106]}, "delta_y_pixels": 300}
+
+        def inspect(start=1_800_000_000, end=1_900_000_000, primary=(1_600_000_000, 1_680_000_000),
+                    change=False, mode="cancel", missing=False, grip=400):
+            output = BytesIO()
+            second = expected.copy()
+            if change:
+                second.putpixel((0, 2), (0, 0, 0))
+            second.save(output, "PNG")
+            png, meta = verifier.PLATEAU_FILES
+            files = {"instrumentation.log": (f"INSTRUMENTATION_RESULT: plateauFile=run-probe-{mode}-plateau.png\n"
+                                             f"INSTRUMENTATION_RESULT: plateauCaptureStartBootNs={start}\n"
+                                             f"INSTRUMENTATION_RESULT: plateauCaptureEndBootNs={end}\n").encode()}
+            if not missing:
+                files.update({png: output.getvalue(), meta: json.dumps({"clock": "CLOCK_BOOTTIME", "image": png,
+                             "capture_start_ns": start, "capture_end_ns": end}).encode()})
+            with patch.object(verifier, "grip_band", return_value=[[grip, grip + 6]]):
+                return verifier.inspect_hold_plateau(files, trial, mode, "run-probe", events, (0, 0), primary,
+                                                    {"held-display": expected}, roi, grip)
+
+        self.assertEqual(inspect()["status"], "observed")
+        self.assertEqual(inspect(mode="up")["gap_ns"], 120_000_000)
+        with self.assertRaisesRegex(ValueError, "same fully displaced Drawer"):
+            inspect(change=True)
+        with self.assertRaisesRegex(ValueError, "same fully displaced Drawer"):
+            inspect(grip=399)
+        with self.assertRaisesRegex(ValueError, "declared dwell and gap"):
+            inspect(start=1_799_999_999)
+        with self.assertRaisesRegex(ValueError, "between the last finished input and terminal dispatch"):
+            inspect(end=2_000_000_000)
+        with self.assertRaisesRegex(ValueError, "Unexpected moving Drawer"):
+            inspect(mode="no-move")
+        with self.assertRaisesRegex(ValueError, "Missing original supplemental"):
+            inspect(missing=True)
+
     def test_archive_limits_and_duplicate_member(self):
         with patch.object(verifier, "MAX_ARCHIVE_BYTES", 1):
             with self.assertRaisesRegex(ValueError, "compressed byte limit"):

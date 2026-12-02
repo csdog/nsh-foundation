@@ -16,6 +16,8 @@ import java.io.OutputStream;
 /** Inject one touchscreen stream into the currently focused emulator window. */
 public final class TouchProbe extends Instrumentation {
     private static final int MOVE_STEPS = 10;
+    private static final int DRAWER_QUIET_DWELL_MS = 600;
+    private static final int DRAWER_CAPTURE_GAP_MS = 120;
     private Bundle arguments;
 
     @Override
@@ -29,6 +31,7 @@ public final class TouchProbe extends Instrumentation {
     public void onStart() {
         Bundle result = new Bundle();
         Bitmap heldDisplay = null;
+        Bitmap plateauDisplay = null;
         try {
             int x = Integer.parseInt(arguments.getString("x"));
             int y = Integer.parseInt(arguments.getString("y"));
@@ -42,6 +45,11 @@ public final class TouchProbe extends Instrumentation {
             };
             if (x < 0 || y < 0 || x + dx < 0 || y + dy < 0 || (dx == 0) == (dy == 0)) {
                 throw new IllegalArgumentException("Expected display pixels and a nonzero move on exactly one axis");
+            }
+            String heldFile = arguments.getString("heldFile");
+            String plateauFile = arguments.getString("plateauFile");
+            if (plateauFile != null && (heldFile == null || heldFile.equals(plateauFile) || dy <= 0 || end.equals("no-move"))) {
+                throw new IllegalArgumentException("Expected a moving Drawer hold with two screenshot paths");
             }
             UiAutomation automation = getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
             long downTime = SystemClock.uptimeMillis();
@@ -59,25 +67,29 @@ public final class TouchProbe extends Instrumentation {
                 x += dx;
                 y += dy;
             }
-            String heldFile = arguments.getString("heldFile");
-            if (heldFile != null) {
+            if (plateauFile != null) {
+                SystemClock.sleep(DRAWER_QUIET_DWELL_MS);
                 long holdUntil = SystemClock.uptimeMillis() + holdMs;
-                result.putLong("heldCaptureStartBootNs", SystemClock.elapsedRealtimeNanos());
-                try {
-                    heldDisplay = automation.takeScreenshot();
-                    if (heldDisplay == null) result.putString("heldCaptureError", "Display screenshot unavailable");
-                } catch (RuntimeException error) {
-                    result.putString("heldCaptureError", error.toString());
-                } finally {
-                    result.putLong("heldCaptureEndBootNs", SystemClock.elapsedRealtimeNanos());
+                heldDisplay = takeHeldDisplay(automation, result, "held");
+                if (heldDisplay != null) {
+                    // Persist the primary witness before the supplemental call.
+                    saveHeldDisplay(heldDisplay, heldFile, result, "held");
                 }
+                SystemClock.sleep(DRAWER_CAPTURE_GAP_MS);
+                plateauDisplay = takeHeldDisplay(automation, result, "plateau");
+                holdMs = Math.max(0, holdUntil - SystemClock.uptimeMillis());
+            } else if (heldFile != null) {
+                long holdUntil = SystemClock.uptimeMillis() + holdMs;
+                heldDisplay = takeHeldDisplay(automation, result, "held");
                 holdMs = Math.max(0, holdUntil - SystemClock.uptimeMillis());
             }
             SystemClock.sleep(holdMs);
             inject(automation, downTime, SystemClock.uptimeMillis(), terminalAction, x, y);
-            if (heldDisplay != null) {
+            if (plateauFile != null) {
+                if (plateauDisplay != null) saveHeldDisplay(plateauDisplay, plateauFile, result, "plateau");
+            } else if (heldDisplay != null) {
                 // Save only after the terminal event, so encoding cannot delay input.
-                saveHeldDisplay(heldDisplay, heldFile, result);
+                saveHeldDisplay(heldDisplay, heldFile, result, "held");
             }
             result.putString("result", end);
             finish(Activity.RESULT_OK, result);
@@ -86,19 +98,34 @@ public final class TouchProbe extends Instrumentation {
             finish(Activity.RESULT_CANCELED, result);
         } finally {
             if (heldDisplay != null) heldDisplay.recycle();
+            if (plateauDisplay != null) plateauDisplay.recycle();
         }
     }
 
-    private void saveHeldDisplay(Bitmap heldDisplay, String name, Bundle result) {
+    private Bitmap takeHeldDisplay(UiAutomation automation, Bundle result, String prefix) {
+        result.putLong(prefix + "CaptureStartBootNs", SystemClock.elapsedRealtimeNanos());
+        try {
+            Bitmap screenshot = automation.takeScreenshot();
+            if (screenshot == null) result.putString(prefix + "CaptureError", "Display screenshot unavailable");
+            return screenshot;
+        } catch (RuntimeException error) {
+            result.putString(prefix + "CaptureError", error.toString());
+            return null;
+        } finally {
+            result.putLong(prefix + "CaptureEndBootNs", SystemClock.elapsedRealtimeNanos());
+        }
+    }
+
+    private void saveHeldDisplay(Bitmap heldDisplay, String name, Bundle result, String prefix) {
         try (OutputStream png = getTargetContext().openFileOutput(name, Context.MODE_PRIVATE)) {
             if (!heldDisplay.compress(Bitmap.CompressFormat.PNG, 100, png)) {
                 throw new IOException("Unable to encode display screenshot");
             }
         } catch (IOException | RuntimeException error) {
-            result.putString("heldCaptureError", error.toString());
+            result.putString(prefix + "CaptureError", error.toString());
             return;
         }
-        result.putString("heldFile", name);
+        result.putString(prefix + "File", name);
     }
 
     private void inject(UiAutomation automation, long downTime, long eventTime, int action,

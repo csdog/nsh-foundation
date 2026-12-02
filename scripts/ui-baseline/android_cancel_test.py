@@ -6,10 +6,36 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+from PIL import Image
+
 import android_cancel as probe
 
 
 class DrawerArchive(unittest.TestCase):
+    def test_failed_companion_leaves_the_original_primary_and_clock(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            image = folder / "fixture.png"
+            Image.new("RGB", (2, 2)).save(image)
+            receipt = [f"INSTRUMENTATION_RESULT: {key}={value}" for key, value in {
+                "heldFile": "primary.png", "heldCaptureStartBootNs": 100, "heldCaptureEndBootNs": 200,
+                "plateauCaptureError": "Display screenshot unavailable",
+            }.items()]
+
+            def adb(_adb, *args):
+                if args[0] == "pull":
+                    self.assertTrue(args[1].endswith("/primary.png"))
+                    Path(args[2]).write_bytes(image.read_bytes())
+
+            with patch.object(probe, "adb_output", side_effect=adb) as calls:
+                probe.collect_held_display([], folder, receipt, "primary.png", (2, 2))
+                with self.assertRaisesRegex(RuntimeError, "Display screenshot unavailable"):
+                    probe.collect_held_display([], folder, receipt, "companion.png", (2, 2), capture="plateau")
+                self.assertEqual(calls.call_count, 2)
+                self.assertEqual((folder / "held-display.png").read_bytes(), image.read_bytes())
+                self.assertTrue((folder / "held-display.json").is_file())
+                self.assertFalse((folder / "plateau-display.png").exists())
+
     def run_capture(self, trace_error=None, recorder_error=False, pts_timeout=False, near_limit=False):
         with TemporaryDirectory() as directory:
             checkout = Path(directory)

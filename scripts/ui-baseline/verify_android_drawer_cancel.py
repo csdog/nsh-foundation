@@ -36,6 +36,7 @@ MAX_FRAMES = 900
 DECODE_SECONDS = 30
 GEOMETRY = ("touch_origin_points", "drawer_bounds_points", "display_pixels", "scale", "touch_pixels",
             "delta_x_pixels", "delta_y_pixels", "handle_display_mapping")
+PLATEAU_FILES = ("plateau-display.png", "plateau-display.json")
 
 
 def png(raw, extent):
@@ -252,6 +253,34 @@ def inspect_video(files, trial, mode, images, roi, first, held, aperture, events
     return report
 
 
+def inspect_hold_plateau(files, trial, mode, session, events, offsets, primary, images, roi, held):
+    need(mode in ("cancel", "up") and trial["hold_plateau"] == {"quiet_dwell_ms": 600, "capture_gap_ms": 120},
+         "Unexpected moving Drawer plateau diagnostic plan")
+    result = dict(re.findall(r"(?m)^INSTRUMENTATION_RESULT: (\w+)=([^\r\n]+)$", files["instrumentation.log"].decode()))
+    need("plateauCaptureError" not in result and result.get("plateauFile") == f"{session}-{mode}-plateau.png",
+         "Supplemental hold screenshot missing or has the wrong receipt")
+    need(all(name in files for name in PLATEAU_FILES), "Missing original supplemental hold screenshot or bracket")
+    raw, receipt = (files[name] for name in PLATEAU_FILES)
+    second = json.loads(receipt)
+    need(second["clock"] == "CLOCK_BOOTTIME" and second["image"] == PLATEAU_FILES[0]
+         and second["capture_start_ns"] == int(result["plateauCaptureStartBootNs"])
+         and second["capture_end_ns"] == int(result["plateauCaptureEndBootNs"]),
+         "Supplemental hold bracket differs from the injector receipt")
+    start, end = held_aperture(second, events, offsets)
+    quiet_ns = primary[0] - events[-2]["finished_boot_ns"]
+    gap_ns = start - primary[1]
+    need(quiet_ns >= 600_000_000 and gap_ns >= 120_000_000,
+         "Actual input and screenshot brackets do not meet the declared dwell and gap")
+    second_image = png(raw, tuple(trial["display_pixels"]))
+    band = grip_band(second_image, trial)
+    full_displacement = trial["handle_display_mapping"]["display_mark_pixels"][1] + trial["delta_y_pixels"]
+    need(held == full_displacement and len(band) == 1 and band[0][0] == held
+         and ImageChops.difference(images["held-display"].crop(roi), second_image.crop(roi)).getbbox() is None,
+         "The two original screenshots do not show the same fully displaced Drawer pose")
+    return {"status": "observed", "grip_y": held, "quiet_after_last_move_ns": quiet_ns,
+            "gap_ns": gap_ns, "primary_capture_boot_ns": primary, "supplemental_capture_boot_ns": [start, end]}
+
+
 def verify_trial(files, trial, mode, session, report):
     before, _ = window_snapshot(files["windows-before.log"].decode())
     after, remaining = window_snapshot(files["windows-after.log"].decode(), require_focus=mode != "up")
@@ -270,6 +299,12 @@ def verify_trial(files, trial, mode, session, report):
     images, roi, first, held = original_poses(files, trial, mode)
     report["pixels"] = {"status": "observed", "before_grip_y": first, "held_grip_y": held,
                         "held_displacement_px": held - first, "roi_px": roi}
+    if "hold_plateau" in trial:
+        try:
+            report["hold_plateau"] = inspect_hold_plateau(files, trial, mode, session, events, offsets,
+                                                          aperture, images, roi, held)
+        except INVALID as error:
+            report["hold_plateau"] = {"status": "unverified", "reason": str(error)}
     report["video"] = inspect_video(files, trial, mode, images, roi, first, held, aperture, events, offsets)
     report["status"] = report["video"]["clock"]["status"]
 
@@ -338,6 +373,10 @@ def verify_contents(archive, source):
         files = {name: read_member(archive, members, prefix + name) for name in (*FILES, *regions)}
         trial = json.loads(files["trial.json"])
         need(trial["mode"] == mode, "Trial identity or mode does not match the archive")
+        if "hold_plateau" in trial:
+            for name in PLATEAU_FILES:
+                if prefix + name in members:
+                    files[name] = read_member(archive, members, prefix + name)
         controlled = {key: trial[key] for key in GEOMETRY}
         need(geometry is None or controlled == geometry, "Drawer controls do not share the same geometry and mapped touch path")
         geometry = controlled

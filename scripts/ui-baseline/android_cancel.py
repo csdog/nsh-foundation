@@ -24,6 +24,7 @@ TRIALS = {
 }
 DRAWER_SWIPE_POINTS = 180
 DRAWER_HANDLE_MARK_POINTS = (100, 6)  # Horizontal mark centered in the bottom Drawer hit target.
+DRAWER_HOLD_PLATEAU = {"quiet_dwell_ms": 600, "capture_gap_ms": 120}
 PROBE = Path(__file__).with_name("android-cancel")
 INJECTOR = "com.nshfoundation.baseline.inputprobe"
 PIXEL_LAUNCHER = "com.google.android.apps.nexuslauncher"
@@ -99,27 +100,34 @@ def wait_for_file(path, runner, seconds):
         time.sleep(0.05)
 
 
-def collect_held_display(adb, folder, result, name, screen):
-    prefix = "INSTRUMENTATION_RESULT: "
-    bundle = dict(line.removeprefix(prefix).split("=", 1) for line in result
-                  if line.startswith(prefix) and "=" in line)
-    if bundle.get("heldFile") != name:
-        raise RuntimeError(bundle.get("heldCaptureError", "Missing held display evidence"))
-    start = int(bundle.get("heldCaptureStartBootNs", "0"))
-    end = int(bundle.get("heldCaptureEndBootNs", "0"))
-    if not 0 < start < end:
-        raise RuntimeError("Invalid held display capture clock bracket")
+def pull_held_display(adb, png, name, screen):
     remote = f"/data/user/0/{INJECTOR}/files/{name}"
-    png = folder / "held-display.png"
-    adb_output(adb, "pull", remote, str(png))
-    with Image.open(png) as image:
+    partial = png.with_suffix(".png.partial")
+    adb_output(adb, "pull", remote, str(partial))
+    with Image.open(partial) as image:
         if image.format != "PNG" or image.size != screen:
             raise RuntimeError("Held screenshot does not match the full Android display")
         try:
             image.verify()
         except SyntaxError as error:
             raise ValueError("Invalid held PNG") from error
-    (folder / "held-display.json").write_text(json.dumps({
+    partial.replace(png)
+    return remote
+
+
+def collect_held_display(adb, folder, result, name, screen, *, capture="held"):
+    prefix = "INSTRUMENTATION_RESULT: "
+    bundle = dict(line.removeprefix(prefix).split("=", 1) for line in result
+                  if line.startswith(prefix) and "=" in line)
+    if bundle.get(capture + "File") != name:
+        raise RuntimeError(bundle.get(capture + "CaptureError", "Missing held display evidence"))
+    start = int(bundle.get(capture + "CaptureStartBootNs", "0"))
+    end = int(bundle.get(capture + "CaptureEndBootNs", "0"))
+    if not 0 < start < end:
+        raise RuntimeError("Invalid held display capture clock bracket")
+    png = folder / f"{capture}-display.png"
+    remote = pull_held_display(adb, png, name, screen)
+    png.with_suffix(".json").write_text(json.dumps({
         "clock": "CLOCK_BOOTTIME", "capture_start_ns": start, "capture_end_ns": end,
         "image": png.name,
     }, indent=2) + "\n")
@@ -237,6 +245,9 @@ def inject(adb, folder, runner, status, traces, failures, component):
         if mark is not None:
             evidence["delta_y_pixels"] = dy
             evidence["handle_display_mapping"] = mark
+        plateau_file = f"{folder.parent.name}-{mode}-plateau.png" if component == "drawer" and mode != "no-move" else None
+        if plateau_file:
+            evidence["hold_plateau"] = DRAWER_HOLD_PLATEAU
         (folder / "trial.json").write_text(json.dumps(evidence, indent=2) + "\n")
         snapshot("before")
         remote = f"/data/misc/perfetto-traces/nsh-{folder.parent.name}-{folder.name}.pftrace"
@@ -251,14 +262,26 @@ def inject(adb, folder, runner, status, traces, failures, component):
             f"{folder.parent.name}-held.png" if mode == "no-move" else None)
         direction = ["-e", "dy", str(dy)] if component == "drawer" else []
         held_args = ["-e", "heldFile", held_file] if held_file else []
-        with (folder / "instrumentation.log").open("wb") as log:
-            subprocess.run([*adb, "shell", "am", "instrument", "-w",
-                            "-e", "x", str(px), "-e", "y", str(py), "-e", "dx", str(dx), "-e", "end", mode,
-                            *direction, *held_args, f"{INJECTOR}/.TouchProbe"],
-                           stdout=log, stderr=subprocess.STDOUT, check=True, timeout=10)
-        result = (folder / "instrumentation.log").read_text(errors="replace").splitlines()
-        if f"INSTRUMENTATION_RESULT: result={mode}" not in result or "INSTRUMENTATION_CODE: -1" not in result:
-            raise RuntimeError(f"Touch injector did not complete {mode}")
+        if plateau_file:
+            held_args.extend(["-e", "plateauFile", plateau_file])
+        try:
+            with (folder / "instrumentation.log").open("wb") as log:
+                subprocess.run([*adb, "shell", "am", "instrument", "-w",
+                                "-e", "x", str(px), "-e", "y", str(py), "-e", "dx", str(dx), "-e", "end", mode,
+                                *direction, *held_args, f"{INJECTOR}/.TouchProbe"],
+                               stdout=log, stderr=subprocess.STDOUT, check=True, timeout=10)
+            result = (folder / "instrumentation.log").read_text(errors="replace").splitlines()
+            if f"INSTRUMENTATION_RESULT: result={mode}" not in result or "INSTRUMENTATION_CODE: -1" not in result:
+                raise RuntimeError(f"Touch injector did not complete {mode}")
+        except (RuntimeError, subprocess.SubprocessError):
+            if plateau_file:
+                try:
+                    # A timed-out companion may leave the first PNG on device.
+                    # Without the final input receipt this is diagnostic only.
+                    pull_held_display(adb, folder / "held-display-unconfirmed.png", held_file, screen)
+                except ERRORS as error:
+                    (folder / "held-display-unconfirmed.log").write_text(str(error) + "\n")
+            raise
         snapshot("after")
         outcome = "injected"
         if held_file:
@@ -266,6 +289,11 @@ def inject(adb, folder, runner, status, traces, failures, component):
                 collect_held_display(adb, folder, result, held_file, screen)
             except ERRORS as error:
                 failures.append(f"{folder.name} held screenshot collection failed ({error})")
+        if plateau_file:
+            try:
+                collect_held_display(adb, folder, result, plateau_file, screen, capture="plateau")
+            except ERRORS as error:
+                (folder / "plateau-display-error.log").write_text(str(error) + "\n")
     except ERRORS as error:
         failures.append(f"{folder.name} input collection failed ({error})")
     finally:
