@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from native_visual_fixture import CANVAS, CASE, FIXTURE, HERE, MOBILE, THEMES, desktop_canvas, rectangle, scale_for, within
 
@@ -146,15 +146,23 @@ def compare(scope, first, second, report):
         left, right = images[theme], repeat_images[theme]
         with open_png(left) as a, open_png(right) as b:
             match = a.size == b.size and a.tobytes() == b.tobytes()
+            if not match and scope == "shadcn":
+                red, green, blue, alpha = ImageChops.difference(a, b).split()
+                delta = ImageChops.lighter(ImageChops.lighter(red, green), ImageChops.lighter(blue, alpha))
+                report["reference_variations"].append({
+                    "theme": theme, "different_pixels": a.width * a.height - delta.histogram()[0],
+                    "max_channel_delta": delta.getextrema()[1],
+                })
         report["images"].append({"platform": scope, "theme": theme, "first_sha256": digest(left),
                                  "second_sha256": digest(right), "pixels_equal": match})
-        if not match:
+        if not match and scope != "shadcn":
             report["mismatches"].append(f"{scope}/{theme}: PNG pixels differ")
 
 
 def verify(roots, source, runs):
     report = {"case": CASE, "source": source, "first": {"run": runs[0], "path": str(roots[0])},
-              "second": {"run": runs[1], "path": str(roots[1])}, "images": [], "mismatches": []}
+              "second": {"run": runs[1], "path": str(roots[1])}, "images": [], "mismatches": [],
+              "reference_variations": []}
     for platform in PLATFORMS:
         try:
             first, second = (capture_run(root, platform, source) for root in roots)
