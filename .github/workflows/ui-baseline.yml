@@ -70,10 +70,95 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  web-form-archived-review:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/baseline-p5-web-form-full-replay'
+      && inputs.case == 'web-form-archived-review'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Validate the archived Web form review scope
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          MODE: ${{ inputs.mode }}
+          COMPONENT: ${{ inputs.component }}
+          DEVICE: ${{ inputs.device }}
+        run: '[[ "$PLATFORM" == web && "$MODE" == visual-fixture && -z "$COMPONENT" && -z "$DEVICE" ]]'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned Web renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-dejavu-core fonts-dejavu-extra
+          python -m pip install -r scripts/ui-baseline/requirements.txt
+          python -m playwright install --with-deps --only-shell chromium
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-select-package
+          run-id: '46959320195'
+          path: ${{ runner.temp }}/web-form-archived-review
+          github-token: ${{ github.token }}
+      - name: Validate and replay the archived Web form package
+        env:
+          PYTHONPATH: scripts/ui-baseline
+        run: |
+          archive="$RUNNER_TEMP/web-form-archived-review/web-select-package.tar.gz"
+          site="$RUNNER_TEMP/web-form-archived-review/nsh-foundation"
+          output=target/ui-visual-fixture/web
+          mkdir -p "$output"
+          python -B - "$archive" "$site" > "$output/replay-package.json" <<'PYTHON'
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+          import tarfile
+          from visual_fixture_dropdown_motion import package_fingerprint
+
+          archive, site = map(Path, sys.argv[1:])
+          archive_sha = "b9a13ed771df22fe33461d60839879a66afbb45838e9d6133e6cbec4c9eb9e6a"
+          with archive.open("rb") as stream:
+              if hashlib.file_digest(stream, "sha256").hexdigest() != archive_sha:
+                  raise ValueError("The archived Select package tar SHA-256 differs")
+          with tarfile.open(archive, "r:gz") as tar:
+              tar.extractall(site.parent, filter="data")
+          package = package_fingerprint(site)
+          if package != {"format": "nsh-web-package-v1", "files": 135,
+                         "sha256": "be15bbdecb534c2448b2d77a7a22c2285a031cb37a652bd70e4487288d1fe1ad"}:
+              raise ValueError("The extracted Select package fingerprint differs")
+          print(json.dumps({
+              "run_id": 46959320195,
+              "source_sha": "a3b0e9ef58dcf6a48f85045fcd815ed618c0f9e5",
+              "reviewed_form_source": "f765c7269314fedebd2cba5fb237b66c9004d534",
+              "package_artifact": "web-select-package",
+              "package_artifact_id": 15650030029,
+              "report_artifact_id": 15649725520,
+              "archive_sha256": archive_sha,
+              "package": package,
+          }, indent=2))
+          PYTHON
+          python -B scripts/ui-baseline/visual_fixture_web_forms.py \
+            --site "$site" --output "$output"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: web-form-archived-review
+          path: target/ui-visual-fixture/web/
+          if-no-files-found: ignore
+          retention-days: 7
+
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference')
+      && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/baseline-p5-web-form-full-replay' && inputs.case == 'web-form-archived-review')
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
