@@ -227,8 +227,9 @@ jobs:
               device="${MOTION_DEVICE:-emulator-5554}"
               if [[ "$MOTION_CASE" == carousel-cancel-probe || "$MOTION_CASE" == drawer-cancel-probe ]]; then
                 probe="${MOTION_CASE%-probe}"
-                mkdir -p target/ui-motion/android
-                (
+                probe_output=target/ui-motion/android
+                mkdir -p "$probe_output"
+                bootstrap_probe() (
                   if [[ "$device" != emulator-5554 ]]; then
                     echo '::error::The cancellation probe requires the managed Android baseline emulator.'
                     exit 1
@@ -252,18 +253,40 @@ jobs:
                     echo '::error::Root ADB connection did not recover within 30 seconds.'
                     exit 1
                   fi
-                ) 2>&1 | tee "target/ui-motion/android/$probe-bootstrap.log"
+                )
+                bootstrap_probe 2>&1 | tee "$probe_output/$probe-bootstrap.log"
                 if [[ "$probe" == drawer-cancel ]]; then
-                  result=0
-                  python scripts/ui-baseline/native_motion.py --platform android --device "$device" \
-                    --android-drawer-cancel || result=$?
-                  if [[ "$result" != 0 ]]; then
-                    cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/drawer-emulator.log || true
-                    timeout 5 adb -s "$device" get-state > target/ui-motion/android/drawer-adb-state.log 2>&1 || true
-                    timeout 10 adb -s "$device" logcat -d -t 3000 -v threadtime -b crash -b events -b main -b system \
-                      AndroidRuntime:E DEBUG:E libc:F ActivityManager:I ActivityTaskManager:I nsh:V RustStdoutStderr:V \
-                      am_proc_died:I am_crash:I am_anr:I lmkd:I adbd:I '*:S' \
-                      > target/ui-motion/android/drawer-guest.log 2>&1 || true
+                  capture_drawer_probe() {
+                    result=0
+                    python scripts/ui-baseline/native_motion.py --platform android --device "$device" \
+                      --android-drawer-cancel || result=$?
+                    if [[ "$result" != 0 ]]; then
+                      guest_exit=0
+                      cp "$RUNNER_TEMP/nsh-emulator.log" "$probe_output/drawer-emulator.log" || true
+                      timeout 5 adb -s "$device" get-state > "$probe_output/drawer-adb-state.log" 2>&1 || true
+                      timeout 10 adb -s "$device" logcat -d -t 3000 -v threadtime -b crash -b events -b main -b system \
+                        AndroidRuntime:E DEBUG:E libc:F ActivityManager:I ActivityTaskManager:I nsh:V RustStdoutStderr:V \
+                        am_proc_died:I am_kill:I am_crash:I am_anr:I lmkd:I adbd:I '*:S' \
+                        > "$probe_output/drawer-guest.log" 2>&1 || guest_exit=$?
+                      printf '%s\n' "$guest_exit" > "$probe_output/drawer-guest-status.log"
+                    fi
+                  }
+                  capture_drawer_probe
+                  if [[ "$result" == 1 ]] && python -B scripts/ui-baseline/android_drawer_retry.py "$device" "$probe_output"; then
+                    first="$probe_output/first-attempt"
+                    mkdir "$first"
+                    mv "$probe_output"/{drawer-cancel-bootstrap.log,drawer-adb-state.log,drawer-guest.log,drawer-guest-status.log,drawer-emulator.log,drawer-cancel-probe} "$first/"
+                    echo '::warning::Retrying the Drawer diagnostic once after a confirmed pre-input Android transport disconnect.'
+                    (
+                      echo 'Stopping the managed Drawer emulator.'
+                      timeout --kill-after=5 40 bash scripts/ui-baseline/boot-android.sh --stop
+                      echo 'Starting the same managed Drawer AVD.'
+                      timeout --kill-after=5 330 bash scripts/ui-baseline/boot-android.sh
+                      # Keep the existing build and APK, but recheck installation on the rebooted guest.
+                      rm -f .nsh/test/android/installed
+                    ) 2>&1 | tee "$probe_output/drawer-recovery.log"
+                    bootstrap_probe 2>&1 | tee "$probe_output/$probe-bootstrap.log"
+                    capture_drawer_probe
                   fi
                   exit "$result"
                 fi
