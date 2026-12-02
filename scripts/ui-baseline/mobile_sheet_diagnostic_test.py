@@ -4,10 +4,12 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
+from zlib import crc32
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -211,26 +213,48 @@ class SheetRecorder(unittest.TestCase):
             with self.subTest(error=error):
                 self.assert_later_trials_retained(error)
 
-    def assert_later_trials_retained(self, error):
+    def test_real_late_malformed_png_preserves_later_trials(self):
+        packet = BytesIO()
+        Image.new("RGB", (32, 64), "white").save(packet, format="PNG")
+        valid = packet.getvalue()
+        # Insert an invalid iCCP transform after IDAT, with a valid chunk CRC.
+        tag, payload = b"iCCP", b"profile\x00\x01"
+        chunk = struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc32(tag + payload))
+        end = valid.rindex(b"IEND") - 4
+        damaged = valid[:end] + chunk + valid[end:]
+        with Image.open(BytesIO(damaged)) as image:
+            self.assertEqual(image.size, (32, 64))
+            with self.assertRaisesRegex(SyntaxError, "Unknown compression method"):
+                image.crop((0, 0, 12, 12))
+        error = ValueError("Malformed native pre-input PNG: Unknown compression method 1 in iCCP chunk")
+        self.assert_later_trials_retained(error, damaged=damaged, frame=valid)
+
+    def assert_later_trials_retained(self, error, *, damaged=None, frame=None):
         with TemporaryDirectory() as temp:
             folder = Path(temp)
             runner = Mock(poll=Mock(side_effect=(0,)), wait=Mock(return_value=0))
             events = []
+            verify_original = sheet.closed_before
 
             def record(_device, trial, _runner):
                 events.append(("record", trial.name))
                 raw = trial / "gesture.mp4"
                 raw.write_bytes(trial.name.encode())
+                if damaged is not None and trial.name.endswith("ordinary"):
+                    (trial / "before_14000_34000_4000_3000_32000_64000.png").write_bytes(damaged)
+                    (trial / "settled.png").write_bytes(frame)
                 return raw
 
             def analyze(raw):
                 events.append(("analyze", raw.parent.name))
-                if raw.parent.name.endswith("ordinary") and isinstance(error, ValueError):
+                if raw.parent.name.endswith("ordinary") and damaged is None and isinstance(error, ValueError):
                     raise error
                 return {"frames": 3, "first_original_pts_seconds": "0.000000"}
 
             def verify(raw):
                 if raw.parent.name.endswith("ordinary"):
+                    if damaged is not None:
+                        return verify_original(raw)
                     raise error
                 return {"status": "observed"}
 
@@ -240,6 +264,7 @@ class SheetRecorder(unittest.TestCase):
                   patch.object(sheet, "record_android", side_effect=record),
                   patch.object(sheet, "analyze_timestamps", side_effect=analyze),
                   patch.object(sheet, "closed_before", side_effect=verify),
+                  patch.object(sheet.subprocess, "check_output", return_value=frame),
                   patch.object(sheet, "revision", return_value="source")):
                 self.assertEqual(sheet.capture("android", "emulator-test", folder), 1)
                 processes.assert_called_once()

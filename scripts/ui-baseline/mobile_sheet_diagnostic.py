@@ -1,6 +1,7 @@
 """Capture a manual, non-publishing mobile Sheet diagnostic in one native build."""
 
 import argparse
+from contextlib import ExitStack, contextmanager
 from decimal import Decimal
 from io import BytesIO
 import json
@@ -100,6 +101,18 @@ def ready_ink(image, contrast):
     return backdrop, {i for i, value in enumerate(pixels) if backdrop - value >= contrast}, flat
 
 
+@contextmanager
+def decoded_analysis_image(source, label):
+    with ExitStack() as cleanup:
+        try:
+            image = cleanup.enter_context(Image.open(source))
+            # Pillow may parse late PNG chunks only when pixels are loaded.
+            image.load()
+        except SyntaxError as error:
+            raise ValueError(f"Malformed {label} PNG: {error}") from error
+        yield image
+
+
 def closed_before(raw):
     anchors = list(raw.parent.glob("before_*.png"))
     if len(anchors) != 1:
@@ -114,8 +127,9 @@ def closed_before(raw):
         width, height = image.size
         return image.crop((width // 5, height // 12, width, height * 11 // 12)).resize((96, 160)).convert("L")
 
-    with Image.open(anchors[0]) as before_png, Image.open(raw.with_name("settled.png")) as settled_png, \
-            Image.open(BytesIO(first)) as video_frame:
+    with (decoded_analysis_image(anchors[0], "native pre-input") as before_png,
+          decoded_analysis_image(raw.with_name("settled.png"), "native settled") as settled_png,
+          decoded_analysis_image(BytesIO(first), "original video frame") as video_frame):
         native_label, observed_label, roi = ready_caption_regions(anchors[0], before_png, video_frame)
         before, settled, observed = map(content, (before_png, settled_png, video_frame))
     native_backdrop, native_ink, native_flat = ready_ink(native_label, 40)
