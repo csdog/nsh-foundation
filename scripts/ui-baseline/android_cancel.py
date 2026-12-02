@@ -23,11 +23,38 @@ TRIALS = {
 DRAWER_SWIPE_POINTS = 180
 PROBE = Path(__file__).with_name("android-cancel")
 INJECTOR = "com.nshfoundation.baseline.inputprobe"
+PIXEL_LAUNCHER = "com.google.android.apps.nexuslauncher"
 ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
 
 
 def adb_output(adb, *arguments, timeout=5):
     return subprocess.check_output([*adb, *arguments], text=True, stderr=subprocess.STDOUT, timeout=timeout)
+
+
+def clear_launcher_anr(adb, folder):
+    if adb != ["adb", "-s", "emulator-5554"]:
+        return False
+
+    def focus(log):
+        windows = adb_output(adb, "shell", "dumpsys", "window", "windows", timeout=3)
+        (folder / log).write_text(windows)
+        return re.findall(r"^ *mCurrentFocus=([^\r\n]+)", windows, re.MULTILINE)
+
+    launcher = re.compile(rf"Window\{{[a-f0-9]+ u0 Application Not Responding: {re.escape(PIXEL_LAUNCHER)}\}}")
+    before = focus("launcher-anr-focus-before.log")
+    if len(before) != 1 or not launcher.fullmatch(before[0].strip()):
+        return False
+    if adb_output(adb, "shell", "getprop", "ro.build.version.sdk").strip() != "35":
+        return False
+    response = adb_output(adb, "shell", "am", "force-stop", PIXEL_LAUNCHER, timeout=3)
+    (folder / "launcher-anr-force-stop.log").write_text(response)
+    for attempt in range(1, 5):
+        time.sleep(0.2)
+        after = focus(f"launcher-anr-focus-after-{attempt}.log")
+        if len(after) == 1 and re.fullmatch(r"Window\{[^\r\n]* com\.longbridge\.nsh\.host(?:/[^\r\n}]*)?\}",
+                                             after[0].strip()):
+            return True
+    return False
 
 
 def wait_for_file(path, runner, seconds):
@@ -155,6 +182,15 @@ def capture_probe(device, output, record, source, component="carousel"):
     traces = {}
     runner = None
     runner_log = root / "native-test.log"
+    recovery_available = True
+
+    def recover_obscured(folder):
+        nonlocal recovery_available
+        if not recovery_available:
+            return False
+        recovery_available = False
+        return clear_launcher_anr(adb, folder)
+
     try:
         build_type = adb_output(adb, "shell", "getprop", "ro.build.type").strip()
         if build_type not in ("userdebug", "eng") or adb_output(adb, "shell", "id", "-u").strip() != "0":
@@ -177,7 +213,8 @@ def capture_probe(device, output, record, source, component="carousel"):
             try:
                 wait_for_file(folder / "ready.png", runner, 45)
                 raw, _ = record("android", device, folder, runner,
-                                on_started=lambda: inject(adb, folder, runner, status, traces, failures, component))
+                                on_started=lambda: inject(adb, folder, runner, status, traces, failures, component),
+                                recover_obscured=recover_obscured if component == "drawer" else None)
                 with (folder / "video-pts.json").open("wb") as timestamps:
                     subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                     "frame=best_effort_timestamp_time", "-of", "json", str(raw)],

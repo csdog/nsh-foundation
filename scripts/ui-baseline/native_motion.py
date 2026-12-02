@@ -347,7 +347,7 @@ def record_ios(device, folder, capture, raw, recording_end):
         raise UnusableRecording("iOS recorder did not produce a usable video")
 
 
-def record(platform, device, folder, capture, *, on_started=None):
+def record(platform, device, folder, capture, *, on_started=None, recover_obscured=None):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
@@ -360,7 +360,18 @@ def record(platform, device, folder, capture, *, on_started=None):
     else:
         display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
         (folder / "display.png").write_bytes(display)
-        require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
+        reference = comparable(folder / "ready.png")
+        try:
+            require_visible(reference, [comparable(BytesIO(display))], "ready")
+        except UnusableRecording:
+            if recover_obscured is None:
+                raise
+            (folder / "obscured-display.png").write_bytes(display)
+            if not recover_obscured(folder):
+                raise
+            display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
+            (folder / "display.png").write_bytes(display)
+            require_visible(reference, [comparable(BytesIO(display))], "ready")
         start = time.time()
         recorder = subprocess.Popen(
             [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
