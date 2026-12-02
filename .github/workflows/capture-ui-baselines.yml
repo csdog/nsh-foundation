@@ -43,10 +43,29 @@ jobs:
     timeout-minutes: >-
       ${{ (inputs.platform == 'windows' ||
            (github.event_name == 'workflow_dispatch' && github.event.inputs.platform == 'android' &&
-            github.event.inputs.mode == 'motion' && github.event.inputs.case == 'sheet-mobile-diagnostic' &&
-            inputs.platform == 'android' && inputs.mode == 'motion' && inputs.case == 'sheet-mobile-diagnostic'))
+            github.event.inputs.mode == 'motion' && github.event.inputs.case == inputs.case &&
+            inputs.platform == 'android' && inputs.mode == 'motion' &&
+                contains(fromJSON('["sheet-mobile-diagnostic","sheet-mobile-render-trace"]'), inputs.case)))
           && 75 || 45 }}
     steps:
+      - name: Validate managed Android Sheet renderer dispatch
+        if: inputs.case == 'sheet-mobile-render-trace'
+        shell: bash
+        env:
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+          DISPATCH_CASE: ${{ github.event.inputs.case }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF" ||
+                "$DISPATCH_CASE" != sheet-mobile-render-trace || "$CAPTURE_PLATFORM" != android ||
+                "$CAPTURE_MODE" != motion || "$CAPTURE_SOURCE" != "$GITHUB_SHA" ||
+                (-n "$CAPTURE_DEVICE" && "$CAPTURE_DEVICE" != emulator-5554) ]]; then
+            echo '::error::The Sheet renderer trace requires an exact managed Android motion dispatch.'
+            exit 1
+          fi
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
         shell: bash
@@ -258,10 +277,12 @@ jobs:
           MOTION_DEVICE: ${{ inputs.device }}
           SHEET_MOBILE_DIAGNOSTIC: >-
             ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.platform == 'android' &&
-                github.event.inputs.mode == 'motion' && github.event.inputs.case == 'sheet-mobile-diagnostic' &&
-                inputs.platform == 'android' && inputs.mode == 'motion' && inputs.case == 'sheet-mobile-diagnostic' }}
+                github.event.inputs.mode == 'motion' && github.event.inputs.case == inputs.case &&
+                inputs.platform == 'android' && inputs.mode == 'motion' &&
+                contains(fromJSON('["sheet-mobile-diagnostic","sheet-mobile-render-trace"]'), inputs.case) }}
         run: |
-          if [[ "$MOTION_CASE" == sheet-mobile-diagnostic && "$SHEET_MOBILE_DIAGNOSTIC" != true ]]; then
+          if [[ ("$MOTION_CASE" == sheet-mobile-diagnostic || "$MOTION_CASE" == sheet-mobile-render-trace) &&
+                "$SHEET_MOBILE_DIAGNOSTIC" != true ]]; then
             echo '::error::The mobile Sheet pilot requires an explicit Android motion workflow dispatch.'
             exit 1
           fi
@@ -297,9 +318,11 @@ jobs:
                 # SIGINT lets Python unwind and tear down its owned native group.
                 # The capture budget is smaller than the job to retain partial evidence.
                 result=0
+                profile=--ordinary-frame-timeline
+                if [[ "$MOTION_CASE" == sheet-mobile-render-trace ]]; then profile=--ordinary-render-stages; fi
                 NSH_MANAGED_ANDROID_SHEET=1 timeout --foreground --signal=INT --kill-after=30s 58m \
                   python -B scripts/ui-baseline/mobile_sheet_diagnostic.py \
-                    --platform android --device "$device" --ordinary-frame-timeline --output "$output" || result=$?
+                    --platform android --device "$device" "$profile" --output "$output" || result=$?
                 printf 'Exit: %s\n' "$result" >> "$pilot"
                 if [[ "$result" != 0 && -f "$RUNNER_TEMP/nsh-emulator.log" ]]; then
                   cp "$RUNNER_TEMP/nsh-emulator.log" "$output/emulator.log" ||

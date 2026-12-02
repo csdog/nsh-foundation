@@ -44,16 +44,22 @@ def attribute(presents, start, end, guard):
             "interior_presents": [asdict(item) for item in matching]}
 
 
-def query(processor, trace, start, end, guard):
+def query(processor, trace, start, end, guard, *, providers=(SOURCE,)):
+    display = "d.surface_frame_token IS NULL"
+    surface = "s.surface_frame_token IS NOT NULL"
+    if providers != (SOURCE,):
+        # Older Trace Processor builds represent a display-only row with token 0.
+        display = f"({display} OR (d.surface_frame_token = 0 AND d.layer_name IS NULL))"
+        surface = "s.surface_frame_token > 0"
     sql = f"""
 SELECT DISTINCT 'present' AS kind, d.display_frame_token AS token, p.pid AS pid, s.layer_name AS label,
                 d.ts + d.dur AS value
 FROM actual_frame_timeline_slice AS d
 JOIN actual_frame_timeline_slice AS s ON s.display_frame_token = d.display_frame_token
 JOIN process AS p ON p.upid = s.upid
-WHERE d.surface_frame_token IS NULL AND d.dur > 0
+WHERE {display} AND d.dur > 0
   AND d.present_type IN ('On-time Present', 'Early Present', 'Late Present')
-  AND s.surface_frame_token IS NOT NULL
+  AND {surface}
   AND s.present_type IN ('On-time Present', 'Early Present', 'Late Present')
   AND s.layer_name GLOB '*com.longbridge.nsh.host/com.longbridge.nsh.DevActivity#*'
   AND d.ts + d.dur BETWEEN {start - guard} AND {end + guard}
@@ -76,19 +82,21 @@ ORDER BY value;
     if len(bounds) != 1 or not 0 < bounds[0][0] <= start - guard < end + guard <= bounds[0][1]:
         raise ValueError("Trace does not cover the original guarded video interval")
     configs = [bytes.fromhex(row["label"]).decode() for row in rows if row["kind"] == "trace-config"]
-    if len(configs) != 1 or re.findall(r'\bname:\s*"([^"]+)"', configs[0]) != [SOURCE]:
-        raise ValueError("Trace does not declare the single requested FrameTimeline provider")
+    if len(configs) != 1 or re.findall(r'\bname:\s*"([^"]+)"', configs[0]) != list(providers):
+        if providers == (SOURCE,):
+            raise ValueError("Trace does not declare the single requested FrameTimeline provider")
+        raise ValueError("Trace provider declaration does not match the requested capture profile")
     return [DisplayPresent(int(row["token"]), int(row["pid"]), row["label"], int(row["value"]))
             for row in rows if row["kind"] == "present"]
 
 
-def checked_window(folder):
+def checked_window(folder, *, expected_config=CONFIG):
     manifest = read_attempt_manifest(folder)
     required = {"gesture.mp4", "settled.png", CLOCK, HOST, TRACE, TRACE_CONFIG}
     files = manifest["files"]
     if not required.issubset(files) or sum(name.startswith("before_") for name in files) != 1:
         raise ValueError("Capture manifest is missing the original video, host identity, endpoints or FrameTimeline")
-    if (folder / TRACE_CONFIG).read_bytes() != CONFIG:
+    if (folder / TRACE_CONFIG).read_bytes() != expected_config:
         raise ValueError("Capture used an unexpected FrameTimeline configuration")
     identity = json.loads((folder / HOST).read_text(encoding="utf-8"))
     before = identity["before"]
@@ -112,7 +120,10 @@ def check_window_owner(presents, pid):
         raise ValueError("Timeline contains a different host PID or DevActivity window")
 
 
-def surface_activity(processor, trace, first, start, end):
+def surface_activity(processor, trace, first, start, end, *, render_stages=False):
+    display = "d.surface_frame_token IS NULL"
+    if render_stages:
+        display = f"({display} OR (d.surface_frame_token = 0 AND d.layer_name IS NULL))"
     layer = first["layer"].replace("'", "''")
     sql = f"""
 SELECT DISTINCT s.surface_frame_token, s.display_frame_token, s.ts AS surface_start_ns,
@@ -122,7 +133,7 @@ FROM actual_frame_timeline_slice AS s
 JOIN process AS p ON p.upid = s.upid
 LEFT JOIN expected_frame_timeline_slice AS e ON e.surface_frame_token = s.surface_frame_token AND e.upid = s.upid
 LEFT JOIN actual_frame_timeline_slice AS d ON d.display_frame_token = s.display_frame_token
-    AND d.surface_frame_token IS NULL AND d.dur > 0
+    AND {display} AND d.dur > 0
 WHERE p.pid = {first['pid']} AND s.layer_name = '{layer}' AND s.dur > 0
     AND s.ts < {end} AND s.ts + s.dur > {start}
 ORDER BY surface_start_ns;

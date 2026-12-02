@@ -44,3 +44,31 @@ python -B scripts/ui-baseline/android_sheet_close_present.py "$attempt/sheet-dia
 ```
 
 The parser binds the exact original MP4 and embedded BOOTTIME sample clock, raw trace, configuration and endpoint PNGs to the same manifest. It checks a stable device boot and host PID, one DevActivity window and uniquely matched display tokens at the bracketing frames. Trace loss, insufficient trace coverage or ambiguous endpoints leave attribution unverified. An interior display without an encoded sample establishes a recording gap for that take. Without an interior display the trace cannot determine why the window did not present. The sidecar does not certify performance equivalence or change the baseline gate.
+
+## Android rendering stages
+
+Select `platform=android`, `mode=motion`, and `case=sheet-mobile-render-trace`
+on the source workflow. This runs the same ordinary case once on the managed
+emulator. The bounded trace adds SurfaceFlinger graphics buffer events and
+stock Android `gfx` and `view` atrace categories with the Native Shell app
+enabled. Each provider writes to a separate buffer. The original video,
+configuration, provider receipts and raw trace remain in the attempt archive.
+
+Inspect the original video and trace to identify the Sheet layer and two
+original frames close to its actual displays. Supply their 1-based indices,
+the exact source SHA and the inspected layer name without the `TX - ` prefix.
+
+```sh
+python -B scripts/ui-baseline/android_sheet_render_stages.py "$attempt/sheet-diagnostic-ordinary" \
+  --trace-processor "$trace_processor" --source "$source_sha" \
+  --after-frame "$first_raw_frame" --before-frame "$last_raw_frame" --layer "$sheet_layer"
+```
+
+A render-stage report requires a healthy trace and clock snapshots tying the
+trace to BOOTTIME. Each display anchor must match one exact layer, graphics
+buffer and frame with original queue, acquire fence, latch and present events.
+The final anchor also requires uniquely attributable application
+Choreographer and RenderThread slices for its vsync token. Trace loss, an
+ambiguous buffer or token, or a missing event leaves the diagnosis unverified.
+A stage report can help locate delay in this recording. Continue to use the
+original consecutive-frame attribution and published motion gate for acceptance.

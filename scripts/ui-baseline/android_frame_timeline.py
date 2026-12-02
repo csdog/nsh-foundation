@@ -11,9 +11,13 @@ from screenrecord_clock import read_frame_clock
 
 
 SOURCE = "android.surfaceflinger.frametimeline"
+GRAPHICS_SOURCE = "android.surfaceflinger.frame"
+FTRACE_SOURCE = "linux.ftrace"
+RENDER_SOURCES = (SOURCE, GRAPHICS_SOURCE, FTRACE_SOURCE)
 HOST_PACKAGE = "com.longbridge.nsh.host"
 HOST = "frame-timeline-host.json"
 PROVIDERS = "frame-timeline-providers.log"
+ATRACE_CATEGORIES = "frame-timeline-atrace-categories.log"
 TRACE_CONFIG = "frame-timeline-config.pbtxt"
 TRACE = "frame-timeline.pftrace"
 LOG = "frame-timeline.log"
@@ -22,10 +26,28 @@ MANIFEST = "capture-manifest.json"
 ATTEMPT_PREFIX = "sheet-close-attempt-"
 ATTEMPT_FILES = ("gesture.mp4", "before.png", "settled.png", "recorder-handshake.json",
                  "launcher-recovery-before.png", "launcher-recovery-after.png", "launcher-recovery-audit.json",
-                 TRACE, CLOCK, LOG, HOST, PROVIDERS, TRACE_CONFIG)
+                 TRACE, CLOCK, LOG, HOST, PROVIDERS, TRACE_CONFIG, ATRACE_CATEGORIES)
 CONFIG = f"""buffers {{ size_kb: 4096 fill_policy: RING_BUFFER }}
 duration_ms: 12000
 data_sources {{ config {{ name: "{SOURCE}" }} }}
+""".encode()
+RENDER_CONFIG = f"""buffers {{ size_kb: 4096 fill_policy: RING_BUFFER }}
+buffers {{ size_kb: 4096 fill_policy: RING_BUFFER }}
+buffers {{ size_kb: 8192 fill_policy: RING_BUFFER }}
+duration_ms: 12000
+data_sources {{ config {{ name: "{SOURCE}" target_buffer: 0 }} }}
+data_sources {{ config {{ name: "{GRAPHICS_SOURCE}" target_buffer: 1 }} }}
+data_sources {{
+  config {{
+    name: "{FTRACE_SOURCE}"
+    target_buffer: 2
+    ftrace_config {{
+      atrace_categories: "gfx"
+      atrace_categories: "view"
+      atrace_apps: "{HOST_PACKAGE}"
+    }}
+  }}
+}}
 """.encode()
 DIAGNOSTIC_ERRORS = (OSError, ValueError, KeyError, TypeError, ZeroDivisionError, subprocess.SubprocessError)
 
@@ -58,7 +80,7 @@ def read_attempt_manifest(folder):
     return manifest
 
 
-def frame_timeline_support(device, provider_log):
+def frame_timeline_support(device, provider_log, *, render_stages=False):
     try:
         providers = subprocess.check_output(
             ["adb", "-s", device, "shell", "perfetto", "--query"],
@@ -68,7 +90,22 @@ def frame_timeline_support(device, provider_log):
     except DIAGNOSTIC_ERRORS as error:
         return f"could not query Perfetto providers ({error})"
     names = {line.split(maxsplit=1)[0] for line in providers.splitlines() if line.strip()}
-    return None if SOURCE in names else f"Perfetto provider {SOURCE} is unavailable"
+    required = RENDER_SOURCES if render_stages else (SOURCE,)
+    missing = [name for name in required if name not in names]
+    if missing:
+        return f"Perfetto provider {', '.join(missing)} is unavailable"
+    if render_stages:
+        try:
+            categories = subprocess.check_output(
+                ["adb", "-s", device, "shell", "atrace", "--list_categories"],
+                text=True, stderr=subprocess.STDOUT, timeout=5,
+            )
+            provider_log.with_name(ATRACE_CATEGORIES).write_text(categories, encoding="utf-8")
+        except DIAGNOSTIC_ERRORS as error:
+            return f"could not query stock atrace categories ({error})"
+        if not {"gfx", "view"}.issubset(re.findall(r"(?m)^\s*(\w+)\s+-\s", categories)):
+            return "stock atrace gfx/view categories are unavailable"
+    return None
 
 
 def host_identity(adb, *, timeout=3):
@@ -92,12 +129,13 @@ def write_screenrecord_clock(video, output):
 
 
 class FrameTimelineCapture:
-    def __init__(self, device, folder):
+    def __init__(self, device, folder, *, render_stages=False):
         self.adb = ["adb", "-s", device]
         self.folder = folder
         self.remote = f"/data/misc/perfetto-traces/nsh-sheet-{uuid4().hex}.pftrace"
         self.process = None
-        unsupported = frame_timeline_support(device, folder / PROVIDERS)
+        self.config = RENDER_CONFIG if render_stages else CONFIG
+        unsupported = frame_timeline_support(device, folder / PROVIDERS, render_stages=render_stages)
         self.issues = [unsupported] if unsupported else []
         self.evidence = []
         self.host = None
@@ -112,14 +150,14 @@ class FrameTimelineCapture:
             return
         try:
             self.host = host_identity(self.adb)
-            (self.folder / TRACE_CONFIG).write_bytes(CONFIG)
+            (self.folder / TRACE_CONFIG).write_bytes(self.config)
             with (self.folder / LOG).open("wb") as log:
                 self.evidence.append(LOG)
                 self.process = subprocess.Popen([
                     *self.adb, "shell", "-T", "perfetto", "--txt", "-c", "-", "-o", self.remote,
                 ], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
             with self.process.stdin as config:
-                config.write(CONFIG)
+                config.write(self.config)
         except DIAGNOSTIC_ERRORS as error:
             self.issues.append(f"could not start FrameTimeline ({error})")
 

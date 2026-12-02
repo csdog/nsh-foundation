@@ -369,8 +369,9 @@ def record_android(device, folder, capture, *, timeline=None):
     return raw
 
 
-def capture(platform, device, output, *, ordinary_frame_timeline=False):
-    modes = ("ordinary",) if ordinary_frame_timeline else MODES
+def capture(platform, device, output, *, ordinary_frame_timeline=False, ordinary_render_stages=False):
+    timeline_enabled = ordinary_frame_timeline or ordinary_render_stages
+    modes = ("ordinary",) if timeline_enabled else MODES
     folders = [item[3].parent for item in native_cases(output, modes)]
     statuses = [ios_recorder_status(folder) for folder in folders]
     for folder in folders:
@@ -381,7 +382,7 @@ def capture(platform, device, output, *, ordinary_frame_timeline=False):
     runner = None
     timeline = None
     try:
-        flags = ["--ordinary-frame-timeline"] if ordinary_frame_timeline else []
+        flags = ["--ordinary-frame-timeline"] if timeline_enabled else []
         with (output / "native-test.log").open("wb") as log:
             runner = subprocess.Popen([
                 sys.executable, str(Path(__file__).resolve()), "--native-child", "--platform", platform,
@@ -392,8 +393,8 @@ def capture(platform, device, output, *, ordinary_frame_timeline=False):
             if platform == "android":
                 try:
                     options = {}
-                    if ordinary_frame_timeline:
-                        timeline = FrameTimelineCapture(device, folder)
+                    if timeline_enabled:
+                        timeline = FrameTimelineCapture(device, folder, render_stages=ordinary_render_stages)
                         options["timeline"] = timeline
                     raw = record_android(device, folder, runner, **options)
                 except CAPTURE_ERRORS:
@@ -464,21 +465,27 @@ def main():
     parser.add_argument("--platform", choices=("android", "ios"), required=True)
     parser.add_argument("--device", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--ordinary-frame-timeline", action="store_true",
-                        help="Run only the Android ordinary tail case with diagnostic FrameTimeline")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--ordinary-frame-timeline", action="store_true",
+                         help="Run only the Android ordinary tail case with diagnostic FrameTimeline")
+    profile.add_argument("--ordinary-render-stages", action="store_true",
+                         help="Trace the ordinary Android Sheet through stock HWUI and SurfaceFlinger")
     parser.add_argument("--native-child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.ordinary_frame_timeline and args.platform != "android":
+    if (args.ordinary_frame_timeline or args.ordinary_render_stages) and args.platform != "android":
         parser.error("The ordinary FrameTimeline sidecar requires Android")
+    if args.ordinary_render_stages and (args.device != "emulator-5554"
+                                        or os.environ.get("NSH_MANAGED_ANDROID_SHEET") != "1"):
+        parser.error("The renderer trace requires the managed emulator-5554 motion workflow")
     output = args.output.resolve()
     if args.native_child:
-        modes = ("ordinary",) if args.ordinary_frame_timeline else MODES
+        modes = ("ordinary",) if args.ordinary_frame_timeline or args.ordinary_render_stages else MODES
         capture_native(args.platform, native_cases(output, modes), args.device, motion=True,
                        junit=output / "native-test.xml")
         return 0
     output.mkdir(exist_ok=True, parents=True)
     return capture(args.platform, args.device, Path(mkdtemp(prefix="sheet-diagnostic-", dir=output)),
-                   ordinary_frame_timeline=args.ordinary_frame_timeline)
+                   ordinary_frame_timeline=args.ordinary_frame_timeline, ordinary_render_stages=args.ordinary_render_stages)
 
 
 if __name__ == "__main__":
