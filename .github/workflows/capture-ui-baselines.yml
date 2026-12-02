@@ -25,6 +25,9 @@ on:
         type: string
       artifact_name:
         type: string
+      sheet_desktop_stream:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -205,6 +208,7 @@ jobs:
           MOTION_CASE: ${{ inputs.case }}
           MOTION_DEVICE: ${{ inputs.device }}
           DESKTOP_DUPLICATION_SMOKE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'motion' }}
+          SHEET_DESKTOP_STREAM: ${{ inputs.sheet_desktop_stream }}
         run: |
           args=()
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
@@ -220,10 +224,15 @@ jobs:
               export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
               if [[ "$MOTION_CASE" == sheet ]]; then
                 build_probe=(pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1)
-                desktop_smoke=()
+                desktop_probe=()
                 if [[ "$DESKTOP_DUPLICATION_SMOKE" == true ]]; then
                   build_probe+=(-DesktopDuplicationSmoke)
-                  desktop_smoke+=(--desktop-duplication-smoke target/wgc-sheet-probe/nsh-desktop-duplication-smoke.exe)
+                  executable=target/wgc-sheet-probe/nsh-desktop-duplication-smoke.exe
+                  if [[ "$SHEET_DESKTOP_STREAM" == true ]]; then
+                    desktop_probe+=(--desktop-duplication-stream "$executable")
+                  else
+                    desktop_probe+=(--desktop-duplication-smoke "$executable")
+                  fi
                 fi
                 "${build_probe[@]}"
                 presentmon=target/wgc-sheet-probe/PresentMon-2.3.1-x64.exe
@@ -234,7 +243,7 @@ jobs:
                 fi
                 echo 'WGC Sheet and ETW diagnostic batch: two identical 800 ms close input holds.'
                 python scripts/ui-baseline/wgc_sheet_probe.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
-                  --motion --presentmon "$presentmon" "${desktop_smoke[@]}"
+                  --motion --presentmon "$presentmon" "${desktop_probe[@]}"
               else
                 python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
               fi
