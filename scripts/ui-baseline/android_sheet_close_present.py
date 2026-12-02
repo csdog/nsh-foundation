@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from android_frame_timeline import CLOCK, TRACE, read_attempt_manifest
+from android_frame_timeline import CLOCK, RENDER_APP, RENDER_SOURCE, TRACE, read_attempt_manifest
 
 
 FRAME_PATH_CONTEXT_NS = 500_000_000
@@ -127,6 +127,79 @@ LIMIT 513;
             "events": events, **({} if events else {"reason": "No attributable GraphicsFrameEvent rows"})}
 
 
+def renderer_activity(processor, trace, first, start, end):
+    def read(sql):
+        output = subprocess.check_output([str(processor), "-Q", sql, str(trace)], text=True, timeout=30)
+        return list(csv.DictReader(StringIO(output)))
+
+    configs = read("SELECT str_value AS config FROM metadata WHERE name = 'trace_config_pbtxt';")
+    config = configs[0]["config"] if len(configs) == 1 else ""
+    ftrace = re.search(r"\bftrace_config\s*\{([^{}]*)\}", config)
+    categories = set(re.findall(r'\batrace_categories:\s*"([^"]+)"', ftrace[1])) if ftrace else set()
+    apps = set(re.findall(r'\batrace_apps:\s*"([^"]+)"', ftrace[1])) if ftrace else set()
+    if not (re.search(rf'\bname:\s*"{re.escape(RENDER_SOURCE)}"', config)
+            and {"gfx", "view"} <= categories and RENDER_APP in apps):
+        return {"status": "unavailable", "reason": "Embedded trace config does not prove the requested app gfx/view source"}
+
+    health = read("""
+SELECT name, idx, value FROM stats
+WHERE name GLOB 'ftrace*' AND (name GLOB '*loss*' OR name GLOB '*lost*'
+    OR name GLOB '*overrun_delta*' OR name GLOB '*overwrite*' OR name GLOB '*discard*'
+    OR name GLOB '*parse_error*' OR name GLOB '*setup_error*' OR name GLOB '*tokenizer_error*');
+""")
+    loss = [row for row in health if int(row["value"]) > 0]
+    report = {"provider": RENDER_SOURCE, "categories": sorted(categories),
+              "loss": "reported" if loss else "none reported" if health else "counters unavailable",
+              "loss_events": loss}
+    if loss:
+        return report | {"status": "unavailable", "reason": "ftrace reported loss or parse errors"}
+
+    layer = first["layer"].replace("'", "''")
+    pid = int(first["pid"])
+    lo, hi = start - FRAME_PATH_CONTEXT_NS, end + FRAME_PATH_CONTEXT_NS
+    source = f"""
+SELECT DISTINCT p.upid, p.name AS process
+FROM actual_frame_timeline_slice AS s JOIN process AS p USING(upid)
+WHERE p.pid = {pid} AND s.layer_name = '{layer}' AND s.surface_frame_token IS NOT NULL
+  AND s.ts <= {hi} AND s.ts + s.dur >= {lo};
+"""
+    owners = read(source)
+    if len(owners) != 1:
+        return report | {"status": "unavailable", "reason": "No unique process for the matched Sheet display layer"}
+    upid = int(owners[0]["upid"])
+    rows = read(f"""
+SELECT kind, tid, thread, name, ts AS start_ns, ts + dur AS end_ns
+FROM (
+  SELECT t.tid, t.name AS thread, s.name, s.ts, s.dur,
+    CASE
+      WHEN t.tid = {pid} AND lower(s.name) GLOB 'choreographer*doframe*' THEN 'ui-frame'
+      WHEN t.tid = {pid} AND lower(s.name) GLOB '*syncanddrawframe*' THEN 'ui-render-sync'
+      WHEN lower(t.name) GLOB 'renderthread*'
+        AND (lower(s.name) GLOB '*drawframe*' OR lower(s.name) GLOB '*draw frame*')
+        THEN 'renderthread-draw'
+    END AS kind
+  FROM slice AS s JOIN thread_track AS tt ON tt.id = s.track_id JOIN thread AS t USING(utid)
+  WHERE t.upid = {upid} AND s.dur > 0 AND s.ts <= {hi} AND s.ts + s.dur >= {lo}
+)
+WHERE kind IS NOT NULL
+ORDER BY ts, tid, name LIMIT 513;
+""")
+    if len(rows) > 512:
+        return report | {"status": "unavailable", "reason": "Renderer trace export exceeds its bounded row limit"}
+    for row in rows:
+        for field in ("tid", "start_ns", "end_ns"):
+            row[field] = int(row[field])
+        row["overlaps_gap"] = row["start_ns"] < end and row["end_ns"] > start
+    groups = ("ui-frame", "ui-render-sync", "renderthread-draw")
+    signals = {kind: sum(row["kind"] == kind for row in rows) for kind in groups}
+    report.update(pid=pid, upid=upid, process=owners[0]["process"], window_ns=[lo, hi],
+                  gap_ns=[start, end], signals=signals, events=rows)
+    missing = [kind for kind in ("ui-frame", "renderthread-draw") if not signals[kind]]
+    if missing:
+        return report | {"status": "unavailable", "reason": "Missing exact-app sentinel(s): " + ", ".join(missing)}
+    return report | {"status": "app-renderer-slices-observed"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path, help="A manifest-bound sheet-close capture directory")
@@ -135,6 +208,8 @@ def main():
     parser.add_argument("--before-frame", required=True, type=int)
     parser.add_argument("--association-ms", type=int, default=10)
     parser.add_argument("--frame-path", action="store_true", help="Also read exact-layer graphics buffer events")
+    parser.add_argument("--renderer-trace", action="store_true",
+                        help="Also read exact-app UI and RenderThread evidence from the opt-in gfx/view trace")
     args = parser.parse_args()
     try:
         manifest = read_attempt_manifest(args.capture)
@@ -163,8 +238,18 @@ def main():
                                                           verdict["first"], start, end)
             except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
                 verdict["frame_path"] = {"status": "unverified", "reason": str(error)}
+        if args.renderer_trace:
+            try:
+                verdict["renderer_trace"] = renderer_activity(args.trace_processor, args.capture / TRACE,
+                                                              verdict["first"], start, end)
+            except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+                verdict["renderer_trace"] = {"status": "unavailable", "reason": str(error)}
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
-        print(json.dumps({"status": "unverified", "reason": str(error)}))
+        report = {"status": "unverified", "reason": str(error)}
+        if args.renderer_trace:
+            report["renderer_trace"] = {"status": "unavailable",
+                                        "reason": "Renderer trace lacks a verified same-attempt display owner"}
+        print(json.dumps(report))
         return 2
     print(json.dumps({"status": "target-layer-presents-observed", "attempt_id": manifest["attempt_id"],
                       "source_sha": manifest["source_sha"], "after_frame": args.after_frame,

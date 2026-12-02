@@ -40,6 +40,10 @@ on:
         description: Also record Android Sheet close buffer events with FrameTimeline
         type: boolean
         default: false
+      sheet_close_renderer_trace:
+        description: Add app UI and RenderThread tracing to the Android Sheet close diagnostic
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,11 +73,17 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - name: Validate Android Sheet close diagnostic inputs
-        if: github.event_name == 'workflow_dispatch' && (inputs.sheet_close_timeline || inputs.sheet_close_frame_path)
+        if: github.event_name == 'workflow_dispatch' && (inputs.sheet_close_timeline || inputs.sheet_close_frame_path || inputs.sheet_close_renderer_trace)
         shell: bash
         env:
           FRAME_TIMELINE: ${{ inputs.sheet_close_timeline }}
+          FRAME_PATH: ${{ inputs.sheet_close_frame_path }}
+          RENDERER_TRACE: ${{ inputs.sheet_close_renderer_trace }}
         run: |
+          if [[ "$RENDERER_TRACE" == true && "$FRAME_PATH" != true ]]; then
+            echo '::error::sheet_close_renderer_trace requires sheet_close_frame_path.'
+            exit 1
+          fi
           if [[ "$FRAME_TIMELINE" != true ]]; then
             echo '::error::sheet_close_frame_path requires sheet_close_timeline.'
             exit 1
@@ -111,6 +121,7 @@ jobs:
       artifact_suffix: ${{ matrix.suffix }}
       sheet_close_timeline: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_close_timeline }}
       sheet_close_frame_path: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_close_frame_path }}
+      sheet_close_renderer_trace: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_close_renderer_trace }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'

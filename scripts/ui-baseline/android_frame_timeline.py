@@ -12,15 +12,32 @@ from screenrecord_clock import read_frame_clock
 
 SOURCE = "android.surfaceflinger.frametimeline"
 FRAME_SOURCE = "android.surfaceflinger.frame"
+RENDER_SOURCE = "linux.ftrace"
+RENDER_APP = "com.longbridge.nsh.host"
+TRACE_CONFIG = "frame-timeline-config.pbtxt"
+PROVIDERS = "frame-timeline-providers.log"
 TRACE = "frame-timeline.pftrace"
 LOG = "frame-timeline.log"
 CLOCK = "screenrecord-clock.csv"
 MANIFEST = "capture-manifest.json"
 ATTEMPT_PREFIX = "sheet-close-attempt-"
-ATTEMPT_FILES = ("gesture.mp4", "before.png", "settled.png", TRACE, CLOCK, LOG)
+ATTEMPT_FILES = ("gesture.mp4", "before.png", "settled.png", TRACE, CLOCK, LOG, TRACE_CONFIG, PROVIDERS)
 CONFIG = f"""buffers {{ size_kb: 4096 fill_policy: RING_BUFFER }}
 duration_ms: 12000
 data_sources {{ config {{ name: "{SOURCE}" }} }}
+""".encode()
+RENDER_CONFIG = f"""buffers {{ size_kb: 8192 fill_policy: RING_BUFFER }}
+data_sources {{
+  config {{
+    name: "{RENDER_SOURCE}"
+    target_buffer: 1
+    ftrace_config {{
+      atrace_categories: "gfx"
+      atrace_categories: "view"
+      atrace_apps: "{RENDER_APP}"
+    }}
+  }}
+}}
 """.encode()
 DIAGNOSTIC_ERRORS = (OSError, ValueError, KeyError, TypeError, ZeroDivisionError, subprocess.SubprocessError)
 
@@ -53,12 +70,14 @@ def read_attempt_manifest(folder):
     return manifest
 
 
-def frame_timeline_support(device, source=SOURCE):
+def frame_timeline_support(device, source=SOURCE, *, provider_log=None):
     try:
         providers = subprocess.check_output(
             ["adb", "-s", device, "shell", "perfetto", "--query"],
             text=True, stderr=subprocess.STDOUT, timeout=5,
         )
+        if provider_log is not None:
+            provider_log.write_text(providers, encoding="utf-8")
     except DIAGNOSTIC_ERRORS as error:
         return f"could not query Perfetto providers ({error})"
     names = {line.split(maxsplit=1)[0] for line in providers.splitlines() if line.strip()}
@@ -75,7 +94,7 @@ def write_screenrecord_clock(video, output):
 
 
 class FrameTimelineCapture:
-    def __init__(self, device, folder, unsupported, *, frame_path=False):
+    def __init__(self, device, folder, unsupported, *, frame_path=False, renderer_trace=False):
         self.adb = ["adb", "-s", device]
         self.folder = folder
         self.remote = f"/data/misc/perfetto-traces/nsh-sheet-{uuid4().hex}.pftrace"
@@ -84,11 +103,32 @@ class FrameTimelineCapture:
         self.evidence = []
         self.config = CONFIG
         self.frame_path_report = None
+        self.renderer_trace_report = None
+        frame_path_unavailable = None
         if frame_path:
-            self.frame_path_report = unsupported or frame_timeline_support(device, FRAME_SOURCE)
-            if self.frame_path_report is None:
+            frame_path_unavailable = unsupported or frame_timeline_support(device, FRAME_SOURCE)
+            self.frame_path_report = frame_path_unavailable
+            if frame_path_unavailable is None:
                 self.config += f'data_sources {{ config {{ name: "{FRAME_SOURCE}" }} }}\n'.encode()
                 self.frame_path_report = f"{FRAME_SOURCE} enabled for diagnostic extraction"
+        if renderer_trace:
+            provider_log = folder / PROVIDERS
+            reason = frame_timeline_support(device, RENDER_SOURCE, provider_log=provider_log)
+            if provider_log.is_file():
+                self.evidence.append(PROVIDERS)
+            reason = unsupported or frame_path_unavailable or reason
+            candidate = self.config if reason else self.config + RENDER_CONFIG
+            try:
+                (folder / TRACE_CONFIG).write_bytes(candidate)
+            except OSError as error:
+                reason = f"could not archive requested trace config ({error})"
+            else:
+                self.evidence.append(TRACE_CONFIG)
+                self.config = candidate
+            self.renderer_trace_report = (
+                f"Renderer evidence unavailable: {reason}" if reason else
+                "Renderer trace requested (gfx/view); confirm app thread slices and loss offline"
+            )
         try:
             for name in (TRACE, LOG, CLOCK):
                 (folder / name).unlink(missing_ok=True)
@@ -149,4 +189,6 @@ class FrameTimelineCapture:
         )
         if self.frame_path_report:
             details += ". " + self.frame_path_report
+        if self.renderer_trace_report:
+            details += ". " + self.renderer_trace_report
         return f"Unverified · {details}"

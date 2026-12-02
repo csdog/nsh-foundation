@@ -695,7 +695,11 @@ def main():
                         help="Retain diagnostic FrameTimeline evidence for one Android Sheet close")
     parser.add_argument("--sheet-close-frame-path", action="store_true",
                         help="Also collect Android graphics buffer events for this Sheet close")
+    parser.add_argument("--sheet-close-renderer-trace", action="store_true",
+                        help="Add the bounded app UI/RenderThread trace to the Android Sheet close diagnostic")
     args = parser.parse_args()
+    if args.sheet_close_renderer_trace and not args.sheet_close_frame_path:
+        parser.error("--sheet-close-renderer-trace requires --sheet-close-frame-path")
     if args.sheet_close_frame_path and not args.sheet_close_timeline:
         parser.error("--sheet-close-frame-path requires --sheet-close-timeline")
     selected = selected_cases(CASES, args.case)
@@ -726,7 +730,8 @@ def main():
     timeline = None
     if args.sheet_close_timeline:
         timeline = FrameTimelineCapture(args.device, output / "sheet-close", frame_timeline_support(args.device),
-                                        frame_path=args.sheet_close_frame_path)
+                                        frame_path=args.sheet_close_frame_path,
+                                        renderer_trace=args.sheet_close_renderer_trace)
 
     # Capture each case independently within the same Native Shell test run.
     runner = subprocess.Popen([
