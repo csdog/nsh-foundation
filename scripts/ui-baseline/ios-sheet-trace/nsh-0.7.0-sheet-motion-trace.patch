@@ -1,0 +1,615 @@
+diff --git a/src/agent.rs b/src/agent.rs
+index 47d752f..6b88fcc 100644
+--- a/src/agent.rs
++++ b/src/agent.rs
+@@ -883,8 +883,20 @@ impl Native for IosNative {
+     }
+ 
+     fn screenshot(&self) -> Result<Vec<u8>, String> {
+-        self.on_main(|_, window| synth::screenshot(window))
+-            .unwrap_or_else(|| Err("the window is gone".into()))
++        self.on_main(|_view, window| {
++            let screenshot = synth::screenshot(window);
++            #[cfg(all(feature = "dev", target_abi = "sim"))]
++            if screenshot.is_ok() && crate::sheet_motion_trace::enabled() {
++                let window_id = std::ptr::from_ref(window) as usize;
++                let scene_id = window.windowScene().as_ref().map_or(0, |scene| Retained::as_ptr(scene) as usize);
++                crate::sheet_motion_trace::mark_window(window_id, scene_id);
++                if crate::sheet_motion_trace::binding().is_some() {
++                    _view.with_mounter(|m| m.finish_sheet_trace(window));
++                }
++            }
++            screenshot
++        })
++        .unwrap_or_else(|| Err("the window is gone".into()))
+     }
+ 
+     fn resize(&self, _: Points, _: Points) -> Result<(), String> {
+diff --git a/src/lib.rs b/src/lib.rs
+index 8dea78f..f0bd105 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -59,6 +59,8 @@
+ #[cfg(feature = "dev")]
+ mod agent;
+ mod animation;
++#[cfg(all(feature = "dev", target_abi = "sim"))]
++mod sheet_motion_trace;
+ mod app;
+ mod application;
+ mod auth_session;
+diff --git a/src/mount.rs b/src/mount.rs
+index 9c831d6..adf1dce 100644
+--- a/src/mount.rs
++++ b/src/mount.rs
+@@ -5691,11 +5691,114 @@ impl Mounter {
+         );
+     }
+ 
++    #[cfg(all(feature = "dev", target_abi = "sim"))]
++    fn sheet_test_id(view: &UIView) -> Option<String> {
++        // SAFETY: UIView exposes UIAccessibilityIdentification on iOS.
++        let id: Option<Retained<objc2_foundation::NSString>> =
++            unsafe { objc2::msg_send![view, accessibilityIdentifier] };
++        id.map(|id| id.to_string())
++    }
++
++    #[cfg(all(feature = "dev", target_abi = "sim"))]
++    fn sheet_trace_node(&self, id: NodeId) -> Option<crate::sheet_motion_trace::Node> {
++        use crate::sheet_motion_trace::{Node, Scope};
++        let view = self.slot(id)?.native.view();
++        let modal = self.root_view_of(view)?;
++        if !matches!(&self.slot(modal.tag() as NodeId)?.native, Native::Modal(_)) {
++            return None;
++        }
++        let window = view.window()?;
++        let scene = window.windowScene()?;
++        Some(Node {
++            id,
++            address: std::ptr::from_ref(view) as usize,
++            scope: Scope {
++                owner: std::ptr::from_ref(self) as usize,
++                modal: Retained::as_ptr(&modal) as usize,
++                window: Retained::as_ptr(&window) as usize,
++                scene: Retained::as_ptr(&scene) as usize,
++            },
++        })
++    }
++
++    #[cfg(all(feature = "dev", target_abi = "sim"))]
++    fn begin_sheet_trace(&self, id: NodeId, view: &UIView) {
++        use crate::sheet_motion_trace as trace;
++        if !trace::enabled() || Self::sheet_test_id(view).as_deref() != Some("sheet-corner-close") {
++            return;
++        }
++        let accepted_at = trace::now();
++        let Some(close) = self.sheet_trace_node(id) else { return };
++        let mut panels = Vec::new();
++        let mut overlays = Vec::new();
++        for &candidate in &self.animated {
++            let Some(candidate_view) = self.slot(candidate).map(|slot| slot.native.view()) else { continue };
++            let matches = match Self::sheet_test_id(candidate_view).as_deref() {
++                Some("sheet-panel") => &mut panels,
++                Some("sheet-overlay") => &mut overlays,
++                _ => continue,
++            };
++            if let Some(node) = self.sheet_trace_node(candidate).filter(|node| node.scope == close.scope) {
++                matches.push(node);
++            }
++        }
++        let Some(binding) = trace::Binding::new(close, &panels, &overlays) else { return };
++        // The actual recognized close belongs to this panel's native subtree.
++        let mut ancestor = view.superview();
++        let mut owns_close = false;
++        while let Some(parent) = ancestor {
++            if Retained::as_ptr(&parent) as usize == binding.panel.address {
++                owns_close = true;
++                break;
++            }
++            ancestor = parent.superview();
++        }
++        if let Some((panel, overlay)) = self.sheet_trace_layers(binding)
++            && owns_close
++            && trace::model_pose(&panel, &overlay).opened()
++        {
++            trace::start(binding, accepted_at);
++        }
++    }
++
++    #[cfg(all(feature = "dev", target_abi = "sim"))]
++    fn sheet_trace_layers(&self, bound: crate::sheet_motion_trace::Binding)
++        -> Option<(Retained<CALayer>, Retained<CALayer>)>
++    {
++        let view_layer = |node: crate::sheet_motion_trace::Node| {
++            if self.sheet_trace_node(node.id) != Some(node) {
++                return None;
++            }
++            self.slot(node.id).map(|slot| slot.native.view().layer())
++        };
++        Some((view_layer(bound.panel)?, view_layer(bound.overlay)?))
++    }
++
++    #[cfg(all(feature = "dev", target_abi = "sim"))]
++    fn sheet_unmounted(&self, bound: crate::sheet_motion_trace::Binding) -> bool {
++        // Removed slots, or unmounted retained NSH slots with no window.
++        let detached = |id| self.slot(id).is_none_or(|slot| slot.native.view().window().is_none());
++        detached(bound.panel.id) && detached(bound.overlay.id)
++    }
++
++    #[cfg(all(feature = "dev", target_abi = "sim"))]
++    pub(crate) fn finish_sheet_trace(&self, window: &objc2_ui_kit::UIWindow) {
++        use crate::sheet_motion_trace as trace;
++        if let Some(bound) = trace::binding()
++            && bound.panel.scope.owner == std::ptr::from_ref(self) as usize
++        {
++            let scene = window.windowScene().as_ref().map_or(0, |scene| Retained::as_ptr(scene) as usize);
++            trace::settle(std::ptr::from_ref(window) as usize, scene, self.sheet_unmounted(bound));
++        }
++    }
++
+     /// The finger lifted on a pressable view.
+     pub(crate) fn pressed(&mut self, id: NodeId, at: PressAt) {
+         if let Some(s) = self.slot(id)
+             && s.events.contains(EventKind::Press)
+         {
++            #[cfg(all(feature = "dev", target_abi = "sim"))]
++            self.begin_sheet_trace(id, s.native.view());
+             let payload = self.press_payload(id, at);
+             self.control.dispatch_event(id, EventKind::Press, payload);
+         }
+@@ -6286,12 +6389,43 @@ impl Mounter {
+     }
+ 
+     /// Display link frame.
+-    pub(crate) fn tick(&mut self) {
++    pub(crate) fn tick(
++        &mut self,
++        #[cfg(all(feature = "dev", target_abi = "sim"))] clock: Option<crate::sheet_motion_trace::Clock>,
++    ) {
++        #[cfg(all(feature = "dev", target_abi = "sim"))]
++        let observed = clock.and_then(|clock| {
++            use crate::sheet_motion_trace as trace;
++            let bound = trace::binding()?;
++            if bound.panel.scope.owner != std::ptr::from_ref(self) as usize || self.sheet_unmounted(bound) {
++                return None;
++            }
++            let Some((panel, overlay)) = self.sheet_trace_layers(bound) else {
++                trace::invalid_binding();
++                return None;
++            };
++            let read_ca = trace::now();
++            let previous = trace::presentation_pose(&panel, &overlay);
++            Some((bound, clock, read_ca, previous))
++        });
+         let start = self.fps.is_some().then(Instant::now);
+         let changed = self.animator.tick();
+         if changed {
+             self.apply_animations();
+         }
++        #[cfg(all(feature = "dev", target_abi = "sim"))]
++        if let Some((bound, clock, read_ca, presentation_before)) = observed {
++            use crate::sheet_motion_trace as trace;
++            if let Some((panel, overlay)) = self.sheet_trace_layers(bound) {
++                trace::observe(bound, trace::Row {
++                    clock, read_ca, presentation_before, changed,
++                    model_after: trace::model_pose(&panel, &overlay),
++                    model_after_ca: trace::now(),
++                });
++            } else {
++                trace::invalid_binding();
++            }
++        }
+         self.report_finished();
+         if let (Some(fps), Some(start)) = (&self.fps, start) {
+             fps.ticked(start.elapsed(), changed);
+diff --git a/src/sheet_motion_trace.rs b/src/sheet_motion_trace.rs
+new file mode 100644
+index 0000000..8ee870e
+--- /dev/null
++++ b/src/sheet_motion_trace.rs
+@@ -0,0 +1,388 @@
++//! Test-host-only telemetry for the existing Sheet close. No drawing or new clock.
++
++use std::{cell::RefCell, fs::OpenOptions, io::Write};
++
++use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CALayer};
++
++const LIMIT: usize = 64;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Scope {
++    pub owner: usize,
++    pub window: usize,
++    pub scene: usize,
++    pub modal: usize,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Node {
++    pub id: u32,
++    pub address: usize,
++    pub scope: Scope,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Binding {
++    pub panel: Node,
++    pub overlay: Node,
++}
++
++impl Binding {
++    pub(crate) fn new(close: Node, panels: &[Node], overlays: &[Node]) -> Option<Self> {
++        let ([panel], [overlay]) = (panels, overlays) else {
++            return None;
++        };
++        let scope = close.scope;
++        if scope.owner == 0
++            || scope.window == 0
++            || scope.scene == 0
++            || scope.modal == 0
++            || panel.scope != scope
++            || overlay.scope != scope
++            || close.id == panel.id
++            || close.id == overlay.id
++            || panel.id == overlay.id
++            || close.address == 0
++            || panel.address == 0
++            || overlay.address == 0
++            || close.address == panel.address
++            || close.address == overlay.address
++            || panel.address == overlay.address
++        {
++            return None;
++        }
++        Some(Self {
++            panel: *panel,
++            overlay: *overlay,
++        })
++    }
++}
++
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct Pose {
++    pub panel_x: f64,
++    pub panel_alpha: f32,
++    pub overlay_alpha: f32,
++}
++
++impl Pose {
++    pub(crate) fn opened(self) -> bool {
++        self.panel_x.abs() <= 0.01
++            && (self.panel_alpha - 1.0).abs() <= 0.01
++            && (self.overlay_alpha - 1.0).abs() <= 0.01
++    }
++}
++
++pub(crate) fn model_pose(panel: &CALayer, overlay: &CALayer) -> Pose {
++    Pose {
++        panel_x: panel.transform().m41,
++        panel_alpha: panel.opacity(),
++        overlay_alpha: overlay.opacity(),
++    }
++}
++
++pub(crate) fn presentation_pose(panel: &CALayer, overlay: &CALayer) -> Option<Pose> {
++    // SAFETY: These are live UIView layers and the caller is on UIKit's main thread.
++    let presented = unsafe { panel.presentationLayer().zip(overlay.presentationLayer()) };
++    presented.map(|(panel, overlay)| model_pose(&panel, &overlay))
++}
++
++#[derive(Clone, Copy)]
++pub(crate) struct Clock {
++    pub last_display: f64,
++    pub target: f64,
++    pub callback: f64,
++}
++
++pub(crate) fn clock(link: &CADisplayLink) -> Option<Clock> {
++    binding().is_some().then(|| Clock {
++        last_display: link.timestamp(),
++        target: link.targetTimestamp(),
++        callback: CACurrentMediaTime(),
++    })
++}
++
++pub(crate) fn now() -> f64 {
++    CACurrentMediaTime()
++}
++
++#[derive(Clone, Copy)]
++pub(crate) struct Row {
++    pub clock: Clock,
++    pub read_ca: f64,
++    pub model_after_ca: f64,
++    pub presentation_before: Option<Pose>,
++    pub model_after: Pose,
++    pub changed: bool,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Status {
++    Pending,
++    Complete,
++    Inconclusive,
++}
++
++struct Trace {
++    binding: Binding,
++    press: f64,
++    rows: Vec<Row>,
++    status: Status,
++}
++
++impl Trace {
++    fn new(binding: Binding, press: f64) -> Self {
++        Self {
++            binding,
++            press,
++            rows: Vec::with_capacity(LIMIT),
++            status: Status::Pending,
++        }
++    }
++
++    fn push(&mut self, binding: Binding, row: Row) {
++        if self.status != Status::Pending {
++            return;
++        }
++        let clock = row.clock;
++        if binding != self.binding
++            || self.rows.len() == LIMIT
++            || !(self.press <= clock.callback
++                && clock.callback <= row.read_ca
++                && row.read_ca <= row.model_after_ca
++                && 0.0 < clock.last_display
++                && clock.last_display < clock.target)
++            || self
++                .rows
++                .last()
++                .is_some_and(|r| r.clock.target >= clock.target || r.model_after_ca > row.read_ca)
++        {
++            self.status = Status::Inconclusive;
++            return;
++        }
++        self.rows.push(row);
++    }
++
++    fn finish(&mut self, original_window: bool, unmounted: bool, ended: f64) {
++        if self.status == Status::Pending {
++            self.status = if original_window
++                && unmounted
++                && self
++                    .rows
++                    .last()
++                    .is_some_and(|last| last.model_after_ca <= ended)
++            {
++                Status::Complete
++            } else {
++                Status::Inconclusive
++            };
++        }
++    }
++
++    fn write(&self, out: &mut impl Write, ended: f64) -> std::io::Result<()> {
++        let binding = self.binding;
++        let scope = binding.panel.scope;
++        writeln!(
++            out,
++            "# nsh-ios-sheet-trace/1 pid={} window={} scene={} modal={} panel={}:{} overlay={}:{}",
++            std::process::id(),
++            scope.window,
++            scope.scene,
++            scope.modal,
++            binding.panel.id,
++            binding.panel.address,
++            binding.overlay.id,
++            binding.overlay.address
++        )?;
++        writeln!(
++            out,
++            "# status={:?} close_release_ca={:.9} finished_ca={:.9}",
++            self.status, self.press, ended
++        )?;
++        writeln!(
++            out,
++            "last_display_ca,target_ca,callback_ca,read_ca,applied_ca,changed,presentation_x,presentation_panel_alpha,presentation_overlay_alpha,model_x,model_panel_alpha,model_overlay_alpha"
++        )?;
++        for row in &self.rows {
++            write!(
++                out,
++                "{:.9},{:.9},{:.9},{:.9},{:.9},{}",
++                row.clock.last_display,
++                row.clock.target,
++                row.clock.callback,
++                row.read_ca,
++                row.model_after_ca,
++                u8::from(row.changed)
++            )?;
++            if let Some(value) = row.presentation_before {
++                write!(
++                    out,
++                    ",{:.9},{:.9},{:.9}",
++                    value.panel_x, value.panel_alpha, value.overlay_alpha
++                )?;
++            } else {
++                write!(out, ",,,")?;
++            }
++            let value = row.model_after;
++            writeln!(
++                out,
++                ",{:.9},{:.9},{:.9}",
++                value.panel_x, value.panel_alpha, value.overlay_alpha
++            )?;
++        }
++        Ok(())
++    }
++}
++
++struct Session {
++    output: std::path::PathBuf,
++    nonce: String,
++    first_window: Option<(usize, usize)>,
++    active: Option<Trace>,
++    finished: bool,
++}
++
++fn session_from_environment() -> Option<Session> {
++    let nonce = std::env::var("NSH_IOS_SHEET_TRACE").ok()?;
++    if nonce.len() != 32 || !nonce.bytes().all(|byte| byte.is_ascii_hexdigit()) {
++        return None;
++    }
++    Some(Session {
++        output: std::env::temp_dir(),
++        nonce,
++        first_window: None,
++        active: None,
++        finished: false,
++    })
++}
++
++thread_local! {
++    static SESSION: RefCell<Option<Session>> = RefCell::new(session_from_environment());
++}
++
++impl Session {
++    fn path(&self, suffix: &str) -> std::path::PathBuf {
++        self.output.join(format!(
++            "nsh-ios-sheet-trace-{}-{}.{suffix}",
++            self.nonce,
++            std::process::id()
++        ))
++    }
++}
++
++pub(crate) fn mark_window(window: usize, scene: usize) {
++    if window == 0 || scene == 0 {
++        return;
++    }
++    SESSION.with_borrow_mut(|session| {
++        let Some(session) = session.as_mut().filter(|session| !session.finished) else {
++            return;
++        };
++        if session.first_window.is_some() {
++            return;
++        }
++        let result = (|| {
++            let file = session.path("ready");
++            let pending = file.with_extension("ready-pending");
++            let mut ready = OpenOptions::new()
++                .write(true)
++                .create_new(true)
++                .open(&pending)?;
++            writeln!(
++                ready,
++                "nsh-ios-sheet-trace/1 {} {} {window} {scene} {:.9}",
++                session.nonce,
++                std::process::id(),
++                now()
++            )?;
++            ready.flush()?;
++            drop(ready);
++            std::fs::hard_link(&pending, &file)?;
++            std::fs::remove_file(pending)
++        })();
++        if result.is_ok() {
++            session.first_window = Some((window, scene));
++        } else {
++            session.finished = true;
++            log::warn!("iOS Sheet diagnostic could not bind its first screenshot window");
++        }
++    });
++}
++
++pub(crate) fn enabled() -> bool {
++    SESSION.with_borrow(|session| session.as_ref().is_some_and(|s| !s.finished))
++}
++
++pub(crate) fn start(binding: Binding, accepted_at: f64) {
++    SESSION.with_borrow_mut(|session| {
++        let scope = binding.panel.scope;
++        if let Some(session) = session
++            .as_mut()
++            .filter(|s| !s.finished && s.first_window == Some((scope.window, scope.scene)))
++        {
++            if let Some(active) = session.active.as_mut() {
++                active.status = Status::Inconclusive;
++            } else {
++                session.active = Some(Trace::new(binding, accepted_at));
++            }
++        }
++    });
++}
++
++pub(crate) fn binding() -> Option<Binding> {
++    SESSION.with_borrow(|session| session.as_ref()?.active.as_ref().map(|trace| trace.binding))
++}
++
++pub(crate) fn observe(binding: Binding, row: Row) {
++    SESSION.with_borrow_mut(|session| {
++        if let Some(trace) = session.as_mut().and_then(|s| s.active.as_mut()) {
++            trace.push(binding, row);
++        }
++    });
++}
++
++pub(crate) fn invalid_binding() {
++    SESSION.with_borrow_mut(|session| {
++        if let Some(trace) = session.as_mut().and_then(|s| s.active.as_mut()) {
++            trace.status = Status::Inconclusive;
++        }
++    });
++}
++
++pub(crate) fn settle(window: usize, scene: usize, unmounted: bool) {
++    SESSION.with_borrow_mut(|session| {
++        let Some(session) = session.as_mut() else {
++            return;
++        };
++        let Some(mut trace) = session.active.take() else {
++            return;
++        };
++        let scope = trace.binding.panel.scope;
++        let ended = now();
++        trace.finish(
++            window == scope.window && scene == scope.scene,
++            unmounted,
++            ended,
++        );
++        session.finished = true;
++        // Publish only the complete file, outside the display link. The
++        // simulator's app tmp is isolated and the basename is per host PID.
++        let path = session.path("csv");
++        let pending = path.with_extension("pending");
++        let result = (|| {
++            let mut out = OpenOptions::new()
++                .write(true)
++                .create_new(true)
++                .open(&pending)?;
++            trace.write(&mut out, ended)?;
++            out.flush()?;
++            drop(out);
++            // Hard-link has create-new semantics and cannot replace stale evidence.
++            std::fs::hard_link(&pending, &path)?;
++            std::fs::remove_file(&pending)
++        })();
++        if let Err(error) = result {
++            log::warn!("iOS Sheet diagnostic could not publish evidence: {error}");
++        }
++    });
++}
+diff --git a/src/target.rs b/src/target.rs
+index ce72ee5..0306c88 100644
+--- a/src/target.rs
++++ b/src/target.rs
+@@ -265,6 +265,12 @@ define_class!(
+ 
+         #[unsafe(method(tick:))]
+         fn tick(&self, _link: &CADisplayLink) {
++            #[cfg(all(feature = "dev", target_abi = "sim"))]
++            {
++                let clock = crate::sheet_motion_trace::clock(_link);
++                self.with_mounter(move |m| m.tick(clock));
++            }
++            #[cfg(not(all(feature = "dev", target_abi = "sim")))]
+             self.with_mounter(|m| m.tick());
+         }
+ 
