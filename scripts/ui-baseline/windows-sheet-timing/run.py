@@ -22,7 +22,7 @@ PACKAGE = f"{CRATE}-{VERSION}"
 NSH_REV = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 BASE = "b48883a979431b4b9bf23f1b936e39a362e3bffb"
 ARCHIVE_SHA = "021898e353b95ab66c13664bea74fe9e0de40af2bced920d5ccebc5902880cba"
-PATCH_SHA = "58fe28653bc12401ee1c2f0457fb0ff5a3970f2b3583c4f9101f2881ee1a2f11"
+PATCH_SHA = "6bcc50985dfd4f0cd24c69a5d766cb9af9cc5d5dff89eadafc88f29720842fb1"
 TARGET = "x86_64-pc-windows-msvc"
 PATCH = Path(__file__).with_name("nsh-0.7.0-sheet-timing.patch")
 
@@ -235,11 +235,15 @@ def main():
     parser.add_argument("--sheet-scheduler", action="store_true")
     parser.add_argument("--sheet-press-receipt", action="store_true",
                         help="Observe native Sheet close input on the held window without scheduling it")
+    parser.add_argument("--sheet-press-ownership", action="store_true",
+                        help="Require the captured close pointer to own its queued release")
     parser.add_argument("--owned-native-deadline", type=int, metavar="SECONDS")
     parser.add_argument("--foundation-revision")
     for name in ("probe", "presentmon", "desktop-duplication-stream"):
         parser.add_argument(f"--{name}", type=Path)
     args = parser.parse_args()
+    if args.sheet_press_ownership and not args.check and (args.owned_native_deadline or 0) <= 0:
+        parser.error("--sheet-press-ownership requires --owned-native-deadline")
     with TemporaryDirectory(prefix="nsh-sheet-renderer-") as private:
         crate = source(args.archive, Path(private).resolve())
         if args.check:
@@ -259,10 +263,13 @@ def main():
         artifacts = folder / "renderer-timing"
         artifacts.mkdir(parents=True)
         env = {**os.environ, "NSH_WINDOWS_SHEET_TIMING_DIR": str(artifacts)}
-        if args.sheet_press_receipt:
+        for key in ("NSH_WINDOWS_SHEET_PRESS_RECEIPT", "NSH_WINDOWS_SHEET_PRESS_OWNERSHIP"):
+            env.pop(key, None)
+        observe_press = args.sheet_press_receipt or args.sheet_press_ownership
+        if observe_press:
             env["NSH_WINDOWS_SHEET_PRESS_RECEIPT"] = "1"
-        else:
-            env.pop("NSH_WINDOWS_SHEET_PRESS_RECEIPT", None)
+        if args.sheet_press_ownership:
+            env["NSH_WINDOWS_SHEET_PRESS_OWNERSHIP"] = "1"
         command = [sys.executable, str(Path(__file__).resolve().parents[1] / "wgc_sheet_probe.py"),
                    "--probe", str(args.probe.resolve(strict=True)), "--presentmon", str(args.presentmon.resolve(strict=True)),
                    "--desktop-duplication-stream", str(args.desktop_duplication_stream.resolve(strict=True)),
@@ -287,7 +294,7 @@ def main():
         for trial in (("800ms",) if args.sheet_scheduler else ("800ms", "800-repeat")):
             attempt = folder / "presentmon-trials" / trial / "sheet"
             try:
-                state["trials"][trial] = bind_trial(artifacts, attempt, press_receipt=args.sheet_press_receipt)
+                state["trials"][trial] = bind_trial(artifacts, attempt, press_receipt=observe_press)
             except (OSError, ValueError, KeyError) as error:
                 state["trials"][trial] = {"status": "unverified", "reason": str(error)}
         if args.sheet_scheduler:

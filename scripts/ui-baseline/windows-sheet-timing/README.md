@@ -147,3 +147,16 @@ A timeout preserves capture evidence, reports the exact owned-process cleanup
 in `sheet/native-deadline.json`, and exits through the existing held-desktop
 restoration. This can be used independently of the native close receipt or
 the scheduler trace.
+
+### Close pointer ownership
+
+The optional `--sheet-press-ownership` mode requires an owned native deadline.
+It observes the stock mouse Down and binds the exact Sheet button node, pointer
+ID and press generation to its HWND and window root. The normal hold remains
+in place. A UI release callback later than 25 ms after posting, or after losing
+the foreground window, cancels the original press if it still holds the mouse.
+If the mouse now belongs to another press, the callback leaves it alone.
+This diagnostic uses the existing input trace and has no DXGI phase schedule.
+
+To run the portable state tests, use
+`python -B scripts/ui-baseline/windows-sheet-timing/test_press_ownership.py <archive>`.

@@ -1,28 +1,165 @@
 diff --git a/src/agent.rs b/src/agent.rs
-index 32e1557..26c832d 100644
+index 32e1557..3ea859a 100644
 --- a/src/agent.rs
 +++ b/src/agent.rs
-@@ -162,8 +162,14 @@ impl WindowsNative {
+@@ -13,5 +13,5 @@ use std::{
+         mpsc,
+     },
+-    time::Duration,
++    time::{Duration, Instant},
+ };
+
+@@ -23,5 +23,7 @@ use nsh_testing::agent::{Key, Native};
+
+ use crate::{
+-    input::{Modifiers, PointerKind, WheelEvent},
++    input::{self, Modifiers, PointerKind, WheelEvent},
++    sheet_press_owner::{GRACE, OwnedRelease, ReleaseAction},
++    sheet_timing,
+     surface::Surface,
+     synth,
+@@ -154,5 +156,19 @@ impl WindowsNative {
+         let (x, y) = (at.x.0, at.y.0);
+         let target = self.target.load(Ordering::Relaxed) as NodeId;
+-        self.in_target(move |s| {
++        let owned = button == 0
++            && std::env::var_os("NSH_WINDOWS_SHEET_PRESS_OWNERSHIP")
++                .is_some_and(|value| value == "1");
++        let queued = owned.then(Instant::now);
++        let down = self.in_target(move |s| {
++            let claim = owned.then(sheet_timing::claim_owned_close).flatten();
++            if claim.is_some_and(|first| {
++                !first
++                    || !sheet_timing::owns_open_window(s)
++                    || s.input_root().id() != target
++                    || queued.is_none_or(|queued| queued.elapsed() > GRACE)
++                    || !input::can_start_sheet_press(s, x, y)
++            }) {
++                return (true, None);
++            }
+             // A press in a window activates it, as a click does. In the same
+             // turn of the UI thread as the press: what the app shows for the
+@@ -162,8 +178,47 @@ impl WindowsNative {
              // A real pointer arrives before it presses (hover state).
              synth::pointer(s, PointerKind::Move, x, y, 0, 0);
-+            let receipt = crate::sheet_timing::start_test_pointer(s, button);
++            let receipt = sheet_timing::start_test_pointer(s, button);
              synth::pointer(s, PointerKind::Down, x, y, button, 1 << button);
-+            crate::sheet_timing::end(receipt, "sheet-test-pointer-down");
++            sheet_timing::end(receipt, "sheet-test-pointer-down");
++            let owner = claim.and_then(|_| input::held_sheet_press(s));
++            (claim.is_some(), owner)
          });
++        if owned && down.is_none() {
++            return;
++        }
          std::thread::sleep(hold);
 -        self.in_target(move |s| synth::pointer(s, PointerKind::Up, x, y, button, 0));
-+        self.in_target(move |s| {
-+            crate::sheet_timing::with_test_pointer_up(s, button, || {
-+                synth::pointer(s, PointerKind::Up, x, y, button, 0)
-+            });
-+        });
++        match down {
++            Some((true, Some(owner))) => {
++                let mut release = OwnedRelease::new(owner, Instant::now());
++                self.on_main(move |s| {
++                    let _scope = if owner.root == ROOT_ID {
++                        None
++                    } else if let Some(root) = crate::app_window::enter(s, owner.root) {
++                        Some(root)
++                    } else {
++                        return;
++                    };
++                    let current = input::held_sheet_press(s);
++                    let foreground = crate::window::foreground().0 as usize == owner.hwnd;
++                    match release.take(current, foreground, Instant::now()) {
++                        ReleaseAction::Ignore => {}
++                        ReleaseAction::Cancel => {
++                            synth::pointer(s, PointerKind::Cancel, x, y, button, 0)
++                        }
++                        ReleaseAction::Up => sheet_timing::with_test_pointer_up(s, button, || {
++                            synth::pointer(s, PointerKind::Up, x, y, button, 0)
++                        }),
++                    }
++                });
++            }
++            Some((true, None)) => {}
++            _ => {
++                self.in_target(move |s| {
++                    sheet_timing::with_test_pointer_up(s, button, || {
++                        synth::pointer(s, PointerKind::Up, x, y, button, 0)
++                    });
++                });
++            }
++        }
      }
  }
 diff --git a/src/input.rs b/src/input.rs
-index 5acad8e..0f78974 100644
+index 5acad8e..fe0172e 100644
 --- a/src/input.rs
 +++ b/src/input.rs
-@@ -2202,5 +2202,16 @@ fn press_event(surface: &Surface, press: &Press, kind: EventKind, (x, y): (f32,
+@@ -1620,4 +1620,66 @@ fn put(surface: &Surface, p: Pointer) {
+ }
+
++#[cfg(feature = "dev")]
++pub(crate) fn can_start_sheet_press(surface: &Surface, x: f32, y: f32) -> bool {
++    surface.input.mouse_buttons.get() == 0
++        && !surface
++            .input
++            .pointers
++            .borrow()
++            .iter()
++            .any(|p| p.key == Key::Mouse)
++        && !surface
++            .input
++            .raw
++            .borrow()
++            .iter()
++            .any(|(key, ..)| *key == Key::Mouse)
++        && pick(&surface.input_root(), x, y, true).is_some_and(|hit| {
++            hit.item.is_none()
++                && chain(&hit.view).into_iter().any(|view| {
++                    let state = view.state();
++                    state.props.test_id.as_deref() == Some("sheet-corner-close")
++                        && state.events.contains(EventKind::Press)
++                        && !state.props.accessibility.state.disabled
++                })
++        })
++}
++
++#[cfg(feature = "dev")]
++fn is_sheet_close(view: NshView) -> bool {
++    view.state().props.test_id.as_deref() == Some("sheet-corner-close")
++}
++
++#[cfg(feature = "dev")]
++pub(crate) fn held_sheet_press(surface: &Surface) -> Option<crate::sheet_press_owner::PressOwner> {
++    if surface.input.mouse_buttons.get() != 1
++        || surface
++            .input
++            .raw
++            .borrow()
++            .iter()
++            .any(|(key, ..)| *key == Key::Mouse)
++    {
++        return None;
++    }
++    let pointers = surface.input.pointers.borrow();
++    let pointer = pointers.iter().find(|pointer| pointer.key == Key::Mouse)?;
++    let press = pointer.press.as_ref()?;
++    let root = surface.input_root().id();
++    if press.node != press.view.id()
++        || !is_sheet_close(press.view.clone())
++        || crate::app_window::window_of(surface, &press.view) != root
++    {
++        return None;
++    }
++    Some(crate::sheet_press_owner::PressOwner {
++        hwnd: crate::sheet_timing::input_hwnd(surface)?.0 as usize,
++        root,
++        node: press.node,
++        pointer: pointer.id,
++        generation: press.generation,
++    })
++}
++
+ fn down(
+     surface: &Rc<Surface>,
+@@ -2202,5 +2264,16 @@ fn press_event(surface: &Surface, press: &Press, kind: EventKind, (x, y): (f32,
          clicks: press.clicks,
      };
 +    #[cfg(feature = "dev")]
@@ -40,12 +177,14 @@ index 5acad8e..0f78974 100644
  }
 
 diff --git a/src/lib.rs b/src/lib.rs
-index acb4999..b345149 100644
+index acb4999..88409f6 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -57,4 +57,6 @@ mod picker;
+@@ -57,4 +57,8 @@ mod picker;
  mod presence;
  mod render;
++#[cfg(feature = "dev")]
++mod sheet_press_owner;
 +#[cfg(feature = "dev")]
 +mod sheet_timing;
  mod richedit;
@@ -151,12 +290,153 @@ index a3141e0..d84085a 100644
 +            if let Err(err) = presented {
                  log::warn!("present failed: {err}");
                  *swap = None;
+diff --git a/src/sheet_press_owner.rs b/src/sheet_press_owner.rs
+new file mode 100644
+index 0000000..09fdf6d
+--- /dev/null
++++ b/src/sheet_press_owner.rs
+@@ -0,0 +1,135 @@
++//! One-shot release ownership for the opt-in held Sheet diagnostic.
++
++use std::time::{Duration, Instant};
++
++pub(crate) const GRACE: Duration = Duration::from_millis(25);
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct PressOwner {
++    pub(crate) hwnd: usize,
++    pub(crate) root: u32,
++    pub(crate) node: u32,
++    pub(crate) pointer: u32,
++    pub(crate) generation: u64,
++}
++
++#[derive(Debug, PartialEq, Eq)]
++pub(crate) enum ReleaseAction {
++    Ignore,
++    Cancel,
++    Up,
++}
++
++pub(crate) struct OwnedRelease {
++    owner: Option<PressOwner>,
++    posted: Instant,
++}
++
++impl OwnedRelease {
++    pub(crate) fn new(owner: PressOwner, posted: Instant) -> Self {
++        Self {
++            owner: Some(owner),
++            posted,
++        }
++    }
++
++    pub(crate) fn take(
++        &mut self,
++        current: Option<PressOwner>,
++        foreground: bool,
++        now: Instant,
++    ) -> ReleaseAction {
++        if self.owner.take().is_none_or(|owner| Some(owner) != current) {
++            return ReleaseAction::Ignore;
++        }
++        if !foreground
++            || now
++                .checked_duration_since(self.posted)
++                .is_none_or(|age| age > GRACE)
++        {
++            return ReleaseAction::Cancel;
++        }
++        ReleaseAction::Up
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const OWNER: PressOwner = PressOwner {
++        hwnd: 7,
++        root: 2,
++        node: 94,
++        pointer: 14,
++        generation: 137,
++    };
++
++    #[test]
++    fn validates_the_freshness_boundary_once() {
++        let posted = Instant::now();
++        let mut release = OwnedRelease::new(OWNER, posted);
++        assert_eq!(
++            release.take(Some(OWNER), true, posted + GRACE),
++            ReleaseAction::Up
++        );
++        assert_eq!(
++            release.take(Some(OWNER), true, posted + GRACE),
++            ReleaseAction::Ignore
++        );
++        let mut release = OwnedRelease::new(OWNER, posted);
++        assert_eq!(
++            release.take(Some(OWNER), true, posted + GRACE + Duration::from_nanos(1)),
++            ReleaseAction::Cancel
++        );
++        assert_eq!(
++            release.take(Some(OWNER), true, posted),
++            ReleaseAction::Ignore
++        );
++    }
++
++    #[test]
++    fn old_callback_cannot_touch_replacement_or_another_window() {
++        let posted = Instant::now();
++        let alternatives = [
++            None,
++            Some(PressOwner {
++                pointer: 15,
++                ..OWNER
++            }),
++            Some(PressOwner {
++                generation: 138,
++                ..OWNER
++            }),
++            Some(PressOwner { node: 95, ..OWNER }),
++            Some(PressOwner { root: 3, ..OWNER }),
++            Some(PressOwner { hwnd: 8, ..OWNER }),
++        ];
++        for alternative in alternatives {
++            let mut release = OwnedRelease::new(OWNER, posted);
++            assert_eq!(
++                release.take(alternative, true, posted + GRACE * 2),
++                ReleaseAction::Ignore
++            );
++            assert_eq!(
++                release.take(Some(OWNER), true, posted),
++                ReleaseAction::Ignore
++            );
++        }
++    }
++
++    #[test]
++    fn losing_foreground_cancels_only_the_same_owned_press() {
++        let posted = Instant::now();
++        let mut release = OwnedRelease::new(OWNER, posted);
++        assert_eq!(
++            release.take(Some(OWNER), false, posted),
++            ReleaseAction::Cancel
++        );
++        let mut release = OwnedRelease::new(OWNER, posted);
++        assert_eq!(
++            release.take(Some(OWNER), true, posted - Duration::from_nanos(1)),
++            ReleaseAction::Cancel
++        );
++    }
++}
 diff --git a/src/sheet_timing.rs b/src/sheet_timing.rs
 new file mode 100644
-index 0000000..3603a70
+index 0000000..603621b
 --- /dev/null
 +++ b/src/sheet_timing.rs
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,308 @@
 +//! Development-host timing sidecar for the existing Windows Sheet fixture.
 +
 +use std::{
@@ -203,6 +483,7 @@ index 0000000..3603a70
 +    truncated: bool,
 +    watch_close_press: bool,
 +    test_pointer_up: bool,
++    owned_close_started: bool,
 +}
 +
 +impl Trace {
@@ -227,6 +508,7 @@ index 0000000..3603a70
 +            watch_close_press: std::env::var_os("NSH_WINDOWS_SHEET_PRESS_RECEIPT")
 +                .is_some_and(|value| value == "1"),
 +            test_pointer_up: false,
++            owned_close_started: false,
 +        }
 +    }
 +
@@ -375,7 +657,25 @@ index 0000000..3603a70
 +    })
 +}
 +
-+fn input_hwnd(surface: &Surface) -> Option<HWND> {
++/// None before the open checkpoint. Some(false) after using the one attempt.
++pub(crate) fn claim_owned_close() -> Option<bool> {
++    TRACE.with_borrow_mut(|state| {
++        let trace = state.as_mut()?;
++        (trace.count == 2).then(|| !std::mem::replace(&mut trace.owned_close_started, true))
++    })
++}
++
++pub(crate) fn owns_open_window(surface: &Surface) -> bool {
++    input_hwnd(surface).is_some_and(|hwnd| {
++        TRACE.with_borrow(|state| {
++            state
++                .as_ref()
++                .is_some_and(|trace| trace.count == 2 && trace.active(hwnd.0 as usize))
++        })
++    })
++}
++
++pub(crate) fn input_hwnd(surface: &Surface) -> Option<HWND> {
 +    match surface.input_root.borrow().as_ref() {
 +        Some(root) => crate::app_window::hwnd_of(surface, root.id()),
 +        None => Some(surface.hwnd()),
