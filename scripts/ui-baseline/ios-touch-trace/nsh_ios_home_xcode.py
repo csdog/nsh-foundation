@@ -216,11 +216,11 @@ def booted_ios(udid):
                if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-") for device in devices)
 
 
-def test_command(path, udid, result):
+def test_command(path, udid, result, *, case=TEST_CASE):
     return ["xcrun", "xcodebuild", "test-without-building", "-xctestrun", str(path),
             "-destination", destination(udid), "-parallel-testing-enabled", "NO",
             "-maximum-concurrent-test-simulator-destinations", "1",
-            "-only-testing:" + TEST_CASE, "-resultBundlePath", str(result)]
+            "-only-testing:" + case, "-resultBundlePath", str(result)]
 
 
 def main():

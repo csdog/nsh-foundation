@@ -17,9 +17,7 @@ final class NSHHomeInterruptionTests: XCTestCase {
         let observerPID: Int32
     }
 
-    @MainActor
-    func testHomeInterruption() async throws {
-        continueAfterFailure = false
+    private func coordinatorURL() throws -> URL {
         let environment = ProcessInfo.processInfo.environment
         guard let token = environment["NSH_HOME_PILOT_RUN_ID"],
               token.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil,
@@ -28,6 +26,62 @@ final class NSHHomeInterruptionTests: XCTestCase {
               let session = URL(string: "http://127.0.0.1:\(port)/v1/pilot/\(token)") else {
             throw PilotFailure("Configure a fresh loopback coordinator port and run ID in the UI test runner.")
         }
+        return session
+    }
+
+    private func request(_ path: [String], at session: URL, using transport: URLSession,
+                         method: String = "GET", body: Data? = nil) async throws -> (Int, Data) {
+        let url = path.reduce(session) { $0.appendingPathComponent($1) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
+        request.httpMethod = method
+        request.httpBody = body
+        if body != nil {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await transport.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.url == url else {
+            throw PilotFailure("Coordinator returned an invalid or redirected response.")
+        }
+        return (http.statusCode, data)
+    }
+
+    @MainActor
+    func testLoopbackReachability() async throws {
+        guard ProcessInfo.processInfo.environment["NSH_HOME_PILOT_REACHABILITY"] == "1" else {
+            throw XCTSkip("Run only as the explicit Home sidecar reachability preflight.")
+        }
+        let session = try coordinatorURL()
+        let transport = URLSession(configuration: .ephemeral)
+        defer { transport.invalidateAndCancel() }
+        do {
+            let (status, body) = try await request(["reachability"], at: session, using: transport)
+            guard status == 200, body == Data("NSH_HOME_LOOPBACK_OK".utf8) else {
+                throw PilotFailure("Expected the loopback challenge response, got HTTP \(status).")
+            }
+            print("NSH_HOME_LOOPBACK_REACHABLE")
+        } catch {
+            func describe(_ error: NSError, depth: Int = 0) -> String {
+                var detail = "\(error.domain) \(error.code): \(error.localizedDescription)"
+                if let path = error.userInfo["_NSURLErrorNWPathKey"] {
+                    detail += " [network path: \(path)]"
+                }
+                if depth < 3, let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+                    detail += " [underlying: \(describe(underlying, depth: depth + 1))]"
+                }
+                return detail.replacingOccurrences(of: session.lastPathComponent, with: "<run-id>")
+            }
+            let detail = (error as? PilotFailure)?.description ?? describe(error as NSError)
+            XCTFail("NSH_HOME_LOOPBACK_ERROR \(detail)")
+        }
+    }
+
+    @MainActor
+    func testHomeInterruption() async throws {
+        if ProcessInfo.processInfo.environment["NSH_HOME_PILOT_REACHABILITY"] == "1" {
+            throw XCTSkip("A connectivity preflight never drives the NSH application.")
+        }
+        continueAfterFailure = false
+        let session = try coordinatorURL()
 
         let app = XCUIApplication(bundleIdentifier: "com.longbridge.nsh.host")
         let clock = ProcessInfo.processInfo
@@ -50,31 +104,16 @@ final class NSHHomeInterruptionTests: XCTestCase {
             }
         }
 
-        func request(_ path: [String], method: String = "GET", body: Data? = nil) async throws -> (Int, Data) {
-            let url = path.reduce(session) { $0.appendingPathComponent($1) }
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
-            request.httpMethod = method
-            request.httpBody = body
-            if body != nil {
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            }
-            let (data, response) = try await transport.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.url == url else {
-                throw PilotFailure("Coordinator returned an invalid or redirected response.")
-            }
-            return (http.statusCode, data)
-        }
-
         func record(_ event: String, _ state: XCUIApplication.State) async throws {
             let observation = Observation(event: event, state: stateName(state),
                                           observerUptimeSeconds: clock.systemUptime, observerPID: observerPID)
             let body = try JSONEncoder().encode(observation)
-            let (status, _) = try await request(["events"], method: "POST", body: body)
+            let (status, _) = try await request(["events"], at: session, using: transport, method: "POST", body: body)
             guard status == 204 else { throw PilotFailure("Coordinator refused event \(event): HTTP \(status).") }
         }
 
         func permitted(_ action: String) async throws -> Bool {
-            let (status, bytes) = try await request(["permit", action])
+            let (status, bytes) = try await request(["permit", action], at: session, using: transport)
             if status == 204 { return false }
             guard status == 200, bytes == Data(action.utf8) else {
                 throw PilotFailure("Coordinator returned an invalid \(action) permit.")

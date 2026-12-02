@@ -42,7 +42,7 @@ concurrency:
 
 jobs:
   ios-home-sidecar:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'ios-home-sidecar'
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'ios' && inputs.mode == 'motion' && (inputs.case == 'ios-home-sidecar' || inputs.case == 'ios-home-loopback')
     runs-on: macos-15
     timeout-minutes: 12
     steps:
@@ -55,6 +55,7 @@ jobs:
       - name: Build the isolated XCTest sidecar
         env:
           SIMULATOR: ${{ inputs.device || 'iPhone 16 Pro Max' }}
+          SIDECAR_CASE: ${{ inputs.case }}
         shell: bash
         run: |
           set -euo pipefail
@@ -83,17 +84,24 @@ jobs:
             --source scripts/ui-baseline/ios-touch-trace/NSHHomeInterruptionTests.swift \
             --output "$RUNNER_TEMP/nsh-ios-home-sidecar" --udid "$device" --build-for-testing \
             | tee "$RUNNER_TEMP/nsh-ios-home-sidecar.json"
+          if [[ "$SIDECAR_CASE" == ios-home-loopback ]]; then
+            run_file=$(python -c 'import json,sys; print(json.load(sys.stdin)["xctestrun"])' < "$RUNNER_TEMP/nsh-ios-home-sidecar.json")
+            python -B scripts/ui-baseline/ios-touch-trace/nsh_ios_home_smoke.py \
+              --xctestrun "$run_file" --udid "$device" --output "$RUNNER_TEMP/nsh-ios-home-reachability"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ios-home-sidecar-build-report
-          path: ${{ runner.temp }}/nsh-ios-home-sidecar.json
+          path: |
+            ${{ runner.temp }}/nsh-ios-home-sidecar.json
+            ${{ runner.temp }}/nsh-ios-home-reachability/
           if-no-files-found: warn
 
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
-      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'ios-home-sidecar')
+      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'ios' && inputs.mode == 'motion' && (inputs.case == 'ios-home-sidecar' || inputs.case == 'ios-home-loopback'))
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
