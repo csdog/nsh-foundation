@@ -10,6 +10,7 @@ from functools import partial
 from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -369,6 +370,37 @@ async def capture_web(site, captures, cache):
             return renderer
 
 
+@contextmanager
+def steady_windows_caret():
+    import ctypes
+    from ctypes.wintypes import BOOL, UINT
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetCaretBlinkTime.argtypes = ()
+    user32.GetCaretBlinkTime.restype = UINT
+    user32.SetCaretBlinkTime.argtypes = (UINT,)
+    user32.SetCaretBlinkTime.restype = BOOL
+
+    def set_blink(value):
+        if not user32.SetCaretBlinkTime(value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if user32.GetCaretBlinkTime() != value:
+            raise RuntimeError("Windows caret blink setting did not match readback")
+
+    previous = user32.GetCaretBlinkTime()
+    if not previous:
+        raise RuntimeError("Could not read the active Windows caret blink setting")
+    steady = 0xFFFFFFFF
+    if previous == steady:
+        yield previous
+        return
+    try:
+        set_blink(steady)
+        yield previous
+    finally:
+        set_blink(previous)
+
+
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
@@ -509,12 +541,115 @@ def snapshot_shadcn(args, captures, output, baseline_commit):
     return references, commit
 
 
+def require_windows_input_focus(raw, theme, paths, before, focused, typed, bounds):
+    tab_path = raw.with_name(f"{raw.stem}-tab-selection.png")
+    paths[f"{raw.parent.name}-tab-selection"] = tab_path
+    if not tab_path.is_file():
+        raise ValueError("Missing original Windows Tab selection witness")
+    with Image.open(tab_path) as tab:
+        if tab.format != "PNG" or tab.size != focused.size:
+            raise ValueError("Expected a Windows Tab selection PNG from the fixture client")
+        tabbed = tab.convert("RGB")
+
+    x, y, width, height = bounds
+    right, bottom = x + width, y + height
+    interior = (x + 8, y + 6, right - 8, bottom - 6)
+    difference = ImageChops.difference(before, focused)
+    extent = difference.getbbox()
+    if (extent is None or extent[0] < x - 4 or extent[1] < y - 4
+            or extent[2] > right + 4 or extent[3] > bottom + 4 or difference.crop(interior).getbbox()):
+        raise ValueError("Windows empty focus must change only the measured Input outline")
+    neutral_luma, focused_luma = before.convert("L"), focused.convert("L")
+    outline = (ImageChops.subtract(neutral_luma, focused_luma) if theme == "light"
+               else ImageChops.subtract(focused_luma, neutral_luma))
+    left_center, right_center = x + width // 4, right - width // 4
+    top_center, bottom_center = y + height // 4, bottom - height // 4
+    borders = ((left_center, y - 1, right_center, y), (left_center, bottom, right_center, bottom + 1),
+               (x - 1, top_center, x, bottom_center), (right, top_center, right + 1, bottom_center))
+    if any(outline.crop(side).getextrema()[0] <= 8 for side in borders):
+        raise ValueError("Missing continuous painted Windows Input focus outline")
+
+    selection = ImageChops.difference(tabbed, focused).getbbox()
+    if (selection is None or not x + 8 <= selection[0] < selection[2] <= x + 18
+            or not y + 3 <= selection[1] < selection[3] <= bottom - 3):
+        raise ValueError("Windows Home did not remove an isolated Tab selection")
+    selected = tabbed.crop(selection)
+    blue = sum(b - r >= 32 and b - g >= 16 for r, g, b in selected.get_flattened_data())
+    if selected.width < 2 or selected.height < height // 2 or blue * 2 < selected.width * selected.height:
+        raise ValueError("Missing visible Windows Tab selection before Home")
+
+    # The typed digit is left of the isolated, theme-colored insertion line.
+    background = before.getpixel((x + width // 2, y + height // 2))
+    text = typed.crop((x + 8, top_center, x + 36, bottom_center))
+    carets = []
+    for column in range(7, text.width - 1):
+        tint = text.getpixel((column, 0))
+        contrast = background[0] - tint[0] if theme == "light" else tint[0] - background[0]
+        if (contrast >= 24 and tint[0] == tint[1] == tint[2]
+                and text.crop((column, 0, column + 1, text.height)).getcolors(1) == [(text.height, tint)]
+                and all(text.crop((neighbor, 0, neighbor + 1, text.height)).getcolors(1)
+                        == [(text.height, background)] for neighbor in (column - 1, column + 1))
+                and tint in text.crop((0, 0, column - 1, text.height)).get_flattened_data()):
+            carets.append(x + 8 + column)
+    if len(carets) != 1:
+        raise ValueError("No isolated Windows insertion caret after native typing")
+    return {"empty_focus_outline": True, "empty_insertion_caret_visible": False,
+            "tab_selection_removed": True, "typed_insertion_caret_x": carets[0]}
+
+
+def require_input_caret(raw, theme, paths, *, platform=None):
+    neutrals = list(raw.parent.glob(f"{raw.stem}-neutral_*.png"))
+    if len(neutrals) != 1:
+        raise ValueError("Expected one original neutral Input frame with measured bounds")
+    neutral = neutrals[0]
+    held = raw.with_name(f"{raw.stem}-held.png")
+    typed = raw.with_name(f"{raw.stem}-typed.png")
+    paths.update({f"{raw.parent.name}-neutral": neutral, f"{raw.parent.name}-held": held,
+                  f"{raw.parent.name}-typed": typed})
+    match = re.fullmatch(r"(\d+)_(\d+)_(\d+)_(\d+)", neutral.stem.removeprefix(f"{raw.stem}-neutral_"))
+    if not match:
+        raise ValueError("Input caret proof has no valid field bounds")
+    x, y, width, height = map(int, match.groups())
+    if width < 24 or height < 24 or x + width > 384 or y + height > 480:
+        raise ValueError("Input caret proof is outside the fixture client")
+    if not typed.is_file():
+        raise ValueError("The focused Input did not complete its native typing proof")
+    with Image.open(typed) as confirmation:
+        if confirmation.format != "PNG" or confirmation.size != (384, 480):
+            raise ValueError("Expected a native Input typing confirmation PNG from the fixture client")
+        confirmation.verify()
+    with Image.open(raw) as first, Image.open(held) as delayed, Image.open(neutral) as reference:
+        if any(image.size != (384, 480) for image in (first, delayed, reference)):
+            raise ValueError("Expected originals from the 384×480 Input client")
+        if first.convert("RGBA").tobytes() != delayed.convert("RGBA").tobytes():
+            raise ValueError("The raw focused Input changed while held")
+        if platform == "windows":
+            if any(image.format != "PNG" for image in (first, delayed, reference)):
+                raise ValueError("Expected Windows empty Input originals as PNGs")
+            with Image.open(typed) as confirmation:
+                return require_windows_input_focus(raw, theme, paths, reference.convert("RGB"), first.convert("RGB"),
+                                                   confirmation.convert("RGB"), (x, y, width, height))
+        # Basic Input has 10pt horizontal padding. Exclude the focus ring and border.
+        roi = (x + 6, y + 7, x + 17, y + height - 7)
+        before = reference.crop(roi).convert("L")
+        after = first.crop(roi).convert("L")
+        delta = ImageChops.subtract(before, after) if theme == "light" else ImageChops.subtract(after, before)
+        columns = [[row for row in range(delta.height) if delta.getpixel((column, row)) >= 24]
+                   for column in range(delta.width)]
+        ink = [column for column, rows in enumerate(columns) if rows]
+        if not ink or ink[-1] - ink[0] >= 4 or not any(
+            len(list(run)) >= 8 for rows in columns for _, run in groupby(enumerate(rows), lambda item: item[1] - item[0])
+        ):
+            raise ValueError("No narrow painted Input caret in the focused original")
+
+
 def evaluate(output, captures, references, mode, platform):
     rows = []
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
         paths["actual"] = actual
         expected, repeat, diff = paths["expected"], paths["repeat"], paths["diff"]
+        focus_evidence = {}
         if actual.name in references:
             upstream, source = references[actual.name]
             if (output / upstream).is_file():
@@ -525,6 +660,10 @@ def evaluate(output, captures, references, mode, platform):
                 if path and path.is_file():
                     with Image.open(path) as image:
                         image.verify()
+            if case.state == "input-focused":
+                focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
+                if mode in ("review", "record"):
+                    focus_evidence["repeat"] = require_input_caret(repeat, theme, paths, platform=platform)
             if not actual.is_file():
                 status, detail = "failed", "缺少本次截图"
             elif mode in ("review", "record") and not repeat.is_file():
@@ -542,12 +681,16 @@ def evaluate(output, captures, references, mode, platform):
             else:
                 change = compare(expected, actual, diff)
                 status, detail = ("failed", change) if change else ("passed", "基准校验通过")
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, Image.DecompressionBombError) as error:
             status, detail = "failed", f"截图读取或比对失败 · {error}"
+        windows_focus = platform == "windows" and case.state == "input-focused" and status != "failed"
+        if windows_focus:
+            detail += " · Windows 空值焦点轮廓可见，未见插入光标。输入后可见插入光标"
         rows.append({
             "name": actual.stem, "case": f"{case.component}/{case.variant}/{case.screenshot_state}", "profile": profile, "platform": platform,
             "theme": theme, "status": status, "detail": detail,
             "files": {kind: path.relative_to(output).as_posix() for kind, path in paths.items() if path.is_file()},
+            **({"focus_evidence": focus_evidence} if windows_focus else {}),
         })
     return rows
 
@@ -645,7 +788,17 @@ def main():
                 with log.open("a", encoding="utf-8") as diagnostics:
                     diagnostics.write(f"[{phase} native test]\n")
                     diagnostics.flush()
-                    capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics)
+                    focused = [item for item in capture_pass if item[0].state == "input-focused"]
+                    if args.platform == "windows" and focused:
+                        regular = [item for item in capture_pass if item[0].state != "input-focused"]
+                        if regular:
+                            capture_native(args.platform, regular, args.device, diagnostics=diagnostics)
+                        with steady_windows_caret() as previous:
+                            diagnostics.write(f"Windows Input caret blink disabled (previous setting {previous})\n")
+                            diagnostics.flush()
+                            capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
+                    else:
+                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")

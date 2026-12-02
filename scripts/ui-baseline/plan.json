@@ -37,7 +37,10 @@
     {"name": "select-aligned", "component": "select", "variant": "align-item-with-trigger", "platforms": ["linux", "windows"]},
     {"name": "checkbox-focused", "component": "checkbox", "variant": "basic", "state": "keyboard-focused", "preview": "Basic", "platforms": ["linux", "windows"]},
     {"name": "input-disabled", "component": "input", "variant": "disabled", "state": "initial", "preview": "Disabled", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "input-empty", "component": "input", "variant": "basic", "state": "initial", "preview": "Basic", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "input-focused", "component": "input", "variant": "basic", "state": "keyboard-focused", "preview": "Basic", "platforms": ["linux", "windows"]},
     {"name": "select-focused", "component": "select", "variant": "default", "state": "keyboard-focused", "preview": "Select demo", "platforms": ["linux", "windows"]},
+    {"name": "select-placeholder", "component": "select", "variant": "default", "state": "initial", "preview": "Select demo", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "select-touch-open", "component": "select", "variant": "default", "state": "open", "preview": "Select demo", "platforms": ["android", "ios"]}
   ]
 }

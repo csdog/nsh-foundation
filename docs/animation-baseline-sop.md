@@ -18,6 +18,12 @@
 | Android、iOS | Sheet 关闭 | 完全展开、点击关闭后的中间帧和稳定关闭，加原始录屏与所选视频帧的时间戳 |
 
 Web 的 Drawer 使用 Playwright 可控时钟，Switch 使用浏览器过渡时间轴。
+Dropdown Menu 的独立 Web 夹具可以手动复拍。在 `NSH UI baseline` 选择
+`platform=web`、`mode=visual-fixture` 和 `case=dropdown-menu-default-motion`。
+同一个 Web 包在两个独立 Chromium 进程里采集浅色和深色主题，记录打开及关闭的
+0、25、50、75 和 100 毫秒帧，以及输入前和关闭后的原始 384×480 截图。
+`compare_dropdown_motion.py` 复用 Web 的像素门槛，并在 `motion-review.json` 记录
+包指纹、PNG 哈希和解码像素差异。报告状态 `review` 表示通过双轮复拍审查。
 Carousel 以触点移动为输入，核对松手前的连续位移。松手后必须在 750 毫秒内吸附，
 并在目标位置停留至少 50 毫秒。报告记录实测耗时。
 桌面使用 Linux GTK/Xvfb 和 Windows Runner，固定浅色主题。Native Shell 驱动原生鼠标输入时，

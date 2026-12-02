@@ -20,7 +20,11 @@ for (const fixture of cases) {
     const iosInput = fixture.platform === "ios" && inputValidation;
     const iosDropdown = fixture.platform === "ios" && fixture.state === "dropdown-menu-open";
     const centeredInput = linuxInput || iosInput;
-    const formState = ["checkbox-focused", "input-disabled", "select-focused", "select-touch-open"].includes(fixture.state);
+    const showInputFocus = fixture.state === "input-focused";
+    const basicInput = fixture.state === "input-empty" || showInputFocus;
+    const linuxBasicInput = fixture.platform === "linux" && basicInput;
+    const formState = basicInput || ["checkbox-focused", "input-disabled", "select-focused", "select-touch-open",
+      "select-placeholder"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
@@ -36,7 +40,8 @@ for (const fixture of cases) {
         || nestedCarouselMotion)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
-        host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}) } },
+        host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
+          ...(linuxBasicInput ? { linuxInput: "true" } : {}) } },
       } : {}),
     });
     const frame = async (phase: string) => {
@@ -277,6 +282,35 @@ for (const fixture of cases) {
     }
     if (formState) {
       const root = `id:form-states-${fixture.theme}`;
+      const linuxNeutral = `${root} >> id:input-field-neutral >> label:Text`;
+      const linuxFocused = `${root} >> id:input-field-focused >> label:Text`;
+      const linuxParking = `${root} >> id:input-parking-focused`;
+      let parkedAtStartup = false;
+      if (linuxBasicInput) {
+        const control = `${root} >> label:Text`;
+        try {
+          await app.waitFor(control);
+          await app.wait(settleMs);
+          const initiallyFocused = Boolean(app.layout(linuxFocused));
+          const initiallyNeutral = Boolean(app.layout(linuxNeutral));
+          console.log(`Linux ${fixture.state} startup: focused=${initiallyFocused}, neutral=${initiallyNeutral}`);
+          if (initiallyFocused === initiallyNeutral) throw new Error("Expected one initial Linux Input focus state");
+          if (initiallyFocused) await diagnosticFrame("startup-focused");
+          if (initiallyNeutral && showInputFocus && !app.layout(linuxParking)) {
+            await app.keyboard.press("tab");
+            await app.waitUntil(() => Boolean(app.layout(linuxParking) || app.layout(linuxFocused)));
+          }
+          if (initiallyFocused || showInputFocus) {
+            if (app.layout(linuxFocused)) await app.keyboard.press("shift+tab");
+            await app.waitFor(linuxParking);
+            await app.waitFor(linuxNeutral);
+            parkedAtStartup = true;
+          }
+        } catch (error) {
+          await diagnosticFrame("startup-unverified");
+          throw error;
+        }
+      }
       await app.waitFor(root);
       const viewport = app.layout(root);
       if (!viewport || viewport.hidden || viewport.clipped) throw new Error("Cannot locate the form fixture viewport");
@@ -299,6 +333,98 @@ for (const fixture of cases) {
         for (const selector of selectors) assertVisible(selector);
         await app.screenshot(fixture.output);
       };
+      if (basicInput) {
+        const control = `${root} >> label:Text`;
+        const neutral = linuxBasicInput ? linuxNeutral : control;
+        const focusedInput = linuxBasicInput ? linuxFocused : `${root}-focused >> label:Text`;
+        const active = () => app.window("main").state()?.focused === true;
+        await app.waitFor(neutral);
+        await app.wait(settleMs);
+        if (showInputFocus) await app.waitUntil(active);
+        if (app.layout(linuxBasicInput ? focusedInput : `${root}-focused`)) {
+          if (linuxBasicInput) await diagnosticFrame("focus-before-capture");
+          throw new Error(`Expected ${fixture.state} to start without focus`);
+        }
+        if (parkedAtStartup && !app.layout(linuxParking)) {
+          await diagnosticFrame("parking-before-capture-unverified");
+          throw new Error("Linux Input's parking view lost focus before capture");
+        }
+        const bounds = assertVisible(neutral);
+        if (linuxBasicInput && (Math.abs(bounds.width - 320) > 0.5 || Math.abs(bounds.height - 32) > 0.5
+          || Math.abs(bounds.x + bounds.width / 2 - viewport.x - viewport.width / 2) > 0.5
+          || Math.abs(bounds.y + bounds.height / 2 - viewport.y - viewport.height / 2) > 0.5)) {
+          await diagnosticFrame("input-layout-unverified");
+          throw new Error(`Expected the unchanged centered 320×32 Basic Input: ${JSON.stringify(bounds)}`);
+        }
+        expect(app.enabled(control)).toBe(true);
+        expect(app.value(control)).toBe("");
+        if (showInputFocus) {
+          const coordinates = [bounds.x, bounds.y, bounds.width, bounds.height].map(Math.round).join("_");
+          await app.screenshot(fixture.output.replace(/\.png$/, `-neutral_${coordinates}.png`));
+          await app.keyboard.press("tab");
+          await app.waitFor(focusedInput);
+          if (linuxBasicInput) expect(Boolean(app.layout(linuxParking))).toBe(false);
+          if (fixture.platform === "windows") {
+            // RichEdit's Tab selection can include its invisible final paragraph mark.
+            expect(active()).toBe(true);
+            expect(app.value(focusedInput)).toBe("");
+            await app.screenshot(fixture.output.replace(/\.png$/, "-tab-selection.png"));
+            await app.keyboard.press("home");
+            expect(active()).toBe(true);
+            assertVisible(focusedInput);
+            expect(app.value(focusedInput)).toBe("");
+          }
+          // The OS paints the caret on its own clock.
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          expect(active()).toBe(true);
+          expect(app.value(focusedInput)).toBe("");
+          await app.screenshot(fixture.output);
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          expect(active()).toBe(true);
+          expect(app.value(focusedInput)).toBe("");
+          await app.screenshot(fixture.output.replace(/\.png$/, "-held.png"));
+          await app.keyboard.press("7");
+        } else {
+          await app.screenshot(fixture.output);
+          // A digit stays unchanged with iOS's initial capitalization.
+          await app.type(control, "7");
+        }
+        await app.waitFor(focusedInput);
+        await app.waitUntil(() => app.value(focusedInput) === "7");
+        if (linuxBasicInput) expect(Boolean(app.layout(linuxParking))).toBe(false);
+        if (showInputFocus) await app.screenshot(fixture.output.replace(/\.png$/, "-typed.png"));
+        return;
+      }
+      if (fixture.state === "select-placeholder") {
+        const trigger = "role:combobox[Fruit]";
+        const list = "role:listbox";
+        const control = `${root} >> ${trigger}`;
+        await app.waitFor(control);
+        await app.wait(settleMs);
+        if (app.layout(`${root}-focused`)) throw new Error(`Expected ${fixture.state} to start without focus`);
+        assertVisible(control);
+        expect(app.enabled(control)).toBe(true);
+        const accessible = app.accessibility(control);
+        expect(accessible?.value).toBe("Select a fruit");
+        expect(accessible?.expanded).toBe(false);
+        expect(Boolean(app.layout(list))).toBe(false);
+        await app.screenshot(fixture.output);
+        if (fixture.mobile) {
+          await app.press(control);
+        } else {
+          await app.keyboard.press("tab");
+          await app.waitFor(`${root}-focused`);
+          await app.keyboard.press("down");
+        }
+        const banana = `${list} >> role:option[Banana]`;
+        await app.waitFor(banana);
+        await app.press(banana);
+        await app.waitFor(list, { state: "gone" });
+        const selected = app.accessibility(trigger);
+        expect(selected?.value).toBe("Banana");
+        expect(selected?.expanded).toBe(false);
+        return;
+      }
       if (fixture.state === "checkbox-focused") {
         const terms = `${root} >> role:checkbox[Accept terms and conditions]`;
         await app.waitFor(terms);
@@ -384,7 +510,10 @@ for (const fixture of cases) {
       return;
     }
     if (!centeredInput) {
-      await app.waitFor("id:drawer-docs-scroll");
+      // The first Android host can attach before the Drawer docs route renders.
+      const coldDrawer = fixture.platform === "android" && fixture.motion
+        && fixture.state === "drawer-swipe-dismissed";
+      await app.waitFor("id:drawer-docs-scroll", coldDrawer ? { timeout: 12000 } : undefined);
       if (fixture.theme === "dark") {
         await app.press("role:button[Theme]");
       }

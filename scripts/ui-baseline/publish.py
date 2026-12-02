@@ -44,8 +44,11 @@ def plan():
         platforms_by_fixture["button-default-held"] = ("linux", "ios")
         platforms_by_fixture["button-default-held-windows-clean"] = ("windows",)
         platforms_by_fixture["button-default-held-android-clean"] = ("android",)
+        platforms_by_fixture["dropdown-menu-default-motion"] = ("web",)
         if case not in platforms_by_fixture or component:
             raise SystemExit("Select one exact visual fixture case")
+        if case == "dropdown-menu-default-motion" and platform != "web":
+            raise SystemExit("Dropdown Menu motion requires the Web visual fixture platform")
         device = os.environ["DEVICE"]
         supported = platforms_by_fixture[case]
         if platform not in (*supported, "all") or (device and platform not in ("android", "ios")):
