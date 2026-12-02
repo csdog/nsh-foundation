@@ -23,7 +23,7 @@
 
 ### 独立组件夹具试点
 
-五端独立夹具的 SOP 已合并。Dropdown Menu 先验证浅色和深色展开态。Web 与桌面使用 384×480 的独立画布，手机保留原生触摸菜单的完整截图。同尺寸的 shadcn Base Nova 展开态用于锚定菜单对照。手机触摸菜单保留平台自己的验收证据。先跑 Web 定向采集，再根据报告安排原生采集和复拍。 [独立夹具 SOP](https://github.com/csdog/nsh-foundation/pull/6) · [源码 PR #7](https://github.com/csdog/nsh-foundation/pull/7)
+五端独立夹具的 SOP 已合并。Dropdown Menu 先验证浅色和深色展开态。Web 与桌面使用 384×480 的独立画布，手机保留原生触摸菜单的完整截图。同尺寸的 shadcn Base Nova 展开态用于锚定菜单对照。手机触摸菜单保留平台自己的验收证据。Web 和 Linux 已完成首轮实拍。Web 与固定版 shadcn 都在 (24, 60) 展开，宽 160 像素，NSH 高 381 像素，shadcn 高 339 像素。后续用同一份夹具分别核对各端的布局和状态。 [独立夹具 SOP](https://github.com/csdog/nsh-foundation/pull/6) · [源码 PR #7](https://github.com/csdog/nsh-foundation/pull/7)
 
 ### 首批发布与待补场景
 
@@ -326,5 +326,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | P3 与 P5 发布后复验完成 | Windows 九个双主题静态用例共 18 张通过。此次发布的四端 60 张静态图和双端九张动画检查点均完成同一基准的全新采集和比对。合并后 Web 静态检查通过 | `aef2ad1` / `c32fdd8` | [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/46773750526) · [合并后 Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/46772927115) |
 | 2026-12-02 | Dropdown Menu 独立夹具与 Web Sheet 动画验收 | Web Sheet 本地十帧比对通过，已验证遮罩关闭、焦点归还及键盘重开。NSH 0.7 独立 Web 入口的发布配置已修复，旧定向作业已取消，Web 与 Linux 的浅色和深色独立实拍均通过。画布为 384×480，触发器位于 (24, 24)，菜单完整显示至 Log out。Web Sheet 的遮罩和面板首次在 176 ms 和 224 ms 达到稳定，焦点及键盘断言通过。其余原生平台与同尺寸 shadcn 对照仍待验收 | `cd0d4f8` / 待发布 | [源码 PR #7](https://github.com/csdog/nsh-foundation/pull/7) · [Web 两个主题的实拍](https://github.com/csdog/nsh-foundation/actions/runs/46803041178/artifacts/15568215833) · [Linux 两个主题的实拍](https://github.com/csdog/nsh-foundation/actions/runs/46803056422/artifacts/15568656015) · [Web Sheet 动画证据](https://github.com/csdog/nsh-foundation/actions/runs/46803033403/artifacts/15567664935) · [shadcn 参考预检](https://github.com/csdog/nsh-foundation/actions/runs/46804933551) |
 | 2026-12-02 | Android Sheet 关闭时序诊断 | 已用历史原始录像复现有效早期姿态，14 帧的设备时钟与归档一致。当前分支每次独立保存录像、端点和 FrameTimeline，移动端定向采集已启动。本轮发布门槛沿用现有规则 | `dbf5d35` / 待验收 | [原始实录](https://github.com/csdog/nsh-foundation/actions/runs/46722607232/artifacts/15528167920) · [Sheet 关闭定向诊断](https://github.com/csdog/nsh-foundation/actions/runs/46803948797) |
+| 2026-12-02 | 固定版 shadcn 参考与五端 Dropdown Menu 夹具 | 同尺寸、同版 Chromium 的 shadcn 浅色和深色实拍通过。当前提交已修复参考画布并记录原生实际呈现方式。五端同一提交的正式采集已启动 | `61ff7a1` / 待发布 | [shadcn 双主题实拍](https://github.com/csdog/nsh-foundation/actions/runs/46804933551/artifacts/15569115320) · [五端夹具采集](https://github.com/csdog/nsh-foundation/actions/runs/46805740239) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
