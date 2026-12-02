@@ -7,10 +7,13 @@ from pathlib import Path
 from queue import SimpleQueue
 
 from windows_desktop_output import controls_in_capture
-from windows_sheet_desktop_evidence import PoseCrop, require, verify_polls
+from windows_sheet_desktop_evidence import PoseCrop, positive_int, require, verify_polls
 
 
 POLICIES = ("1p", "1p-or-one-2p")
+PREARM_POLICIES = ("1p", "isolated-2p-only")
+PREARM_PERIODS = 8
+WARMUP_MS = 60
 IDENTITY = ("pid", "hwnd", "qpc_hz", "monitor_id", "monitor", "client", "adapter_luid")
 MONITOR = [0, 0, 1440, 900]
 MODE = [1440, 900, 32, 64, 0, 0, 0, 0]
@@ -50,9 +53,37 @@ def first_candidate(rows, period, arm, policy):
     for i, step in enumerate(steps):
         if not arm <= rows[i][1] <= arm + 4 * period:
             continue
-        if step == 1 or (policy == POLICIES[1] and step == 2 and steps[i-1] == 1):
+        if ((step == 1 and policy != PREARM_POLICIES[1])
+                or (policy in (POLICIES[1], PREARM_POLICIES[1]) and step == 2 and steps[i-1] == 1)):
             return rows[i][1], step
     return None, None
+
+
+def readiness_bounds(started, frequency, period):
+    ready_after = started + (WARMUP_MS * frequency + 999) // 1000
+    return ready_after, ready_after + PREARM_PERIODS * period
+
+
+def first_readiness(rows, period, first, last):
+    return next((row[1] for row, step in zip(rows, cadence(rows, period))
+                 if step == 1 and first <= row[1] <= last), None)
+
+
+def verify_readiness(receipt, rows, period, frequency):
+    ready = receipt.get("readiness")
+    require(isinstance(ready, dict), "Missing original pre-arm readiness receipt")
+    arm, anchor, observed = (ready.get(key) for key in ("arm_qpc", "wake_qpc", "observed_qpc"))
+    require(ready["status"] == "armed" and all(type(value) is int for value in (arm, anchor, observed)),
+            "No live healthy wake before the bounded arm")
+    first, last = readiness_bounds(positive_int(receipt["started_qpc"]), frequency, period)
+    require((first, last) == (ready["first_qpc"], ready["last_qpc"])
+            and anchor == first_readiness(rows, period, first, last)
+            and anchor <= observed <= arm <= min(last, anchor + period // 8) and anchor < arm
+            and all(max((end for _, end, _ in rows if end <= stamp), default=0) == anchor
+                    for stamp in (observed, arm)),
+            "Pre-arm wake was missing, stale, superseded or outside the original readiness bound")
+    require(all(receipt["policies"].get(policy, {}).get("arm_qpc") == arm for policy in PREARM_POLICIES),
+            "Dry callback policies do not share the original live arm")
 
 
 def associations(rows, witnesses, period):
@@ -73,22 +104,49 @@ def associations(rows, witnesses, period):
 class LiveCalibration:
     """Record software arm and a dry callback on the Win32 witness message thread."""
 
-    def __init__(self, folder, counter):
+    def __init__(self, folder, counter, *, prearm=False):
         self.file = folder / "wait-vblank.csv"
         self.counter = counter
         self.frequency = self.period = self.started = self.arm = self.identity = None
         self.receipts = {}
         self.due = SimpleQueue()
+        self.prearm = prearm
+        self.policies = PREARM_POLICIES if prearm else POLICIES
+        self.readiness = None
+
+    def wait_for_readiness(self, first, last):
+        if self.readiness is not None:
+            return None
+        rows = read_waits(self.file, live=True)
+        observed = self.counter()
+        anchor = first_readiness(rows, self.period, first, last) if rows else None
+        if anchor is None and observed <= last:
+            return None
+        self.readiness = {"status": "no-healthy-wake-before-arm", "first_qpc": first, "last_qpc": last,
+                          "observed_qpc": observed}
+        if anchor is None:
+            return None
+        self.readiness["wake_qpc"] = anchor
+        arm = self.counter()
+        if (rows[-1][1] != anchor or not anchor <= observed <= arm <= min(last, anchor + self.period // 8)
+                or anchor == arm):
+            self.readiness["status"] = "pre-arm-wake-stale-or-replaced"
+            return None
+        self.readiness.update(status="armed", arm_qpc=arm)
+        return arm
 
     def poll(self):
         now = self.counter()
         if self.started is None:
             self.started = now
         if self.arm is None:
-            if (now - self.started) * 1000 < 60 * self.frequency:
+            first, last = readiness_bounds(self.started, self.frequency, self.period)
+            if now < first:
                 return
-            self.arm = now
-            self.receipts = {p: {"arm_qpc": now, "reason": "awaiting-first-qualifying-wake"} for p in POLICIES}
+            self.arm = self.wait_for_readiness(first, last) if self.prearm else now
+            if self.arm is None:
+                return
+            self.receipts = {p: {"arm_qpc": self.arm, "reason": "awaiting-first-qualifying-wake"} for p in self.policies}
         active = ("awaiting-first-qualifying-wake", "waiting-for-dry-callback")
         if all(item["reason"] not in active for item in self.receipts.values()):
             return
@@ -135,7 +193,10 @@ class LiveCalibration:
         for item in self.receipts.values():
             if item["reason"] in pending:
                 item["reason"] = "control-ended-before-callback"
-        return {"output": self.identity, "started_qpc": self.started, "policies": self.receipts}
+        receipt = {"output": self.identity, "started_qpc": self.started, "policies": self.receipts}
+        if self.prearm:
+            receipt["readiness"] = self.readiness or {"status": "control-ended-before-readiness"}
+        return receipt
 
 
 class SheetROI:
@@ -173,7 +234,7 @@ def verify_attempt(item, policy, rows, period, witnesses, polls, roi, frequency)
     return {**item, "status": "calibrated", "desktop_color": matched[0], "pre_callback_poll_count": count}
 
 
-def replay(folder, desktop, *, phase_native=None):
+def replay(folder, desktop, *, phase_native=None, prearm=False):
     layout = read_json(desktop / "layout.json")
     observer = read_json(desktop / "observer.json")
     require(all(observer[key] == layout[key] for key in ("pid", "hwnd", "qpc_hz", "adapter_luid"))
@@ -234,15 +295,27 @@ def replay(folder, desktop, *, phase_native=None):
     require(layout["sheet_rects"] == [list(box) for box in expected_roi.rects]
             and layout["sheet_stride"] == expected_roi.bytes, "Desktop raw ROI is not the held Sheet geometry")
     roi = SheetROI(desktop, layout)
-    for policy in POLICIES:
+    if prearm:
+        try:
+            verify_readiness(receipt, rows, period, layout["qpc_hz"])
+        except (ValueError, KeyError, TypeError) as error:
+            return {**result, "reason": str(error), "readiness": receipt.get("readiness")}
+        result["readiness"] = receipt["readiness"]
+    for policy in PREARM_POLICIES if prearm else POLICIES:
         data = receipt["policies"].get(policy, {})
         try:
-            require(data and (data["arm_qpc"] - receipt["started_qpc"]) * 1000 >= 60 * layout["qpc_hz"],
+            require(data and (data["arm_qpc"] - receipt["started_qpc"]) * 1000 >= WARMUP_MS * layout["qpc_hz"],
                     "No captured arm after the 60 ms dry warmup")
             result["policies"][policy] = verify_attempt(
                 data, policy, rows, period, found, normalized, roi, layout["qpc_hz"])
         except (ValueError, KeyError, TypeError) as error:
             result["policies"][policy] = {**data, "status": "unverified", "reason": str(error)}
+    if prearm:
+        if result["policies"]["1p"]["status"] == "calibrated":
+            result["status"] = "1p-prearm-calibration"
+        else:
+            result["reason"] = "No freshly armed and independently witnessed 1P dry callback"
+        return result
     extended = result["policies"][POLICIES[1]]
     if extended["status"] == "calibrated" and extended["periods"] == 2:
         result["status"] = "2p-dry-calibration"
@@ -255,14 +328,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="Original waiter and color-control artifact directory")
     parser.add_argument("--desktop", type=Path, required=True, help="Original desktop-output directory")
-    parser.add_argument("--sheet-phase-native", type=Path, help="Inspect older Sheet wakes without attempting calibration")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--sheet-phase-native", type=Path, help="Inspect older Sheet wakes without attempting calibration")
+    mode.add_argument("--prearm", action="store_true", help="Require the original bounded pre-arm readiness receipt")
     args = parser.parse_args()
     try:
-        report = replay(args.folder, args.desktop, phase_native=args.sheet_phase_native)
+        report = replay(args.folder, args.desktop, phase_native=args.sheet_phase_native, prearm=args.prearm)
     except (OSError, ValueError, KeyError, TypeError, IndexError, csv.Error) as error:
         report = {"status": "unverified", "reason": str(error)}
     print(json.dumps(report, indent=2))
-    return int(report["status"] != "2p-dry-calibration")
+    expected = "1p-prearm-calibration" if args.prearm else "2p-dry-calibration"
+    return int(report["status"] != expected)
 
 
 if __name__ == "__main__":

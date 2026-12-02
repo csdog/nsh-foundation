@@ -267,7 +267,8 @@ def native_preflight(args):
         message = w.MSG()
         frequency = clock(qpf)
         counter = lambda: clock(query)
-        calibration = LiveCalibration(args.output, counter) if args.sheet_calibration else None
+        calibration = (LiveCalibration(args.output, counter, prearm=args.prearm_dd_readback)
+                       if args.sheet_calibration else None)
         with ThreadPoolExecutor(max_workers=1) as worker:
             work = worker.submit(observe_control, args, hwnd, frequency, counter, calibration)
             try:
@@ -341,10 +342,10 @@ def indexed_color_evidence(desktop, calls, witnesses):
         raise ValueError("Desktop duplication did not retain every indexed color in original order")
 
 
-def readback_report(profile, folder, desktop):
-    # Keep the original arm, color, mode and phase replay as an independent result.
+def readback_report(profile, folder, desktop, *, prearm=False):
+    # Keep the arm, color, mode and phase replay as an independent result.
     try:
-        phase = replay(folder, desktop)
+        phase = replay(folder, desktop, prearm=prearm)
     except (ValueError, KeyError, TypeError, OSError, IndexError, csv.Error) as error:
         phase = {"status": "unverified", "reason": str(error)}
     layout = json.loads((desktop / "layout.json").read_text(encoding="utf-8"))
@@ -378,18 +379,22 @@ def readback_report(profile, folder, desktop):
     return summary
 
 
+def measured_readback(args, profile, folder):
+    options = argparse.Namespace(**(vars(args) | {"output": folder, "observer_mode": f"--observe-{profile}"}))
+    with held_desktop(args.wgc_probe, folder) as display:
+        if display["monitor"] != MONITOR or display["mode"] != MODE:
+            raise ValueError("Expected the original 1440 × 900, 64 Hz held Sheet display")
+        desktop = native_preflight(options)
+    return readback_report(profile, folder, desktop, prearm=args.prearm_dd_readback)
+
+
 def compare_readback(args):
     profiles = {}
     for profile in ("blocking", "deferred"):
         folder = args.output / profile
         folder.mkdir()
-        options = argparse.Namespace(**(vars(args) | {"output": folder, "observer_mode": f"--observe-{profile}"}))
         try:
-            with held_desktop(args.wgc_probe, folder) as display:
-                if display["monitor"] != MONITOR or display["mode"] != MODE:
-                    raise ValueError("Expected the original 1440 × 900, 64 Hz held Sheet display")
-                desktop = native_preflight(options)
-            profiles[profile] = readback_report(profile, folder, desktop)
+            profiles[profile] = measured_readback(args, profile, folder)
         except (OSError, ValueError, KeyError, TypeError, IndexError, csv.Error, subprocess.SubprocessError) as error:
             profiles[profile] = {"coverage": "unverified", "reason": str(error)}
     blocking, deferred = profiles["blocking"], profiles["deferred"]
@@ -415,10 +420,12 @@ def main():
                       help="Compare one-period and isolated two-period waits on the held Sheet display without an app")
     mode.add_argument("--compare-dd-readback", action="store_true",
                       help="Compare measured blocking and deferred Desktop Duplication without a native app")
+    mode.add_argument("--prearm-dd-readback", action="store_true",
+                      help="Test a live pre-arm cadence check with the deferred Desktop Duplication observer")
     args = parser.parse_args()
     args.observer_mode = "--observe"
-    args.indexed_colors = args.compare_dd_readback
-    args.sheet_calibration = args.sheet_calibration or args.compare_dd_readback
+    args.indexed_colors = args.compare_dd_readback or args.prearm_dd_readback
+    args.sheet_calibration = args.sheet_calibration or args.indexed_colors
     args.wait_vblank = args.wait_vblank or args.sheet_calibration
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
@@ -426,7 +433,13 @@ def main():
     try:
         if sys.platform != "win32":
             raise ValueError("An interactive Windows desktop is required")
-        if args.compare_dd_readback:
+        if args.prearm_dd_readback:
+            deferred = measured_readback(args, "deferred", args.output)
+            good = (deferred["coverage"] == "loss-free-indexed-output"
+                    and deferred["phase"]["status"] == "1p-prearm-calibration")
+            report.update(status="prearm-deferred-observed" if good else "unverified",
+                          deferred=deferred, formal_sheet_gate="unchanged")
+        elif args.compare_dd_readback:
             report.update(compare_readback(args))
         elif args.sheet_calibration:
             with held_desktop(args.wgc_probe, args.output) as display:
@@ -444,6 +457,8 @@ def main():
     expected = "2p-dry-calibration" if args.sheet_calibration else "phase-correlated-control"
     if args.compare_dd_readback:
         expected = "deferred-output-observed"
+    if args.prearm_dd_readback:
+        expected = "prearm-deferred-observed"
     return int(report["status"] != expected)
 
 

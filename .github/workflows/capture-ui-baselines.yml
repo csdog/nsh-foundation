@@ -237,7 +237,7 @@ jobs:
           fi
           if [[ "$MOTION_DEVICE" == dwm-vblank-preflight || "$MOTION_DEVICE" == dxgi-vblank-preflight ||
                 "$MOTION_DEVICE" == dxgi-phase-calibration || "$MOTION_DEVICE" == dxgi-staging-preflight ||
-                "$MOTION_DEVICE" == windows-owned-deadline-smoke ]]; then
+                "$MOTION_DEVICE" == dxgi-prearm-calibration || "$MOTION_DEVICE" == windows-owned-deadline-smoke ]]; then
             if [[ "$BASELINE_PLATFORM" != windows || "$MOTION_CASE" != sheet ||
                   "$DESKTOP_DUPLICATION_SMOKE" != true || "$SHEET_DESKTOP_STREAM" == true ||
                   "$SHEET_HELD_DESKTOP" == true || "$SHEET_RENDERER_TIMING" == true || "$SHEET_SCHEDULER" == true ]]; then
@@ -276,6 +276,16 @@ jobs:
               fi
               clock+=(--compare-dd-readback)
               output=target/ui-motion/windows/staging-preflight
+            elif [[ "$MOTION_DEVICE" == dxgi-prearm-calibration ]]; then
+              ref=refs/heads/baseline-windows-sheet-prearm-calibration
+              if [[ "$GITHUB_REF" != "$ref" ||
+                    "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                    "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+                echo '::error::Desktop pre-arm calibration requires the exact diagnostic branch.'
+                exit 1
+              fi
+              clock+=(--prearm-dd-readback)
+              output=target/ui-motion/windows/prearm-calibration
             fi
             pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -DesktopDuplicationSmoke
             exec python -B scripts/ui-baseline/windows_vblank_preflight.py --source-sha "$(git rev-parse HEAD)" \

@@ -1,8 +1,12 @@
 """Scope and negative controls for offline Windows phase calibration."""
 
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 
-from windows_phase_calibration import POLICIES, associations, first_candidate, verify_attempt
+from windows_phase_calibration import (POLICIES, PREARM_POLICIES, LiveCalibration, associations, first_candidate,
+                                       verify_attempt, verify_readiness)
 
 
 P = 1000
@@ -43,6 +47,70 @@ class CalibrationTest(TestCase):
             verify_attempt(item, POLICIES[1], WAKES, P, [], accumulated, None, 64000)
         with self.assertRaisesRegex(ValueError, "stale"):
             verify_attempt({**item, "observed_qpc": 4126}, POLICIES[1], WAKES, P, [], [], None, 64000)
+
+    def test_live_prearm_reads_first_fresh_1p_and_does_not_rearm(self):
+        # 1P before original warmup, first readiness at 1074, then healthy
+        # independent first 1P and isolated 2P inside four periods.
+        rows = [(1005, 1010, 0), (1012, 1042, 0), (1043, 1058, 0),
+                (1059, 1074, 0), (1075, 1090, 0), (1091, 1122, 0)]
+        now = 1000
+        with TemporaryDirectory() as folder:
+            trial = LiveCalibration(Path(folder), lambda: now, prearm=True)
+            trial.frequency, trial.period = 1000, 16
+
+            def feed(qpc, count):
+                nonlocal now
+                now = qpc
+                trial.file.write_text("before_qpc,after_qpc,hresult\n"
+                                      + "".join(f"{a},{b},{hr}\n" for a, b, hr in rows[:count]))
+                trial.poll()
+                trial.pump()
+
+            feed(1000, 0)
+            feed(1060, 3)
+            self.assertIsNone(trial.arm)
+            feed(1075, 4)
+            self.assertEqual((trial.readiness["wake_qpc"], trial.arm), (1074, 1075))
+            feed(1091, 5)
+            feed(1097, 5)
+            feed(1123, 6)
+            feed(1129, 6)
+            receipt = trial.receipt()
+        verify_readiness(receipt, rows, 16, 1000)
+        one, isolated = (receipt["policies"][policy] for policy in PREARM_POLICIES)
+        self.assertEqual((one["reason"], isolated["reason"]), ("dry-callback-observed",) * 2)
+        self.assertEqual((one["wake_qpc"], isolated["wake_qpc"]), (1090, 1122))
+        for key, value in (("wake_qpc", 1090), ("observed_qpc", 1077), ("arm_qpc", 1074), ("last_qpc", 1189)):
+            with self.subTest(field=key), self.assertRaisesRegex(ValueError, "Pre-arm wake"):
+                changed = deepcopy(receipt)
+                changed["readiness"][key] = value
+                verify_readiness(changed, rows, 16, 1000)
+        changed = deepcopy(receipt)
+        changed["policies"][PREARM_POLICIES[1]]["arm_qpc"] += 1
+        with self.assertRaisesRegex(ValueError, "share the original"):
+            verify_readiness(changed, rows, 16, 1000)
+
+    def test_prearm_expiry_or_supersession_is_terminal(self):
+        now = 1000
+        with TemporaryDirectory() as folder:
+            for expiry, expected in ((True, "no-healthy-wake-before-arm"), (False, "pre-arm-wake-stale-or-replaced")):
+                now = 1000
+                trial = LiveCalibration(Path(folder), lambda: now, prearm=True)
+                trial.frequency, trial.period = 1000, 16
+                trial.poll()
+                evidence = [(1005, 1010, 0), (1012, 1042, 0), (1043, 1058, 0)]
+                if not expiry:
+                    evidence.extend([(1059, 1074, 0), (1075, 1090, 0)])
+                trial.file.write_text("before_qpc,after_qpc,hresult\n"
+                                      + "".join(f"{a},{b},{hr}\n" for a, b, hr in evidence))
+                now = 1189 if expiry else 1091
+                trial.poll()
+                self.assertEqual(trial.readiness["status"], expected)
+                self.assertIsNone(trial.arm)
+                now += 10
+                trial.poll()
+                self.assertEqual(trial.readiness["status"], expected)
+                self.assertIsNone(trial.arm)
 
 
 if __name__ == "__main__":

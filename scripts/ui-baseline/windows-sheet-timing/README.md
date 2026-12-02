@@ -185,6 +185,28 @@ for deferred acquisition, and a shorter median deferred lease. This result
 measures coverage only. Keep the original phase replay separate from the
 readback result, and keep the native Press and 0.5% full-client gate for Sheet.
 
+### Deferred readback with live readiness
+
+Dispatch the same Windows Sheet motion case on
+`baseline-windows-sheet-prearm-calibration` with
+`device=dxgi-prearm-calibration`. One native probe build runs only the
+deferred observer with all 16 indexed colors. The no-app witness waits
+through the original 60 ms warmup, then spends at most eight periods
+observing the first healthy one-period wake. It records the actual later
+QPC arm when the same wake is still latest and within one eighth period
+of the arm. Expiry or a stale wake leaves a single rejected readiness receipt.
+
+The original four-period window begins at that recorded arm. The main
+dry cell still considers only 1P candidates and the same half-period
+callback window and independent Desktop Duplication proof. An optional
+`isolated-2p-only` dry cell uses the same arm with its own first qualifying
+wake. It accepts a 2P wake only if it immediately follows a healthy 1P wake.
+Neither cell re-arms. Replay with `windows_phase_calibration.py --prearm`
+to check the original readiness and callback receipts, including the
+20 ms guarded Desktop Duplication limits. This diagnostic requires loss-free
+indexed capture and an independently witnessed 1P dry callback. Sheet,
+the native Press, and the 0.5% complete-client gate remain separate.
+
 ### Native close receipt
 
 Add `--sheet-press-receipt` to the existing held runner command to observe the
