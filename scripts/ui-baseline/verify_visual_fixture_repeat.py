@@ -14,6 +14,7 @@ from native_visual_fixture import CANVAS, CASE, FIXTURE, HERE, MOBILE, THEMES, d
 PLATFORMS = ("web", "linux", "windows", *MOBILE)
 DEMO = "apps/v4/examples/base/dropdown-menu-demo.tsx"
 SIZE = CANVAS["width"], CANVAS["height"]
+ANDROID_HOST = re.compile(r"Linux-(\d+\.\d+\.\d+)-\d+-[a-z0-9-]+-x86_64-with-glibc(\d+\.\d+)")
 
 
 def require(condition, message):
@@ -136,11 +137,25 @@ def shadcn_run(root, web):
     return {key: value for key, value in provenance.items() if key != "images"}, images
 
 
+def same_android_host_environment(first, second):
+    if not isinstance(first, str) or not isinstance(second, str):
+        return False
+    a, b = ANDROID_HOST.fullmatch(first), ANDROID_HOST.fullmatch(second)
+    return a is not None and b is not None and a.groups() == b.groups()
+
+
 def compare(scope, first, second, report):
     metadata, images = first
     repeat_metadata, repeat_images = second
     for key in sorted(metadata.keys() | repeat_metadata.keys()):
-        if metadata.get(key) != repeat_metadata.get(key):
+        before, after = metadata.get(key), repeat_metadata.get(key)
+        if before == after:
+            continue
+        if scope == "android" and key == "runner" and same_android_host_environment(before, after):
+            report["environment_variations"].append({
+                "platform": scope, "field": key, "first": before, "second": after,
+            })
+        else:
             report["mismatches"].append(f"{scope}: {key} differs")
     for theme in THEMES:
         left, right = images[theme], repeat_images[theme]
@@ -162,7 +177,7 @@ def compare(scope, first, second, report):
 def verify(roots, source, runs):
     report = {"case": CASE, "source": source, "first": {"run": runs[0], "path": str(roots[0])},
               "second": {"run": runs[1], "path": str(roots[1])}, "images": [], "mismatches": [],
-              "reference_variations": []}
+              "reference_variations": [], "environment_variations": []}
     for platform in PLATFORMS:
         try:
             first, second = (capture_run(root, platform, source) for root in roots)
