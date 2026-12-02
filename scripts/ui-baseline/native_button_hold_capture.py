@@ -151,7 +151,7 @@ def atomic_json(path, data):
     temporary.replace(path)
 
 
-def sample(output, theme, platform, open_source, *, clock=time.monotonic_ns, pause=time.sleep,
+def sample(output, theme, platform, open_source, *, clock=time.perf_counter_ns, pause=time.sleep,
            wait_seconds=1200, capture_seconds=20):
     prefix = output / f"{theme}-sampler"
     request_path = Path(f"{prefix}-request.json")
@@ -162,13 +162,15 @@ def sample(output, theme, platform, open_source, *, clock=time.monotonic_ns, pau
     report = {"platform": platform, "theme": theme, "clock": "host monotonic ns", "samples": []}
 
     def grab():
+        # perf_counter uses QPC on Windows, including for rapid terminal samples.
         started = clock()
         data = capture()
         finished = clock()
         image = png_image(data)
         if image.size != tuple(report.get("display_pixels", image.size)):
             raise ValueError("Original capture dimensions changed")
-        if finished < started or (report["samples"] and started <= report["samples"][-1]["time"]):
+        previous = report["samples"][-1]["time"] if report["samples"] else -1
+        if finished < started or started < previous or finished <= previous:
             raise ValueError("Capture times are not strictly increasing")
         path = raw_dir / f"{len(report['samples']):06}.png"
         path.write_bytes(data)
@@ -187,6 +189,8 @@ def sample(output, theme, platform, open_source, *, clock=time.monotonic_ns, pau
         if finish_path.exists():
             raise ValueError("The fixture finished before the sampler was ready")
         request = json.loads(request_path.read_text(encoding="utf-8"))
+        if request.get("version") not in (1, 2) or request.get("theme") != theme:
+            raise ValueError("Unexpected sampler request schema or theme")
         before_path = (output / request["before"]).resolve()
         if not before_path.is_relative_to(output.resolve()):
             raise ValueError("The original native before PNG must be in this capture output")

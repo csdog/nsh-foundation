@@ -51,7 +51,7 @@ def check_input(calls, request, pointer):
                 raise ValueError(f"Input outside the {event['button']} button: {event}")
         if (start["identifier"], start["target"]) != (end["identifier"], end["target"]):
             raise ValueError(f"{start['button']} input changed identity before release")
-        if pointer == "touch" and start["button"] == "disabled":
+        if start["button"] == "disabled" and (pointer == "touch" or request.get("version") == 2):
             center_x, center_y = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
             if any(abs(event["pageX"] - center_x) > 1 or abs(event["pageY"] - center_y) > 1 for event in (start, end)):
                 raise ValueError("The extended contact missed the disabled Button center")
@@ -70,7 +70,7 @@ def verify(output, theme, calls, platform):
     prefix = output / f"{theme}-sampler"
     request = json.loads(Path(f"{prefix}-request.json").read_text(encoding="utf-8"))
     result = json.loads(Path(f"{prefix}-report.json").read_text(encoding="utf-8"))
-    if request.get("version") != 1 or request.get("theme") != theme:
+    if request.get("version") not in (1, 2) or request.get("theme") != theme:
         raise ValueError("Sampler request schema or theme mismatch")
     if result.get("status") != "captured":
         raise Unverified(result.get("reason", "No sampler capture"))
@@ -80,7 +80,7 @@ def verify(output, theme, calls, platform):
     for sample in result["samples"]:
         started, ended = sample["capture_started_ns"], sample["time"]
         path = Path(sample["path"])
-        if (type(started) is not int or type(ended) is not int or not previous < started <= ended
+        if (type(started) is not int or type(ended) is not int or not previous <= started <= ended or ended <= previous
                 or path.is_absolute() or path.parts[:-1] != (f"{theme}-samples",)):
             raise Unverified("A raw capture window or path is ambiguous")
         previous = ended
