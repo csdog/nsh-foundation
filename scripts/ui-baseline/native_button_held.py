@@ -1,4 +1,4 @@
-"""Capture and measure the real held Button on Linux or iOS."""
+"""Capture and measure the real held Button in a standalone native window."""
 
 import argparse
 import json
@@ -8,7 +8,9 @@ from pathlib import Path
 import shutil
 from statistics import median
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, mkdtemp
+import time
 
 from PIL import Image
 
@@ -71,15 +73,33 @@ def measure(directory, geometry):
     return result
 
 
+def capture_external(command, directory, platform, device, log):
+    from native_button_hold_capture import android_source, sample, windows_source
+
+    factory = (lambda: android_source(device)) if platform == "android" else (lambda: windows_source(None))
+    with subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT) as child:
+        for theme in THEMES:
+            request = directory / f"{theme}-sampler-request.json"
+            # Cold builds can take longer than a test case. Wait for the real window
+            # or the exit of its owning test process, then start timed sampling.
+            while not request.exists():
+                if child.poll() is not None:
+                    return child.returncode or 1
+                time.sleep(0.04)
+            sample(directory, theme, platform, factory, wait_seconds=0)
+        return child.wait()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", required=True, choices=("linux", "ios"))
-    parser.add_argument("--device", help="iOS Simulator name or UDID")
+    parser.add_argument("--platform", required=True, choices=("linux", "ios", "windows", "android"))
+    parser.add_argument("--device", help="iOS Simulator or Android emulator name or ID")
     parser.add_argument("--output", type=Path, default=ROOT / "target/native-button-held")
     args = parser.parse_args()
-    desktop = args.platform == "linux"
+    desktop = args.platform in ("linux", "windows")
+    external = args.platform in ("android", "windows")
     if desktop == bool(args.device):
-        parser.error("An explicit --device is required for iOS only")
+        parser.error("An explicit --device is required for mobile platforms only")
     output = args.output.resolve() / args.platform
     output.mkdir(parents=True, exist_ok=True)
     directory = Path(mkdtemp(prefix="button-held-", dir=output))
@@ -95,15 +115,25 @@ def main():
             f"export const desktop = {json.dumps(desktop)};\n", encoding="utf-8",
         )
         entry = folder / "button-held.test.ts"
-        fixture = ROOT / "apps/docs/tests/ui-visual-button-held.native.ts"
+        suffix = "-external" if external else ""
+        fixture = ROOT / f"apps/docs/tests/ui-visual-button-held{suffix}.native.ts"
         shutil.copyfile(fixture, entry)
         command = [os.environ.get("NSH_BASELINE_BASH", "bash"), "scripts/docs-web.sh", "test", entry.as_posix(),
                    "--target", args.platform, "--junit", str(directory / "native-test.xml")]
         if args.device:
             command += ["--device", args.device]
-        status = subprocess.run(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT).returncode
+        if external:
+            status = capture_external(command, directory, args.platform, args.device, diagnostics)
+        else:
+            status = subprocess.run(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT).returncode
     if status:
         return status
+    if external:
+        with directory.joinpath("measurements.json").open("wb") as report:
+            return subprocess.run([
+                sys.executable, str(Path(__file__).with_name("native_button_hold_verify.py")),
+                "--platform", args.platform, "--output", str(directory), "--log", str(log),
+            ], cwd=ROOT, stdout=report).returncode
     records = []
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
         if MARKER in line:
