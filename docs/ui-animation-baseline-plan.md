@@ -4,16 +4,16 @@
 
 ## 当前进度
 
-下表统计基准仓库提交 `c32fdd8` 中已发布的 PNG。截图张数记录证据规模。组件覆盖以实际列出的用例和状态为准。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/animations/Index.md)
+下表统计基准仓库提交 `53afeae` 中已发布的 NSH 原图。两张 shadcn 对照图见 Dropdown Menu 夹具页。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/53afeae/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/53afeae/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/53afeae/fixtures/dropdown-menu/Index.md)
 
-| 平台 | 静态截图 | 动画帧 | 已发布的动画场景 |
-| --- | ---: | ---: | --- |
-| Web | 340 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
-| Linux | 52 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
-| Windows | 52 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
-| Android | 48 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
-| iOS | 48 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
-| 合计 | 540 | 112 | |
+| 平台 | 静态矩阵 | 独立夹具 | 动画帧 | 已发布的动画场景 |
+| --- | ---: | ---: | ---: | --- |
+| Web | 340 | 2 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
+| Linux | 52 | 2 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
+| Windows | 52 | 2 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
+| Android | 48 | 2 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
+| iOS | 48 | 2 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
+| 合计 | 540 | 10 | 112 | |
 
 - **静态基准**已覆盖 Web 组件主预览及部分交互状态。四个原生端共用八个默认场景，Android 和 iOS 各有两个额外的手势后稳定态。浅色与深色均进入静态矩阵。源码合并后，`main` 的 Web 静态检查已通过。 [静态用例配置](../scripts/ui-baseline/plan.json) · [合并后检查](https://github.com/csdog/nsh-foundation/actions/runs/46772927115)
 - **动画比对**在合并前已通过 Web、Android、iOS 的 Actions 检查。Linux 的固定版本验证通过。Windows 的独立 Actions 采集在最终比对器中重放通过，旧比对器的失败记录保留。 [合并前检查](https://github.com/csdog/nsh-foundation/actions/runs/46625290241) · [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46606413036) · [Windows 采集与复验说明](https://github.com/csdog/nsh-foundation-baselines/pull/3)
@@ -42,7 +42,7 @@
 | 阶段 | 计划 | 状态与完成条件 |
 | --- | --- | --- |
 | P0 合并后复验 | 用源码 `main` 和基准提交 `eed2acf` 跑五端动画验证。核对每端的采集与比对结果。 | 已完成。五端采集和比对全部通过。 |
-| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布，全部通过发布后图像比对。Linux 两项键盘断言已在含 XTEST 的分支通过，运行器修复已合并。Web Button 的按住、释放和禁用已通过实际输入验证。Linux 和 iOS 原生按住、释放和禁用已通过定向测试，夹具源码 PR #8 已通过五端门禁并合并。双端原图独立复拍已启动。Windows 深浅主题的外部采样已验收，带诊断标记的结果仍待独立复拍和入库。Android 同提交的真实触屏采集已启动。Tabs 键盘焦点覆盖 Web 和桌面。 |
+| P1 静态对齐试点 | 对照 Compose 的 Button、Tabs、Popover，补齐五端可比较的浅色与深色场景。Button 先覆盖默认、按压、禁用，Tabs 覆盖默认、切换、焦点，Popover 覆盖关闭、展开、边缘定位。按平台补键盘焦点或触屏场景。 | 五端首批 92 张已发布并通过发布后图像比对。Web Button 的按住、释放和禁用已通过实际输入验证，Linux 和 iOS 夹具源码 PR #8 已通过五端门禁并合并。Linux 和 Windows 各 12 张无标记原图已通过复拍，Android 首拍通过，Android 和 iOS 同批复拍待结果。Tabs 键盘焦点覆盖 Web 和桌面。 |
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 的三个端点持续逐像素一致。固定 800 ms 同配置双拍均采到开关中间帧。回放选中帧的入场差异为 1.244%，关闭为 65.003%，三个端点都是 0.000%。两次目标窗口的 DXGI 提交已核验，显示节奏仍待验证。Android 的两段历史录像找到差异 1.292% 的早期关闭姿态。固定规则专项曾遇到 ADB 中断和 131.033 毫秒录像缺口。新一轮 Android 关闭实录成功取到第 6 帧，与独立历史采集差异为 1.537%，两个端点均为 0.000%。同源码复拍的两端点逐像素一致，但 NSH 窗口在过渡区间有 121.007 毫秒的实际呈现空档，原录像未记录可比较的关闭姿态。关闭基准继续待验证。iOS 入场在历史复拍中取得有效中间帧。关闭双编码诊断各录到一帧有效姿态，跨编码差异 0.000740%，两个端点逐像素一致。同源码的独立复拍中，H.264 出现 1.253 秒的原始 PTS 缺口并漏掉中间帧。HEVC 选中帧两轮差异 30.103%，保留面板边缘的最近原始姿态差异 3.338%，均超过 3% 门槛。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 和 iOS 纵向嵌套轮播的四张和五张检查点各通过两次独立实拍，九张均已发布，Android 和 iOS 的发布后定向复验均通过。Android 已用系统 trace 验证取消、正常抬手和无移动三组事件，无移动按住期间的轮播区域与前后状态逐像素一致。iOS 的系统 Home 诊断已启动独立 XCTest 构建预检，真实取消回调和滑轨恢复待实拍。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
@@ -397,5 +397,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Windows Button 无标记独立复拍 | 首轮与独立复拍各两项原生测试通过。按实际鼠标回执和 QPC 原样复算，深浅两组的启用及禁用按压前、按住和释放共 12 张 384×480 客户区原图逐字节一致。各在按住区间内选择离中点最近的一张原始采样，首轮原图已备作入库候选 | `b9176f1` / `53afeae` | [原图首轮](https://github.com/csdog/nsh-foundation/actions/runs/46837464701/artifacts/15584731677) · [独立复拍原图](https://github.com/csdog/nsh-foundation/actions/runs/46841795116/artifacts/15588190210) |
 | 2026-12-02 | 独立夹具索引发布预演 | 索引生成器从已归档的夹具页生成根索引入口。用固定基准仓库和 46 张已验收或对照原图预演，包含 24 张桌面 Button、16 张原生表单和六张 shadcn 参考。重新生成 52 个索引，三项独立夹具入口、局部链接和原图哈希均通过。iOS 与 Android Button 待复拍的图不在这次预演内 | `a5a8452` / `53afeae` | [索引源码](https://github.com/csdog/nsh-foundation/commit/a5a8452) |
 | 2026-12-02 | 移动 Drawer 手势缺口 | Android 和 iOS 已发布 Swipe Handle 正常长滑关闭图，且驱动在录制前验证短滑正常抬手后回原位。真正的系统取消、滚动接管和嵌套触摸尚无原生证据。Android 优先复用独立系统输入 trace，对同一垂直轨迹比对 CANCEL 回原位、UP 关闭和无移动取消。iOS 等 UIKit 试点证实系统回调后再复用同一机制 | `54a70de` / `53afeae` | [移动驱动](https://github.com/csdog/nsh-foundation/blob/54a70de648e4373ec95aa3fb94cca54c76ad3b86/apps/docs/tests/ui-baseline.native.ts#L637) · [Android 已发布动画](https://github.com/csdog/nsh-foundation-baselines/tree/53afeaeea6c15aa9f9c68f91bdf31cf80458bbbf/animations/android/drawer) · [iOS 已发布动画](https://github.com/csdog/nsh-foundation-baselines/tree/53afeaeea6c15aa9f9c68f91bdf31cf80458bbbf/animations/ios/drawer) |
+| 2026-12-02 | Android Drawer 系统取消试拍 | 三个原生场景共用一次构建，以 Swipe Handle 的同一条 180 点下拉轨迹比较 CANCEL 和 UP，并加入无移动取消对照。保留按住时的显示原图、设备时间括号、整段录屏与 Perfetto 目标窗口 trace。CANCEL 要求原打开位置误差在 1 点内，正常 UP 要求面板关闭。模拟与语法验证通过，已启动单端实拍，原生位移和回弹待复核 | `cc2d2ef`、`5e47ab5` / `53afeae` | [试拍源码](https://github.com/csdog/nsh-foundation/commit/5e47ab5dbe7f616e31aed054b49117b5da0225c1) · [Android 定向作业](https://github.com/csdog/nsh-foundation/actions/runs/46848788947) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
