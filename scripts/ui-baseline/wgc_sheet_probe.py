@@ -23,6 +23,7 @@ from windows_presentmon import PresentMonCapture, verified_binary
 
 PHASES = ("before", "open", "settled")
 CLOSE_WAITS = (800, 808, 816, 824)
+DESKTOP_SMOKE_REPORT = "desktop-duplication-smoke.json"
 
 
 def check_frame(folder, phase):
@@ -76,12 +77,109 @@ def clear_acknowledgements(close_wait):
         ack.unlink(missing_ok=True)
 
 
-def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None):
+def run_desktop_smoke(probe, window):
+    """Run while the validated open acknowledgement is still withheld."""
+    result = {"status": "unverified", "window": {"pid": window[0], "hwnd": window[1]}}
+    try:
+        result["start_qpc_ns"] = time.perf_counter_ns()
+        child = subprocess.run([str(probe), str(window[1]), str(window[0]), "250"],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1.5)
+        result["end_qpc_ns"] = time.perf_counter_ns()
+        result["return_code"] = child.returncode
+        if child.stderr:
+            result["stderr"] = child.stderr[-2048:]
+        payload = json.loads(child.stdout)
+        if not isinstance(payload, dict):
+            raise ValueError("The smoke did not return a JSON object")
+        result["probe"] = payload
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        result["end_qpc_ns"] = time.perf_counter_ns()
+        result["reason"] = str(error)
+    return result
+
+
+def classify_desktop_smoke(folder, result, rows, boundaries):
+    if "probe" not in result:
+        return
+    if len(rows) != len(PHASES) or any(row[1] != rows[0][1] for row in rows):
+        raise ValueError("The smoke is not bracketed by accepted WGC endpoints on the same window")
+    pid, hwnd = rows[0][1]
+    before, opened, settled = [json.loads((folder / f"{phase}-frame.json").read_text(encoding="utf-8"))
+                               for phase in PHASES]
+    hz = opened["qpc_hz"]
+    if type(hz) is not int or hz <= 0 or any((d["pid"], d["hwnd"], d["qpc_hz"]) != (pid, hwnd, hz)
+                                            for d in (before, opened, settled)):
+        raise ValueError("The WGC window owner or QPC frequency changed")
+    open_ack = next(ack for phase, _, ack, status in boundaries if phase == "open" and status == "captured")
+    launched = result["start_qpc_ns"] * hz
+    returned = result["end_qpc_ns"] * hz
+    if not (before["receive_qpc"] < opened["receive_qpc"] <= opened["copied_qpc"]
+            and opened["copied_qpc"] * 1_000_000_000 <= launched <= returned <= open_ack * hz
+            and open_ack * hz < settled["receive_qpc"] * 1_000_000_000):
+        raise ValueError("The smoke launch or return was outside the validated pre-close window")
+
+    payload = result["probe"]
+    status, exit_code = payload["status"], result["return_code"]
+    if (payload["pid"], payload["hwnd"]) != (pid, hwnd):
+        raise ValueError("The smoke reported a different process or window")
+    if status != "desktop-frame":
+        if payload.get("image_observed") is not False or "sample_rgb" in payload:
+            raise ValueError("The smoke returned pixels for a non-image outcome")
+        if status == "unsupported" and exit_code == 1 and payload["hresult"] == "0x887a0004":
+            result["status"] = "unsupported"
+        elif (status == "timeout" and exit_code == 2 and payload["hresult"] == "0x887a0027"
+              and payload["release_hresult"] is None):
+            result["status"] = status
+        elif (status == "pointer-only" and exit_code == 2 and payload["hresult"] == "0x00000000"
+              and payload["release_hresult"] == "0x00000000"):
+            result["status"] = status
+        else:
+            result["reason"] = "Desktop Duplication capability unavailable for this window"
+        return
+
+    geom = before["geometry"]
+    if (exit_code != 0 or payload["image_observed"] is not True or payload["qpc_hz"] != hz
+            or payload["monitor"] != geom["monitor_id"] or not payload["monitor"]
+            or payload["desktop_coordinates"] != geom["monitor"]
+            or payload["hresult"] != "0x00000000"
+            or payload["release_hresult"] != "0x00000000"):
+        raise ValueError("Desktop Duplication success is inconsistent with the WGC monitor or release")
+    a, b, present, count = [payload[k] for k in ("acquire_start_qpc", "acquire_end_qpc", "last_present_qpc",
+                                                "accumulated_frames")]
+    earliest_present = max(before["frame_100ns"], opened["frame_100ns"] - 20 * 10_000)
+    if (any(type(x) is not int or x <= 0 for x in (a, b, present, count))
+            or not launched <= a * 1_000_000_000 <= b * 1_000_000_000 <= returned
+            or not earliest_present * hz <= present * 10_000_000 <= b * 10_000_000):
+        raise ValueError("Desktop Duplication returned stale or out-of-window timing")
+    x, y = payload["sample_screen"]
+    if (type(x) is not int or type(y) is not int
+            or not all(l <= x < r and t <= y < b for l, t, r, b in (geom["client"], geom["monitor"]))):
+        raise ValueError("The smoke pixel is outside the visible client")
+    rgb = payload["sample_rgb"]
+    if len(rgb) != 3 or any(type(v) is not int or not 0 <= v <= 255 for v in rgb):
+        raise ValueError("The smoke did not return an RGB pixel")
+    result["status"] = "desktop-frame-observed"
+
+
+def write_desktop_smoke(folder, result, rows, boundaries):
+    try:
+        classify_desktop_smoke(folder, result, rows, boundaries)
+    except (OSError, TypeError, ValueError, KeyError, StopIteration) as error:
+        result["status"] = "unverified"
+        result["reason"] = str(error)
+    try:
+        (folder / DESKTOP_SMOKE_REPORT).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    except OSError as error:
+        print(f"Desktop Duplication smoke report unavailable: {error}", file=sys.stderr)
+
+
+def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None, *, desktop_smoke=None):
     acknowledgements = acknowledgements_for(close_wait)
     rows = []
     boundaries = []
     stream = None
     stream_log = None
+    smoke = None
     try:
         for phase, ack in acknowledgements.items():
             while not (folder / f"{phase}.png").exists():
@@ -113,6 +211,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                 boundaries.append((phase, observed, time.perf_counter_ns(), "failed"))
                 ack.write_text("failed", encoding="utf-8")
                 raise
+            if desktop_smoke is not None and phase == "open":
+                smoke = run_desktop_smoke(desktop_smoke, window)
             boundaries.append((phase, observed, time.perf_counter_ns(), "captured"))
             ack.write_text("captured", encoding="utf-8")
         if stream is not None and stream.wait(timeout=15):
@@ -128,6 +228,10 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                 writer = csv.writer(file)
                 writer.writerow(("phase", "marker_observed_qpc_ns", "acknowledgement_qpc_ns", "status"))
                 writer.writerows(boundaries)
+        if desktop_smoke is not None:
+            write_desktop_smoke(folder, smoke or {
+                "status": "unverified", "reason": "No validated open checkpoint before close",
+            }, rows, boundaries)
     return rows
 
 
@@ -196,11 +300,11 @@ def prepare_output(folder):
             (folder / f"{phase}{suffix}").unlink(missing_ok=True)
         for sample in (folder / "samples" / phase).glob("*.png"):
             sample.unlink()
-    for item in ("trial-status.json", "wgc-boundaries.csv", "wgc-stream.log"):
+    for item in ("trial-status.json", "wgc-boundaries.csv", "wgc-stream.log", DESKTOP_SMOKE_REPORT):
         (folder / item).unlink(missing_ok=True)
 
 
-def capture_close_trials(probe, folder, title, presentmon=None):
+def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None):
     route = next(route for route in cases() if route.name == "sheet")
     delays = CLOSE_WAITS if presentmon is None else (800, "800-repeat")
     batch = folder / ("close-trials" if presentmon is None else "presentmon-trials")
@@ -233,7 +337,8 @@ def capture_close_trials(probe, folder, title, presentmon=None):
                           "capture": "passed", "opening": "not checked", "closing": "not checked"}
                 results.append(status)
                 try:
-                    rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:], collectors.get(output))
+                    rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:],
+                                         collectors.get(output), desktop_smoke=desktop_smoke if i == 0 else None)
                     window = rows[0][1]
                     if window in windows:
                         raise RuntimeError("Native Sheet trials reused the same compositor window")
@@ -276,6 +381,10 @@ def capture_close_trials(probe, folder, title, presentmon=None):
             collector = collectors[output]
             correlation = collector.report.relative_to(folder.parent).as_posix()
             sidecar = f" · [PresentMon {collector.mode} ({status['presentmon']})]({correlation})"
+        smoke_report = output / DESKTOP_SMOKE_REPORT
+        if desktop_smoke is not None and smoke_report.is_file():
+            path = smoke_report.relative_to(folder.parent).as_posix()
+            sidecar += f" · [Desktop Duplication smoke]({path})"
         report.append(f"| {status['close_hold_ms']} ms | {' | '.join(categories)} | [Trial]({status_path}){sidecar} |")
     if collectors:
         report.extend(["", "Each ETW session requires a successful DXGI control before WGC begins capturing the Sheet.",
@@ -297,7 +406,11 @@ def main():
     parser.add_argument("--close-trials", action="store_true", help="Run all four fixed Windows Sheet close waits")
     parser.add_argument("--presentmon", type=Path,
                         help="Use a checksum-pinned PresentMon binary in two unchanged 800 ms trials")
+    parser.add_argument("--desktop-duplication-smoke", type=Path,
+                        help="Run a bounded one-frame smoke before the first fixed Windows Sheet close")
     args = parser.parse_args()
+    if args.desktop_duplication_smoke is not None and args.presentmon is None:
+        parser.error("--desktop-duplication-smoke requires the fixed --presentmon trials")
     if args.close_trials and not args.motion:
         parser.error("--close-trials requires --motion")
     if args.presentmon is not None and (not args.motion or args.close_trials):
@@ -312,7 +425,8 @@ def main():
         subprocess.run([str(probe), "--check"], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
     if args.close_trials or args.presentmon is not None:
-        capture_close_trials(probe, folder, title, args.presentmon)
+        capture_close_trials(probe, folder, title, args.presentmon,
+                             desktop_smoke=args.desktop_duplication_smoke)
         return
     try:
         rows = capture_endpoints(probe, folder, title, args.motion)
