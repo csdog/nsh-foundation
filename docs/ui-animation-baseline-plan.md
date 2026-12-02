@@ -370,5 +370,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Windows Button 无色块原图采集 | 新的 Windows 专用可选分支保留实际指针回执，在同一主机 QPC 包夹内选择原始客户区 PNG。模拟覆盖迟到回执、空区间、重复帧和禁用移动。已对上一轮两主题的原始截图复核同一边缘测量，Windows 无标记实拍已启动 | `b9176f1` / `53afeae` | [无色块采集](https://github.com/csdog/nsh-foundation/actions/runs/46837464701) |
 | 2026-12-02 | iOS 真实 loopback 预检 | 单独 XCTest 使用与 Home 试验相同的 loopback URL 和请求客户端。必需一次真实带 token 的响应与 XCTest 成功，保存精确 ATS 或系统网络错误和 xcresult。四项模拟测试通过，独立 macOS 作业已启动 | `e5ab153` | [真实连通性预检](https://github.com/csdog/nsh-foundation/actions/runs/46838029011) |
 | 2026-12-02 | Windows Sheet 原生探针和两轮回放 | MSVC 构建通过。单帧 DXGI 读回匹配原生窗口、显示器和 10 MHz QPC。同一坐标原始 DXGI 与 WGC 像素均为 RGB 178/178/178。两轮动作与 DXGI 提交均有证据，三个端点完全相同，入场 2.536%、关闭 65.948%，超过原门槛。单帧能力不等于连续呈现证据。客户区部分超出显示边界，诊断区仅用于定位，基准不入库 | `ae83ace` / 待验证 | [Windows 原始证据](https://github.com/csdog/nsh-foundation/actions/runs/46834182433/artifacts/15582927551) |
+| 2026-12-02 | Android Sheet 实际缓冲路径 | 原生动作通过。原录像第 5、6 帧间隔 50.145 ms，第 6 帧的遮罩已消退 91.026%，面板边缘不可见。相同目标图层两次实际呈现间隔 49.492 ms，中间没有额外的目标呈现。后一缓冲区在前次呈现之前已经入队并触发 acquire fence，前次呈现后 0.223 ms 锁存，锁存到实际呈现约 49.270 ms。Perfetto 无记录的丢失/覆盖统计异常；未保存的中间像素和具体延迟根因仍未知，关闭基准不入库 | `a910ff2` / 待验证 | [原始录像与 trace](https://github.com/csdog/nsh-foundation/actions/runs/46835637502/artifacts/15584010073) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
