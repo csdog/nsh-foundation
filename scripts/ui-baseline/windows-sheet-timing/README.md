@@ -162,6 +162,29 @@ The callback runs on the Win32 witness message thread and records feasibility
 only. The Sheet's own semantic Press, independent WGC and Desktop Duplication
 first frame, and full-client 0.5% comparison remain separate requirements.
 
+### Desktop Duplication readback preflight
+
+Dispatch `platform=windows`, `mode=motion`, `case=sheet` and
+`device=dxgi-staging-preflight` on
+`baseline-windows-sheet-dd-staging-ring`. Keep the other diagnostic flags
+off. One probe build runs measured blocking readback and deferred readback
+on the same held 64 Hz output. Each profile keeps the original window
+layout and restoration receipts, all Desktop Duplication polls and RGB
+samples, and the original waiter and arm receipts. The disjoint Present
+control uses 16 indexed RGB values inside the existing alternating palette
+to detect loss and wrong buffer ownership.
+
+In the deferred profile, a successful acquisition queues copies into one of
+four private staging slots, submits the copies under the duplication lease,
+and releases the source frame. The observer later maps only the privately
+owned slot, without waiting, and preserves acquisition order in its logs.
+A full or undrained ring fails the capture. The timing log records the
+original QPC around copy, submit, release and mapping. The result requires
+all 16 indexed colors in both profiles, the existing poll-coverage limits
+for deferred acquisition, and a shorter median deferred lease. This result
+measures coverage only. Keep the original phase replay separate from the
+readback result, and keep the native Press and 0.5% full-client gate for Sheet.
+
 ### Native close receipt
 
 Add `--sheet-press-receipt` to the existing held runner command to observe the

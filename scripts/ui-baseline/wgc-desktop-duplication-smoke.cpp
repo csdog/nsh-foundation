@@ -313,8 +313,7 @@ public:
         check(device->CreateTexture2D(&desc, nullptr, staging_.put()), "roi-staging");
     }
 
-    std::vector<std::uint8_t> read(ID3D11DeviceContext* context, ID3D11Texture2D* texture, const RECT& desktop) {
-        std::vector<std::uint8_t> rgb(stride_);
+    void copy(ID3D11DeviceContext* context, ID3D11Texture2D* texture, const RECT& desktop) {
         UINT row = 0;
         for (std::size_t i = 0; i < count_; ++i) {
             const auto& area = areas_[i];
@@ -325,15 +324,22 @@ public:
             context->CopySubresourceRegion(staging_.get(), 0, 0, row, 0, texture, 0, &box);
             row += box.bottom - box.top;
         }
+    }
+
+    std::optional<std::vector<std::uint8_t>> map(ID3D11DeviceContext* context, bool deferred) {
+        std::vector<std::uint8_t> rgb(stride_);
         D3D11_MAPPED_SUBRESOURCE mapped{};
-        check(context->Map(staging_.get(), 0, D3D11_MAP_READ, 0, &mapped), "map-roi");
+        const auto status = context->Map(staging_.get(), 0, D3D11_MAP_READ,
+                                         deferred ? static_cast<UINT>(D3D11_MAP_FLAG_DO_NOT_WAIT) : 0u, &mapped);
+        if (deferred && status == DXGI_ERROR_WAS_STILL_DRAWING) return std::nullopt;
+        check(status, "map-roi");
         if (!mapped.pData || mapped.RowPitch < width_ * 4) {
             context->Unmap(staging_.get(), 0);
             throw Failure{"mapped-roi", E_UNEXPECTED};
         }
         const auto* source = static_cast<const std::uint8_t*>(mapped.pData);
         auto dest = rgb.begin();
-        row = 0;
+        UINT row = 0;
         for (std::size_t i = 0; i < count_; ++i) {
             const auto& area = areas_[i];
             for (LONG y = area.top; y < area.bottom; ++y, ++row) {
@@ -347,6 +353,11 @@ public:
         }
         context->Unmap(staging_.get(), 0);
         return rgb;
+    }
+
+    std::vector<std::uint8_t> read(ID3D11DeviceContext* context, ID3D11Texture2D* texture, const RECT& desktop) {
+        copy(context, texture, desktop);
+        return std::move(map(context, false).value());
     }
 
     std::size_t stride() const { return stride_; }
@@ -380,7 +391,27 @@ private:
     int index_ = -1;
 };
 
-void observe(Result& result, const std::filesystem::path& folder) {
+enum class ReadbackMode { existing, blocking, deferred };
+
+struct PollReceipt {
+    std::int64_t begin, acquired, released, presented;
+    const char* kind;
+    UINT count;
+    int sheet_index = -1, control_index = -1;
+    HRESULT status = S_OK;
+    bool complete = true;
+    std::int64_t copied = 0, submitted = 0, map_begin = 0, map_end = 0;
+    int slot = -1;
+};
+
+struct StagingSlot {
+    std::optional<Readback> sheet;
+    std::optional<Readback> packed;
+    std::size_t poll = 0;
+    bool has_control = false;
+};
+
+void observe(Result& result, const std::filesystem::path& folder, ReadbackMode mode) {
     if (!SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
         throw Failure{"per-monitor-DPI", E_FAIL};
     }
@@ -411,10 +442,54 @@ void observe(Result& result, const std::filesystem::path& folder) {
     const auto sheet_stride = sheet->stride();
     std::optional<Readback> control_readback;
     bool packed_control = false;
+    std::array<StagingSlot, 4> ring;
+    std::size_t head = 0, pending = 0, emitted = 0;
+    if (mode == ReadbackMode::deferred) {
+        for (auto& slot : ring) slot.sheet.emplace(device.get(), regions.data(), regions.size());
+    }
+    std::vector<PollReceipt> receipts;
+    if (mode != ReadbackMode::existing) receipts.reserve(3500);
     RawFrames sheet_frames(folder / "sheet.rgb"), control_frames(folder / "control.rgb");
     std::ofstream polls(folder / "polls.csv");
     polls.exceptions(std::ios::badbit | std::ios::failbit);
     polls << "begin_qpc,acquired_qpc,released_qpc,kind,present_qpc,accumulated_frames,sheet_index,control_index,hresult\n";
+    std::ofstream timing;
+    if (mode != ReadbackMode::existing) {
+        timing.exceptions(std::ios::badbit | std::ios::failbit);
+        timing.open(folder / "readback-timing.csv");
+        timing << "begin_qpc,copied_qpc,submitted_qpc,map_begin_qpc,map_end_qpc,slot\n" << std::flush;
+    }
+    const auto write_poll = [&](const PollReceipt& poll) {
+        polls << poll.begin << ',' << poll.acquired << ',' << poll.released << ',' << poll.kind << ','
+              << poll.presented << ',' << poll.count << ',' << poll.sheet_index << ',' << poll.control_index
+              << ',' << static_cast<std::uint32_t>(poll.status) << '\n' << std::flush;
+        if (timing.is_open() && poll.map_end) {
+            timing << poll.begin << ',' << poll.copied << ',' << poll.submitted << ',' << poll.map_begin
+                   << ',' << poll.map_end << ',' << poll.slot << '\n' << std::flush;
+        }
+    };
+    const auto drain = [&] {
+        while (pending) {
+            auto& slot = ring[head];
+            auto& poll = receipts[slot.poll];
+            auto& readback = slot.has_control ? *slot.packed : *slot.sheet;
+            const auto map_begin = qpc();
+            auto pixels = readback.map(context.get(), true);
+            if (!pixels) break;
+            poll.map_begin = map_begin;
+            poll.map_end = qpc();
+            if (slot.has_control) {
+                const auto first = pixels->begin() + static_cast<std::ptrdiff_t>(sheet_stride);
+                poll.control_index = control_frames.append(std::vector<std::uint8_t>(first, pixels->end()));
+                pixels->resize(sheet_stride);
+            }
+            poll.sheet_index = sheet_frames.append(std::move(*pixels));
+            poll.complete = true;
+            head = (head + 1) % ring.size();
+            --pending;
+        }
+        while (emitted < receipts.size() && receipts[emitted].complete) write_poll(receipts[emitted++]);
+    };
     {
         std::ofstream ready(folder / "layout.partial");
         ready.exceptions(std::ios::badbit | std::ios::failbit);
@@ -441,6 +516,7 @@ void observe(Result& result, const std::filesystem::path& folder) {
     int image_samples = 0;
     int iteration = 0;
     for (; iteration < 3500 && qpc() < deadline && !std::filesystem::exists(stop); ++iteration) {
+        if (mode == ReadbackMode::deferred) drain();
         if (!same_target(initial, target_geometry(result.hwnd, result.pid))) {
             throw Failure{"geometry-changed", DXGI_ERROR_ACCESS_LOST};
         }
@@ -456,9 +532,14 @@ void observe(Result& result, const std::filesystem::path& folder) {
             if (rgb_bytes(control) <= max_readback_rgb - sheet_stride) {
                 std::copy(regions.begin(), regions.end(), packed_regions.begin());
                 // The original regions stay first and the disjoint control appends to the same staging texture.
-                sheet.emplace(device.get(), packed_regions.data(), packed_regions.size());
+                if (mode == ReadbackMode::deferred) {
+                    for (auto& item : ring) item.packed.emplace(device.get(), packed_regions.data(), packed_regions.size());
+                } else {
+                    sheet.emplace(device.get(), packed_regions.data(), packed_regions.size());
+                }
                 packed_control = true;
             } else {
+                if (mode != ReadbackMode::existing) throw Failure{"profile-needs-packed-control", E_INVALIDARG};
                 control_readback.emplace(device.get(), &control, 1);
             }
         }
@@ -489,12 +570,45 @@ void observe(Result& result, const std::filesystem::path& folder) {
                     || desc.Height != static_cast<UINT>(result.desktop.bottom - result.desktop.top)) {
                     throw Failure{"acquired-texture-geometry", E_UNEXPECTED};
                 }
-                auto pixels = sheet->read(context.get(), texture.get(), initial.desktop);
+                PollReceipt poll{begin, arrived, 0, presented, "desktop", count};
+                if (mode == ReadbackMode::deferred) {
+                    // Only the copy commands may use the duplication image. The
+                    // pending slot stores its own staging texture and no DXGI resource.
+                    if (pending == ring.size()) {
+                        throw Failure{"staging-ring-full", HRESULT_FROM_WIN32(ERROR_BUFFER_OVERFLOW)};
+                    }
+                    const auto tail = (head + pending) % ring.size();
+                    auto& slot = ring[tail];
+                    auto& readback = packed_control ? *slot.packed : *slot.sheet;
+                    readback.copy(context.get(), texture.get(), initial.desktop);
+                    poll.copied = qpc();
+                    context->Flush();
+                    poll.submitted = qpc();
+                    check(lease.release(), "ReleaseFrame");
+                    poll.released = qpc();
+                    poll.slot = static_cast<int>(tail);
+                    poll.complete = false;
+                    slot.poll = receipts.size();
+                    slot.has_control = packed_control;
+                    receipts.push_back(poll);
+                    ++pending;
+                    ++image_samples;
+                    continue;
+                }
+                std::vector<std::uint8_t> pixels;
+                if (mode == ReadbackMode::blocking) {
+                    sheet->copy(context.get(), texture.get(), initial.desktop);
+                    poll.copied = poll.submitted = qpc(); // Map submits the copy in this profile.
+                    poll.map_begin = qpc();
+                    pixels = std::move(sheet->map(context.get(), false).value());
+                    poll.map_end = qpc();
+                } else {
+                    pixels = sheet->read(context.get(), texture.get(), initial.desktop);
+                }
                 std::vector<std::uint8_t> control_pixels;
                 if (control_readback) control_pixels = control_readback->read(context.get(), texture.get(), initial.desktop);
-                status = lease.release();
-                const auto released = qpc();
-                check(status, "ReleaseFrame");
+                check(lease.release(), "ReleaseFrame");
+                poll.released = qpc();
                 if (packed_control) {
                     control_pixels.assign(pixels.begin() + static_cast<std::ptrdiff_t>(sheet_stride), pixels.end());
                     pixels.resize(sheet_stride);
@@ -502,8 +616,9 @@ void observe(Result& result, const std::filesystem::path& folder) {
                 sheet_index = sheet_frames.append(std::move(pixels));
                 if (packed_control || control_readback) control_index = control_frames.append(std::move(control_pixels));
                 ++image_samples;
-                polls << begin << ',' << arrived << ',' << released << ",desktop," << presented << ',' << count
-                      << ',' << sheet_index << ',' << control_index << ",0\n" << std::flush;
+                poll.sheet_index = sheet_index;
+                poll.control_index = control_index;
+                write_poll(poll);
                 continue;
             } else {
                 status = E_UNEXPECTED;
@@ -511,11 +626,24 @@ void observe(Result& result, const std::filesystem::path& folder) {
             const HRESULT released = lease.release();
             if (FAILED(released)) status = released;
         }
-        polls << begin << ',' << arrived << ',' << qpc() << ',' << kind << ',' << presented << ',' << count
-              << ",-1,-1," << static_cast<std::uint32_t>(status) << '\n' << std::flush;
+        PollReceipt poll{begin, arrived, qpc(), presented, kind, count};
+        poll.status = status;
+        if (mode == ReadbackMode::deferred) receipts.push_back(poll);
+        else write_poll(poll);
         if (acquired != DXGI_ERROR_WAIT_TIMEOUT) check(status, "AcquireNextFrame-or-ReleaseFrame");
     }
     if (!std::filesystem::exists(stop)) throw Failure{"observer-coverage-limit", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
+    if (mode == ReadbackMode::deferred) {
+        const auto drain_deadline = qpc() + result.qpc_hz / 10;
+        do {
+            drain();
+            if (!pending) break;
+            Sleep(1);
+        } while (qpc() < drain_deadline);
+        if (pending || emitted != receipts.size()) {
+            throw Failure{"staging-ring-incomplete", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
+        }
+    }
     if (!image_samples) throw Failure{"observer-no-desktop-frames", E_UNEXPECTED};
     result.status = "desktop-stream";
     result.stage = "roi-readback";
@@ -617,14 +745,20 @@ void report(const Result& r) {
 int wmain(int argc, wchar_t** argv) {
     Result result;
     try {
-        const bool watching = argc == 5 && std::wstring_view(argv[1]) == L"--observe";
+        const auto option = argc == 5 ? std::wstring_view(argv[1]) : std::wstring_view{};
+        const bool watching = option == L"--observe" || option == L"--observe-blocking" || option == L"--observe-deferred";
         const bool waiting = argc == 5 && std::wstring_view(argv[1]) == L"--wait-vblank";
         if (!watching && !waiting && argc != 3 && argc != 4) throw Failure{"arguments: HWND PID [TIMEOUT_MS]", E_INVALIDARG};
         const int handle_arg = watching || waiting ? 2 : 1;
         result.hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(
             number(argv[handle_arg], std::numeric_limits<std::uintptr_t>::max())));
         result.pid = static_cast<DWORD>(number(argv[handle_arg + 1], std::numeric_limits<DWORD>::max()));
-        if (watching) observe(result, argv[4]);
+        if (watching) {
+            ReadbackMode mode = ReadbackMode::existing;
+            if (option == L"--observe-blocking") mode = ReadbackMode::blocking;
+            if (option == L"--observe-deferred") mode = ReadbackMode::deferred;
+            observe(result, argv[4], mode);
+        }
         else if (waiting) wait_vblank(result, argv[4]);
         else capture(result, argc == 4 ? static_cast<UINT>(number(argv[3], 2000)) : 1000);
     } catch (const Failure& error) {

@@ -193,10 +193,11 @@ def poll_report(folder, layout, wgc_folder, rows, boundaries):
 
 
 class DesktopOutput:
-    def __init__(self, folder, executable, control_log):
+    def __init__(self, folder, executable, control_log, *, observer_mode="--observe"):
         self.folder = Path(mkdtemp(prefix="desktop-output-", dir=folder))
         self.parent = folder
         self.executable = executable
+        self.observer_mode = observer_mode
         self.control_log = control_log
         self.state = {"status": "unverified", "evidence": self.folder.name}
         self.process = self.thread = None
@@ -206,7 +207,7 @@ class DesktopOutput:
         try:
             pid, hwnd = find_window(title)
             with (self.folder / "observer.json").open("wb") as stdout, (self.folder / "observer.log").open("wb") as log:
-                self.process = subprocess.Popen([str(self.executable), "--observe", str(hwnd), str(pid), str(self.folder)],
+                self.process = subprocess.Popen([str(self.executable), self.observer_mode, str(hwnd), str(pid), str(self.folder)],
                                                 stdin=subprocess.DEVNULL, stdout=stdout, stderr=log)
             ready = self.folder / "layout.json"
             deadline = time.monotonic() + 2

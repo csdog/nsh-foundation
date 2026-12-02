@@ -397,7 +397,8 @@ void stream(Device& device, const wchar_t* title, const std::filesystem::path& f
     window.close();
 }
 
-void present_control(Device& device, const wchar_t* title, const std::filesystem::path& path, bool held_title_control) {
+void present_control(Device& device, const wchar_t* title, const std::filesystem::path& path, bool held_title_control,
+                     bool indexed) {
     check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
     const auto target = FindWindowW(nullptr, title);
     WindowGeometry reference{};
@@ -472,7 +473,12 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
 
     for (int i = 0; i < 16; ++i) {
         check_window();
-        const float color[]{i % 2 ? 0.8f : 0.2f, 0.3f, i % 2 ? 0.2f : 0.8f, 1.f};
+        float color[]{i % 2 ? 0.8f : 0.2f, 0.3f, i % 2 ? 0.2f : 0.8f, 1.f};
+        if (indexed) {
+            // Each code fits the existing alternating palette's 8-level tolerance.
+            color[0] = static_cast<float>((i % 2 ? 204 : 51) + 4 * (i / 4) - 6) / 255.f;
+            color[1] = static_cast<float>(76 + 4 * (i % 4) - 6) / 255.f;
+        }
         auto* render_target = view.get();
         device.context->OMSetRenderTargets(1, &render_target, nullptr);
         device.context->ClearRenderTargetView(view.get(), color);
@@ -481,7 +487,9 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
         const auto result = chain->Present(1, 0);
         check_bool(QueryPerformanceCounter(&after));
         output << "{\"before_qpc\":" << before.QuadPart << ",\"after_qpc\":" << after.QuadPart
-               << ",\"hresult\":" << result << "}\n" << std::flush;
+               << ",\"hresult\":" << result;
+        if (indexed) output << ",\"color_index\":" << i;
+        output << "}\n" << std::flush;
         if (result != S_OK || !output) throw std::runtime_error("The DXGI Present control did not submit a frame");
         MSG message{};
         while (PeekMessageW(&message, control.get(), 0, 0, PM_REMOVE)) {
@@ -525,9 +533,10 @@ int wmain(int argc, wchar_t** argv) {
                     || (argc == 6 && std::wstring_view(argv[4]) == L"--record-geometry"
                         && std::wstring_view(argv[5]) == L"--held-geometry")) && option == L"--stream") {
             stream(device, argv[2], argv[3], argc >= 5, argc == 6);
-        } else if ((argc == 4 || (argc == 5 && std::wstring_view(argv[4]) == L"--held-geometry"))
-                   && option == L"--present-control") {
-            present_control(device, argv[2], argv[3], argc == 5);
+        } else if ((argc == 4 || (argc == 5 && std::wstring_view(argv[4]) == L"--held-geometry")
+                    || (argc == 6 && std::wstring_view(argv[4]) == L"--held-geometry"
+                        && std::wstring_view(argv[5]) == L"--indexed-colors")) && option == L"--present-control") {
+            present_control(device, argv[2], argv[3], argc >= 5, argc == 6);
         } else {
             throw std::runtime_error("Expected --check, --capture TITLE FRAME.bgra FRAME.json, --stream TITLE OUTPUT [--record-geometry], or --present-control TITLE OUTPUT");
         }
