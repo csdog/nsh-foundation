@@ -321,8 +321,11 @@ for (const fixture of cases) {
         await app.screenshot(fixture.output);
         // Exercise the focus observer after capture so the initial frame stays untouched.
         if (input) {
-          await app.press(control);
-          await app.waitFor(`${root}-focused`);
+          // A digit stays unchanged with iOS's initial capitalization.
+          await app.type(control, "7");
+          const focusedInput = `${root}-focused >> label:Text`;
+          await app.waitFor(focusedInput);
+          await app.waitUntil(() => app.value(focusedInput) === "7");
           return;
         }
         if (fixture.mobile) {
