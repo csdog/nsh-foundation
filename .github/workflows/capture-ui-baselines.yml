@@ -143,15 +143,27 @@ jobs:
           CC_wasm32_unknown_unknown: clang
           AR_wasm32_unknown_unknown: llvm-ar
           VISUAL_CASE: ${{ inputs.case }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
-          [[ "$VISUAL_CASE" == dropdown-menu-default-open ]]
+          [[ "$VISUAL_CASE" == dropdown-menu-default-open || "$VISUAL_CASE" == dropdown-menu-default-motion ]]
           # Keep the root app ID, Rust module, and assets when packaging the fixture entry.
           jq '.entry = "apps/docs/tests/ui-visual-dropdown-menu.tsx"' nsh.json > fixture-nsh.json
           mv fixture-nsh.json nsh.json
           scripts/docs-web.sh package --target web --out target/ui-fixture-package
+          if [[ "$VISUAL_CASE" == dropdown-menu-default-motion ]]; then
+            site=target/ui-fixture-package/nsh-foundation
+            output=target/ui-visual-fixture/web
+            result=0
+            for pass in first repeat; do
+              python -B scripts/ui-baseline/visual_fixture_dropdown_motion.py --site "$site" --output "$output/$pass" || result=1
+            done
+            python -B scripts/ui-baseline/compare_dropdown_motion.py --first "$output/first" --repeat "$output/repeat" \
+              --checkout "$SOURCE_SHA" --output "$output/motion-review.json" || result=1
+            exit "$result"
+          fi
           python scripts/ui-baseline/visual_fixture_web.py --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web
       - name: Capture the pinned shadcn fixture on the same canvas
-        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture'
+        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture' && inputs.case != 'dropdown-menu-default-motion'
         working-directory: source
         run: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs target/ui-visual-fixture/web
       - uses: android-actions/setup-android@v3

@@ -11,10 +11,13 @@ from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
 
 from run import FIXED_TIME, ROOT, revision, serve
-from visual_fixture_web import CANVAS, CASE, FIXTURE
+from visual_fixture_web import CANVAS, CASE as STATIC_CASE, FIXTURE
 
 
+MOTION_CASE = "dropdown-menu-default-motion"
 SAMPLES_MS = (0, 25, 50, 75, 100)
+CHECKPOINTS = (("before", None), *((phase, ms) for phase in ("opening", "closing") for ms in SAMPLES_MS),
+               ("closed", None))
 FIND_TRANSITION = """phase => {
     const menu = document.querySelector('[role="menu"]');
     if (!menu) return null;
@@ -31,6 +34,11 @@ FIND_TRANSITION = """phase => {
     const to = Number(keyframes.at(-1).opacity);
     return (phase === 'opening' ? from < to : from > to) ? animation : null;
 }"""
+
+
+def frame_name(theme, phase, ms):
+    suffix = "" if ms is None else f"-{ms:03d}"
+    return f"{theme}-{phase}{suffix}.png"
 
 
 def package_fingerprint(site):
@@ -110,7 +118,7 @@ async def capture_menu(page, output, theme, result):
         raise AssertionError("The standalone fixture must fill the fixed 384 × 480 viewport")
 
     async def capture(phase, ms, opacity):
-        name = f"{theme}-{phase}{'' if ms is None else f'-{ms:03d}'}.png"
+        name = frame_name(theme, phase, ms)
         png = await page.screenshot(path=output / name, animations="allow", caret="hide", scale="css")
         bitmap = Image.open(BytesIO(png)).convert("RGB")
         if bitmap.size != tuple(CANVAS[key] for key in ("width", "height")):
@@ -163,7 +171,8 @@ async def capture_menu(page, output, theme, result):
 
 
 async def run(args, origin):
-    report = {"case": CASE, "mode": "opacity-motion", "checkout_revision": revision(ROOT), "reduced_motion": False,
+    report = {"case": MOTION_CASE, "fixture": STATIC_CASE, "mode": "opacity-motion",
+              "checkout_revision": revision(ROOT), "reduced_motion": False,
               "package": package_fingerprint(args.site), "canvas": CANVAS, "scale": 1, "captures": []}
     try:
         async with async_playwright() as playwright:
