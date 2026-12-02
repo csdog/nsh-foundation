@@ -7,6 +7,7 @@ from fractions import Fraction
 from hashlib import sha256
 from io import BytesIO
 import json
+from math import isfinite
 from pathlib import Path
 from queue import Empty, Full, Queue
 import re
@@ -38,6 +39,7 @@ DECODE_SECONDS = 30
 GEOMETRY = ("touch_origin_points", "drawer_bounds_points", "display_pixels", "scale", "touch_pixels",
             "delta_x_pixels", "delta_y_pixels", "handle_display_mapping")
 PLATEAU_FILES = ("plateau-display.png", "plateau-display.json")
+SETTLED_WINDOW_FILES = ("windows-settled.log", "windows-settled.json", "recorder-process.json")
 
 
 def png(raw, extent):
@@ -330,12 +332,57 @@ def inspect_hold_plateau(files, trial, mode, session, events, offsets, primary, 
             "gap_ns": gap_ns, "primary_capture_boot_ns": primary, "supplemental_capture_boot_ns": [start, end]}
 
 
-def verify_trial(files, trial, mode, session, report, *, plateau=None):
-    before, _ = window_snapshot(files["windows-before.log"].decode())
+def verify_settled_window(files, late, source, session, case, mode, before, initial, terminal):
+    snapshot = late["windows-settled.log"]
+    recorder_raw = late["recorder-process.json"]
+    recorder = json.loads(recorder_raw)
+    receipt = json.loads(late["windows-settled.json"])
+    pid = receipt["runner_pid"]
+    need(type(pid) is int and pid > 1 and (receipt["source"], receipt["session"], receipt["case"]) == (source, session, case)
+         and receipt["settled_png_sha256"] == sha256(files["settled.png"]).hexdigest()
+         and receipt["snapshot_sha256"] == sha256(snapshot).hexdigest()
+         and receipt["recorder_sha256"] == sha256(recorder_raw).hexdigest()
+         and recorder["remote_path"] == f"/sdcard/nsh-baseline-{pid}-{case}.mp4"
+         and type(recorder["recorder_exit_status"]) is int and recorder["recorder_exit_status"] == 0
+         and recorder["failures"] == []
+         and recorder["original_mp4_bytes"] == len(files["gesture.mp4"]),
+         "Settled window does not belong to the original Drawer recording")
+    start, end = receipt["host_capture_monotonic_ns"]
+    deadline = recorder["host_archive_deadline_monotonic_s"]
+    need(type(start) is int and type(end) is int and isfinite(deadline)
+         and (0 < recorder["host_settled_observed_monotonic_ns"] < recorder["host_sigint_requested_monotonic_ns"]
+              < start < end < deadline * NANOSECONDS),
+         "Settled window was not captured within the owned host archive interval")
+    lines = snapshot.decode().splitlines()
+
+    def uptime(index, label):
+        match = re.fullmatch(r"NSH_DRAWER_WINDOW_" + label + r" ([0-9]{1,10}\.[0-9]{2}) [0-9]+\.[0-9]{2}", lines[index])
+        need(match is not None, "Missing settled window device uptime bracket")
+        return int(match[1].replace(".", "")) * 10_000_000
+
+    lower = uptime(0, "BEGIN")
+    upper = uptime(-1, "END") + 10_000_000  # /proc/uptime truncates to centiseconds.
+    need(terminal["acknowledged_boot_ns"] < lower < upper and upper - lower <= 3 * NANOSECONDS,
+         "Settled window did not follow the original target terminal receipt")
+    focused, remaining = window_snapshot(snapshot.decode())
+    if mode == "up":
+        original_activity = [item for item in initial if item != before
+                             and (item.pid, item.uid) == (before.pid, before.uid)]
+        need(original_activity == [focused]
+             and not any(item.name == before.name or item.window_id == before.window_id for item in remaining),
+             "UP did not retire the original Drawer window and focus the same NSH activity")
+    else:
+        need(focused == before, "CANCEL did not keep the same focused Drawer window after settlement")
+    return {"window": asdict(focused), "host_monotonic_ns": [start, end], "device_boottime_bounds_ns": [lower, upper]}
+
+
+def verify_trial(files, trial, mode, session, report, *, plateau=None, late=None, source=None, case=None):
+    before, initial = window_snapshot(files["windows-before.log"].decode())
     after, remaining = window_snapshot(files["windows-after.log"].decode(), require_focus=mode != "up")
     if mode == "up":
-        need(before not in remaining and any((item.pid, item.uid) == (before.pid, before.uid) for item in remaining),
-             "UP did not retire the original Drawer window while keeping its NSH activity")
+        if late is None:
+            need(before not in remaining and any((item.pid, item.uid) == (before.pid, before.uid) for item in remaining),
+                 "UP did not retire the original Drawer window while keeping its NSH activity")
     else:
         need(before == after, "CANCEL did not keep the same focused Drawer window")
     screenshot = json.loads(files["held-display.json"])
@@ -343,6 +390,8 @@ def verify_trial(files, trial, mode, session, report, *, plateau=None):
                                   trial["delta_y_pixels"], screenshot, session)
     events, offsets = verify_input(files["input.pftrace"], before, injections)
     aperture = held_aperture(screenshot, events, offsets)
+    if late is not None:
+        report["settled_window"] = verify_settled_window(files, late, source, session, case, mode, before, initial, events[-1])
     report.update(window=asdict(before), input={"status": "verified", "events": events,
                   "monotonic_to_boot_offset_ns": offsets, "held_capture_boot_ns": aperture})
     images, roi, first, held = original_poses(files, trial, mode)
@@ -442,8 +491,14 @@ def verify_contents(archive, source):
                 sidecar["hold_plateau"] = {"status": "unverified", "reason": str(error)}
         try:
             sidecar["sha256"] = {name: sha256(raw).hexdigest() for name, raw in files.items()}
-            verify_trial(files, trial, mode, report["session"], sidecar, plateau=plateau)
-        except INVALID as error:
+            late = None
+            if any(f"{root}/{name}/{filename}" in members for filename in SETTLED_WINDOW_FILES[:2]):
+                late = {filename: read_member(archive, members, f"{root}/{name}/{filename}")
+                        for filename in SETTLED_WINDOW_FILES}
+                sidecar["sha256"].update({filename: sha256(raw).hexdigest() for filename, raw in late.items()})
+            verify_trial(files, trial, mode, report["session"], sidecar, plateau=plateau, late=late,
+                         source=source, case=name)
+        except (*INVALID, BadZipFile, DeflateError, EOFError) as error:
             sidecar["reason"] = str(error)
     report["status"] = "verified" if all(trial["status"] == "verified" for trial in report["trials"].values()) else "unverified"
     return report

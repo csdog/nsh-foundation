@@ -17,7 +17,7 @@ from zlib import crc32
 
 from PIL import Image
 
-from android_drawer_input_trace import Window
+from android_drawer_input_trace import ACTIVITY, Window
 import verify_android_drawer_cancel as verifier
 
 
@@ -43,6 +43,57 @@ def native_junit():
 
 
 class VerifyDrawerCancelTest(unittest.TestCase):
+    def test_late_window_uses_original_activity_and_both_clock_brackets(self):
+        drawer = Window(f"a {ACTIVITY}", 141, 301, 10)
+        activity = Window(f"b {ACTIVITY}", 131, 301, 10)
+        restart = Window(f"c {ACTIVITY}", 131, 302, 10)
+        renamed = Window(f"d {ACTIVITY}", 141, 301, 10)
+        files = {"settled.png": b"original PNG", "gesture.mp4": b"original video"}
+
+        def check(focused=activity, windows=(activity,), mode="up", terminal=10_999_999_999,
+                  start=5_000_000_000, source=SOURCE, hash_value=None):
+            snapshot = "NSH_DRAWER_WINDOW_BEGIN 11.00 234.56\n  FocusedWindows:\n"
+            snapshot += f"    displayId=0, name='{focused.name}'\n\n  Windows:\n"
+            for index, window in enumerate(windows):
+                snapshot += (f"    {index}: name={window.name}, id={window.window_id}, displayId=0, "
+                             f"ownerPid={window.pid}, ownerUid={window.uid},\n")
+            snapshot = (snapshot + "NSH_DRAWER_WINDOW_END 11.42 234.56\n").encode()
+            case = {key: name for name, key in verifier.TRIALS.items()}[mode]
+            recorder = json.dumps({
+                "remote_path": f"/sdcard/nsh-baseline-756-{case}.mp4",
+                "recorder_exit_status": 0, "failures": [], "original_mp4_bytes": len(files["gesture.mp4"]),
+                "host_settled_observed_monotonic_ns": 1_000_000_000,
+                "host_sigint_requested_monotonic_ns": 4_000_000_000,
+                "host_archive_deadline_monotonic_s": 27,
+            }).encode()
+            receipt = json.dumps({
+                "source": source, "session": "run-test", "case": case, "runner_pid": 756,
+                "settled_png_sha256": hash_value or sha256(files["settled.png"]).hexdigest(),
+                "snapshot_sha256": sha256(snapshot).hexdigest(), "recorder_sha256": sha256(recorder).hexdigest(),
+                "host_capture_monotonic_ns": [start, 5_420_000_000],
+            }).encode()
+            return verifier.verify_settled_window(
+                files, dict(zip(verifier.SETTLED_WINDOW_FILES, (snapshot, receipt, recorder))),
+                SOURCE, "run-test", case, mode, drawer, [drawer, activity], {"acknowledged_boot_ns": terminal},
+            )
+
+        self.assertEqual(check()["window"]["window_id"], 131)
+        self.assertEqual(check()["device_boottime_bounds_ns"], [11_000_000_000, 11_430_000_000])
+        for mode in ("cancel", "no-move"):
+            self.assertEqual(check(drawer, (drawer, activity), mode)["window"]["window_id"], 141)
+            with self.assertRaisesRegex(ValueError, "same focused Drawer window"):
+                check(mode=mode)
+        for focused, remaining in ((restart, (restart,)), (activity, (activity, drawer)), (activity, (activity, renamed))):
+            with self.assertRaisesRegex(ValueError, "retire the original Drawer"):
+                check(focused, remaining)
+        with self.assertRaisesRegex(ValueError, "terminal receipt"):
+            check(terminal=11_000_000_000)
+        with self.assertRaisesRegex(ValueError, "owned host archive interval"):
+            check(start=3_000_000_000)
+        for mismatch in ({"source": "a" * 40}, {"hash_value": "0" * 64}):
+            with self.assertRaisesRegex(ValueError, "original Drawer recording"):
+                check(**mismatch)
+
     def test_advisory_requires_one_original_packet_across_both_shutters_and_terminal(self):
         start = 1_000_000_000
         scale = Fraction(1, 1_000_000)

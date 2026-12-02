@@ -1,5 +1,6 @@
 """Collect Android touch cancellation evidence for offline verification."""
 
+from hashlib import sha256
 from pathlib import Path
 import json
 import math
@@ -45,6 +46,38 @@ def adb_archive(adb, path, *arguments, timeout=5):
         raise
     path.write_text(output)
     return output
+
+
+def collect_settled_drawer_window(adb, folder, runner, archive, source):
+    settled = folder / "settled.png"
+    original_recorder = (folder / "recorder-process.json").read_bytes()
+    recorder = json.loads(original_recorder)
+    expected_remote = f"/sdcard/nsh-baseline-{runner.pid}-{folder.name}.mp4"
+    if (runner.poll() is not None or recorder["remote_path"] != expected_remote
+            or recorder["settled_png_host_mtime_ns"] != settled.stat().st_mtime_ns):
+        raise RuntimeError("The settled Drawer no longer belongs to the live recorder trial")
+    settled_hash = sha256(settled.read_bytes()).hexdigest()
+    # Reserve time for the mandatory native archive acknowledgement.
+    timeout = archive.timeout("settled Drawer window snapshot", 3) - 1
+    if timeout <= 0:
+        raise RuntimeError("No archive budget remains for the settled Drawer window")
+    partial = folder / "windows-settled.log.partial"
+    start = time.monotonic_ns()
+    output = adb_archive(adb, partial, "shell",
+                         "printf 'NSH_DRAWER_WINDOW_BEGIN '; cat /proc/uptime && "
+                         "dumpsys input && printf 'NSH_DRAWER_WINDOW_END ' && cat /proc/uptime",
+                         timeout=timeout)
+    end = time.monotonic_ns()
+    if runner.poll() is not None or recorder["settled_png_host_mtime_ns"] != settled.stat().st_mtime_ns:
+        raise RuntimeError("The native Drawer ended or changed during settled window capture")
+    receipt = {
+        "source": source, "session": folder.parent.name, "case": folder.name, "runner_pid": runner.pid,
+        "settled_png_sha256": settled_hash, "recorder_sha256": sha256(original_recorder).hexdigest(),
+        "snapshot_sha256": sha256(output.encode()).hexdigest(),
+        "host_capture_monotonic_ns": [start, end],
+    }
+    partial.replace(folder / "windows-settled.log")
+    (folder / "windows-settled.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
 def clear_launcher_anr(adb, folder):
@@ -432,6 +465,11 @@ def capture_probe(device, output, record, source, component="carousel"):
                 for remote in pending:
                     _, deadline = traces.pop(remote)
                     trace_ready = collect_trace(adb, remote, folder, deadline, failures, archive=archive)
+                if trace_ready and len(failures) == previous_failures:
+                    try:
+                        collect_settled_drawer_window(adb, folder, runner, archive, source)
+                    except (*ERRORS, KeyError, TypeError) as error:
+                        (folder / "windows-settled-unavailable.log").write_text(str(error) + "\n")
                 try:
                     archive.timeout("archive acknowledgement", 1)
                 except RuntimeError as error:
