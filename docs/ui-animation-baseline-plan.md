@@ -19,7 +19,7 @@
 - **动画比对**在合并前已通过 Web、Android、iOS 的 Actions 检查。Linux 的固定版本验证通过。Windows 的独立 Actions 采集在最终比对器中重放通过，旧比对器的失败记录保留。 [合并前检查](https://github.com/csdog/nsh-foundation/actions/runs/46625290241) · [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46606413036) · [Windows 采集与复验说明](https://github.com/csdog/nsh-foundation-baselines/pull/3)
 - **五端联合复验**已通过。Web、Linux、Windows、Android 和 iOS 的采集与比对全部成功，运行固定在源码 `028bdcd` 和基准 `eed2acf`。 [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811)
 
-本批已发布 Dialog、Dropdown Menu、Checkbox、Input、Select 的 60 张原生截图，以及 Android 和 iOS 的九张嵌套 Carousel 帧。发布后复验已启动。 [源码 PR #4](https://github.com/csdog/nsh-foundation/pull/4) · [基准 PR #5](https://github.com/csdog/nsh-foundation-baselines/pull/5)
+本批已发布 Dialog、Dropdown Menu、Checkbox、Input、Select 的 60 张原生截图，以及 Android 和 iOS 的九张嵌套 Carousel 帧。四端静态和双端动画均通过发布后复验。 [源码 PR #4](https://github.com/csdog/nsh-foundation/pull/4) · [基准 PR #5](https://github.com/csdog/nsh-foundation-baselines/pull/5)
 
 ### 首批发布与待补场景
 
@@ -42,7 +42,7 @@
 | P2 动画对齐试点 | 对照 Compose 的 `sheet-open`，为 NSH Sheet 建五端共同的入场用例，再补关闭、反向或中断和减少动态效果。 | Web、Linux 的 Sheet 基准和 Android 入场基准已发布。Windows WGC 的三个端点持续逐像素一致。最新同构建首轮入场缺有效中间帧，两轮关闭原始姿态差异为 0.781%，高于 0.5% 门槛。标题栏对照已验证目标应用的 DXGI 提交，显示事件仍无正对照。Android 的两段历史录像找到差异 1.292% 的早期关闭姿态。固定规则专项的首轮遇到 ADB 中断，复拍的原始 PTS 有 131.033 毫秒缺口，未取到合格早期姿态。iOS 仅在复拍取得有效入场中间帧，两轮关闭均缺中间帧。移动端的中断及减少动态效果仍待补。 |
 | P3 补齐现有手势与状态 | 为 Android、iOS 补 Switch 双向切换与减少动态效果。为 Drawer 和 Carousel 补取消、边界与嵌套滚动。桌面验证鼠标拖动和滚轮到边界，移动端验证触屏按住、释放和吸附。 | Web Carousel 已实测触摸取消，Linux 和 Windows 的首尾滚轮通过。Android 和 iOS 的 Switch 两种模式和 Carousel 末张外滑均通过两轮。Android 和 iOS 纵向嵌套轮播的四张和五张检查点各通过两次独立实拍，九张均已发布，Android 和 iOS 的发布后定向复验均通过。Android 已用系统 trace 验证取消、正常抬手和无移动三组事件，无移动按住期间的轮播区域与前后状态逐像素一致。iOS 原生测试驱动仍缺少取消入口。 |
 | P4 桌面时钟验证 | 验证 Native Shell 测试驱动能否在 Linux、Windows 暂停并单步一次性动画。 | 已验证 0.7.0 的限制。Linux 原生测试和 Windows 渲染器源码均显示应用时钟与渲染时钟分离。将来若测试驱动支持控制渲染时钟，再用两轮固定时间采样验证后迁移。 |
-| P5 按组件扩展覆盖 | 对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。原生静态首批与已验收的 P3 嵌套手势合批。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 18 张、Android 12 张、Windows 18 张和 iOS 12 张，共 60 张通过逐像素复验与画面审核并已发布。发布后的 Linux、Android 和 iOS 静态作业已通过，Windows 仍在验证。Windows 浅色菜单采用两个独立作业中逐字节一致的首拍，保留同一作业首拍和复拍相差 7 像素的证据。iOS Input 用原生输入、方向键和退格得到指定小写文本，两个状态和两个主题均通过两轮断言。每批提交两轮报告、已批准文件和基准 SHA。 |
+| P5 按组件扩展覆盖 | 对照 Compose 用例清单，按组件记录已覆盖的变体、交互状态、主题、视口和输入方式。原生静态首批与已验收的 P3 嵌套手势合批。优先补齐已有主场景缺少的焦点、禁用和触屏状态，再补缺失组件。 | Linux 18 张、Android 12 张、Windows 18 张和 iOS 12 张，共 60 张通过逐像素复验与画面审核并已发布。发布后的 Linux、Windows、Android 和 iOS 静态作业全部通过。Windows 浅色菜单采用两个独立作业中逐字节一致的首拍，保留同一作业首拍和复拍相差 7 像素的证据。iOS Input 用原生输入、方向键和退格得到指定小写文本，两个状态和两个主题均通过两轮断言。每批提交两轮报告、已批准文件和基准 SHA。 |
 
 P5 的首批组件已有 Web 静态基准。先核对已有 Web 场景，再补原生用例。桌面保留键盘焦点和关闭后的焦点恢复，手机保留触屏操作后的稳定态。在各平台分别审核浅色和深色。下列 Compose 用例固定到 `d1b1a2c`。 [NSH 平台静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md)
 
@@ -319,5 +319,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Android 嵌套 Carousel 发布后补跑 | 从第 2 张切到第 3 张时外层偏移为 0。之后外层滚动 158 点，内层保持第 3 张。四张截图与已发布基准逐字节一致。ADB 断连后缺少完整录屏和原始 PTS，因此定向补跑一次，只再采集 Android | `aef2ad1` / `c32fdd8` | [截图和断连日志](https://github.com/csdog/nsh-foundation/actions/runs/46773750865/artifacts/15554882782) · [Android 小范围补跑](https://github.com/csdog/nsh-foundation/actions/runs/46776347281) |
 | 2026-12-02 | Linux 与 Android 静态复验通过 | 两个定向作业已通过。Linux 的九个双主题用例共 18 张，Android 的六个双主题用例共 12 张。两个作业均固定已发布基准 | `aef2ad1` / `c32fdd8` | [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46773750907) · [Android 复验](https://github.com/csdog/nsh-foundation/actions/runs/46773750126) |
 | 2026-12-02 | iOS 静态与双端嵌套 Carousel 复验 | iOS 的六个双主题静态用例共 12 张全部通过，五个嵌套检查点通过。同一源码和基准的 Android 定向补跑通过原生采集与四个动画检查点，留有完整录屏及原始 PTS | `aef2ad1` / `c32fdd8` | [iOS 静态](https://github.com/csdog/nsh-foundation/actions/runs/46773750418) · [iOS 动画比对](https://github.com/csdog/nsh-foundation/actions/runs/46773750865/job/143111781765) · [Android 动画补跑](https://github.com/csdog/nsh-foundation/actions/runs/46776347281) |
+| 2026-12-02 | P3 与 P5 发布后复验完成 | Windows 九个双主题静态用例共 18 张通过。此次发布的四端 60 张静态图和双端九张动画检查点均完成同一基准的全新采集和比对。合并后 Web 静态检查通过 | `aef2ad1` / `c32fdd8` | [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/46773750526) · [合并后 Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/46772927115) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
