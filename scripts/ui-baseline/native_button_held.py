@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from math import ceil, floor
 import os
 from pathlib import Path
 import shutil
@@ -37,7 +38,7 @@ def button_edges(path, viewport, box):
     foreground = [i for i, delta in enumerate(contrast) if delta >= inside * 0.55]
     if not foreground or foreground[0] == 0 or foreground[-1] == len(profile) - 1:
         raise ValueError(f"Missing complete Button silhouette in {path.name}")
-    return sy, ((top + foreground[0]) / sy, (top + foreground[-1] + 1) / sy)
+    return sy, (top + foreground[0], top + foreground[-1] + 1)
 
 
 def measure(directory, geometry):
@@ -50,14 +51,22 @@ def measure(directory, geometry):
         for phase in ("before", "held", "released"):
             name = f"{theme}-{prefix}{phase}.png"
             scale, edges = button_edges(directory / name, viewport, rectangle(geometry[button]))
-            samples[phase] = {"image": name, "edge_y_pt": edges, "scale": scale}
-        before = samples["before"]["edge_y_pt"]
+            samples[phase] = {
+                "image": name, "edge_y_px": edges, "edge_y_pt": [row / scale for row in edges], "scale": scale,
+            }
+        before = samples["before"]
         for phase, want in zip(("held", "released"), expected):
             sample = samples[phase]
-            offsets = [actual - base for actual, base in zip(sample["edge_y_pt"], before)]
-            sample["delta_y_pt"] = offsets
-            if any(abs(value - want) > 0.5 for value in offsets):
-                raise ValueError(f"{theme} {button} {phase} expected {want}pt, measured {offsets}")
+            scale = before["scale"]
+            if sample["scale"] != scale:
+                raise ValueError(f"{theme} {button} {phase} screenshot scale changed")
+            offsets = [actual - base for actual, base in zip(sample["edge_y_px"], before["edge_y_px"])]
+            sample["delta_y_px"] = offsets
+            sample["delta_y_pt"] = [offset / scale for offset in offsets]
+            # Rasterization can round a 1pt translation on a fractional scale.
+            lower, upper = (max(1, floor(scale)), ceil(scale)) if want else (0, 0)
+            if any(not lower <= value <= upper for value in offsets):
+                raise ValueError(f"{theme} {button} {phase} expected {lower}–{upper}px ({want}pt), measured {offsets}px")
         result[button] = samples
     return result
 
