@@ -4,6 +4,25 @@
 
 ## Local startup
 
+On an Apple-silicon Mac with the intended simulator booted, build the isolated
+sidecar project before compiling NSH. The generator uses a distinct UIKit
+placeholder and XCTest runner. It audits the built bundle identifiers and
+prints the deferred test command with parallel execution disabled.
+
+```sh
+python3 -B scripts/ui-baseline/ios-touch-trace/nsh_ios_home_xcode.py \
+  --source scripts/ui-baseline/ios-touch-trace/NSHHomeInterruptionTests.swift \
+  --output "$RUNNER_TEMP/nsh-ios-home-sidecar" --udid "$UDID" --build-for-testing
+```
+
+For the deferred command, pass the coordinator values in
+`TEST_RUNNER_NSH_HOME_PILOT_RUN_ID` and `TEST_RUNNER_NSH_HOME_PILOT_PORT`.
+Xcode strips `TEST_RUNNER_` in the runner process. The report also records
+the generated runner's App Transport Security settings. Check its actual
+loopback connection before a touch trial. The placeholder has a separate
+bundle identifier and its plist cannot affect the runner's HTTP requests.
+
+
 1. Use a booted simulator with an explicit UDID. Put the source in a small, separate Xcode UI testing target, with no automatic launch or reinstall of the NSH target app. Keep the test runner and any Xcode-required placeholder app's bundle IDs distinct from `com.longbridge.nsh.host`. Use the same simulator device instance for NSH and XCUITest. Confirm Xcode did not clone the simulator or replace the installed NSH development host.
 2. Start a host-only HTTP coordinator bound to `127.0.0.1` and reserve a fresh port and a randomly generated 32-character lowercase hex run ID. Pass them as `NSH_HOME_PILOT_PORT` and `NSH_HOME_PILOT_RUN_ID` in the *test runner* environment via the scheme/test plan or generated `xctestrun` supported by the installed Xcode. Confirm this runner can reach the loopback service before using an NSH fixture. Direct simulator network access and any local-network permission requirements need a Mac smoke test.
 3. Build the disposable target with `xcodebuild build-for-testing -scheme <sidecar> -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath <temp>`. Start the built test with `xcodebuild test-without-building -xctestrun <file> -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO -resultBundlePath <new-result>`. Restrict it to this single XCTest. Start the probe once the NSH build is ready. The probe waits up to 30 seconds for the running NSH host to be foregrounded. Verify that startup leaves the independently built NSH process and its dev-test connection intact.
