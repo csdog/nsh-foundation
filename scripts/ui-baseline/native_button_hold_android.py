@@ -103,6 +103,25 @@ def focus_before_input(device, artifact, execute, *, allow_recovery, pause=time.
     raise Unverified("Could not confirm stable NSH input focus after launcher recovery")
 
 
+def focus_after_input(artifact, device_command, window, *, pause=time.sleep):
+    for attempt in (1, 2):
+        try:
+            focus = device_command("shell", "dumpsys", "input", timeout=3)
+        except subprocess.CalledProcessError as error:
+            log = artifact(f"focus-after-error-{attempt}.log")
+            log.write_bytes(error.output or b"")
+            atomic_json(log.with_suffix(".json"), {"exit_code": error.returncode})
+            if error.returncode != 255 or attempt == 2:
+                raise
+            # Retry only the read after the real down/up and all screenshots.
+            pause(0.1)
+            continue
+        artifact("focus-after.log").write_text(focus)
+        if focused_window(focus) != window:
+            raise Unverified("The Android Button window changed during capture")
+        return attempt == 2
+
+
 def verify_gate(log, release, input_events):
     records = re.findall(r"(?m)^INSTRUMENTATION_RESULT: (\w+)=([^\r\n]*)", log)
     details = dict(records)
@@ -232,10 +251,7 @@ def capture(command, output, device, diagnostics, apk):
                     timing = verify_gate(artifact("input.log").read_text(), release, found[index:index + 2])
                     atomic_json(artifact("up.json"), {"status": "up"})
                     wait_for(artifact("released.json").is_file, child)
-                    focus = device_command("shell", "dumpsys", "input")
-                    artifact("focus-after.log").write_text(focus)
-                    if focused_window(focus) != window:
-                        raise Unverified("The Android Button window changed during capture")
+                    focus_retried = focus_after_input(artifact, device_command, window)
                     guest = device_command("logcat", "-d", "--pid", str(window["pid"]), "-b", "main",
                                            "-v", "threadtime", "-s", "nsh:W")
                     artifact("guest-pixelcopy.log").write_text(guest)
@@ -251,7 +267,8 @@ def capture(command, output, device, diagnostics, apk):
                     finished = found
                     evidence["contacts"][kind] = dict(window=window, timing=timing, before=before, held=held,
                                                        released=released, scale_y=scale,
-                                                       receipts=found[index:count], launcher_recovered=recovered)
+                                                       receipts=found[index:count], launcher_recovered=recovered,
+                                                       focus_after_retried=focus_retried)
                     atomic_json(artifact("report.json"), {"status": "captured"})
                 except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
                     for stage in ("down", "up", "report"):
