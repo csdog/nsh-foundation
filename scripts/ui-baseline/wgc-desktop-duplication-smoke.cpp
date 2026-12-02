@@ -503,6 +503,72 @@ void observe(Result& result, const std::filesystem::path& folder) {
     result.stage = "roi-readback";
 }
 
+void wait_vblank(Result& result, const std::filesystem::path& folder) {
+    if (!SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+        throw Failure{"per-monitor-DPI", E_FAIL};
+    }
+    LARGE_INTEGER frequency{};
+    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
+        throw Failure{"QueryPerformanceFrequency", E_FAIL};
+    }
+    const auto initial = target_geometry(result.hwnd, result.pid);
+    const auto selected = output_for(initial);
+    DXGI_OUTPUT_DESC output{};
+    check(selected.output->GetDesc(&output), "output-description");
+    DXGI_ADAPTER_DESC1 adapter{};
+    check(selected.adapter->GetDesc1(&adapter), "adapter-description");
+    DEVMODEW mode{};
+    mode.dmSize = static_cast<WORD>(sizeof(mode));
+    if (!EnumDisplaySettingsExW(output.DeviceName, ENUM_CURRENT_SETTINGS, &mode, 0)
+        || mode.dmDisplayFrequency <= 1) {
+        throw Failure{"wait-refresh-mode", E_FAIL};
+    }
+    result.monitor = initial.monitor;
+    result.desktop = initial.desktop;
+    result.adapter = adapter.AdapterLuid;
+    result.qpc_hz = frequency.QuadPart;
+    const auto layout = folder / "wait-layout.json";
+    const auto pending = folder / "wait-layout.partial";
+    {
+        std::ofstream file(pending);
+        file << "{\"pid\":" << result.pid << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(result.hwnd)
+             << ",\"monitor_id\":" << reinterpret_cast<std::uintptr_t>(result.monitor)
+             << ",\"adapter_luid\":[" << result.adapter.HighPart << ',' << result.adapter.LowPart
+             << "],\"qpc_hz\":" << result.qpc_hz << ",\"refresh_hz\":" << mode.dmDisplayFrequency << ",\"monitor\":";
+        write_rect(file, initial.desktop);
+        file << ",\"client\":";
+        write_rect(file, initial.client);
+        file << "}\n";
+        file.close();
+        if (!file) throw Failure{"wait-layout-write", E_FAIL};
+    }
+    std::filesystem::rename(pending, layout);
+    std::ofstream waits(folder / "wait-vblank.csv");
+    waits.exceptions(std::ios::badbit | std::ios::failbit);
+    waits << "before_qpc,after_qpc,hresult\n" << std::flush;
+    const auto start = qpc();
+    const auto stop = folder / "wait-stop";
+    for (int count = 0; !std::filesystem::exists(stop); ++count) {
+        if (count == 256 || qpc() - start > 4 * result.qpc_hz) {
+            throw Failure{"wait-coverage-limit", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
+        }
+        const auto before = qpc();
+        const auto hr = selected.output->WaitForVBlank();
+        const auto after = qpc();
+        waits << before << ',' << after << ',' << static_cast<std::uint32_t>(hr) << '\n' << std::flush;
+        if (hr != S_OK) throw Failure{"WaitForVBlank", hr};
+        if (count == 1) {
+            std::ofstream ready(folder / "wait-ready");
+            if (!ready) throw Failure{"wait-ready-write", E_FAIL};
+        }
+    }
+    if (!same_target(initial, target_geometry(result.hwnd, result.pid))) {
+        throw Failure{"geometry-changed", DXGI_ERROR_ACCESS_LOST};
+    }
+    result.status = "vblank-wait";
+    result.stage = "WaitForVBlank";
+}
+
 void write_hresult(HRESULT hr) {
     std::cout << "\"0x" << std::hex << std::setw(8) << std::setfill('0')
               << static_cast<std::uint32_t>(hr) << std::dec << "\"";
@@ -534,11 +600,14 @@ int wmain(int argc, wchar_t** argv) {
     Result result;
     try {
         const bool watching = argc == 5 && std::wstring_view(argv[1]) == L"--observe";
-        if (!watching && argc != 3 && argc != 4) throw Failure{"arguments: HWND PID [TIMEOUT_MS]", E_INVALIDARG};
+        const bool waiting = argc == 5 && std::wstring_view(argv[1]) == L"--wait-vblank";
+        if (!watching && !waiting && argc != 3 && argc != 4) throw Failure{"arguments: HWND PID [TIMEOUT_MS]", E_INVALIDARG};
+        const int handle_arg = watching || waiting ? 2 : 1;
         result.hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(
-            number(argv[watching ? 2 : 1], std::numeric_limits<std::uintptr_t>::max())));
-        result.pid = static_cast<DWORD>(number(argv[watching ? 3 : 2], std::numeric_limits<DWORD>::max()));
+            number(argv[handle_arg], std::numeric_limits<std::uintptr_t>::max())));
+        result.pid = static_cast<DWORD>(number(argv[handle_arg + 1], std::numeric_limits<DWORD>::max()));
         if (watching) observe(result, argv[4]);
+        else if (waiting) wait_vblank(result, argv[4]);
         else capture(result, argc == 4 ? static_cast<UINT>(number(argv[3], 2000)) : 1000);
     } catch (const Failure& error) {
         result.stage = error.stage;
@@ -554,6 +623,7 @@ int wmain(int argc, wchar_t** argv) {
         std::cerr << error.what() << '\n';
     }
     report(result);
-    if (result.image_observed || std::string_view(result.status) == "desktop-stream") return 0;
+    if (result.image_observed || std::string_view(result.status) == "desktop-stream"
+        || std::string_view(result.status) == "vblank-wait") return 0;
     return std::string_view(result.status) == "timeout" || std::string_view(result.status) == "pointer-only" ? 2 : 1;
 }

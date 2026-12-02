@@ -117,3 +117,14 @@ phase residual of one quarter refresh between real desktop output and
 the DWM vblank lattice. A passing preflight supports testing input at
 phase fractions 1/4 and 3/4 in a later native run. A failure marks
 phase feasibility unverified. The Sheet pixel gate remains 0.5%.
+
+Use `device=dxgi-vblank-preflight` for an independent test of
+`IDXGIOutput::WaitForVBlank`. The same control and ROI pixels are
+recorded. The wait child verifies the same HWND, output geometry,
+adapter LUID and QPC frequency as Desktop Duplication. The active
+display mode supplies the nominal period. At least eight real color
+states must fall within one quarter refresh of observed wait returns,
+with no fitted phase offset, immediate-return or missing-refresh waits.
+The child is bounded by 256 calls and four seconds, and the harness
+can terminate a blocked call. The raw wait logs and result are under
+`target/ui-motion/windows/wait-vblank-preflight/`.
