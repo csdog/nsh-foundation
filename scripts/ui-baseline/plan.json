@@ -18,8 +18,10 @@
     {"name": "switch-disabled", "component": "switch", "variant": "disabled", "state": "initial", "preview": "Disabled"},
     {"name": "button-held", "component": "button", "variant": "default", "preview": "Button composition"}
   ],
-  "alignment_components": ["button", "tabs", "popover", "dialog", "dropdown-menu", "checkbox", "input", "select"],
+  "alignment_components": ["button", "tabs", "popover", "dialog", "dropdown-menu", "checkbox", "input", "select", "switch"],
   "alignment_cases": [
+    {"name": "switch-focus", "component": "switch", "variant": "default", "state": "keyboard-focused", "preview": "Switch demo", "platforms": ["linux", "windows"]},
+    {"name": "switch-disabled", "component": "switch", "variant": "disabled", "state": "initial", "preview": "Disabled", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "button-activated", "component": "button", "variant": "default", "preview": "Button composition"},
     {"name": "button-disabled", "component": "button", "variant": "default", "preview": "Default"},
     {"name": "tabs-analytics", "component": "tabs", "variant": "demo", "preview": "Tabs demo"},
