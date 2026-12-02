@@ -129,16 +129,16 @@ def host_identity(resolved):
 def check_junit(path, modes=MODES):
     root = ET.parse(path).getroot()
     if root.tag != "testsuites" or len(root) != 1 or root[0].tag != "testsuite":
-        raise ValueError("Expected one native JUnit suite for the paired pilot")
-    counts = {"tests": "2", "failures": "0", "errors": "0", "skipped": "0"}
+        raise ValueError("Expected one native JUnit suite for the diagnostic")
+    counts = {"tests": str(len(modes)), "failures": "0", "errors": "0", "skipped": "0"}
     suite = root[0]
     if not all(root.get(key) == suite.get(key) == value for key, value in counts.items()):
-        raise ValueError("The native JUnit suite did not positively pass both cases")
+        raise ValueError("The native JUnit suite did not pass every configured case")
     expected = {f"ios-carousel-touch-{mode}" for mode in modes}
-    if len(suite) != 2 or {case.get("name") for case in suite} != expected or any(
+    if len(suite) != len(modes) or {case.get("name") for case in suite} != expected or any(
         case.tag != "testcase" or len(case) for case in suite
     ):
-        raise ValueError("The JUnit result lacks the two clean diagnostic cases")
+        raise ValueError("The JUnit result lacks the configured clean diagnostic cases")
 
 
 class Harness:

@@ -15,6 +15,9 @@ the published nsh-platform-ios-0.7.0 crate are required.
     python3 -B "$scope/prepare_host.py" --archive "$crate" --project "$PWD" --foreground-pan -- \
       python3 -B "$scope/foreground_pan_witness.py" --project "$PWD" --udid "$udid" --output "$out"
 
+The diagnostic branch can run the same capture with `ui-baseline.yml` using
+`platform=ios`, `mode=motion` and `case=carousel-foreground-pan-diagnostic`.
+
 The test uses its regular dragAndHold to move the real stock scroll view.
 After the held screenshot bytes have been read, an opt-in simulator hook asks
 UIKit to disable that same active pan. The hook traces the genuine target
@@ -27,5 +30,7 @@ the stock pan's real cancelled action during that contact, unchanged scene and
 view identities, and restored offsets before cleanup. It checks original MOV
 PTS and matches the native rail before, held, at two distinct points returning,
 and at rest. It keeps the UIKit observation clock and MOV PTS independent.
-A missing callback, stationary or jumping rail, obscured crop, early lift, or
-missing original frame stays unverified. The capture is diagnostic evidence.
+This verifies the ordered original samples. A measured cancellation-to-recoil
+interval or a complete presentation cadence would require independent clock
+alignment. A missing callback, missing recoil poses, obscured samples, or early
+lift stays unverified.

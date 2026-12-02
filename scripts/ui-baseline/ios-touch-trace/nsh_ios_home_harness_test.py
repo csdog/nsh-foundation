@@ -163,8 +163,14 @@ class HarnessContract(unittest.TestCase):
         junit.write_text(value)
         harness.check_junit(junit)
         junit.write_text(value.replace(counts, counts.replace('tests="2"', 'tests="1"'), 1))
-        with self.assertRaisesRegex(ValueError, "both cases"):
+        with self.assertRaisesRegex(ValueError, "every configured case"):
             harness.check_junit(junit)
+        single = value.replace('tests="2"', 'tests="1"').replace(
+            cases, '<testcase name="ios-carousel-touch-foreground-pan"/>')
+        junit.write_text(single)
+        harness.check_junit(junit, ("foreground-pan",))
+        with self.assertRaisesRegex(ValueError, "configured clean diagnostic cases"):
+            harness.check_junit(junit, ("up",))
         frames = [{"pts_time": str(i), "best_effort_timestamp_time": str(i)} for i in range(4)]
         raw = json.dumps({"frames": frames}).encode()
         with patch.object(harness.subprocess, "check_output", return_value=raw):

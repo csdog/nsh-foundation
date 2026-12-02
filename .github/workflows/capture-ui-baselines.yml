@@ -38,7 +38,7 @@ jobs:
   baseline:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
-    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'carousel-home-diagnostic' && 80) || 45 }}
+    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion' && (inputs.case == 'carousel-home-diagnostic' || inputs.case == 'carousel-foreground-pan-diagnostic') && 80) || 45 }}
     steps:
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
@@ -177,9 +177,13 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
       - name: Prepare the iOS simulator toolchain
         if: inputs.platform == 'ios'
+        env:
+          MOTION_CASE: ${{ inputs.case }}
         run: |
           rustup target add aarch64-apple-ios-sim
-          xcrun simctl list devices booted available
+          if [[ "$MOTION_CASE" != carousel-foreground-pan-diagnostic ]]; then
+            xcrun simctl list devices booted available
+          fi
       - name: Capture the standalone native fixture
         if: inputs.platform != 'web' && inputs.mode == 'visual-fixture'
         shell: bash
@@ -343,6 +347,10 @@ jobs:
             ios)
               if [[ "$MOTION_CASE" == carousel-home-diagnostic ]]; then
                 exec bash scripts/ui-baseline/ios-touch-trace/run-sidecar.sh carousel-home-diagnostic \
+                  "${MOTION_DEVICE:-iPhone 16 Pro Max}" target/ui-motion/ios
+              fi
+              if [[ "$MOTION_CASE" == carousel-foreground-pan-diagnostic && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+                exec bash scripts/ui-baseline/ios-touch-trace/run-sidecar.sh carousel-foreground-pan-diagnostic \
                   "${MOTION_DEVICE:-iPhone 16 Pro Max}" target/ui-motion/ios
               fi
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then

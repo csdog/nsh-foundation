@@ -97,7 +97,7 @@ def visible_return(before, held, restored, frames, held_shift):
     trajectory = poses[hold:end + 1]
     require(all(offset is not None for offset in poses[start:end + 1])
             and all(a >= b - 2 for a, b in zip(trajectory, trajectory[1:])),
-            "The original rail is obscured or the return is not continuous")
+            "Original frames obscure the rail or contradict an ordered return")
     interior = [i for i in range(hold + 1, end) if 2 < poses[i] < held_shift - 2]
     require(interior and max(poses[i] for i in interior) - min(poses[i] for i in interior) >= 2,
             "Original MOV has fewer than two distinct recoil poses")
@@ -189,7 +189,7 @@ def main():
         require(harness.nsh.wait(timeout=30) == 0, "The foreground native fixture failed")
         check_junit(harness.junit, (MODE,))
         report["original_recoil_pts"] = verify_movie(trial.folder, rect, shift, trial.geometry[-1])
-        report["status"] = "foreground-pan-rebound-verified"
+        report["status"] = "foreground-pan-rebound-observed"
     except (OSError, ValueError, TypeError, KeyError, ArithmeticError, ElementTree.ParseError,
             subprocess.SubprocessError, PendingEvidence, KeyboardInterrupt) as error:
         report["reason"] = str(error) or type(error).__name__
@@ -200,7 +200,7 @@ def main():
             report["status"] = "unverified"
         publish_file(output / "report.json", json.dumps(report, indent=2).encode())
         print(json.dumps(report, indent=2))
-    return 0 if report["status"] == "foreground-pan-rebound-verified" else 2
+    return 0 if report["status"] == "foreground-pan-rebound-observed" else 2
 
 
 if __name__ == "__main__":
