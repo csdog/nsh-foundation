@@ -160,3 +160,22 @@ This diagnostic uses the existing input trace and has no DXGI phase schedule.
 
 To run the portable state tests, use
 `python -B scripts/ui-baseline/windows-sheet-timing/test_press_ownership.py <archive>`.
+
+### Single close targeted from an output wake
+
+`--sheet-phase-close --owned-native-deadline SECONDS` stages one held 800 ms
+trial using the owned native input mode. It requires an accepted WGC open
+checkpoint and agreement with the independent Desktop Duplication observer's
+window, output geometry and QPC. The test host then finds that exact monitor
+and adapter LUID and observes raw DXGI waits off the UI thread.
+
+After the original Down hold, it considers the first healthy successful wake
+within four output periods. The wake must still be latest and be received
+within one eighth of one period. The owning UI callback and the actual Press
+dispatch both require the same wake and a QPC within one eighth of one period
+of the half-period target. A rejected or late candidate cannot rearm.
+
+The diagnostic keeps the static `phase-input.json`, original `phase-native.json`
+wake and dispatch times, and the existing raw WGC/DD streams. Its result stays
+unverified until independent raw display matching is available. Exit code 2
+marks that disposition when the underlying capture otherwise succeeded.

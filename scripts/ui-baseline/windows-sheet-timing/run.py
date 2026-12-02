@@ -22,7 +22,7 @@ PACKAGE = f"{CRATE}-{VERSION}"
 NSH_REV = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
 BASE = "b48883a979431b4b9bf23f1b936e39a362e3bffb"
 ARCHIVE_SHA = "021898e353b95ab66c13664bea74fe9e0de40af2bced920d5ccebc5902880cba"
-PATCH_SHA = "6bcc50985dfd4f0cd24c69a5d766cb9af9cc5d5dff89eadafc88f29720842fb1"
+PATCH_SHA = "fa02576061e365fd8793145ff2d6a676c9499ff0a28f3db8684a5a85bc71aa88"
 TARGET = "x86_64-pc-windows-msvc"
 PATCH = Path(__file__).with_name("nsh-0.7.0-sheet-timing.patch")
 
@@ -237,13 +237,18 @@ def main():
                         help="Observe native Sheet close input on the held window without scheduling it")
     parser.add_argument("--sheet-press-ownership", action="store_true",
                         help="Require the captured close pointer to own its queued release")
+    parser.add_argument("--sheet-phase-close", action="store_true",
+                        help="Observe one close targeted from the actual held output DXGI wake")
     parser.add_argument("--owned-native-deadline", type=int, metavar="SECONDS")
     parser.add_argument("--foundation-revision")
     for name in ("probe", "presentmon", "desktop-duplication-stream"):
         parser.add_argument(f"--{name}", type=Path)
     args = parser.parse_args()
-    if args.sheet_press_ownership and not args.check and (args.owned_native_deadline or 0) <= 0:
-        parser.error("--sheet-press-ownership requires --owned-native-deadline")
+    if args.sheet_phase_close and args.sheet_scheduler:
+        parser.error("--sheet-phase-close uses its own single held trial")
+    own_press = args.sheet_press_ownership or args.sheet_phase_close
+    if own_press and not args.check and (args.owned_native_deadline or 0) <= 0:
+        parser.error("The owned Sheet press requires --owned-native-deadline")
     with TemporaryDirectory(prefix="nsh-sheet-renderer-") as private:
         crate = source(args.archive, Path(private).resolve())
         if args.check:
@@ -263,19 +268,23 @@ def main():
         artifacts = folder / "renderer-timing"
         artifacts.mkdir(parents=True)
         env = {**os.environ, "NSH_WINDOWS_SHEET_TIMING_DIR": str(artifacts)}
-        for key in ("NSH_WINDOWS_SHEET_PRESS_RECEIPT", "NSH_WINDOWS_SHEET_PRESS_OWNERSHIP"):
+        for key in ("NSH_WINDOWS_SHEET_PRESS_RECEIPT", "NSH_WINDOWS_SHEET_PRESS_OWNERSHIP", "NSH_WINDOWS_SHEET_PHASE_DIR"):
             env.pop(key, None)
-        observe_press = args.sheet_press_receipt or args.sheet_press_ownership
+        observe_press = args.sheet_press_receipt or own_press
         if observe_press:
             env["NSH_WINDOWS_SHEET_PRESS_RECEIPT"] = "1"
-        if args.sheet_press_ownership:
+        if own_press:
             env["NSH_WINDOWS_SHEET_PRESS_OWNERSHIP"] = "1"
+        if args.sheet_phase_close:
+            env["NSH_WINDOWS_SHEET_PHASE_DIR"] = str(artifacts)
         command = [sys.executable, str(Path(__file__).resolve().parents[1] / "wgc_sheet_probe.py"),
                    "--probe", str(args.probe.resolve(strict=True)), "--presentmon", str(args.presentmon.resolve(strict=True)),
                    "--desktop-duplication-stream", str(args.desktop_duplication_stream.resolve(strict=True)),
                    "--motion", "--held-desktop"]
         if args.sheet_scheduler:
             command.append("--sheet-scheduler")
+        if args.sheet_phase_close:
+            command.append("--sheet-phase-close")
         if args.owned_native_deadline is not None:
             command.extend(["--owned-native-deadline", str(args.owned_native_deadline)])
         state = {"source": head, "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA, "trials": {}}
@@ -291,7 +300,7 @@ def main():
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 state["build_provenance_failure"] = str(error)
 
-        for trial in (("800ms",) if args.sheet_scheduler else ("800ms", "800-repeat")):
+        for trial in (("800ms",) if args.sheet_scheduler or args.sheet_phase_close else ("800ms", "800-repeat")):
             attempt = folder / "presentmon-trials" / trial / "sheet"
             try:
                 state["trials"][trial] = bind_trial(artifacts, attempt, press_receipt=observe_press)
@@ -303,7 +312,12 @@ def main():
             except (OSError, ValueError, KeyError) as error:
                 state["scheduler"] = {"status": "unverified", "reason": str(error)}
         state["capture_exit"] = result.returncode
+        if args.sheet_phase_close:
+            state["phase_close"] = {"status": "unverified", "reason": "Independent raw display matching required",
+                                    "input": "phase-input.json", "native": "phase-native.json"}
         (artifacts / "report.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+        if args.sheet_phase_close:
+            return result.returncode or 2
         return result.returncode or int("resolved_renderer" not in state or any(
             row["status"] != "same-window-timing" for row in state["trials"].values()))
 

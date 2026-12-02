@@ -7,6 +7,7 @@ from dataclasses import replace
 from functools import partial
 import gzip
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -185,8 +186,20 @@ def finish_scheduler(scheduler):
         print(f"Windows scheduling evidence could not be written: {error}", file=sys.stderr)
 
 
+def write_phase_input(path, desktop, frame):
+    fields = ("pid", "hwnd", "qpc_hz")
+    geometry = ("monitor_id", "monitor", "client")
+    if not desktop or any(desktop[key] != frame[key] for key in fields) or any(
+            desktop[key] != frame["geometry"][key] for key in geometry):
+        raise ValueError("Sheet phase input requires the same held WGC and Desktop Duplication output")
+    layout = {key: desktop[key] for key in (*fields, *geometry, "adapter_luid")}
+    layout["source"] = revision(ROOT)
+    with path.open("x", encoding="utf-8") as file:
+        json.dump(layout, file, indent=2)
+
+
 def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None, *,
-                  desktop_smoke=None, desktop_stream=None, held_display=None, scheduler=None):
+                  desktop_smoke=None, desktop_stream=None, held_display=None, scheduler=None, phase_input=None):
     acknowledgements = acknowledgements_for(close_wait)
     rows = []
     boundaries = []
@@ -234,6 +247,9 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                     first_geometry = verify_held_frame(info, held_display, first_geometry)
                 if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
                     raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
+                if phase_input is not None and phase == "open":
+                    info = json.loads((folder / "open-frame.json").read_text(encoding="utf-8"))
+                    write_phase_input(phase_input, getattr(desktop, "layout", None), info)
                 rows.append((phase, window, presented, difference))
             except Exception:
                 boundaries.append((phase, observed, time.perf_counter_ns(), "failed"))
@@ -350,9 +366,9 @@ def prepare_output(folder):
 
 
 def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None, held_display=None,
-                         scheduler=False, native_deadline=None):
+                         scheduler=False, native_deadline=None, phase_input=None):
     route = next(route for route in cases() if route.name == "sheet")
-    delays = (800,) if scheduler else (CLOSE_WAITS if presentmon is None else (800, "800-repeat"))
+    delays = (800,) if scheduler or phase_input else (CLOSE_WAITS if presentmon is None else (800, "800-repeat"))
     batch = folder / ("close-trials" if presentmon is None else "presentmon-trials")
     trials = [batch / (f"{delay}ms" if isinstance(delay, int) else delay) / "sheet"
               for delay in delays]
@@ -392,7 +408,8 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
                     rows = capture_trial(probe, output, title, True, running, delay, trials[i + 1:],
                                          collectors.get(output), desktop_smoke=desktop_smoke if i == 0 else None,
                                          desktop_stream=desktop_stream if i == 0 else None,
-                                         held_display=held_display, scheduler=Scheduler(output) if scheduler else None)
+                                         held_display=held_display, scheduler=Scheduler(output) if scheduler else None,
+                                         phase_input=phase_input)
                     window = rows[0][1]
                     if window in windows:
                         raise RuntimeError("Native Sheet trials reused the same compositor window")
@@ -454,7 +471,7 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
     if collectors:
         report.extend(["", "Each ETW session requires a successful DXGI control before WGC begins capturing the Sheet.",
                        "The fixed 800 ms trial must observe attributed submissions. Display cadence remains unverified."
-                       if scheduler else "Both 800 ms trials use the same DXGI submit tracing. Each must observe attributed"
+                       if scheduler or phase_input else "Both 800 ms trials use the same DXGI submit tracing. Each must observe attributed"
                        "\nsubmissions. Display cadence remains unverified.",
                        "Windows can share a host PID. Attributed submissions are limited to each window's measured",
                        "QPC range. Multiple swap chains within that range leave the result unverified."])
@@ -483,7 +500,13 @@ def main():
                         help="Collect named WPR scheduling evidence over one 800 ms held-desktop cycle")
     parser.add_argument("--owned-native-deadline", type=int, metavar="SECONDS",
                         help="Own and bound the native test CLI process tree on the held Windows desktop")
+    parser.add_argument("--sheet-phase-close", action="store_true",
+                        help="Observe one held close with the opt-in native phase probe")
     args = parser.parse_args()
+    phase_dir = os.environ.get("NSH_WINDOWS_SHEET_PHASE_DIR")
+    if args.sheet_phase_close and (not phase_dir or not args.held_desktop
+                                   or args.owned_native_deadline is None or args.sheet_scheduler):
+        parser.error("--sheet-phase-close requires the patched held-host runner and its owned native deadline")
     if args.owned_native_deadline is not None and (not args.held_desktop or args.owned_native_deadline <= 0):
         parser.error("--owned-native-deadline requires --held-desktop and a positive deadline")
     if args.sheet_scheduler and not args.held_desktop:
@@ -518,7 +541,8 @@ def main():
         with held_desktop(probe, folder) as display:
             capture_close_trials(probe, folder, title, args.presentmon,
                                  desktop_stream=args.desktop_duplication_stream, held_display=display,
-                                 scheduler=args.sheet_scheduler, native_deadline=args.owned_native_deadline)
+                                 scheduler=args.sheet_scheduler, native_deadline=args.owned_native_deadline,
+                                 phase_input=Path(phase_dir) / "phase-input.json" if args.sheet_phase_close else None)
         return
     if args.close_trials or args.presentmon is not None:
         capture_close_trials(probe, folder, title, args.presentmon,

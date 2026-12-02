@@ -17,6 +17,7 @@ if __name__ == "__main__":
         folder = Path(temporary).resolve()
         crate = source(args.archive, folder)
         runner = folder / ("ownership.exe" if os.name == "nt" else "ownership")
-        subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                        str(crate / "src/sheet_press_owner.rs"), "-o", str(runner)], check=True)
-        subprocess.run([str(runner)], check=True)
+        for name in ("sheet_press_owner", "sheet_phase_math"):
+            subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                            str(crate / "src" / f"{name}.rs"), "-o", str(runner)], check=True)
+            subprocess.run([str(runner)], check=True)
