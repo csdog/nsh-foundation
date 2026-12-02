@@ -1,6 +1,7 @@
 """Retain the original Android Drawer diagnostic recording and its recorder lifetime."""
 
 import json
+import os
 import re
 import select
 from shlex import join, quote
@@ -9,7 +10,44 @@ import time
 
 
 TAIL_SECONDS = 3
+# The native fixture waits 30 seconds after its settled PNG. Leave time for
+# observing that PNG, publishing the archive marker and the fixture polling it.
+ARCHIVE_SECONDS = 26
 ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
+
+
+class DrawerArchiveDeadline:
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.deadline = None
+
+    def start(self):
+        if self.deadline is None:
+            self.deadline = self.clock() + ARCHIVE_SECONDS
+        return self.deadline
+
+    def timeout(self, phase, maximum):
+        remaining = self.start() - self.clock()
+        if remaining <= 0:
+            raise RuntimeError(f"Drawer archive deadline reached before {phase}")
+        return min(maximum, remaining)
+
+
+def read_pid(stream, *, clock=time.monotonic):
+    deadline = clock() + 5
+    line = b""
+    while b"\n" not in line and len(line) < 12:
+        remaining = deadline - clock()
+        if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
+            raise RuntimeError("Android Drawer recorder did not report a complete PID within five seconds")
+        chunk = os.read(stream.fileno(), 12 - len(line))
+        if not chunk:
+            break
+        line += chunk
+    match = re.fullmatch(rb"([0-9]{1,10})\r?\n", line)
+    if match is None or not 1 < int(match[1]) < 1 << 31:
+        raise RuntimeError("Android Drawer recorder did not report a safe PID")
+    return int(match[1])
 
 
 def wait_tail(recorder, capture, *, clock=time.monotonic, pause=time.sleep):
@@ -39,7 +77,7 @@ def stop_command(pid, command):
             f"kill -2 {pid}")
 
 
-def record_drawer(adb, raw, remote, capture, on_started, wait_for_end, errors):
+def record_drawer(adb, raw, remote, capture, on_started, wait_for_end, errors, archive):
     recorder_log = raw.with_name("recorder-process.json")
     command = ["screenrecord", "--verbose", "--time-limit", "40", remote]
     evidence = {"remote_path": remote, "tail_seconds": TAIL_SECONDS, "host_launch_monotonic_ns": time.monotonic_ns()}
@@ -49,20 +87,16 @@ def record_drawer(adb, raw, remote, capture, on_started, wait_for_end, errors):
         recorder = subprocess.Popen(
             [*adb, "shell", "echo $$; printf 'Guest recorder launch /proc/uptime: ' >&2; "
              f"cat /proc/uptime >&2; exec {join(command)} >&2"],
-            stdout=subprocess.PIPE, stderr=errors, text=True,
+            stdout=subprocess.PIPE, stderr=errors, bufsize=0,
         )
-        if not select.select([recorder.stdout], [], [], 5)[0]:
-            raise RuntimeError("Android Drawer recorder did not report its PID")
-        reported = recorder.stdout.readline().strip()
-        if not re.fullmatch(r"[0-9]{1,10}", reported) or not 1 < int(reported) < 1 << 31:
-            raise RuntimeError("Android Drawer recorder did not report a safe PID")
-        pid = int(reported)
+        pid = read_pid(recorder.stdout)
         evidence["guest_recorder_pid"] = pid
         on_started()
         settled = raw.with_name("settled.png")
         wait_for_end(recorder, capture, settled, 40)
         if not settled.is_file():
             raise RuntimeError("Android Drawer never produced an original settled window PNG")
+        archive.start()
         evidence["settled_png_host_mtime_ns"] = settled.stat().st_mtime_ns
         evidence["host_settled_observed_monotonic_ns"] = time.monotonic_ns()
         wait_tail(recorder, capture)
@@ -70,6 +104,7 @@ def record_drawer(adb, raw, remote, capture, on_started, wait_for_end, errors):
     except ERRORS as error:
         failures.append(str(error))
     finally:
+        evidence["host_archive_deadline_monotonic_s"] = archive.start()
         if recorder is not None:
             evidence["recorder_status_before_stop"] = recorder.poll()
             try:
@@ -78,20 +113,22 @@ def record_drawer(adb, raw, remote, capture, on_started, wait_for_end, errors):
                 elif pid is not None:
                     evidence["host_sigint_requested_monotonic_ns"] = time.monotonic_ns()
                     subprocess.run([*adb, "shell", stop_command(pid, command)], check=True,
-                                   stdout=errors, stderr=errors, timeout=5)
+                                   stdout=errors, stderr=errors, timeout=archive.timeout("recorder stop", 5))
                 else:
                     recorder.terminate()
             except ERRORS as error:
                 failures.append(f"Could not stop the owned Drawer recorder: {error}")
             try:
-                evidence["recorder_exit_status"] = recorder.wait(timeout=15)
+                evidence["recorder_exit_status"] = recorder.wait(timeout=archive.timeout("recorder finalize", 12))
                 if evidence["recorder_exit_status"]:
                     failures.append("Android Drawer recorder did not exit cleanly")
-            except subprocess.TimeoutExpired:
-                failures.append("Android Drawer recorder did not finalize within 15 seconds")
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                failures.append(f"Android Drawer recorder did not finalize: {error}")
                 try:
                     recorder.kill()
-                    evidence["recorder_exit_status"] = recorder.wait(timeout=3)
+                    # Kill/reap only the direct adb client, even when the guest
+                    # or transport is slow. Leave it no further archive budget.
+                    evidence["recorder_exit_status"] = recorder.wait(timeout=0.1)
                 except ERRORS as error:
                     failures.append(str(error))
             except OSError as error:
@@ -102,12 +139,16 @@ def record_drawer(adb, raw, remote, capture, on_started, wait_for_end, errors):
     # Preserve the original remote bytes even when the drawer motion or recorder
     # failed. Only remove the remote after a clean local copy and recorder exit.
     try:
-        subprocess.run([*adb, "pull", remote, str(raw)], check=True, stderr=errors, timeout=10)
-        if not raw.is_file() or not raw.stat().st_size:
+        partial = raw.with_suffix(".mp4.partial")
+        subprocess.run([*adb, "pull", remote, str(partial)], check=True, stderr=errors,
+                       timeout=archive.timeout("original MP4 pull", 10))
+        if not partial.is_file() or not partial.stat().st_size:
             raise RuntimeError("Android Drawer recorder did not produce an original MP4")
+        partial.replace(raw)
         evidence["original_mp4_bytes"] = raw.stat().st_size
         if not failures:
-            subprocess.run([*adb, "shell", "rm", remote], check=True, stderr=errors, timeout=10)
+            subprocess.run([*adb, "shell", "rm", remote], check=True, stderr=errors,
+                           timeout=archive.timeout("recorder cleanup", 2))
     except ERRORS as error:
         failures.append(f"Could not archive the Drawer recording: {error}")
     evidence["failures"] = failures

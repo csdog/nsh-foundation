@@ -350,7 +350,7 @@ def record_ios(device, folder, capture, raw, recording_end):
 
 
 def record(platform, device, folder, capture, *, on_started=None, recover_obscured=None, adb_log=None,
-           drawer_tail=False):
+           drawer_archive=None):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
@@ -377,10 +377,10 @@ def record(platform, device, folder, capture, *, on_started=None, recover_obscur
                 (folder / "display.png").write_bytes(display)
                 require_visible(reference, [comparable(BytesIO(display))], "ready")
             start = time.time()
-            if drawer_tail:
+            if drawer_archive is not None:
                 from android_drawer_recorder import record_drawer
 
-                record_drawer(adb, raw, remote, capture, on_started, wait_for_recording_end, errors)
+                record_drawer(adb, raw, remote, capture, on_started, wait_for_recording_end, errors, drawer_archive)
                 return raw, start
             recorder = subprocess.Popen(
                 [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],

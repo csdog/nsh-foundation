@@ -13,6 +13,7 @@ import time
 
 from PIL import Image
 
+from android_drawer_recorder import DrawerArchiveDeadline
 from run import ROOT
 
 
@@ -271,18 +272,27 @@ def inject(adb, folder, runner, status, traces, failures, component):
         status.write_text(outcome)
 
 
-def collect_trace(adb, remote, folder, deadline, failures, *, archive_errors=False):
-    time.sleep(max(0, deadline - time.monotonic()))
+def collect_trace(adb, remote, folder, deadline, failures, *, archive=None):
     trace = folder / "input.pftrace"
     try:
-        if archive_errors:
-            adb_archive(adb, folder / "trace-pull.log", "pull", remote, str(trace))
+        delay = max(0, deadline - time.monotonic())
+        if archive is not None and deadline >= archive.start():
+            raise RuntimeError("Perfetto cannot finalize before the Drawer archive deadline")
+        time.sleep(delay)
+        if archive is not None:
+            partial = trace.with_suffix(".pftrace.partial")
+            adb_archive(adb, folder / "trace-pull.log", "pull", remote, str(partial),
+                        timeout=archive.timeout("Perfetto trace pull", 5))
+            if not partial.stat().st_size:
+                raise RuntimeError("Empty Perfetto trace")
+            partial.replace(trace)
         else:
             adb_output(adb, "pull", remote, str(trace))
-        if not trace.stat().st_size:
-            raise RuntimeError("Empty Perfetto trace")
-        if archive_errors:
-            adb_archive(adb, folder / "trace-cleanup.log", "shell", "rm", remote)
+            if not trace.stat().st_size:
+                raise RuntimeError("Empty Perfetto trace")
+        if archive is not None:
+            adb_archive(adb, folder / "trace-cleanup.log", "shell", "rm", remote,
+                        timeout=archive.timeout("Perfetto trace cleanup", 2))
         else:
             adb_output(adb, "shell", "rm", remote)
     except ERRORS as error:
@@ -308,6 +318,7 @@ def capture_probe(device, output, record, source, component="carousel"):
         marker.unlink(missing_ok=True)
     failures = []
     traces = {}
+    drawer_budgets = {}
     runner = None
     runner_log = root / "native-test.log"
     recovery_available = True
@@ -340,9 +351,13 @@ def capture_probe(device, output, record, source, component="carousel"):
             folder = root / trial
             previous_failures = len(failures)
             raw = None
+            archive = DrawerArchiveDeadline() if drawer else None
+            if archive is not None:
+                drawer_budgets[folder] = archive
             try:
                 wait_for_file(folder / "ready.png", runner, 45)
-                options = ({"recover_obscured": recover_obscured, "adb_log": folder / "recorder-adb.log", "drawer_tail": True}
+                options = ({"recover_obscured": recover_obscured, "adb_log": folder / "recorder-adb.log",
+                            "drawer_archive": archive}
                            if drawer else {})
                 raw, _ = record("android", device, folder, runner,
                                 on_started=lambda: inject(adb, folder, runner, status, traces, failures, component),
@@ -350,14 +365,21 @@ def capture_probe(device, output, record, source, component="carousel"):
             except ERRORS as error:
                 status.write_text("unavailable")
                 failures.append(f"{trial} video collection failed ({error})")
+                if archive is not None:
+                    archive.start()
                 if drawer and (folder / "gesture.mp4").is_file():
                     raw = folder / "gesture.mp4"
             if raw is not None:
                 try:
-                    with (folder / "video-pts.json").open("wb") as timestamps:
+                    final_pts = folder / "video-pts.json"
+                    pts = final_pts.with_suffix(".json.partial") if drawer else final_pts
+                    timeout = archive.timeout("original PTS extraction", 10) if drawer else 10
+                    with pts.open("wb") as timestamps:
                         subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                         "frame=best_effort_timestamp_time", "-of", "json", str(raw)],
-                                       stdout=timestamps, check=True, timeout=10)
+                                       stdout=timestamps, check=True, timeout=timeout)
+                    if drawer:
+                        pts.replace(final_pts)
                 except ERRORS as error:
                     status.write_text("unavailable")
                     failures.append(f"{trial} video collection failed ({error})")
@@ -366,7 +388,11 @@ def capture_probe(device, output, record, source, component="carousel"):
                 trace_ready = False
                 for remote in pending:
                     _, deadline = traces.pop(remote)
-                    trace_ready = collect_trace(adb, remote, folder, deadline, failures, archive_errors=True)
+                    trace_ready = collect_trace(adb, remote, folder, deadline, failures, archive=archive)
+                try:
+                    archive.timeout("archive acknowledgement", 1)
+                except RuntimeError as error:
+                    failures.append(f"{trial} {error}")
                 archived = trace_ready and len(failures) == previous_failures
                 archives[trial].write_text("archived" if archived else "unavailable")
                 if not archived:
@@ -394,7 +420,7 @@ def capture_probe(device, output, record, source, component="carousel"):
         for marker in markers:
             marker.unlink(missing_ok=True)
     for remote, (folder, deadline) in traces.items():
-        collect_trace(adb, remote, folder, deadline, failures, archive_errors=drawer)
+        collect_trace(adb, remote, folder, deadline, failures, archive=drawer_budgets.get(folder))
     visual_evidence = ("For Drawer, confirm the held display timestamp falls between the last MOVE and terminal event. "
                        "Match the displaced panel to the video, verify return to the open pose after CANCEL, "
                        "dismissal after UP and unchanged panel during no-MOVE.")

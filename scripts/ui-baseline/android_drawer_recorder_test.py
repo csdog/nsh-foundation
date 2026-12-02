@@ -1,7 +1,8 @@
 """Exercise the Drawer recorder without a device."""
 
-from io import StringIO
+from io import BytesIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import subprocess
@@ -12,6 +13,19 @@ import android_drawer_recorder as drawer
 
 
 class DrawerRecorderTest(unittest.TestCase):
+    def test_pid_requires_a_complete_bounded_line(self):
+        read, write = os.pipe()
+        with open(read, "rb", buffering=0) as pipe, open(write, "wb", buffering=0) as writer:
+            writer.write(b"34")
+            with patch.object(drawer.select, "select", side_effect=[([pipe], [], []), ([], [], [])]):
+                with self.assertRaisesRegex(RuntimeError, "complete PID"):
+                    drawer.read_pid(pipe)
+            writer.write(b"345\r\n")
+            self.assertEqual(drawer.read_pid(pipe), 345)
+            writer.write(b"123456789012")
+            with self.assertRaisesRegex(RuntimeError, "safe PID"):
+                drawer.read_pid(pipe)
+
     def test_tail_waits_full_three_seconds_and_rejects_early_exit(self):
         time = 50.0
         recorder = Mock()
@@ -52,7 +66,7 @@ class DrawerRecorderTest(unittest.TestCase):
                 folder = Path(directory)
                 raw = folder / "gesture.mp4"
                 recorder = Mock()
-                recorder.stdout = StringIO("345\n")
+                recorder.stdout = BytesIO(b"345\n")
                 recorder.poll.return_value = None
                 recorder.wait.return_value = 0
                 capture = Mock()
@@ -61,7 +75,7 @@ class DrawerRecorderTest(unittest.TestCase):
                 def run(args, **options):
                     if args[1] == "pull":
                         operations.append("pull")
-                        raw.write_bytes(b"untouched original")
+                        Path(args[-1]).write_bytes(b"untouched original")
                     elif args[-1].startswith("expected="):
                         operations.append("stop")
                     elif args[1:3] == ["shell", "rm"]:
@@ -85,11 +99,11 @@ class DrawerRecorderTest(unittest.TestCase):
 
                 def record():
                     drawer.record_drawer(["adb"], raw, "/sdcard/our-trial.mp4", capture,
-                                         lambda: operations.append("input"), settle, None)
+                                         lambda: operations.append("input"), settle, None, drawer.DrawerArchiveDeadline())
 
                 with (patch.object(drawer.subprocess, "Popen", return_value=recorder),
                       patch.object(drawer.subprocess, "run", side_effect=run),
-                      patch.object(drawer.select, "select", return_value=([recorder.stdout], [], [])),
+                      patch.object(drawer, "read_pid", return_value=345),
                       patch.object(drawer, "wait_tail", side_effect=tail)):
                     if early:
                         with self.assertRaisesRegex(RuntimeError, "exited early"):
@@ -104,6 +118,52 @@ class DrawerRecorderTest(unittest.TestCase):
                 self.assertEqual("host_tail_complete_monotonic_ns" in evidence, not early)
                 self.assertEqual(operations, ["input", "settled", "tail", "pull"] if early
                                  else ["input", "settled", "tail", "stop", "pull", "rm"])
+
+    def test_shared_deadline_clamps_pull_and_keeps_an_incomplete_original_distinct(self):
+        with TemporaryDirectory() as directory:
+            raw = Path(directory) / "gesture.mp4"
+            recorder, capture = Mock(), Mock()
+            recorder.stdout = BytesIO(b"345\n")
+            recorder.poll.return_value = None
+            now = 100
+            archive = drawer.DrawerArchiveDeadline(clock=lambda: now)
+
+            def tail(*_):
+                nonlocal now
+                now += 3
+
+            def finalize(timeout):
+                nonlocal now
+                self.assertEqual(timeout, 12)
+                now += timeout
+                return 0
+
+            def run(args, *, timeout, **kwargs):
+                nonlocal now
+                if args[1] == "shell":
+                    self.assertEqual(timeout, 5)
+                    now += timeout
+                else:
+                    self.assertEqual(args[1], "pull")
+                    self.assertEqual(timeout, 6)
+                    Path(args[-1]).write_bytes(b"incomplete")
+                    now += timeout
+                    raise subprocess.TimeoutExpired(args, timeout)
+
+            recorder.wait.side_effect = finalize
+            with (patch.object(drawer.subprocess, "Popen", return_value=recorder),
+                  patch.object(drawer.subprocess, "run", side_effect=run),
+                  patch.object(drawer, "read_pid", return_value=345), patch.object(drawer, "wait_tail", side_effect=tail)):
+                with self.assertRaisesRegex(RuntimeError, "Could not archive"):
+                    drawer.record_drawer(["adb"], raw, "/remote", capture, lambda: None,
+                                         lambda _, __, png, ___: png.touch(), None, archive)
+            self.assertFalse(raw.exists())
+            self.assertEqual(raw.with_suffix(".mp4.partial").read_bytes(), b"incomplete")
+            evidence = json.loads(raw.with_name("recorder-process.json").read_text())
+            self.assertEqual(evidence["host_archive_deadline_monotonic_s"], 126)
+            self.assertEqual(now, 126)
+            with self.assertRaisesRegex(RuntimeError, "deadline reached"):
+                archive.timeout("PTS", 10)
 
 
 if __name__ == "__main__":

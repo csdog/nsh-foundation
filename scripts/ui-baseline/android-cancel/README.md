@@ -14,6 +14,6 @@ Exit 0 means all three trials verified, 1 means invalid archive provenance, and 
 
 The verifier accepts up to 128 ZIP entries, 16 MiB compressed and 32 MiB uncompressed. Each trial must use the same measured geometry and mapped touch path. Each original video may contain at most 900 frames, with a 30-second streaming decode deadline.
 
-The Drawer diagnostic requests a three-second live recording tail after the native settled PNG. The original MP4, `recorder-process.json` and `recorder-adb.log` are retained when available during a capture failure. Recorder lifetime helps explain missing frames. Motion verification still requires the original video poses and paired clocks.
+The Drawer diagnostic requests a three-second live recording tail after the native settled PNG. Recorder finalization, MP4 and trace transfer, and PTS extraction share a 26-second host deadline so the native fixture can receive the result within its 30-second wait. Interrupted files keep a `.partial` suffix. The original MP4, `recorder-process.json` and `recorder-adb.log` are retained when available during a capture failure. Recorder lifetime helps explain missing frames. Motion verification still requires the original video poses and paired clocks.
 
 The trace field numbers are pinned to [Perfetto v52](https://github.com/google/perfetto/tree/v52.0/protos/perfetto/trace). Replay against another Android trace schema needs independent validation.
