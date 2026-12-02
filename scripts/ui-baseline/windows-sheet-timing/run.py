@@ -1,0 +1,207 @@
+"""Run the existing held Windows Sheet probe with a pinned renderer timing sidecar."""
+
+import argparse
+from contextlib import contextmanager
+from hashlib import sha256
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+import tomllib
+
+
+CRATE = "nsh-platform-windows"
+VERSION = "0.7.0"
+PACKAGE = f"{CRATE}-{VERSION}"
+NSH_REV = "3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359"
+BASE = "b48883a979431b4b9bf23f1b936e39a362e3bffb"
+ARCHIVE_SHA = "021898e353b95ab66c13664bea74fe9e0de40af2bced920d5ccebc5902880cba"
+PATCH_SHA = "62854639ca0c54e8e267711b216043893f721468e14d17aa886c93bfe68ffa5c"
+TARGET = "x86_64-pc-windows-msvc"
+PATCH = Path(__file__).with_name("nsh-0.7.0-sheet-timing.patch")
+
+
+def source(archive_path, directory):
+    archive = archive_path.read_bytes()
+    patch = PATCH.read_bytes()
+    if sha256(archive).hexdigest() != ARCHIVE_SHA or sha256(patch).hexdigest() != PATCH_SHA:
+        raise ValueError("Published Windows 0.7 source archive or timing patch SHA-256 mismatch")
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        for entry in tar.getmembers():
+            name = PurePosixPath(entry.name)
+            if name.parts[:1] != (PACKAGE,) or ".." in name.parts or not (entry.isreg() or entry.isdir()):
+                raise ValueError("Unexpected published source archive member")
+        tar.extractall(directory, filter="data")
+    crate = directory / PACKAGE
+    origin = json.loads((crate / ".cargo_vcs_info.json").read_text(encoding="utf-8"))
+    manifest = tomllib.loads((crate / "Cargo.toml").read_text(encoding="utf-8"))["package"]
+    if ((origin["git"]["sha1"], origin["path_in_vcs"]) != (NSH_REV, f"crates/{CRATE}")
+            or (manifest["name"], manifest["version"]) != (CRATE, VERSION)):
+        raise ValueError("Published Windows renderer has unexpected source provenance")
+    for flags in (("--check",), (), ("--reverse", "--check")):
+        subprocess.run(["git", "apply", "--whitespace=error", *flags, "-"], cwd=crate, input=patch, check=True)
+    return crate
+
+
+@contextmanager
+def renderer_config(project, crate):
+    directory = project / ".cargo"
+    directory.mkdir(exist_ok=True)
+    config = directory / "config.toml"
+    if config.exists() or (directory / "config").exists():
+        raise ValueError("Use a disposable checkout without an existing Cargo configuration")
+    with config.open("x", encoding="utf-8") as file:
+        file.write(f"[patch.crates-io]\n{CRATE} = {{ path = {json.dumps(crate.as_posix(), ensure_ascii=False)} }}\n")
+    try:
+        yield
+    finally:
+        config.unlink()
+
+
+def resolved_renderer(metadata, host_path, crate):
+    packages = metadata["packages"]
+    host, = [item for item in packages if Path(item["manifest_path"]).resolve() == host_path]
+    nodes = {item["id"]: item for item in metadata["resolve"]["nodes"]}
+    reachable = set()
+    pending = [host["id"]]
+    while pending:
+        node = pending.pop()
+        if node not in reachable:
+            reachable.add(node)
+            pending.extend(nodes[node]["dependencies"])
+    renderer, = [item for item in packages if item["id"] in reachable and item["name"] == CRATE]
+    if (renderer["source"] is not None or renderer["version"] != VERSION
+            or Path(renderer["manifest_path"]).resolve() != crate / "Cargo.toml"
+            or "dev" not in nodes[renderer["id"]]["features"]):
+        raise ValueError("Generated Windows development host did not resolve the staged renderer")
+    return renderer["id"]
+
+
+HEADER = re.compile(
+    r"# nsh-sheet-renderer/1 pid=(\d+) hwnd=(\d+) qpc_hz=(\d+) before_qpc=(\d+) open_qpc=(\d+) "
+    r"settled_qpc=(\d+) truncated=([01])"
+)
+KINDS = {"ticker", "deadline", "swap-ready", "swap-deferred", "draw", "draw-error", "present", "present-error"}
+
+
+def parse_trace(path):
+    if not 0 < path.stat().st_size <= 256 * 1024:
+        raise ValueError("Original renderer trace exceeds its byte budget")
+    lines = path.read_text(encoding="ascii").splitlines()
+    header = HEADER.fullmatch(lines[0]) if lines else None
+    if header is None or len(lines) < 3 or lines[1] != "event,begin_qpc,end_qpc":
+        raise ValueError("Original renderer trace header is missing")
+    pid, hwnd, hz, before, opened, settled, truncated = map(int, header.groups())
+    count = len(lines) - 3
+    if truncated or not 0 < count <= 2048 or lines[-1] != f"# rows={count}":
+        raise ValueError("Original renderer trace is truncated or missing its footer")
+    end = settled or opened
+    if not (0 < pid and 0 < hwnd and 0 < hz and 0 < before < opened <= end and (not settled or opened < settled)):
+        raise ValueError("Original renderer trace has invalid identity or checkpoint ordering")
+    rows = []
+    for line in lines[2:-1]:
+        name, begin, last = line.split(",")
+        begin, last = int(begin), int(last)
+        if name not in KINDS or not before <= begin <= last <= end:
+            raise ValueError("Original renderer stage or timing falls outside its checkpoints")
+        rows.append((name, begin, last))
+    return (pid, hwnd, hz, before, opened, settled), rows
+
+
+def bind_trial(archives, folder):
+    trial = json.loads((folder / "trial-status.json").read_text(encoding="utf-8"))
+    if trial["capture"] != "passed" or set(trial["endpoints"]) != {"before", "open", "settled"}:
+        raise ValueError("WGC did not accept the native checkpoint pixels and held window")
+    before, opened, settled = [json.loads((folder / f"{phase}-frame.json").read_text(encoding="utf-8"))
+                               for phase in ("before", "open", "settled")]
+    pid, hwnd, frequency = (before[key] for key in ("pid", "hwnd", "qpc_hz"))
+    key = (pid, hwnd, frequency)
+    if any(tuple(frame[name] for name in ("pid", "hwnd", "qpc_hz")) != key for frame in (opened, settled)):
+        raise ValueError("Accepted WGC checkpoints disagree on window, process or clock")
+    names = {phase: f"sheet-renderer-{pid}-{hwnd}-{phase}.csv" for phase in ("open", "settled")}
+    first, opening = parse_trace(archives / names["open"])
+    both, complete = parse_trace(archives / names["settled"])
+    if first[:3] != key or both[:3] != key or first[3:5] != both[3:5] or first[5] != 0:
+        raise ValueError("Renderer traces do not bind to the same WGC owner and checkpoints")
+    _, _, _, a, b, c = both
+    if not (a <= before["receive_qpc"] < b <= opened["receive_qpc"] < c <= settled["receive_qpc"]):
+        raise ValueError("Native screenshots do not precede their WGC checkpoint receipts")
+    if complete[:len(opening)] != opening:
+        raise ValueError("The settled trace does not keep the original opening rows")
+    closes = complete[len(opening):]
+    if any(start < b for _, start, _ in closes):
+        raise ValueError("Closing renderer intervals precede the native open checkpoint")
+    count_presents = [sum(row[0] == "present" for row in samples) for samples in (opening, closes)]
+    if not all(count_presents):
+        raise ValueError("Expected original successful target-window presents in both phases")
+    return {"status": "same-window-timing", "pid": pid, "hwnd": hwnd, "qpc_hz": frequency, "traces": names,
+            "native_checkpoint_qpc": [a, b, c], "successful_present_calls": count_presents}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--foundation-revision")
+    for name in ("probe", "presentmon", "desktop-duplication-stream"):
+        parser.add_argument(f"--{name}", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="nsh-sheet-renderer-") as private:
+        crate = source(args.archive, Path(private).resolve())
+        if args.check:
+            print("Verified published Windows 0.7 renderer and exact diagnostic patch")
+            return 0
+        if sys.platform != "win32" or not all((args.foundation_revision, args.probe, args.presentmon,
+                                              args.desktop_duplication_stream)):
+            parser.error("Run the diagnostic on Windows with a frozen Foundation revision and all three probes")
+        project = Path(__file__).resolve().parents[3]
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip()
+        if (head != args.foundation_revision or subprocess.run(
+                ["git", "merge-base", "--is-ancestor", BASE, head], cwd=project).returncode
+                or subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=project).returncode):
+            raise ValueError("This diagnostic requires a disposable clean checkout of the exact Windows Sheet revision")
+
+        folder = project / "target/ui-motion/windows/sheet"
+        artifacts = folder / "renderer-timing"
+        artifacts.mkdir(parents=True)
+        env = {**os.environ, "NSH_WINDOWS_SHEET_TIMING_DIR": str(artifacts)}
+        command = [sys.executable, str(Path(__file__).resolve().parents[1] / "wgc_sheet_probe.py"),
+                   "--probe", str(args.probe.resolve(strict=True)), "--presentmon", str(args.presentmon.resolve(strict=True)),
+                   "--desktop-duplication-stream", str(args.desktop_duplication_stream.resolve(strict=True)),
+                   "--motion", "--held-desktop"]
+        state = {"source": head, "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA, "trials": {}}
+        with renderer_config(project, crate):
+            result = subprocess.run(command, cwd=project, env=env)
+            workspace = project / ".nsh/rust"
+            try:
+                metadata = json.loads(subprocess.check_output(
+                    [os.environ.get("CARGO", "cargo"), "metadata", "--locked", "--format-version", "1", "--filter-platform", TARGET,
+                     "--manifest-path", str(workspace / "Cargo.toml")], cwd=project, timeout=60,
+                ))
+                state["resolved_renderer"] = resolved_renderer(metadata, workspace / "windows-host/Cargo.toml", crate)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                state["build_provenance_failure"] = str(error)
+
+        for trial in ("800ms", "800-repeat"):
+            attempt = folder / "presentmon-trials" / trial / "sheet"
+            try:
+                state["trials"][trial] = bind_trial(artifacts, attempt)
+            except (OSError, ValueError, KeyError) as error:
+                state["trials"][trial] = {"status": "unverified", "reason": str(error)}
+        state["capture_exit"] = result.returncode
+        (artifacts / "report.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+        return result.returncode or int("resolved_renderer" not in state or any(
+            row["status"] != "same-window-timing" for row in state["trials"].values()))
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(f"Windows Sheet renderer diagnostic: {error}", file=sys.stderr)
+        raise SystemExit(1)
