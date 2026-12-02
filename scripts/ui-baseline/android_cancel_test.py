@@ -22,7 +22,7 @@ class DrawerArchive(unittest.TestCase):
                 "plateauCaptureError": "Display screenshot unavailable",
             }.items()]
 
-            def adb(_adb, *args):
+            def adb(_adb, *args, timeout):
                 if args[0] == "pull":
                     self.assertTrue(args[1].endswith("/primary.png"))
                     Path(args[2]).write_bytes(image.read_bytes())
@@ -36,7 +36,8 @@ class DrawerArchive(unittest.TestCase):
                 self.assertTrue((folder / "held-display.json").is_file())
                 self.assertFalse((folder / "plateau-display.png").exists())
 
-    def run_capture(self, trace_error=None, recorder_error=False, pts_timeout=False, near_limit=False):
+    def run_capture(self, trace_error=None, recorder_error=False, pts_timeout=False, near_limit=False,
+                    companion_timeout=False):
         with TemporaryDirectory() as directory:
             checkout = Path(directory)
             events = []
@@ -70,6 +71,10 @@ class DrawerArchive(unittest.TestCase):
                     (folder / name).write_bytes(b"original input evidence")
                 traces[folder.name] = (folder, 0)
                 status.write_text("injected")
+                if companion_timeout and folder.name == "drawer-cancel":
+                    return (["INSTRUMENTATION_RESULT: plateauFile=companion.png",
+                             "INSTRUMENTATION_RESULT: plateauCaptureStartBootNs=100",
+                             "INSTRUMENTATION_RESULT: plateauCaptureEndBootNs=200"], "companion.png", (2, 2))
 
             def adb(adb, *args, timeout=5):
                 nonlocal now
@@ -84,6 +89,15 @@ class DrawerArchive(unittest.TestCase):
                     return "OK"
                 if args[:1] == ("pull",):
                     _, trial, output = args
+                    if trial.endswith("/companion.png"):
+                        trial = "drawer-cancel"
+                        self.assertEqual(marker(trial).read_text(), "archived")
+                        self.assertEqual((marker(trial).parent / f"ui-motion-inject-{trial}-light-motion.txt").read_text(),
+                                         "injected")
+                        self.assertEqual(timeout, 1)
+                        now += timeout  # Exhausts the original 26s budget after acknowledgement.
+                        events.append(("companion", trial))
+                        raise subprocess.TimeoutExpired(args, timeout)
                     self.assertFalse(marker(trial).exists())
                     if trace_error is not None:
                         raise subprocess.CalledProcessError(1, args, output=trace_error)
@@ -139,6 +153,9 @@ class DrawerArchive(unittest.TestCase):
                 self.assertEqual((first / "video-pts.json").read_bytes(), b'{"frames": []}')
             self.assertTrue((first / "windows-after.log").is_file())
             self.assertTrue((first / "held-display.png").is_file())
+            if companion_timeout:
+                self.assertIn("timed out", (first / "plateau-display-error.log").read_text())
+                self.assertFalse((first / "plateau-display.png").exists())
             self.assertFalse(any(marker(trial).exists() for trial in probe.TRIALS["drawer"]))
             pull_log = first / "trace-pull.log"
             return result, events, pull_log.read_bytes() if pull_log.exists() else b"", (evidence / "report.md").read_text()
@@ -149,6 +166,49 @@ class DrawerArchive(unittest.TestCase):
         self.assertEqual(events, [(step, trial) for trial in probe.TRIALS["drawer"]
                                   for step in ("record", "archive")])
         self.assertEqual(trace_log, b"pulled")
+
+    def test_companion_timeout_occurs_after_core_ack_and_does_not_stop_next_trial(self):
+        result, events, trace_log, report = self.run_capture(near_limit=True, companion_timeout=True)
+        self.assertEqual(result, 0)
+        expected = [(step, trial) for trial in probe.TRIALS["drawer"] for step in ("record", "archive")]
+        expected.insert(2, ("companion", "drawer-cancel"))
+        self.assertEqual(events, expected)
+        self.assertEqual(trace_log, b"pulled")
+        self.assertNotIn("evidence archive unavailable", report)
+
+    def test_moving_injection_publishes_only_after_primary_and_window_snapshot(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for primary_error in (False, True):
+                with self.subTest(primary_error=primary_error):
+                    folder = root / ("failed" if primary_error else "ok") / "drawer-cancel"
+                    folder.mkdir(parents=True)
+                    status = folder / "status.txt"
+                    for name in ("ready.png", "display.png"):
+                        Image.new("RGB", (400, 600)).save(folder / name)
+                    (folder / "region_50_50_0_0_100_100.png").touch()
+                    (folder / "before.png").touch()
+
+                    def run(command, **options):
+                        if "instrument" in command:
+                            options["stdout"].write(b"INSTRUMENTATION_RESULT: result=cancel\nINSTRUMENTATION_CODE: -1\n")
+
+                    def primary(*args):
+                        self.assertFalse(status.exists())
+                        self.assertTrue((folder / "windows-after.log").is_file())
+                        if primary_error:
+                            raise RuntimeError("cannot read primary")
+
+                    failures = []
+                    with (patch.object(probe, "adb_output", return_value="Physical density: 160\n"),
+                          patch.object(probe, "drawer_touch_evidence", return_value={"display_center_pixels": (50, 50)}),
+                          patch.object(probe.subprocess, "run", side_effect=run),
+                          patch.object(probe, "collect_held_display", side_effect=primary) as collect):
+                        optional = probe.inject([], folder, Mock(), status, {}, failures, "drawer")
+                    self.assertEqual(collect.call_count, 1)
+                    self.assertEqual(bool(optional), not primary_error)
+                    self.assertEqual(bool(failures), primary_error)
+                    self.assertEqual(status.read_text(), "unavailable" if primary_error else "injected")
 
     def test_trace_failures_preserve_originals_and_block_further_input(self):
         for reason in (b"adb: device offline\n", b"adb: remote object does not exist\n"):

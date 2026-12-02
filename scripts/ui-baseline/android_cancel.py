@@ -100,10 +100,10 @@ def wait_for_file(path, runner, seconds):
         time.sleep(0.05)
 
 
-def pull_held_display(adb, png, name, screen):
+def pull_held_display(adb, png, name, screen, *, timeout=5):
     remote = f"/data/user/0/{INJECTOR}/files/{name}"
     partial = png.with_suffix(".png.partial")
-    adb_output(adb, "pull", remote, str(partial))
+    adb_output(adb, "pull", remote, str(partial), timeout=timeout)
     with Image.open(partial) as image:
         if image.format != "PNG" or image.size != screen:
             raise RuntimeError("Held screenshot does not match the full Android display")
@@ -115,7 +115,7 @@ def pull_held_display(adb, png, name, screen):
     return remote
 
 
-def collect_held_display(adb, folder, result, name, screen, *, capture="held"):
+def collect_held_display(adb, folder, result, name, screen, *, capture="held", timeout=5):
     prefix = "INSTRUMENTATION_RESULT: "
     bundle = dict(line.removeprefix(prefix).split("=", 1) for line in result
                   if line.startswith(prefix) and "=" in line)
@@ -126,12 +126,22 @@ def collect_held_display(adb, folder, result, name, screen, *, capture="held"):
     if not 0 < start < end:
         raise RuntimeError("Invalid held display capture clock bracket")
     png = folder / f"{capture}-display.png"
-    remote = pull_held_display(adb, png, name, screen)
+    remote = pull_held_display(adb, png, name, screen, timeout=timeout)
     png.with_suffix(".json").write_text(json.dumps({
         "clock": "CLOCK_BOOTTIME", "capture_start_ns": start, "capture_end_ns": end,
         "image": png.name,
     }, indent=2) + "\n")
-    adb_output(adb, "shell", "rm", remote)
+    adb_output(adb, "shell", "rm", remote, timeout=timeout)
+
+
+def collect_plateau_display(adb, folder, result, name, screen):
+    try:
+        collect_held_display(adb, folder, result, name, screen, capture="plateau", timeout=1)
+    except ERRORS as error:
+        try:
+            (folder / "plateau-display-error.log").write_text(str(error) + "\n")
+        except OSError as log_error:
+            print(f"Could not write optional Drawer screenshot diagnostic ({log_error}): {error}", file=sys.stderr)
 
 
 def drawer_handle_mark(image, expected, scale):
@@ -283,17 +293,18 @@ def inject(adb, folder, runner, status, traces, failures, component):
                     (folder / "held-display-unconfirmed.log").write_text(str(error) + "\n")
             raise
         snapshot("after")
-        outcome = "injected"
+        if plateau_file and not all((folder / f"windows-{phase}.log").stat().st_size for phase in ("before", "after")):
+            raise RuntimeError("Missing original Drawer input window snapshots")
         if held_file:
             try:
                 collect_held_display(adb, folder, result, held_file, screen)
             except ERRORS as error:
                 failures.append(f"{folder.name} held screenshot collection failed ({error})")
+                if plateau_file:
+                    return None
+        outcome = "injected"
         if plateau_file:
-            try:
-                collect_held_display(adb, folder, result, plateau_file, screen, capture="plateau")
-            except ERRORS as error:
-                (folder / "plateau-display-error.log").write_text(str(error) + "\n")
+            return result, plateau_file, screen
     except ERRORS as error:
         failures.append(f"{folder.name} input collection failed ({error})")
     finally:
@@ -379,17 +390,21 @@ def capture_probe(device, output, record, source, component="carousel"):
             folder = root / trial
             previous_failures = len(failures)
             raw = None
+            plateau = None
             archive = DrawerArchiveDeadline() if drawer else None
             if archive is not None:
                 drawer_budgets[folder] = archive
+
+            def start_input():
+                nonlocal plateau
+                plateau = inject(adb, folder, runner, status, traces, failures, component)
+
             try:
                 wait_for_file(folder / "ready.png", runner, 45)
                 options = ({"recover_obscured": recover_obscured, "adb_log": folder / "recorder-adb.log",
                             "drawer_archive": archive}
                            if drawer else {})
-                raw, _ = record("android", device, folder, runner,
-                                on_started=lambda: inject(adb, folder, runner, status, traces, failures, component),
-                                **options)
+                raw, _ = record("android", device, folder, runner, on_started=start_input, **options)
             except ERRORS as error:
                 status.write_text("unavailable")
                 failures.append(f"{trial} video collection failed ({error})")
@@ -423,6 +438,10 @@ def capture_probe(device, output, record, source, component="carousel"):
                     failures.append(f"{trial} {error}")
                 archived = trace_ready and len(failures) == previous_failures
                 archives[trial].write_text("archived" if archived else "unavailable")
+                if plateau is not None:
+                    # This optional pull must not delay the fixture seeing its
+                    # core archive result or share its already-closed deadline.
+                    collect_plateau_display(adb, folder, *plateau)
                 if not archived:
                     failures.append(f"{trial} evidence archive unavailable; stopping before the next Drawer input")
                     break

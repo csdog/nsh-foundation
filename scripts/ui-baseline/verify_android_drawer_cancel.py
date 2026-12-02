@@ -16,6 +16,7 @@ from threading import Event, Thread
 import time
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zlib import error as DeflateError
 
 from PIL import Image, ImageChops
 
@@ -281,7 +282,7 @@ def inspect_hold_plateau(files, trial, mode, session, events, offsets, primary, 
             "gap_ns": gap_ns, "primary_capture_boot_ns": primary, "supplemental_capture_boot_ns": [start, end]}
 
 
-def verify_trial(files, trial, mode, session, report):
+def verify_trial(files, trial, mode, session, report, *, plateau=None):
     before, _ = window_snapshot(files["windows-before.log"].decode())
     after, remaining = window_snapshot(files["windows-after.log"].decode(), require_focus=mode != "up")
     if mode == "up":
@@ -299,12 +300,14 @@ def verify_trial(files, trial, mode, session, report):
     images, roi, first, held = original_poses(files, trial, mode)
     report["pixels"] = {"status": "observed", "before_grip_y": first, "held_grip_y": held,
                         "held_displacement_px": held - first, "roi_px": roi}
-    if "hold_plateau" in trial:
+    if plateau is not None:
+        hashes = {name: sha256(raw).hexdigest() for name, raw in plateau.items()}
         try:
-            report["hold_plateau"] = inspect_hold_plateau(files, trial, mode, session, events, offsets,
+            report["hold_plateau"] = inspect_hold_plateau(files | plateau, trial, mode, session, events, offsets,
                                                           aperture, images, roi, held)
         except INVALID as error:
             report["hold_plateau"] = {"status": "unverified", "reason": str(error)}
+        report["hold_plateau"]["sha256"] = hashes
     report["video"] = inspect_video(files, trial, mode, images, roi, first, held, aperture, events, offsets)
     report["status"] = report["video"]["clock"]["status"]
 
@@ -373,10 +376,6 @@ def verify_contents(archive, source):
         files = {name: read_member(archive, members, prefix + name) for name in (*FILES, *regions)}
         trial = json.loads(files["trial.json"])
         need(trial["mode"] == mode, "Trial identity or mode does not match the archive")
-        if "hold_plateau" in trial:
-            for name in PLATEAU_FILES:
-                if prefix + name in members:
-                    files[name] = read_member(archive, members, prefix + name)
         controlled = {key: trial[key] for key in GEOMETRY}
         need(geometry is None or controlled == geometry, "Drawer controls do not share the same geometry and mapped touch path")
         geometry = controlled
@@ -386,9 +385,16 @@ def verify_contents(archive, source):
     for name, (files, trial, mode) in evidence.items():
         sidecar = {"mode": mode, "status": "unverified"}
         report["trials"][name] = sidecar
+        plateau = None
+        if "hold_plateau" in trial:
+            try:
+                plateau = {filename: read_member(archive, members, f"{root}/{name}/{filename}")
+                           for filename in PLATEAU_FILES}
+            except (*INVALID, BadZipFile, DeflateError, EOFError) as error:
+                sidecar["hold_plateau"] = {"status": "unverified", "reason": str(error)}
         try:
             sidecar["sha256"] = {name: sha256(raw).hexdigest() for name, raw in files.items()}
-            verify_trial(files, trial, mode, report["session"], sidecar)
+            verify_trial(files, trial, mode, report["session"], sidecar, plateau=plateau)
         except INVALID as error:
             sidecar["reason"] = str(error)
     report["status"] = "verified" if all(trial["status"] == "verified" for trial in report["trials"].values()) else "unverified"
