@@ -341,6 +341,10 @@ jobs:
               exit "$result"
               ;;
             ios)
+              if [[ "$MOTION_CASE" == carousel-home-diagnostic ]]; then
+                exec bash scripts/ui-baseline/ios-touch-trace/run-sidecar.sh carousel-home-diagnostic \
+                  "${MOTION_DEVICE:-iPhone 16 Pro Max}" target/ui-motion/ios
+              fi
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
                 brew install ffmpeg
               fi
