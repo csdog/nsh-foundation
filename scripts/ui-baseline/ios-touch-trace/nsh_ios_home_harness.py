@@ -26,8 +26,9 @@ MODES = ("lift", "interruption")
 ALLOWED_STATUS = "evidence-collected"
 START_TEXT = "Recording started"
 SCENE_FILE = re.compile(r"nsh-ios-scene-trace-([1-9][0-9]*)\.tsv")
-FIRST_BOOT_LIMIT = 30 * 60
+FIRST_BOOT_LIMIT = 55 * 60
 FIRST_GEOMETRY_LIMIT = 120
+BUILD_HEARTBEAT_SECONDS = 180
 
 
 @dataclass
@@ -149,6 +150,7 @@ class Harness:
         self.sidecar_armed = False
         self.evidence = None
         self.junit = output / "native.junit.xml"
+        self.native_log = output / "native.log"
         self.started = time.monotonic()
         self.last_milestone = None
 
@@ -237,10 +239,36 @@ class Harness:
         return data if data.endswith(b"\n") else None
 
     def wait_for_first_build(self, deadline):
+        next_heartbeat = time.monotonic() + BUILD_HEARTBEAT_SECONDS
+
+        def receipt_or_heartbeat():
+            nonlocal next_heartbeat
+            receipt = self.host_receipt()
+            now = time.monotonic()
+            if receipt is None and now >= next_heartbeat:
+                self.build_heartbeat(now, deadline)
+                next_heartbeat = now + BUILD_HEARTBEAT_SECONDS
+            return receipt
+
         data = self.wait("waiting for the scoped NSH host build receipt", deadline - time.monotonic(),
-                         self.host_receipt, live=(self.nsh,))
+                         receipt_or_heartbeat, live=(self.nsh,))
         publish_file(self.output / "host-build.json", data)
         self.milestone("scoped-host-built")
+
+    def build_heartbeat(self, now, deadline):
+        with self.native_log.open("rb") as log:
+            size = log.seek(0, os.SEEK_END)
+            log.seek(max(0, size - 8192))
+            tail = log.read(8192).decode(errors="replace")
+        tail = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", tail)
+        statuses = re.findall(r"^[ \t]*((?:Compiling|Finished)\b[^\r\n]*)", tail, re.MULTILINE)
+        status = "".join(char for char in statuses[-1] if char.isprintable())[:240] if statuses else ""
+        entry = {"elapsed_s": round(now - self.started, 3), "remaining_s": round(deadline - now, 3),
+                 "native_log_bytes": size, "last_cargo_status": status}
+        with (self.output / "build-progress.jsonl").open("a") as stream:
+            stream.write(json.dumps(entry) + "\n")
+        print(f"iOS Carousel Home: waiting for Cargo, {entry['remaining_s']:.0f}s left, {size} log bytes"
+              + (f" ({status})" if status else ""), flush=True)
 
     def archive(self, trial):
         self.wait("waiting for restored Carousel", 30, lambda: complete_png(trial.folder / "restored.png"),
@@ -296,7 +324,7 @@ class Harness:
         self.nsh = capture_command([
             "bash", "scripts/docs-web.sh", "test", str(driver), "--target", "ios",
             "--device", self.udid, "--junit", str(self.junit), "-v",
-        ], self.output / "native.log", cwd=self.project)
+        ], self.native_log, cwd=self.project)
         self.milestone("native-command-started", first_boot_limit_s=FIRST_BOOT_LIMIT)
         lift, interruption = (self.trials[mode] for mode in MODES)
         self.wait_for_first_build(first_boot_deadline)

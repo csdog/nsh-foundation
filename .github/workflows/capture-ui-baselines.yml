@@ -38,7 +38,7 @@ jobs:
   baseline:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
-    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || 45 }}
+    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'carousel-home-diagnostic' && 80) || 45 }}
     steps:
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'

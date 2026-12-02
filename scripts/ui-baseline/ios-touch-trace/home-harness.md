@@ -13,7 +13,7 @@ The driver is [NSHCarouselTouch.native.ts](NSHCarouselTouch.native.ts). Run the 
 
    NSH 0.7 test.rs:168–175 starts/builds/installs one target host. nsh-testing module.rs:212–216 guarantees registration order and closes each test's opened apps after that test. Each open starts a separate host process through test_ios.rs:112–155. Passing the directory instead reaches app_entry and entry::resolve, which require a local app entry. Do not manually launch the NSH bundle or run two native-build commands.
 
-   The first native command has a 30-minute build and boot budget. The harness waits for the scoped Cargo receipt first, then allows up to two minutes of the remaining budget for the first geometry screenshot. Milestones are written to `milestones.jsonl`, and `report.json` records the last one reached. The recorder, input and interruption waits retain their own bounds.
+   The first native command has a 55-minute build and boot budget within the 80-minute `carousel-home-diagnostic` job. The harness waits for the scoped Cargo receipt first, then allows up to two minutes of the remaining budget for the first geometry screenshot. While waiting for Cargo, it records a short status in `build-progress.jsonl` every three minutes and preserves the full `native.log`. `report.json` records the last completed event from `milestones.jsonl`. The recorder, input and interruption waits retain their own bounds.
 
 ## Recording, handshakes and PID identity
 

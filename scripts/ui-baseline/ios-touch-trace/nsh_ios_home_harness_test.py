@@ -94,10 +94,39 @@ class HarnessContract(unittest.TestCase):
                 self.target.wait_for_first_build(harness.time.monotonic() + harness.FIRST_BOOT_LIMIT)
         self.assertEqual((self.output / "host-build.json").read_bytes(), data)
         self.assertIn("scoped NSH host build", wait.call_args.args[0])
-        self.assertGreater(wait.call_args.args[1], 1200)
-        self.assertLessEqual(wait.call_args.args[1], 30 * 60)
+        self.assertGreater(wait.call_args.args[1], 30 * 60)
+        self.assertLessEqual(wait.call_args.args[1], 55 * 60)
         stages = (self.output / "milestones.jsonl").read_text().splitlines()
         self.assertEqual([json.loads(line)["stage"] for line in stages], ["scoped-host-built"])
+        self.assertFalse((self.output / "build-progress.jsonl").exists())
+
+    def test_waiting_for_cargo_reports_bounded_progress_without_replacing_raw_log(self):
+        raw = b"\x1b[32m   Compiling patched-crate v0.7.0\x1b[0m\nOther diagnostic\n"
+        self.target.native_log.write_bytes(raw)
+        self.target.milestone("native-command-started")
+        now = self.target.started
+        receipt = b'{"host":"scoped"}\n'
+
+        def wait(detail, seconds, read, *, live):
+            nonlocal now
+            self.assertEqual(seconds, harness.FIRST_BOOT_LIMIT)
+            self.assertIsNone(read())
+            now += harness.BUILD_HEARTBEAT_SECONDS
+            self.assertIsNone(read())
+            self.assertEqual(self.target.last_milestone, "native-command-started")
+            self.assertIsNone(read())  # Repeated polling doesn't emit another heartbeat.
+            return read()
+
+        with patch.object(harness.time, "monotonic", side_effect=lambda: now), patch.object(
+            self.target, "host_receipt", side_effect=(None, None, None, receipt)
+        ), patch.object(self.target, "wait", side_effect=wait):
+            self.target.wait_for_first_build(now + harness.FIRST_BOOT_LIMIT)
+
+        progress = [json.loads(line) for line in (self.output / "build-progress.jsonl").read_text().splitlines()]
+        self.assertEqual(progress, [{"elapsed_s": 180.0, "remaining_s": 3120.0, "native_log_bytes": len(raw),
+                                     "last_cargo_status": "Compiling patched-crate v0.7.0"}])
+        self.assertEqual(self.target.native_log.read_bytes(), raw)
+        self.assertEqual(self.target.last_milestone, "scoped-host-built")
 
     def test_build_timeout_never_releases_the_first_fixture(self):
         with patch.object(harness, "capture_command", return_value=Mock()) as child, patch.object(
