@@ -41,6 +41,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  ios-sim-video-preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preflight'
+      && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'ios-sim-video-preflight'
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Observe stock iOS Settings from the simulator framebuffer
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/sim-video-preflight"
+          mkdir -p "$evidence"
+          [[ "$RUNNER_ARCH" == ARM64 && -x "$DEVELOPER_DIR/usr/bin/xcodebuild" ]]
+          command -v ffmpeg
+          command -v ffprobe
+          release="$RUNNER_TEMP/idb-companion.macos-arm64.tar.gz"
+          curl --fail --location --retry 1 --max-time 45 --output "$release" \
+            https://github.com/meta/idb/releases/download/v1.8.0/idb-companion.macos-arm64.tar.gz
+          python -B scripts/ui-baseline/ios_simvideo_preflight.py --archive "$release" --output "$evidence"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-sim-video-preflight
+          path: ${{ runner.temp }}/sim-video-preflight/
+          if-no-files-found: warn
+          retention-days: 7
+
   shadcn-form-reference:
     if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference'
     runs-on: ubuntu-24.04
@@ -74,6 +110,7 @@ jobs:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference')
+      && !(github.event_name == 'workflow_dispatch' && inputs.case == 'ios-sim-video-preflight')
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
