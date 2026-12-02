@@ -206,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(204)
 
 
-def run(marker_dir, run_parent, verify, announce, *, timeout=90):
+def run(marker_dir, run_parent, verify, announce, *, timeout=90, on_poll=None):
     """Serve one fresh run. Only an independent verifier may release a gate."""
     if not isfinite(timeout) or not 0 < timeout <= 300:
         raise ValueError("Use a positive timeout of at most 300 seconds")
@@ -221,6 +221,8 @@ def run(marker_dir, run_parent, verify, announce, *, timeout=90):
             while not pilot.done and time.monotonic() < deadline:
                 server.handle_request()
                 pilot.finish_if_approved()
+                if not pilot.done and on_poll is not None:
+                    on_poll(pilot.step)
         except (OSError, ValueError, TypeError, KeyError, KeyboardInterrupt) as error:
             pilot.fail(str(error))
         if not pilot.done:
