@@ -453,7 +453,9 @@ for (const fixture of cases) {
         const handle = "id:drawer-swipe-handle";
         await app.waitFor(handle);
         if (drawerCancel) {
-          const panel = "role:dialog[Drawer]";
+          const dialog = "role:dialog[Drawer]";
+          const panel = "id:drawer-panel";
+          await app.waitFor(dialog);
           await app.waitFor(panel);
           await app.wait(500);
           const before = app.layout(panel);
@@ -480,8 +482,10 @@ for (const fixture of cases) {
               const final = app.layout(panel);
               console.log(`Drawer cancellation after input ${JSON.stringify({ before, final })}`);
               if (fixture.name === "drawer-cancel-up-light-motion") {
-                if (app.shows(panel) || app.shows(handle)) throw new Error("The matching Drawer lift did not close");
-              } else if (!final || final.hidden || !app.shows(handle)
+                if (app.shows(dialog) || app.shows(panel) || app.shows(handle)) {
+                  throw new Error("The matching Drawer lift did not close");
+                }
+              } else if (!final || final.hidden || !app.shows(dialog) || !app.shows(handle)
                 || Math.abs(final.x - before.x) > 1 || Math.abs(final.y - before.y) > 1
                 || Math.abs(final.width - before.width) > 1 || Math.abs(final.height - before.height) > 1) {
                 throw new Error("Drawer did not return to its original open pose");
