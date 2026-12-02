@@ -40,6 +40,10 @@ on:
         description: Hold a 96 DPI desktop containing the full Windows Sheet client
         type: boolean
         default: false
+      sheet_renderer_timing:
+        description: Capture HWND-bound renderer timings for the held Windows Sheet
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,12 +73,17 @@ jobs:
       mode: ${{ steps.plan.outputs.mode }}
     steps:
       - name: Validate the Windows Sheet stream diagnostic inputs
-        if: github.event_name == 'workflow_dispatch' && (inputs.sheet_desktop_stream || inputs.sheet_held_desktop)
+        if: github.event_name == 'workflow_dispatch' && (inputs.sheet_desktop_stream || inputs.sheet_held_desktop || inputs.sheet_renderer_timing)
         shell: bash
         env:
           SHEET_HELD_DESKTOP: ${{ inputs.sheet_held_desktop }}
           SHEET_DESKTOP_STREAM: ${{ inputs.sheet_desktop_stream }}
+          SHEET_RENDERER_TIMING: ${{ inputs.sheet_renderer_timing }}
         run: |
+          if [[ "$SHEET_RENDERER_TIMING" == true && "$SHEET_HELD_DESKTOP" != true ]]; then
+            echo '::error::sheet_renderer_timing requires sheet_held_desktop.'
+            exit 1
+          fi
           if [[ "$SHEET_HELD_DESKTOP" == true && "$SHEET_DESKTOP_STREAM" != true ]]; then
             echo '::error::sheet_held_desktop requires sheet_desktop_stream.'
             exit 1
@@ -112,6 +121,7 @@ jobs:
       artifact_suffix: ${{ matrix.suffix }}
       sheet_desktop_stream: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_desktop_stream }}
       sheet_held_desktop: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_held_desktop }}
+      sheet_renderer_timing: ${{ github.event_name == 'workflow_dispatch' && inputs.sheet_renderer_timing }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
