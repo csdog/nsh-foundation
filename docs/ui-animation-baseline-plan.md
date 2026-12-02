@@ -1,6 +1,6 @@
 # UI 与动画基准对齐计划
 
-更新于 2026-12-01。覆盖 Linux、Windows、Android、iOS，以及 Web 的桌面和手机视口。对照 Compose Foundation 的用例定义、采集证据和验收流程。各平台使用自己的已审核基准，跨平台核对逻辑尺寸、布局、状态、输入行为和动画过程。 [Compose Foundation 验收 SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md)
+更新于 2026-12-02。覆盖 Linux、Windows、Android、iOS，以及 Web 的桌面和手机视口。对照 Compose Foundation 的用例定义、采集证据和验收流程。各平台使用自己的已审核基准，跨平台核对逻辑尺寸、布局、状态、输入行为和动画过程。 [Compose Foundation 验收 SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md)
 
 ## 当前进度
 
@@ -15,7 +15,7 @@
 | iOS | 48 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
 | 合计 | 540 | 112 | |
 
-- **静态基准**已覆盖 Web 组件主预览及部分交互状态。四个原生端共用八个默认场景，Android 和 iOS 各有两个额外的手势后稳定态。浅色与深色均进入静态矩阵。源码合并后，`main` 的 Web 静态检查已通过。 [静态用例配置](../scripts/ui-baseline/plan.json) · [合并后检查](https://github.com/csdog/nsh-foundation/actions/runs/46641504506)
+- **静态基准**已覆盖 Web 组件主预览及部分交互状态。四个原生端共用八个默认场景，Android 和 iOS 各有两个额外的手势后稳定态。浅色与深色均进入静态矩阵。源码合并后，`main` 的 Web 静态检查已通过。 [静态用例配置](../scripts/ui-baseline/plan.json) · [合并后检查](https://github.com/csdog/nsh-foundation/actions/runs/46772927115)
 - **动画比对**在合并前已通过 Web、Android、iOS 的 Actions 检查。Linux 的固定版本验证通过。Windows 的独立 Actions 采集在最终比对器中重放通过，旧比对器的失败记录保留。 [合并前检查](https://github.com/csdog/nsh-foundation/actions/runs/46625290241) · [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46606413036) · [Windows 采集与复验说明](https://github.com/csdog/nsh-foundation-baselines/pull/3)
 - **五端联合复验**已通过。Web、Linux、Windows、Android 和 iOS 的采集与比对全部成功，运行固定在源码 `028bdcd` 和基准 `eed2acf`。 [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811)
 
@@ -316,5 +316,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-01 | 源码 PR #4 合并 | 五端正式动画比对与 Web 静态通过。Cursor 和 Codex 在同一提交完成审查，源码合并树与 CI 的测试树一致 | `64cfb22` → `aef2ad1` / `7f10de3` | [源码 PR](https://github.com/csdog/nsh-foundation/pull/4) · [五端正式比对](https://github.com/csdog/nsh-foundation/actions/runs/46766763040) · [Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/46766763060) |
 | 2026-12-01 | P3 与 P5 基准发布 | 69 张 PNG 随索引发布。基准仓库的 Codex 和 Cursor 审查完成，合并树与已审候选一致。已发布基准总计 540 张静态图及 112 张动画帧 | `aef2ad1` / `c32fdd8` | [已合并基准 PR #5](https://github.com/csdog/nsh-foundation-baselines/pull/5) |
 | 2026-12-01 | 发布后定向复验启动 | Linux、Windows 各验证九个静态用例，Android、iOS 各验证六个。一个双端矩阵只采集嵌套 Carousel，五个工作流使用同一个基准 SHA | `aef2ad1` / `c32fdd8` | [Linux 静态](https://github.com/csdog/nsh-foundation/actions/runs/46773750907) · [Windows 静态](https://github.com/csdog/nsh-foundation/actions/runs/46773750526) · [Android 静态](https://github.com/csdog/nsh-foundation/actions/runs/46773750126) · [iOS 静态](https://github.com/csdog/nsh-foundation/actions/runs/46773750418) · [嵌套 Carousel](https://github.com/csdog/nsh-foundation/actions/runs/46773750865) |
+| 2026-12-02 | Android 嵌套 Carousel 发布后补跑 | 从第 2 张切到第 3 张时外层偏移为 0。之后外层滚动 158 点，内层保持第 3 张。四张截图与已发布基准逐字节一致。ADB 断连后缺少完整录屏和原始 PTS，因此定向补跑一次，只再采集 Android | `aef2ad1` / `c32fdd8` | [截图和断连日志](https://github.com/csdog/nsh-foundation/actions/runs/46773750865/artifacts/15554882782) · [Android 小范围补跑](https://github.com/csdog/nsh-foundation/actions/runs/46776347281) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
