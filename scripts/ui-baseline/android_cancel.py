@@ -298,13 +298,22 @@ def inject(adb, folder, runner, status, traces, failures, component, *, standalo
         if plateau_file:
             evidence["hold_plateau"] = DRAWER_HOLD_PLATEAU
         (folder / "trial.json").write_text(json.dumps(evidence, indent=2) + "\n")
-        snapshot("before")
         if standalone:
-            from android_drawer_input_trace import current_dispatcher_state, window_snapshot
+            from android_drawer_input_trace import current_dispatcher_state, display0_window_identities, window_snapshot
+            from android_input_snapshot import pull_guest_input_dump, read_complete_input_dump
 
-            focused, windows = window_snapshot(current_dispatcher_state((folder / "windows-before.log").read_text()))
-            if len([window for window in windows if (window.pid, window.uid) == (focused.pid, focused.uid)]) != 2:
-                raise RuntimeError("Expected the standalone Drawer window and its NSH activity before injection")
+            path = folder / "windows-before.log"
+            partial = path.with_suffix(".log.partial")
+            pull_guest_input_dump(adb, partial)
+            dispatcher = current_dispatcher_state(read_complete_input_dump(partial))
+            focused, windows = window_snapshot(dispatcher)
+            identities = display0_window_identities(dispatcher)
+            if (runner.poll() is not None or (focused.name, focused.window_id) not in identities
+                    or len([window for window in windows if (window.pid, window.uid) == (focused.pid, focused.uid)]) != 2):
+                raise RuntimeError("Expected the live standalone Drawer window and its NSH activity before injection")
+            partial.replace(path)
+        else:
+            snapshot("before")
         remote = f"/data/misc/perfetto-traces/nsh-{folder.parent.name}-{folder.name}.pftrace"
         # Preserve any trace Perfetto produced, including a partial one on setup failure.
         traces[remote] = (folder, time.monotonic() + 21)
