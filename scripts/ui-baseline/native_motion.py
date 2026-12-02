@@ -37,6 +37,7 @@ PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "rele
 ANDROID_SHEET_BATCH = {"drawer", "carousel", "carousel-last-edge", "sheet", "switch-normal", "switch-reduced"}
 ANDROID_SHEET_BATCH_WITH_NESTED = ANDROID_SHEET_BATCH | {"carousel-nested"}
 SHEET_FRAME_FAILURE = "sheet has fewer than two distinct intermediate changes"
+SHEET_RETRY_PTS_GAP = 0.100  # Six nominal 60 Hz refresh intervals.
 SCREEN_MATCH_LIMIT = 12
 IOS_FIRST_READY_TIMEOUT = 48 * 60
 IOS_READY_HEARTBEAT = 5 * 60
@@ -301,14 +302,14 @@ def faint_android_sheet_edge(frame, search_start, rest_edge, shade):
     return max(edges) - min(edges) <= span
 
 
-def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle):
+def android_sheet_opening_panel(names, begin, end, candidates, onset, stable):
     # The right-hand phone Sheet starts near a quarter of the viewport.
     with Image.open(names[begin]) as closed, Image.open(names[end]) as opened:
         search_start = opened.width // 5
         light, _, closed_edge = sheet_pose(closed, search_start)
         dark, solid_panel, rest_edge = sheet_pose(opened, search_start)
     if closed_edge is not None or rest_edge is None or dark >= light:
-        return middle
+        return None
     active = [index for _, index in sorted(candidates) if onset <= index < stable]
     # Prefer distinct edges. A fading panel can be only four luminance levels brighter than its backdrop.
     for contrast in (5, 4):
@@ -329,10 +330,10 @@ def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable
                     and faint_android_sheet_edge(frame, search_start, rest_edge, shade)):
                 faint.append((abs(progress - 0.5), index))
     # The existing candidate order breaks ties between equally dim backdrops.
-    return min(faint, key=lambda result: result[0])[1] if faint else middle
+    return min(faint, key=lambda result: result[0])[1] if faint else None
 
 
-def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False):
+def sheet_checkpoints(folder, decoded, phase):
     if len(decoded) < 3:
         raise RuntimeError(f"Sheet {phase} requires at least three recorded frames")
     before = comparable(folder / "before.png")
@@ -355,10 +356,17 @@ def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False)
     _, middle = min(candidates)
     onset = next(i for i in range(begin + 1, middle + 1) if distance(start, decoded[i]) >= total * 0.10)
     stable = next(i for i in range(middle + 1, end + 1) if distance(finish, decoded[i]) <= total * 0.05)
+    return begin, end, candidates, middle, onset, stable
+
+
+def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False):
+    begin, end, candidates, middle, onset, stable = sheet_checkpoints(folder, decoded, phase)
     changes = distinct_changes(decoded[onset - 1:stable + 1])
     # A retry-eligible lone pose keeps its original selection and timing.
     if prefer_panel and changes >= 2 and len(candidates) > 1:
-        middle = preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle)
+        panel = android_sheet_opening_panel(names, begin, end, candidates, onset, stable)
+        if panel is not None:
+            middle = panel
     shutil.copyfile(names[middle], folder / f"{phase}.png")
     with (folder / "sheet-timing.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -612,6 +620,18 @@ def frames(raw, start, platform=None):
     return len(names), {folder.name: distinct_changes(selected)}
 
 
+def sheet_original_pts(folder, names):
+    samples = original_video_samples(folder / "gesture.mp4", timeout=15, include_pts=True)
+    raw_pts = [sample["pts_time"] for sample in samples]
+    if any(point != sample["best_effort_timestamp_time"] for point, sample in zip(raw_pts, samples)):
+        raise ValueError("Sheet frame timestamps differ from the original PTS")
+    pts = [float(point) for point in raw_pts]
+    if (len(names) != len(pts) or not all(map(isfinite, pts))
+            or any(before >= after for before, after in zip(pts, pts[1:]))):
+        raise ValueError("Invalid original Sheet frame timeline")
+    return raw_pts, pts
+
+
 def sheet_opening_gap(folder):
     """Check the original PTS surrounding a lone opening pose after normal analysis passed."""
     try:
@@ -623,14 +643,7 @@ def sheet_opening_gap(folder):
         if markers["onset"] != markers["opening"]:
             return None
         names = sorted((folder / "frames").glob("*.png"))
-        samples = original_video_samples(folder / "gesture.mp4", timeout=15, include_pts=True)
-        raw_pts = [sample["pts_time"] for sample in samples]
-        if any(point != sample["best_effort_timestamp_time"] for point, sample in zip(raw_pts, samples)):
-            return None
-        pts = [float(point) for point in raw_pts]
-        if (len(names) != len(pts) or not all(map(isfinite, pts))
-                or any(before >= after for before, after in zip(pts, pts[1:]))):
-            return None
+        raw_pts, pts = sheet_original_pts(folder, names)
         indices = {(name.name, point): i for i, (name, point) in enumerate(zip(names, raw_pts))}
         closed, middle, stable = (indices[markers[phase]] for phase in ("closed", "opening", "stable"))
         if not (closed < middle and stable == middle + 1):
@@ -640,13 +653,30 @@ def sheet_opening_gap(folder):
         require_visible(comparable(folder / "before.png"), [comparable(names[middle - 1])], "before opening")
         require_visible(comparable(folder / "settled.png"), [comparable(names[stable])], "after opening")
         gap = max(pts[middle] - pts[middle - 1], pts[stable] - pts[middle])
-        # Six nominal 60 Hz refresh intervals warrant a second observation.
-        return gap if gap >= 0.100 else None
+        return gap if gap >= SHEET_RETRY_PTS_GAP else None
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         return None
 
 
-def recapture_sheet(output, device, evidence, sibling_cases):
+def recorded_android_sheet_opening(folder):
+    """Recheck the physical checkpoint and cadence using the existing capture."""
+    try:
+        names = sorted((folder / "frames").glob("*.png"))
+        _, pts = sheet_original_pts(folder, names)
+        decoded = [comparable(name) for name in names]
+        begin, end, candidates, middle, onset, stable = sheet_checkpoints(folder, decoded, "opening")
+        panel = android_sheet_opening_panel(names, begin, end, candidates, onset, stable)
+        expected = middle if panel is None else panel
+        if (folder / "opening.png").read_bytes() != names[expected].read_bytes():
+            return None
+        # ffprobe reports original PTS to six decimal places.
+        gap = max(round(pts[index + 1] - pts[index], 6) for index in range(onset, stable))
+        return panel, gap
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def recapture_sheet(output, device, evidence, sibling_cases, *, require_panel=False):
     """Repeat the normal Sheet fixture once using the existing Android host build."""
     initial = evidence / "first-attempt"
     followup = evidence / "repeat"
@@ -678,6 +708,10 @@ def recapture_sheet(output, device, evidence, sibling_cases):
         raise RuntimeError(f"Sheet follow-up exited with status {status}")
     if not passing_motion_junit(retry / "native-test.xml", ["sheet"]):
         raise RuntimeError("Sheet follow-up did not record a passing native test")
+    if require_panel:
+        retry_opening = recorded_android_sheet_opening(retry / "sheet")
+        if retry_opening is None or retry_opening[0] is None:
+            raise RuntimeError("Sheet follow-up did not record a verified moving panel in its opening checkpoint")
     for phase in ("before", "settled"):
         with Image.open(initial / "sheet" / f"{phase}.png") as first, Image.open(retry / "sheet" / f"{phase}.png") as second:
             if first.size != second.size or ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox():
@@ -858,26 +892,39 @@ def main():
     selected_batch = set(selected)
     if (args.platform == "android" and sys.platform == "linux"
             and selected_batch in (ANDROID_SHEET_BATCH, ANDROID_SHEET_BATCH_WITH_NESTED)
-            and set(motion_counts) == selected_batch and motion_counts["sheet"] == 1
-            and failures == [SHEET_FRAME_FAILURE] and not unusable and transport_exit is None
+            and set(motion_counts) == selected_batch and not unusable and transport_exit is None
             and passing_motion_junit(junit, selected)):
-        gap = sheet_opening_gap(output / "sheet")
+        gap = None
+        require_panel = False
+        if motion_counts["sheet"] == 1 and failures == [SHEET_FRAME_FAILURE]:
+            gap = sheet_opening_gap(output / "sheet")
+            if gap is not None:
+                reason = ("One opening pose was bracketed by endpoint frames with an adjacent original "
+                          f"PTS gap of {gap * 1000:.3f} ms.")
+        elif motion_counts["sheet"] >= 2 and not failures:
+            opening = recorded_android_sheet_opening(output / "sheet")
+            if opening is not None and opening[0] is None and opening[1] >= SHEET_RETRY_PTS_GAP:
+                gap = opening[1]
+                require_panel = True
+                reason = ("No opening frame showed a verified moving panel, and adjacent original frames in "
+                          f"the opening interval were {gap * 1000:.3f} ms apart.")
         if gap is not None:
-            (output / "report.md").write_text("\n".join([*report, "", "## Failures", "", f"- {SHEET_FRAME_FAILURE}"]) + "\n")
-            report += ["", "## Android Sheet follow-up", "",
-                       f"One opening pose was bracketed by endpoint frames with an adjacent original PTS gap of {gap * 1000:.3f} ms."]
-            print(f"Recording Android Sheet once more after a {gap * 1000:.3f} ms gap beside its only opening pose.",
-                  file=sys.stderr)
+            report += ["", "## Android Sheet follow-up", "", reason]
+            first_report = [*report, "", "## Failures", "", f"- {SHEET_FRAME_FAILURE}"] if failures else report
+            (output / "report.md").write_text("\n".join(first_report) + "\n")
+            print(f"Recording Android Sheet once more. {reason}", file=sys.stderr)
             evidence = None
             try:
                 evidence = Path(mkdtemp(prefix="sheet-follow-up-", dir=output))
-                recapture_sheet(output, args.device, evidence, set(selected) - {"sheet"})
+                recapture_sheet(output, args.device, evidence, selected_batch - {"sheet"}, require_panel=require_panel)
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                 failures.append(f"Sheet follow-up failed: {error}")
             else:
                 failures.clear()
                 report = [line for line in report if not line.startswith("| sheet |")]
                 report.append("The second capture passed the original native motion checks and supplies the Sheet comparison frames.")
+                if require_panel:
+                    report.append("Its original opening frame shows a verified moving panel.")
             if evidence is not None:
                 for path, label in (("first-attempt/report.md", "First capture report"),
                                     ("repeat/android/report.md", "Sheet follow-up report")):

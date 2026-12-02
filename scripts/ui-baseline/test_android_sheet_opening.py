@@ -3,10 +3,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw
 
-from native_motion import preferred_android_sheet_opening
+from native_motion import (android_sheet_opening_panel, comparable, recapture_sheet,
+                           recorded_android_sheet_opening, sheet_opening_gap, sheet_transition)
 
 
 WIDTH, HEIGHT = 400, 600
@@ -27,7 +29,7 @@ class SheetOpeningPose(unittest.TestCase):
                 path = Path(folder) / f"{index}.png"
                 image.save(path)
                 names.append(path)
-            return preferred_android_sheet_opening(names, 0, 3, order, 1, stable, 1)
+            return android_sheet_opening_panel(names, 0, 3, order, 1, stable)
 
     def test_weak_motion_uses_capture_fade_to_choose_midpoint(self):
         self.assertEqual(self.select(pose(238, 240, 142), pose(222, 224, 139)), 2)
@@ -37,16 +39,16 @@ class SheetOpeningPose(unittest.TestCase):
 
     def test_stronger_existing_pose_and_phase_gate_win(self):
         self.assertEqual(self.select(pose(237, 241, 142), pose(214, 216, 139)), 1)
-        self.assertEqual(self.select(pose(238, 240, 142), pose(214, 216, 139), stable=2), 1)
+        self.assertIsNone(self.select(pose(238, 240, 142), pose(214, 216, 139), stable=2))
 
-    def test_weak_pose_without_clear_translated_edge_keeps_previous_choice(self):
+    def test_weak_pose_without_clear_translated_edge_is_not_a_panel(self):
         early = pose(238, 240, 142)
         weak = pose(214, 216, 139)
         row = HEIGHT * 53 // 100
         ImageDraw.Draw(weak).rectangle((0, row, WIDTH - 1, row), fill=214)
         for inconsistent in (weak, pose(214), pose(214, 216, 100), pose(214, 216, 201)):
             with self.subTest(pose=inconsistent):
-                self.assertEqual(self.select(early, inconsistent), 1)
+                self.assertIsNone(self.select(early, inconsistent))
 
     def test_bright_stripe_with_detached_fill_is_not_a_panel(self):
         early = pose(238, 240, 142)
@@ -55,13 +57,102 @@ class SheetOpeningPose(unittest.TestCase):
         for percent in (24, 32, 53, 65):
             y = HEIGHT * percent // 100
             draw.rectangle((139, y, 142, y), fill=216)
-        self.assertEqual(self.select(early, detached), 1)
+        self.assertIsNone(self.select(early, detached))
 
         # Global fill can still look sufficient with a large gap after the
         # initial stripe. The panel needs to be connected to the edge.
         interrupted = pose(214, 216, 139)
         ImageDraw.Draw(interrupted).rectangle((145, 0, 165, HEIGHT - 1), fill=214)
-        self.assertEqual(self.select(early, interrupted), 1)
+        self.assertIsNone(self.select(early, interrupted))
+
+
+def samples(*times):
+    return [{"pts_time": point, "best_effort_timestamp_time": point} for point in times]
+
+
+def recording(folder, poses, timeline):
+    frames = folder / "frames"
+    frames.mkdir(parents=True)
+    names = []
+    for index, image in enumerate(poses, 1):
+        name = frames / f"{index:05d}.png"
+        image.save(name)
+        names.append(name)
+    poses[0].save(folder / "before.png")
+    poses[-1].save(folder / "settled.png")
+    return sheet_transition(folder, names, [comparable(name) for name in names], timeline, "opening", True)
+
+
+class RecordedSheetOpening(unittest.TestCase):
+    def test_legacy_gap_uses_immediate_lone_pose_neighbors(self):
+        timeline = samples("0.000000", "0.220000", "0.253000")
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            recording(folder, [pose(254), pose(214), pose(174, 254, 100)], timeline)
+            with patch("native_motion.original_video_samples", return_value=timeline):
+                self.assertEqual(sheet_opening_gap(folder), 0.220)
+                self.assertEqual(recorded_android_sheet_opening(folder), (None, 0.033))
+
+    def test_gap_uses_original_adjacent_opening_frames_and_selected_png(self):
+        timeline = samples("0.000000", "0.200000", "0.300000", "0.319000")
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            poses = [pose(254), pose(240), pose(234), pose(174, 254, 100)]
+            self.assertGreaterEqual(recording(folder, poses, timeline), 2)
+            with patch("native_motion.original_video_samples", return_value=timeline):
+                self.assertEqual(recorded_android_sheet_opening(folder), (None, 0.100))
+                self.assertIsNone(sheet_opening_gap(folder))
+                (folder / "opening.png").write_bytes((folder / "settled.png").read_bytes())
+                self.assertIsNone(recorded_android_sheet_opening(folder))
+
+    def test_mismatched_missing_and_non_monotonic_pts_are_ineligible(self):
+        timeline = samples("0.000000", "0.200000", "0.300000", "0.319000")
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            recording(folder, [pose(254), pose(240), pose(234), pose(174, 254, 100)], timeline)
+            wrong_pts = samples("0.000000", "0.200000", "0.300000", "0.319000")
+            wrong_pts[1]["pts_time"] = "0.190000"
+            duplicate = samples("0.000000", "0.200000", "0.200000", "0.319000")
+            for invalid in (wrong_pts, duplicate, timeline[:-1]):
+                with self.subTest(timeline=invalid), patch("native_motion.original_video_samples", return_value=invalid):
+                    self.assertIsNone(recorded_android_sheet_opening(folder))
+
+    def test_recapture_requires_physical_panel_only_for_new_reason(self):
+        timeline = samples("0.000000", "0.200000", "0.300000", "0.319000")
+        first_poses = [pose(254), pose(240), pose(234), pose(174, 254, 100)]
+        physical_poses = [pose(254), pose(240), pose(218, 220, 140), pose(174, 254, 100)]
+        for require_panel, repeat_poses, allowed in (
+                (False, first_poses, True), (True, first_poses, False), (True, physical_poses, True)):
+            with self.subTest(require_panel=require_panel, allowed=allowed), TemporaryDirectory() as temp:
+                output = Path(temp)
+                evidence = output / "evidence"
+                evidence.mkdir()
+                recording(output / "sheet", first_poses, timeline)
+                original = (output / "sheet/opening.png").read_bytes()
+                (output / "native-test.xml").write_text("test result")
+                (output / "report.md").write_text("report")
+                runner = Mock()
+                runner.wait.return_value = 0
+
+                def capture(*args, **kwargs):
+                    repeat = evidence / "repeat/android"
+                    recording(repeat / "sheet", repeat_poses, timeline)
+                    (repeat / "native-test.xml").write_text("retry result")
+                    return runner
+
+                with (patch("native_motion.subprocess.Popen", side_effect=capture) as launch,
+                      patch("native_motion.passing_motion_junit", return_value=True),
+                      patch("native_motion.original_video_samples", return_value=timeline)):
+                    if allowed:
+                        recapture_sheet(output, "emulator", evidence, set(), require_panel=require_panel)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "verified moving panel"):
+                            recapture_sheet(output, "emulator", evidence, set(), require_panel=require_panel)
+                launch.assert_called_once()
+                runner.wait.assert_called_once_with(timeout=240)
+                self.assertEqual((evidence / "first-attempt/sheet/opening.png").read_bytes(), original)
+                retry = (evidence / "repeat/android/sheet/opening.png").read_bytes()
+                self.assertEqual((output / "sheet/opening.png").read_bytes(), retry if allowed else original)
 
 
 if __name__ == "__main__":
