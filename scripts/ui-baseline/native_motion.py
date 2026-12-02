@@ -277,13 +277,32 @@ def nested_ios_release(folder, names, samples, decoded, read_frame, inner_index)
     return distinct_changes(decoded[begin:held_index + 1])
 
 
+def faint_android_sheet_edge(frame, search_start, rest_edge, shade):
+    gray = frame.convert("L")
+    width, height = gray.size
+    span = max(2, width // 100)
+    edges = []
+    for percent in (24, 32, 53, 65):
+        y = height * percent // 100
+        row = gray.crop((0, y, width, y + 1)).tobytes()
+        edge = next((x for x in range(search_start, width // 2)
+                     if min(row[x:x + span]) >= shade + 2), None)
+        # Look behind the edge as well. A bright strip alone is weak evidence
+        # when compression leaves the same brightness in the backdrop.
+        if (edge is None or edge <= rest_edge or edge < 2 * span
+                or max(row[edge - 2 * span:edge - span]) >= shade + 2):
+            return False
+        edges.append(edge)
+    return max(edges) - min(edges) <= span
+
+
 def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable, middle):
     # The right-hand phone Sheet starts near a quarter of the viewport.
     with Image.open(names[begin]) as closed, Image.open(names[end]) as opened:
         search_start = opened.width // 5
         light, _, closed_edge = sheet_pose(closed, search_start)
         dark, solid_panel, rest_edge = sheet_pose(opened, search_start)
-    if closed_edge is not None or rest_edge is None:
+    if closed_edge is not None or rest_edge is None or dark >= light:
         return middle
     active = [index for _, index in sorted(candidates) if onset <= index < stable]
     # Prefer distinct edges. A fading panel can be only four luminance levels brighter than its backdrop.
@@ -294,7 +313,18 @@ def preferred_android_sheet_opening(names, begin, end, candidates, onset, stable
                 if (edge is not None and rest_edge < edge < frame.width // 2
                         and dark < shade < light and shade < panel < solid_panel):
                     return index
-    return middle
+    # The weakest panel edges must agree across all four rows. Restrict this
+    # fallback to the central backdrop transition, measured from this capture.
+    faint = []
+    for index in active:
+        with Image.open(names[index]) as frame:
+            shade, panel, _ = sheet_pose(frame, search_start)
+            progress = (light - shade) / (light - dark)
+            if (0.25 <= progress <= 0.75 and shade + 2 <= panel < solid_panel
+                    and faint_android_sheet_edge(frame, search_start, rest_edge, shade)):
+                faint.append((abs(progress - 0.5), index))
+    # The existing candidate order breaks ties between equally dim backdrops.
+    return min(faint, key=lambda result: result[0])[1] if faint else middle
 
 
 def sheet_transition(folder, names, decoded, samples, phase, prefer_panel=False):
