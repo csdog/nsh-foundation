@@ -89,7 +89,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
       - name: Install the pinned Native Shell distribution
-        if: inputs.platform != 'windows'
+        if: inputs.platform != 'windows' && inputs.mode != 'visual-fixture'
         shell: bash
         run: |
           release="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
@@ -136,7 +136,7 @@ jobs:
           AR_wasm32_unknown_unknown: llvm-ar
         run: scripts/docs-web.sh
       - name: Capture the standalone Web fixture
-        if: inputs.platform == 'web' && inputs.mode == 'visual-fixture'
+        if: ${{ false }}
         shell: bash
         working-directory: source
         env:
