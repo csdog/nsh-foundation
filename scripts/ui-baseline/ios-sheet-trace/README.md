@@ -33,3 +33,15 @@ The native timestamps are Core Animation seconds and relative order. The approve
 Linux validates the pure contract and published patch input. The UIKit glue, simulator temp-file handoff, one-build path and diagnostic timing overhead still need one explicit macOS run.
 
 Run `python3 -B run_contract.py <crate>` to compile the extracted module against mock UIKit and `python3 -B test_prepare.py <crate>` to verify the Cargo resolver contract.
+
+## Offline half-exit check
+
+Use the original diagnostic ZIP, its trusted SHA-256, and its full capture source SHA. This only reads the original archive and decodes into a temporary directory.
+
+```sh
+python3 -B scripts/ui-baseline/ios-sheet-trace/half_exit.py artifact.zip --sha256 "$digest" --source "$capture_sha"
+```
+
+The half-exit stage follows the right Sheet's 40-point panel travel and symmetric 200 ms easing. At half travel the 150 ms overlay easing leaves about 7.92% of the opened backdrop dimming. With the fixture's 440-point viewport, the tool measures the real panel edge using the opened frame and checks for 45–55% travel and a backdrop residual within 2.5 percentage points of the source value. It checks the earliest original frame that also passes the existing physical pose and motion criteria. The report records separate original PTS and first-physical selections, including captures where the two codecs never record the same stage.
+
+When both codecs record the half-exit pose, the comparison uses the existing mobile cutoff and 3% tolerance. A staged pair verifies only that pose. Cadence and publication stay unverified, including when the UIKit trace records the half-stage without a corresponding original video frame.
