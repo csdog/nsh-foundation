@@ -749,6 +749,7 @@ def main():
     selected = selected_cases(CASES, args.case)
     trace_archive = None
     trace_reports = set()
+    startup = None
     if args.ios_sheet_trace:
         nonce = os.environ.get("SIMCTL_CHILD_NSH_IOS_SHEET_TRACE", "")
         if not args.ios_sheet_codecs or not re.fullmatch(r"[0-9a-f]{32}", nonce):
@@ -791,8 +792,13 @@ def main():
     ]
     if codecs:
         native_log = output / "native-test.log"
+        options = {}
+        if trace_archive is not None:
+            from ios_sheet_startup import SheetStartup, stop_capture_group
+            startup = SheetStartup(native_log)
+            options = {"start_new_session": True, "env": {**os.environ, "NSH_VERBOSE": "1"}}
         with native_log.open("w") as log:
-            runner = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+            runner = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, **options)
     else:
         runner = subprocess.Popen(command, cwd=ROOT)
     recorded = []
@@ -802,10 +808,17 @@ def main():
     pending = set(selected)
     try:
         while pending:
+            if startup is not None and startup.expired(pending):
+                failures.append(startup.reason)
+                break
             ready = sorted(component for component in pending if (folders[component] / "ready.png").is_file())
             if not ready:
                 if runner.poll() is not None:
                     failures.extend(f"{component} never reached its input checkpoint" for component in sorted(pending))
+                    if startup is not None:
+                        startup.reason = f"Native test exited with status {runner.returncode} before ready"
+                        startup.note(startup.reason, with_tail=True)
+                        failures.append(startup.reason)
                     break
                 time.sleep(0.05)
                 continue
@@ -813,6 +826,8 @@ def main():
                 pending.remove(component)
                 folder = folders[component]
                 lock = None
+                if startup is not None:
+                    startup.note(f"{component} reached its native ready checkpoint")
                 if trace_archive is not None:
                     state = trace_archive.attempt(component)
                     try:
@@ -839,7 +854,19 @@ def main():
                             trace_reports.add(component)
                         except OSError as error:
                             print(f"{component} presentation report could not be saved: {error}", file=sys.stderr)
-        if runner.wait(timeout=30):
+                    if startup is not None:
+                        startup.recorded(component)
+        native_status = None
+        if startup is None or startup.reason is None:
+            try:
+                native_status = runner.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                if startup is None:
+                    raise
+                startup.reason = "Native test did not exit within 30s after capture"
+                startup.note(startup.reason, with_tail=True)
+                failures.append(startup.reason)
+        if native_status:
             if args.platform == "android":
                 transport_exit = android_transport_exit(junit, selected, failures, args.device)
             if transport_exit is not None:
@@ -853,13 +880,21 @@ def main():
         if trace_archive is not None:
             for case in pending:
                 state = trace_archive.attempt(case)
-                state["reason"] = "Fixture never reached the native ready checkpoint"
+                state["reason"] = startup.reason or "Fixture never reached the native ready checkpoint"
                 try:
                     trace_archive.write(folders[case], state)
                     trace_reports.add(case)
                 except OSError as error:
                     print(f"{case} presentation report could not be saved: {error}", file=sys.stderr)
-        if runner.poll() is None:
+        if startup is not None and (startup.reason is not None or runner.poll() is None):
+            try:
+                stop_capture_group(runner)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                startup.note(f"Native test group cleanup failed: {error}")
+                failures.append("Native test group cleanup failed; see startup.log")
+            else:
+                startup.note("Native capture group cleanup completed", with_tail=True)
+        elif runner.poll() is None:
             runner.terminate()
             runner.wait(timeout=30)
         if args.platform == "ios":
@@ -929,6 +964,8 @@ def main():
                    "The selected middle must also show a displaced closing edge and fading panel in this diagnostic.",
                    "Press request and completion are host bounds. They do not share the video clock.",
                    "[Native test log](native-test.log) · [Native results](native-test.xml)"]
+        if startup is not None:
+            report.append("[Startup and timeout log](startup.log)")
         for fixture, folder in folders.items():
             for file, label in (("recorder.log", "recorder log"), ("gesture.mov", "original video"),
                                 ("frame-times.csv", "frame times"), ("press-bounds.csv", "press bounds"),

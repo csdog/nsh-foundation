@@ -10,7 +10,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("device", help="Available simulator name or exact UDID")
     name = parser.parse_args().device
-    devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "-j", "devices", "available"]))["devices"]
+    available = subprocess.check_output(["xcrun", "simctl", "list", "-j", "devices", "available"], timeout=20)
+    devices = json.loads(available)["devices"]
     matches = []
     for runtime, entries in devices.items():
         match = re.fullmatch(r"com\.apple\.CoreSimulator\.SimRuntime\.iOS-([0-9-]+)", runtime)
@@ -24,8 +25,8 @@ def main():
     _, runtime, selected, state = max(matches)
     print(runtime, file=sys.stderr)
     if state != "Booted":
-        subprocess.run(["xcrun", "simctl", "boot", selected], stdout=sys.stderr, check=True)
-    subprocess.run(["xcrun", "simctl", "bootstatus", selected, "-b"], stdout=sys.stderr, check=True)
+        subprocess.run(["xcrun", "simctl", "boot", selected], stdout=sys.stderr, check=True, timeout=30)
+    subprocess.run(["xcrun", "simctl", "bootstatus", selected, "-b"], stdout=sys.stderr, check=True, timeout=360)
     print(selected)
 
 

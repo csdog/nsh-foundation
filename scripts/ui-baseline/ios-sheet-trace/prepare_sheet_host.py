@@ -154,12 +154,14 @@ def cargo_wrapper(args):
     for name, expected in state["files"].items():
         check_digest((crate / name).read_bytes(), expected, f"staged {name}")
     configured = [cargo, "--config", state["config"]]
+    print("Resolving the scoped iOS simulator host dependency graph", file=sys.stderr, flush=True)
     result = subprocess.check_output([
         *configured, "metadata", "--format-version", "1", "--manifest-path", str(workspace),
         "--filter-platform", target,
     ])
     metadata = json.loads(result)
     package_id = verify_resolution(metadata, crate, host_manifest.resolve())
+    print(f"Building the verified iOS diagnostic host {host_name} ({target})", file=sys.stderr, flush=True)
     subprocess.run([*configured, *args, "--locked"], check=True)
     profile = flag(args, "--profile") or ("release" if "--release" in args else "debug")
     directory = "debug" if profile == "dev" else profile
@@ -218,20 +220,27 @@ def main():
     with tempfile.TemporaryDirectory(prefix="nsh-ios-sheet-host-", dir=opts.temp_root) as directory:
         session = Path(directory).resolve()
         prepare(session, project, real_cargo, archive, patches)
+        print("Pinned native host patch staged; starting the single dual-codec test", file=sys.stderr, flush=True)
         nonce = uuid4().hex
         env = dict(os.environ, CARGO=str(session / "cargo"),
                    SIMCTL_CHILD_NSH_IOS_SHEET_TRACE=nonce)
         completed = subprocess.run(command, cwd=project, env=env)
         receipt = session / "host-build.json"
-        if not receipt.is_file():
-            raise ValueError("requested command never built the verified diagnostic host")
-        build = json.loads(receipt.read_text())
+        build_verified = receipt.is_file()
+        build = json.loads(receipt.read_text()) if build_verified else {
+            "target": TARGET, "source_revision": REVISION,
+            "archive_sha256": ARCHIVE_SHA, "patch_sha256": PATCH_SHA,
+            "reason": "The scoped host build produced no verified executable receipt",
+        }
+        build["build_verified"] = build_verified
         build["foundation_revision"] = foundation
         build["trace_nonce"] = nonce
         build["diagnostic_exit_code"] = completed.returncode
         with receipt_output.open("x", encoding="utf-8") as file:
             json.dump(build, file, indent=2)
             file.write("\n")
+        if not build_verified:
+            raise ValueError("requested command never built the verified diagnostic host")
         completed.check_returncode()
 
 

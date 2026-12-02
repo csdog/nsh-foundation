@@ -45,7 +45,7 @@ jobs:
   baseline:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
-    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || 45 }}
+    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.ios_sheet_trace && 80) || 45 }}
     steps:
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
@@ -328,17 +328,28 @@ jobs:
               fi
               device="${MOTION_DEVICE:-iPhone 16 Pro Max}"
               if [[ "$IOS_SHEET_TRACE" == true ]]; then
-                device=$(python -B scripts/ui-baseline/boot_ios.py "$device")
+                evidence=target/ui-motion/ios
+                mkdir -p "$evidence"
+                echo "Booting the selected iOS Sheet diagnostic simulator."
+                if ! device=$(python -B scripts/ui-baseline/boot_ios.py "$device" 2>"$evidence/simulator-boot.log"); then
+                  tail -n 12 "$evidence/simulator-boot.log" >&2
+                  exit 1
+                fi
+                echo "Simulator $device is booted; staging the pinned diagnostic host."
                 archive="$RUNNER_TEMP/nsh-platform-ios-0.7.0.crate"
-                curl --proto '=https' -fsSL --retry 2 --max-time 45 \
-                  https://static.crates.io/crates/nsh-platform-ios/nsh-platform-ios-0.7.0.crate -o "$archive"
-                mkdir -p target/ui-motion/ios
+                if ! curl --proto '=https' -fsSL --retry 2 --max-time 45 \
+                  https://static.crates.io/crates/nsh-platform-ios/nsh-platform-ios-0.7.0.crate -o "$archive" \
+                  2>"$evidence/host-source-download.log"; then
+                  tail -n 12 "$evidence/host-source-download.log" >&2
+                  exit 1
+                fi
+                set -o pipefail
                 python -B scripts/ui-baseline/ios-sheet-trace/prepare_sheet_host.py \
                   --archive "$archive" --project . --foundation-revision "$(git rev-parse HEAD)" \
-                  --receipt target/ui-motion/ios/host.json -- \
+                  --receipt "$evidence/host.json" -- \
                   python -B scripts/ui-baseline/native_motion.py --platform ios --device "$device" \
-                    --case sheet-close --ios-sheet-codecs --ios-sheet-trace
-                exit 0
+                    --case sheet-close --ios-sheet-codecs --ios-sheet-trace 2>&1 | tee "$evidence/diagnostic.log"
+                exit $?
               fi
               if [[ "$IOS_SHEET_CODECS" == true ]]; then
                 exec python scripts/ui-baseline/native_motion.py --platform ios --device "$device" "${args[@]}" --ios-sheet-codecs

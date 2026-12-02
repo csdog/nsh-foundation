@@ -18,7 +18,9 @@ python3 -B "$probe/prepare_sheet_host.py" --archive "$crate" --project "$checkou
         --case sheet-close --ios-sheet-codecs --ios-sheet-trace --output "$evidence"
 ```
 
-Both codec fixtures run the existing native close action in one generated host build. `host.json` is written even when a successfully built command exits due to the existing recorder/pose gate. Keep that exit code plus both native output folders intact.
+Both codec fixtures run the existing native close action in one generated host build. The first native ready checkpoint has a 55-minute cold-start deadline and the second has a two-minute readiness deadline after the first recorder finishes. A readiness timeout stops the owned native test process group, writes the failure report, and preserves the verbose native build log. The opt-in workflow has an 80-minute job limit to leave room for boot, capture and artifact upload. Motion checks still use the existing recorder limits.
+
+`host.json` records whether the scoped build produced a verified executable receipt and retains the diagnostic exit code. Keep it together with the simulator boot log, `startup.log`, `native-test.log` and the two trial folders.
 
 Before each existing simctl recorder starts, the optional archive matches a single fresh live host PID by the launch nonce and the ready screenshot's filesystem interval. It verifies the process executable name and pins the simulator app temporary directory with its original descriptor. On completion it reads that PID's original native CSV from that descriptor, verifies the window/scene identity against the saved ready receipt, and saves both files as-is. Each trial records the device, nonce, PID, window, scene and copy hashes in `presentation-trace.json`. Binding and archival failures produce a diagnostic reason. The sidecar cannot alter capture status, frame selection or comparison thresholds. The first macOS run still needs to verify filesystem timing, temporary directory visibility, and the native process name on the runner.
 
