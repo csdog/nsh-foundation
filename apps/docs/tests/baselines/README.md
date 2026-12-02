@@ -312,3 +312,20 @@ Checkbox demo together. The original screenshots cover both themes, use the
 entire viewport, and follow the real input assertions. The report records the
 built package, renderer, state, control bounds and image hashes. Independent
 browser processes must produce identical RGB pixels before review can pass.
+
+For a desktop Select recheck, dispatch **NSH UI baseline** with
+`platform=web`, `mode=visual-fixture`, and `case=web-form-select-recheck`.
+Both independent browser sessions record the original 384 × 480 focus,
+open, and selected images in both themes, with CSS transition and animation
+observations. Extract `web-select-package.tar.gz` from the separate
+`web-select-package` artifact and use `--site PATH/nsh-foundation --select-only`
+to replay the built site without rebuilding.
+
+If capture order affects rendering, keep the complete reports from two independent manual
+runs with the same package and source. Compare the predeclared first
+phase across attempts and retain the second-phase comparison for diagnosis.
+
+```bash
+python -B scripts/ui-baseline/visual_fixture_web_forms.py \
+  --compare-first "$first_report" "$second_report" --output "$comparison"
+```
