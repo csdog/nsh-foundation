@@ -52,22 +52,26 @@ for (const fixture of cases) {
     const beginGesture = async (before = "before") => {
       if (!fixture.motion) return true;
       await frame("ready");
-      if (fixture.platform === "ios") {
+      if (fixture.platform === "ios" || sheetDiagnostic) {
         const uri = `asset:/.nsh/ui-motion-recorder-${fixture.name}.txt`;
-        const deadline = Date.now() + 55000;
+        const ios = fixture.platform === "ios";
+        const expected = ios ? "started" : "transport-ready";
+        const deadline = Date.now() + (ios ? 55000 : 18000);
         let started = false;
         // This script runs on the host, so the test VM can read the recorder's status.
         while (Date.now() < deadline) {
           const status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
-          if (status === "started") {
+          if (status === expected) {
             started = true;
             break;
           }
           if (status === "unavailable") return false;
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
-        if (!started) throw new Error("No status from the iOS motion recorder");
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (!started) throw new Error(ios ? "No status from the iOS motion recorder" : "No verified Android recorder transport");
+        // A verified Android recorder process does not promise a delivered
+        // frame yet. The original closed-before frame is checked after capture.
+        await new Promise((resolve) => setTimeout(resolve, ios ? 300 : 1000));
       } else {
         await app.wait(2500);
       }

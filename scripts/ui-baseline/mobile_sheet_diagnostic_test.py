@@ -9,12 +9,22 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, call, patch
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import mobile_sheet_diagnostic as sheet
 
 
 class SheetRecorder(unittest.TestCase):
+    def test_ready_waits_for_the_complete_screenshot(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            path = folder / "ready.png"
+            path.write_bytes(b"unfinished")
+            with patch.object(sheet.time, "sleep",
+                              side_effect=lambda _: Image.new("RGB", (10, 10)).save(path)) as pause:
+                sheet.wait_ready(folder, Mock(poll=Mock(return_value=None)), 5)
+                pause.assert_called_once()
+
     def test_pid_requires_a_complete_bounded_line(self):
         read, write = os.pipe()
         with open(read, "rb", buffering=0) as stream, open(write, "wb", buffering=0) as sender:
@@ -36,6 +46,63 @@ class SheetRecorder(unittest.TestCase):
                 result = subprocess.run(["sh", "-c", script], capture_output=True)
                 self.assertEqual(result.returncode, status)
                 self.assertEqual(b"signaled" in result.stdout, status == 0)
+
+    def test_handshake_requires_exact_live_recorder_before_acknowledgement(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            status = folder / "status.txt"
+            recorder = Mock(poll=Mock(return_value=None))
+            child = Mock(poll=Mock(return_value=None))
+            owned = ["screenrecord", "--time-limit", "40", "/sdcard/owned.mp4"]
+            calls = []
+
+            def check(args, **options):
+                self.assertFalse(status.exists())
+                self.assertIn("/proc/321/cmdline", args[-1])
+                self.assertIn(owned[-1], args[-1])
+                self.assertNotIn("kill", args[-1])
+                self.assertTrue(0 < options["timeout"] <= 2)
+                calls.append(args)
+                return Mock(returncode=1 if len(calls) == 1 else 0)
+
+            with (patch.object(sheet, "ios_recorder_status", return_value=status),
+                  patch.object(sheet.subprocess, "run", side_effect=check),
+                  patch.object(sheet.time, "sleep")):
+                sheet.acknowledge_android_recorder(["adb", "-s", "emulator-test"], folder, recorder, child,
+                                                   321, owned, BytesIO())
+                self.assertEqual(status.read_text(), "transport-ready")
+                receipt = json.loads((folder / "recorder-handshake.json").read_text())
+                self.assertEqual(receipt["guest_pid"], 321)
+                self.assertIn("pending", receipt["first_original_frame"])
+                status.unlink()
+                child.poll.return_value = 1
+                with self.assertRaisesRegex(RuntimeError, "verified live process"):
+                    sheet.acknowledge_android_recorder(["adb", "-s", "emulator-test"], folder, recorder, child,
+                                                       321, owned, BytesIO())
+                self.assertFalse(status.exists())
+                self.assertEqual(len(calls), 2)
+
+    def test_marker_free_original_first_frame_must_precede_input(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            raw = folder / "gesture.mp4"
+            before = Image.new("RGB", (100, 160), "#eeeeee")
+            settled = before.copy()
+            ImageDraw.Draw(settled).rectangle((45, 65, 68, 72), fill="#222222")
+            before.save(folder / "before.png")
+            settled.save(folder / "settled.png")
+            # Recorder activity at the left is ignored.
+            frame = before.copy()
+            ImageDraw.Draw(frame).rectangle((0, 20, 18, 120), fill="#111111")
+            for image, expected in ((frame, "observed"), (settled, "unverified")):
+                packet = BytesIO()
+                image.save(packet, format="PNG")
+                with patch.object(sheet.subprocess, "check_output", return_value=packet.getvalue()):
+                    self.assertEqual(sheet.closed_before(raw)["status"], expected)
+            before.save(folder / "settled.png")
+            with patch.object(sheet.subprocess, "check_output", return_value=packet.getvalue()):
+                with self.assertRaisesRegex(ValueError, "outside the marker"):
+                    sheet.closed_before(raw)
 
     def test_archive_retains_bytes_on_transport_failure(self):
         for failure in (None, "pid", "stop", "finalize", "pull"):
@@ -73,6 +140,7 @@ class SheetRecorder(unittest.TestCase):
                       patch.object(sheet.subprocess, "run", side_effect=command),
                       patch.object(sheet, "read_pid", side_effect=RuntimeError("incomplete PID") if failure == "pid" else None,
                                    return_value=321),
+                      patch.object(sheet, "acknowledge_android_recorder"),
                       patch.object(sheet, "wait_for_recording_end", side_effect=settle)):
                     if failure:
                         with self.assertRaises(RuntimeError):
@@ -112,6 +180,44 @@ class SheetRecorder(unittest.TestCase):
             report = json.loads((output / "report.json").read_text())
             self.assertEqual(report["video"], {"ordinary": {"frames": 3}})
             self.assertEqual((report["capture_status"], report["motion_status"]), ("failed", "unverified"))
+
+    def test_bad_ordinary_analysis_preserves_later_trials_and_fails_report(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            runner = Mock(poll=Mock(side_effect=(0,)), wait=Mock(return_value=0))
+            events = []
+
+            def record(_device, trial, _runner):
+                events.append(("record", trial.name))
+                raw = trial / "gesture.mp4"
+                raw.write_bytes(trial.name.encode())
+                return raw
+
+            def analyze(raw):
+                events.append(("analyze", raw.parent.name))
+                if raw.parent.name.endswith("ordinary"):
+                    raise ValueError("duplicate original PTS")
+                return {"frames": 3, "first_original_pts_seconds": "0.000000"}
+
+            with (patch.object(sheet.subprocess, "Popen", return_value=runner) as processes,
+                  patch.object(sheet, "wait_ready"),
+                  patch.object(sheet, "ios_recorder_status", side_effect=lambda trial: trial / "status.txt"),
+                  patch.object(sheet, "record_android", side_effect=record),
+                  patch.object(sheet, "analyze_timestamps", side_effect=analyze),
+                  patch.object(sheet, "closed_before", return_value={"status": "observed"}),
+                  patch.object(sheet, "revision", return_value="source")):
+                self.assertEqual(sheet.capture("android", "emulator-test", folder), 1)
+                processes.assert_called_once()
+            ordered = [f"sheet-diagnostic-{mode}" for mode in sheet.MODES]
+            self.assertEqual(events, [("record", trial) for trial in ordered]
+                             + [("analyze", trial) for trial in ordered])
+            report = json.loads((folder / "report.json").read_text())
+            self.assertEqual((report["capture_status"], report["motion_status"]), ("failed", "unverified"))
+            self.assertEqual(report["video"]["ordinary"]["analysis_error"], "duplicate original PTS")
+            self.assertEqual(report["video"]["reverse"]["closed_before"]["status"], "observed")
+            self.assertEqual(report["video"]["reduced"]["closed_before"]["status"], "observed")
+            for trial in ordered:
+                self.assertEqual((folder / trial / "gesture.mp4").read_bytes(), trial.encode())
 
 
 if __name__ == "__main__":

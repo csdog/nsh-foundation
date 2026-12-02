@@ -16,14 +16,18 @@ from tempfile import mkdtemp
 import time
 from uuid import uuid4
 
+from PIL import Image, ImageChops, ImageStat
+
 from native_motion import (
-    comparable, ios_recorder_status, original_video_samples, record, require_visible, wait_for_recording_end,
+    SCREEN_MATCH_LIMIT, comparable, ios_recorder_status, original_video_samples, record, require_visible,
+    wait_for_recording_end,
 )
 from run import Case, ROOT, capture_native, revision
 
 
 MODES = ("ordinary", "reverse", "reduced")
 CAPTURE_ERRORS = (OSError, RuntimeError, ValueError, ArithmeticError, KeyError, subprocess.SubprocessError)
+PNG_END = b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
 
 
 def native_cases(output):
@@ -34,9 +38,16 @@ def native_cases(output):
 
 def wait_ready(folder, runner, seconds):
     deadline = time.monotonic() + seconds
-    while not (folder / "ready.png").is_file():
+    while True:
         if runner.poll() is not None or time.monotonic() >= deadline:
             raise RuntimeError(f"Native fixture did not reach ready for {folder.name}")
+        try:
+            with (folder / "ready.png").open("rb") as image:
+                if image.seek(-len(PNG_END), os.SEEK_END) >= 8 and image.read() == PNG_END:
+                    return
+        except OSError:
+            # The PNG can appear before the screenshot write has finished.
+            pass
         time.sleep(0.05)
 
 
@@ -48,7 +59,37 @@ def analyze_timestamps(raw):
             or any(a >= b for a, b in zip(pts, pts[1:]))
             or pts != [Decimal(sample["best_effort_timestamp_time"]) for sample in samples]):
         raise ValueError("Video lacks matching original, finite, ordered presentation timestamps")
-    return {"frames": len(pts), "largest_clip_gap_ms": float(max(b - a for a, b in zip(pts, pts[1:])) * 1000)}
+    return {"frames": len(pts), "first_original_pts_seconds": samples[0]["pts_time"],
+            "largest_clip_gap_ms": float(max(b - a for a, b in zip(pts, pts[1:])) * 1000)}
+
+
+def closed_before(raw):
+    first = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", str(raw), "-map", "0:v:0", "-frames:v", "1",
+        "-f", "image2pipe", "-c:v", "png", "pipe:1",
+    ], timeout=15)
+
+    def content(source):
+        with Image.open(source) as image:
+            # Exclude the recorder marker strip and the system bars.
+            width, height = image.size
+            return image.crop((width // 5, height // 12, width, height * 11 // 12)).resize((96, 160)).convert("L")
+
+    before, settled = (content(raw.with_name(f"{phase}.png")) for phase in ("before", "settled"))
+    observed = content(BytesIO(first))
+    witness = ImageChops.difference(before, settled).point(lambda value: 255 if value > 24 else 0)
+    count = witness.histogram()[255]
+    if count < 8:
+        raise ValueError("Native pre-input state could not be distinguished from post-close state outside the marker")
+    initial_error = ImageChops.difference(observed, before)
+    final_error = ImageChops.difference(observed, settled)
+    pre = ImageStat.Stat(initial_error, witness).mean[0]
+    post = ImageStat.Stat(final_error, witness).mean[0]
+    evidence = {"witness_pixels": count, "first_to_before_luma": round(pre, 3),
+                "first_to_settled_luma": round(post, 3)}
+    if ImageStat.Stat(initial_error).mean[0] > SCREEN_MATCH_LIMIT or pre + 6 >= post:
+        return {**evidence, "status": "unverified", "reason": "Original first frame does not show the native pre-input state"}
+    return {**evidence, "status": "observed"}
 
 
 def read_pid(stream, *, clock=time.monotonic):
@@ -69,7 +110,7 @@ def read_pid(stream, *, clock=time.monotonic):
     return int(match[1])
 
 
-def stop_command(pid, command):
+def recorder_identity_command(pid, command):
     if type(pid) is not int or not 1 < pid < 1 << 31:
         raise ValueError("Unsafe Android Sheet recorder PID")
     # Keep the original argv check, including the unique path for this case.
@@ -77,8 +118,37 @@ def stop_command(pid, command):
     return (f"expected={expected}; "
             f"actual=$(tr '\\000' '\\n' < /proc/{pid}/cmdline) || exit 1; "
             'if [ "$actual" != "$expected" ] && [ "$actual" != "/system/bin/$expected" ]; then '
-            'echo "Sheet recorder PID did not match the original command" >&2; exit 1; fi; '
-            f"kill -2 {pid}")
+            'echo "Sheet recorder PID did not match the original command" >&2; exit 1; fi')
+
+
+def stop_command(pid, command):
+    return f"{recorder_identity_command(pid, command)}; kill -2 {pid}"
+
+
+def acknowledge_android_recorder(adb, folder, recorder, capture, pid, command, log):
+    deadline = time.monotonic() + 5
+    while recorder.poll() is None and capture.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            checked = subprocess.run([*adb, "shell", recorder_identity_command(pid, command)],
+                                     check=False, stdout=log, stderr=log, timeout=min(2, remaining))
+        except subprocess.TimeoutExpired:
+            time.sleep(0.05)
+            continue
+        if checked.returncode == 0 and recorder.poll() is None and capture.poll() is None:
+            status = ios_recorder_status(folder)
+            temporary = status.with_suffix(".tmp")
+            (folder / "recorder-handshake.json").write_text(json.dumps({
+                "status": "transport-ready", "guest_pid": pid, "host_monotonic_ns": time.monotonic_ns(),
+                "first_original_frame": "pending offline verification",
+            }, indent=2) + "\n")
+            temporary.write_text("transport-ready")
+            temporary.replace(status)
+            return
+        time.sleep(0.05)
+    raise RuntimeError("Android Sheet recorder transport did not reach a verified live process")
 
 
 def record_android(device, folder, capture):
@@ -97,6 +167,7 @@ def record_android(device, folder, capture):
         pid = None
         try:
             pid = read_pid(recorder.stdout)
+            acknowledge_android_recorder(adb, folder, recorder, capture, pid, command, log)
             wait_for_recording_end(recorder, capture, settled, 40)
             if not settled.is_file():
                 raise RuntimeError("Android Sheet never produced a settled window PNG")
@@ -143,12 +214,12 @@ def record_android(device, folder, capture):
 
 def capture(platform, device, output):
     folders = [item[3].parent for item in native_cases(output)]
-    statuses = [ios_recorder_status(folder) for folder in folders] if platform == "ios" else []
+    statuses = [ios_recorder_status(folder) for folder in folders]
     for folder in folders:
         folder.mkdir()
     for status in statuses:
         status.unlink(missing_ok=True)
-    results, failures = {}, []
+    recorded, results, failures = {}, {}, []
     runner = None
     try:
         with (output / "native-test.log").open("wb") as log:
@@ -157,6 +228,7 @@ def capture(platform, device, output):
                 "--device", device, "--output", str(output),
             ], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         for index, folder in enumerate(folders):
+            mode = MODES[index]
             wait_ready(folder, runner, 48 * 60 if index == 0 else 45)
             if platform == "android":
                 try:
@@ -164,14 +236,11 @@ def capture(platform, device, output):
                 except CAPTURE_ERRORS:
                     raw = folder / "gesture.mp4"
                     if raw.is_file():
-                        try:
-                            results[MODES[index]] = analyze_timestamps(raw)
-                        except CAPTURE_ERRORS as error:
-                            failures.append(f"Could not read retained original PTS ({error})")
+                        recorded[mode] = (raw, False)
                     raise
             else:
                 raw, _ = record(platform, device, folder, runner)
-            results[MODES[index]] = analyze_timestamps(raw)
+            recorded[mode] = (raw, True)
         if runner.wait(timeout=30) != 0:
             failures.append("Native assertions failed. See native-test.xml and native-test.log.")
     except CAPTURE_ERRORS as error:
@@ -189,6 +258,20 @@ def capture(platform, device, output):
             failures.append(f"Native capture cleanup failed ({error})")
         for status in statuses:
             status.unlink(missing_ok=True)
+            status.with_suffix(".tmp").unlink(missing_ok=True)
+    # Offline analysis must not delay the next case's recorder handshake.
+    for mode, (raw, finalized) in recorded.items():
+        result = results.setdefault(mode, {})
+        try:
+            result.update(analyze_timestamps(raw))
+            if finalized:
+                evidence = closed_before(raw)
+                result["closed_before"] = {"original_pts_seconds": result["first_original_pts_seconds"], **evidence}
+                if evidence["status"] != "observed":
+                    failures.append(f"{mode} original pre-input evidence: {evidence['reason']}")
+        except CAPTURE_ERRORS as error:
+            result["analysis_error"] = str(error)
+            failures.append(f"{mode} original recording analysis: {error}")
     report = {
         "source": revision(ROOT), "platform": platform, "device": device,
         "capture_status": "failed" if failures else "captured", "motion_status": "unverified",
