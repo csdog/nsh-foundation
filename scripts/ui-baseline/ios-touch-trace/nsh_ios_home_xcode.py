@@ -208,8 +208,10 @@ def destination(udid):
     return f"platform=iOS Simulator,id={udid}"
 
 
-def booted_ios(udid):
-    report = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "booted", "--json"]))
+def booted_ios(udid, *, timeout=None):
+    report = json.loads(subprocess.check_output(
+        ["xcrun", "simctl", "list", "devices", "booted", "--json"], timeout=timeout,
+    ))
     return any(device["udid"].casefold() == udid.casefold() and device["state"] == "Booted"
                and device.get("isAvailable", False)
                for runtime, devices in report["devices"].items()

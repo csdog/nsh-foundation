@@ -8,6 +8,7 @@ from math import isfinite
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import time
 from uuid import uuid4
 from xml.etree import ElementTree
@@ -17,13 +18,15 @@ from PIL import Image, ImageChops, ImageStat
 import verify_phases as phases
 from nsh_ios_home_auto import PendingEvidence, publish_file
 from nsh_ios_home_evidence import read_file, scene_prefix
-from nsh_ios_home_harness import (FIRST_GEOMETRY_LIMIT, Harness, check_junit, complete_png)
+from nsh_ios_home_harness import Harness, check_junit, complete_png
 from nsh_ios_home_xcode import booted_ios, destination
-from prepare_host import FOREGROUND_PATCH_SHA
+from prepare_host import FOREGROUND_PATCH_SHA, binary_digest
+from startup_xcrun import retryable
 
 MODE = "foreground-pan"
 SIZE = (192, 96)
 MAX_FRAMES = 360
+STARTUP_LIMIT = 360
 
 
 def require(condition, text):
@@ -166,6 +169,31 @@ def verify_movie(folder, rect, shift, viewport):
         *originals, frames, round(shift * SIZE[0] / rect[2]))]
 
 
+def verify_host(harness, expected=None):
+    receipt = json.loads((harness.output / "host-build.json").read_bytes())
+    binary = Path(receipt["host_binary"])
+    require(receipt["foreground_patch_sha256"] == FOREGROUND_PATCH_SHA
+            and receipt["target"] == "aarch64-apple-ios-sim"
+            and binary.is_absolute() and binary.name == receipt["host"]
+            and binary.parent.name in ("debug", "release")
+            and binary.parent.parent.name == receipt["target"]
+            and binary_digest(binary) == receipt["host_binary_sha256"],
+            "The host receipt does not match the pinned patch and built iOS simulator binary")
+    require(expected is None or receipt == expected, "The warm attempt changed the verified host build")
+    return receipt
+
+
+def open_native_trial(harness, shim, *, warm=False):
+    driver = harness.config({"run_id": uuid4().hex, "marker_name": ""}, (MODE,))
+    env = dict(os.environ, PATH=f"{shim}{os.pathsep}{os.environ['PATH']}",
+               NSH_IOS_STARTUP_UDID=harness.udid,
+               NSH_IOS_STARTUP_BUNDLE=str(harness.project / ".nsh/test/ios/ios/NshDev.app"),
+               NSH_IOS_STARTUP_RECEIPTS=str(harness.output / "simulator-startup.jsonl"))
+    options = {"startup_limit": STARTUP_LIMIT} if warm else {}
+    deadline = harness.start_native(driver, env=env, **options)
+    return harness.trials[MODE], deadline
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
@@ -176,18 +204,36 @@ def main():
     output.mkdir()
     report = {"status": "unverified", "scope": "foreground UIKit digitizer cancellation, stock scroll pan, and original MOV"}
     harness = Harness(project, output, args.udid, None)
+    private = TemporaryDirectory(prefix="nsh-ios-startup-")
     try:
         destination(args.udid)
-        require(booted_ios(args.udid) and os.environ.get("SIMCTL_CHILD_NSH_IOS_FOREGROUND_PAN") == "1"
+        require(booted_ios(args.udid, timeout=20) and os.environ.get("SIMCTL_CHILD_NSH_IOS_FOREGROUND_PAN") == "1"
                 and os.environ.get("SIMCTL_CHILD_NSH_IOS_TOUCH_TRACE_DIR") == "temp",
                 "Use the verified foreground-pan staging mode and a booted exact simulator UDID")
         (project / ".nsh").mkdir(exist_ok=True)
-        driver = harness.config({"run_id": uuid4().hex, "marker_name": ""}, (MODE,))
-        deadline = harness.start_native(driver)
-        trial = harness.trials[MODE]
-        harness.ready_recorder(trial, min(FIRST_GEOMETRY_LIMIT, deadline - time.monotonic()))
-        require(json.loads((output / "host-build.json").read_bytes())["foreground_patch_sha256"] == FOREGROUND_PATCH_SHA,
-                "The host receipt does not resolve the pinned foreground pan SDK patch")
+        shim = Path(private.name)
+        (shim / "xcrun").symlink_to(Path(__file__).resolve().with_name("startup_xcrun.py"))
+        trial, deadline = open_native_trial(harness, shim)
+        original_host = verify_host(harness)
+        try:
+            harness.ready_recorder(trial, min(STARTUP_LIMIT, deadline - time.monotonic()))
+        except ValueError as error:
+            if not retryable(output / "simulator-startup.jsonl", args.udid, trial):
+                raise
+            report["first_startup_failure"] = str(error)
+            report["first_cleanup_errors"] = harness.cleanup()
+            require(not report["first_cleanup_errors"] and harness.nsh.poll() is not None,
+                    "The owned first startup attempt could not be stopped")
+            require(booted_ios(args.udid, timeout=20), "The selected simulator no longer reports Booted")
+            verify_host(harness, original_host)
+            retry = output / "warm-retry"
+            retry.mkdir()
+            harness = Harness(project, retry, args.udid, None)
+            trial, deadline = open_native_trial(harness, shim, warm=True)
+            harness.ready_recorder(trial, min(STARTUP_LIMIT, deadline - time.monotonic()))
+        verify_host(harness, original_host)
+        report["host_binary_sha256"] = original_host["host_binary_sha256"]
+        report["attempt"] = "first" if harness.output == output else "warm-retry"
         publish_file(trial.record_marker, b"recording")
         try:
             harness.archive(trial, finalize=False)
@@ -216,6 +262,7 @@ def main():
         report["reason"] = str(error) or type(error).__name__
     finally:
         errors = harness.cleanup()
+        private.cleanup()
         if errors:
             report["cleanup_errors"] = errors
             report["status"] = "unverified"

@@ -34,6 +34,11 @@ def digest(content):
     return hashlib.sha256(content).hexdigest()
 
 
+def binary_digest(path):
+    with path.open("rb") as binary:
+        return hashlib.file_digest(binary, "sha256").hexdigest()
+
+
 def check_digest(content, expected, description):
     if digest(content) != expected:
         raise ValueError(f"{description} SHA-256 mismatch")
@@ -171,6 +176,11 @@ def cargo_wrapper(args):
                "lifecycle_patch_sha256": LIFECYCLE_PATCH_SHA}
     if "foreground_patch_sha256" in state:
         receipt["foreground_patch_sha256"] = state["foreground_patch_sha256"]
+        profile = flag(args, "--profile") or ("release" if "--release" in args else "debug")
+        binary = Path(os.environ["CARGO_TARGET_DIR"]) / target / profile / host_name
+        if not binary.is_absolute() or not binary.is_file():
+            raise ValueError("Could not locate the exact scoped iOS host binary")
+        receipt.update(host_binary=str(binary), host_binary_sha256=binary_digest(binary))
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
     print(f"NSH iOS diagnostic host verified: {host_name} [{package_id}]", file=sys.stderr)
 

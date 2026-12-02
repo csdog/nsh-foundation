@@ -323,13 +323,13 @@ class Harness:
         (files / "ios-carousel-touch-case.ts").write_text("export const trials = " + json.dumps(entries) + " as const;\n")
         return driver.relative_to(self.project)
 
-    def start_native(self, driver):
-        first_boot_deadline = time.monotonic() + FIRST_BOOT_LIMIT
+    def start_native(self, driver, *, env=None, startup_limit=FIRST_BOOT_LIMIT):
+        first_boot_deadline = time.monotonic() + startup_limit
         self.nsh = capture_command([
             "bash", "scripts/docs-web.sh", "test", str(driver), "--target", "ios",
             "--device", self.udid, "--junit", str(self.junit), "-v",
-        ], self.native_log, cwd=self.project)
-        self.milestone("native-command-started", first_boot_limit_s=FIRST_BOOT_LIMIT)
+        ], self.native_log, cwd=self.project, env=env)
+        self.milestone("native-command-started", first_boot_limit_s=startup_limit)
         self.wait_for_first_build(first_boot_deadline)
         return first_boot_deadline
 

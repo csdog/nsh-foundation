@@ -1,5 +1,9 @@
 """Regression tests for matching a foreground digitizer event to the real touch and stock pan."""
+from hashlib import sha256
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
 import foreground_pan_witness as witness
@@ -79,3 +83,27 @@ class ForegroundPanWitness(unittest.TestCase):
         rows[2]["x"] = 0
         with self.assertRaisesRegex(ValueError, "measured held pose"):
             verify(rows)
+
+    def test_requires_the_same_original_built_host_on_warm_start(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            binary = output / "aarch64-apple-ios-sim/debug/nsh-app-docs-ios-host"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"first original host bytes")
+            receipt = {
+                "host": binary.name, "target": "aarch64-apple-ios-sim",
+                "foreground_patch_sha256": witness.FOREGROUND_PATCH_SHA,
+                "host_binary": str(binary), "host_binary_sha256": sha256(binary.read_bytes()).hexdigest(),
+            }
+            artifact = output / "host-build.json"
+            artifact.write_text(json.dumps(receipt))
+            harness = SimpleNamespace(output=output)
+            original = witness.verify_host(harness)
+            self.assertEqual(witness.verify_host(harness, original), original)
+            binary.write_bytes(b"changed host bytes")
+            with self.assertRaisesRegex(ValueError, "does not match the pinned patch"):
+                witness.verify_host(harness, original)
+            receipt["host_binary_sha256"] = sha256(binary.read_bytes()).hexdigest()
+            artifact.write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, "changed the verified host build"):
+                witness.verify_host(harness, original)

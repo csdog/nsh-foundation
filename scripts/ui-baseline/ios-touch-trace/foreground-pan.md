@@ -36,3 +36,12 @@ must show the before and held poses, two distinct positions returning, and
 the resting pose. The native observation clock and original MOV PTS are
 independent. Missing delivery, an early lift, a changed owner, obscured frames,
 or an immediate reset with no visible intermediate poses remains unverified.
+
+After the pinned Cargo build, the foreground pilot records deadlines and
+outcomes for the simulator's exact startup commands. A timeout in device
+discovery, boot, boot status, or install permits one retry with the same
+staged host and simulator only while the first attempt has no launch or
+native evidence. The first attempt remains in the output root, with a fresh
+fixture and receipts under `warm-retry`. Both attempts check the original
+host binary SHA-256 before any recording permit. A launch or capture failure
+keeps its evidence and ends the pilot.
