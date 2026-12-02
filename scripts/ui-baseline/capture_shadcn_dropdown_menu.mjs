@@ -51,9 +51,7 @@ const run = (command, args) => execFileSync(command, args, { cwd: work, stdio: "
 try {
   const sourceSha256 = {}
   for (const [file, upstreamPath] of Object.entries(sources)) {
-    const response = await fetch(`${origin}/${upstreamPath}`, { signal: AbortSignal.timeout(20_000) })
-    if (!response.ok) throw new Error(`Cannot read pinned ${upstreamPath} (HTTP ${response.status})`)
-    const contents = Buffer.from(await response.arrayBuffer())
+    const contents = execFileSync("curl", ["-fsSL", "--max-time", "20", `${origin}/${upstreamPath}`], { timeout: 25_000 })
     sourceSha256[upstreamPath] = hash(contents)
     await mkdir(join(work, dirname(file)), { recursive: true })
     await writeFile(join(work, file), contents)
