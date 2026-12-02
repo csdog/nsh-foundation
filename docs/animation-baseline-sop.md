@@ -41,7 +41,9 @@ Android 入场录像通过动作检查后，选帧优先使用同时拍到面板
 移动端反向和减少动态效果仍待补齐。
 
 Android 可用 `native_motion.py --platform android --device <device> --case sheet-close --sheet-close-timeline`
-保留同轮的 SurfaceFlinger FrameTimeline 和录屏设备时钟。每次在
+保留同轮的 SurfaceFlinger FrameTimeline 和录屏设备时钟。在 GitHub Actions 中手动运行 NSH UI baseline，
+选择 `mode=motion`、`platform=android`、`case=sheet-close` 并启用 `sheet_close_timeline`。
+工作流会把采集和回放报告放进现有的 Android motion artifact。每次在
 `android/sheet-close-attempt-*/sheet-close/` 中独立保存录像、端点和 trace，清单记录源码提交及文件 SHA-256。
 离线运行 `python scripts/ui-baseline/android_sheet_close_evidence.py <单轮sheet-close目录> --output <输出目录>`。
 回放先校验清单再自动读取同轮 trace，并分别报告早期姿态、录屏时钟和 FrameTimeline。

@@ -25,6 +25,9 @@ on:
         type: string
       artifact_name:
         type: string
+      sheet_close_timeline:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -204,6 +207,7 @@ jobs:
           BASELINE_PLATFORM: ${{ inputs.platform }}
           MOTION_CASE: ${{ inputs.case }}
           MOTION_DEVICE: ${{ inputs.device }}
+          SHEET_CLOSE_TIMELINE: ${{ inputs.sheet_close_timeline }}
         run: |
           args=()
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
@@ -220,6 +224,7 @@ jobs:
               python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
               ;;
             android)
+              if [[ "$SHEET_CLOSE_TIMELINE" == true ]]; then args+=(--sheet-close-timeline); fi
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
                 sudo apt-get -o Acquire::Retries=3 update
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
@@ -318,6 +323,20 @@ jobs:
               ;;
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
+      - name: Replay Android Sheet close diagnostic evidence
+        if: ${{ !cancelled() && inputs.sheet_close_timeline }}
+        shell: bash
+        working-directory: source
+        run: |
+          shopt -s nullglob
+          root=target/ui-motion/android
+          for manifest in "$root"/sheet-close-attempt-*/sheet-close/capture-manifest.json \
+                          "$root"/first-attempt/sheet-close-attempt-*/sheet-close/capture-manifest.json; do
+            capture=${manifest%/*}
+            if ! python scripts/ui-baseline/android_sheet_close_evidence.py "$capture" --output "$capture/../offline"; then
+              echo "::warning::Could not replay the Android Sheet close evidence at $capture."
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && (failure() || inputs.mode != 'verify') }}
         with:
