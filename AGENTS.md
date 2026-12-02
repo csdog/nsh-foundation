@@ -261,7 +261,10 @@ the Rust demo as a whole.
   source commit, rendered build, OS or browser, device, scale, locale, and
   motion settings. Compare the same state under matching conditions. Keep
   interaction, accessibility, and animation evidence with the acceptance
-  record. [Compose Foundation SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md#L27-L74)
+  record. Use standalone fixtures on all five platforms for shadcn visual
+  review. Run viewport behavior on the real page.
+  [Component fixture capture SOP](apps/docs/tests/baselines/README.md#component-fixture-capture-sop) ·
+  [Compose Foundation SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md#L27-L74)
 - Use the same approved NSH baseline commit SHA for every platform in a
   cross-platform run. Published NSH references belong in
   `csdog/nsh-foundation-baselines` under the platform directory. Use its
