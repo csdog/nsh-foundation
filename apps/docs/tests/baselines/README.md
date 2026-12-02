@@ -144,6 +144,13 @@ For Windows Popover open screenshots, the runner moves keyboard focus from the
 first editing field to the trigger while the form stays open. After the capture,
 Enter must close the form to verify the trigger's focus.
 
+Use `input-focused` to review Basic Input keyboard focus. Linux captures
+the visible insertion caret inside the empty field. Windows saves the
+original Tab selection, then presses Home and captures the empty field
+with a visible focus outline. A separate native digit entry verifies the
+painted insertion caret in the populated state. Both platforms keep the
+original focused and delayed frames and compare independent captures.
+
 ## Review and update
 
 Use `--case` more than once to target a subset, or use a glob such as
