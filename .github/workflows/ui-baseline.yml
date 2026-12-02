@@ -44,12 +44,14 @@ jobs:
   ios-sim-video-preflight:
     if: >-
       github.event_name == 'workflow_dispatch'
-      && github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preflight'
-      && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'ios-sim-video-preflight'
+      && inputs.platform == 'ios' && inputs.mode == 'motion'
+      && ((github.ref == 'refs/heads/baseline-ios-sheet-simvideo-preflight' && inputs.case == 'ios-sim-video-preflight')
+        || (github.ref == 'refs/heads/baseline-ios-sheet-simvideo-standard-set' && inputs.case == 'ios-sim-video-standard-set-preflight'))
     runs-on: macos-15
     timeout-minutes: 17
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      PREFLIGHT_CASE: ${{ inputs.case }}
     steps:
       - name: Initialize recorder preflight evidence
         shell: bash
@@ -118,7 +120,11 @@ jobs:
             exit 1
           fi
           echo 'Verifying the recorder archive and starting the pinned iOS 26.2 simulator.'
-          python -B scripts/ui-baseline/ios_simvideo_preflight.py --archive "$release" --output "$evidence"
+          args=(--archive "$release" --output "$evidence")
+          if [[ "$PREFLIGHT_CASE" == ios-sim-video-standard-set-preflight ]]; then
+            args+=(--standard-device-set)
+          fi
+          python -B scripts/ui-baseline/ios_simvideo_preflight.py "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -160,7 +166,7 @@ jobs:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference')
-      && !(github.event_name == 'workflow_dispatch' && inputs.case == 'ios-sim-video-preflight')
+      && !(github.event_name == 'workflow_dispatch' && (inputs.case == 'ios-sim-video-preflight' || inputs.case == 'ios-sim-video-standard-set-preflight'))
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}

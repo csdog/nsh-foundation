@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from fractions import Fraction
 from hashlib import file_digest
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -29,6 +30,7 @@ CONTROL_ERROR = 12
 REFERENCE_EDGE = 20
 OBSERVED_EDGE = 14
 EDGE_MATCH_FRACTION = 0.70
+UDID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 
 
 def check_binary(binary):
@@ -230,21 +232,33 @@ def capture(tool, simctl, device_set, device, output, evidence):
             "stock_control": matches}
 
 
-def release_private_device(simctl, device, evidence):
+def inventory_ids(devices):
+    if not isinstance(devices, dict) or not all(isinstance(rows, list) for rows in devices.values()):
+        raise ValueError("Invalid CoreSimulator device inventory")
+    ids = [row["udid"] for rows in devices.values() for row in rows]
+    if not all(isinstance(udid, str) and UDID.fullmatch(udid) for udid in ids):
+        raise ValueError("Invalid UUID in CoreSimulator device inventory")
+    return [udid.casefold() for udid in ids]
+
+
+def release_owned_device(simctl, device, evidence, standard_set):
     clean = True
     for action in ("shutdown", "delete"):
         try:
-            simulator_command(evidence, f"cleanup-{action}-private-device", [*simctl, action, device], 30)
+            simulator_command(evidence, f"cleanup-{action}-owned-device", [*simctl, action, device], 30)
         except (OSError, subprocess.SubprocessError) as error:
             evidence.setdefault("cleanup", []).append(f"{action}: {error}")
             clean = False
     if not clean:
         return False
     try:
-        with simulator_stage(evidence, "verify-private-device-deleted", 20):
+        with simulator_stage(evidence, "verify-owned-device-deleted", 20):
             raw = command([*simctl, "list", "devices", "-j"], 20)
             devices = json.loads(raw)["devices"]
-            if not isinstance(devices, dict) or any(devices.values()):
+            if standard_set:
+                if device.casefold() in inventory_ids(devices):
+                    raise ValueError("Standard DeviceSet still contains the owned device after deletion")
+            elif not isinstance(devices, dict) or any(devices.values()):
                 raise ValueError("Private DeviceSet still has devices after deletion")
     except (OSError, TypeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         evidence.setdefault("cleanup", []).append(f"verify delete: {error}")
@@ -252,7 +266,11 @@ def release_private_device(simctl, device, evidence):
     return True
 
 
-def preflight(official_archive, output, evidence):
+def preflight(official_archive, output, evidence, standard_set=False):
+    if standard_set and (os.environ.get("GITHUB_ACTIONS") != "true"
+                         or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+        raise ValueError("The standard DeviceSet probe requires a disposable GitHub-hosted runner")
+    evidence["device_set_scope"] = "standard-owned-device" if standard_set else "private"
     with official_archive.open("rb") as source:
         if file_digest(source, "sha256").hexdigest() != ARCHIVE_SHA:
             raise ValueError("Official idb v1.8.0 archive SHA-256 differs")
@@ -275,9 +293,14 @@ def preflight(official_archive, output, evidence):
                 tool = tool_dir / "sim-video"
                 with tool.open("rb") as binary:
                     check_binary(binary)
-                device_set = root / "devices"
-                device_set.mkdir()
-                simctl = ["xcrun", "simctl", "--set", str(device_set)]
+                simctl = ["xcrun", "simctl"]
+                if standard_set:
+                    # Pinned idb requires --set even for CoreSimulator's documented standard path.
+                    device_set = Path.home() / "Library/Developer/CoreSimulator/Devices"
+                else:
+                    device_set = root / "devices"
+                    device_set.mkdir()
+                    simctl.extend(("--set", str(device_set)))
                 # Installed runtimes belong to Xcode/CoreSimulator, outside the private device inventory.
                 raw = simulator_command(evidence, "discover-installed-runtimes",
                                         ["xcrun", "simctl", "list", "runtimes", "-j"], 60)
@@ -285,28 +308,48 @@ def preflight(official_archive, output, evidence):
                 installed = json.loads(raw)["runtimes"]
                 if sum(item["identifier"] == RUNTIME and item["isAvailable"] for item in installed) != 1:
                     raise ValueError("The fixed iOS 26.2 runtime is not available")
+                if standard_set:
+                    raw = simulator_command(evidence, "list-standard-devices-before", [*simctl, "list", "devices", "-j"], 30)
+                    (output / "standard-devices-before.json").write_text(raw + "\n")
+                    existing_ids = set(inventory_ids(json.loads(raw)["devices"]))
                 # A timed-out create can already have created a device the runner still owns.
                 safe_to_remove = False
-                device = simulator_command(evidence, "create-private-device",
+                device = simulator_command(evidence, "create-owned-device" if standard_set else "create-private-device",
                                            [*simctl, "create", "NSH Recorder Preflight", DEVICE_TYPE, RUNTIME], 60)
-                if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", device, flags=re.I) is None:
+                if UDID.fullmatch(device) is None:
                     raise ValueError("Simulator create did not return a device UUID")
+                if standard_set:
+                    if device.casefold() in existing_ids:
+                        raise ValueError("Refusing to use a simulator UUID already in the standard DeviceSet before create")
+                    raw = simulator_command(evidence, "list-standard-devices-after", [*simctl, "list", "devices", "-j"], 30)
+                    (output / "standard-devices-after.json").write_text(raw + "\n")
+                    devices = json.loads(raw)["devices"]
+                    if (inventory_ids(devices).count(device.casefold()) != 1
+                            or not any(item["udid"].casefold() == device.casefold() and item["deviceTypeIdentifier"] == DEVICE_TYPE
+                                       and item["isAvailable"] for item in devices.get(RUNTIME, []))):
+                        raise ValueError("Standard DeviceSet did not confirm the newly created pinned device")
+                    directory = device_set / device
+                    if directory.is_symlink() or not (directory / "device.plist").is_file():
+                        raise ValueError("Fresh device is missing from the documented standard DeviceSet path used by idb")
+                    evidence["recorder_device_set"] = str(device_set)
                 evidence["simulator_udid"] = device
                 try:
-                    raw = simulator_command(evidence, "list-private-devices", [*simctl, "list", "devices", "-j"], 20)
-                    (output / "private-devices.json").write_text(raw + "\n")
-                    devices = json.loads(raw)["devices"]
-                    if (sum(map(len, devices.values())) != 1
-                            or not any(item["udid"] == device and item["deviceTypeIdentifier"] == DEVICE_TYPE
-                                       and item["isAvailable"] for item in devices.get(RUNTIME, []))):
-                        raise ValueError("Private DeviceSet does not contain exactly the fresh pinned iPhone simulator")
-                    simulator_command(evidence, "boot-private-device", [*simctl, "boot", device], 40)
-                    boot = simulator_command(evidence, "wait-for-private-boot",
+                    if not standard_set:
+                        raw = simulator_command(evidence, "list-private-devices", [*simctl, "list", "devices", "-j"], 20)
+                        (output / "private-devices.json").write_text(raw + "\n")
+                        devices = json.loads(raw)["devices"]
+                        if (sum(map(len, devices.values())) != 1
+                                or not any(item["udid"] == device and item["deviceTypeIdentifier"] == DEVICE_TYPE
+                                           and item["isAvailable"] for item in devices.get(RUNTIME, []))):
+                            raise ValueError("Private DeviceSet does not contain exactly the fresh pinned iPhone simulator")
+                    simulator_command(evidence, "boot-owned-device" if standard_set else "boot-private-device",
+                                      [*simctl, "boot", device], 40)
+                    boot = simulator_command(evidence, "wait-for-owned-boot" if standard_set else "wait-for-private-boot",
                                              [*simctl, "bootstatus", device, "-b"], 150)
                     (output / "boot.log").write_text(boot + "\n")
                     return capture(tool, simctl, device_set, device, output, evidence)
                 finally:
-                    released = release_private_device(simctl, device, evidence)
+                    released = release_owned_device(simctl, device, evidence, standard_set)
                     safe_to_remove = released and not evidence.get("recorder_cleanup_failed")
             finally:
                 if safe_to_remove:
@@ -315,15 +358,16 @@ def preflight(official_archive, output, evidence):
                     except OSError as error:
                         evidence.setdefault("cleanup", []).append(f"remove scratch: {error}")
                         safe_to_remove = False
-                # Leave a live or uncertain private DeviceSet to ephemeral runner teardown.
+                # Leave a live or uncertain owned simulator to ephemeral runner teardown.
                 if not safe_to_remove:
-                    evidence["retained_private_scratch"] = str(root)
+                    evidence["retained_scratch" if standard_set else "retained_private_scratch"] = str(root)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--standard-device-set", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     evidence = {"status": "unverified", "scope": "stock CoreSimulator recorder capability only",
@@ -331,7 +375,7 @@ def main():
                 "official_idb_archive_sha256": ARCHIVE_SHA, "sim_video_binary_sha256": BINARY_SHA,
                 "pts_clock": "recorder host monotonic media PTS", "compositor_pts": "unavailable"}
     try:
-        evidence.update(preflight(args.archive, args.output.resolve(), evidence))
+        evidence.update(preflight(args.archive, args.output.resolve(), evidence, args.standard_device_set))
         evidence["status"] = "stock-control-observed"
     except (OSError, ValueError, TypeError, KeyError, struct.error, tarfile.TarError, subprocess.SubprocessError) as error:
         evidence["reason"] = str(error)
