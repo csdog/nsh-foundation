@@ -6,8 +6,7 @@ from pathlib import Path
 import time
 
 from native_button_held import button_edges
-from native_button_hold_capture import atomic_json, png_image
-from native_button_hold_frame import Unverified
+from native_button_hold_capture import NEXT_READY_SECONDS, Unverified, atomic_json, png_image, wait_for_request
 from native_button_hold_verify import EXPECTED, EVENT_PREFIX, THEMES, check_input
 from native_visual_fixture import rectangle, scale_for, within
 
@@ -71,7 +70,8 @@ def events_since(log, theme):
     return events
 
 
-def capture_theme(output, theme, log, child, source, previous_calls, *, clock=time.perf_counter_ns, pause=time.sleep):
+def capture_theme(output, theme, log, child, source, previous_calls, *, ready_seconds=NEXT_READY_SECONDS,
+                  clock=time.perf_counter_ns, pause=time.sleep):
     report_path = output / f"{theme}-sampler-report.json"
     report = {"theme": theme, "clock": "Windows QPC perf_counter_ns", "contacts": {}}
     seen_calls = []
@@ -82,10 +82,8 @@ def capture_theme(output, theme, log, child, source, previous_calls, *, clock=ti
             ready = Path(f"{prefix}-ready.json")
             reply = Path(f"{prefix}-report.json")
             request_file = Path(f"{prefix}-request.json")
-            while not request_file.exists():
-                if child.poll() is not None:
-                    raise Unverified("Native test exited before the clean capture request")
-                pause(0.025)
+            timeout = ready_seconds if kind == "enabled" else NEXT_READY_SECONDS
+            wait_for_request(request_file, child, timeout, pause=pause)
             request = json.loads(request_file.read_text(encoding="utf-8"))
             expected_basename = f"{prefix.name}-native-before.png"
             if (request["version"], request["theme"], request["button"], request["before"]) != (

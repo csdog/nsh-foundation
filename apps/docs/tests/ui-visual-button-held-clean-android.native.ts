@@ -23,11 +23,11 @@ async function waitForProbe(path: string, status: string) {
 
 for (const { theme, output } of captures) {
   test(`button-held-clean-android-${theme}`, async () => {
-    const app = await open("../../apps/docs/tests/ui-visual-button-held.tsx", {
+    const app = await open("../../apps/docs/tests/ui-visual-button-held-clean.tsx", {
       locale: "en-US",
       reducedMotion: true,
       colorScheme: theme,
-      host: { params: { theme, observeInput: true, cleanButtonEvidence: true } },
+      host: { params: { theme } },
     });
     const viewport = `id:button-held-viewport-${theme}`;
     const enabled = `${viewport} >> role:button[Available]`;

@@ -1,12 +1,10 @@
 """Validate real input receipts and original-frame evidence from the Button sampler."""
 
-import argparse
-import json
 from math import isfinite
-from pathlib import Path
 
+from native_button_hold_capture import Unverified
 from native_visual_fixture import rectangle
-from native_button_hold_frame import Unverified, select
+
 
 THEMES = ("light", "dark")
 EVENT_PREFIX = "NSH_BUTTON_INPUT "
@@ -14,21 +12,6 @@ EXPECTED = [
     ("start", "enabled"), ("end", "enabled"), ("activate", "enabled"),
     ("start", "disabled"), ("end", "disabled"),
 ]
-PHASES = {"enabled": ("3f48cc", "07c96d", "16b9dc"), "disabled": ("16b9dc", "df7b13", "a44ed4")}
-ACTIVATIONS = {"0": (51, 51, 51), "1": (238, 238, 238)}
-
-
-def receipts(log):
-    by_theme = {theme: [] for theme in THEMES}
-    decoder = json.JSONDecoder()
-    for line in log.splitlines():
-        if EVENT_PREFIX not in line:
-            continue
-        event, _ = decoder.raw_decode(line.split(EVENT_PREFIX, 1)[1])
-        if event.get("theme") not in by_theme:
-            raise ValueError(f"Invalid input receipt theme: {event}")
-        by_theme[event["theme"]].append(event)
-    return by_theme
 
 
 def check_input(calls, request, pointer):
@@ -57,69 +40,3 @@ def check_input(calls, request, pointer):
                 raise ValueError("The extended contact missed the disabled Button center")
             if end["timestamp"] - start["timestamp"] < 500:
                 raise ValueError("The disabled Button did not receive at least 500 ms of continuous contact")
-
-
-def inner_marker(box):
-    left, top, right, bottom = rectangle(box)
-    width, height = right - left, bottom - top
-    return {"x": left + width / 4, "y": top + height / 4, "width": width / 2, "height": height / 2,
-            "hidden": False, "clipped": False}
-
-
-def verify(output, theme, calls, platform):
-    prefix = output / f"{theme}-sampler"
-    request = json.loads(Path(f"{prefix}-request.json").read_text(encoding="utf-8"))
-    result = json.loads(Path(f"{prefix}-report.json").read_text(encoding="utf-8"))
-    if request.get("version") not in (1, 2) or request.get("theme") != theme:
-        raise ValueError("Sampler request schema or theme mismatch")
-    if result.get("status") != "captured":
-        raise Unverified(result.get("reason", "No sampler capture"))
-    if (result.get("platform"), result.get("theme"), result.get("clock")) != (platform, theme, "host monotonic ns"):
-        raise ValueError("Capture platform, theme, or clock mismatch")
-    previous = -1
-    for sample in result["samples"]:
-        started, ended = sample["capture_started_ns"], sample["time"]
-        path = Path(sample["path"])
-        if (type(started) is not int or type(ended) is not int or not previous <= started <= ended or ended <= previous
-                or path.is_absolute() or path.parts[:-1] != (f"{theme}-samples",)):
-            raise Unverified("A raw capture window or path is ambiguous")
-        previous = ended
-    check_input(calls, request, "mouse" if platform == "windows" else "touch")
-    measures = {}
-    for kind, codes in PHASES.items():
-        manifest = {
-            "button_state": kind,
-            "viewport": request["viewport"], "button": request[kind],
-            "phase_region": inner_marker(request["phase_region"]),
-            "activation_region": inner_marker(request["activation_region"]),
-            "phase_rgb": dict(zip(("before", "held", "released"), (list(bytes.fromhex(code)) for code in codes))),
-            "activation_rgb": ACTIVATIONS,
-            "samples": result["samples"],
-        }
-        if result.get("viewport_crop_px") is not None:
-            manifest["viewport_crop_px"] = result["viewport_crop_px"]
-        measures[kind] = select(manifest, Path.read_bytes, out_base=output)
-    return {"theme": theme, "status": "verified", "input": calls, "images": measures}
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", required=True, choices=("windows", "android"))
-    parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--log", required=True, type=Path)
-    args = parser.parse_args()
-    try:
-        events = receipts(args.log.read_text(encoding="utf-8", errors="replace"))
-        evidence = [verify(args.output, theme, events[theme], args.platform) for theme in THEMES]
-    except Unverified as error:
-        print(json.dumps({"status": "unverified", "reason": str(error)}))
-        return 2
-    except (KeyError, OSError, TypeError, ValueError) as error:
-        print(json.dumps({"status": "failed", "reason": str(error)}))
-        return 1
-    print(json.dumps(evidence, indent=2))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

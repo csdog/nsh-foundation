@@ -197,14 +197,11 @@ jobs:
             probe="$RUNNER_TEMP/nsh-button-hold-probe.apk"
             bash scripts/ui-baseline/android-button-clean/build.sh "$probe"
             export NSH_MANAGED_ANDROID_BUTTON=1
-            for attempt in first repeat; do
-              python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --device "$device" \
-                --clean-android-probe "$probe" --output target/ui-visual-fixture --attempt "$attempt"
-            done
-            exit 0
+            command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM"
+              --clean-android-probe "$probe" --output target/ui-visual-fixture)
           elif [[ "$VISUAL_CASE" == button-default-held-windows-clean ]]; then
             command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --clean-windows --output target/ui-visual-fixture)
-          elif [[ "$VISUAL_CASE" == button-default-held || "$VISUAL_CASE" == button-default-held-external ]]; then
+          elif [[ "$VISUAL_CASE" == button-default-held ]]; then
             command=(python scripts/ui-baseline/native_button_held.py --platform "$VISUAL_PLATFORM" --output target/ui-visual-fixture)
           else
             command=(python scripts/ui-baseline/native_visual_fixture.py --platform "$VISUAL_PLATFORM" --case "$VISUAL_CASE")
@@ -213,9 +210,6 @@ jobs:
             android)
               device="${VISUAL_DEVICE:-emulator-5554}"
               command+=(--device "$device")
-              if [[ "$VISUAL_CASE" == button-default-held-external && "$device" == emulator-5554 ]]; then
-                export NSH_MANAGED_ANDROID_BUTTON=1
-              fi
               ;;
             ios) command+=(--device "${VISUAL_DEVICE:-iPhone 16 Pro Max}") ;;
             windows) export NSH_BASELINE_BASH=$(cygpath -w "$BASH") ;;
@@ -224,7 +218,15 @@ jobs:
               exec xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' "${command[@]}"
               ;;
           esac
-          "${command[@]}"
+          if [[ "$VISUAL_CASE" == button-default-held-android-clean || "$VISUAL_CASE" == button-default-held-windows-clean ]]; then
+            for attempt in first repeat; do
+              "${command[@]}" --attempt "$attempt"
+            done
+            python scripts/ui-baseline/compare_native_button_held.py --platform "$VISUAL_PLATFORM" \
+              "target/ui-visual-fixture/$VISUAL_PLATFORM"
+          else
+            "${command[@]}"
+          fi
       - name: Capture and compare screenshots
         if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
         shell: bash

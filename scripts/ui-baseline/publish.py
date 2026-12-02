@@ -42,7 +42,6 @@ def plan():
         platforms_by_fixture = dict.fromkeys(fixtures, PLATFORMS)
         # Keep separate capture routes out of the archived Dropdown fixture digest.
         platforms_by_fixture["button-default-held"] = ("linux", "ios")
-        platforms_by_fixture["button-default-held-external"] = ("windows", "android")
         platforms_by_fixture["button-default-held-windows-clean"] = ("windows",)
         platforms_by_fixture["button-default-held-android-clean"] = ("android",)
         if case not in platforms_by_fixture or component:

@@ -10,7 +10,6 @@ from statistics import median
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, mkdtemp
-import time
 
 from PIL import Image
 
@@ -73,50 +72,35 @@ def measure(directory, geometry):
     return result
 
 
-def capture_external(command, directory, platform, device, log, *, clean_windows=False):
-    from native_button_hold_capture import android_source, clear_launcher_dialog, sample, windows_source
+def capture_windows(command, directory, log, ready_seconds):
+    from native_button_hold_capture import (
+        NEXT_READY_SECONDS, Unverified, atomic_json, native_runner, wait_for_native_exit, windows_source,
+    )
+    from native_button_hold_clean import capture_theme, events_since
 
-    factory = (lambda: android_source(device)) if platform == "android" else (lambda: windows_source(None))
-    with subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT) as child:
-        if clean_windows:
-            from native_button_hold_clean import capture_theme, events_since
-            from native_button_hold_frame import Unverified
-
-            log_path = directory / "capture.log"
-            seen = {}
-            try:
-                for theme in THEMES:
-                    capture_theme(directory, theme, log_path, child, factory, seen)
-            except Unverified as error:
-                print(f"Clean capture unverified: {error}", file=sys.stderr)
-                return 2
-            except (KeyError, TypeError, ValueError, OSError) as error:
-                print(f"Clean capture failed: {error}", file=sys.stderr)
-                return 1
-            status = child.wait()
-            if status:
-                return status
-            if any(events_since(log_path, theme) != seen[theme] for theme in THEMES):
-                print("Unexpected extra input receipt after clean capture", file=sys.stderr)
-                return 1
-            reports = [json.loads((directory / f"{theme}-sampler-report.json").read_text(
-                encoding="utf-8")) for theme in THEMES]
-            directory.joinpath("measurements.json").write_text(
-                json.dumps(reports, indent=2) + "\n", encoding="utf-8")
-            return 0
-        for theme in THEMES:
-            request = directory / f"{theme}-sampler-request.json"
-            # Cold builds can take longer than a test case. Wait for the real window
-            # or the exit of its owning test process, then start timed sampling.
-            while not request.exists():
-                if child.poll() is not None:
-                    return child.returncode or 1
-                time.sleep(0.04)
-            recover_launcher = None
-            if platform == "android" and os.environ.get("NSH_MANAGED_ANDROID_BUTTON") == "1":
-                recover_launcher = lambda path: clear_launcher_dialog(device, path)
-            sample(directory, theme, platform, factory, wait_seconds=0, recover_launcher=recover_launcher)
-        return child.wait()
+    log_path = directory / "capture.log"
+    seen = {}
+    try:
+        with native_runner(command, directory, log) as child:
+            for theme, timeout in zip(THEMES, (ready_seconds, NEXT_READY_SECONDS)):
+                capture_theme(directory, theme, log_path, child, lambda: windows_source(None), seen,
+                              ready_seconds=timeout)
+            status = wait_for_native_exit(child)
+    except Unverified as error:
+        print(f"Clean capture unverified: {error}", file=sys.stderr)
+        return 2
+    except (KeyError, TypeError, ValueError, OSError) as error:
+        print(f"Clean capture failed: {error}", file=sys.stderr)
+        return 1
+    if status:
+        return status
+    if any(events_since(log_path, theme) != seen[theme] for theme in THEMES):
+        print("Unexpected extra input receipt after clean capture", file=sys.stderr)
+        return 1
+    reports = [json.loads((directory / f"{theme}-sampler-report.json").read_text(
+        encoding="utf-8")) for theme in THEMES]
+    atomic_json(directory / "measurements.json", reports)
+    return 0
 
 
 def main():
@@ -129,16 +113,18 @@ def main():
     parser.add_argument("--clean-android-probe", type=Path,
                         help="Collect Android app-native PNGs with a locally built stationary touch probe")
     parser.add_argument("--attempt", choices=("first", "repeat"),
-                        help="Retain one independent Android clean capture under its own evidence root")
+                        help="Retain one independent clean capture under its own evidence root")
     args = parser.parse_args()
     if args.clean_android_probe and args.platform != "android":
         parser.error("--clean-android-probe requires --platform android")
     if args.clean_windows and args.platform != "windows":
         parser.error("--clean-windows requires --platform windows")
-    if args.attempt and not args.clean_android_probe:
-        parser.error("--attempt requires --clean-android-probe")
+    clean = args.clean_windows or args.clean_android_probe
+    if args.attempt and not clean:
+        parser.error("--attempt requires a clean Windows or Android capture")
+    if args.platform in ("windows", "android") and not clean:
+        parser.error("Windows and Android require --clean-windows or --clean-android-probe, respectively")
     desktop = args.platform in ("linux", "windows")
-    external = args.platform in ("android", "windows")
     if desktop == bool(args.device):
         parser.error("An explicit --device is required for mobile platforms only")
     output = args.output.resolve() / args.platform
@@ -158,17 +144,16 @@ def main():
             f"export const desktop = {json.dumps(desktop)};\n", encoding="utf-8",
         )
         entry = folder / "button-held.test.ts"
-        if args.clean_android_probe:
-            suffix = "-clean-android"
-        else:
-            suffix = "-clean" if args.clean_windows else "-external" if external else ""
+        suffix = "-clean-android" if args.clean_android_probe else "-clean" if args.clean_windows else ""
         fixture = ROOT / f"apps/docs/tests/ui-visual-button-held{suffix}.native.ts"
         shutil.copyfile(fixture, entry)
         command = [os.environ.get("NSH_BASELINE_BASH", "bash"), "scripts/docs-web.sh", "test", entry.as_posix(),
                    "--target", args.platform, "--junit", str(directory / "native-test.xml")]
         if args.device:
             command += ["--device", args.device]
-        if external:
+        if clean:
+            from native_button_hold_capture import COLD_READY_SECONDS, WARM_READY_SECONDS
+
             # NSH 0.7 bundles the host test through this generated entry, separate
             # from the application. Grant only this attempt's evidence directory.
             generated_test = work / "test" / folder.name
@@ -177,25 +162,21 @@ def main():
                 evidence_root = directory.as_posix()
                 permissions = {"capabilities": {"fs": {"read": [evidence_root], "write": [evidence_root]}}}
                 generated_test.joinpath("nsh.json").write_text(json.dumps(permissions), encoding="utf-8")
+                limits = WARM_READY_SECONDS if args.attempt == "repeat" else COLD_READY_SECONDS
+                ready_seconds = limits[args.platform]
                 if args.clean_android_probe:
                     from native_button_hold_android import capture
 
-                    status = capture(command, directory, args.device, diagnostics, args.clean_android_probe.resolve())
+                    status = capture(command, directory, args.device, diagnostics,
+                                     args.clean_android_probe.resolve(), ready_seconds)
                 else:
-                    status = capture_external(command, directory, args.platform, args.device, diagnostics,
-                                              clean_windows=args.clean_windows)
+                    status = capture_windows(command, directory, diagnostics, ready_seconds)
             finally:
                 shutil.rmtree(generated_test)
         else:
             status = subprocess.run(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT).returncode
-    if status or args.clean_windows or args.clean_android_probe:
+    if status or clean:
         return status
-    if external:
-        with directory.joinpath("measurements.json").open("wb") as report:
-            return subprocess.run([
-                sys.executable, str(Path(__file__).with_name("native_button_hold_verify.py")),
-                "--platform", args.platform, "--output", str(directory), "--log", str(log),
-            ], cwd=ROOT, stdout=report).returncode
     records = []
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
         if MARKER in line:

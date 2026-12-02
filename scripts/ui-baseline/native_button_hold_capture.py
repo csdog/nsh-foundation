@@ -1,30 +1,29 @@
-"""Collect original PNGs for a native Button fixture while the NSH test is running.
+"""Original Button capture backends and bounded ownership of native tests."""
 
-Run alongside the test process. A theme request names the original SDK
-before PNG and the viewport/button/marker layout boxes. The ready JSON
-identifies exactly one original display-to-viewport crop. The test keeps its
-window open until the sampler writes its report after the finished marker.
-"""
-
-import argparse
+from contextlib import contextmanager
 from io import BytesIO
 import json
-from math import ceil, floor
-from pathlib import Path
+import os
 import re
+import signal
 import subprocess
 import time
 
 from PIL import Image
 
-from native_visual_fixture import rectangle, scale_for, within
-from native_button_hold_frame import marker_at
+from native_visual_fixture import ROOT
 
 
 NSH_CLASS = "NshWindow"
 PIXEL_LAUNCHER = "com.google.android.apps.nexuslauncher"
-REST = (0x3F, 0x48, 0xCC)
-ACTIVATIONS_ZERO = (0x33, 0x33, 0x33)
+COLD_READY_SECONDS = {"windows": 45 * 60, "android": 25 * 60}
+WARM_READY_SECONDS = {"windows": 5 * 60, "android": 4 * 60}
+NEXT_READY_SECONDS = 20
+FINAL_WAIT_SECONDS = 20
+
+
+class Unverified(ValueError):
+    """Insufficient or incoherent sampling evidence."""
 
 
 def png_image(data):
@@ -38,47 +37,6 @@ def png_bytes(image):
     buffer = BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
-
-
-def identify_display(platform, native_before, display, request):
-    viewport = rectangle(request["viewport"])
-    boxes = {key: rectangle(request[key]) for key in (
-        "phase_region", "activation_region", "enabled", "disabled",
-    )}
-    if not all(within(value, viewport, slack=0) for value in boxes.values()):
-        raise ValueError("Required regions are outside the fixture viewport")
-    scale = scale_for(native_before, viewport)
-    if marker_at(native_before, boxes["phase_region"], viewport, scale, {"rest": REST}, 0) != "rest":
-        raise ValueError("The native before screenshot lacks the Button rest phase")
-    if marker_at(native_before, boxes["activation_region"], viewport, scale, {"zero": ACTIVATIONS_ZERO}, 0) != "zero":
-        raise ValueError("The native before screenshot lacks the Button zero-activation marker")
-
-    sx, sy = scale
-    width, height = native_before.size
-    if display.width != width or display.height < height or (platform == "windows" and display.height != height):
-        raise ValueError("The native screenshot and original display cannot share a client-sized integer crop")
-
-    # Compare the complete swatches and their border so their solid interiors
-    # cannot admit several neighboring crop offsets. Also verify both buttons.
-    fingerprints = []
-    for x, y, right, bottom in boxes.values():
-        region = (
-            max(0, floor((x - viewport[0] - 2) * sx)),
-            max(0, floor((y - viewport[1] - 2) * sy)),
-            min(width, ceil((right - viewport[0] + 2) * sx)),
-            min(height, ceil((bottom - viewport[1] + 2) * sy)),
-        )
-        fingerprints.append((region, native_before.crop(region).convert("RGB").tobytes()))
-
-    offsets = []
-    for offset in range(display.height - height + 1):
-        if all(display.crop((x, y + offset, right, bottom + offset)).convert("RGB").tobytes() == expected
-               for (x, y, right, bottom), expected in fingerprints):
-            offsets.append(offset)
-    if len(offsets) != 1:
-        raise ValueError(f"Expected one client crop matching the native before PNG, found {len(offsets)}")
-    top = offsets[0]
-    return (0, top, width, top + height)
 
 
 def android_source(device, *, execute=subprocess.check_output):
@@ -170,104 +128,69 @@ def atomic_json(path, data):
     temporary.replace(path)
 
 
-def sample(output, theme, platform, open_source, *, clock=time.perf_counter_ns, pause=time.sleep,
-           wait_seconds=1200, capture_seconds=20, recover_launcher=None):
-    prefix = output / f"{theme}-sampler"
-    request_path = Path(f"{prefix}-request.json")
-    ready_path = Path(f"{prefix}-ready.json")
-    finish_path = Path(f"{prefix}-finished.json")
-    report_path = Path(f"{prefix}-report.json")
-    raw_dir = output / f"{theme}-samples"
-    report = {"platform": platform, "theme": theme, "clock": "host monotonic ns", "samples": []}
+def wait_for_request(path, child, seconds, *, clock=time.monotonic, pause=time.sleep):
+    deadline = clock() + seconds
+    while clock() < deadline:
+        if child.poll() is not None:
+            raise Unverified(f"Native test exited with status {child.returncode} before {path.name}")
+        if path.is_file():
+            return
+        pause(0.025)
+    raise Unverified(f"Native test did not write {path.name} within {seconds}s")
 
-    def grab():
-        # perf_counter uses QPC on Windows, including for rapid terminal samples.
-        started = clock()
-        data = capture()
-        finished = clock()
-        image = png_image(data)
-        if image.size != tuple(report.get("display_pixels", image.size)):
-            raise ValueError("Original capture dimensions changed")
-        previous = report["samples"][-1]["time"] if report["samples"] else -1
-        if finished < started or started < previous or finished <= previous:
-            raise ValueError("Capture times are not strictly increasing")
-        path = raw_dir / f"{len(report['samples']):06}.png"
-        path.write_bytes(data)
-        report["samples"].append({"path": path.relative_to(output).as_posix(),
-                                  "capture_started_ns": started, "time": finished})
-        return image
 
-    if ready_path.exists() or report_path.exists() or raw_dir.exists():
-        raise ValueError(f"Sampler paths already exist for {theme}. Use a fresh output directory.")
+def wait_for_native_exit(child):
     try:
-        deadline = clock() + int(wait_seconds * 1e9)
-        while not request_path.exists() and clock() < deadline:
-            pause(0.04)
-        if not request_path.exists():
-            raise ValueError("The fixture did not request sampling before the startup deadline")
-        if finish_path.exists():
-            raise ValueError("The fixture finished before the sampler was ready")
-        request = json.loads(request_path.read_text(encoding="utf-8"))
-        if request.get("version") not in (1, 2) or request.get("theme") != theme:
-            raise ValueError("Unexpected sampler request schema or theme")
-        before_path = (output / request["before"]).resolve()
-        if not before_path.is_relative_to(output.resolve()):
-            raise ValueError("The original native before PNG must be in this capture output")
-        native_before = png_image(before_path.read_bytes())
-        capture, identity = open_source()
-        report.update(identity)
-        raw_dir.mkdir()
-        display = grab()
-        report["display_pixels"] = display.size
+        return child.wait(timeout=FINAL_WAIT_SECONDS)
+    except subprocess.TimeoutExpired as error:
+        raise Unverified(f"Native test did not exit within {FINAL_WAIT_SECONDS}s after capture") from error
+
+
+def stop_native_runner(child, windows):
+    try:
+        child.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    if windows:
+        if child.poll() is not None:
+            return
+        # The remaining process tree belongs to this test. Allow the native
+        # fixture its ordinary release and exit before ending that tree.
         try:
-            report["viewport_crop_px"] = identify_display(platform, native_before, display, request)
-        except ValueError:
-            diagnostics = Path(f"{prefix}-obstructed-focus.log")
-            if not recover_launcher or not recover_launcher(diagnostics):
-                raise
-            rejected = report["samples"].pop()
-            rejected_path = output / rejected["path"]
-            rejected_path.rename(Path(f"{prefix}-obstructed-display.png"))
-            rejected["path"] = f"{prefix.name}-obstructed-display.png"
-            report["readiness_recovery"] = {"reason": "focused Pixel Launcher ANR", "obstructed": rejected,
-                                            "windows": diagnostics.name,
-                                            "force_stop": diagnostics.with_suffix(".force-stop.log").name}
-            pause(0.25)
-            display = grab()
-            report["viewport_crop_px"] = identify_display(platform, native_before, display, request)
-        atomic_json(ready_path, {"status": "ready", **report})
-        deadline = clock() + int(capture_seconds * 1e9)
-        while not finish_path.exists() and clock() < deadline:
-            pause(0.012)
-            grab()
-        if not finish_path.exists():
-            raise ValueError("The fixture did not signal completion before the capture deadline")
-        grab()
-        report["status"] = "captured"
-    except (KeyError, OSError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        report.update(status="unverified", reason=str(error))
-        if not ready_path.exists():
-            atomic_json(ready_path, {"status": "unverified", "reason": str(error)})
-    atomic_json(report_path, report)
-    return report
+            subprocess.run(["taskkill.exe", "/PID", str(child.pid), "/T", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        finally:
+            child.kill()
+    else:
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    child.wait(timeout=3)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", required=True, choices=("android", "windows"))
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--device", help="ADB device serial, required for Android")
-    parser.add_argument("--title", help="Optional exact Windows client title")
-    parser.add_argument("--theme", choices=("light", "dark"), action="append")
-    args = parser.parse_args()
-    if (args.platform == "android") != bool(args.device) or (args.platform == "android" and args.title):
-        parser.error("Use --device for Android and optionally --title for Windows")
-    output = args.output.resolve()
-    output.mkdir(exist_ok=True, parents=True)
-    factory = (lambda: android_source(args.device)) if args.platform == "android" else (lambda: windows_source(args.title))
-    reports = [sample(output, theme, args.platform, factory) for theme in (args.theme or ["light", "dark"])]
-    return 0 if all(report["status"] == "captured" for report in reports) else 2
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+@contextmanager
+def native_runner(command, output, diagnostics):
+    windows = os.name == "nt"
+    options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True}
+    child = subprocess.Popen(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT, **options)
+    result = {}
+    try:
+        yield child
+    except BaseException as error:
+        result["capture_error"] = str(error)
+        try:
+            stop_native_runner(child, windows)
+        except (OSError, subprocess.SubprocessError) as cleanup:
+            result["cleanup_error"] = str(cleanup)
+        raise
+    finally:
+        atomic_json(output / "native-runner.json", {**result, "returncode": child.poll()})

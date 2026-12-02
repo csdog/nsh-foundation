@@ -11,11 +11,13 @@ import time
 
 from PIL import Image, ImageChops
 
-from native_button_hold_capture import PIXEL_LAUNCHER, android_source, atomic_json, clear_launcher_dialog
+from native_button_hold_capture import (
+    NEXT_READY_SECONDS, PIXEL_LAUNCHER, Unverified, android_source, atomic_json, clear_launcher_dialog,
+    native_runner, wait_for_native_exit, wait_for_request,
+)
 from native_button_hold_clean import events_since, verify_pose
-from native_button_hold_frame import Unverified
 from native_button_hold_verify import EXPECTED, THEMES, check_input
-from native_visual_fixture import ROOT, rectangle, scale_for, within
+from native_visual_fixture import rectangle, scale_for, within
 
 PACKAGE = "com.nshfoundation.baseline.buttonprobe"
 ACTIVITY = "com.longbridge.nsh.host/com.longbridge.nsh.DevActivity"
@@ -169,7 +171,7 @@ def held_files(acknowledgement, screenshots):
         raise Unverified("Release requires both original app PNGs")
 
 
-def capture(command, output, device, diagnostics, apk):
+def capture(command, output, device, diagnostics, apk, ready_seconds):
     if device != "emulator-5554" or not apk.is_file():
         raise ValueError("Clean Button capture requires the managed emulator and its locally built probe APK")
     adb = ["adb", "-s", device]
@@ -183,7 +185,7 @@ def capture(command, output, device, diagnostics, apk):
     app_log = output / "capture.log"
     completed = []
     allow_recovery = os.environ.get("NSH_MANAGED_ANDROID_BUTTON") == "1"
-    with subprocess.Popen(command, cwd=ROOT, stdout=diagnostics, stderr=subprocess.STDOUT) as child:
+    with native_runner(command, output, diagnostics) as child:
         for theme in THEMES:
             evidence = {"theme": theme, "contacts": {}}
             finished = []
@@ -201,7 +203,8 @@ def capture(command, output, device, diagnostics, apk):
                     return current if len(current) == wanted else None
 
                 try:
-                    wait_for(artifact("request.json").is_file, child, seconds=1200 if not completed and not finished else 15)
+                    timeout = ready_seconds if not completed and not finished else NEXT_READY_SECONDS
+                    wait_for_request(artifact("request.json"), child, timeout)
                     original = json.loads(artifact("request.json").read_text())
                     if (original["theme"], original["button"], original["version"]) != (theme, kind, 2):
                         raise ValueError("Android Button capture request does not match this contact")
@@ -277,8 +280,9 @@ def capture(command, output, device, diagnostics, apk):
                             atomic_json(path, {"status": "unverified", "reason": str(error)})
                     raise
             completed.append(evidence)
-        if child.wait():
-            return child.returncode
+        native_status = wait_for_native_exit(child)
+        if native_status:
+            return native_status
     if any(events_since(app_log, item["theme"]) != [e for contact in item["contacts"].values()
            for e in contact["receipts"]] for item in completed):
         raise ValueError("Unexpected receipt after clean Android Button capture")
