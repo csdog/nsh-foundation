@@ -379,5 +379,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | iOS Carousel 双用例驱动 | 同一 NSH 测试文件先注册普通抬手，再注册 Home 中断。每轮有独立原始录屏、就绪和归档确认。TS 语法验证通过，仍需连接预检和真实模拟器原始记录 | `28f6c6e` | [驱动与运行说明](https://github.com/csdog/nsh-foundation/commit/28f6c6e) |
 | 2026-12-02 | Windows 表单两轮通过 | 一个构建的两轮原生测试各 6 项通过。Windows 深浅主题的六张 384×480 原图逐字节一致。目检已核对焦点、禁用空值和帮助文字，六张与固定 shadcn 参考逐项配对。Linux 至 Windows 的夹具源码仅多一行解释 Linux 兼容的注释。iOS 的两案同构建已排队 | `f38a642` Windows、`314d829` iOS / `53afeae` | [Windows 两轮原图](https://github.com/csdog/nsh-foundation/actions/runs/46836433388/artifacts/15584267423) · [iOS 两轮](https://github.com/csdog/nsh-foundation/actions/runs/46840579386) |
 | 2026-12-02 | iOS XCTest 真实连通性通过 | iOS 18.5 实际 XCTest 通过，一个有效 loopback 请求、无其他请求。模拟器预检前没有安装 NSH，产物报告确认生成的 Runner 没有 ATS 放行改动。NSH 共存及真实 Home 中断仍待同一构建双用例验证 | `e5ab153` | [原始 XCT 日志及结果包](https://github.com/csdog/nsh-foundation/actions/runs/46838029011/artifacts/15584810528) |
+| 2026-12-02 | iOS Carousel 真实双用例已启动 | 一次 Xcode 侧车构建先通过同一模拟器的 loopback，再执行一个 NSH 构建。普通抬手和 Home 中断依次录制，每轮保留原始 PTS、独立宿主和 UIKit 追踪。四项编排及五项协调器测试通过，已发真实 macOS 任务。Home 画面与恢复仍需独立图审 | `1f32caa`、`39306da` | [真实双用例](https://github.com/csdog/nsh-foundation/actions/runs/46840989087) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
