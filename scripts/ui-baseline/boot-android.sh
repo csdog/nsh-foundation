@@ -51,8 +51,17 @@ if [[ "${1:-}" == --stop ]]; then
   exit 1
 fi
 
+cpu_args=()
+if [[ "${1:-}" == --sheet-sched-4vcpu ]]; then
+  timeout 8 "$ANDROID_HOME/emulator/emulator" -version
+  cores_help=$(timeout 8 "$ANDROID_HOME/emulator/emulator" -help-cores 2>&1)
+  printf '%s\n' "$cores_help"
+  grep -Eq -- '(^|[[:space:]])-cores([[:space:]]|$)' <<< "$cores_help"
+  cpu_args=(-cores 4)
+fi
+
 "$ANDROID_HOME/emulator/emulator" -avd nsh-baseline -port 5554 -no-window -no-audio \
-  -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+  -no-snapshot -no-boot-anim -gpu swiftshader_indirect "${cpu_args[@]}" \
   > "$log" 2>&1 &
 emulator_pid=$!
 if ! emulator_started=$(emulator_start_time "$emulator_pid"); then
@@ -64,6 +73,14 @@ for ((elapsed=0; elapsed<300; elapsed+=2)); do
   if ! emulator_running "$emulator_pid" "$emulator_started"; then break; fi
   if [[ $(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]] &&
     adb -s emulator-5554 shell cmd package path android 2>/dev/null | grep -q '^package:'; then
+    if [[ "${1:-}" == --sheet-sched-4vcpu ]]; then
+      online=$(timeout 8 adb -s emulator-5554 shell cat /sys/devices/system/cpu/online | tr -d '\r')
+      printf 'guest_online_cpus=%s\n' "$online"
+      if [[ "$online" != 0-3 ]]; then
+        echo '::error::The Sheet CPU diagnostic requires exactly guest CPUs 0 through 3 online.'
+        exit 1
+      fi
+    fi
     adb -s emulator-5554 shell input keyevent 82
     exit 0
   fi

@@ -36,6 +36,8 @@ env:
 
 jobs:
   baseline:
+    env:
+      SHEET_SCHED_4VCPU: ${{ github.ref == 'refs/heads/baseline-mobile-sheet-sched-4vcpu' && inputs.case == 'sheet-mobile-render-trace' }}
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     # The explicit Sheet pilot has a 48-minute cold-ready bound plus serial
@@ -57,6 +59,7 @@ jobs:
           CAPTURE_DEVICE: ${{ inputs.device }}
           CAPTURE_SOURCE: ${{ inputs.source_sha }}
           DISPATCH_CASE: ${{ github.event.inputs.case }}
+          DISPATCH_COMPONENT: ${{ github.event.inputs.component }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
                 "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF" ||
@@ -64,6 +67,10 @@ jobs:
                 "$CAPTURE_MODE" != motion || "$CAPTURE_SOURCE" != "$GITHUB_SHA" ||
                 (-n "$CAPTURE_DEVICE" && "$CAPTURE_DEVICE" != emulator-5554) ]]; then
             echo '::error::The Sheet renderer trace requires an exact managed Android motion dispatch.'
+            exit 1
+          fi
+          if [[ "$SHEET_SCHED_4VCPU" == true && -n "$DISPATCH_COMPONENT" ]]; then
+            echo '::error::The four-vCPU Sheet diagnostic requires an empty component selector.'
             exit 1
           fi
       - name: Set up the Linux renderer
@@ -89,6 +96,40 @@ jobs:
           ref: ${{ inputs.source_sha }}
           path: source
           persist-credentials: false
+      - name: Check host CPU capacity for the four-vCPU Sheet diagnostic
+        if: env.SHEET_SCHED_4VCPU == 'true'
+        shell: bash
+        working-directory: source
+        run: |
+          mkdir -p target/ui-motion/android
+          python3 - <<'PYTHON' | tee target/ui-motion/android/sheet-4vcpu.log
+          import os
+          from pathlib import Path
+
+          scope = Path("/sys/fs/cgroup")
+          if not (scope / "cgroup.controllers").is_file():
+              raise SystemExit("The Sheet CPU diagnostic requires cgroup v2 quota receipts.")
+          membership, = (line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                         if line.startswith("0::"))
+          group = scope / membership.lstrip("/")
+          if not group.is_dir() or not group.resolve().is_relative_to(scope):
+              raise SystemExit("Could not identify the runner's CPU cgroup.")
+          affinity = sorted(os.sched_getaffinity(0))
+          print(f"host_cpu_affinity={affinity}")
+          quotas = []
+          for parent in (group, *group.parents):
+              if not parent.is_relative_to(scope):
+                  break
+              limit = parent / "cpu.max"
+              if limit.is_file():
+                  quota = limit.read_text().strip()
+                  print(f"host_cpu_quota {parent.relative_to(scope)}={quota}")
+                  maximum, period = quota.split()
+                  if maximum != "max":
+                      quotas.append(int(maximum) >= 4 * int(period))
+          if len(affinity) < 4 or not all(quotas):
+              raise SystemExit("The Sheet CPU diagnostic requires at least four allowed host CPUs and quota for four.")
+          PYTHON
       - name: Resolve the approved baseline revision
         shell: bash
         env:
@@ -198,7 +239,12 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           avdmanager create avd --force --name nsh-baseline --package "$image" --device pixel_6 <<< no
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx nsh-baseline
-          bash source/scripts/ui-baseline/boot-android.sh
+          if [[ "$SHEET_SCHED_4VCPU" == true ]]; then
+            bash source/scripts/ui-baseline/boot-android.sh --sheet-sched-4vcpu \
+              2>&1 | tee -a source/target/ui-motion/android/sheet-4vcpu.log
+          else
+            bash source/scripts/ui-baseline/boot-android.sh
+          fi
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
       - name: Prepare the iOS simulator toolchain
@@ -321,7 +367,8 @@ jobs:
                 profile=(--ordinary-frame-timeline)
                 if [[ "$MOTION_CASE" == sheet-mobile-render-trace ]]; then
                   profile=(--ordinary-render-stages)
-                  if [[ "$GITHUB_REF" == refs/heads/baseline-mobile-sheet-sched-trace ]]; then
+                  if [[ "$GITHUB_REF" == refs/heads/baseline-mobile-sheet-sched-trace ||
+                        "$SHEET_SCHED_4VCPU" == true ]]; then
                     profile+=(--render-scheduling)
                   fi
                 fi
