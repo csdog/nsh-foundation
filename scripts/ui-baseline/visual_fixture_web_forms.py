@@ -17,6 +17,8 @@ from visual_fixture_dropdown_motion import package_fingerprint
 FORM_CASE = "web-form-interactions"
 SELECT_CASE = "web-form-select-recheck"
 SELECT_STATES = ("select-focused", "select-open", "select-selected")
+# This fixture's stock partial raster varied at rounded edges with identical state and geometry.
+CHROMIUM_ARGS = ["--disable-partial-raster"]
 CANVAS = {"desktop": (384, 480), "phone": PHONE}
 SCENARIOS = {
     "desktop": ("checkbox", "input-basic", "input-disabled", "input-error", "input-value", "select"),
@@ -291,7 +293,8 @@ def github_attempt():
 async def review(args, origin):
     manifest = {"case": SELECT_CASE if args.select_only else FORM_CASE, "status": "unverified", "checkout_revision": revision(ROOT),
                 "package": package_fingerprint(args.site), "scale": 1, "locale": "en-US", "timezone": "UTC",
-                "reduced_motion": True, "input": {"desktop": "keyboard", "phone": "Chromium touch and typing"}}
+                "reduced_motion": True, "input": {"desktop": "keyboard", "phone": "Chromium touch and typing"},
+                "chromium_args": CHROMIUM_ARGS}
     if args.select_only:
         manifest["github_attempt"] = github_attempt()
         manifest["capture_errors"] = {}
@@ -305,7 +308,7 @@ async def review(args, origin):
                 folders.append(folder)
                 records = {}
                 passes.append(records)
-                browser = await playwright.chromium.launch()
+                browser = await playwright.chromium.launch(args=CHROMIUM_ARGS)
                 try:
                     renderer = f"Chromium {browser.version}"
                     if manifest.setdefault("renderer", renderer) != renderer:
@@ -322,8 +325,7 @@ async def review(args, origin):
             raise ValueError("At least one desktop Select capture failed its assertions")
         manifest["captures"] = repeat_report(*passes, folders, args.select_only)
         package_stable = manifest["package"] == package_fingerprint(args.site)
-        if args.select_only:
-            manifest["package_stable"] = package_stable
+        manifest["package_stable"] = package_stable
         if not package_stable:
             raise ValueError("The served package changed between passes")
         if not all(frame["same_rgb_pixels"] for frame in manifest["captures"].values()):
@@ -349,11 +351,14 @@ def compare_first(directories, output):
                 or attempts[0] == attempts[1]):
             raise ValueError("Need two independent manual workflow attempts")
 
-        provenance = ("checkout_revision", "package", "renderer", "scale", "locale", "timezone", "reduced_motion", "input")
+        provenance = ("checkout_revision", "package", "renderer", "scale", "locale", "timezone", "reduced_motion",
+                      "input", "chromium_args")
         for key in provenance:
             if key not in reports[0] or reports[0][key] != reports[1].get(key):
                 raise ValueError(f"Desktop Select provenance differs: {key}")
             result[key] = reports[0][key]
+        if result["chromium_args"] != CHROMIUM_ARGS:
+            raise ValueError("Desktop Select Chromium arguments are invalid")
         # Keep both same-phase results. The first phase is fixed in advance.
         for phase in ("first", "repeat"):
             folders = [directory / phase for directory in directories]
