@@ -26,6 +26,8 @@ MODES = ("lift", "interruption")
 ALLOWED_STATUS = "evidence-collected"
 START_TEXT = "Recording started"
 SCENE_FILE = re.compile(r"nsh-ios-scene-trace-([1-9][0-9]*)\.tsv")
+FIRST_BOOT_LIMIT = 30 * 60
+FIRST_GEOMETRY_LIMIT = 120
 
 
 @dataclass
@@ -147,6 +149,15 @@ class Harness:
         self.sidecar_armed = False
         self.evidence = None
         self.junit = output / "native.junit.xml"
+        self.started = time.monotonic()
+        self.last_milestone = None
+
+    def milestone(self, stage, **details):
+        entry = {"stage": stage, "elapsed_s": round(time.monotonic() - self.started, 3), **details}
+        with (self.output / "milestones.jsonl").open("a") as stream:
+            stream.write(json.dumps(entry) + "\n")
+        self.last_milestone = stage
+        print(f"iOS Carousel Home: {stage} ({entry['elapsed_s']:.1f}s)", flush=True)
 
     def simctl(self, *args):
         return subprocess.check_output(["xcrun", "simctl", *args], timeout=10)
@@ -203,14 +214,11 @@ class Harness:
     def ready_recorder(self, trial, before_timeout):
         trial.geometry, trial.crop = self.wait("reading original native geometry", before_timeout,
                                               lambda: observation(trial.folder), live=(self.nsh,))
-        receipt = Path(os.environ["CARGO"]).absolute().parent / "host-build.json"
-        if not receipt.is_file():
-            raise ValueError("The original screenshot is missing a scoped NSH host build receipt")
-        if not (self.output / "host-build.json").exists():
-            publish_file(self.output / "host-build.json", receipt.read_bytes())
-        elif (self.output / "host-build.json").read_bytes() != receipt.read_bytes():
+        self.milestone("native-geometry-captured", trial=trial.mode)
+        if self.host_receipt() != (self.output / "host-build.json").read_bytes():
             raise ValueError("The scoped NSH host receipt changed between trials")
         self.wait("binding the new native host PID", 10, lambda: self.locate_trace(trial), live=(self.nsh,))
+        self.milestone("native-scene-bound", trial=trial.mode, pid=trial.pid)
         log = trial.folder / "recorder.log"
         trial.recorder = capture_command([
             "xcrun", "simctl", "io", self.udid, "recordVideo", "--codec=h264", str(trial.movie),
@@ -218,6 +226,21 @@ class Harness:
         self.wait("starting the original simulator recording", 25,
                   lambda: True if START_TEXT in log.read_text(errors="replace") else None,
                   live=(self.nsh, trial.recorder))
+        self.milestone("recorder-started", trial=trial.mode)
+
+    def host_receipt(self):
+        receipt = Path(os.environ["CARGO"]).absolute().parent / "host-build.json"
+        try:
+            data = receipt.read_bytes()
+        except FileNotFoundError:
+            return None
+        return data if data.endswith(b"\n") else None
+
+    def wait_for_first_build(self, deadline):
+        data = self.wait("waiting for the scoped NSH host build receipt", deadline - time.monotonic(),
+                         self.host_receipt, live=(self.nsh,))
+        publish_file(self.output / "host-build.json", data)
+        self.milestone("scoped-host-built")
 
     def archive(self, trial):
         self.wait("waiting for restored Carousel", 30, lambda: complete_png(trial.folder / "restored.png"),
@@ -243,6 +266,7 @@ class Harness:
             "movie_frames": total, "recorder_exit": trial.recorder.returncode,
         }).encode())
         publish_file(trial.finalize_marker, b"archived")
+        self.milestone("trial-archived", trial=trial.mode, frames=total)
         return result
 
     def config(self, info):
@@ -268,12 +292,15 @@ class Harness:
     def announce(self, info):
         self.coordinator = Path(info["run_dir"])
         driver = self.config(info)
+        first_boot_deadline = time.monotonic() + FIRST_BOOT_LIMIT
         self.nsh = capture_command([
             "bash", "scripts/docs-web.sh", "test", str(driver), "--target", "ios",
             "--device", self.udid, "--junit", str(self.junit), "-v",
         ], self.output / "native.log", cwd=self.project)
+        self.milestone("native-command-started", first_boot_limit_s=FIRST_BOOT_LIMIT)
         lift, interruption = (self.trials[mode] for mode in MODES)
-        self.ready_recorder(lift, 1200)
+        self.wait_for_first_build(first_boot_deadline)
+        self.ready_recorder(lift, min(FIRST_GEOMETRY_LIMIT, first_boot_deadline - time.monotonic()))
         publish_file(lift.record_marker, b"recording")
         self.lift = self.archive(lift)
         self.ready_recorder(interruption, 30)
@@ -292,6 +319,7 @@ class Harness:
             test_command(self.xctestrun, self.udid, self.output / "Home.xcresult"),
             self.output / "sidecar.log", env=env,
         )
+        self.milestone("home-sidecar-started")
 
     def observe(self, step):
         trial = self.trials["interruption"]
@@ -304,6 +332,7 @@ class Harness:
         if step == "armed" and not self.sidecar_armed:
             publish_file(trial.record_marker, b"recording")
             self.sidecar_armed = True
+            self.milestone("home-sidecar-armed")
 
     def verify(self, stage, host, root):
         trial = self.trials["interruption"]
@@ -398,6 +427,7 @@ def main():
         report["reason"] = str(error) or type(error).__name__
     finally:
         if harness is not None:
+            report["last_milestone"] = harness.last_milestone
             errors = harness.cleanup()
             if errors:
                 report["cleanup_errors"] = errors

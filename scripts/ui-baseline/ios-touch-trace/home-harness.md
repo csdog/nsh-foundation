@@ -13,6 +13,8 @@ The driver is [NSHCarouselTouch.native.ts](NSHCarouselTouch.native.ts). Run the 
 
    NSH 0.7 test.rs:168–175 starts/builds/installs one target host. nsh-testing module.rs:212–216 guarantees registration order and closes each test's opened apps after that test. Each open starts a separate host process through test_ios.rs:112–155. Passing the directory instead reaches app_entry and entry::resolve, which require a local app entry. Do not manually launch the NSH bundle or run two native-build commands.
 
+   The first native command has a 30-minute build and boot budget. The harness waits for the scoped Cargo receipt first, then allows up to two minutes of the remaining budget for the first geometry screenshot. Milestones are written to `milestones.jsonl`, and `report.json` records the last one reached. The recorder, input and interruption waits retain their own bounds.
+
 ## Recording, handshakes and PID identity
 
 - Wait for the trial's single original before_<geometry>.png. The filename encodes start rectangle, half-page, intended distance, Carousel layout x/y/w/h and root width in thousandths of NSH points. Preserve it and copy its bytes to before.png. Use the full-width portrait viewport anchor with the screenshot width to compute the native pixel crop, as in the existing Switch fixture. Reject invalid/nonmatching geometry instead of enlarging a crop. For the paired trial require the same intended trajectory and root geometry.

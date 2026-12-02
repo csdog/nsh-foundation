@@ -39,8 +39,10 @@ class HarnessContract(unittest.TestCase):
             return proc
 
         order = []
+        readiness = []
         def ready(trial, timeout):
             order.append(("ready", trial.mode))
+            readiness.append(timeout)
             trial.geometry, trial.crop = (1, 2, 3, 4, 40, 12), (1, 2, 3, 4)
             trial.pid = 11 if trial.mode == "lift" else 12
             trial.recorder = Mock(poll=Mock(return_value=None))
@@ -51,13 +53,16 @@ class HarnessContract(unittest.TestCase):
 
         with patch.object(harness, "capture_command", side_effect=child), patch.object(
             self.target, "ready_recorder", side_effect=ready
-        ), patch.object(self.target, "archive", side_effect=archive), patch.dict(
+        ), patch.object(self.target, "archive", side_effect=archive), patch.object(
+            self.target, "wait_for_first_build", side_effect=lambda _: order.append(("built", "host"))
+        ), patch.dict(
             os.environ, TEST_RUNNER_NSH_HOME_PILOT_REACHABILITY="1"
         ):
             self.target.announce(self.info)
 
-        expected = [("ready", "lift"), ("archive", "lift"), ("ready", "interruption")]
+        expected = [("built", "host"), ("ready", "lift"), ("archive", "lift"), ("ready", "interruption")]
         self.assertEqual(order, expected)
+        self.assertEqual(readiness, [harness.FIRST_GEOMETRY_LIMIT, 30])
         self.assertEqual(len(calls), 2)
         native, xcode = calls
         self.assertEqual(native[0][:3], ["bash", "scripts/docs-web.sh", "test"])
@@ -76,6 +81,34 @@ class HarnessContract(unittest.TestCase):
             self.target.observe("armed")
             self.assertEqual(marker.read_bytes(), b"recording")
             self.assertEqual(probe.call_args.args, (12, 0))
+
+    def test_cold_start_budget_and_build_receipt(self):
+        receipt = self.root / "host-build.json"
+        with patch.dict(os.environ, CARGO=str(self.root / "cargo")):
+            self.assertIsNone(self.target.host_receipt())
+            receipt.write_bytes(b'{"host":')
+            self.assertIsNone(self.target.host_receipt())
+            data = b'{"host":"nsh-app-docs-ios-host"}\n'
+            receipt.write_bytes(data)
+            with patch.object(self.target, "wait", side_effect=lambda *args, **_: args[2]()) as wait:
+                self.target.wait_for_first_build(harness.time.monotonic() + harness.FIRST_BOOT_LIMIT)
+        self.assertEqual((self.output / "host-build.json").read_bytes(), data)
+        self.assertIn("scoped NSH host build", wait.call_args.args[0])
+        self.assertGreater(wait.call_args.args[1], 1200)
+        self.assertLessEqual(wait.call_args.args[1], 30 * 60)
+        stages = (self.output / "milestones.jsonl").read_text().splitlines()
+        self.assertEqual([json.loads(line)["stage"] for line in stages], ["scoped-host-built"])
+
+    def test_build_timeout_never_releases_the_first_fixture(self):
+        with patch.object(harness, "capture_command", return_value=Mock()) as child, patch.object(
+            self.target, "wait_for_first_build", side_effect=ValueError("missing build receipt")
+        ), patch.object(self.target, "ready_recorder") as ready:
+            with self.assertRaisesRegex(ValueError, "missing build receipt"):
+                self.target.announce(self.info)
+        child.assert_called_once()
+        ready.assert_not_called()
+        self.assertEqual(self.target.last_milestone, "native-command-started")
+        self.assertTrue(all(not trial.record_marker.exists() for trial in self.target.trials.values()))
 
     def test_reject_duplicate_screenshot_and_non_native_scale(self):
         fields = (34, 14, 38, 18, 30, 20, 10, 5, 40, 30, 60)
