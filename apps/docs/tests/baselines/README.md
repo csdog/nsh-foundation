@@ -291,3 +291,24 @@ python scripts/ui-baseline/report.py target/ui-baseline
 Keep the full directory with the report so all image links resolve. The
 summary lists platforms that are still pending and checks the source
 checkout and approved baseline SHA across the collected reports.
+
+### Web form interaction review
+
+In a disposable checkout, set the app entry to
+`apps/docs/tests/ui-visual-form-states.tsx` in `nsh.json`. Keep the existing
+Rust module and assets. Build the package once and run both browser captures
+with the Chromium revision from the pinned Playwright dependency.
+
+```bash
+scripts/docs-web.sh package --target web --out target/web-form-package
+python -B scripts/ui-baseline/visual_fixture_web_forms.py \
+  --site target/web-form-package/nsh-foundation \
+  --output target/ui-visual-fixture/web-forms
+```
+
+The desktop uses keyboard focus, typing, and selection. The phone viewport
+uses Chromium touch and includes one narrow layout with the Basic Input and
+Checkbox demo together. The original screenshots cover both themes, use the
+entire viewport, and follow the real input assertions. The report records the
+built package, renderer, state, control bounds and image hashes. Independent
+browser processes must produce identical RGB pixels before review can pass.
