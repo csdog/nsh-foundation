@@ -20,7 +20,8 @@ for (const fixture of cases) {
     const iosInput = fixture.platform === "ios" && inputValidation;
     const iosDropdown = fixture.platform === "ios" && fixture.state === "dropdown-menu-open";
     const centeredInput = linuxInput || iosInput;
-    const formState = ["checkbox-focused", "input-disabled", "select-focused", "select-touch-open"].includes(fixture.state);
+    const formState = ["checkbox-focused", "input-disabled", "input-empty", "select-focused", "select-touch-open",
+      "select-placeholder"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
@@ -299,6 +300,25 @@ for (const fixture of cases) {
         for (const selector of selectors) assertVisible(selector);
         await app.screenshot(fixture.output);
       };
+      if (fixture.state === "input-empty" || fixture.state === "select-placeholder") {
+        const input = fixture.state === "input-empty";
+        const control = `${root} >> ${input ? "label:Text" : "role:combobox[Fruit]"}`;
+        await app.waitFor(control);
+        await app.wait(settleMs);
+        if (app.layout(`${root}-focused`)) throw new Error(`Expected ${fixture.state} to start without focus`);
+        assertVisible(control);
+        expect(app.enabled(control)).toBe(true);
+        if (input) {
+          expect(app.value(control)).toBe("");
+        } else {
+          const accessible = app.accessibility(control);
+          expect(accessible?.value).toBe("Select a fruit");
+          expect(accessible?.expanded).toBe(false);
+          expect(Boolean(app.layout("role:listbox"))).toBe(false);
+        }
+        await app.screenshot(fixture.output);
+        return;
+      }
       if (fixture.state === "checkbox-focused") {
         const terms = `${root} >> role:checkbox[Accept terms and conditions]`;
         await app.waitFor(terms);
