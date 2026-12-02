@@ -168,6 +168,34 @@ approval. GitHub Actions offers capture, review, verify, and Web motion. It
 adds counts and provenance to the run summary and retains report bundles
 for failures, captures, candidate reviews, and motion checks.
 
+## Component fixture capture SOP
+
+Use a standalone component fixture on Web, Linux, Windows, Android, and iOS
+for shadcn visual review. Mount the existing component example with only
+the content needed for that case. Reuse the fixture definition across
+platforms where possible. Pin the shadcn source and match the variant,
+theme, interaction state, logical canvas size, and relevant content.
+Record the platform, renderer or device, and scale with the capture.
+
+| Platform | Comparison capture |
+| --- | --- |
+| Web | Screenshot the fixture container, including any visible overlay defined by the case. |
+| Linux and Windows | Open a component-only test window with its client area sized to the fixture canvas. Capture that client area, which contains only the fixture and its padding. |
+| Android and iOS | Mount only the fixture and capture the fixed fixture canvas from the device screenshot. Native Shell 0.7 exposes window screenshots on these platforms. Use direct node capture when the driver provides it. |
+
+Give anchored overlays enough room to open in the same direction and
+alignment as the reference. For a Dropdown Menu that opens below its
+trigger, capture the trigger and the complete open menu on both sides.
+Check that required controls and labels are visible before accepting the
+image. Mark the comparison unavailable if a same-state reference is
+missing or the fixture or overlay is cut off.
+
+Use the real page for viewport behavior, including edge flipping, nested
+scrolling, focus recovery, and touch gestures. Preserve full-window
+screenshots and recordings for those assertions. For example, exercise a
+Dropdown Menu near the bottom of the real viewport to verify that it
+flips upward. The component fixture covers the below-trigger appearance.
+
 ## Published baselines and shadcn references
 
 Check out `csdog/nsh-foundation-baselines` with its `shadcn-baselines`
