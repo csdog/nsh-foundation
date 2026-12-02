@@ -510,7 +510,10 @@ for (const fixture of cases) {
       return;
     }
     if (!centeredInput) {
-      await app.waitFor("id:drawer-docs-scroll");
+      // The first Android host can attach before the Drawer docs route renders.
+      const coldDrawer = fixture.platform === "android" && fixture.motion
+        && fixture.state === "drawer-swipe-dismissed";
+      await app.waitFor("id:drawer-docs-scroll", coldDrawer ? { timeout: 12000 } : undefined);
       if (fixture.theme === "dark") {
         await app.press("role:button[Theme]");
       }
