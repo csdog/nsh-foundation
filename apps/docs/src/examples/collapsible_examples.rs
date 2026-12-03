@@ -43,6 +43,7 @@ fn order(labels: [&'static str; 8], direction: LayoutDirection) -> View {
             .surface()
     });
     let details = view()
+        .test_id("collapsible-order-details")
         .gap_2()
         .pt_2()
         .child(order_detail(address_label, address, direction))

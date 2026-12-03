@@ -840,9 +840,16 @@ for (const [index, fixture] of cases.entries()) {
         || Math.abs(viewport.height - formCanvas.height) > 0.5)) {
         throw new Error(`Expected a 384×480 form fixture client area: ${JSON.stringify(viewport)}`);
       }
-      const assertVisible = (selector: string) => {
+      const assertVisible = (selector: string, roundingEnvelope?: typeof viewport) => {
         const bounds = app.layout(selector);
-        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+        // NSH reconstructs f32 widths from intersected corners. The measured,
+        // unclipped content envelope proves its clipping ancestors contain the leaf.
+        const rounding = roundingEnvelope && bounds?.clipped
+          && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height))
+          && bounds.x >= roundingEnvelope.x && bounds.y >= roundingEnvelope.y
+          && Math.fround(bounds.x + bounds.width) <= Math.fround(roundingEnvelope.x + roundingEnvelope.width)
+          && Math.fround(bounds.y + bounds.height) <= Math.fround(roundingEnvelope.y + roundingEnvelope.height);
+        if (!bounds || bounds.hidden || (bounds.clipped && !rounding) || bounds.width <= 0 || bounds.height <= 0
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
           || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
           || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
@@ -857,8 +864,9 @@ for (const [index, fixture] of cases.entries()) {
       };
       if (fixture.state === "collapsible-open") {
         const trigger = `${root} >> role:button[Toggle details]`;
+        const clippingEnvelope = fixture.platform === "android" ? `${root} >> id:collapsible-order-details` : undefined;
         const details = ["100 Market St, San Francisco", "2x Studio Headphones"]
-          .map((text) => `${root} >> text:${text}`);
+          .map((text) => `${clippingEnvelope ?? root} >> text:${text}`);
         await app.waitFor(trigger);
         const assertExpanded = async (expanded: boolean) => {
           await app.waitUntil(() => app.accessibility(trigger)?.expanded === expanded);
@@ -874,7 +882,9 @@ for (const [index, fixture] of cases.entries()) {
         const titleSelector = (title: string) => `${root} >> text:${title}`;
         await app.wait(settleMs);
         const measuredViewport = assertVisible(root);
-        for (const selector of [trigger, ...details]) assertVisible(selector);
+        assertVisible(trigger);
+        const envelope = clippingEnvelope ? assertVisible(clippingEnvelope) : undefined;
+        for (const detail of details) assertVisible(detail, envelope);
         const titleBounds = Object.fromEntries(titles.map((title) => [title, assertVisible(titleSelector(title))]));
         console.log(`Standalone Collapsible title geometry ${JSON.stringify({
           frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
@@ -893,19 +903,44 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitFor(group);
         expect(app.accessibility(group)?.role).toBe("toolbar");
         for (const item of items) await app.waitFor(item);
-        const assertBold = async (pressed: boolean) => {
-          for (const [index, item] of items.entries()) {
-            const expected = pressed && index === 0 ? "true" : "false";
-            await app.waitUntil(() => app.accessibility(item)?.pressed === expected);
+        const toggleReceipt = (phase: string, expected: boolean, failedItem?: string) => {
+          if (fixture.platform !== "android") return;
+          const frame = fixture.output.split("/").slice(-2).join("/");
+          try {
+            console.log(`Standalone Toggle Group interaction ${JSON.stringify({
+              frame, phase, failedItem,
+              items: items.map((item, index) => ({
+                item, expected: expected && index === 0 ? "true" : "false",
+                pressed: app.accessibility(item)?.pressed ?? null, bounds: app.layout(item),
+              })),
+            })}`);
+          } catch (error) {
+            console.log(`Standalone Toggle Group receipt unavailable ${JSON.stringify({
+              frame, phase, failedItem, error: String(error),
+            })}`);
           }
         };
-        await assertBold(false);
+        const assertBold = async (phase: string, pressed: boolean) => {
+          for (const [index, item] of items.entries()) {
+            const expected = pressed && index === 0 ? "true" : "false";
+            try {
+              await app.waitUntil(() => app.accessibility(item)?.pressed === expected);
+            } catch (error) {
+              toggleReceipt(phase, pressed, item);
+              throw error;
+            }
+          }
+          toggleReceipt(phase, pressed);
+        };
+        await assertBold("before-first-press", false);
         await app.press(items[0]);
-        await assertBold(true);
+        toggleReceipt("first-press-returned", true);
+        await assertBold("before-screenshot", true);
         await screenshot(group, ...items);
-        await assertBold(true);
+        await assertBold("before-second-press", true);
         await app.press(items[0]);
-        await assertBold(false);
+        toggleReceipt("second-press-returned", false);
+        await assertBold("after-second-press", false);
         return;
       }
       if (fixture.state === "progress-label") {
