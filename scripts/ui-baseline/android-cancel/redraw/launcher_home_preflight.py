@@ -1,130 +1,123 @@
-"""Check whether Launcher MENU and HOME change the approved SystemUI bar."""
+"""Compare the right-hand SystemUI icons with demo Wi-Fi hidden and active."""
 
 import argparse
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 from xml.etree import ElementTree
 
-from PIL import Image, ImageChops
+from PIL import Image
 
-from launcher_home import BOUNDS, DEVICE, LAUNCHER, MENU_ITEMS, Launcher, SIZE, WORKFLOW, launcher_has_popup, require
+from launcher_home import DEVICE, Launcher, SIZE, WORKFLOW, launcher_has_popup, require
 
 
 REF = "refs/heads/baseline-android-drawer-launcher-home-preflight"
 PIN = "a933aaaefcc510b9ee745490034602bd27aee368312d50b3f9b7ee0f6de30b9c"
-FAILED_MAIN = "8987ec4e0dce28f4e7e123007bd2dc8664d2a519579c4bcc1759c476ecd8c96b"
+# Right half of the unmodified bar from workflow 47035047632, artifact 15685434216, a197fd93….
+RIGHT_WITH_SATELLITE = "43458d9845e10ccfd889055c19fea34459d6ad5df378d8ff02cf0e186966ba6e"
+INSET = b"type=statusBars frame=[0,0][1080,128] visible=true"
+SERVICE = ("shell", "dumpsys", "-T", "2500", "activity", "service", "com.android.systemui/.SystemUIService")
+SATELLITE_TABLE = "DeviceBasedSatelliteTableLog"
 
 
-def original_bar(path):
+def bar_fingerprints(path):
     with Image.open(path) as image:
         require(image.format == "PNG" and image.size == SIZE, "Wrong original launcher diagnostic PNG")
-        rows = image.convert("RGB").tobytes()[:128 * SIZE[0] * 3]
-    return sha256(rows).hexdigest()
+        stride = SIZE[0] * 3
+        rows = image.convert("RGB").tobytes()[:128 * stride]
+    right = b"".join(rows[start + stride // 2:start + stride] for start in range(0, len(rows), stride))
+    return sha256(rows).hexdigest(), sha256(right).hexdigest()
 
 
-class PairedLauncher(Launcher):
-    def hierarchy(self):
-        xml = self.adb(
+def satellite_visibility(dump):
+    start = b"SystemUI StateChangeTableSection START: " + SATELLITE_TABLE.encode()
+    end = b"SystemUI StateChangeTableSection END: " + SATELLITE_TABLE.encode()
+    require(dump.count(start) == dump.count(end) == 1, "Missing or ambiguous satellite model table")
+    _, _, section = dump.partition(start)
+    table, found_end, _ = section.partition(end)
+    require(found_end, "Satellite model table did not close after its start marker")
+    # An initial default alone does not attest a real visibility transition.
+    values = re.findall(rb"^[^|\r\n]+\|vm\.visible\|(true|false)\r?$", table, re.MULTILINE)
+    require(values, "Satellite model table did not record a visibility transition")
+    return values[-1] == b"true"
+
+
+class WifiProbe(Launcher):
+    def bare(self, focused):
+        hierarchy = self.adb(
             "shell", "-T", "set -e; f=$(mktemp /data/local/tmp/nsh-drawer-launcher.XXXXXXXX); "
             "trap 'rm -f -- \"$f\"' EXIT; uiautomator dump \"$f\" >&2; cat \"$f\"", timeout=14,
         )
-        if not launcher_has_popup(xml):
-            return {}
-        bounds = {}
-        for node in ElementTree.fromstring(xml).iter("node"):
-            if node.get("package") != LAUNCHER or not (rect := BOUNDS.fullmatch(node.get("bounds", ""))):
-                continue
-            x, y, right, bottom = map(int, rect.groups())
-            if not (0 <= x < right <= SIZE[0] and 0 <= y < bottom <= SIZE[1]):
-                continue
-            for item in MENU_ITEMS & {node.get("text"), node.get("content-desc")}:
-                require(item not in bounds, f"Menu item has ambiguous live bounds: {item}")
-                bounds[item] = (x, y, right, bottom)
-        require(bounds.keys() == MENU_ITEMS, "Menu item bounds did not cover all three named options")
-        return bounds
+        require(not launcher_has_popup(hierarchy) and self.focus() == focused and self.boot() == self.started,
+                "The original bare Launcher focus or boot changed")
 
-    def capture(self, name, phase):
-        path = self.output / f"{name}-{phase}.png"
+    def settings_receipt(self):
+        demo = self.adb(*SERVICE, "DemoModeController")
+        controller = self.adb(*SERVICE, "StatusBarIconControllerImpl")
+        hidden = self.adb("shell", "settings", "--user", "0", "get", "secure", "icon_blacklist").strip()
+        radio = self.adb("shell", "settings", "get", "global", "wifi_on").strip()
+        inset = self.adb("shell", "dumpsys -T 1500 window displays | grep -m1 'InsetsSource.*type=statusBars'")
+        power = self.adb("shell", "dumpsys -T 1500 power | grep -m1 'mWakefulness='").strip()
+        wifi_views = re.findall(rb"ModernStatusBarWifiView\(slot='wifi',.*?\{[0-9a-f]+ ([VIG])\.", controller)
+        require(b"isInDemoMode=true" in demo and wifi_views == [b"G"] and b"wifi" in hidden.split(b",")
+                and radio == b"1" and INSET in inset and power == b"mWakefulness=Awake",
+                "Expected awake guest, active demo, hidden Wi-Fi slot, real radio enabled and 128px inset")
+        return hidden
+
+    def observe(self, name, focused):
+        self.bare(focused)
+        started = time.monotonic_ns()
+        path = self.output / f"{name}.png"
         raw = self.adb("exec-out", "screencap", "-p", record=False)
         path.write_bytes(raw)
+        bar, right = bar_fingerprints(path)
         with self.receipt.open("a") as log:
-            print(f"{path.name} sha256={sha256(raw).hexdigest()} bar_sha256={original_bar(path)}", file=log)
-        return raw
-
-    def observe(self, name, *, expected_popup):
-        focused = self.ready()
-        expected = self.hierarchy()
-        require(bool(expected) == expected_popup, f"Unexpected Launcher popup state before {name}")
-        require(self.focus() == focused and self.boot() == self.started,
-                "Launcher focus or boot changed before the paired screenshots")
-        first_time = time.monotonic_ns()
-        first = self.capture(name, "first")
-        time.sleep(1)
-        repeat_time = time.monotonic_ns()
-        second = self.capture(name, "repeat")
-        readback = self.hierarchy()
-        with self.receipt.open("a") as log:
-            print(f"{name} first_start_ns={first_time} repeat_start_ns={repeat_time} "
-                  f"capture_spacing_ns={repeat_time - first_time} "
-                  f"menu_before={expected!r} menu_after={readback!r}", file=log)
-        require(self.focus() == focused and self.boot() == self.started and readback == expected,
-                "Launcher hierarchy, focus or boot changed across the paired screenshots")
-        require(first == second, "Paired original Launcher PNGs did not stabilize")
-        self.menu_bounds = expected
-
-
-def popup_painted(control, popup, bounds):
-    with Image.open(control) as bare_image, Image.open(popup) as menu_image:
-        delta = ImageChops.difference(bare_image.convert("RGB"), menu_image.convert("RGB"))
-    return bounds.keys() == MENU_ITEMS and all(delta.crop(rect).getbbox() for rect in bounds.values())
-
-
-def verify_systemui(launcher):
-    service = ("shell", "dumpsys", "-T", "1600", "activity", "service", "com.android.systemui/.SystemUIService")
-    launcher.adb(*service, "DemoModeController")
-    launcher.adb(*service, "StatusBarIconControllerImpl")
-    hidden = launcher.adb("shell", "settings", "--user", "0", "get", "secure", "icon_blacklist").strip()
-    radio = launcher.adb("shell", "settings", "get", "global", "wifi_on").strip()
-    inset = launcher.adb("shell", "dumpsys -T 1500 window displays | grep -m1 'InsetsSource.*type=statusBars'")
-    require(radio == b"1" and b"wifi" in hidden.split(b",")
-            and b"type=statusBars frame=[0,0][1080,128] visible=true" in inset,
-            "Launcher diagnostic lost the enabled Wi-Fi radio, hidden Wi-Fi slot or original 128px status bar")
-    return hidden
+            print(f"{name} start_ns={started} png_sha256={sha256(raw).hexdigest()} "
+                  f"bar_sha256={bar} right_sha256={right}", file=log)
+        dump = self.adb(*SERVICE, SATELLITE_TABLE, "DeviceBasedSatelliteInputLog", "WifiTableLog")
+        self.bare(focused)
+        return started, bar, right, dump
 
 
 def run(output):
     initial = Launcher(output / "launcher-initial")
     initial.normalize()
+    focus = initial.ready()
+    # Reuse the existing no-app visible Wi-Fi positive control and subsequent demo hide.
     subprocess.run(["bash", str(Path(__file__).with_name("systemui-preflight.sh")), DEVICE, str(output)],
                    check=True, timeout=45)
-    compare = PairedLauncher(output / "launcher-control")
-    require(compare.started == initial.started, "Emulator rebooted during the no-app preflight")
-    compare.observe("launcher-control", expected_popup=False)
-    control = compare.output / "launcher-control-first.png"
-    control_hash = original_bar(control)
-    hidden = verify_systemui(compare)
-    print(f"calibrated_home_bar_sha256={control_hash}", flush=True)
-    require(control_hash == PIN, "The bare Launcher control does not match the approved bar")
-    compare.adb("shell", "input", "keyevent", "KEYCODE_MENU")
-    compare.observe("launcher-menu", expected_popup=True)
-    popup = compare.output / "launcher-menu-first.png"
-    shown = original_bar(popup)
-    painted = popup_painted(control, popup, compare.menu_bounds)
-    require(verify_systemui(compare) == hidden, "MENU changed secure icon slots")
-    print(f"popup_bar_sha256={shown} popup_painted_in_all_three_bounds={str(painted).lower()}", flush=True)
-    compare.adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    compare.observe("launcher-after-home", expected_popup=False)
-    restored = original_bar(compare.output / "launcher-after-home-first.png")
-    require(verify_systemui(compare) == hidden, "HOME changed secure icon slots")
-    require(compare.boot() == initial.started, "Emulator boot changed between the Launcher controls")
-    print(f"restored_home_bar_sha256={restored}", flush=True)
-    require(restored == PIN, "HOME did not restore the original approved bar after the popup")
-    require(painted, "MENU hierarchy was present without matching visible popup pixels")
-    require(shown == FAILED_MAIN, "MENU opened the exact popup but did not reproduce Main's original bar")
-    print("launcher_menu_home_causal_preflight_passed=true", flush=True)
+    probe = WifiProbe(output / "wifi-state-control")
+    require(probe.started == initial.started, "Emulator rebooted during the no-app preflight")
+    hidden_slots = probe.settings_receipt()
+    # Allow Android 15's 10-second out-of-service hysteresis in the first condition.
+    time.sleep(11)
+    _, _, hidden_right, hidden_model = probe.observe("demo-wifi-hide", focus)
+    require(probe.settings_receipt() == hidden_slots, "Demo hide changed secure icon slots")
+
+    probe.adb("shell", "am", "broadcast", "-a", "com.android.systemui.demo",
+              "-e", "command", "network", "-e", "airplane", "hide",
+              "-e", "wifi", "show", "-e", "level", "4", "-e", "mobile", "hide")
+    time.sleep(2)
+    first, first_bar, _, first_model = probe.observe("demo-wifi-show-first", focus)
+    require(probe.settings_receipt() == hidden_slots, "Demo show changed secure icon slots")
+    time.sleep(10)
+    second, second_bar, _, second_model = probe.observe("demo-wifi-show-repeat", focus)
+    require(probe.settings_receipt() == hidden_slots, "Repeated demo show changed secure icon slots")
+    require(probe.focus() == focus and probe.boot() == initial.started,
+            "The original Launcher focus or boot changed after the right-side controls")
+    with probe.receipt.open("a") as log:
+        print(f"show_capture_spacing_ns={second - first}", file=log)
+    require(second - first >= 10_000_000_000, "Active demo captures were taken less than 10s apart")
+    require(hidden_right == RIGHT_WITH_SATELLITE, "Demo hide did not reproduce the original right-hand icons")
+    require(first_bar == second_bar == PIN, "Demo show did not reproduce both full approved system bars")
+    require(satellite_visibility(hidden_model)
+            and not satellite_visibility(first_model)
+            and not satellite_visibility(second_model),
+            "Satellite visibility did not follow the hide/show contrast")
+    print("launcher_demo_wifi_right_side_preflight_passed=true", flush=True)
 
 
 def main():
@@ -135,7 +128,7 @@ def main():
     require(args.device == DEVICE and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
             and os.environ.get("MOTION_CASE") == "drawer-cancel-stock-display-preflight"
             and os.environ.get("GITHUB_REF") == REF and os.environ.get("GITHUB_WORKFLOW_REF") == f"{WORKFLOW}@{REF}",
-            "Launcher causality probe requires its exact owned no-app workflow dispatch")
+            "Launcher demo Wi-Fi probe requires its exact owned no-app workflow dispatch")
     run(args.output)
 
 
