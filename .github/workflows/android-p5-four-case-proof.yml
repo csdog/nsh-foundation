@@ -1,0 +1,25 @@
+name: Android P5 four-case proof
+
+on:
+  push:
+    branches: [baseline-p5-android-four-reviewed]
+    paths: [.github/workflows/android-p5-four-case-proof.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: >-
+      github.repository == 'csdog/nsh-foundation'
+      && github.ref == 'refs/heads/baseline-p5-android-four-reviewed'
+      && github.event.before == '97211b7f326809927ef072e136cf00b415a97816'
+    uses: ./.github/workflows/capture-ui-baselines.yml
+    with:
+      source_sha: '97211b7f326809927ef072e136cf00b415a97816'
+      baseline_revision: 'ad34fbad57823456df309870635c6360df2ce4d5'
+      platform: android
+      mode: review
+      case: message-scroller-opening-start,resizable-handle-dragged,scroll-area-touch-scrolled,sidebar-mobile-sheet-open
+      device: emulator-5554
+      artifact_suffix: '-four-reviewed'
