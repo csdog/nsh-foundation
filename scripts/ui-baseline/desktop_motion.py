@@ -217,7 +217,7 @@ def select_middle(frames, times, destination, box, platform):
                     loop=0)
     if len(frames) < 3:
         raise RuntimeError(f"No visible animation in {destination}")
-    if destination.parent.name == "sheet":
+    if destination.parent.name == "sheet" or (platform == "windows" and destination.parent.name == "sheet-close"):
         select_sheet_middle(frames, times, destination, platform)
         return
     if box:
