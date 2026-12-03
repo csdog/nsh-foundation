@@ -18,6 +18,16 @@ const interactiveComponentDetails: Readonly<Record<string, readonly string[]>> =
 };
 
 const componentDetails: Readonly<Record<string, readonly string[]>> = {
+  "field-input-initial": ["text:Username", "label:Username",
+    "text:Choose a unique username for your account.", "text:Password", "label:Password",
+    "text:Use at least 8 characters."],
+  "code-block-line-numbers": ["text:1", 'text:"name": "chat",', 'text:"build": "next build"', "text:8"],
+  "data-table-page-two": ["role:button[Previous]", "role:button[Next]", "text:INV-003",
+    "role:table[Invoices]", "text:Invoice", "text:Status", "text:Overdue", "text:0 of 3 row(s) selected."],
+  "calendar-booked-date": ["role:button[2025-03-14]", "role:button[2025-03-15]", "text:March", "text:2025",
+    "role:button[Previous month]", "role:button[Next month]"],
+  "date-picker-input-selected": ["text:Subscription Date", "label:Subscription Date",
+    "id:date-picker-input"],
   "alert-destructive": ["text:Payment failed",
     "text:Your payment could not be processed. Please check your payment method and try again."],
   "badge-variants": ["text:Default", "text:Secondary", "text:Destructive", "text:Outline", "text:Ghost"],
@@ -269,8 +279,24 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitUntil(() => app.accessibility(trigger)?.expanded === true);
         await app.waitFor(disclosure);
       }
-      if (!fixture.mobile) await app.hover(`${root} >> id:visual-details-pointer-corner`);
+      const pointerCorner = `${root} >> id:visual-details-pointer-corner`;
+      if (!fixture.mobile) await app.hover(pointerCorner);
       const selectors = detailTargets.map((target) => `${root} >> ${target}`);
+      if (fixture.state === "data-table-page-two") {
+        const first = `${root} >> text:INV-001`;
+        const second = `${root} >> text:INV-002`;
+        const [previous, next, third] = selectors;
+        await app.waitFor(first);
+        await app.waitFor(second);
+        await app.waitFor(next);
+        expect(app.enabled(previous)).toBe(false);
+        expect(app.shows(third)).toBe(false);
+        await app.press(next);
+        await app.waitFor(third);
+        await app.waitFor(first, { state: "gone" });
+        await app.waitFor(second, { state: "gone" });
+        if (!fixture.mobile) await app.hover(pointerCorner);
+      }
       for (const selector of selectors) await app.waitFor(selector);
       await app.wait(settleMs);
 
@@ -299,7 +325,27 @@ for (const [index, fixture] of cases.entries()) {
         visibleBounds.push(bounds);
         if (cardFrame) regions[detailTargets[index]] = bounds;
       }
-      if (fixture.state === "button-group-compact") {
+      if (fixture.state === "field-input-initial") {
+        expect(app.value(selectors[1])).toBe("");
+        expect(app.value(selectors[4])).toBe("");
+      } else if (fixture.state === "code-block-line-numbers") {
+        const [first, name, build, last] = visibleBounds;
+        if (!(first.y < name.y && name.y < build.y && build.y < last.y)) {
+          throw new Error("Expected first and last line numbers around the rendered Code Block content");
+        }
+      } else if (fixture.state === "data-table-page-two") {
+        const [previous, next] = selectors;
+        expect(app.enabled(previous)).toBe(true);
+        expect(app.enabled(next)).toBe(false);
+      } else if (fixture.state === "calendar-booked-date") {
+        const [selected, booked] = selectors;
+        expect(app.accessibility(selected)?.selected).toBe(true);
+        expect(app.enabled(booked)).toBe(false);
+      } else if (fixture.state === "date-picker-input-selected") {
+        expect(app.value(selectors[1])).toBe("June 01, 2025");
+        expect(app.accessibility(selectors[2])?.expanded).toBe(false);
+        expect(app.shows("role:dialog[Calendar]")).toBe(false);
+      } else if (fixture.state === "button-group-compact") {
         expect(viewport.width < 640).toBe(true);
         expect(app.shows(`${root} >> role:button[Go Back]`)).toBe(false);
         expect(app.shows("role:menu")).toBe(false);

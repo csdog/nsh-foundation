@@ -5,6 +5,11 @@ import {
 } from "nsh-foundation/native";
 
 const examples = {
+  "field-input-initial": () => <GalleryVariant variant="variant_field_input" />,
+  "code-block-line-numbers": () => <GalleryVariant variant="variant_code_block_line_numbers" />,
+  "data-table-page-two": () => <GalleryVariant variant="baseline_data_table_pagination" />,
+  "calendar-booked-date": () => <GalleryVariant variant="baseline_calendar_booked" />,
+  "date-picker-input-selected": () => <GalleryVariant variant="variant_date_picker_input" />,
   "alert-destructive": () => <GalleryVariant variant="variant_alert_destructive" />,
   "badge-variants": () => <GalleryVariant variant="variant_badge_variants" />,
   "breadcrumb-basic": () => <GalleryVariant variant="variant_breadcrumb_basic" />,
