@@ -248,6 +248,22 @@ impl Combobox {
                     .ring_color(move || theme().destructive.opacity(0.2))
             });
 
+        #[cfg(target_os = "ios")]
+        {
+            // The native listbox occupies the full viewport, so its bottom
+            // must clear the keyboard frame, including the bottom safe area.
+            field = field.popup_style(|style| {
+                style.bottom(|| {
+                    let height = keyboard_height();
+                    Length::from(if height > Points::ZERO {
+                        height + px(8.0)
+                    } else {
+                        Points::ZERO
+                    })
+                })
+            });
+        }
+
         if self.multiple {
             field = field.flex_wrap().prefix(
                 view()
