@@ -643,6 +643,57 @@ def require_input_caret(raw, theme, paths, *, platform=None):
             raise ValueError("No narrow painted Input caret in the focused original")
 
 
+def require_mobile_input_focus_ring(raw, paths, *, platform):
+    neutrals = list(raw.parent.glob(f"{raw.stem}-neutral_*.png"))
+    if len(neutrals) != 1:
+        raise ValueError("Expected one original neutral mobile Input frame with measured bounds")
+    neutral, = neutrals
+    held = raw.with_name(f"{raw.stem}-held.png")
+    typed = raw.with_name(f"{raw.stem}-typed.png")
+    paths.update({f"{raw.parent.name}-neutral": neutral, f"{raw.parent.name}-held": held,
+                  f"{raw.parent.name}-typed": typed})
+    geometry = neutral.stem.removeprefix(f"{raw.stem}-neutral_").split("_")
+    if len(geometry) != 8 or any(not re.fullmatch(r"-?\d+\.\d{4}", value) for value in geometry):
+        raise ValueError("Mobile Input focus proof has no valid measured geometry")
+    origin_x, origin_y, x, y, w, h, viewport_w, viewport_h = map(float, geometry)
+    if abs(origin_x) > 0.01 or abs(origin_y) > 0.01:
+        raise ValueError("Expected the mobile fixture viewport to start at the app window origin")
+    if min(w, h, viewport_w, viewport_h) <= 0 or x + w > viewport_w or y + h > viewport_h:
+        raise ValueError("Mobile Input focus proof is outside the measured viewport")
+
+    with Image.open(neutral) as reference, Image.open(raw) as focus, Image.open(held) as delayed, Image.open(typed) as confirm:
+        if any(image.format != "PNG" or image.size != focus.size for image in (reference, focus, delayed, confirm)):
+            raise ValueError("Expected native mobile Input originals with one geometry")
+        if focus.convert("RGBA").tobytes() != delayed.convert("RGBA").tobytes():
+            raise ValueError("The raw mobile Input focus image changed while held")
+        confirm.verify()
+        sx, sy = focus.width / viewport_w, focus.height / viewport_h
+        if abs(sx - sy) > 0.02 or (platform == "ios" and abs(sx - round(sx)) > 0.02):
+            raise ValueError("The measured mobile viewport does not match the original PNG")
+        left, top, right, bottom = round(x * sx), round(y * sy), round((x + w) * sx), round((y + h) * sy)
+        band = max(1, round(4 * sx))
+        if not (band <= left < right <= focus.width - band and band <= top < bottom <= focus.height - band):
+            raise ValueError("Measured Input focus ring does not fit inside the original PNG")
+
+        delta = ImageChops.difference(reference.convert("RGB"), focus.convert("RGB"))
+        extent = delta.getbbox()
+        inner_x, inner_y = round(8 * sx), round(6 * sy)
+        if (not extent or extent[0] < left - band or extent[1] < top - band
+                or extent[2] > right + band or extent[3] > bottom + band
+                or delta.crop((left + inner_x, top + inner_y, right - inner_x, bottom - inner_y)).getbbox()):
+            raise ValueError("Expected mobile focus to change the Input outline without moving content or painting a caret")
+        x0, x1 = left + (right - left) // 4, right - (right - left) // 4
+        y0, y1 = top + (bottom - top) // 4, bottom - (bottom - top) // 4
+        sides = ((x0, top - band, x1, top), (x0, bottom, x1, bottom + band),
+                 (left - band, y0, left, y1), (right, y0, right + band, y1))
+        luma = ImageChops.difference(reference.convert("L"), focus.convert("L"))
+        for side in sides:
+            strip = luma.crop(side)
+            if sum(strip.histogram()[9:]) < max(strip.width, strip.height):
+                raise ValueError("No visible focus ring along all four sides of the mobile Input")
+    return {"focus_outline": True, "empty_insertion_caret_visible": False}
+
+
 def evaluate(output, captures, references, mode, platform):
     rows = []
     for case, profile, theme, actual in captures:
@@ -664,6 +715,10 @@ def evaluate(output, captures, references, mode, platform):
                 focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
                 if mode in ("review", "record"):
                     focus_evidence["repeat"] = require_input_caret(repeat, theme, paths, platform=platform)
+            if case.state == "input-keyboard-focus-ring":
+                focus_evidence["actual"] = require_mobile_input_focus_ring(actual, paths, platform=platform)
+                if mode in ("review", "record"):
+                    focus_evidence["repeat"] = require_mobile_input_focus_ring(repeat, paths, platform=platform)
             if not actual.is_file():
                 status, detail = "failed", "缺少本次截图"
             elif mode in ("review", "record") and not repeat.is_file():
@@ -690,7 +745,7 @@ def evaluate(output, captures, references, mode, platform):
             "name": actual.stem, "case": f"{case.component}/{case.variant}/{case.screenshot_state}", "profile": profile, "platform": platform,
             "theme": theme, "status": status, "detail": detail,
             "files": {kind: path.relative_to(output).as_posix() for kind, path in paths.items() if path.is_file()},
-            **({"focus_evidence": focus_evidence} if windows_focus else {}),
+            **({"focus_evidence": focus_evidence} if windows_focus or case.state == "input-keyboard-focus-ring" else {}),
         })
     return rows
 
