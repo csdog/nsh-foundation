@@ -2,7 +2,9 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from shlex import quote
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -55,6 +57,7 @@ class ContactTest(TestCase):
             raw += status(endpointAccepted=self.marker, endpointMs=stamp)
             release = []
             recheck_calls = []
+            marker_calls = []
             original_publish = slider.atomic_json
             original_window = slider.owned_window
             name = f"a {ACTIVITY}"
@@ -74,6 +77,14 @@ class ContactTest(TestCase):
                 if recheck is not None and cmd == ("shell", "dumpsys", "input"):
                     raise subprocess.CalledProcessError(255, cmd, output=b"other error" if recheck == "nonempty" else b"")
                 if recheck is not None and cmd[:2] == ("shell", "-T"):
+                    if "NSH_SLIDER_MARKER_CREATED" in cmd[-1]:
+                        marker_calls.append(cmd[-1])
+                        if recheck == "marker-denied":
+                            raise subprocess.CalledProcessError(1, cmd, output=b"")
+                        release.append(f"/data/user/0/{slider.PACKAGE}/files/{self.marker}")
+                        with log.open("a", encoding="utf-8") as stream:
+                            stream.write(event("end", "up", 862, 1605))
+                        return "" if recheck == "marker-unconfirmed" else "NSH_SLIDER_MARKER_CREATED\n"
                     recheck_calls.append(cmd[-1])
                     if recheck == "terminal":
                         with artifact("-input.log").open("a", encoding="utf-8") as stream:
@@ -163,11 +174,14 @@ class ContactTest(TestCase):
                   patch.object(slider.subprocess, "Popen", Probe),
                   patch.object(slider, "atomic_json", side_effect=publish)):
                 if fault or recheck not in (None, "same-window"):
-                    expected_error = subprocess.CalledProcessError if recheck == "nonempty" else slider.Unverified
+                    expected_error = (subprocess.CalledProcessError if recheck in {"nonempty", "marker-denied"}
+                                      else slider.Unverified)
                     with self.assertRaises(expected_error):
                         slider.capture_contact(adb, output, App(), log, lease, "light", self.nonce, ready_seconds=0.1)
-                    self.assertEqual(bool(release), fault in {"wrong-up", "no-terminal", "wrong-final-down", "duplicate-terminal"})
-                    self.assertEqual(lease.pending, recheck == "terminal" or fault in {
+                    self.assertEqual(bool(release), recheck == "marker-unconfirmed" or fault in {
+                        "wrong-up", "no-terminal", "wrong-final-down", "duplicate-terminal",
+                    })
+                    self.assertEqual(lease.pending, recheck in {"terminal", "marker-unconfirmed"} or fault in {
                         "wrong-up", "no-terminal", "wrong-final-down", "duplicate-terminal",
                     })
                     self.assertFalse(artifact("-captured.json").exists())
@@ -183,10 +197,18 @@ class ContactTest(TestCase):
                 self.assertEqual(first.read_bytes(), b"other error" if recheck == "nonempty" else b"")
                 self.assertEqual(json.loads(artifact("-focus-held.status.json").read_bytes())["returncode"], 255)
                 self.assertEqual(len(recheck_calls), 0 if recheck == "nonempty" else 1)
+                self.assertEqual(len(marker_calls), int(recheck in {"same-window", "marker-denied", "marker-unconfirmed"}))
+                if recheck in {"marker-denied", "marker-unconfirmed"}:
+                    self.assertEqual(json.loads(artifact("-unverified.json").read_bytes())["stage"], "release unconfirmed")
+                if marker_calls:
+                    self.assertIn("set -C", marker_calls[0])
+                    self.assertIn("/proc/uptime", marker_calls[0])
                 if recheck_calls:
                     command = recheck_calls[0]
                     self.assertEqual(command.count("/proc/uptime"), 2)
-                    self.assertEqual(command.count(self.marker), 2)
+                    remote = f"/data/user/0/{slider.PACKAGE}/files/{self.marker}"
+                    self.assertEqual(command.count(f"! -e {remote}"), 2)
+                    self.assertEqual(command.count(f"! -L {remote}"), 2)
                     self.assertNotIn("touch", command)
                     self.assertTrue(artifact("-focus-held-recheck.raw.log").is_file())
 
@@ -195,6 +217,11 @@ class ContactTest(TestCase):
 
     def test_held_recheck_cannot_release_late_terminal_or_foreign_contact(self):
         for reason in ("late", "terminal", "other-window", "other-launcher"):
+            with self.subTest(reason=reason):
+                self.run_contact(recheck=reason)
+
+    def test_rechecked_marker_is_attempted_only_once_and_requires_receipt(self):
+        for reason in ("marker-denied", "marker-unconfirmed"):
             with self.subTest(reason=reason):
                 self.run_contact(recheck=reason)
 
@@ -227,6 +254,49 @@ class ContactTest(TestCase):
 
     def test_duplicate_terminal_field_quarantines_boot(self):
         self.run_contact("duplicate-terminal")
+
+
+class HeldMarkerTest(TestCase):
+    def test_guest_guard_refuses_changed_lease_and_late_or_existing_marker(self):
+        cases = (
+            ("same guest before cutoff", "boot-id", 0, 35, "3.29", False, True),
+            ("centiseconds at cutoff", "boot-id", 0, 35, "3.30", False, False),
+            ("leading zero fraction", "boot-id", 0, 35, "3.08", False, True),
+            ("after cutoff", "boot-id", 0, 35, "4.00", False, False),
+            ("wrong boot", "foreign", 0, 35, "3.15", False, False),
+            ("nonroot shell", "boot-id", 2000, 35, "3.15", False, False),
+            ("wrong API", "boot-id", 0, 34, "3.15", False, False),
+            ("malformed uptime", "boot-id", 0, 35, "3.1.5", False, False),
+            ("existing marker", "boot-id", 0, 35, "3.15", True, False),
+        )
+        for label, boot, uid, api, uptime, existing, allowed in cases:
+            with self.subTest(label=label), TemporaryDirectory() as folder:
+                root = Path(folder)
+                boot_file, uptime_file, marker = (root / kind for kind in ("boot", "uptime", "marker"))
+                boot_file.write_text(boot + "\n")
+                uptime_file.write_text(uptime + " 1.00\n")
+                if existing:
+                    marker.write_bytes(b"do not replace")
+                calls = []
+
+                def adb(*args, timeout):
+                    self.assertEqual(args[:2], ("shell", "-T"))
+                    calls.append(args[-1])
+                    command = args[-1].replace(slider.BOOT, quote(str(boot_file))).replace("/proc/uptime", quote(str(uptime_file)))
+                    setup = f"id() {{ echo {uid}; }}\ngetprop() {{ echo {api}; }}\n"
+                    return subprocess.check_output(["sh", "-c", setup + command], timeout=timeout, text=True)
+
+                lease = SimpleNamespace(boot="boot-id")
+                if allowed:
+                    slider.release_rechecked_contact(adb, lease, str(marker), 1000, 0.5)
+                    self.assertEqual(marker.read_bytes(), b"")
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        slider.release_rechecked_contact(adb, lease, str(marker), 1000, 0.5)
+                    self.assertEqual(marker.exists(), existing)
+                    if existing:
+                        self.assertEqual(marker.read_bytes(), b"do not replace")
+                self.assertEqual(len(calls), 1)
 
 
 class ManagedBootTest(TestCase):
