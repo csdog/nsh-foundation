@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  measureAndroidResizable,
+  measureAndroidSidebarSheet,
+} from "../../apps/docs/tests/ui-baseline-detail-visibility.ts";
+
+function rect(x, y, width, height, clipped = false) {
+  return {
+    x: Math.fround(x), y: Math.fround(y), width: Math.fround(width), height: Math.fround(height),
+    hidden: false, clipped,
+  };
+}
+
+const viewport = rect(0, 0, 411.42856, 914.2857);
+const root = "id:visual-details-resizable-handle-dragged-light";
+const frame = `${root} >> id:baseline-resizable-frame`;
+const group = `${frame} >> id:resizable-group`;
+const left = `${group} >> id:resizable-panel >> nth=0`;
+const right = `${group} >> id:resizable-panel >> nth=1`;
+const divider = `${group} >> role:adjustable[Resize sidebar and content]`;
+const grip = `${divider} >> id:resizable-grip`;
+const leftLabel = `${left} >> text:Sidebar`;
+const rightLabel = `${right} >> text:Content`;
+const dialog = "role:dialog[Workspace sidebar]";
+const panel = `${dialog} >> id:sheet-panel`;
+const surface = `${panel} >> id:sidebar-panel`;
+const scroll = `${surface} >> id:sidebar-content`;
+const history = `${scroll} >> role:button[History]`;
+const header = `${surface} >> id:sidebar-team-switcher`;
+const footer = `${surface} >> role:button[shadcn]`;
+
+function appWith(boxes, hidden = []) {
+  return { layout: (selector) => boxes[selector], shows: (selector) => Boolean(boxes[selector]) && !hidden.includes(selector) };
+}
+
+test("Android Resizable checks rounded painted leaves while its transparent structural panels span the frame", () => {
+  // Official 47202330993, Resizable actual/light before any drag.
+  const boxes = {
+    [frame]: rect(16, 356.19049072265625, 379.4285583496094, 201.90475463867188),
+    [group]: rect(17.14285659790039, 357.3333435058594, 377.1428527832031, 200, true),
+    [divider]: rect(99.42857360839844, 357.3333435058594, 24, 200, true),
+    [grip]: rect(105.52381134033203, 449.14288330078125, 12.190476417541504, 16, true),
+    [left]: rect(17.14285659790039, 357.3333435058594, 94.0952377319336, 200, true),
+    [right]: rect(112, 357.3333435058594, 282.28570556640625, 200, true),
+    [leftLabel]: rect(39.619049072265625, 447.23809814453125, 48.761905670166016, 20.190475463867188, true),
+    [rightLabel]: rect(228.1904754638672, 447.23809814453125, 49.904762268066406, 20.190475463867188, true),
+  };
+  assert.deepEqual(measureAndroidResizable(appWith(boxes), root, viewport),
+    { left: boxes[left], right: boxes[right], grip: boxes[grip] });
+  const clippedLabel = { ...boxes[leftLabel], x: boxes[left].x, y: boxes[left].y };
+  assert.throws(() => measureAndroidResizable(appWith({ ...boxes, [leftLabel]: clippedLabel }), root, viewport),
+    /rounded frame/);
+  assert.throws(() => measureAndroidResizable(appWith(boxes, [grip]), root, viewport), /rounded frame/);
+  assert.throws(() => measureAndroidResizable(appWith({ ...boxes, [left]: rect(0, 0, 94, 200, true) }), root, viewport),
+    /measured parent/);
+  assert.throws(() => measureAndroidResizable(appWith({ ...boxes, [leftLabel]: rect(40, 440, 48, 20, true) }), root, viewport),
+    /measured parent/);
+});
+
+test("Android Sidebar proves the separate dialog and its painted landmarks relative to the modal, not the launcher", () => {
+  // Official 47202330993, Sidebar actual/light after Android reports dialog insets.
+  const boxes = {
+    [dialog]: rect(0, 0, 411.4285583496094, 865.5238037109375, true),
+    [panel]: rect(0, 0, 288, 865.5238037109375, true),
+    [surface]: rect(0, 0, 288, 865.5238037109375, true),
+    [scroll]: rect(0, 64, 288, 737.5238037109375, true),
+    [history]: rect(33.14285659790039, 137.90475463867188, 222.85714721679688, 28.190475463867188, true),
+    [header]: rect(8, 8, 272, 48, true),
+    [footer]: rect(8, 809.5238037109375, 272, 48, true),
+  };
+  assert.equal(measureAndroidSidebarSheet(appWith(boxes), dialog, viewport).history, boxes[history]);
+  assert.throws(() => measureAndroidSidebarSheet(appWith(boxes, [footer]), dialog, viewport), /native window/);
+  assert.throws(() => measureAndroidSidebarSheet(appWith({ ...boxes, [scroll]: rect(0, 200, 288, 600) }), dialog, viewport),
+    /native window/);
+  assert.throws(() => measureAndroidSidebarSheet(appWith({ ...boxes, [panel]: rect(0, 0, 288, 800) }), dialog, viewport),
+    /native window/);
+  assert.throws(() => measureAndroidSidebarSheet(appWith({ ...boxes, [dialog]: viewport }), dialog, viewport), /fill/);
+});

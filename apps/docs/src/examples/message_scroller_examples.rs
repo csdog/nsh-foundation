@@ -397,11 +397,15 @@ pub fn group_chat() -> View {
 }
 
 pub fn opening_position() -> impl IntoElement {
+    opening_position_card(|card| card)
+}
+
+pub(crate) fn opening_position_card(decorate: impl Fn(View) -> View + 'static) -> impl IntoElement {
     let selected_position = signal(OpeningPosition::LastAnchor);
     dynamic(move || {
         let position = selected_position.get();
         let handle = MessageScrollerHandle::new();
-        card(
+        decorate(card(
             "Opening Position",
             MessageScroller::new(handle, move || transcript())
                 .default_scroll_position(position)
@@ -420,7 +424,7 @@ pub fn opening_position() -> impl IntoElement {
                     )
                 }),
             ),
-        )
+        ))
     })
 }
 

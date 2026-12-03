@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
-import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
+import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, measureAndroidResizable, measureAndroidSidebarSheet, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 
 const formCanvas = { width: 384, height: 480 };
 // The actual Sidebar demo needs width >= 768 for its desktop rail and a 500-point frame.
@@ -80,7 +80,9 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
   "typography-heading-two": ["id:typography-heading", "text:The People of the Kingdom"],
 };
 
-async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>>, state: string, root: string) {
+async function interactWithComponentDetails(
+  app: Awaited<ReturnType<typeof open>>, state: string, root: string, androidMessageScroller: boolean,
+) {
   switch (state) {
     case "chart-mobile-series": {
       const desktop = `${root} >> role:button[Desktop]`;
@@ -123,39 +125,61 @@ async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>
       return;
     }
     case "message-scroller-opening-start": {
-      const viewport = `${root} >> id:message-scroller-viewport`;
-      const first = `${viewport} >> text:We're seeing activation dip after workspace creation. Can you help me find the likely step?`;
-      const last = `${viewport} >> text:What's the risk if we delay the invite prompt?`;
+      const viewportId = "id:message-scroller-viewport";
+      const viewport = `${root} >> ${viewportId}`;
+      const first = "text:We're seeing activation dip after workspace creation. Can you help me find the likely step?";
+      const last = "text:What's the risk if we delay the invite prompt?";
       const start = `${root} >> role:button[start]`;
       const lastAnchor = `${root} >> role:button[last-anchor]`;
-      const fullyVisible = (selector: string) => {
-        const row = app.layout(selector);
+      const rowLayout = (name: string) => app.layout(`${viewport} >> ${name}`);
+      const fullyVisible = (name: string) => {
+        const row = rowLayout(name);
         const port = app.layout(viewport);
-        return Boolean(row && port && !row.hidden && !row.clipped && row.width > 0 && row.height > 0
-          && row.y >= port.y - 0.5 && row.y + row.height <= port.y + port.height + 0.5);
+        if (!row || !port || row.hidden || row.width <= 0 || row.height <= 0
+          || row.y < port.y - 0.5 || row.y + row.height > port.y + port.height + 0.5) return false;
+        if (!androidMessageScroller) return !row.clipped;
+        const scene = app.layout(root);
+        return Boolean(scene && !scene.hidden && !scene.clipped
+          && androidDetailIsInsideClips(app, root, state, `${viewportId} >> ${name}`, scene, row));
       };
-      const outsideViewport = (selector: string) => {
-        const row = app.layout(selector);
+      const outsideViewport = (name: string) => {
+        const row = rowLayout(name);
         const port = app.layout(viewport);
         return Boolean(row && port && row.height > 0
           && (row.y + row.height <= port.y + 0.5 || row.y >= port.y + port.height - 0.5));
       };
-      const goToStart = async () => {
+      const waitForPosition = async (phase: string, predicate: () => boolean) => {
+        if (!androidMessageScroller) {
+          await app.waitUntil(predicate);
+          return;
+        }
+        try {
+          await app.waitUntil(predicate, { timeout: 3000 });
+        } catch (error) {
+          throw new Error(`Android Message Scroller ${phase}: ${error}. ${JSON.stringify({
+            viewport: app.layout(viewport), first: rowLayout(first), last: rowLayout(last),
+            startPressed: app.accessibility(start)?.pressed, lastAnchorPressed: app.accessibility(lastAnchor)?.pressed,
+          })}`);
+        }
+      };
+      const goToStart = async (phase: string) => {
+        if (androidMessageScroller) console.log(`Android Message Scroller press: ${phase}`);
         await app.press(start);
-        await app.waitUntil(() => app.accessibility(start)?.pressed === "true"
+        await waitForPosition(phase, () => app.accessibility(start)?.pressed === "true"
           && app.accessibility(lastAnchor)?.pressed === "false"
           && fullyVisible(first) && outsideViewport(last));
       };
       await app.waitFor(viewport);
-      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true");
+      await waitForPosition("initial last-anchor control", () => app.accessibility(lastAnchor)?.pressed === "true");
 
       // Select a different mode first so last-anchor is a real state change.
-      await goToStart();
+      await goToStart("first Start selection");
+      if (androidMessageScroller) console.log("Android Message Scroller press: last-anchor selection");
       await app.press(lastAnchor);
-      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true"
+      await waitForPosition("last-anchor selection", () => app.accessibility(lastAnchor)?.pressed === "true"
         && app.accessibility(start)?.pressed === "false"
         && fullyVisible(last) && outsideViewport(first));
-      await goToStart();
+      await goToStart("final Start selection");
       return;
     }
     case "questionnaire-multiple-selected": {
@@ -210,6 +234,7 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneSheet = fixture.state === "sheet-no-close-button-open";
     const standaloneScroll = fixture.state === "scroll-area-keyboard-scrolled";
     const touchScroll = fixture.state === "scroll-area-touch-scrolled";
+    const androidMessageScroller = fixture.platform === "android" && fixture.state === "message-scroller-opening-start";
     const touchMenubar = fixture.state === "menubar-touch-open";
     const standaloneMenubar = fixture.state === "menubar-keyboard-open" || touchMenubar;
     const standaloneToast = fixture.state === "toast-visible";
@@ -225,6 +250,7 @@ for (const [index, fixture] of cases.entries()) {
     const sidebarRail = fixture.state === "sidebar-icon-rail-collapsed";
     const sidebarSheet = fixture.state === "sidebar-mobile-sheet-open";
     const responsiveDetails = navigationMenu || resizable || sidebarRail || sidebarSheet;
+    const androidResizable = fixture.platform === "android" && resizable;
     const desktopCanvas = sidebarRail ? sidebarRailCanvas : formCanvas;
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
@@ -282,13 +308,15 @@ for (const [index, fixture] of cases.entries()) {
         ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(touchScroll || (fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
-        || nestedCarouselMotion || drawerCancel))
+      ...(touchScroll || androidMessageScroller || (fixture.motion && (!fixture.mobile || mobileSwitchMotion
+        || mobileSheetMotion || carouselLastEdge || nestedCarouselMotion || drawerCancel))
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
+          ...(androidMessageScroller ? { androidMessageScroller: "true" } : {}),
+          ...(androidResizable ? { androidResizable: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
@@ -351,8 +379,9 @@ for (const [index, fixture] of cases.entries()) {
         const second = `${group} >> id:resizable-panel >> nth=1`;
         await app.waitFor(divider);
         expect(app.accessibility(divider)?.value).toBe("25%");
-        const left = inside(first);
-        const right = inside(second);
+        const initial = androidResizable ? measureAndroidResizable(app, root, viewport) : null;
+        const left = initial?.left ?? inside(first);
+        const right = initial?.right ?? inside(second);
         const dx = 56;
         await app.drag(divider, { x: dx });
         await app.waitUntil(() => {
@@ -361,12 +390,18 @@ for (const [index, fixture] of cases.entries()) {
         });
         if (!fixture.mobile) await app.hover(pointerCorner);
         await app.wait(settleMs);
-        expect(Math.abs(inside(first).width - left.width - dx) <= 2).toBe(true);
-        expect(Math.abs(inside(second).width - right.width + dx) <= 2).toBe(true);
+        const dragged = initial ? measureAndroidResizable(app, root, viewport) : null;
+        expect(Math.abs((dragged?.left ?? inside(first)).width - left.width - dx) <= 2).toBe(true);
+        expect(Math.abs((dragged?.right ?? inside(second)).width - right.width + dx) <= 2).toBe(true);
         expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
-        inside(divider);
-        inside(`${first} >> text:Sidebar`, inside(first));
-        inside(`${second} >> text:Content`, inside(second));
+        if (initial && dragged) {
+          expect(Math.abs(dragged.grip.x - initial.grip.x - dx) <= 2).toBe(true);
+          console.log(`Android Resizable verified geometry ${JSON.stringify({ case: fixture.name, initial, dragged })}`);
+        } else {
+          inside(divider);
+          inside(`${first} >> text:Sidebar`, inside(first));
+          inside(`${second} >> text:Content`, inside(second));
+        }
       } else {
         const trigger = `${root} >> role:button[Toggle Sidebar]`;
         await app.waitFor(trigger);
@@ -392,10 +427,16 @@ for (const [index, fixture] of cases.entries()) {
           await app.press(trigger);
           await app.waitFor(history);
           await app.wait(settleMs);
-          const panel = inside(`${sidebar} >> id:sheet-panel`);
-          expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
-          expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
-          inside(history, panel);
+          if (fixture.platform === "android") {
+            expect(app.accessibility(trigger)?.expanded).toBe(true);
+            const modal = measureAndroidSidebarSheet(app, sidebar, viewport);
+            console.log(`Android Sidebar verified geometry ${JSON.stringify({ case: fixture.name, modal })}`);
+          } else {
+            const panel = inside(`${sidebar} >> id:sheet-panel`);
+            expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
+            expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
+            inside(history, panel);
+          }
         }
       }
       await app.screenshot(fixture.output);
@@ -410,7 +451,7 @@ for (const [index, fixture] of cases.entries()) {
       const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
       await app.waitFor(root);
       if (Object.hasOwn(interactiveComponentDetails, fixture.state)) {
-        await interactWithComponentDetails(app, fixture.state, root);
+        await interactWithComponentDetails(app, fixture.state, root, androidMessageScroller);
       } else if (fixture.state === "attachment-upload-cancelled") {
         const uploading = `${root} >> text:design-system.zip`;
         const cancel = `${root} >> role:button[Cancel upload]`;
@@ -1165,15 +1206,124 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitFor(scroll);
         await app.waitFor(first);
         const port = inside(scroll);
-        inside(`${first} >> text:v1.2.0-beta.7`, inside(first, port));
+        const topText = `${first} >> text:v1.2.0-beta.7`;
+        const bottomText = `${last} >> text:v1.2.0-beta.1`;
+        inside(topText, inside(first, port));
         expect(atEdge(first, "top")).toBe(true);
         expect(atEdge(last, "bottom")).toBe(false);
-        // The drag starts in the viewport center and ends inside it.
+        if (fixture.platform === "android") {
+          // Android's test screen keeps mounted frames. A user's drag moves
+          // the native scroll view without necessarily updating that mirror.
+          const observer = `${scroll} >> id:scroll-area-touch-observer`;
+          const readMetrics = () => {
+            const value = app.accessibility(observer)?.value;
+            if (!value) return undefined;
+            const values = JSON.parse(value);
+            if (!Array.isArray(values) || values.length !== 3 || !values.every(Number.isFinite)) {
+              throw new Error(`Invalid Android Scroll Area native metrics: ${value}`);
+            }
+            const [offset, height, content] = values;
+            return { offset, height, content };
+          };
+          await app.waitUntil(() => {
+            const measured = readMetrics();
+            return !!measured && measured.height > 0 && measured.content > measured.height;
+          });
+          const started = readMetrics();
+          if (!started || Math.abs(started.offset) > 1 || Math.abs(started.height - port.height) > 1) {
+            throw new Error(`Android Scroll Area did not start at the native viewport top: ${JSON.stringify(started)}`);
+          }
+          const maxOffset = started.content - started.height;
+          const geometry = (selector: string) => {
+            const row = app.layout(selector);
+            if (!row || row.hidden || row.width <= 0 || row.height <= 0
+              || ![row.x, row.y, row.width, row.height].every(Number.isFinite)) {
+              throw new Error(`Invalid Android Scroll Area layout for ${selector}: ${JSON.stringify(row)}`);
+            }
+            return row;
+          };
+          const top = geometry(first);
+          const bottom = geometry(last);
+          const topLabel = geometry(topText);
+          const bottomLabel = geometry(bottomText);
+          const downSource = `${scroll} >> id:scroll-area-tag-3`;
+          const upSource = `${scroll} >> id:scroll-area-tag-5`;
+          const downAnchor = geometry(downSource);
+          const upAnchor = geometry(upSource);
+          if (Math.abs(bottom.y + bottom.height - port.y + 12 - started.content) > 1) {
+            throw new Error("Android Scroll Area native content does not match the mounted tag layout");
+          }
+          type Rect = Pick<Region, "x" | "y" | "width" | "height">;
+          const project = ({ x, y, width, height }: Rect, offset: number) =>
+            ({ x, y: y + started.offset - offset, width, height });
+          const contains = (outer: Rect, inner: Rect) =>
+            inner.x >= outer.x && inner.y >= outer.y
+              && Math.fround(inner.x + inner.width) <= Math.fround(outer.x + outer.width)
+              && Math.fround(inner.y + inner.height) <= Math.fround(outer.y + outer.height);
+          const verifyEndpoint = (offset: number, edge: "top" | "bottom") => {
+            const atTop = edge === "top";
+            const row = project(atTop ? top : bottom, offset);
+            const label = project(atTop ? topLabel : bottomLabel, offset);
+            const other = project(atTop ? bottom : top, offset);
+            const inset = atTop ? row.y - port.y : port.y + port.height - row.y - row.height;
+            if (!contains(port, row) || !contains(row, label) || contains(port, other) || Math.abs(inset - 12) > 1) {
+              throw new Error(`Android Scroll Area ${edge} tag or text lies outside the live scroll viewport: ${JSON.stringify({
+                offset, port, row, label, other,
+              })}`);
+            }
+            return { row, label, other, inset };
+          };
+          const dragToEdge = async (source: string, anchor: Region, startOffset: number, endOffset: number,
+            edge: "top" | "bottom") => {
+            const row = project(anchor, startOffset);
+            // Both anchors have room to travel in their respective directions.
+            const end = port.y + (edge === "bottom" ? 16 : port.height - 16);
+            const contact = { x: row.x + row.width / 2, startY: row.y + row.height / 2, endY: end };
+            const travel = contact.endY - contact.startY;
+            if (!contains(port, row) || (edge === "bottom" ? -travel : travel) <= 0) {
+              throw new Error(`Invalid Android Scroll Area ${edge} touch path: ${JSON.stringify({ row, port, travel })}`);
+            }
+            await app.drag(source, { y: travel });
+            await app.wait(settleMs);
+            const reached = readMetrics();
+            if (!reached || Math.abs(reached.offset - endOffset) > 1 || Math.abs(reached.offset - startOffset) <= 1
+              || Math.abs(reached.height - started.height) > 1 || Math.abs(reached.content - started.content) > 1) {
+              throw new Error(`Android Scroll Area did not reach the native ${edge} by touch: ${JSON.stringify({
+                startOffset, endOffset, reached, contact,
+              })}`);
+            }
+            const endpoint = verifyEndpoint(reached.offset, edge);
+            console.log(`Android Scroll Area ${edge} reached ${JSON.stringify({ startOffset, reached, contact, endpoint })}`);
+            return reached.offset;
+          };
+          verifyEndpoint(started.offset, "top");
+          const offset = await dragToEdge(downSource, downAnchor, started.offset, maxOffset, "bottom");
+          const frame = new Uint8Array(await app.screenshot(fixture.output));
+          const header = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+          if (header.byteLength < 24 || header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a
+            || header.getUint32(12) !== 0x49484452) {
+            throw new Error("Expected the original Android Scroll Area PNG");
+          }
+          const pixelWidth = header.getUint32(16);
+          const pixelHeight = header.getUint32(20);
+          const scaleX = pixelWidth / viewport.width;
+          const scaleY = pixelHeight / viewport.height;
+          if (viewport.x !== 0 || viewport.y !== 0 || scaleX <= 0 || scaleY <= 0 || Math.abs(scaleX - scaleY) > 0.02) {
+            throw new Error(`Android Scroll Area PNG does not match the full native viewport: ${JSON.stringify({
+              viewport, pixelWidth, pixelHeight, scaleX, scaleY,
+            })}`);
+          }
+          console.log(`Android Scroll Area bottom original ${JSON.stringify({
+            output: fixture.output, viewport, scroll: port, offset, pixelWidth, pixelHeight, scaleX, scaleY,
+          })}`);
+          await dragToEdge(upSource, upAnchor, offset, 0, "top");
+          return;
+        }
         const travel = Math.floor(port.height / 2) - 16;
         await app.drag(scroll, { y: -travel });
         await app.waitUntil(() => atEdge(last, "bottom"));
         await app.wait(settleMs);
-        inside(`${last} >> text:v1.2.0-beta.1`, inside(last, inside(scroll)));
+        inside(bottomText, inside(last, inside(scroll)));
         expect(atEdge(last, "bottom")).toBe(true);
         expect(atEdge(first, "top")).toBe(false);
         await app.screenshot(fixture.output);
