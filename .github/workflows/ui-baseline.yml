@@ -65,7 +65,7 @@ jobs:
                 "$GITHUB_REF" != "$ref" ||
                 "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
                 "$PLATFORM" != ios || "$MODE" != review ||
-                ( "$CASE" != ios-sck-permission-preflight && "$CASE" != ios-sck-window-calibration" ) ||
+                ( "$CASE" != ios-sck-permission-preflight && "$CASE" != ios-sck-window-calibration ) ||
                 -n "$COMPONENT" || -n "$DEVICE" || -n "$BASELINE_REVISION" ]]; then
             echo '::error::This probe accepts only its exact iOS review dispatch with no overrides.'
             exit 1
