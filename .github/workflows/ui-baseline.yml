@@ -32,6 +32,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      android_p5_postverify_retry:
+        description: Reverify the pinned 26 Android cases on the dedicated recovery branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,7 +47,7 @@ concurrency:
 jobs:
   shadcn-form-reference:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      github.event_name == 'workflow_dispatch' && !inputs.android_p5_postverify_retry && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -97,7 +101,7 @@ jobs:
           retention-days: 7
 
   shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_p5_postverify_retry && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -128,6 +132,7 @@ jobs:
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+      && !(github.event_name == 'workflow_dispatch' && inputs.android_p5_postverify_retry)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
@@ -193,6 +198,19 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
+
+  android-p5-postverify-retry:
+    if: github.event_name == 'workflow_dispatch' && inputs.android_p5_postverify_retry
+    uses: ./.github/workflows/capture-ui-baselines.yml
+    with:
+      source_sha: ed6a37a570516b8a024ba0aae3257a8d099f4143
+      baseline_revision: 1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b
+      platform: android
+      mode: verify
+      case: empty-projects,spinner-payment-reduced,table-footer-initial,typography-heading-two,navigation-menu-getting-started-open,button-group-compact,item-outline-initial,label-terms-unchecked,native-select-status-placeholder,pagination-page-two,skeleton-person-static,chart-mobile-series,direction-arabic-rtl,questionnaire-multiple-selected,attachment-upload-cancelled,bubble-opposite-alignment,marker-variants,message-header-footer,field-input-initial,code-block-line-numbers,data-table-page-two,calendar-booked-date,date-picker-input-selected,command-touch-filtered,context-menu-touch-open,menubar-touch-open
+      device: emulator-5554
+      artifact_name: android-p5-postverify-retry
+      android_p5_postverify_retry: true
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'

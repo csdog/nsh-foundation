@@ -25,6 +25,9 @@ on:
         type: string
       artifact_name:
         type: string
+      android_p5_postverify_retry:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +43,38 @@ jobs:
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
+      - name: Validate the pinned Android P5 recovery dispatch
+        if: inputs.android_p5_postverify_retry
+        shell: bash
+        env:
+          DISPATCH_PLATFORM: ${{ github.event.inputs.platform }}
+          DISPATCH_MODE: ${{ github.event.inputs.mode }}
+          DISPATCH_CASE: ${{ github.event.inputs.case }}
+          DISPATCH_DEVICE: ${{ github.event.inputs.device }}
+          DISPATCH_BASELINE: ${{ github.event.inputs.baseline_revision }}
+          DISPATCH_COMPONENT: ${{ github.event.inputs.component }}
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_CASE: ${{ inputs.case }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+          CAPTURE_BASELINE: ${{ inputs.baseline_revision }}
+          CAPTURE_COMPONENT: ${{ inputs.component }}
+        run: |
+          ref=refs/heads/baseline-android-p5-postverify-retry
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "$ref" &&
+             "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" &&
+             "$DISPATCH_PLATFORM" == android && "$CAPTURE_PLATFORM" == "$DISPATCH_PLATFORM" &&
+             "$DISPATCH_MODE" == verify && "$CAPTURE_MODE" == "$DISPATCH_MODE" &&
+             "$DISPATCH_CASE" == "$CAPTURE_CASE" && -n "$CAPTURE_CASE" &&
+             "$DISPATCH_DEVICE" == emulator-5554 && "$CAPTURE_DEVICE" == "$DISPATCH_DEVICE" &&
+             -z "$DISPATCH_COMPONENT" && -z "$CAPTURE_COMPONENT" &&
+             "$CAPTURE_SOURCE" == ed6a37a570516b8a024ba0aae3257a8d099f4143 &&
+             "$DISPATCH_BASELINE" == 1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b &&
+             "$CAPTURE_BASELINE" == "$DISPATCH_BASELINE" ]] || {
+            echo '::error::Use the exact Android P5 recovery branch, case list, emulator and baseline.'
+            exit 1
+          }
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
         shell: bash
@@ -312,7 +347,7 @@ jobs:
             "${command[@]}"
           fi
       - name: Capture and compare screenshots
-        if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
+        if: ${{ !inputs.android_p5_postverify_retry && inputs.mode != 'motion' && inputs.mode != 'visual-fixture' }}
         shell: bash
         working-directory: source
         env:
@@ -366,6 +401,131 @@ jobs:
             exec xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py "${args[@]}"
           fi
           python scripts/ui-baseline/run.py "${args[@]}"
+      - name: Verify the published Android P5 cohort with one transport-only retry
+        if: inputs.android_p5_postverify_retry
+        shell: bash
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CASES: ${{ inputs.case }}
+        run: |
+          report="target/ui-baseline/android"
+          mkdir -p "$report"
+          exec > >(tee "$report/recovery.log") 2>&1
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" && "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" ]]
+          device=emulator-5554
+          IFS=, read -r -a cases <<< "$CASES"
+          [[ ${#cases[@]} == 26 ]]
+          args=(verify --platform android --device "$device" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
+          for fixture in "${cases[@]}"; do args+=(--case "$fixture"); done
+
+          guest() { timeout 6 adb -s "$device" "$@" | tr -d '\r'; }
+          snapshot() {
+            local owner boot
+            owner=$(bash scripts/ui-baseline/boot-android.sh --owner) || return 1
+            [[ $(guest get-state) == device && $(guest emu avd name) == $'nsh-baseline\nOK' &&
+               $(guest shell getprop ro.build.version.sdk) == 35 && $(guest shell getprop sys.boot_completed) == 1 &&
+               $(guest shell cmd package path android) == package:* ]] || return 1
+            boot=$(guest shell cat /proc/sys/kernel/random/boot_id) || return 1
+            [[ "$boot" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || return 1
+            printf '%s %s\n' "$owner" "$boot"
+          }
+          stable_snapshot() {
+            local first second
+            for attempt in 1 2 3; do
+              first=$(snapshot) || first=''
+              sleep 2
+              second=$(snapshot) || second=''
+              if [[ -n "$first" && "$first" == "$second" ]]; then printf '%s\n' "$first"; return; fi
+            done
+            return 1
+          }
+          collect_transport() {
+            local attempt="$1"
+            mkdir -p "$report/$attempt"
+            cp "$RUNNER_TEMP/nsh-emulator.log" "$report/$attempt/emulator.log"
+            timeout 6 adb devices -l > "$report/$attempt/adb-devices.log" 2>&1 || true
+            guest logcat -d -t 300 > "$report/$attempt/logcat-tail.log" 2>&1 || true
+          }
+          receipt() {
+            python -B -E - "$report/$1/android" "$2" <<'PY'
+          from collections import Counter
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+          folder = Path(sys.argv[1])
+          expected = {f"{case}-phone-{theme}" for case in os.environ["CASES"].split(",") for theme in ("light", "dark")}
+          try:
+              document = json.loads((folder / "result.json").read_text())
+              run = document["run"]
+              assert (run["platform"], run["mode"], run["checkout"], run["baseline"]) == (
+                  "android", "verify", os.environ["SOURCE_SHA"], os.environ["BASELINE_SHA"])
+              rows = document["cases"]
+              results = {row["name"]: row for row in rows}
+              suite = ET.parse(folder / "native-interactions-actual.xml").getroot()
+              tests = list(suite.iter("testcase"))
+              assert len(expected) == len(rows) == len(tests) == 52
+              assert set(results) == expected == {test.attrib["name"] for test in tests}
+              assert suite.attrib["errors"] == suite.attrib["skipped"] == "0"
+              failures = {}
+              for test in tests:
+                  name = test.attrib["name"]
+                  result = results[name]
+                  assert (folder / "expected" / f"{name}.png").is_file()
+                  failure = test.find("failure")
+                  if failure is None:
+                      assert result["status"] == "passed" and (folder / "actual" / f"{name}.png").is_file()
+                  else:
+                      assert result["status"] == "failed"
+                      assert re.fullmatch(r"截图读取或比对失败 · Missing passing native .+ interaction receipt for actual", result["detail"])
+                      assert not (folder / "actual" / f"{name}.png").exists()
+                      failures[name] = failure.attrib["message"]
+              assert int(suite.attrib["failures"]) == len(failures)
+              if sys.argv[2] == "pass":
+                  assert not failures and not document["issues"]
+              else:
+                  issues = document["issues"]
+                  assert len(issues) == 1 and issues[0].startswith("采集异常 · actual · Command '['bash', 'scripts/docs-web.sh', 'test', ")
+                  transport = re.compile(r"open\(\"[^\"\n]+\"\): adb reverse tcp:(\d+) tcp:\1: adb reverse tcp:\1 tcp:\1 failed: adb: (?:device offline|device 'emulator-5554' not found)")
+                  matches = Counter("explicit adb" if transport.fullmatch(message) else message for message in failures.values())
+                  assert matches["explicit adb"] > 0 and set(matches) <= {"explicit adb", "the host left"}
+                  print(f"Transport interruption proved by {matches['explicit adb']} adb reverse failures.")
+          except (AssertionError, KeyError, OSError, ValueError, ET.ParseError) as error:
+              sys.exit(f"Android P5 receipt rejected: {error or 'native or pixel gate evidence did not match'}")
+          PY
+          }
+
+          managed=$(stable_snapshot)
+          printf 'Original managed emulator: %s\n' "$managed"
+          if python -B scripts/ui-baseline/run.py "${args[@]}" --output "$report/attempt-1"; then
+            receipt attempt-1 pass
+            exit 0
+          fi
+          collect_transport attempt-1
+          receipt attempt-1 transport
+          if recovered=$(stable_snapshot); then
+            [[ "$recovered" == "$managed" ]]
+          else
+            # The runner owns the original PID record. Restart only the existing managed AVD.
+            IFS=' ' read -r pid start boot <<< "$managed"
+            [[ $(cat "$RUNNER_TEMP/nsh-emulator.pid") == "$pid $start" ]]
+            bash scripts/ui-baseline/boot-android.sh --stop
+            bash scripts/ui-baseline/boot-android.sh
+            recovered=$(stable_snapshot)
+            [[ "${recovered##* }" != "$boot" ]]
+            rm -f .nsh/test/android/installed
+          fi
+          printf 'Retry managed emulator: %s\n' "$recovered"
+          if python -B scripts/ui-baseline/run.py "${args[@]}" --output "$report/attempt-2"; then
+            receipt attempt-2 pass
+          else
+            collect_transport attempt-2
+            exit 1
+          fi
       - name: Capture motion evidence
         if: inputs.mode == 'motion'
         timeout-minutes: ${{ inputs.platform == 'ios' && 60 || inputs.platform == 'windows' && 75 || 45 }}
@@ -540,7 +700,7 @@ jobs:
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
+        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || inputs.android_p5_postverify_retry || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
         with:
           name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
