@@ -100,7 +100,7 @@ read -r device state <<< "$device_state"
 if [[ "$state" != Booted ]]; then simctl 45 boot "$device"; fi
 if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
   simctl 180 bootstatus "$device" -b | tee "$output/simulator-boot.log"
-  capture_startup simulator-owned-boot 30 xcrun simctl list -j devices booted available | python3 -c '
+  capture_startup simulator-owned-boot 90 xcrun simctl list -j devices booted available | python3 -c '
 import json, pathlib, sys
 selected = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
 devices = json.load(sys.stdin)["devices"]
