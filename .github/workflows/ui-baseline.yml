@@ -42,7 +42,9 @@ concurrency:
 
 jobs:
   shadcn-form-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-form-reference'
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -56,17 +58,23 @@ jobs:
         run: npx --yes playwright-core@1.62.0 install --with-deps --only-shell chromium
       - name: Capture the upstream form states
         shell: bash
+        env:
+          REFERENCE_CASE: ${{ inputs.case }}
         run: |
           lock="$RUNNER_TEMP/shadcn-form-package-lock.json"
           curl --fail --location --retry 2 --max-time 40 --output "$lock" \
             https://raw.githubusercontent.com/csdog/nsh-foundation-baselines/53afeaeea6c15aa9f9c68f91bdf31cf80458bbbf/fixtures/dropdown-menu/default-open/shadcn/package-lock.json
           [[ "$(git hash-object "$lock")" == 7edeffc79960397171a5d578ade2f4e767677f71 ]]
+          args=("$RUNNER_TEMP/$REFERENCE_CASE")
+          if [[ "$REFERENCE_CASE" == shadcn-select-reference ]]; then
+            args+=(--select)
+          fi
           NSH_SHADCN_LOCKFILE="$lock" node scripts/ui-baseline/capture_shadcn_form_reference.mjs \
-            "$RUNNER_TEMP/shadcn-form-reference"
+            "${args[@]}"
       - uses: actions/upload-artifact@v4
         with:
-          name: shadcn-form-reference
-          path: ${{ runner.temp }}/shadcn-form-reference/
+          name: ${{ inputs.case }}
+          path: ${{ runner.temp }}/${{ inputs.case }}/
           if-no-files-found: error
           retention-days: 7
 
@@ -103,7 +111,7 @@ jobs:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
-      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-submenu-reference'))
+      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference'))
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}

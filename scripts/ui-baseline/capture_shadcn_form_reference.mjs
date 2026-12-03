@@ -8,26 +8,32 @@ import { pathToFileURL } from "node:url"
 
 // The published Dropdown reference pins its runner's exact bytes. Keep form
 // capture independent so adding form states never invalidates that provenance.
-const [output] = process.argv.slice(2)
+const [output, selection, ...extra] = process.argv.slice(2)
 if (output === "--help") {
-  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT")
+  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select]")
   console.log("Install Chromium with playwright-core 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
-  console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile.")
-  console.log("Pair references with a desktop review using report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/forms.")
+  console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with --select).")
+  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select}.")
   process.exit(0)
 }
-if (!output || process.argv.length !== 3) throw new Error("Pass one output directory")
+if (!output || extra.length || (selection !== undefined && selection !== "--select")) {
+  throw new Error("Pass one output directory and optionally --select")
+}
+const selectOnly = selection === "--select"
 
 const revision = "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
 const viewport = { width: 384, height: 480 }
 const themes = ["light", "dark"]
-const formCases = {
+const formCases = selectOnly ? {
+  "select-disabled": { demo: "SelectDisabled", example: "select-disabled", width: 192, variant: "disabled", state: "initial" },
+  "select-invalid": { demo: "SelectInvalid", example: "select-invalid", width: 192, variant: "invalid", state: "initial" },
+} : {
   "checkbox-focused": { demo: "CheckboxBasic", example: "checkbox-basic", width: 224, variant: "basic", state: "keyboard-focused" },
   "input-disabled": { demo: "InputDisabled", example: "input-disabled", width: 320, variant: "disabled", state: "initial" },
   "select-focused": { demo: "SelectDemo", example: "select-demo", width: 192, variant: "default", state: "keyboard-focused" },
 }
 const uiSource = (name) => `apps/v4/registry/bases/base/ui/${name}.tsx`
-const destination = resolve(output, "shadcn", "forms")
+const destination = resolve(output, "shadcn", selectOnly ? "select" : "forms")
 const origin = `https://raw.githubusercontent.com/shadcn-ui/ui/${revision}`
 const sources = {
   ...Object.fromEntries(Object.values(formCases).map(({ example }) => [
@@ -50,6 +56,11 @@ const dependencies = {
   geist: "1.9.2", esbuild: "0.25.12", "playwright-core": "1.62.0",
 }
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
+const publishedLock = process.env.NSH_SHADCN_LOCKFILE
+const lockBytes = publishedLock ? await readFile(publishedLock) : undefined
+if (selectOnly && (!lockBytes || hash(lockBytes) !== "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000")) {
+  throw new Error("The Select reference requires the exact published lockfile")
+}
 const work = await mkdtemp(join(tmpdir(), "nsh-shadcn-forms-"))
 const run = (command, args) => execFileSync(command, args, { cwd: work, stdio: "inherit", timeout: 120_000 })
 
@@ -79,7 +90,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             : name === "input-disabled" ? page.getByRole("textbox", { name: "Email", exact: true })
             : page.locator('[data-slot="select-trigger"][role="combobox"]')
           await control.waitFor({ state: "visible" })
-          if (name === "select-focused") {
+          if (selectOnly || name === "select-focused") {
             await control.locator("svg.lucide-chevron-down").waitFor({ state: "visible" })
           }
           const bounds = await control.boundingBox()
@@ -102,6 +113,35 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
           const checkFocus = (node) => ({
             active: node === document.activeElement, visible: node.matches(":focus-visible"),
           })
+          const listbox = page.getByRole("listbox")
+          const verification = {}
+          const checkSelect = async (value) => {
+            const state = {
+              value: (await control.innerText()).trim(),
+              disabled: await control.isDisabled(),
+              expanded: await control.getAttribute("aria-expanded"),
+              invalid: await control.getAttribute("aria-invalid"),
+              focus: await control.evaluate(checkFocus),
+              popupVisible: await listbox.isVisible(),
+            }
+            const invalid = name === "select-invalid"
+            const disabled = name === "select-disabled"
+            if (state.value !== value || state.disabled !== disabled || state.expanded !== "false" || state.popupVisible
+                || (state.invalid === "true") !== invalid || (!invalid && state.focus.active)) {
+              throw new Error(`Unexpected ${name} state: ${JSON.stringify(state)}`)
+            }
+            if (invalid) {
+              const field = page.locator('[data-slot="field"][data-invalid]')
+              const label = field.getByText("Fruit", { exact: true })
+              const error = field.getByText("Please select a fruit.", { exact: true })
+              if (!insideCanvas(await label.boundingBox()) || !insideCanvas(await error.boundingBox())) {
+                throw new Error("Expected the full Fruit label and validation feedback in the canvas")
+              }
+              state.label = await label.innerText()
+              state.feedback = await error.innerText()
+            }
+            return state
+          }
           const checkState = async () => {
             if (name === "input-disabled") {
               if (!await control.isDisabled() || await control.getAttribute("type") !== "email" || await control.inputValue() !== ""
@@ -115,8 +155,17 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             }
           }
           await checkState()
-          if ((await control.evaluate(checkFocus)).active) throw new Error("Fixture stole focus before Tab")
-          if (name === "input-disabled") {
+          if ((await control.evaluate(checkFocus)).active) throw new Error("Fixture stole focus before input")
+          if (selectOnly) {
+            verification.initial = await checkSelect("Select a fruit")
+            if (name === "select-disabled") {
+              await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+              verification.afterClick = await checkSelect("Select a fruit")
+              await page.keyboard.press("Tab")
+              await page.keyboard.press("ArrowDown")
+              verification.afterKeyboard = await checkSelect("Select a fruit")
+            }
+          } else if (name === "input-disabled") {
             await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
             await page.keyboard.press("x")
             if ((await control.evaluate(checkFocus)).active) throw new Error("Disabled Email accepted focus")
@@ -131,15 +180,23 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
           if (bytes.readUInt32BE(16) !== viewport.width || bytes.readUInt32BE(20) !== viewport.height) {
             throw new Error(`Unexpected PNG dimensions for ${name}`)
           }
-          attempts.push({ bytes, bounds, wrapper, sha256: hash(bytes) })
-
-          if (name === "checkbox-focused") {
+          if (name === "select-invalid") {
+            await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+            await listbox.waitFor({ state: "visible" })
+            verification.expandedAfterClick = await control.getAttribute("aria-expanded")
+            if (verification.expandedAfterClick !== "true") throw new Error("Click did not expand the invalid Select")
+            await listbox.getByRole("option", { name: "Banana", exact: true }).click()
+            await listbox.waitFor({ state: "hidden" })
+            await control.getByText("Banana", { exact: true }).waitFor({ state: "visible" })
+            verification.afterSelection = await checkSelect("Banana")
+          } else if (name === "checkbox-focused") {
             await page.keyboard.press("Space")
             if (await control.getAttribute("aria-checked") !== "true") throw new Error("Space did not activate the focused checkbox")
           } else if (name === "select-focused") {
             await page.keyboard.press("ArrowDown")
             await page.getByRole("option", { name: "Banana", exact: true }).waitFor({ state: "visible" })
           }
+          attempts.push({ bytes, bounds, wrapper, sha256: hash(bytes), verification })
         } finally {
           await page.close()
         }
@@ -148,17 +205,19 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
       const image = `${name}-${theme}.png`
       await writeFile(join(destination, image), first.bytes)
       const repeatMatches = first.bytes.equals(repeat.bytes)
-      const repeatImage = repeatMatches ? image : `${name}-${theme}-repeat.png`
-      if (!repeatMatches) await writeFile(join(destination, repeatImage), repeat.bytes)
+      const repeatImage = repeatMatches && !selectOnly ? image : `${name}-${theme}-repeat.png`
+      if (repeatImage !== image) await writeFile(join(destination, repeatImage), repeat.bytes)
       captures.push({ case: name, theme, variant: fixture.variant, state: fixture.state,
         example: `https://github.com/shadcn-ui/ui/blob/${revision}/apps/v4/examples/base/${fixture.example}.tsx`,
         image, sha256: first.sha256, repeatImage, repeatSha256: repeat.sha256, repeatMatches,
-        bounds: first.bounds, wrapper: first.wrapper, repeatBounds: repeat.bounds, repeatWrapper: repeat.wrapper })
+        bounds: first.bounds, wrapper: first.wrapper, repeatBounds: repeat.bounds, repeatWrapper: repeat.wrapper,
+        ...(selectOnly && { verification: [first.verification, repeat.verification] }) })
     }
   }
   const lock = await readFile(join(work, "package-lock.json"))
   await writeFile(join(destination, "package-lock.json"), lock)
   await writeFile(join(destination, "provenance.json"), JSON.stringify({
+    ...(selectOnly && { schemaVersion: 1, fixtureGroup: "select" }),
     sourceRevision: revision, sourceSha256, browser: browser.version(), node: process.version,
     style: "base-nova", iconLibrary: "lucide", viewport, deviceScaleFactor: 1, locale: "en-US",
     reducedMotion: "reduce", comparison: "upstream visual reference",
@@ -183,8 +242,7 @@ try {
   }
 
   await writeFile(join(work, "package.json"), JSON.stringify({ name: "nsh-shadcn-dropdown-reference", private: true, dependencies }))
-  const publishedLock = process.env.NSH_SHADCN_LOCKFILE
-  if (publishedLock) await writeFile(join(work, "package-lock.json"), await readFile(publishedLock))
+  if (lockBytes) await writeFile(join(work, "package-lock.json"), lockBytes)
   run("npm", [publishedLock ? "ci" : "install", "--cache", join(work, "npm-cache"), "--no-audit", "--no-fund"])
 
   const globals = await readFile(join(work, "globals.css"), "utf8")
