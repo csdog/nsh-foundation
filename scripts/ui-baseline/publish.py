@@ -35,6 +35,16 @@ def resolve_static_dispatch(matrix, selection, runner):
         ]))
         supported = [selector for selector in selectors
                      if any(fnmatchcase(case["name"], selector) for case in cases)]
+        managed_slider = "slider-touch-dragged"
+        if row["platform"] == "android" and row["mode"] == "verify" and any(
+            fnmatchcase(managed_slider, selector) for selector in supported
+        ):
+            if (os.environ["CASE"] != managed_slider or row["device"] != "emulator-5554"
+                    or not SHA.fullmatch(os.environ["BASELINE_REVISION"])
+                    or os.environ["GITHUB_REF"] not in (
+                        "refs/heads/main", "refs/heads/baseline-android-slider-managed-verify",
+                    )):
+                raise SystemExit("Verify Android Slider drag through its exact managed workflow dispatch")
         if supported:
             unmatched.difference_update(supported)
             selected.append({**row, "case": ",".join(supported)})
