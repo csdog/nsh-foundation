@@ -25,6 +25,7 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
+from baseline_layout import static_baseline_paths
 from report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -481,7 +482,7 @@ def baseline_files(args, baseline_commit):
     platform = args.platform
     if baseline_commit:
         return set(git(args.baselines, "ls-tree", "-r", "--name-only", baseline_commit, "--", platform).splitlines())
-    return {f"{platform}/{path.name}" for path in (GOLDENS / platform).glob("*.png")}
+    return {path.relative_to(GOLDENS).as_posix() for path in (GOLDENS / platform).rglob("*.png")}
 
 
 def copy_git_files(repo, commit, files, output):
@@ -498,20 +499,26 @@ def copy_git_files(repo, commit, files, output):
 
 
 def snapshot_baselines(args, captures, output, baseline_commit):
-    paths = [path.name for _, _, _, path in captures]
+    stored = baseline_files(args, baseline_commit)
+    files = {}
+    for case, _, _, actual in captures:
+        aliases = static_baseline_paths(args.platform, case.component, actual.name)
+        sources = [path.as_posix() for path in aliases if path.as_posix() in stored]
+        if len(sources) > 1:
+            raise ValueError(f"Duplicate stored screenshots: {', '.join(sources)}")
+        if sources:
+            files[sources[0]] = f"expected/{actual.name}"
     if baseline_commit:
-        files = {f"{args.platform}/{name}": f"expected/{name}" for name in paths}
         copy_git_files(args.baselines, baseline_commit, files, output)
-        return baseline_commit
+        return baseline_commit, set(files)
     digest = sha256()
-    for name in sorted(paths):
-        source = GOLDENS / args.platform / name
-        if source.is_file():
-            data = source.read_bytes()
-            (output / "expected" / name).write_bytes(data)
-            digest.update(name.encode())
-            digest.update(sha256(data).digest())
-    return f"local · sha256:{digest.hexdigest()}" if any((output / "expected").iterdir()) else "缺基准"
+    for source, expected in sorted(files.items(), key=lambda item: item[1]):
+        destination = output / expected
+        data = (GOLDENS / source).read_bytes()
+        destination.write_bytes(data)
+        digest.update(destination.name.encode())
+        digest.update(sha256(data).digest())
+    return (f"local · sha256:{digest.hexdigest()}" if files else "缺基准"), set(files)
 
 
 def snapshot_shadcn(args, captures, output, baseline_commit):
@@ -836,20 +843,26 @@ def main():
                               full_page=fixture.get("full_page", False), variant=fixture["variant"],
                               preview=fixture.get("preview", ""), required=fixture.get("required", False),
                               reference_state=fixture.get("state", "")))
+    stored_files = set() if args.case else baseline_files(args, baseline_commit)
+
+    def has_baseline(case):
+        return any(
+            path.as_posix() in stored_files
+            for profile in profiles for theme in themes
+            for path in static_baseline_paths(args.platform, case.component,
+                                              f"{case.name}-{profile}-{theme}.png")
+        )
+
     if args.case:
         selected = [case for case in all_cases if any(fnmatch(case.name, pattern) for pattern in args.case)]
     elif args.platform == "web":
-        stored_files = baseline_files(args, baseline_commit)
-        selected = [case for case in all_cases if args.mode == "list" or args.component or case.required or any(
-            f"web/{case.name}-{profile}-{theme}.png" in stored_files for profile in profiles for theme in themes)]
+        selected = [case for case in all_cases
+                    if args.mode == "list" or args.component or case.required or has_baseline(case)]
     else:
         defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
         component_cases = {fixture["name"] for fixture in PLAN["alignment_cases"]} if args.component else set()
-        stored_files = baseline_files(args, baseline_commit)
         selected = [case for case in all_cases if case.name in defaults or case.name in component_cases or (
-            case.component in alignment and (args.mode == "list" or args.component or any(
-                f"{args.platform}/{case.name}-{profile}-{theme}.png" in stored_files
-                for profile in profiles for theme in themes)))]
+            case.component in alignment and (args.mode == "list" or args.component or has_baseline(case)))]
     if args.component:
         selected = [case for case in selected if case.component == args.component]
     if not selected and (args.mode != "list" or not args.component):
@@ -871,7 +884,7 @@ def main():
         (case, profile, theme, output / "actual" / f"{case.name}-{profile}-{theme}.png")
         for case in selected for profile in profiles for theme in themes
     ]
-    baseline = snapshot_baselines(args, captures, output, baseline_commit)
+    baseline, consumed = snapshot_baselines(args, captures, output, baseline_commit)
     references, upstream = snapshot_shadcn(args, captures, output, baseline_commit)
     renderer = f"{host.system()} {host.release()} · {args.device or 'default device'}"
     issues = []
@@ -917,15 +930,15 @@ def main():
                 native_interaction_passes[phase] = passing_native_interaction_cases(interaction_receipt, capture_pass)
     rows = evaluate(output, captures, references, args.mode, args.platform, native_interaction_passes=native_interaction_passes)
     if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
-        names = {path.name for _, _, _, path in captures}
-        files = baseline_files(args, baseline_commit)
-        issues.extend(f"未使用的基准 · {path}" for path in sorted(files) if path.endswith(".png") and Path(path).name not in names)
+        issues.extend(f"未使用的基准 · {path}" for path in sorted(stored_files - consumed) if path.endswith(".png"))
     if args.mode == "record" and not issues and all(row["status"] == "review" for row in rows):
-        destination = GOLDENS / args.platform
-        destination.mkdir(parents=True, exist_ok=True)
         for row in rows:
             candidate = output / row["files"]["candidate"]
-            shutil.copyfile(candidate, destination / candidate.name)
+            component = row["case"].split("/", 1)[0]
+            grouped, flat = (GOLDENS / path for path in static_baseline_paths(args.platform, component, candidate.name))
+            destination = flat if flat.is_file() and not grouped.is_file() else grouped
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(candidate, destination)
             row.update(status="passed", detail="两次截图像素一致，已录入本地基准")
     build = ""
     if args.platform == "web" and (index := args.site / "index.html").is_file():

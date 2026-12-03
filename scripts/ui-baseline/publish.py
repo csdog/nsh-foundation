@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 
+from baseline_layout import static_baseline_paths
 
 PLATFORMS = ("web", "linux", "windows", "android", "ios")
 WEB_INTERACTION_FIXTURES = ("web-form-interactions", "web-form-select-recheck", "web-overlay-interactions")
@@ -126,6 +127,7 @@ def publish():
     if not expected:
         raise SystemExit("No publication manifests")
     candidates = {}
+    checked_paths = set()
     platforms = set()
     for artifact, scope in expected.items():
         platform, component, names = scope["platform"], scope["component"], scope["names"]
@@ -151,16 +153,22 @@ def publish():
                 if (first.format != "PNG" or second.format != "PNG" or first.size != second.size
                         or ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox()):
                     raise SystemExit(f"Candidate failed repeatability: {platform}/{name}")
-            destination = Path(platform) / name
+            paths = tuple(map(Path, static_baseline_paths(platform, component, name)))
+            existing = [path for path in paths if path.is_file()]
+            if len(existing) > 1:
+                raise SystemExit(f"Duplicate stored screenshots: {', '.join(map(str, existing))}")
+            destination = existing[0] if existing else paths[0]
             if destination in candidates:
                 raise SystemExit(f"Duplicate screenshot update: {destination}")
             candidates[destination] = candidate
-    paths = [str(path) for path in candidates]
-    if subprocess.run(["git", "diff", "--quiet", revision, "HEAD", "--", *paths]).returncode:
+            checked_paths.update(paths)
+    if subprocess.run(["git", "diff", "--quiet", revision, "HEAD", "--",
+                       *sorted(map(str, checked_paths))]).returncode:
         raise SystemExit("Selected baselines changed during review. Review the current revision again.")
     for destination, candidate in candidates.items():
-        destination.parent.mkdir(exist_ok=True)
+        destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(candidate, destination)
+    paths = list(map(str, candidates))
     from index import generate
 
     paths.extend(str(path.relative_to(Path.cwd())) for path in generate(Path.cwd(), sorted(platforms)))

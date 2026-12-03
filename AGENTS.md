@@ -269,7 +269,8 @@ the Rust demo as a whole.
   [Compose Foundation SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md#L27-L74)
 - Use the same approved NSH baseline commit SHA for every platform in a
   cross-platform run. Published NSH references belong in
-  `csdog/nsh-foundation-baselines` under the platform directory. Use its
+  `csdog/nsh-foundation-baselines`. Store static captures in
+  `<platform>/<component>/` with their component index. Use its
   pinned `shadcn-baselines` submodule for upstream visual review. Run local
   verification against that checkout and the SHA resolved by the source repository workflow.
 - Run `scripts/ui-baseline/run.py verify` for comparison. Examine `report.md`,

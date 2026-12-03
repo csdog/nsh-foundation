@@ -3,9 +3,11 @@
 import argparse
 from collections import defaultdict
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
+
+from baseline_layout import static_baseline_paths
 
 PLATFORMS = {"web": "Web", "linux": "Linux", "windows": "Windows", "android": "Android", "ios": "iOS"}
 UPSTREAM = "https://github.com/csdog/shadcn-baselines"
@@ -41,7 +43,7 @@ def generate(root, platforms=PLATFORMS):
         title = fixture_index.parent.name.replace("-", " ").title()
         target = fixture_index.relative_to(root).as_posix()
         overview.extend(("", f"[独立组件夹具 · {title}](./{target})"))
-    paths = [write(root / "Index.md", overview)]
+    documents = [(root / "Index.md", overview)]
     for platform in platforms:
         name = PLATFORMS[platform]
         folder = root / platform
@@ -56,15 +58,24 @@ def generate(root, platforms=PLATFORMS):
             for profile in case["profiles"]:
                 for theme in case["themes"]:
                     filename = f"{case['name']}-{profile}-{theme}.png"
-                    if not (folder / filename).is_file():
+                    matches = [path for path in static_baseline_paths(platform, component, filename)
+                               if (root / path).is_file()]
+                    if not matches:
                         continue
+                    if len(matches) > 1:
+                        locations = ", ".join(map(str, matches))
+                        raise ValueError(f"Duplicate {platform} screenshot: {locations}")
+                    path, = matches
+                    if path in known:
+                        raise ValueError(f"Screenshot indexed by multiple cases: {path}")
+                    known.add(path)
                     reference = f"{component}/{component}-{variant}-{state}-{theme}.png"
-                    groups[component].append((filename, variant, state, profile, theme,
+                    groups[component].append((path, variant, state, profile, theme,
                                               reference if reference in available else ""))
-                    known.add(filename)
-        unexpected = sorted(path.name for path in folder.glob("*.png") if path.name not in known)
+        present = {PurePosixPath(path.relative_to(root).as_posix()) for path in folder.rglob("*.png")}
+        unexpected = sorted(present - known)
         if unexpected:
-            raise ValueError(f"Unindexed {platform} screenshots: {', '.join(unexpected)}")
+            raise ValueError(f"Unindexed {platform} screenshots: " + ", ".join(map(str, unexpected)))
         rows = [
             f"# {name} 组件截图", "", reference_index, "",
             "| 序号 | 组件 | 本端截图 | shadcn 视觉基准 |",
@@ -83,13 +94,14 @@ def generate(root, platforms=PLATFORMS):
                 "| 序号 | 变体 / 状态 | 视口 / 主题 | 本端截图 | shadcn 视觉基准 |",
                 "| ---: | --- | --- | --- | --- |",
             ]
-            for n, (filename, variant, state, profile, theme, reference) in enumerate(screenshots, 1):
+            for n, (path, variant, state, profile, theme, reference) in enumerate(screenshots, 1):
                 image = f"![shadcn {theme}]({UPSTREAM}/raw/{revision}/{reference})" if reference else "—"
+                link = f"./{path.name}" if path.parent == PurePosixPath(platform, component) else f"../{path.name}"
                 detail.append(f"| {n} | {variant} / {state} | {profile} / {theme} | "
-                              f"![{title} {theme}](../{filename}) | {image} |")
-            paths.append(write(folder / component / "Index.md", detail))
-        paths.append(write(folder / "Index.md", rows))
-    return paths
+                              f"![{title} {theme}]({link}) | {image} |")
+            documents.append((folder / component / "Index.md", detail))
+        documents.append((folder / "Index.md", rows))
+    return [write(path, lines) for path, lines in documents]
 
 
 if __name__ == "__main__":
