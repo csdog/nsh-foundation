@@ -30,20 +30,20 @@ export function requiresAndroidDetailClipProof(state: string, target: string, ro
 }
 
 type DetailApp = Pick<Awaited<ReturnType<typeof open>>, "layout">;
-type DetailBounds = NonNullable<ReturnType<DetailApp["layout"]>>;
+export type DetailBounds = NonNullable<ReturnType<DetailApp["layout"]>>;
 
 function detailRect({ x, y, width, height }: DetailBounds) {
   return { left: x, top: y, right: Math.fround(x + width), bottom: Math.fround(y + height) };
 }
 
-function containsDetailBounds(outer: DetailBounds, inner: DetailBounds) {
+export function containsDetailBounds(outer: DetailBounds, inner: DetailBounds) {
   const a = detailRect(outer);
   const b = detailRect(inner);
   return !inner.hidden && a.left <= b.left && b.left < b.right && b.right <= a.right
     && a.top <= b.top && b.top < b.bottom && b.bottom <= a.bottom;
 }
 
-function withinRoundedDetail(bounds: DetailBounds, clip: DetailBounds, radius: number, border = 0) {
+export function withinRoundedDetail(bounds: DetailBounds, clip: DetailBounds, radius: number, border = 0) {
   const a = detailRect(clip);
   const b = detailRect(bounds);
   // An inset border reduces the radius without moving the two corner centers.

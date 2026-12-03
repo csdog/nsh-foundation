@@ -40,7 +40,8 @@ const examples = {
   "table-footer-initial": () => <GalleryVariant variant="variant_table_footer" />,
   "typography-heading-two": () => <GalleryVariant variant="variant_typography_h2" />,
   "navigation-menu-getting-started-open": () => <NavigationMenuExample />,
-  "resizable-handle-dragged": () => <GalleryVariant variant="variant_resizable_handle" />,
+  "resizable-handle-dragged": () => <GalleryVariant variant={host.params.iosResizable === "true"
+    ? "baseline_resizable_handle" : "variant_resizable_handle"} />,
   "sidebar-icon-rail-collapsed": () => <SidebarExample />,
   "sidebar-mobile-sheet-open": () => <SidebarExample />,
 };

@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
 import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, iosDetailHasProvenRoundoff, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
+import { measureIosResizableLabels, measureIosSidebarSheet } from "./ui-baseline-ios-responsive-visibility";
 
 const formCanvas = { width: 384, height: 480 };
 // The actual Sidebar demo needs width >= 768 for its desktop rail and a 500-point frame.
@@ -225,6 +226,7 @@ for (const [index, fixture] of cases.entries()) {
     const sidebarRail = fixture.state === "sidebar-icon-rail-collapsed";
     const sidebarSheet = fixture.state === "sidebar-mobile-sheet-open";
     const responsiveDetails = navigationMenu || resizable || sidebarRail || sidebarSheet;
+    const iosResizable = fixture.platform === "ios" && resizable;
     const desktopCanvas = sidebarRail ? sidebarRailCanvas : formCanvas;
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
@@ -291,6 +293,7 @@ for (const [index, fixture] of cases.entries()) {
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
           ...(iosCombobox ? { iosCombobox: "true" } : {}),
+          ...(iosResizable ? { iosResizable: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
@@ -367,8 +370,13 @@ for (const [index, fixture] of cases.entries()) {
         expect(Math.abs(inside(second).width - right.width + dx) <= 2).toBe(true);
         expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
         inside(divider);
-        inside(`${first} >> text:Sidebar`, inside(first));
-        inside(`${second} >> text:Content`, inside(second));
+        if (iosResizable) {
+          const labels = measureIosResizableLabels(app, root, viewport);
+          console.log(`iOS Resizable rounded label proof ${JSON.stringify({ case: fixture.name, labels })}`);
+        } else {
+          inside(`${first} >> text:Sidebar`, inside(first));
+          inside(`${second} >> text:Content`, inside(second));
+        }
       } else {
         const trigger = `${root} >> role:button[Toggle Sidebar]`;
         await app.waitFor(trigger);
@@ -394,10 +402,16 @@ for (const [index, fixture] of cases.entries()) {
           await app.press(trigger);
           await app.waitFor(history);
           await app.wait(settleMs);
-          const panel = inside(`${sidebar} >> id:sheet-panel`);
-          expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
-          expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
-          inside(history, panel);
+          if (fixture.platform === "ios") {
+            expect(app.accessibility(trigger)?.expanded).toBe(true);
+            const modal = measureIosSidebarSheet(app, sidebar, viewport);
+            console.log(`iOS Sidebar modal geometry ${JSON.stringify({ case: fixture.name, modal })}`);
+          } else {
+            const panel = inside(`${sidebar} >> id:sheet-panel`);
+            expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
+            expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
+            inside(history, panel);
+          }
         }
       }
       await app.screenshot(fixture.output);

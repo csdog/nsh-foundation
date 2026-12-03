@@ -104,6 +104,9 @@ macro_rules! gallery_variants {
                 "baseline_chart_mobile_series" => Some(|| chart_examples::interactive_card()
                     .surface().test_id("chart-interactive-card").into_element()),
                 "baseline_data_table_pagination" => Some(|| baseline_data_table_pagination().into_element()),
+                "baseline_resizable_handle" => Some(|| {
+                    resizable_examples::handle().test_id("baseline-resizable-frame").into_element()
+                }),
                 "baseline_scroll_area_touch" => Some(|| baseline_scroll_area_touch().into_element()),
                 "baseline_carousel_nested" => Some(|| carousel_examples::nested_baseline().into_element()),
                 "baseline_input_mobile_focus" => Some(|| input_examples::mobile_focus_baseline().into_element()),
