@@ -318,6 +318,11 @@ The plan checks the component paths and every required theme and viewport.
 It accepts the removal of legacy flat paths when the grouped images are
 present. The managed Android Slider proof receives its own row.
 
+To collect both upstream layout groups in one Web review job, select
+`shadcn-native-content-layout-reference` as the case. The artifact keeps
+both reference directories under `shadcn/`. Use a separate report output
+for each group so the associated `provenance.json` stays with that group.
+
 ## Read the report
 
 Under `target/ui-baseline/<platform>/`, open `report.md` for the case table,
