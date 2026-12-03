@@ -37,39 +37,46 @@ env:
 jobs:
   baseline:
     env:
-      SHEET_SCHED_4VCPU: ${{ github.ref == 'refs/heads/baseline-mobile-sheet-sched-4vcpu' && inputs.case == 'sheet-mobile-render-trace' }}
+      SHEET_ADB_PREFLIGHT: ${{ github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' }}
+      SHEET_SCHED_4VCPU: >-
+        ${{ (github.ref == 'refs/heads/baseline-mobile-sheet-sched-4vcpu' ||
+             github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight') && inputs.case == 'sheet-mobile-render-trace' }}
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     # The explicit Sheet pilot has a 48-minute cold-ready bound plus serial
     # recording, finalization and offline analysis. Leave time for setup and upload.
     timeout-minutes: >-
-      ${{ (inputs.platform == 'windows' ||
+      ${{ github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' && 15 ||
+          ((inputs.platform == 'windows' ||
            (github.event_name == 'workflow_dispatch' && github.event.inputs.platform == 'android' &&
             github.event.inputs.mode == 'motion' && github.event.inputs.case == inputs.case &&
             inputs.platform == 'android' && inputs.mode == 'motion' &&
                 contains(fromJSON('["sheet-mobile-diagnostic","sheet-mobile-render-trace"]'), inputs.case)))
-          && 75 || 45 }}
+          && 75 || 45) }}
     steps:
       - name: Validate managed Android Sheet renderer dispatch
-        if: inputs.case == 'sheet-mobile-render-trace'
+        if: inputs.case == 'sheet-mobile-render-trace' || env.SHEET_ADB_PREFLIGHT == 'true'
         shell: bash
         env:
           CAPTURE_PLATFORM: ${{ inputs.platform }}
           CAPTURE_MODE: ${{ inputs.mode }}
           CAPTURE_DEVICE: ${{ inputs.device }}
           CAPTURE_SOURCE: ${{ inputs.source_sha }}
+          CAPTURE_CASE: ${{ inputs.case }}
+          CAPTURE_COMPONENT: ${{ inputs.component }}
           DISPATCH_CASE: ${{ github.event.inputs.case }}
           DISPATCH_COMPONENT: ${{ github.event.inputs.component }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
                 "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF" ||
-                "$DISPATCH_CASE" != sheet-mobile-render-trace || "$CAPTURE_PLATFORM" != android ||
+                "$DISPATCH_CASE" != sheet-mobile-render-trace || "$CAPTURE_CASE" != sheet-mobile-render-trace ||
+                "$CAPTURE_PLATFORM" != android ||
                 "$CAPTURE_MODE" != motion || "$CAPTURE_SOURCE" != "$GITHUB_SHA" ||
                 (-n "$CAPTURE_DEVICE" && "$CAPTURE_DEVICE" != emulator-5554) ]]; then
             echo '::error::The Sheet renderer trace requires an exact managed Android motion dispatch.'
             exit 1
           fi
-          if [[ "$SHEET_SCHED_4VCPU" == true && -n "$DISPATCH_COMPONENT" ]]; then
+          if [[ "$SHEET_SCHED_4VCPU" == true && (-n "$DISPATCH_COMPONENT" || -n "$CAPTURE_COMPONENT") ]]; then
             echo '::error::The four-vCPU Sheet diagnostic requires an empty component selector.'
             exit 1
           fi
@@ -139,24 +146,25 @@ jobs:
           [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || exit 1
           echo "BASELINE_SHA=$pin" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
-        if: inputs.mode != 'visual-fixture'
+        if: inputs.mode != 'visual-fixture' && env.SHEET_ADB_PREFLIGHT != 'true'
         with:
           repository: csdog/nsh-foundation-baselines
           ref: ${{ env.BASELINE_SHA }}
           path: baselines
           persist-credentials: false
       - name: Check out the pinned public shadcn references
-        if: inputs.mode != 'visual-fixture'
+        if: inputs.mode != 'visual-fixture' && env.SHEET_ADB_PREFLIGHT != 'true'
         shell: bash
         working-directory: baselines
         run: git submodule update --init --depth 1
       - uses: actions/setup-python@v5
-        if: inputs.platform != 'linux'
+        if: inputs.platform != 'linux' && env.SHEET_ADB_PREFLIGHT != 'true'
         with:
           python-version: '3.12'
-      - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
+      - if: env.SHEET_ADB_PREFLIGHT != 'true'
+        run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
       - name: Install the pinned Native Shell distribution
-        if: inputs.platform != 'windows'
+        if: inputs.platform != 'windows' && env.SHEET_ADB_PREFLIGHT != 'true'
         shell: bash
         run: |
           release="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
@@ -232,8 +240,12 @@ jobs:
         run: |
           image='system-images;android-35;google_apis;x86_64'
           ndk='27.3.13750724'
-          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.1' "ndk;$ndk" emulator "$image"
-          rustup target add x86_64-linux-android
+          if [[ "$SHEET_ADB_PREFLIGHT" == true ]]; then
+            sdkmanager --install emulator "$image"
+          else
+            sdkmanager --install 'platforms;android-35' 'build-tools;35.0.1' "ndk;$ndk" emulator "$image"
+            rustup target add x86_64-linux-android
+          fi
           sudo chmod a+rw /dev/kvm
           export ANDROID_AVD_HOME="$RUNNER_TEMP/nsh-avd"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -246,7 +258,17 @@ jobs:
             bash source/scripts/ui-baseline/boot-android.sh
           fi
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          if [[ "$SHEET_ADB_PREFLIGHT" != true ]]; then
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          fi
+      - name: Probe stock Android shell and InputDispatcher transport without an app
+        if: env.SHEET_ADB_PREFLIGHT == 'true'
+        timeout-minutes: 1
+        shell: bash
+        working-directory: source
+        run: |
+          python3 -B scripts/ui-baseline/android_sheet_adb_preflight.py \
+            --source-sha "$GITHUB_SHA" --output target/ui-motion/android/adb-preflight
       - name: Prepare the iOS simulator toolchain
         if: inputs.platform == 'ios'
         run: |
@@ -314,7 +336,7 @@ jobs:
           fi
           python scripts/ui-baseline/run.py "${args[@]}"
       - name: Capture motion evidence
-        if: inputs.mode == 'motion'
+        if: inputs.mode == 'motion' && env.SHEET_ADB_PREFLIGHT != 'true'
         shell: bash
         working-directory: source
         env:
