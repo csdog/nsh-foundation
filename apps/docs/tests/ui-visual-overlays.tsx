@@ -28,9 +28,24 @@ function HoverCardFixture() {
   </>;
 }
 
+function ContextMenuFixture() {
+  const focused = signal(false);
+  const parked = signal(false);
+  return <>
+    <View class="absolute left-4 top-4 h-4 w-4" focusable
+      testID={parked() ? "context-menu-parking-focused" : "context-menu-parking"}
+      onFocus={() => parked.set(true)} onBlur={() => parked.set(false)} />
+    <View class="w-full items-center"
+      testID={focused() ? "context-menu-trigger-focused" : "context-menu-trigger-unfocused"}
+      onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
+      <ContextMenuExample />
+    </View>
+  </>;
+}
+
 const examples = {
   "alert-dialog": () => <AlertDialogExample />,
-  "context-menu": () => <ContextMenuExample />,
+  "context-menu": () => <ContextMenuFixture />,
   dialog: () => <DialogExample />,
   "hover-card": () => <HoverCardFixture />,
   "dropdown-submenu": () => <GalleryVariant variant="variant_dropdown_menu_submenu" />,

@@ -652,6 +652,8 @@ for (const [index, fixture] of cases.entries()) {
 
       if (standaloneContextMenu) {
         const trigger = `${root} >> id:context-menu-demo`;
+        const focused = `${root} >> id:context-menu-trigger-focused`;
+        const parked = `${root} >> id:context-menu-parking-focused`;
         const menu = "role:menu";
         const back = "role:menuitem[Back]";
         const forward = "role:menuitem[Forward]";
@@ -676,7 +678,23 @@ for (const [index, fixture] of cases.entries()) {
         await app.keyboard.press("escape");
         await app.waitFor(menu, { state: "gone" });
         expect(app.shows(result)).toBe(false);
-        // Do not retarget with a click before proving focus returned to the context surface.
+        // A pointer-opened menu need not move keyboard focus. Establish it
+        // by Tab before testing the keyboard-opened menu's focus restoration.
+        if (app.shows(focused)) {
+          await app.keyboard.press("shift+tab");
+          await app.waitFor(parked);
+        } else if (!app.shows(parked)) {
+          await app.keyboard.press("tab");
+          await app.waitFor(parked);
+        }
+        await app.keyboard.press("tab");
+        await app.waitFor(focused);
+        await app.keyboard.press("shift+f10");
+        await app.waitFor(tools);
+        await app.keyboard.press("escape");
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(focused);
+        expect(app.shows(result)).toBe(false);
         await app.keyboard.press("shift+f10");
         await app.waitFor(tools);
         await app.press(tools);
