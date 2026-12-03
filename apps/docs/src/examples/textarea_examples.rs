@@ -44,7 +44,8 @@ pub fn disabled() -> View {
                 textarea()
                     .label(MESSAGE)
                     .placeholder(PLACEHOLDER)
-                    .disabled(true),
+                    .disabled(true)
+                    .readonly(true),
             ),
     )
 }
