@@ -2,10 +2,13 @@
 
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+import run
 from baseline_layout import static_baseline_paths
 from run import snapshot_baselines
 
@@ -60,6 +63,23 @@ class StaticBaselineLayoutTest(unittest.TestCase):
                 tuple(str(path) for path in static_baseline_paths(platform, "button", "button.png")),
                 (f"{platform}/button/button.png", f"{platform}/button.png"),
             )
+
+    def test_only_approved_standalone_cases_join_default_native_verification(self):
+        class SnapshotReached(Exception):
+            pass
+
+        approved = {"linux/slider/slider-disabled-desktop-light.png"}
+        with TemporaryDirectory() as scratch:
+            argv = ["run.py", "verify", "--platform", "linux", "--output", scratch]
+            with patch.object(sys, "argv", argv), patch.object(run, "baseline_files", return_value=approved):
+                with patch.object(run, "snapshot_baselines", side_effect=SnapshotReached) as snapshot:
+                    with self.assertRaises(SnapshotReached):
+                        run.main()
+
+        captures = snapshot.call_args.args[1]
+        names = {case.name for case, _, _, _ in captures}
+        self.assertIn("slider-disabled", names)
+        self.assertNotIn("slider-keyboard-value-changed", names)
 
 
 if __name__ == "__main__":

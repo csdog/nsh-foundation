@@ -862,7 +862,8 @@ def main():
         defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
         component_cases = {fixture["name"] for fixture in PLAN["alignment_cases"]} if args.component else set()
         selected = [case for case in all_cases if case.name in defaults or case.name in component_cases or (
-            case.component in alignment and (args.mode == "list" or args.component or has_baseline(case)))]
+            case.component in alignment and (args.mode == "list" or args.component or has_baseline(case))) or (
+            case.name in NATIVE_STANDALONE_STATES and has_baseline(case))]
     if args.component:
         selected = [case for case in selected if case.component == args.component]
     if not selected and (args.mode != "list" or not args.component):

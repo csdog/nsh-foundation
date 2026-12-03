@@ -153,15 +153,13 @@ def publish():
                 if (first.format != "PNG" or second.format != "PNG" or first.size != second.size
                         or ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox()):
                     raise SystemExit(f"Candidate failed repeatability: {platform}/{name}")
-            paths = tuple(map(Path, static_baseline_paths(platform, component, name)))
-            existing = [path for path in paths if path.is_file()]
-            if len(existing) > 1:
-                raise SystemExit(f"Duplicate stored screenshots: {', '.join(map(str, existing))}")
-            destination = existing[0] if existing else paths[0]
+            destination, legacy = map(Path, static_baseline_paths(platform, component, name))
+            if legacy.is_file():
+                raise SystemExit(f"Migrate the existing static baseline before publishing: {legacy} → {destination}")
             if destination in candidates:
                 raise SystemExit(f"Duplicate screenshot update: {destination}")
             candidates[destination] = candidate
-            checked_paths.update(paths)
+            checked_paths.update((destination, legacy))
     if subprocess.run(["git", "diff", "--quiet", revision, "HEAD", "--",
                        *sorted(map(str, checked_paths))]).returncode:
         raise SystemExit("Selected baselines changed during review. Review the current revision again.")
