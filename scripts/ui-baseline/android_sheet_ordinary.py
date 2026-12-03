@@ -29,6 +29,9 @@ from screenrecord_clock import read_frame_clock
 
 
 CASE = "sheet-diagnostic-ordinary"
+REPOSITORY = "csdog/nsh-foundation"
+REF = "refs/heads/baseline-android-sheet-ordinary-proof"
+WORKFLOW = f"{REPOSITORY}/.github/workflows/ui-baseline.yml@{REF}"
 SIZE = (1080, 2400)
 TAIL = b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
 CONTEXT = Decimal("0.100")
@@ -235,13 +238,13 @@ def verify_endpoints(first, last, before, settled):
             raise ValueError("Original pre-input or completed closed frame does not match its native endpoint")
 
 
-def open_content(image):
+def marker_free_content(image):
     # Omit the left diagnostic cells and the system bars from the visual anchor.
     w, h = image.size
     return image.crop((w // 5, h // 12, w, h * 11 // 12)).convert("RGB")
 
 
-def matching_open_frame(a, b):
+def matching_content(a, b):
     red, green, blue = ImageChops.difference(a, b).split()
     largest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
     threshold, limit = TOLERANCE["android"]
@@ -277,8 +280,8 @@ def open_reference(folder, bright):
             if edge is None or abs(edge - expected_edge) > 2 or shade > bright - 55 or panel < 245:
                 raise ValueError("Native open screenshot does not show the painted, fully open right Sheet")
             poses.append((shade, panel, edge))
-            content.append(open_content(scaled))
-    if not close_to_open_pose(poses[0], poses[1]) or not matching_open_frame(*content):
+            content.append(marker_free_content(scaled))
+    if not close_to_open_pose(poses[0], poses[1]) or not matching_content(*content):
         raise ValueError("Native open screenshots disagree during the hold")
     return poses[0], content[0], expected_edge
 
@@ -328,6 +331,7 @@ def measure(folder):
     with (Image.open(paths[0]) as first, Image.open(paths[-1]) as last,
           Image.open(folder / "before.png") as before, Image.open(folder / "settled.png") as settled):
         verify_endpoints(first, last, before, settled)
+        settled_content = marker_free_content(settled.resize((660, 1466)))
     open_request, close_request = phases.index(1), phases.index(2)
     bright, _, before_edge = poses[0]
     after_light, final_panel, final_edge = poses[-1]
@@ -340,13 +344,20 @@ def measure(folder):
         if not close_to_open_pose(poses[index], open_pose) or abs(poses[index][2] - expected_edge) > 2:
             continue
         with Image.open(paths[index]) as frame:
-            content = open_content(frame.resize((660, 1466)))
-        if matching_open_frame(content, open_pixels):
+            content = marker_free_content(frame.resize((660, 1466)))
+        if matching_content(content, open_pixels):
             stable_open = index
             break
-    stable_closed = next((i for i in range(close_request, len(poses))
-                          if poses[i][2] is None and abs(poses[i][0] - bright) <= 4
-                          and abs(poses[i][1] - final_panel) <= 4), None)
+    stable_closed = None
+    for index in range(close_request, len(poses)):
+        shade, panel, edge = poses[index]
+        if edge is not None or abs(shade - bright) > 4 or abs(panel - final_panel) > 4:
+            continue
+        with Image.open(paths[index]) as frame:
+            content = marker_free_content(frame.resize((660, 1466)))
+        if matching_content(content, settled_content):
+            stable_closed = index
+            break
     if stable_open is None:
         raise ValueError("No original phase-open frame matches the native fully open Sheet endpoint")
     if stable_closed is None:
@@ -392,9 +403,40 @@ def attribute_motion_anchors(folder, processor, host_pid, observations):
     return result
 
 
+def verify_hosted_dispatch(source, baseline):
+    expected = {
+        "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": REF,
+        "GITHUB_WORKFLOW_REF": WORKFLOW, "SHEET_RUNNER": "github-hosted", "GITHUB_SHA": source, "BASELINE_SHA": baseline,
+    }
+    if (not SHA.fullmatch(source) or not SHA.fullmatch(baseline)
+            or any(os.environ.get(key) != value for key, value in expected.items())):
+        raise ValueError("Expected the exact designated GitHub-hosted ordinary Android Sheet dispatch")
+    dispatch = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    inputs = dispatch["inputs"]
+    required = {"case": CASE, "platform": "android", "mode": "motion", "baseline_revision": baseline}
+    if (not isinstance(inputs, dict) or set(inputs) - set(required) - {"device", "component"}
+            or any(inputs.get(key) != value for key, value in required.items())
+            or inputs.get("device", "") != "" or inputs.get("component", "") != ""):
+        raise ValueError("Android Sheet diagnostic dispatch includes an unauthorized input")
+    baseline_repo = ROOT.parent / "baselines"
+    if revision(ROOT) != source or revision(baseline_repo) != baseline:
+        raise ValueError("Source or approved baseline differs from the dispatch pin")
+    ancestry = subprocess.run(
+        ["git", "-C", str(baseline_repo), "merge-base", "--is-ancestor", baseline, "refs/remotes/origin/main"],
+        check=False, capture_output=True, timeout=10,
+    )
+    if ancestry.returncode != 0:
+        raise ValueError("The checked-out baseline is not on the approved baselines main history")
+
+
+def managed_device_identity():
+    if guest_command("get-state") != "device":
+        raise ValueError("The managed Android API 35 emulator is not connected")
+    return device_identity()
+
+
 def capture(output, source, baseline, processor=None):
-    if revision(ROOT) != source or revision(ROOT.parent / "baselines") != baseline:
-        raise ValueError("Source or approved baseline differs from the manual dispatch pin")
+    verify_hosted_dispatch(source, baseline)
     output.mkdir(parents=True, exist_ok=False)
     folder = output / CASE
     folder.mkdir()
@@ -407,7 +449,7 @@ def capture(output, source, baseline, processor=None):
               "frame_timeline": "Unavailable"}
     timeline, runner = None, None
     try:
-        report["boot_before"] = device_identity()
+        report["boot_before"] = managed_device_identity()
         timeline = FrameTimelineCapture(DEVICE, folder, frame_timeline_support(DEVICE))
         with (output / "native-test.log").open("wb") as log:
             runner = subprocess.Popen([
@@ -417,7 +459,7 @@ def capture(output, source, baseline, processor=None):
         capture_video(folder, runner, status, timeline)
         if runner.wait(timeout=30) != 0 or not passing_motion_junit(output / "native-test.xml", [CASE]):
             raise RuntimeError("Expected exactly one passing ordinary Android Sheet test in native JUnit")
-        report["boot_after"] = device_identity()
+        report["boot_after"] = managed_device_identity()
         if report["boot_before"] != report["boot_after"]:
             raise ValueError("Android boot or launcher ownership changed during the ordinary cycle")
         report["capture_status"] = "captured"
@@ -469,6 +511,7 @@ def capture(output, source, baseline, processor=None):
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--native-child":
+        verify_hosted_dispatch(os.environ.get("GITHUB_SHA", ""), os.environ.get("BASELINE_SHA", ""))
         output = Path(sys.argv[2])
         fixture = Case(CASE, "/docs/components/sheet", "Sheet", "sheet-diagnostic-trigger", CASE)
         capture_native("android",
