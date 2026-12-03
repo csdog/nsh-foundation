@@ -34,6 +34,7 @@ from card_clip_proof import require_card_original_frame
 from collapsible_clip_trace import require_original_frame_regions
 from combobox_clip_trace import require_original_frame as require_combobox_original_frame
 from report import write_report
+from trace_clip_proof import replay as require_trace_original_frame
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -415,14 +416,17 @@ def android_trace_diagnostic_frame(frame):
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None, trace_android_combobox=False, diagnose_android_trace=False):
+                   window_size=None, command_runner=None, trace_android_combobox=False, diagnose_android_trace=False,
+                   review_android_trace=False):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
     states = {case.state for case, _, _, _ in captures}
+    if diagnose_android_trace or review_android_trace:
+        if (platform != "android" or motion or states != {"trace-disclosure-open"}
+                or (review_android_trace and (diagnose_android_trace or device != "emulator-5554" or junit is None))):
+            raise ValueError("Android Trace evidence requires the standalone static Trace fixture")
     if diagnose_android_trace:
-        if platform != "android" or motion or states != {"trace-disclosure-open"}:
-            raise ValueError("Android Trace diagnostics require the standalone static Trace fixture")
         for _, _, _, path in captures:
             android_trace_diagnostic_frame(path).parent.mkdir(parents=True, exist_ok=True)
     fixtures = [
@@ -434,6 +438,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             "page": case.component, "label": case.label,
             "ready": case.ready, "state": case.state, "preview": case.preview,
             "traceDiagnostic": android_trace_diagnostic_frame(path).as_posix() if diagnose_android_trace else None,
+            "traceReview": review_android_trace,
         }
         for case, _, theme, path in captures
     ]
@@ -445,7 +450,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             trace_android_mount_states.append("card-small")
         if trace_android_combobox and "combobox-filtered" in states:
             trace_android_mount_states.append("combobox-filtered")
-        if diagnose_android_trace:
+        if diagnose_android_trace or review_android_trace:
             trace_android_mount_states.append("trace-disclosure-open")
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
@@ -877,8 +882,34 @@ def passing_native_interaction_cases(receipt, captures):
     return result
 
 
+def require_android_trace_review(output, captures, native_passes, issues):
+    if issues:
+        raise ValueError("Android Trace native capture failed")
+    names = {f"trace-disclosure-open-phone-{theme}" for theme in ("light", "dark")}
+    if len(captures) != 2 or {path.stem for _, _, _, path in captures} != names:
+        raise ValueError("Android Trace review needs both original theme cases")
+    log = (output / "capture.log").read_text(encoding="utf-8").splitlines()
+    for phase in ("actual", "repeat"):
+        receipt = ElementTree.parse(output / f"native-interactions-{phase}.xml")
+        root = receipt.getroot()
+        suites = root.findall("testsuite")
+        tests = receipt.findall(".//testcase")
+        if (root.tag != "testsuites" or root.get("name") != "nsh test" or len(suites) != 1
+                or suites[0].get("name") != ".nsh/ui-baseline-native.test.ts"
+                or native_passes.get(phase) != names or len(tests) != len(names)
+                or any(summary.get(field) != expected for summary in (root, *suites)
+                       for field, expected in (("tests", "2"), ("errors", "0"), ("failures", "0"), ("skipped", "0")))):
+            raise ValueError(f"Android Trace review needs the original passing JUnit for {phase}")
+        for _, _, theme, actual in captures:
+            require_trace_original_frame(log, output / phase / actual.name, theme, review=True)
+    for _, _, _, actual in captures:
+        diff = output / "diff" / actual.name
+        if change := compare(output / "repeat" / actual.name, actual, diff, exact=True):
+            raise ValueError(f"Android Trace original frames differ for {actual.stem} · {change}")
+
+
 def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None,
-             trace_android_combobox=False):
+             trace_android_combobox=False, trace_review_error=None):
     rows = []
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
@@ -890,6 +921,8 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
             if (output / upstream).is_file():
                 paths.update(shadcn=output / upstream, source=output / source)
         try:
+            if trace_review_error is not None and case.state == "trace-disclosure-open":
+                raise ValueError(trace_review_error)
             if case.state in NATIVE_INTERACTION_STATES and platform != "web":
                 required_phases = ("actual", "repeat") if mode in ("review", "record") else ("actual",)
                 for phase in required_phases:
@@ -963,8 +996,11 @@ def main():
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
-    parser.add_argument("--diagnose-android-trace", action="store_true",
-                        help="Trace the standalone Android disclosure with unverified original frames")
+    trace_modes = parser.add_mutually_exclusive_group()
+    trace_modes.add_argument("--diagnose-android-trace", action="store_true",
+                             help="Trace the standalone Android disclosure with unverified original frames")
+    trace_modes.add_argument("--review-android-trace", action="store_true",
+                             help="Review fresh Android Trace originals with their native mount evidence")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -972,13 +1008,12 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
-    if args.diagnose_android_trace and (args.mode, args.platform, args.case, args.component) != (
-        "review", "android", ["trace-disclosure-open"], None
-    ):
-        parser.error("--diagnose-android-trace requires review --platform android --case trace-disclosure-open")
-    if args.diagnose_android_trace:
+    if args.diagnose_android_trace or args.review_android_trace:
+        flag = "--review-android-trace" if args.review_android_trace else "--diagnose-android-trace"
+        if (args.mode, args.platform, args.case, args.component) != ("review", "android", ["trace-disclosure-open"], None):
+            parser.error(f"{flag} requires review --platform android --case trace-disclosure-open")
         if args.device not in (None, "emulator-5554"):
-            parser.error("--diagnose-android-trace requires emulator-5554")
+            parser.error(f"{flag} requires emulator-5554")
         args.device = "emulator-5554"
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
@@ -1124,7 +1159,8 @@ def main():
                     else:
                         capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
                                        trace_android_combobox=trace_android_combobox,
-                                       diagnose_android_trace=args.diagnose_android_trace)
+                                       diagnose_android_trace=args.diagnose_android_trace,
+                                       review_android_trace=args.review_android_trace)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
@@ -1135,9 +1171,15 @@ def main():
         finally:
             if interaction_receipt is not None:
                 native_interaction_passes[phase] = passing_native_interaction_cases(interaction_receipt, capture_pass)
+    trace_review_error = None
+    if args.review_android_trace:
+        try:
+            require_android_trace_review(output, captures, native_interaction_passes, issues)
+        except (OSError, ValueError, ElementTree.ParseError, Image.DecompressionBombError) as error:
+            trace_review_error = str(error)
     rows = evaluate(output, captures, references, args.mode, args.platform,
                     native_interaction_passes=native_interaction_passes,
-                    trace_android_combobox=trace_android_combobox)
+                    trace_android_combobox=trace_android_combobox, trace_review_error=trace_review_error)
     if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
         issues.extend(f"未使用的基准 · {path}" for path in sorted(stored_files - consumed) if path.endswith(".png"))
     if args.mode == "record" and not issues and all(row["status"] == "review" for row in rows):

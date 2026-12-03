@@ -2,6 +2,8 @@
 
 import argparse
 from collections import Counter
+from hashlib import sha256
+from io import BytesIO
 import json
 import math
 from pathlib import Path, PurePosixPath
@@ -83,10 +85,13 @@ class TraceScene(Scene):
         return {"x": x, "y": y, "width": width, "height": height, "hidden": False, "clipped": clipped}
 
 
-def find_frame(log, frame, theme):
+def find_frame(log, frame, theme, *, review=False):
     phase = frame.parent.name
     case = f"trace-disclosure-open-phone-{theme}"
-    members = ("trace-diagnostics", phase, f"{case}-visibility-unverified.png")
+    members = ("android", phase, f"{case}.png") if review else ("trace-diagnostics", phase, f"{case}-visibility-unverified.png")
+    start_marker, before_marker, saved_marker = (
+        (marker.replace("diagnostic", "review") for marker in (START, BEFORE, SAVED)) if review else (START, BEFORE, SAVED)
+    )
     require(phase in ("actual", "repeat") and theme in ("light", "dark") and frame.parts[-3:] == members,
             "expected a full Android Trace diagnostic frame path")
     active_phase = None
@@ -94,23 +99,30 @@ def find_frame(log, frame, theme):
     for i, line in enumerate(log):
         if match := PHASE.fullmatch(line):
             active_phase = match[1]
-        if marker := json_marker(line, START):
+        if marker := json_marker(line, start_marker):
             starts.append((i, active_phase, marker))
     indices = [i for i, section, marker in starts if section == phase and marker.get("case") == case]
     require(len(indices) == 1, "missing or duplicate Android Trace diagnostic case")
     start = indices[0]
-    header = json_marker(log[start], START)
+    header = json_marker(log[start], start_marker)
     identity = {"case": case, "phase": phase, "theme": theme, "output": header["output"]}
     output = PurePosixPath(identity["output"])
     require(header == identity and output.is_absolute() and output.parts[-3:] == members,
             "Trace frame identity differs from its mount trace")
-    end = next((i for i in range(start + 1, len(log)) if PHASE.fullmatch(log[i]) or log[i].startswith(START)), len(log))
+    require(not review or output == PurePosixPath(frame.resolve()),
+            "Trace review did not capture the original frame at its claimed path")
+    end = next((i for i in range(start + 1, len(log))
+                if PHASE.fullmatch(log[i]) or log[i].startswith(start_marker)), len(log))
     span = log[start + 1:end]
-    before = [(i, record) for i, line in enumerate(span) if (record := json_marker(line, BEFORE))]
-    saved = [(i, record) for i, line in enumerate(span) if (record := json_marker(line, SAVED))]
+    before = [(i, record) for i, line in enumerate(span) if (record := json_marker(line, before_marker))]
+    saved = [(i, record) for i, line in enumerate(span) if (record := json_marker(line, saved_marker))]
     require(len(before) == len(saved) == 1 and before[0][0] < saved[0][0], "missing or duplicate native frame receipt")
     start_frame, measured = before[0]
-    require(measured == saved[0][1] and set(measured) == set(identity) | {"regions", "trigger"}
+    saved_frame = dict(saved[0][1])
+    digest = saved_frame.pop("sha256", None) if review else None
+    require(not review or isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
+            "missing original Trace frame digest")
+    require(measured == saved_frame and set(measured) == set(identity) | {"regions", "trigger"}
             and all(measured[key] == value for key, value in identity.items()), "Trace before/saved receipts differ")
     require(not any(line.startswith(("── ", "   ", "perf event ")) for line in span[start_frame + 1:saved[0][0]]),
             "native mount or input changed between Trace frame receipts")
@@ -122,7 +134,7 @@ def find_frame(log, frame, theme):
         ) and native[2].startswith("    at <anonymous>") and native[3].startswith("    on screen: "),
             "incomplete previous Trace test report")
         native = native[4:]
-    return native, measured
+    return native, measured, digest
 
 
 def mounted_trace_regions(lines, receipt, theme):
@@ -223,12 +235,14 @@ def require_frame_foreground(frame, theme, viewport, text_bounds):
                 and len({x for _, x in ink}) >= math.ceil(16 * sx), "Trace line lacks visible glyphs in the original frame")
 
 
-def replay(log, frame, theme):
+def replay(log, frame, theme, *, review=False):
     """Return verified mounted rectangles and check the full source frame without writing it."""
     try:
-        lines, receipt = find_frame(log, frame, theme)
+        lines, receipt, digest = find_frame(log, frame, theme, review=review)
         viewport, reveal, scroll, text = mounted_trace_regions(lines, receipt, theme)
-        require_frame_foreground(frame, theme, viewport, text)
+        original = frame.read_bytes()
+        require(not review or sha256(original).hexdigest() == digest, "original Trace frame digest differs")
+        require_frame_foreground(BytesIO(original), theme, viewport, text)
         return {"phase": frame.parent.name, "theme": theme, "viewport": viewport,
                 "reveal": reveal, "scroll": scroll, "text": dict(zip(LINES, text))}
     except (AttributeError, KeyError, OverflowError, TypeError) as error:

@@ -277,12 +277,16 @@ for (const [index, fixture] of cases.entries()) {
       case: fixture.name, output: fixture.output, theme: fixture.theme, phase: fixture.output.split("/").at(-2),
     } : undefined;
     if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
-    const traceDiagnostic = fixture.platform === "android" && fixture.state === "trace-disclosure-open"
-      && traceAndroidMountStates.includes(fixture.state) && fixture.traceDiagnostic ? {
-        case: fixture.name, output: fixture.traceDiagnostic, theme: fixture.theme,
+    const traceEnabled = fixture.platform === "android" && fixture.state === "trace-disclosure-open"
+      && traceAndroidMountStates.includes(fixture.state);
+    const traceReview = traceEnabled && fixture.traceReview;
+    const traceDiagnostic = traceEnabled && fixture.traceDiagnostic;
+    const traceFrame = traceReview || traceDiagnostic ? {
+        case: fixture.name, output: traceDiagnostic || fixture.output, theme: fixture.theme,
         phase: fixture.output.split("/").at(-2),
       } : undefined;
-    if (traceDiagnostic) console.log(`Android Trace diagnostic start ${JSON.stringify(traceDiagnostic)}`);
+    const traceLabel = traceReview ? "Android Trace review" : "Android Trace diagnostic";
+    if (traceFrame) console.log(`${traceLabel} start ${JSON.stringify(traceFrame)}`);
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails) && !fixture.mobile
         ? desktopCanvas : windowSize),
@@ -457,18 +461,24 @@ for (const [index, fixture] of cases.entries()) {
       for (const selector of selectors) await app.waitFor(selector);
       await app.wait(settleMs);
 
-      if (traceDiagnostic) {
+      const captureTraceFrame = async () => {
+        if (!traceFrame) throw new Error("Missing trace frame identity");
         const trigger = `${root} >> id:trace-trigger`;
         const disclosure = `${root} >> id:trace-disclosure`;
         const frameReceipt = () => ({
-          ...traceDiagnostic,
+          ...traceFrame,
           regions: Object.fromEntries([root, disclosure, ...selectors].map((selector) => [selector, app.layout(selector)])),
           trigger: app.accessibility(trigger),
         });
-        console.log(`Android Trace diagnostic before frame ${JSON.stringify(frameReceipt())}`);
-        await app.screenshot(traceDiagnostic.output);
-        console.log(`Android Trace diagnostic saved frame ${JSON.stringify(frameReceipt())}`);
-      }
+        const before = frameReceipt();
+        console.log(`${traceLabel} before frame ${JSON.stringify(before)}`);
+        const bytes = await app.screenshot(traceFrame.output);
+        const saved = frameReceipt();
+        if (traceReview) expect(JSON.stringify(saved)).toBe(JSON.stringify(before));
+        const digest = traceReview ? { sha256: crypto.createHash("sha256").update(bytes).digest("hex") } : {};
+        console.log(`${traceLabel} saved frame ${JSON.stringify({ ...saved, ...digest })}`);
+      };
+      if (traceDiagnostic) await captureTraceFrame();
       const viewport = app.layout(root);
       if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
         || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)
@@ -488,7 +498,10 @@ for (const [index, fixture] of cases.entries()) {
           && requiresAndroidDetailClipProof(fixture.state, detailTargets[index], Boolean(rounds));
         const provenClip = bounds && needsClipProof
           && androidDetailIsInsideClips(app, root, fixture.state, detailTargets[index], viewport, bounds);
-        if (!bounds || bounds.hidden || (bounds.clipped && !(rounds && (cardFrame || provenClip)))
+        // Trace's original mount and PNG receipts must pass the review bundle gate.
+        const traceLeaf = traceReview && ["id:trace-disclosure >> text:$ node --version",
+          "id:trace-disclosure >> text:v24.18.0"].includes(detailTargets[index]);
+        if (!bounds || bounds.hidden || (bounds.clipped && !(rounds && (cardFrame || provenClip || traceLeaf)))
           || (needsClipProof && !provenClip) || bounds.width <= 0 || bounds.height <= 0
           || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
@@ -599,7 +612,8 @@ for (const [index, fixture] of cases.entries()) {
       }
       if (traceDiagnostic) throw new Error("Android Trace diagnostic frames are unverified");
       if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
-      await app.screenshot(fixture.output);
+      if (traceReview) await captureTraceFrame();
+      else await app.screenshot(fixture.output);
       if (cardFrame) console.log(`Android Card trace saved frame ${JSON.stringify(cardFrame)}`);
       return;
     }
