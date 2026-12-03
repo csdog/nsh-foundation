@@ -11,11 +11,45 @@ build=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/nsh-ios-home.XXXXXX")
 build_report="$output/sidecar-build.json"
 archive="$build/nsh-platform-ios-0.7.0.crate"
 
+capture_startup() {
+  local stage=$1 limit=$2
+  shift 2
+  python3 -B - "$output" "$stage" "$limit" "$@" <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+directory, stage, limit, *args = sys.argv[1:]
+log = Path(directory) / stage
+started = time.monotonic()
+timed_out = False
+with log.with_suffix(".stdout").open("wb") as stdout, log.with_suffix(".stderr").open("wb") as stderr:
+    try:
+        result = subprocess.run(args, stdout=stdout, stderr=stderr, timeout=int(limit)).returncode
+    except subprocess.TimeoutExpired:
+        timed_out, result = True, 124
+    except OSError as error:
+        stderr.write(f"{error}\n".encode())
+        result = 1
+log.with_suffix(".json").write_text(json.dumps({
+    "command": args, "elapsed_seconds": round(time.monotonic() - started, 3),
+    "timeout_seconds": int(limit), "timed_out": timed_out, "exit": result,
+}) + "\n")
+sys.stdout.buffer.write(log.with_suffix(".stdout").read_bytes())
+sys.stderr.buffer.write(log.with_suffix(".stderr").read_bytes())
+if timed_out:
+    print(f"{stage} timed out after {limit}s", file=sys.stderr)
+sys.exit(result)
+PY
+}
+
 simctl() {
   local limit=$1
   shift
   if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
-    python3 -B -c 'import subprocess, sys; sys.exit(subprocess.run(["xcrun", "simctl", *sys.argv[2:]], timeout=int(sys.argv[1])).returncode)' "$limit" "$@"
+    capture_startup "simulator-$1" "$limit" xcrun simctl "$@"
   else
     xcrun simctl "$@"
   fi
@@ -27,8 +61,16 @@ prepare_host_inputs() {
     https://static.crates.io/crates/nsh-platform-ios/nsh-platform-ios-0.7.0.crate -o "$archive"
 }
 
+if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
+  # Use the stock job's first CoreSimulator query before selecting a device.
+  capture_startup simulator-warmup 120 xcrun simctl list devices booted available
+  capture_startup simulator-toolchain 20 xcrun --find simctl
+  capture_startup simulator-xcode 20 xcodebuild -version
+fi
+
 device_state=$(simctl 75 list -j devices available | python3 -c '
-import json, os, re, sys
+import json, os, pathlib, re, sys
+case, output = sys.argv[1:]
 requested = os.environ["SIMULATOR"]
 devices = json.load(sys.stdin)["devices"]
 matches = []
@@ -41,14 +83,32 @@ for runtime, entries in devices.items():
                    if d["isAvailable"] and requested in (d["name"], d["udid"]))
 if not matches:
     sys.exit(f"Unavailable iOS simulator: {requested}")
-_, runtime, udid, state = max(matches)
+version, runtime, udid, state = max(matches)
+if case == "carousel-foreground-pan-diagnostic":
+    if (sum(entry[0] == version for entry in matches) != 1
+            or not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", udid)
+            or sum(d["udid"] == udid for entries in devices.values() for d in entries) != 1
+            or state != "Shutdown"):
+        sys.exit("Expected one available, shut down iOS simulator at the selected runtime")
+    (pathlib.Path(output) / "simulator-selection.json").write_text(json.dumps({
+        "device": requested, "runtime": runtime, "udid": udid, "initial_state": state,
+    }) + "\n")
 print(runtime, file=sys.stderr)
 print(udid, state)
-')
+' "$case_name" "$output")
 read -r device state <<< "$device_state"
 if [[ "$state" != Booted ]]; then simctl 45 boot "$device"; fi
 if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
   simctl 180 bootstatus "$device" -b | tee "$output/simulator-boot.log"
+  capture_startup simulator-owned-boot 30 xcrun simctl list -j devices booted available | python3 -c '
+import json, pathlib, sys
+selected = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+devices = json.load(sys.stdin)["devices"]
+matches = [(runtime, d) for runtime, entries in devices.items() for d in entries if d["udid"] == selected["udid"]]
+if (len(matches) != 1 or matches[0][0] != selected["runtime"]
+        or not matches[0][1]["isAvailable"] or matches[0][1]["state"] != "Booted"):
+    sys.exit("The selected simulator did not become available and Booted")
+' "$output/simulator-selection.json"
   prepare_host_inputs
   repo=$(pwd -P)
   python3 -B "$scope/prepare_host.py" --archive "$archive" --foreground-pan --check
