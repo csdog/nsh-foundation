@@ -916,7 +916,7 @@ def main():
     args = parser.parse_args()
     if args.android_collapsible_toggle_trace and (
         (args.mode, args.platform, args.case, args.component)
-        != ("capture", "android", ["collapsible-open", "toggle-group-bold"], None)
+        != ("capture", "android", ["toggle-group-bold"], None)
         or args.android_slider_probe or args.device not in (None, "emulator-5554")
         or args.baseline_revision != "c86b39250412363bf413f710c208d21d159e7fd6"
     ):

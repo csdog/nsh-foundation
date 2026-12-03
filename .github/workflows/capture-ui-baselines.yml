@@ -329,7 +329,7 @@ jobs:
                "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
                "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" &&
                "$BASELINE_PLATFORM" == android && "$BASELINE_MODE" == capture &&
-               "$BASELINE_CASE" == collapsible-open,toggle-group-bold && -z "$BASELINE_COMPONENT" &&
+               "$BASELINE_CASE" == toggle-group-bold && -z "$BASELINE_COMPONENT" &&
                ( -z "$BASELINE_DEVICE" || "$BASELINE_DEVICE" == emulator-5554 ) &&
                "$BASELINE_SHA" == c86b39250412363bf413f710c208d21d159e7fd6 ]]
             args+=(--android-collapsible-toggle-trace)
