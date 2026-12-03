@@ -861,19 +861,7 @@ for (const [index, fixture] of cases.entries()) {
           await app.keyboard.press("right");
         } else {
           // Drag sends physical input even when a disabled thumb refuses a normal press.
-          const travel = geometry().travel;
-          const targetDx = travel * 0.15;
-          requestedDx = Math.round(targetDx);
-          if (diagnoseAndroidTouch) {
-            // NSH 0.7 Android sends four MOVE samples per path step of at most 10pt.
-            // Aim inside tick 90 even if only the penultimate MOVE reaches the responder.
-            const halfTick = travel / 200;
-            const sampleCount = Math.ceil((targetDx - halfTick) / 10) * 4;
-            const minimumDx = (targetDx - halfTick) * sampleCount / (sampleCount - 1);
-            const maximumDx = targetDx + halfTick;
-            if (minimumDx >= maximumDx) throw new Error("No Android drag endpoint can preserve the target tick after one missed sample");
-            requestedDx = (minimumDx + maximumDx) / 2;
-          }
+          requestedDx = Math.round(geometry().travel * 0.15);
           await app.drag(thumb, { x: requestedDx });
         }
         await waitForPosition(target, "after-drag");
