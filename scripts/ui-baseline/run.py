@@ -411,6 +411,8 @@ def steady_windows_caret():
 
 
 ANDROID_RESPONSIVE_CLIP_CASES = ("resizable-handle-dragged", "sidebar-mobile-sheet-open")
+ANDROID_RESPONSIVE_FOLLOWUP_CASES = (*ANDROID_RESPONSIVE_CLIP_CASES,
+                                    "message-scroller-opening-start", "scroll-area-touch-scrolled")
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
@@ -478,6 +480,28 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         subprocess.run(command, check=True, **options)
     else:
         command_runner(command, **options)
+
+
+def capture_android_responsive_followup(captures, device, diagnostics, junit, diagnostic_junit):
+    ordinary = [item for item in captures if item[0].state not in ANDROID_RESPONSIVE_CLIP_CASES]
+    traced = [item for item in captures if item[0].state in ANDROID_RESPONSIVE_CLIP_CASES]
+    failures = []
+    # The stock CLI traces every test in a command. Its Android host APK is
+    # shared by these commands on the same emulator and work directory.
+    for scope, cases, receipt, trace in (
+        ("ordinary", ordinary, junit, False), ("responsive-clips", traced, diagnostic_junit, True),
+    ):
+        if not cases:
+            continue
+        diagnostics.write(f"[Android follow-up {scope}]\n")
+        diagnostics.flush()
+        try:
+            capture_native("android", cases, device, diagnostics=diagnostics, junit=receipt,
+                           trace_android_responsive_clips=trace)
+        except subprocess.CalledProcessError as error:
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup("Android follow-up had failed native scopes", failures)
 
 
 def compare(reference, actual, destination, *, exact=False):
@@ -959,7 +983,7 @@ def main():
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
     parser.add_argument("--trace-android-responsive-clips", action="store_true",
-                        help="Review Android Resizable and Sidebar clips with native failure diagnostics")
+                        help="Trace Android Resizable and Sidebar, optionally alongside both P5 scroll cases")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -969,9 +993,11 @@ def main():
     args = parser.parse_args()
     if args.trace_android_responsive_clips and (
         (args.mode, args.platform, args.component) != ("review", "android", None)
-        or sorted(args.case or []) != sorted(ANDROID_RESPONSIVE_CLIP_CASES)
+        or sorted(args.case or []) not in
+        (sorted(ANDROID_RESPONSIVE_CLIP_CASES), sorted(ANDROID_RESPONSIVE_FOLLOWUP_CASES))
     ):
-        parser.error("Responsive clip tracing requires Android review of exactly Resizable and mobile Sidebar")
+        parser.error("Responsive clip tracing requires Android review of Resizable and mobile Sidebar, "
+                     "optionally with both Message Scroller and Scroll Area")
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
         (args.mode, args.platform, args.device, args.case, args.component)
@@ -1102,6 +1128,11 @@ def main():
                     if args.android_slider_probe:
                         native_interaction_passes[phase] = verify_android_slider_contact(
                             args.android_slider_probe.resolve(), slider_boot, capture_pass, output, diagnostics)
+                    elif args.trace_android_responsive_clips:
+                        diagnostic_junit = output / f"native-responsive-clips-{phase}.xml"
+                        diagnostic_junit.unlink(missing_ok=True)
+                        capture_android_responsive_followup(capture_pass, args.device, diagnostics, junit,
+                                                            diagnostic_junit.as_posix())
                     elif args.platform == "windows" and focused:
                         regular = [item for item in capture_pass if item[0].state != "input-focused"]
                         if regular:
@@ -1112,8 +1143,7 @@ def main():
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
                         capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
-                                       trace_android_combobox=trace_android_combobox,
-                                       trace_android_responsive_clips=args.trace_android_responsive_clips)
+                                       trace_android_combobox=trace_android_combobox)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")

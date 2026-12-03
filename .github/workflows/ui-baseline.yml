@@ -32,6 +32,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      android_late_followup:
+        description: Review the four Android P5 follow-up cases on the designated branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,7 +47,7 @@ concurrency:
 jobs:
   shadcn-form-reference:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      github.event_name == 'workflow_dispatch' && !inputs.android_late_followup && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -97,7 +101,7 @@ jobs:
           retention-days: 7
 
   shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_late_followup && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -128,7 +132,7 @@ jobs:
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
-      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      && !(github.event_name == 'workflow_dispatch' && !inputs.android_late_followup && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
     env:
@@ -147,6 +151,17 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the managed Android P5 follow-up dispatch
+        if: inputs.android_late_followup
+        shell: bash
+        run: |
+          ref=refs/heads/baseline-p5-android-late-followup
+          cases=message-scroller-opening-start,resizable-handle-dragged,scroll-area-touch-scrolled,sidebar-mobile-sheet-open
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "$ref" &&
+             "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" &&
+             "$SOURCE_SHA" == "$GITHUB_SHA" && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$PLATFORM" == android && "$MODE" == review && -z "$COMPONENT" &&
+             "$CASE" == "$cases" && "$DEVICE" == emulator-5554 && "$BASELINE_REVISION" =~ ^[0-9a-f]{40}$ ]]
       - name: Validate the Android Drawer diagnostic dispatch before planning
         shell: bash
         run: |
@@ -193,6 +208,7 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
+      android_late_followup: ${{ inputs.android_late_followup == true }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'

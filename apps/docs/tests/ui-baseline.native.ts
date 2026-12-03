@@ -298,6 +298,7 @@ for (const [index, fixture] of cases.entries()) {
     if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
     const responsiveClipTrace = fixture.platform === "android" && (resizable || sidebarSheet)
       && traceAndroidMountStates.includes(fixture.state) ? {
+        diagnostic: fixture.output.replace(/\.png$/, "-clip-diagnostic.png"),
         case: fixture.name, output: fixture.output, theme: fixture.theme, phase: fixture.output.split("/").at(-2),
       } : undefined;
     if (responsiveClipTrace) console.log(`Android responsive clip trace start ${JSON.stringify(responsiveClipTrace)}`);
@@ -439,17 +440,17 @@ for (const [index, fixture] of cases.entries()) {
               return { selector, error: String(probeError) };
             }
           });
-          const diagnostic = fixture.output.replace(/\.png$/, "-clip-diagnostic.png");
           console.log(`Android responsive clip trace failure ${JSON.stringify({
-            ...responsiveClipTrace, diagnostic, logicalBounds, failure: String(error),
+            ...responsiveClipTrace, logicalBounds, failure: String(error),
           })}`);
-          await app.screenshot(diagnostic).then(() => {
-            console.log(`Android responsive clip trace saved ${JSON.stringify({ ...responsiveClipTrace, diagnostic })}`);
+          await app.screenshot(responsiveClipTrace.diagnostic).then(() => {
+            console.log(`Android responsive clip trace saved ${JSON.stringify(responsiveClipTrace)}`);
           }).catch((screenshotError) => console.warn(String(screenshotError)));
         }
         throw error;
       }
-      await app.screenshot(fixture.output);
+      await app.screenshot(responsiveClipTrace?.diagnostic ?? fixture.output);
+      if (responsiveClipTrace) console.log(`Android responsive clip trace saved ${JSON.stringify(responsiveClipTrace)}`);
       if (sidebarSheet) {
         await app.press(history);
         await app.waitFor(sidebar, { state: "gone" });
