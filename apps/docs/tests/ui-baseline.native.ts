@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, settleMs, traceAndroidCollapsible, windowSize } from "./ui-baseline-cases";
+import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
 const intersectionEpsilon = 0.001;
@@ -81,10 +81,15 @@ for (const [index, fixture] of cases.entries()) {
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
-    const androidCollapsibleClipProof = traceAndroidCollapsible
+    const androidCollapsibleClipProof = traceAndroidMountStates.includes(fixture.state)
       && fixture.platform === "android" && fixture.state === "collapsible-open";
     if (androidCollapsibleClipProof) {
       console.log(`Android component trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
+    }
+    const androidComboboxClipProof = traceAndroidMountStates.includes(fixture.state)
+      && fixture.platform === "android" && fixture.state === "combobox-filtered";
+    if (androidComboboxClipProof) {
+      console.log(`Android Combobox trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
     }
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture) && !fixture.mobile ? formCanvas : windowSize),
@@ -1099,6 +1104,34 @@ for (const [index, fixture] of cases.entries()) {
           expect(app.enabled(result)).toBe(true);
         };
         assertFiltered();
+        if (androidComboboxClipProof) {
+          await app.wait(settleMs);
+          const phase = fixture.output.split("/").at(-2);
+          if (phase !== "actual" && phase !== "repeat") throw new Error("Unknown Combobox capture phase");
+          const frame = { case: fixture.name, output: fixture.output, phase, theme: fixture.theme,
+            original: fixture.output };
+          const selectors = { viewport: root, input, list, option: result, text: `${result} >> text:Nuxt.js` };
+          const regions = Object.fromEntries(Object.entries(selectors).map(([name, selector]) => {
+            const box = app.layout(selector);
+            if (!box || box.hidden || ![box.x, box.y, box.width, box.height].every(Number.isFinite)
+              || box.width <= 0 || box.height <= 0) {
+              throw new Error(`Cannot read Android Combobox ${name}: ${JSON.stringify(box)}`);
+            }
+            return [name, box];
+          }));
+          // The report independently verifies every clipping ancestor of the original frame.
+          console.log(`Android Combobox trace before frame ${JSON.stringify({ ...frame, regions })}`);
+          await app.screenshot(fixture.output);
+          console.log(`Android Combobox trace saved frame ${JSON.stringify(frame)}`);
+          assertFiltered();
+          await app.press(result);
+          await app.waitFor(list, { state: "gone" });
+          await app.waitUntil(() => app.accessibility(input)?.expanded === false && app.value(input) === "Nuxt.js");
+          console.log(`Android Combobox trace selected ${JSON.stringify({
+            ...frame, value: app.value(input), expanded: app.accessibility(input)?.expanded,
+          })}`);
+          return;
+        }
         await screenshot(input, list, result);
         assertFiltered();
         if (fixture.platform === "ios") {
