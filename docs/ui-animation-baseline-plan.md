@@ -659,5 +659,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | iOS 无应用编译的安装对照 | 用 SHA-256 固定的 NSH v0.7.0 官方模拟器开发宿主生成独立签名包。宿主原二进制 54463328 字节。同一版本 iPhone 模拟器只安装一次，限时 180 秒，保留签名、体积、安装位置、设备与错误回执。用来测量安装服务，实际带呈现层采样的宿主仍待启动 | `c88bbf4` | [安装对照](https://github.com/csdog/nsh-foundation/actions/runs/47015772410) |
 | 2026-12-03 | iOS 安装对照止于应用清单 | 原生官方宿主包签名和校验通过，实测签名后包 54784801 字节。目标模拟器 bootstatus 返回成功，耗时 118.844 秒。随后安装前应用清单查询超时，目标关机命令也超时。没有发出安装或启动，不将此次结果归因于诊断宿主内容 | `c88bbf4` | [安装前、签名与模拟器输出](https://github.com/csdog/nsh-foundation/actions/runs/47015772410/artifacts/15678330808) |
 | 2026-12-03 | Drawer 正式源码 Android Sheet 定向门禁 | 默认动画七项原生测试及 Sheet 定向原生交互通过，但 Sheet 录屏仅一个合格入场姿态，原始时间戳缺口为 188.045 毫秒，采集作业保留失败。使用原比较器离线验证其余六项均通过。冻结同一源码和基准，仅重跑 Android Sheet | `a126d3a` / `9b49bf2` | [默认动画原档](https://github.com/csdog/nsh-foundation/actions/runs/47014649406/artifacts/15677506790) · [Sheet 原门槛复验](https://github.com/csdog/nsh-foundation/actions/runs/47017714741) |
+| 2026-12-03 | iOS 安装对照固定工具链 | 首轮归档确认实际用 Xcode 16.4 操作 iOS 26.2 模拟器。下一次无编译对照在访问设备前要求 Xcode 26.2 构建 17C52、匹配的 Simulator SDK 和同一工具链的 simctl。保留原清单检查、单次限时安装和清理条件。用于观察工具链差异，尚不能归因旧的安装超时 | `1a7f53d` | [固定工具链的对照](https://github.com/csdog/nsh-foundation/actions/runs/47017868131) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
