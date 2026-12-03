@@ -136,20 +136,31 @@ for (const [index, fixture] of cases.entries()) {
           || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
         throw new Error(`Invalid Accordion client viewport: ${JSON.stringify(viewport)}`);
       }
-      const inside = (selector: string, outer: typeof viewport) => {
+      const android = fixture.platform === "android";
+      const inside = (selector: string, containers: readonly (typeof viewport)[], insideAccordion = false) => {
         const bounds = app.layout(selector);
-        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+        // For Android only, distinguish exact f32 intersection rounding from a real clip.
+        const rounding = android && insideAccordion && bounds?.clipped
+          && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height));
+        if (!bounds || bounds.hidden || (bounds.clipped && !rounding) || bounds.width <= 0 || bounds.height <= 0
           || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
-          || bounds.x < outer.x - 0.5 || bounds.y < outer.y - 0.5
-          || bounds.x + bounds.width > outer.x + outer.width + 0.5
-          || bounds.y + bounds.height > outer.y + outer.height + 0.5) {
-          throw new Error(`Accordion fixture region ${selector} is outside its container: ${JSON.stringify(bounds)}`);
+          || containers.some((outer) => rounding
+            ? bounds.x < outer.x || bounds.y < outer.y
+              || Math.fround(bounds.x + bounds.width) > Math.fround(outer.x + outer.width)
+              || Math.fround(bounds.y + bounds.height) > Math.fround(outer.y + outer.height)
+            : bounds.x < outer.x - 0.5 || bounds.y < outer.y - 0.5
+              || bounds.x + bounds.width > outer.x + outer.width + 0.5
+              || bounds.y + bounds.height > outer.y + outer.height + 0.5)) {
+          const detail = android ? { bounds, containers } : bounds;
+          throw new Error(`Accordion fixture region ${selector} is outside its container: ${JSON.stringify(detail)}`);
         }
         return bounds;
       };
-      const group = inside(subject, viewport);
-      const controls = triggers.map((trigger) => inside(trigger, group));
-      const panel = openIndex === null ? null : inside(panels[openIndex], group);
+      const group = inside(subject, [viewport]);
+      const accordion = android ? inside(`${subject} >> role:group`, [group, viewport]) : null;
+      const containers = accordion ? [accordion, group, viewport] : [group];
+      const controls = triggers.map((trigger) => inside(trigger, containers, true));
+      const panel = openIndex === null ? null : inside(panels[openIndex], containers, true);
       let answer = null;
       if (openIndex !== null && panel) {
         const answerText = openIndex === 0
@@ -159,12 +170,12 @@ for (const [index, fixture] of cases.entries()) {
             + "at your new address to confirm the change.";
         const answerSelector = `${panels[openIndex]} >> text:${answerText}`;
         await app.waitFor(answerSelector);
-        answer = inside(answerSelector, panel);
+        answer = inside(answerSelector, accordion ? [panel, ...containers] : [panel], true);
       }
       await app.screenshot(fixture.output);
       await assertState(openIndex);
       console.log(`Standalone Accordion geometry ${JSON.stringify({
-        theme: fixture.theme, state: fixture.state, viewport, group, controls, panel, answer,
+        theme: fixture.theme, state: fixture.state, viewport, group, controls, panel, answer, ...(accordion ? { accordion } : {}),
         input: fixture.mobile ? "touch" : fixture.state === "accordion-standalone-disabled" ? "keyboard,pointer" : "keyboard",
       })}`);
       return;
@@ -805,16 +816,37 @@ for (const [index, fixture] of cases.entries()) {
         const keyboard = fixture.state === "slider-keyboard-value-changed";
         const initial = disabled ? 50 : 75;
         const target = disabled ? initial : keyboard ? 76 : 90;
+        const diagnoseAndroidTouch = fixture.platform === "android" && fixture.state === "slider-touch-dragged";
         const geometry = () => {
           const track = assertVisible(rail);
           const handle = assertVisible(thumb);
           return { travel: track.width - handle.width, offset: handle.x - track.x };
         };
+        let lastPosition: ReturnType<typeof geometry> | undefined;
+        let initialPosition: ReturnType<typeof geometry> | undefined;
+        let requestedDx: number | undefined;
         const matchesPosition = (value: number) => {
-          const { travel, offset } = geometry();
+          const position = geometry();
+          if (diagnoseAndroidTouch) lastPosition = position;
+          const { travel, offset } = position;
           // NSH 0.7 exposes accessibilityValue.text, while Slider supplies a numeric now value.
           // Match the rendered thumb's position with a tolerance smaller than half a tick.
           return travel > 0 && Math.abs(offset - travel * value / 100) <= Math.min(0.75, travel / 250);
+        };
+        const waitForPosition = async (value: number, phase: "before-drag" | "after-drag") => {
+          try {
+            await app.waitUntil(() => matchesPosition(value));
+          } catch (error) {
+            if (!diagnoseAndroidTouch) throw error;
+            const evidence = {
+              expectedValue: value, initialPosition, lastPosition, requestedDx, viewport,
+              control: app.layout(`${root} >> id:slider-control`), track: app.layout(rail),
+              fill: app.layout(`${root} >> id:slider-fill`), thumb: app.layout(thumb),
+            };
+            // A diagnostic original cannot substitute for the named passing case PNG.
+            await diagnosticFrame(`slider-${phase}-unverified`);
+            throw new Error(`Android Slider ${phase}: ${JSON.stringify(evidence)}; ${String(error)}`);
+          }
         };
         await app.waitFor(thumb);
         await app.waitFor(rail);
@@ -822,15 +854,17 @@ for (const [index, fixture] of cases.entries()) {
         expect(app.accessibility(thumb)?.name).toBe(disabled ? "Disabled slider" : "Volume");
         expect(app.accessibility(thumb)?.disabled).toBe(disabled);
         expect(app.enabled(thumb)).toBe(!disabled);
-        await app.waitUntil(() => matchesPosition(initial));
+        await waitForPosition(initial, "before-drag");
+        initialPosition = lastPosition;
         if (keyboard) {
           await app.keyboard.press("tab");
           await app.keyboard.press("right");
         } else {
           // Drag sends physical input even when a disabled thumb refuses a normal press.
-          await app.drag(thumb, { x: Math.round(geometry().travel * 0.15) });
+          requestedDx = Math.round(geometry().travel * 0.15);
+          await app.drag(thumb, { x: requestedDx });
         }
-        await app.waitUntil(() => matchesPosition(target));
+        await waitForPosition(target, "after-drag");
         await screenshot(rail, thumb);
         expect(matchesPosition(target)).toBe(true);
         if (keyboard) {
