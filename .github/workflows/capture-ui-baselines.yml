@@ -387,6 +387,50 @@ jobs:
                     echo '::error::The cancellation probe requires a booted debuggable API 35 emulator.'
                     exit 1
                   fi
+                  if [[ "$GITHUB_REF" == refs/heads/baseline-android-drawer-density-preflight ]]; then
+                    (
+                      # Match Main's measured post-ready delay before root/stock setup, without APT load.
+                      hold_receipt() {
+                        local stage="$1" pid start proc avd boot_id guest_times uptime
+                        local -a fields
+                        read -r pid start < "$RUNNER_TEMP/nsh-emulator.pid" || return 1
+                        [[ "$pid" == "$emulator_pid" && "$start" == "$emulator_start" ]] || return 1
+                        read -r proc < "/proc/$pid/stat" || return 1
+                        read -r -a fields <<< "${proc##*) }"
+                        [[ "${fields[0]:-}" != Z && "${fields[19]:-}" == "$start" ]] || return 1
+                        avd=$(timeout 5 adb -s "$device" emu avd name | tr -d '\r') || return 1
+                        [[ "$avd" == $'nsh-baseline\nOK' ]] || return 1
+                        boot_id=$(timeout 5 adb -s "$device" shell cat /proc/sys/kernel/random/boot_id | tr -d '\r') || return 1
+                        guest_times=$(timeout 5 adb -s "$device" shell cat /proc/uptime | tr -d '\r') || return 1
+                        uptime=${guest_times%% *}
+                        [[ "$boot_id" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ &&
+                           "$uptime" =~ ^[0-9]+[.][0-9]+$ ]] || return 1
+                        printf '%s avd=nsh-baseline host_pid=%s host_start=%s boot_id=%s guest_uptime_s=%s\n' \
+                          "$stage" "$pid" "$start" "$boot_id" "$uptime" >&2
+                        printf '%s %s\n' "$boot_id" "$uptime"
+                      }
+                      before=$(hold_receipt before) || { echo 'Missing pre-hold emulator identity'; exit 1; }
+                      hold_start=$(python3 -c 'import time; print(time.monotonic_ns())')
+                      printf 'hold_start_ns=%s\n' "$hold_start"
+                      sleep 59
+                      hold_end=$(python3 -c 'import time; print(time.monotonic_ns())')
+                      printf 'hold_end_ns=%s\nhost_elapsed_ns=%s\n' "$hold_end" "$((hold_end - hold_start))"
+                      after=$(hold_receipt after) || { echo 'Missing post-hold emulator identity'; exit 1; }
+                      read -r boot_before uptime_before <<< "$before"
+                      read -r boot_after uptime_after <<< "$after"
+                      [[ "$boot_before" == "$boot_after" ]] || { echo 'The emulator rebooted during the hold'; exit 1; }
+                      python3 - "$hold_start" "$hold_end" "$uptime_before" "$uptime_after" <<'PY'
+          import sys
+          from decimal import Decimal
+
+          start, finish, before, after = sys.argv[1:]
+          guest_elapsed = Decimal(after) - Decimal(before)
+          print(f"guest_elapsed_s={guest_elapsed}")
+          if int(finish) - int(start) < 59_000_000_000 or guest_elapsed < 58:
+              raise SystemExit("Host or guest time did not advance through the intended 59s hold")
+          PY
+                    ) > "$probe_output/density-ready-hold.log" 2>&1
+                  fi
                   timeout 10 adb -s "$device" root
                   # wait-for-device can see the old transport before adbd restarts.
                   if ! timeout 30 bash -c '
