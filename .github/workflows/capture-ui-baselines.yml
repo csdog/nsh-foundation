@@ -440,7 +440,8 @@ jobs:
                 python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
                   --repeat --standalone-sheet --owned-desktop-only --output "$output" \
                   --owned-desktop-probe target/wgc-sheet-probe/wgc-sheet-desktop-stream.exe
-                [[ -s "$output/standalone-sheet/capture-plan.json" && -s "$output/standalone-sheet/desktop-pair.json" ]]
+                [[ -s "$output/standalone-sheet/capture-plan.json" && -s "$output/standalone-sheet/desktop-pair.json" &&
+                   -s "$output/standalone-sheet/native-test.xml" ]]
                 for slot in first repeat; do
                   for evidence in before.png open.png settled.png dd-before.png dd-open.png dd-settled.png window-handoff.json \
                     desktop-duplication/report.json desktop-duplication/layout.json desktop-duplication/polls.csv \

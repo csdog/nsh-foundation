@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import time
+from xml.etree import ElementTree
 
 from PIL import Image, ImageChops
 
@@ -137,9 +138,22 @@ def capture_trial(probe, folder, title, running, close_wait, following, display,
     with stream_log as log:
         try:
             for phase, ack in acknowledgements.items():
-                while not (folder / f"{phase}.png").is_file():
+                native_frame = folder / f"{phase}.png"
+                while True:
+                    if native_frame.is_file():
+                        if not desktop_only:
+                            break
+                        try:
+                            with Image.open(native_frame) as image:
+                                if image.format != "PNG" or image.size != CLIENT_SIZE:
+                                    raise RuntimeError("Unexpected native Sheet endpoint PNG geometry")
+                                image.verify()
+                        except (OSError, SyntaxError):
+                            pass
+                        else:
+                            break
                     if running.done() or any((other / "before.png").is_file() for other in following):
-                        raise RuntimeError(f"Native Sheet did not produce {phase}.png")
+                        raise RuntimeError(f"Native Sheet did not produce a complete {phase}.png")
                     time.sleep(0.05)
                 observed = time.perf_counter_ns()
                 try:
@@ -298,6 +312,7 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
                 capture_native, "windows", captures, None, motion=True, diagnostics=diagnostics,
                 window_size=dict(zip(("width", "height"), CLIENT_SIZE)),
                 command_runner=foreground_runner if standalone_sheet else runner,
+                junit=(output / "native-test.xml") if desktop_only else None,
             )
             for i, (label, close_wait, folder) in enumerate(trials):
                 following = [item[2] for item in trials[i + 1:]]
@@ -328,6 +343,17 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
                 results.append((label, folder, rows))
             running.result()
         if desktop_only:
+            junit = ElementTree.parse(output / "native-test.xml").getroot()
+            expected_suite = ".nsh/ui-baseline-native.test.ts"
+            expected_names = {f"{case.name}-{theme}-motion" for case, _, theme, _ in captures}
+            counts = {"tests": str(len(expected_names)), "failures": "0", "errors": "0", "skipped": "0"}
+            if (junit.tag != "testsuites" or junit.get("name") != "nsh test" or len(junit) != 1
+                    or junit[0].tag != "testsuite" or junit[0].get("name", "").replace("\\", "/") != expected_suite
+                    or any(node.get(key) != value for node in (junit, junit[0]) for key, value in counts.items())
+                    or len(junit[0]) != len(expected_names) or {test.get("name") for test in junit[0]} != expected_names
+                    or any(test.tag != "testcase" or test.get("classname") != junit[0].get("name")
+                           or len(test) or (test.text or "").strip() for test in junit[0])):
+                raise RuntimeError("DD-only Sheet pair requires two exact passing native test receipts")
             qualified = compare_desktop_pair(output, results)
             if errors or not qualified:
                 raise RuntimeError("DD-only Sheet pair is unverified. Read desktop-pair.json and native receipts.")
