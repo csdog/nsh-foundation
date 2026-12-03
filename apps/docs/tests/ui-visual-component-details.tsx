@@ -39,7 +39,7 @@ const examples = {
   "spinner-payment-reduced": () => <SpinnerExample />,
   "table-footer-initial": () => <GalleryVariant variant="variant_table_footer" />,
   "typography-heading-two": () => <GalleryVariant variant="variant_typography_h2" />,
-  "navigation-menu-icon-panel-open": () => <NavigationMenuExample />,
+  "navigation-menu-getting-started-open": () => <NavigationMenuExample />,
   "resizable-handle-dragged": () => <GalleryVariant variant="variant_resizable_handle" />,
   "sidebar-icon-rail-collapsed": () => <SidebarExample />,
   "sidebar-mobile-sheet-open": () => <SidebarExample />,

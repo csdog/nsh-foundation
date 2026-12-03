@@ -207,7 +207,7 @@ for (const [index, fixture] of cases.entries()) {
       : standaloneContextMenu ? "context-menu" : touchContextMenu ? "context-menu-touch"
       : standaloneHoverCard ? "hover-card" : newOverlay;
     const detailTargets = componentDetails[fixture.state];
-    const navigationMenu = fixture.state === "navigation-menu-icon-panel-open";
+    const navigationMenu = fixture.state === "navigation-menu-getting-started-open";
     const resizable = fixture.state === "resizable-handle-dragged";
     const sidebarRail = fixture.state === "sidebar-icon-rail-collapsed";
     const sidebarSheet = fixture.state === "sidebar-mobile-sheet-open";
@@ -306,7 +306,7 @@ for (const [index, fixture] of cases.entries()) {
       const history = `${sidebar} >> role:button[History]`;
       if (navigationMenu) {
         const rail = `${root} >> id:navigation-menu-list`;
-        const trigger = `${rail} >> role:button[With Icon]`;
+        const trigger = `${rail} >> role:button[Getting started]`;
         const popup = "id:navigation-menu-viewport";
         await app.waitFor(trigger);
         expect(app.accessibility(trigger)?.expanded).toBe(false);
@@ -314,19 +314,19 @@ for (const [index, fixture] of cases.entries()) {
         if (fixture.mobile) {
           await app.press(trigger);
         } else {
-          // At the compact width the two triggers are Getting started and With Icon.
           expect(app.shows(`${rail} >> role:button[Components]`)).toBe(false);
           await app.keyboard.press("tab");
-          await app.keyboard.press("right");
-          await app.keyboard.press("down");
+          // Activate the trigger without focusing a link and showing its destination hint.
+          await app.keyboard.press("enter");
         }
         await app.waitUntil(() => app.accessibility(trigger)?.expanded === true);
-        const links = ["Backlog", "To Do", "Done"].map((name) => `${popup} >> role:link[${name}]`);
+        const links = ["Introduction", "Installation", "Typography"].map((name) => `${popup} >> role:link[${name}]`);
         for (const link of links) await app.waitFor(link);
         await app.wait(settleMs);
         const anchor = inside(rail);
         const panel = inside(popup);
-        expect(app.accessibility(popup)?.name).toBe("With Icon");
+        expect(app.accessibility(popup)?.name).toBe("Getting started");
+        expect(app.shows("text:https://ui.shadcn.com")).toBe(false);
         expect(panel.y >= anchor.y + anchor.height - 0.5).toBe(true);
         expect(app.count(`${popup} >> role:link`)).toBe(3);
         for (const link of links) inside(link, panel);

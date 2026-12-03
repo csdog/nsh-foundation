@@ -795,7 +795,7 @@ def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=Non
 NATIVE_STANDALONE_STATES = {
     "aspect-ratio-landscape", "avatar-initials", "empty-projects",
     "spinner-payment-reduced", "table-footer-initial", "typography-heading-two",
-    "navigation-menu-icon-panel-open", "resizable-handle-dragged",
+    "navigation-menu-getting-started-open", "resizable-handle-dragged",
     "sidebar-icon-rail-collapsed", "sidebar-mobile-sheet-open",
     "button-group-compact", "item-outline-initial", "label-terms-unchecked",
     "native-select-status-placeholder", "pagination-page-two", "skeleton-person-static",
