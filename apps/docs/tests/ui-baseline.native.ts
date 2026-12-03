@@ -25,6 +25,8 @@ for (const [index, fixture] of cases.entries()) {
     const buttonDisabled = fixture.state === "button-disabled";
     const dropdownMenuEdge = fixture.state === "dropdown-menu-edge";
     const selectAligned = fixture.state === "select-aligned";
+    const dialogFocusRestored = fixture.state === "dialog-standalone-focus-restored";
+    const standaloneDialog = fixture.state === "dialog-standalone-open" || dialogFocusRestored;
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
     const linuxInput = fixture.platform === "linux" && inputValidation;
     const iosInput = fixture.platform === "ios" && inputValidation;
@@ -35,15 +37,17 @@ for (const [index, fixture] of cases.entries()) {
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
     const formState = basicInput || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "switch-focus", "switch-disabled"].includes(fixture.state);
-    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
+    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
+      || standaloneDialog;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
+      : standaloneDialog ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
-      ...(formState && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || standaloneDialog) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
@@ -51,7 +55,7 @@ for (const [index, fixture] of cases.entries()) {
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
-          ...(linuxBasicInput ? { linuxInput: "true" } : {}) } },
+          ...(linuxBasicInput ? { linuxInput: "true" } : {}), ...(standaloneDialog ? { scenario: "dialog" } : {}) } },
       } : {}),
     });
     const frame = async (phase: string) => {
@@ -288,6 +292,58 @@ for (const [index, fixture] of cases.entries()) {
       });
       await app.keyboard.press("escape");
       await app.waitFor(list, { state: "gone" });
+      return;
+    }
+    if (standaloneDialog) {
+      const root = `id:visual-overlay-dialog-${fixture.theme}`;
+      const trigger = `${root} >> id:profile-dialog-trigger`;
+      const dialog = "role:dialog[Edit profile]";
+      const panel = "id:dialog-panel";
+      const name = `${dialog} >> label:Name`;
+      const username = `${dialog} >> label:Username`;
+      const cancel = `${dialog} >> role:button[Cancel]`;
+      await app.waitFor(trigger);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || (!fixture.mobile && (Math.abs(viewport.width - formCanvas.width) > 0.5
+          || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
+        throw new Error(`Unexpected standalone Dialog viewport: ${JSON.stringify(viewport)}`);
+      }
+      const assertVisible = (selector: string) => {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
+          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
+          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
+          throw new Error(`Expected ${selector} fully inside the Dialog viewport: ${JSON.stringify({ bounds, viewport })}`);
+        }
+      };
+      await app.press(trigger);
+      await app.waitFor(name);
+      await app.waitFor(username);
+      expect(app.value(name)).toBe("Pedro Duarte");
+      expect(app.value(username)).toBe("@peduarte");
+      if (dialogFocusRestored) {
+        await app.waitFor(`${dialog} >> id:dialog-corner-close`);
+        await app.keyboard.press("shift+tab");
+        await app.keyboard.press("enter");
+        await app.waitFor(dialog, { state: "gone" });
+        await app.waitFor(trigger);
+        await app.wait(settleMs);
+        assertVisible(trigger);
+        await app.screenshot(fixture.output);
+        // Enter without another Tab proves the trigger recovered keyboard focus.
+        await app.keyboard.press("enter");
+        await app.waitFor(name);
+      } else {
+        await app.wait(settleMs);
+        for (const selector of [panel, name, username, `${dialog} >> role:button[Save changes]`, cancel]) {
+          assertVisible(selector);
+        }
+        await app.screenshot(fixture.output);
+      }
+      await app.press(cancel);
+      await app.waitFor(dialog, { state: "gone" });
       return;
     }
     if (formState) {

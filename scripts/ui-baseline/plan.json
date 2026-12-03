@@ -30,6 +30,8 @@
     {"name": "popover-edge", "component": "popover", "variant": "alignments", "state": "open", "preview": "Align", "full_page": true},
     {"name": "dialog-open", "component": "dialog", "variant": "default", "preview": "Dialog demo", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "dialog-close-focused", "component": "dialog", "variant": "default", "preview": "Dialog demo", "platforms": ["linux", "windows"]},
+    {"name": "dialog-standalone-open", "component": "dialog", "variant": "default", "state": "open", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "dialog-standalone-focus-restored", "component": "dialog", "variant": "default", "state": "keyboard-focused", "platforms": ["linux", "windows"]},
     {"name": "dropdown-menu-open", "component": "dropdown-menu", "variant": "default", "preview": "Dropdown Menu demo", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "dropdown-menu-edge", "component": "dropdown-menu", "variant": "basic", "platforms": ["linux", "windows"]},
     {"name": "checkbox-checked", "component": "checkbox", "variant": "default", "preview": "Checkbox demo", "platforms": ["linux", "windows", "android", "ios"]},
