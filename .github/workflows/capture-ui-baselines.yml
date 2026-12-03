@@ -334,7 +334,9 @@ jobs:
             uname -a
             nsh --version
             timeout 5 adb version
-            timeout 5 "$ANDROID_HOME/emulator/emulator" -version
+            if [[ -r "$ANDROID_HOME/emulator/source.properties" ]]; then
+              sed -n '/^Pkg.Revision[[:space:]]*=/p' "$ANDROID_HOME/emulator/source.properties"
+            fi
             timeout 5 adb -s emulator-5554 shell -T getprop ro.build.fingerprint
             timeout 5 adb -s emulator-5554 shell -T wm size
             timeout 5 adb -s emulator-5554 shell -T wm density
