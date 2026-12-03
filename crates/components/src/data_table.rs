@@ -445,10 +445,12 @@ impl<T: 'static> IntoElement for DataTable<T> {
                     .border(px(1.0))
                     .border_color(move || theme().border)
                     .overflow_hidden()
+                    .test_id("data-table-clip")
                     .child(
                         scroll()
                             .horizontal()
                             .w_full()
+                            .test_id("data-table-viewport")
                             .on_layout(move |bounds: &Bounds<Points>| {
                                 width.set(bounds.size.width.0)
                             })

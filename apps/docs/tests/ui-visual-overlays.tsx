@@ -62,12 +62,14 @@ function KeyboardFixture({ scenario }: { scenario: "menubar" | "scroll-area" }) 
 const examples = {
   "alert-dialog": () => <AlertDialogExample />,
   "context-menu": () => <ContextMenuFixture />,
+  "context-menu-touch": () => <GalleryVariant variant="variant_context_menu_basic" />,
   dialog: () => <DialogExample />,
   "hover-card": () => <HoverCardFixture />,
   "dropdown-submenu": () => <GalleryVariant variant="variant_dropdown_menu_submenu" />,
   "select-alignment": () => <GalleryVariant variant="variant_select_align_item_with_trigger" />,
   menubar: () => <KeyboardFixture scenario="menubar" />,
   "scroll-area": () => <KeyboardFixture scenario="scroll-area" />,
+  "scroll-area-touch": () => <GalleryVariant variant="baseline_scroll_area_touch" />,
   "sheet-no-close-button": () => <GalleryVariant variant="variant_sheet_no_close_button" />,
   toast: () => <ToastExample />,
   tooltip: () => <TooltipFixture />,
@@ -81,7 +83,7 @@ setColorScheme(host.params.theme === "light" || host.params.theme === "dark" ? h
 mount(() => (
   <View class={leadingSubmenu
     ? "flex-1 items-start justify-center bg-background p-4 pl-12 text-foreground"
-    : scenario === "context-menu" || scenario === "menubar"
+    : scenario === "context-menu" || scenario === "context-menu-touch" || scenario === "menubar"
       ? "flex-1 items-center justify-start bg-background p-4 text-foreground"
       : "flex-1 items-center justify-center bg-background p-4 text-foreground"}
     testID={`visual-overlay-${scenario}-${colorScheme()}`}>

@@ -54,6 +54,10 @@ const DAILY: [(u32, u32); 30] = [
 ];
 
 pub fn demo() -> impl IntoElement {
+    interactive_card()
+}
+
+pub(crate) fn interactive_card() -> Card {
     let selected = signal(0);
     let rows = DAILY
         .iter()
@@ -117,7 +121,7 @@ pub fn demo() -> impl IntoElement {
     .grid()
     .axis(9)
     .tooltip(ChartIndicator::Dot);
-    Card::new().spacing(0.0).content(CardContent::new(
+    let content = CardContent::new(
         view()
             .child(
                 view()
@@ -143,7 +147,8 @@ pub fn demo() -> impl IntoElement {
                     .child(controls),
             )
             .child(view().px_3().pt_4().child(visitors)),
-    ))
+    );
+    Card::new().spacing(0.0).content(content)
 }
 
 pub fn basic() -> impl IntoElement {

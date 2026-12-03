@@ -1,10 +1,38 @@
 import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
+import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 
 const formCanvas = { width: 384, height: 480 };
-const intersectionEpsilon = 0.001;
+// The actual Sidebar demo needs width >= 768 for its desktop rail and a 500-point frame.
+const sidebarRailCanvas = { width: 800, height: 560 };
+const questionnaireChoices = ["Relevant source files", "Existing tests", "Architecture documentation", "Recent commit history"]
+  .map((label) => `role:checkbox[${label}]`);
+
+const interactiveComponentDetails: Readonly<Record<string, readonly string[]>> = {
+  "chart-mobile-series": ["text:Bar Chart - Interactive", "role:button[Desktop]", "role:button[Mobile]",
+    "label:Daily page views"],
+  "direction-arabic-rtl": ["role:button[English]", "role:button[العربية]", "text:Current direction: rtl",
+    "text:تسجيل الدخول إلى حسابك", "id:card-rtl-sign-up"],
+  "message-scroller-opening-start": ["text:Opening Position", "id:message-scroller-viewport",
+    "role:button[start]", "role:button[end]", "role:button[last-anchor]"],
+  "questionnaire-multiple-selected": ["role:progressbar[Questionnaire progress]", "id:questionnaire-item",
+    ...questionnaireChoices, "role:button[Share context]"],
+};
 
 const componentDetails: Readonly<Record<string, readonly string[]>> = {
+  "field-input-initial": ["text:Username", "label:Username",
+    "text:Choose a unique username for your account.", "text:Password", "label:Password",
+    "text:Use at least 8 characters."],
+  "code-block-line-numbers": ["text:1", 'text:"name": "chat",', 'text:"build": "next build"', "text:8"],
+  "data-table-page-two": ["role:button[Previous]", "role:button[Next]",
+    "role:table[Invoices] >> role:row >> nth=1 >> text:INV-003",
+    "role:table[Invoices] >> role:row >> nth=0 >> text:Invoice",
+    "role:table[Invoices] >> role:row >> nth=0 >> text:Status",
+    "role:table[Invoices] >> role:row >> nth=1 >> text:Overdue", "text:0 of 3 row(s) selected."],
+  "calendar-booked-date": ["role:button[2025-03-14]", "role:button[2025-03-15]", "text:March", "text:2025",
+    "role:button[Previous month]", "role:button[Next month]"],
+  "date-picker-input-selected": ["text:Subscription Date", "label:Subscription Date",
+    "id:date-picker-input"],
   "alert-destructive": ["text:Payment failed",
     "text:Your payment could not be processed. Please check your payment method and try again."],
   "badge-variants": ["text:Default", "text:Secondary", "text:Destructive", "text:Outline", "text:Ghost"],
@@ -16,11 +44,135 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
   "kbd-demo": ["text:⌘", "text:⇧", "text:⌥", "text:⌃", "text:Ctrl", "text:+", "text:B"],
   "separator-demo": ["text:shadcn/ui", "text:The Foundation for your Design System", "id:separator-horizontal",
     "text:A set of beautifully designed components that you can customize, extend, and build on."],
+  "button-group-compact": ["role:button[Archive]", "role:button[Report]", "role:button[Snooze]",
+    "role:button[More Options]"],
+  "item-outline-initial": ["text:Basic Item", "text:A simple item with title and description.",
+    "role:button[Action]", "role:link[Your profile has been verified.]"],
+  "label-terms-unchecked": ["role:checkbox[Accept terms and conditions]", "text:Accept terms and conditions"],
+  "native-select-status-placeholder": ["id:native-select-trigger", "id:native-select-value", "id:native-select-chevron"],
+  "pagination-page-two": ["role:button[Go to previous page]", "role:button[Page 1]", "role:button[Page 2]",
+    "role:button[Page 3]", "role:button[Go to next page]"],
+  "skeleton-person-static": [0, 1, 2].map((index) => `id:skeleton-placeholder >> nth=${index}`),
+  ...interactiveComponentDetails,
+  "attachment-upload-cancelled": ["text:selected-file.pdf", "text:Ready to upload", "text:market-research.pdf",
+    "text:Processing document", "text:financial-model.xlsx", "text:Upload failed · File exceeds 25 MB",
+    "role:button[Retry upload]", "text:uploaded-report.pdf", "text:Uploaded · 1.8 MB"],
+  "bubble-opposite-alignment": [
+    "text:This bubble is aligned to the start. This is the default alignment.",
+    "text:This bubble is aligned to the end. Use this for user messages.",
+  ],
+  "marker-variants": ["text:A default marker for inline notes.", "text:A separator marker",
+    "text:A border marker for row boundaries."],
+  "message-header-footer": ["id:message-header >> text:Olivia", "text:I already checked the logs.",
+    "text:Send the report to the team. Ping @shadcn if you need help.",
+    "id:message-footer >> text:Read", "id:message-footer >> text:Yesterday"],
+  "trace-disclosure-open": ["id:trace-trigger", "id:trace-disclosure >> text:$ node --version",
+    "id:trace-disclosure >> text:v24.18.0"],
+  "aspect-ratio-landscape": ["id:aspect-demo"],
+  "avatar-initials": ["role:image[Ada Lovelace]", "text:AL"],
+  "empty-projects": ["text:No Projects Yet",
+    "text:You haven't created any projects yet. Get started by creating your first project.",
+    "role:button[Create Project]", "role:button[Import Project]", "text:Learn More"],
+  "spinner-payment-reduced": ["role:progressbar[Loading]", "text:Processing payment...", "text:$100.00"],
+  "table-footer-initial": ["id:table-viewport", "text:Invoice", "text:Status", "text:Method",
+    "text:INV001", "text:INV002", "text:INV003", "id:table-footer >> text:Total",
+    "text:A list of your recent invoices."],
+  "typography-heading-two": ["id:typography-heading", "text:The People of the Kingdom"],
 };
 
-function hasF32IntersectionRounding(origin: number, size: number) {
-  const reconstructed = Math.fround(Math.fround(origin + size) - origin);
-  return reconstructed !== size && Math.abs(reconstructed - size) <= intersectionEpsilon;
+async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>>, state: string, root: string) {
+  switch (state) {
+    case "chart-mobile-series": {
+      const desktop = `${root} >> role:button[Desktop]`;
+      const mobile = `${root} >> role:button[Mobile]`;
+      await app.waitFor(desktop);
+      await app.waitFor(mobile);
+      await app.waitUntil(() => app.accessibility(desktop)?.selected === true);
+      expect(app.accessibility(mobile)?.selected).toBe(false);
+      await app.press(mobile);
+      await app.waitUntil(() => app.accessibility(desktop)?.selected === false
+        && app.accessibility(mobile)?.selected === true);
+      return;
+    }
+    case "direction-arabic-rtl": {
+      const english = `${root} >> role:button[English]`;
+      const arabic = `${root} >> role:button[العربية]`;
+      const card = `${root} >> id:card-rtl`;
+      const action = `${card} >> id:card-rtl-sign-up`;
+      const actionOn = (side: "left" | "right") => {
+        const surface = app.layout(card);
+        const button = app.layout(action);
+        if (!surface || !button || surface.width <= 0 || button.width <= 0) {
+          return false;
+        }
+        const midpoint = surface.x + surface.width / 2;
+        const center = button.x + button.width / 2;
+        return side === "left" ? center < midpoint : center > midpoint;
+      };
+      await app.waitUntil(() => app.accessibility(arabic)?.selected === true);
+      await app.press(english);
+      await app.waitFor(`${root} >> text:Current direction: ltr`);
+      await app.waitFor(`${card} >> text:Login to your account`);
+      expect(app.accessibility(english)?.selected).toBe(true);
+      await app.waitUntil(() => actionOn("right"));
+      await app.press(arabic);
+      await app.waitFor(`${root} >> text:Current direction: rtl`);
+      await app.waitFor(`${card} >> text:تسجيل الدخول إلى حسابك`);
+      expect(app.accessibility(arabic)?.selected).toBe(true);
+      await app.waitUntil(() => actionOn("left"));
+      return;
+    }
+    case "message-scroller-opening-start": {
+      const viewport = `${root} >> id:message-scroller-viewport`;
+      const first = `${viewport} >> text:We're seeing activation dip after workspace creation. Can you help me find the likely step?`;
+      const last = `${viewport} >> text:What's the risk if we delay the invite prompt?`;
+      const start = `${root} >> role:button[start]`;
+      const lastAnchor = `${root} >> role:button[last-anchor]`;
+      const fullyVisible = (selector: string) => {
+        const row = app.layout(selector);
+        const port = app.layout(viewport);
+        return Boolean(row && port && !row.hidden && !row.clipped && row.width > 0 && row.height > 0
+          && row.y >= port.y - 0.5 && row.y + row.height <= port.y + port.height + 0.5);
+      };
+      const outsideViewport = (selector: string) => {
+        const row = app.layout(selector);
+        const port = app.layout(viewport);
+        return Boolean(row && port && row.height > 0
+          && (row.y + row.height <= port.y + 0.5 || row.y >= port.y + port.height - 0.5));
+      };
+      const goToStart = async () => {
+        await app.press(start);
+        await app.waitUntil(() => app.accessibility(start)?.pressed === "true"
+          && app.accessibility(lastAnchor)?.pressed === "false"
+          && fullyVisible(first) && outsideViewport(last));
+      };
+      await app.waitFor(viewport);
+      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true");
+
+      // Select a different mode first so last-anchor is a real state change.
+      await goToStart();
+      await app.press(lastAnchor);
+      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true"
+        && app.accessibility(start)?.pressed === "false"
+        && fullyVisible(last) && outsideViewport(first));
+      await goToStart();
+      return;
+    }
+    case "questionnaire-multiple-selected": {
+      const choices = questionnaireChoices.map((choice) => `${root} >> ${choice}`);
+      for (const choice of choices) {
+        await app.waitFor(choice);
+        expect(app.accessibility(choice)?.checked).toBe("false");
+      }
+      for (const choice of choices.slice(1, 3)) {
+        await app.press(choice);
+        await app.waitUntil(() => app.accessibility(choice)?.checked === "true");
+      }
+      expect(choices.map((choice) => app.accessibility(choice)?.checked)).toEqual(["false", "true", "true", "false"]);
+      expect(app.enabled(`${root} >> role:button[Share context]`)).toBe(true);
+      expect(app.shows(`${root} >> id:questionnaire-response`)).toBe(false);
+    }
+  }
 }
 
 const drawerArchiveStatus = (name: string) => fetch(`asset:/.nsh/ui-motion-archive-${name}.txt`,
@@ -52,17 +204,28 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneTooltip = keyboardTooltip || fixture.state === "tooltip-standalone-hover-open";
     const standaloneAlertDialog = fixture.state === "alert-dialog-standalone-open";
     const standaloneContextMenu = fixture.state === "context-menu-standalone-open";
-    const standaloneHoverCard = fixture.state === "hover-card-standalone-open";
+    const touchContextMenu = fixture.state === "context-menu-touch-open";
+    const touchHoverCard = fixture.state === "hover-card-touch-open";
+    const standaloneHoverCard = fixture.state === "hover-card-standalone-open" || touchHoverCard;
     const standaloneSheet = fixture.state === "sheet-no-close-button-open";
     const standaloneScroll = fixture.state === "scroll-area-keyboard-scrolled";
-    const standaloneMenubar = fixture.state === "menubar-keyboard-open";
+    const touchScroll = fixture.state === "scroll-area-touch-scrolled";
+    const touchMenubar = fixture.state === "menubar-touch-open";
+    const standaloneMenubar = fixture.state === "menubar-keyboard-open" || touchMenubar;
     const standaloneToast = fixture.state === "toast-visible";
     const newOverlay = standaloneSheet ? "sheet-no-close-button" : standaloneScroll ? "scroll-area"
-      : standaloneMenubar ? "menubar" : standaloneToast ? "toast" : undefined;
+      : touchScroll ? "scroll-area-touch" : standaloneMenubar ? "menubar" : standaloneToast ? "toast" : undefined;
     const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
       : standaloneTooltip ? "tooltip" : standaloneAlertDialog ? "alert-dialog"
-      : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : newOverlay;
+      : standaloneContextMenu ? "context-menu" : touchContextMenu ? "context-menu-touch"
+      : standaloneHoverCard ? "hover-card" : newOverlay;
     const detailTargets = componentDetails[fixture.state];
+    const navigationMenu = fixture.state === "navigation-menu-getting-started-open";
+    const resizable = fixture.state === "resizable-handle-dragged";
+    const sidebarRail = fixture.state === "sidebar-icon-rail-collapsed";
+    const sidebarSheet = fixture.state === "sidebar-mobile-sheet-open";
+    const responsiveDetails = navigationMenu || resizable || sidebarRail || sidebarSheet;
+    const desktopCanvas = sidebarRail ? sidebarRailCanvas : formCanvas;
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
@@ -78,7 +241,8 @@ for (const [index, fixture] of cases.entries()) {
     const linuxTextarea = fixture.platform === "linux" && invalidTextarea;
     const radioGroup = fixture.state === "radio-group-compact" || fixture.state === "radio-group-disabled";
     const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
-    const searchInputState = ["input-group-search-submitted", "input-otp-controlled-edited",
+    const touchCommand = fixture.state === "command-touch-filtered";
+    const searchInputState = touchCommand || ["input-group-search-submitted", "input-otp-controlled-edited",
       "combobox-filtered", "command-filtered"].includes(fixture.state);
     const iosSearch = fixture.platform === "ios" && fixture.state === "input-group-search-submitted";
     const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
@@ -86,13 +250,13 @@ for (const [index, fixture] of cases.entries()) {
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
       "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
-      || accordionFixture || detailTargets !== undefined
+      || accordionFixture || detailTargets !== undefined || responsiveDetails
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : accordionFixture ? "../apps/docs/tests/ui-visual-accordion.tsx"
-      : detailTargets ? "../apps/docs/tests/ui-visual-component-details.tsx"
+      : detailTargets || responsiveDetails ? "../apps/docs/tests/ui-visual-component-details.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
@@ -114,25 +278,176 @@ for (const [index, fixture] of cases.entries()) {
     } : undefined;
     if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
     const app = await open(entry, {
-      ...((formState || overlayScenario || accordionFixture || detailTargets) && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails) && !fixture.mobile
+        ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
-        || nestedCarouselMotion || drawerCancel)
+      ...(touchScroll || (fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
+        || nestedCarouselMotion || drawerCancel))
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
-        host: { params: { theme: fixture.theme, ...(formState || detailTargets ? { state: fixture.state } : {}),
+        host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
+    if (responsiveDetails) {
+      const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
+      const pointerCorner = `${root} >> id:visual-details-pointer-corner`;
+      await app.waitFor(root);
+      if (!fixture.mobile) await app.hover(pointerCorner);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)
+        || (!fixture.mobile && (Math.abs(viewport.width - desktopCanvas.width) > 0.5
+          || Math.abs(viewport.height - desktopCanvas.height) > 0.5))) {
+        throw new Error(`Invalid responsive component fixture viewport: ${JSON.stringify(viewport)}`);
+      }
+      const inside = (selector: string, container = viewport) => {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+          || bounds.x < container.x - 0.5 || bounds.y < container.y - 0.5
+          || bounds.x + bounds.width > container.x + container.width + 0.5
+          || bounds.y + bounds.height > container.y + container.height + 0.5) {
+          throw new Error(`Expected ${selector} inside its responsive fixture: ${JSON.stringify({ bounds, container })}`);
+        }
+        return bounds;
+      };
+      const sidebar = "role:dialog[Workspace sidebar]";
+      const history = `${sidebar} >> role:button[History]`;
+      if (navigationMenu) {
+        const rail = `${root} >> id:navigation-menu-list`;
+        const trigger = `${rail} >> role:button[Getting started]`;
+        const popup = "id:navigation-menu-viewport";
+        await app.waitFor(trigger);
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        expect(app.shows(popup)).toBe(false);
+        if (fixture.mobile) {
+          await app.press(trigger);
+        } else {
+          expect(app.shows(`${rail} >> role:button[Components]`)).toBe(false);
+          await app.keyboard.press("tab");
+          // Activate the trigger without focusing a link and showing its destination hint.
+          await app.keyboard.press("enter");
+        }
+        await app.waitUntil(() => app.accessibility(trigger)?.expanded === true);
+        const links = ["Introduction", "Installation", "Typography"].map((name) => `${popup} >> role:link[${name}]`);
+        for (const link of links) await app.waitFor(link);
+        await app.wait(settleMs);
+        const anchor = inside(rail);
+        const panel = inside(popup);
+        expect(app.accessibility(popup)?.name).toBe("Getting started");
+        expect(app.shows("text:https://ui.shadcn.com")).toBe(false);
+        expect(panel.y >= anchor.y + anchor.height - 0.5).toBe(true);
+        expect(app.count(`${popup} >> role:link`)).toBe(3);
+        for (const link of links) inside(link, panel);
+      } else if (resizable) {
+        const group = `${root} >> id:resizable-group`;
+        const divider = `${group} >> role:adjustable[Resize sidebar and content]`;
+        const first = `${group} >> id:resizable-panel >> nth=0`;
+        const second = `${group} >> id:resizable-panel >> nth=1`;
+        await app.waitFor(divider);
+        expect(app.accessibility(divider)?.value).toBe("25%");
+        const left = inside(first);
+        const right = inside(second);
+        const dx = 56;
+        await app.drag(divider, { x: dx });
+        await app.waitUntil(() => {
+          const panel = app.layout(first);
+          return !!panel && Math.abs(panel.width - left.width - dx) <= 2;
+        });
+        if (!fixture.mobile) await app.hover(pointerCorner);
+        await app.wait(settleMs);
+        expect(Math.abs(inside(first).width - left.width - dx) <= 2).toBe(true);
+        expect(Math.abs(inside(second).width - right.width + dx) <= 2).toBe(true);
+        expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
+        inside(divider);
+        inside(`${first} >> text:Sidebar`, inside(first));
+        inside(`${second} >> text:Content`, inside(second));
+      } else {
+        const trigger = `${root} >> role:button[Toggle Sidebar]`;
+        await app.waitFor(trigger);
+        if (sidebarRail) {
+          const gap = `${root} >> id:sidebar-gap`;
+          const panel = `${root} >> id:sidebar-panel`;
+          const historyLink = `${panel} >> role:button[History]`;
+          await app.waitFor(historyLink);
+          expect(app.accessibility(trigger)?.expanded).toBe(true);
+          expect(Math.abs(inside(gap).width - 256) <= 0.5).toBe(true);
+          await app.press(trigger);
+          await app.waitFor(historyLink, { state: "gone" });
+          await app.waitUntil(() => app.accessibility(trigger)?.expanded === false);
+          await app.hover(pointerCorner);
+          await app.wait(settleMs);
+          expect(Math.abs(inside(gap).width - 48) <= 0.5).toBe(true);
+          expect(Math.abs(inside(panel).width - 48) <= 0.5).toBe(true);
+          inside(`${panel} >> role:button[Playground]`, inside(panel));
+          expect(app.shows(sidebar)).toBe(false);
+        } else {
+          expect(app.accessibility(trigger)?.expanded).toBe(false);
+          expect(app.shows(`${root} >> id:sidebar-panel`)).toBe(false);
+          await app.press(trigger);
+          await app.waitFor(history);
+          await app.wait(settleMs);
+          const panel = inside(`${sidebar} >> id:sheet-panel`);
+          expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
+          expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
+          inside(history, panel);
+        }
+      }
+      await app.screenshot(fixture.output);
+      if (sidebarSheet) {
+        await app.press(history);
+        await app.waitFor(sidebar, { state: "gone" });
+        await app.waitFor(`${root} >> text:History`);
+      }
+      return;
+    }
     if (detailTargets) {
       const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
       await app.waitFor(root);
-      if (!fixture.mobile) await app.hover(`${root} >> id:visual-details-pointer-corner`);
+      if (Object.hasOwn(interactiveComponentDetails, fixture.state)) {
+        await interactWithComponentDetails(app, fixture.state, root);
+      } else if (fixture.state === "attachment-upload-cancelled") {
+        const uploading = `${root} >> text:design-system.zip`;
+        const cancel = `${root} >> role:button[Cancel upload]`;
+        await app.waitFor(uploading);
+        await app.waitFor(`${root} >> text:Uploading · 64%`);
+        await app.waitFor(cancel);
+        await app.press(cancel);
+        await app.waitFor(uploading, { state: "gone" });
+        await app.waitFor(cancel, { state: "gone" });
+      } else if (fixture.state === "trace-disclosure-open") {
+        const trigger = `${root} >> id:trace-trigger`;
+        const disclosure = `${root} >> id:trace-disclosure`;
+        await app.waitFor(trigger);
+        await app.waitUntil(() => app.accessibility(trigger)?.expanded === false);
+        expect(app.shows(`${disclosure} >> text:v24.18.0`)).toBe(false);
+        await app.press(trigger);
+        await app.waitUntil(() => app.accessibility(trigger)?.expanded === true);
+        await app.waitFor(disclosure);
+      }
+      const pointerCorner = `${root} >> id:visual-details-pointer-corner`;
+      if (!fixture.mobile) await app.hover(pointerCorner);
       const selectors = detailTargets.map((target) => `${root} >> ${target}`);
+      if (fixture.state === "data-table-page-two") {
+        const first = `${root} >> text:INV-001`;
+        const second = `${root} >> text:INV-002`;
+        const [previous, next, third] = selectors;
+        await app.waitFor(first);
+        await app.waitFor(second);
+        await app.waitFor(next);
+        expect(app.enabled(previous)).toBe(false);
+        expect(app.shows(third)).toBe(false);
+        await app.press(next);
+        await app.waitFor(third);
+        await app.waitFor(first, { state: "gone" });
+        await app.waitFor(second, { state: "gone" });
+        if (!fixture.mobile) await app.hover(pointerCorner);
+      }
       for (const selector of selectors) await app.waitFor(selector);
       await app.wait(settleMs);
 
@@ -144,20 +459,125 @@ for (const [index, fixture] of cases.entries()) {
         throw new Error(`Invalid component fixture viewport: ${JSON.stringify(viewport)}`);
       }
       const regions: Record<string, typeof viewport> = { viewport };
+      const visibleBounds = [];
       for (const [index, selector] of selectors.entries()) {
         const bounds = app.layout(selector);
-        // Only Android Small Card can defer an exact f32 discrepancy to
-        // the report's full mounted rounded-clip proof.
-        const awaitingProof = cardFrame && bounds?.clipped
+        const rounds = bounds?.clipped
           && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height));
-        if (!bounds || bounds.hidden || (bounds.clipped && !awaitingProof) || bounds.width <= 0 || bounds.height <= 0
+        // Android Small Card still requires the report's original rounded mount proof.
+        // Definitions for the other fixtures are limited to measurable clipping hosts.
+        const needsClipProof = fixture.platform === "android"
+          && requiresAndroidDetailClipProof(fixture.state, detailTargets[index], Boolean(rounds));
+        const provenClip = bounds && needsClipProof
+          && androidDetailIsInsideClips(app, root, fixture.state, detailTargets[index], viewport, bounds);
+        if (!bounds || bounds.hidden || (bounds.clipped && !(rounds && (cardFrame || provenClip)))
+          || (needsClipProof && !provenClip) || bounds.width <= 0 || bounds.height <= 0
           || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
           || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
           || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
           throw new Error(`Expected ${selector} fully visible in the component fixture: ${JSON.stringify({ bounds, viewport })}`);
         }
+        visibleBounds.push(bounds);
         if (cardFrame) regions[detailTargets[index]] = bounds;
+      }
+      if (fixture.state === "field-input-initial") {
+        expect(app.value(selectors[1])).toBe("");
+        expect(app.value(selectors[4])).toBe("");
+      } else if (fixture.state === "code-block-line-numbers") {
+        const [first, name, build, last] = visibleBounds;
+        if (!(first.y < name.y && name.y < build.y && build.y < last.y)) {
+          throw new Error("Expected first and last line numbers around the rendered Code Block content");
+        }
+      } else if (fixture.state === "data-table-page-two") {
+        const [previous, next] = selectors;
+        const table = `${root} >> role:table[Invoices]`;
+        expect(app.accessibility(table)?.name).toBe("Invoices");
+        expect(app.count(`${table} >> role:row`)).toBe(2);
+        expect(app.enabled(previous)).toBe(true);
+        expect(app.enabled(next)).toBe(false);
+      } else if (fixture.state === "calendar-booked-date") {
+        const [selected, booked] = selectors;
+        expect(app.accessibility(selected)?.selected).toBe(true);
+        expect(app.enabled(booked)).toBe(false);
+      } else if (fixture.state === "date-picker-input-selected") {
+        expect(app.value(selectors[1])).toBe("June 01, 2025");
+        expect(app.accessibility(selectors[2])?.expanded).toBe(false);
+        expect(app.shows("role:dialog[Calendar]")).toBe(false);
+      } else if (fixture.state === "button-group-compact") {
+        expect(viewport.width < 640).toBe(true);
+        expect(app.shows(`${root} >> role:button[Go Back]`)).toBe(false);
+        expect(app.shows("role:menu")).toBe(false);
+      } else if (fixture.state === "label-terms-unchecked") {
+        expect(app.accessibility(selectors[0])?.checked).toBe("false");
+      } else if (fixture.state === "native-select-status-placeholder") {
+        expect(app.accessibility(selectors[0])?.expanded).toBe(false);
+        expect(app.enabled(selectors[0])).toBe(true);
+        expect(app.shows(`${root} >> text:Select status`)).toBe(true);
+        expect(app.shows("role:listbox")).toBe(false);
+      } else if (fixture.state === "pagination-page-two") {
+        expect(viewport.width < 640).toBe(true);
+        expect(app.shows(`${root} >> text:Previous`)).toBe(false);
+        expect(app.shows(`${root} >> text:Next`)).toBe(false);
+        expect(app.enabled(selectors[0])).toBe(true);
+        expect(app.enabled(selectors[4])).toBe(true);
+      } else if (fixture.state === "skeleton-person-static") {
+        expect(app.count(`${root} >> id:skeleton-placeholder`)).toBe(3);
+        for (const [index, [width, height]] of [[48, 48], [250, 16], [200, 16]].entries()) {
+          const bounds = visibleBounds[index];
+          if (Math.abs(bounds.width - width) > 0.5 || Math.abs(bounds.height - height) > 0.5) {
+            throw new Error(`Expected complete Skeleton placeholder ${index + 1}: ${JSON.stringify(bounds)}`);
+          }
+        }
+      }
+      if (fixture.state === "attachment-upload-cancelled") {
+        expect(app.shows(`${root} >> text:Uploading · 64%`)).toBe(false);
+        expect(app.enabled(`${root} >> role:button[Retry upload]`)).toBe(true);
+      } else if (fixture.state === "bubble-opposite-alignment") {
+        const [start, end] = visibleBounds;
+        expect(start.x < end.x).toBe(true);
+        expect(start.x + start.width < end.x + end.width).toBe(true);
+        expect(start.y + start.height <= end.y + 0.5).toBe(true);
+      } else if (fixture.state === "marker-variants") {
+        const [inline, separator, border] = visibleBounds;
+        expect(inline.y + inline.height <= separator.y + 0.5).toBe(true);
+        expect(separator.y + separator.height <= border.y + 0.5).toBe(true);
+      } else if (fixture.state === "message-header-footer") {
+        const [header, received, sent, read, time] = visibleBounds;
+        expect(header.y + header.height <= received.y + 0.5).toBe(true);
+        expect(received.y + received.height <= sent.y + 0.5).toBe(true);
+        expect(sent.y + sent.height <= read.y + 0.5).toBe(true);
+        expect(Math.abs(read.y - time.y) <= 0.5 && read.x + read.width <= time.x + 0.5).toBe(true);
+      } else if (fixture.state === "trace-disclosure-open") {
+        const [trigger, command, version] = visibleBounds;
+        expect(trigger.y + trigger.height <= command.y + 0.5).toBe(true);
+        expect(command.y + command.height <= version.y + 0.5).toBe(true);
+        expect(app.accessibility(selectors[0])?.expanded).toBe(true);
+      } else if (fixture.state === "aspect-ratio-landscape") {
+        const [frame] = visibleBounds;
+        if (frame.width > 384.5 || Math.abs(frame.height - frame.width * 9 / 16) > 1) {
+          throw new Error(`Expected the complete 16:9 photo frame: ${JSON.stringify(frame)}`);
+        }
+      } else if (fixture.state === "avatar-initials") {
+        const [avatar] = visibleBounds;
+        expect(avatar.width).toBe(32);
+        expect(avatar.height).toBe(32);
+      } else if (fixture.state === "empty-projects") {
+        expect(app.enabled(selectors[2])).toBe(true);
+        expect(app.enabled(selectors[3])).toBe(true);
+      } else if (fixture.state === "spinner-payment-reduced") {
+        const [spinner] = visibleBounds;
+        expect(spinner.width).toBe(16);
+        expect(spinner.height).toBe(16);
+        expect(app.count(`${root} >> role:progressbar`)).toBe(1);
+      } else if (fixture.state === "table-footer-initial") {
+        // Keep the real narrow table viewport. The rightmost amount is horizontally scrollable.
+        const table = `${root} >> id:table`;
+        expect(app.accessibility(table)?.name).toBe("Recent invoices");
+        expect(app.count(`${table} >> id:table-body >> role:row`)).toBe(3);
+        expect(app.count(`${table} >> id:table-footer >> role:cell`)).toBe(2);
+      } else if (fixture.state === "typography-heading-two") {
+        expect(app.accessibility(selectors[0])?.level).toBe(2);
       }
       if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
       await app.screenshot(fixture.output);
@@ -657,7 +1077,7 @@ for (const [index, fixture] of cases.entries()) {
       await app.waitFor(dialog, { state: "gone" });
       return;
     }
-    if (standaloneAlertDialog || standaloneContextMenu || standaloneHoverCard || newOverlay) {
+    if (standaloneAlertDialog || standaloneContextMenu || touchContextMenu || standaloneHoverCard || newOverlay) {
       const root = `id:visual-overlay-${overlayScenario}-${fixture.theme}`;
       await app.waitFor(root);
       const viewport = app.layout(root);
@@ -731,6 +1151,38 @@ for (const [index, fixture] of cases.entries()) {
         return;
       }
 
+      if (touchScroll) {
+        const scroll = `${root} >> id:scroll-area-viewport`;
+        const first = `${scroll} >> id:scroll-area-tag-7`;
+        const last = `${scroll} >> id:scroll-area-tag-1`;
+        const atEdge = (selector: string, edge: "top" | "bottom") => {
+          const row = app.layout(selector);
+          const port = app.layout(scroll);
+          if (!row || !port || row.hidden || row.height <= 0) return false;
+          const inset = edge === "top" ? row.y - port.y : port.y + port.height - row.y - row.height;
+          return Math.abs(inset - 12) <= 1;
+        };
+        await app.waitFor(scroll);
+        await app.waitFor(first);
+        const port = inside(scroll);
+        inside(`${first} >> text:v1.2.0-beta.7`, inside(first, port));
+        expect(atEdge(first, "top")).toBe(true);
+        expect(atEdge(last, "bottom")).toBe(false);
+        // The drag starts in the viewport center and ends inside it.
+        const travel = Math.floor(port.height / 2) - 16;
+        await app.drag(scroll, { y: -travel });
+        await app.waitUntil(() => atEdge(last, "bottom"));
+        await app.wait(settleMs);
+        inside(`${last} >> text:v1.2.0-beta.1`, inside(last, inside(scroll)));
+        expect(atEdge(last, "bottom")).toBe(true);
+        expect(atEdge(first, "top")).toBe(false);
+        await app.screenshot(fixture.output);
+        await app.drag(scroll, { y: travel });
+        await app.waitUntil(() => atEdge(first, "top"));
+        inside(first, inside(scroll));
+        return;
+      }
+
       if (standaloneScroll) {
         const scroll = `${root} >> id:scroll-area-viewport`;
         const first = `${scroll} >> text:v1.2.0-beta.50`;
@@ -767,17 +1219,30 @@ for (const [index, fixture] of cases.entries()) {
         const print = `${menu} >> role:menuitem[Print...]`;
         const result = `${root} >> text:Selected in this preview: Print...`;
         await app.waitFor(file);
-        await focusWithTab();
+        if (!touchMenubar) await focusWithTab();
         expect(app.shows(menu)).toBe(false);
-        await app.keyboard.press("down");
+        if (touchMenubar) {
+          expect(app.accessibility(file)?.expanded).toBe(false);
+          await app.press(file);
+        } else {
+          await app.keyboard.press("down");
+        }
         await app.waitFor(first);
         await app.wait(settleMs);
+        if (touchMenubar) expect(app.accessibility(file)?.expanded).toBe(true);
         inside(file, inside(bar));
         const popup = inside(menu);
         for (const item of [first, `${menu} >> role:menuitem[New Window]`, disabled,
           `${menu} >> role:menuitem[Share]`, print]) inside(item, popup);
         expect(app.enabled(disabled)).toBe(false);
         await app.screenshot(fixture.output);
+        if (touchMenubar) {
+          await app.press(print);
+          await app.waitFor(menu, { state: "gone" });
+          await app.waitFor(result);
+          expect(app.accessibility(file)?.expanded).toBe(false);
+          return;
+        }
         await app.keyboard.press("escape");
         await app.waitFor(menu, { state: "gone" });
         await app.waitFor(keyboardFocused);
@@ -865,6 +1330,28 @@ for (const [index, fixture] of cases.entries()) {
         return;
       }
 
+      if (touchContextMenu) {
+        const trigger = `${root} >> id:context-menu-basic`;
+        const menu = "role:menu";
+        const back = `${menu} >> role:menuitem[Back]`;
+        const forward = `${menu} >> role:menuitem[Forward]`;
+        await app.waitFor(trigger);
+        inside(`${trigger} >> text:Long press here`, inside(trigger));
+        expect(app.shows(menu)).toBe(false);
+        // This performs a native held finger and advances the app timer while held.
+        await app.longPress(trigger);
+        await app.waitFor(back);
+        await app.wait(settleMs);
+        const popup = inside(menu);
+        for (const item of [back, forward, `${menu} >> role:menuitem[Reload]`]) inside(item, popup);
+        expect(app.enabled(forward)).toBe(false);
+        await app.screenshot(fixture.output);
+        await app.press(back);
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(`${root} >> text:Selected in this preview: Back`);
+        return;
+      }
+
       if (standaloneContextMenu) {
         const trigger = `${root} >> id:context-menu-demo`;
         const focused = `${root} >> id:context-menu-trigger-focused`;
@@ -927,22 +1414,35 @@ for (const [index, fixture] of cases.entries()) {
       const panel = "id:hover-card-panel";
       const title = `${panel} >> text:@nextjs`;
       await app.waitFor(trigger);
-      await app.hover(away);
-      if (app.shows(focused)) {
-        await app.keyboard.press("shift+tab");
-        await app.waitFor(focused, { state: "gone" });
+      if (touchHoverCard) {
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        expect(app.shows(panel)).toBe(false);
+        await app.press(trigger);
+      } else {
+        await app.hover(away);
+        if (app.shows(focused)) {
+          await app.keyboard.press("shift+tab");
+          await app.waitFor(focused, { state: "gone" });
+        }
+        await app.waitFor(panel, { state: "gone" });
+        await app.hover(trigger);
       }
-      await app.waitFor(panel, { state: "gone" });
-      await app.hover(trigger);
       await app.waitFor(title);
       await app.wait(settleMs);
-      expect(app.shows(focused)).toBe(false);
+      if (touchHoverCard) expect(app.accessibility(trigger)?.expanded).toBe(true);
+      else expect(app.shows(focused)).toBe(false);
       inside(trigger);
       const card = inside(panel);
       inside(title, card);
       inside(`${panel} >> text:The React Framework – created and maintained by @vercel.`, card);
       inside(`${panel} >> text:Joined December 2021`, card);
       await app.screenshot(fixture.output);
+      if (touchHoverCard) {
+        await app.press(trigger);
+        await app.waitFor(panel, { state: "gone" });
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        return;
+      }
 
       await app.hover(panel);
       await app.wait(settleMs);
@@ -1102,29 +1602,68 @@ for (const [index, fixture] of cases.entries()) {
       if (fixture.state === "input-group-search-submitted") {
         const button = `${root} >> role:button[Search]`;
         const result = `${root} >> text:Search preview · 4189`;
-        await app.waitFor(button);
-        const input = editableField("Search");
-        expect(app.value(input)).toBe("");
-        await app.type(input, "4189");
-        await app.waitUntil(() => app.value(input) === "4189");
-        if (iosSearch) await app.waitUntil(() => app.accessibility(root)?.label === "Search field focused");
-        expect(app.shows(result)).toBe(false);
-        if (fixture.mobile) await app.press(button);
-        else await app.submit(input);
-        await app.waitFor(result);
-        if (iosSearch) {
-          const scene = app.layout(root);
-          if (!scene || scene.hidden || scene.clipped || scene.x !== 0 || !Number.isFinite(scene.width)
-            || scene.width <= 16 || !Number.isFinite(scene.height) || scene.height <= 0) {
-            throw new Error(`Invalid iOS Search background for keyboard dismissal: ${JSON.stringify(scene)}`);
+        const focusScope = `${root} >> id:search-preview-focus-scope`;
+        const dismiss = `${root} >> id:search-dismiss-keyboard`;
+        const focusLabel = () => app.accessibility(focusScope)?.label;
+        const dismissal = () => app.accessibility(dismiss)?.label;
+        const searchEvidence = (phase: string) => {
+          console.log(`Standalone iOS Search dismissal ${JSON.stringify({
+            frame: fixture.output.split("/").slice(-2).join("/"), phase,
+            focus: focusLabel(), dismiss: dismissal(), target: app.layout(dismiss),
+          })}`);
+        };
+        try {
+          await app.waitFor(button);
+          const input = editableField("Search");
+          expect(app.value(input)).toBe("");
+          await app.type(input, "4189");
+          await app.waitUntil(() => app.value(input) === "4189");
+          if (iosSearch) await app.waitUntil(() => focusLabel() === "Search preview focused");
+          expect(app.shows(result)).toBe(false);
+          if (fixture.mobile) await app.press(button);
+          else await app.submit(input);
+          await app.waitFor(result);
+          if (iosSearch) {
+            const scene = app.layout(root);
+            if (!scene || scene.hidden || scene.clipped || scene.x !== 0 || scene.y !== 0
+              || ![scene.width, scene.height].every(Number.isFinite) || scene.width <= 0 || scene.height <= 0) {
+              throw new Error(`Invalid iOS Search fixture viewport: ${JSON.stringify(scene)}`);
+            }
+            await app.waitFor(dismiss);
+            const target = assertVisible(dismiss, scene);
+            const preview = assertVisible(focusScope, scene);
+            if (![target.x, target.y, target.width, target.height, preview.y].every(Number.isFinite)
+              || target.x < 20 || target.y < 64 || target.x + target.width > scene.width - 20
+              || target.y + target.height > preview.y) {
+              throw new Error(`iOS Search dismissal target is outside the safe blank area: ${JSON.stringify({ scene, target, preview })}`);
+            }
+            expect(focusLabel()).toBe("Search preview focused");
+            expect(dismissal()?.startsWith("Search dismiss requests 0, keyboard height ")).toBe(true);
+            searchEvidence("before");
+            await app.press(dismiss);
+            await app.waitUntil(() => dismissal()?.startsWith("Search dismiss requests 1, keyboard height ") ?? false);
+            await app.waitUntil(() => focusLabel() === "Search preview unfocused"
+              && dismissal() === "Search dismiss requests 1, keyboard height 0");
+            searchEvidence("after");
           }
-          await app.press(root, { position: { x: 8, y: scene.height / 2 } });
-          await app.waitUntil(() => app.accessibility(root)?.label === "Search field unfocused");
+          await screenshot(input, button, result);
+          if (iosSearch) {
+            expect(focusLabel()).toBe("Search preview unfocused");
+            expect(dismissal()).toBe("Search dismiss requests 1, keyboard height 0");
+          }
+          expect(app.value(input)).toBe("4189");
+          expect(app.shows(result)).toBe(true);
+        } catch (error) {
+          if (iosSearch) {
+            try {
+              searchEvidence("failed");
+            } catch (probeError) {
+              console.log(`iOS Search dismissal receipt unavailable: ${String(probeError)}`);
+            }
+            await diagnosticFrame("search-ios-dismissal-failed");
+          }
+          throw error;
         }
-        await screenshot(input, button, result);
-        if (iosSearch) expect(app.accessibility(root)?.label).toBe("Search field unfocused");
-        expect(app.value(input)).toBe("4189");
-        expect(app.shows(result)).toBe(true);
         return;
       }
       if (fixture.state === "input-otp-controlled-edited") {
@@ -1224,26 +1763,55 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitUntil(() => app.value(input) === "Nuxt.js");
         return;
       }
-      if (fixture.state === "command-filtered") {
+      if (fixture.state === "command-filtered" || touchCommand) {
+        const query = touchCommand ? "Calendar" : "smile";
         const list = `${root} >> role:listbox[Command search]`;
         const disabled = `${list} >> role:option[Calculator]`;
-        const result = `${list} >> role:option[Search Emoji]`;
-        const selected = `${root} >> text:Selected: emoji`;
+        const result = `${list} >> role:option[${touchCommand ? "Calendar" : "Search Emoji"}]`;
+        const selected = `${root} >> text:Selected: ${touchCommand ? "calendar" : "emoji"}`;
         await app.waitFor(disabled);
         expect(app.enabled(disabled)).toBe(false);
         expect(app.shows(selected)).toBe(false);
         const input = editableField("Command search");
-        await app.type(input, "smile");
+        await app.type(input, query);
         await app.waitFor(result);
+        if (touchCommand) await app.waitUntil(() => app.count(`${list} >> role:option`) === 1);
         const assertFiltered = () => {
-          expect(app.value(input)).toBe("smile");
+          expect(app.value(input)).toBe(query);
           expect(app.count(`${list} >> role:option`)).toBe(1);
           expect(app.enabled(result)).toBe(true);
         };
         assertFiltered();
+        const dismiss = `${root} >> id:command-touch-dismiss-keyboard`;
+        const keyboard = () => app.accessibility(dismiss)?.label;
+        const keyboardHidden = "Command keyboard unfocused, height 0, dismissals 1";
+        if (touchCommand) {
+          const keyboardFocused = /^Command keyboard focused, height [0-9]+(?:\.[0-9]+)?, dismissals 0$/;
+          await app.waitUntil(() => keyboardFocused.test(keyboard() ?? ""));
+          const scene = app.layout(root);
+          if (!scene || scene.hidden || scene.clipped || scene.width <= 0 || scene.height <= 0) {
+            throw new Error(`Invalid mobile Command fixture viewport: ${JSON.stringify(scene)}`);
+          }
+          const target = assertVisible(dismiss, scene);
+          const palette = assertVisible(`${root} >> id:command-touch-palette`, scene);
+          if (![target.x, target.y, target.width, target.height, palette.y].every(Number.isFinite)
+            || target.x < scene.x + 20 || target.y < scene.y + 64
+            || target.x + target.width > scene.x + scene.width - 20 || target.y + target.height > palette.y) {
+            throw new Error(`Invalid mobile Command keyboard dismissal target: ${JSON.stringify({ scene, target, palette })}`);
+          }
+          await app.press(dismiss);
+          await app.waitUntil(() => keyboard() === keyboardHidden);
+          assertFiltered();
+        }
         await screenshot(input, list, result);
         assertFiltered();
-        await app.keyboard.press("enter");
+        if (touchCommand) {
+          expect(keyboard()).toBe(keyboardHidden);
+          expect(app.shows(selected)).toBe(false);
+          await app.press(result);
+        } else {
+          await app.keyboard.press("enter");
+        }
         await app.waitFor(selected);
         return;
       }

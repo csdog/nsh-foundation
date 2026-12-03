@@ -1,5 +1,6 @@
 """Plan a component review and stage its validated screenshot updates."""
 
+import argparse
 from fnmatch import fnmatchcase
 import json
 import os
@@ -207,5 +208,79 @@ def publish():
     subprocess.run(["git", "add", "--", *paths], check=True)
 
 
+def verify_plan():
+    """Derive one verification batch per platform from an approved static baseline diff."""
+    from run import ANDROID_SLIDER_DRAG, git, revision
+
+    parser = argparse.ArgumentParser(prog="publish.py verify-plan")
+    parser.add_argument("baselines", type=Path)
+    parser.add_argument("previous")
+    parser.add_argument("approved")
+    args = parser.parse_args(sys.argv[2:])
+    if not all(SHA.fullmatch(value) for value in (args.previous, args.approved)):
+        parser.error("Previous and approved baseline revisions must be full commit SHAs")
+    previous = revision(args.baselines, args.previous)
+    approved = revision(args.baselines, args.approved)
+    git(args.baselines, "merge-base", "--is-ancestor", previous, approved)
+    diff = git(args.baselines, "diff", "--name-status", "--no-renames", "--diff-filter=AMDT", "-z",
+               previous, approved, "--", *PLATFORMS).split("\0")
+    changed = dict(zip(diff[1::2], diff[::2]))
+    runner = Path(__file__).with_name("run.py")
+    batches = []
+    for platform in PLATFORMS:
+        pictures = {name for name in changed if name.startswith(f"{platform}/") and name.endswith(".png")}
+        if not pictures:
+            continue
+        cases = json.loads(subprocess.check_output([
+            sys.executable, runner, "list", "--platform", platform, "--case", "*",
+        ]))
+        selected = {}
+        removed_legacy = set()
+        legacy_aliases = set()
+        for case in cases:
+            layouts = [
+                static_baseline_paths(platform, case["component"], f"{case['name']}-{profile}-{theme}.png")
+                for profile in case["profiles"] for theme in case["themes"]
+            ]
+            paths = {str(grouped) for grouped, _ in layouts}
+            aliases = {str(legacy) for _, legacy in layouts}
+            old_paths = {alias for alias in aliases if changed.get(alias) == "D"}
+            if paths & pictures or old_paths:
+                selected[case["name"]] = paths
+                removed_legacy.update(old_paths)
+                legacy_aliases.update(aliases)
+
+        verifying = set().union(*selected.values())
+        unknown = pictures - verifying - removed_legacy
+        if unknown:
+            parser.error("Unplanned or ungrouped static PNGs: " + ", ".join(sorted(unknown)))
+        stored = {}
+        for entry in git(args.baselines, "ls-tree", "-rz", approved, "--", platform).split("\0"):
+            if entry:
+                info, path = entry.split("\t", 1)
+                stored[path] = info
+        duplicates = legacy_aliases & stored.keys()
+        if duplicates:
+            parser.error("Legacy paths still duplicate grouped static PNGs: " + ", ".join(sorted(duplicates)))
+        missing = {path for path in verifying
+                   if not stored.get(path, "").startswith(("100644 blob ", "100755 blob "))}
+        if missing:
+            parser.error("Missing approved profiles or themes: " + ", ".join(sorted(missing)))
+
+        ordinary = sorted(selected)
+        scopes = [(ordinary, "")]
+        if platform == "android" and ANDROID_SLIDER_DRAG in selected:
+            ordinary.remove(ANDROID_SLIDER_DRAG)
+            scopes.append(([ANDROID_SLIDER_DRAG], "emulator-5554"))
+        for names, device in scopes:
+            if names:
+                paths = set().union(*(selected[name] for name in names))
+                batches.append({
+                    "platform": platform, "case": ",".join(names), "device": device,
+                    "changed_images": len(paths & pictures), "verify_images": len(paths),
+                })
+    print(json.dumps({"baseline": approved, "batches": batches}, indent=2))
+
+
 if __name__ == "__main__":
-    {"plan": plan, "publish": publish}[sys.argv[1]]()
+    {"plan": plan, "publish": publish, "verify-plan": verify_plan}[sys.argv[1]]()

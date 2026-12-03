@@ -448,6 +448,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
     )
     entry = folder / "ui-baseline-native.test.ts"
     shutil.copyfile(ROOT / "apps/docs/tests/ui-baseline.native.ts", entry)
+    visibility = "ui-baseline-detail-visibility.ts"
+    shutil.copyfile(ROOT / "apps/docs/tests" / visibility, folder / visibility)
     bash = os.environ.get("NSH_BASELINE_BASH", "bash")
     command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
     if device:
@@ -793,6 +795,17 @@ def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=Non
 
 
 NATIVE_STANDALONE_STATES = {
+    "aspect-ratio-landscape", "avatar-initials", "empty-projects",
+    "spinner-payment-reduced", "table-footer-initial", "typography-heading-two",
+    "navigation-menu-getting-started-open", "resizable-handle-dragged",
+    "sidebar-icon-rail-collapsed", "sidebar-mobile-sheet-open",
+    "button-group-compact", "item-outline-initial", "label-terms-unchecked",
+    "native-select-status-placeholder", "pagination-page-two", "skeleton-person-static",
+    "chart-mobile-series", "direction-arabic-rtl", "message-scroller-opening-start", "questionnaire-multiple-selected",
+    "attachment-upload-cancelled", "bubble-opposite-alignment", "marker-variants",
+    "message-header-footer", "trace-disclosure-open",
+    "field-input-initial", "code-block-line-numbers", "data-table-page-two",
+    "calendar-booked-date", "date-picker-input-selected",
     "alert-destructive", "badge-variants", "breadcrumb-basic", "card-small", "kbd-demo", "separator-demo",
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
@@ -802,11 +815,14 @@ NATIVE_STANDALONE_STATES = {
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
     "collapsible-open", "toggle-group-bold", "progress-label",
     "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered", "command-filtered",
+    "command-touch-filtered",
     "sheet-no-close-button-open", "scroll-area-keyboard-scrolled", "menubar-keyboard-open", "toast-visible",
+    "scroll-area-touch-scrolled", "context-menu-touch-open", "menubar-touch-open", "hover-card-touch-open",
 }
 ANDROID_SLIDER_DRAG = "slider-touch-dragged"
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
 NATIVE_STANDALONE_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
+SIDEBAR_RAIL_DESKTOP_SIZE = (800, 560)
 
 
 def verify_android_slider_contact(probe, boot, captures, output, diagnostics):
@@ -872,9 +888,11 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                 path = paths.get(kind)
                 if path and path.is_file():
                     with Image.open(path) as image:
-                        if (kind in ("actual", "repeat") and case.state in NATIVE_STANDALONE_STATES
-                                and (image.format != "PNG" or image.size != NATIVE_STANDALONE_PNG_SIZES[platform])):
-                            raise ValueError(f"Expected an original {platform} {case.label} fixture PNG for {kind}")
+                        if kind in ("actual", "repeat") and case.state in NATIVE_STANDALONE_STATES:
+                            size = (SIDEBAR_RAIL_DESKTOP_SIZE if case.state == "sidebar-icon-rail-collapsed"
+                                    and platform in ("linux", "windows") else NATIVE_STANDALONE_PNG_SIZES[platform])
+                            if image.format != "PNG" or image.size != size:
+                                raise ValueError(f"Expected an original {platform} {case.label} fixture PNG for {kind}")
                         image.verify()
             if case.state == "collapsible-open" and platform != "web":
                 log = output / "capture.log"

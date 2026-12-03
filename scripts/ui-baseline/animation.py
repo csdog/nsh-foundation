@@ -52,6 +52,13 @@ CASES = {
         "switch-reduced": ("before", "on", "settled"),
     },
 }
+
+ANDROID_DRAWER_CANCEL_CHECKPOINTS = {
+    "drawer-cancel": ("before", "held-display", "settled"),
+    "drawer-cancel-up": ("before", "held-display", "settled"),
+    "drawer-cancel-no-move": ("before", "held-display", "settled"),
+}
+
 # An initial review can record these components before a reference exists.
 # Automatic verification enrolls them per platform when their PNGs are published.
 OPTIONAL_COMPONENTS = {platform: {"sheet"} for platform in CASES}
@@ -380,6 +387,10 @@ def index(root, provenance=""):
             "| 平台 | 用例 | 检查点 |", "| --- | --- | --- |"]
     pages = []
     for platform, cases in CASES.items():
+        if platform == "android":
+            cases = {**cases, **ANDROID_DRAWER_CANCEL_CHECKPOINTS}
+        elif platform == "windows":
+            cases = {**cases, **WINDOWS_SHEET_CLOSE}
         for case, phases in cases.items():
             folder = path / platform / case
             if not all((folder / f"{phase}.png").is_file() for phase in phases):

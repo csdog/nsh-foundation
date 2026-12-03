@@ -587,6 +587,7 @@ impl CodeBlockContent {
             } else {
                 scroll()
                     .horizontal()
+                    .test_id("code-block-horizontal-viewport")
                     .focusable(focusable && max_height.is_none())
                     .child(rows)
                     .into_element()
