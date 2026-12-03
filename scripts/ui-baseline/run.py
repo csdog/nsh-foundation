@@ -705,6 +705,7 @@ NATIVE_STANDALONE_STATES = {
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
     "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
+    "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
 }
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
 NATIVE_STANDALONE_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
@@ -843,8 +844,9 @@ def main():
             f"web/{case.name}-{profile}-{theme}.png" in stored_files for profile in profiles for theme in themes)]
     else:
         defaults = PLAN["native_defaults"] + (PLAN["mobile_defaults"] if mobile else [])
+        component_cases = {fixture["name"] for fixture in PLAN["alignment_cases"]} if args.component else set()
         stored_files = baseline_files(args, baseline_commit)
-        selected = [case for case in all_cases if case.name in defaults or (
+        selected = [case for case in all_cases if case.name in defaults or case.name in component_cases or (
             case.component in alignment and (args.mode == "list" or args.component or any(
                 f"{args.platform}/{case.name}-{profile}-{theme}.png" in stored_files
                 for profile in profiles for theme in themes)))]

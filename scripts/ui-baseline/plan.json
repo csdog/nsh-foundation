@@ -20,6 +20,9 @@
   ],
   "alignment_components": ["button", "tabs", "popover", "dialog", "dropdown-menu", "checkbox", "input", "select", "switch"],
   "alignment_cases": [
+    {"name": "accordion-standalone-expanded", "component": "accordion", "variant": "disabled", "state": "expanded", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "accordion-standalone-collapsed", "component": "accordion", "variant": "disabled", "state": "collapsed", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "accordion-standalone-disabled", "component": "accordion", "variant": "disabled", "state": "disabled-activation-ignored", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "tooltip-standalone-hover-open", "component": "tooltip", "variant": "default", "state": "open", "platforms": ["linux", "windows"]},
     {"name": "tooltip-standalone-keyboard-open", "component": "tooltip", "variant": "default", "state": "keyboard-focused", "platforms": ["linux", "windows"]},
     {"name": "switch-focus", "component": "switch", "variant": "default", "state": "keyboard-focused", "preview": "Switch demo", "platforms": ["linux", "windows"]},
