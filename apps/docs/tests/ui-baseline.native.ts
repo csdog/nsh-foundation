@@ -491,6 +491,22 @@ for (const [index, fixture] of cases.entries()) {
     if (detailTargets) {
       const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
       await app.waitFor(root);
+      if (fixture.platform === "windows" && fixture.theme === "light" && !fixture.motion
+        && (fixture.state === "chart-mobile-series" || fixture.state === "trace-disclosure-open")) {
+        // Give both independent launches an explicit native relayout before the fixture interaction.
+        // The captured client area still uses the regular fixture dimensions.
+        const window = app.window("main");
+        const width = (expected: number) => {
+          const state = window.state();
+          return state?.visible === true && !state.minimized && state.scaleFactor === 1
+            && state.contentBounds.size.width === expected && state.contentBounds.size.height === formCanvas.height
+            && app.layout(root)?.width === expected;
+        };
+        await app.setViewport(formCanvas.width + 2, formCanvas.height);
+        await app.waitUntil(() => width(formCanvas.width + 2));
+        await app.setViewport(formCanvas.width, formCanvas.height);
+        await app.waitUntil(() => width(formCanvas.width));
+      }
       if (Object.hasOwn(interactiveComponentDetails, fixture.state)) {
         await interactWithComponentDetails(app, fixture.state, root, androidMessageScroller);
       } else if (fixture.state === "attachment-upload-cancelled") {
