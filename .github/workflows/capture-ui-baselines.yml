@@ -440,7 +440,7 @@ jobs:
                   --repeat --standalone-sheet --output "$output"
                 [[ -s "$output/standalone-sheet/capture-plan.json" ]]
                 for slot in first repeat; do
-                  for evidence in before.png open.png settled.png closing.png wgc-boundaries.csv \
+                  for evidence in before.png open.png settled.png closing.png wgc-boundaries.csv window-handoff.json \
                     opening-frames.bgra.gz opening-pts.csv closing-frames.bgra.gz closing-pts.csv; do
                     path="$output/standalone-sheet/$slot/sheet-close/$evidence"
                     [[ -s "$path" ]] || { echo "::error::Missing standalone Windows Sheet evidence $path"; exit 1; }

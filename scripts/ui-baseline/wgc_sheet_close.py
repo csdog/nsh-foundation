@@ -6,6 +6,7 @@ import csv
 from dataclasses import replace
 from functools import partial
 import gzip
+from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
@@ -77,10 +78,58 @@ def clear_acknowledgements(close_wait):
         ack.unlink(missing_ok=True)
 
 
-def capture_trial(probe, folder, title, running, close_wait, following, display, owned_jobs):
+def owned_foreground_sheet(job):
+    """Find the single active client through the already-owned native test Job."""
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32", use_last_error=True)
+
+    def bind(name, result, *arguments):
+        function = getattr(user, name)
+        function.argtypes, function.restype = arguments, result
+        return function
+
+    hwnd_type = wintypes.HWND
+    foreground = bind("GetForegroundWindow", hwnd_type)
+    class_name = bind("GetClassNameW", ctypes.c_int, hwnd_type, wintypes.LPWSTR, ctypes.c_int)
+    title = bind("GetWindowTextW", ctypes.c_int, hwnd_type, wintypes.LPWSTR, ctypes.c_int)
+    visible = bind("IsWindowVisible", wintypes.BOOL, hwnd_type)
+    minimized = bind("IsIconic", wintypes.BOOL, hwnd_type)
+    dpi = bind("GetDpiForWindow", wintypes.UINT, hwnd_type)
+    client = bind("GetClientRect", wintypes.BOOL, hwnd_type, ctypes.POINTER(wintypes.RECT))
+    deadline = time.monotonic() + 5
+    last = "no foreground window"
+    while time.monotonic() < deadline:
+        hwnd = foreground()
+        pid = wintypes.DWORD()
+        if hwnd and job.window_pid(hwnd, ctypes.byref(pid)) and job.owns_window(pid.value, hwnd):
+            kind = ctypes.create_unicode_buffer(64)
+            bounds = wintypes.RECT()
+            class_name(hwnd, kind, len(kind))
+            size = None
+            if client(hwnd, ctypes.byref(bounds)):
+                size = (bounds.right - bounds.left, bounds.bottom - bounds.top)
+            scale = dpi(hwnd)
+            last = f"owned foreground class={kind.value!r}, client={size}, dpi={scale}"
+            if (kind.value == "NshWindow" and size == CLIENT_SIZE and scale == 96
+                    and visible(hwnd) and not minimized(hwnd) and foreground() == hwnd
+                    and job.owns_window(pid.value, hwnd)):
+                caption = ctypes.create_unicode_buffer(256)
+                title(hwnd, caption, len(caption))
+                return {"pid": pid.value, "hwnd": hwnd, "class": kind.value, "title": caption.value,
+                        "client_size": size, "dpi": scale, "selected_qpc_ns": time.perf_counter_ns()}
+        elif hwnd:
+            last = "foreground window is outside the owned native test Job"
+        time.sleep(0.05)
+    raise RuntimeError(f"No live, owned foreground Sheet client after the native before checkpoint: {last}")
+
+
+def capture_trial(probe, folder, title, running, close_wait, following, display, owned_jobs, *, standalone=False,
+                  previous_windows=()):
     acknowledgements = acknowledgements_for(close_wait)
     rows, boundaries = [], []
-    geometry = stream = None
+    geometry = stream = handoff = None
     with (folder / "wgc-stream.log").open("wb") as log:
         try:
             for phase, ack in acknowledgements.items():
@@ -91,16 +140,30 @@ def capture_trial(probe, folder, title, running, close_wait, following, display,
                 observed = time.perf_counter_ns()
                 try:
                     if stream is None:
-                        stream = subprocess.Popen(
-                            [str(probe), "--stream", title, str(folder), "--record-geometry", "--held-geometry"],
-                            stdout=log, stderr=subprocess.STDOUT,
-                        )
+                        if standalone:
+                            if len(owned_jobs) != 1:
+                                raise RuntimeError("Standalone Sheet requires one live owned native test Job")
+                            handoff = owned_foreground_sheet(owned_jobs[0])
+                            if (handoff["pid"], handoff["hwnd"]) in previous_windows:
+                                raise RuntimeError("Standalone Sheet handoff reused an earlier trial's window")
+                            handoff["native_before_sha256"] = sha256((folder / "before.png").read_bytes()).hexdigest()
+                            (folder / "window-handoff.json").write_text(json.dumps(handoff, indent=2) + "\n", encoding="utf-8")
+                            command = [str(probe), "--stream-owned-window",
+                                       str(handoff["hwnd"]), str(handoff["pid"]), str(folder)]
+                        else:
+                            command = [str(probe), "--stream", title, str(folder),
+                                       "--record-geometry", "--held-geometry"]
+                        stream = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
                     request_stream_frame(stream, folder, phase)
                     window, presented, difference = check_frame(folder, phase)
                     info = json.loads((folder / f"{phase}-frame.json").read_text(encoding="utf-8"))
                     geometry = verify_held_frame(info, display, geometry)
                     if len(owned_jobs) != 1 or not owned_jobs[0].owns_window(*window):
                         raise RuntimeError(f"WGC {phase} window is outside the owned native test Job")
+                    if handoff and (window != (handoff["pid"], handoff["hwnd"])
+                                    or (phase == "before" and sha256((folder / "before.png").read_bytes()).hexdigest()
+                                        != handoff["native_before_sha256"])):
+                        raise RuntimeError(f"WGC {phase} does not match the exact standalone window handoff")
                     if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
                         raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
                     rows.append((phase, window, presented, difference))
@@ -200,13 +263,19 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
             owned_jobs = []
             runner = partial(run_owned_native, timeout=native_deadline, evidence=output / "native-deadline.json",
                              on_owned_job=owned_jobs.append)
+
+            def foreground_runner(command, **options):
+                runner([*command, "--foreground"], **options)
+
             running = worker.submit(
                 capture_native, "windows", captures, None, motion=True, diagnostics=diagnostics,
-                window_size=dict(zip(("width", "height"), CLIENT_SIZE)), command_runner=runner,
+                window_size=dict(zip(("width", "height"), CLIENT_SIZE)),
+                command_runner=foreground_runner if standalone_sheet else runner,
             )
             for i, (label, close_wait, folder) in enumerate(trials):
                 following = [item[2] for item in trials[i + 1:]]
-                rows = capture_trial(probe, folder, title, running, close_wait, following, display, owned_jobs)
+                rows = capture_trial(probe, folder, title, running, close_wait, following, display, owned_jobs,
+                                     standalone=standalone_sheet, previous_windows=windows)
                 window = rows[0][1]
                 if window in windows:
                     raise RuntimeError("Windows Sheet closing captures reused the same compositor window")
@@ -250,7 +319,8 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
                       f"- [Native checkpoint observations]({rel}/wgc-boundaries.csv)", ""])
         if standalone_sheet:
             lines.extend([f"- [Original opening BGRA]({rel}/opening-frames.bgra.gz) · "
-                          f"[Original opening PTS]({rel}/opening-pts.csv)", ""])
+                          f"[Original opening PTS]({rel}/opening-pts.csv)",
+                          f"- [Owned foreground window handoff]({rel}/window-handoff.json)", ""])
     write(output / "report.md", lines)
 
 
@@ -264,7 +334,9 @@ def main():
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("This verifier requires a Windows desktop session")
-    title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
+    title = None
+    if not args.standalone_sheet:
+        title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
     capture_closing_checkpoint(args.probe.resolve(strict=True), args.output.resolve(), title, 3120,
                                repeat=args.repeat, standalone_sheet=args.standalone_sheet)
 

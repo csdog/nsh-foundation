@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -163,19 +165,27 @@ struct WindowCapture {
     std::shared_ptr<handle> signal;
     Direct3D11CaptureFramePool::FrameArrived_revoker arrived;
 
-    WindowCapture(Device&, const wchar_t*);
+    WindowCapture(Device&, HWND, DWORD expected_pid);
     bool read(Sample&);
     void metadata(const std::filesystem::path&, const Sample&, bool = false, bool = false) const;
     void close();
 };
 
-WindowCapture::WindowCapture(Device& input, const wchar_t* title) : device(input) {
+WindowCapture::WindowCapture(Device& input, HWND target, DWORD expected_pid) : device(input), hwnd(target) {
     check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
-    hwnd = FindWindowW(nullptr, title);
     if (!hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd)) {
-        throw std::runtime_error("The exact window title did not identify a visible, non-minimized Sheet host");
+        throw std::runtime_error(expected_pid
+            ? "The selected owned Sheet window is no longer visible and non-minimized"
+            : "The exact window title did not identify a visible, non-minimized Sheet host");
     }
     check_bool(GetWindowThreadProcessId(hwnd, &pid) != 0);
+    if (expected_pid) {
+        wchar_t kind[64]{};
+        if (!GetClassNameW(hwnd, kind, static_cast<int>(std::size(kind))) || std::wstring_view(kind) != L"NshWindow"
+                || pid != expected_pid || GetForegroundWindow() != hwnd) {
+            throw std::runtime_error("The selected owned Sheet client, process, or foreground changed before WGC");
+        }
+    }
     check_bool(QueryPerformanceFrequency(&frequency));
     GraphicsCaptureItem item{nullptr};
     const auto interop = get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
@@ -301,9 +311,9 @@ void write_segment(const std::filesystem::path& folder, const std::string& segme
     if (!timeline) throw std::runtime_error("Could not write the compositor timeline");
 }
 
-void stream(Device& device, const wchar_t* title, const std::filesystem::path& folder, bool record_geometry, bool held_geometry) {
+void stream(Device& device, HWND hwnd, DWORD pid, const std::filesystem::path& folder) {
     using Clock = std::chrono::steady_clock;
-    WindowCapture window(device, title);
+    WindowCapture window(device, hwnd, pid);
     Sample latest;
     std::vector<std::vector<char>> frames;
     std::vector<FrameTime> times;
@@ -340,10 +350,22 @@ void stream(Device& device, const wchar_t* title, const std::filesystem::path& f
         times.push_back({latest.presented, latest.received, latest.copied, 0});
         auto pending = ready;
         pending += ".tmp";
-        window.metadata(pending, latest, initial && record_geometry, held_geometry);
+        window.metadata(pending, latest, initial, true);
         std::filesystem::rename(pending, ready);
     }
     window.close();
+}
+
+std::uintptr_t unsigned_id(const wchar_t* value) {
+    const std::wstring_view text(value);
+    if (text.empty() || text.find_first_not_of(L"0123456789") != std::wstring_view::npos) {
+        throw std::runtime_error("Expected a positive numeric HWND and process id");
+    }
+    const auto parsed = std::stoull(value);
+    if (!parsed || parsed > std::numeric_limits<std::uintptr_t>::max()) {
+        throw std::runtime_error("Invalid HWND or process id");
+    }
+    return static_cast<std::uintptr_t>(parsed);
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -362,9 +384,15 @@ int wmain(int argc, wchar_t** argv) {
         } else if (option == L"--stream" && argc == 6
                    && std::wstring_view(argv[4]) == L"--record-geometry"
                    && std::wstring_view(argv[5]) == L"--held-geometry") {
-            stream(device, argv[2], argv[3], true, true);
+            stream(device, FindWindowW(nullptr, argv[2]), 0, argv[3]);
+        } else if (option == L"--stream-owned-window" && argc == 5) {
+            const auto hwnd = reinterpret_cast<HWND>(unsigned_id(argv[2]));
+            const auto pid = unsigned_id(argv[3]);
+            if (pid > std::numeric_limits<DWORD>::max()) throw std::runtime_error("Invalid Windows process id");
+            stream(device, hwnd, static_cast<DWORD>(pid), argv[4]);
         } else {
-            throw std::runtime_error("Expected --check, --hold/restore-desktop, or --stream TITLE OUTPUT --record-geometry --held-geometry");
+            throw std::runtime_error("Expected --check, --hold/restore-desktop, --stream TITLE OUTPUT "
+                                     "--record-geometry --held-geometry, or --stream-owned-window HWND PID OUTPUT");
         }
         return 0;
     } catch (const hresult_error& error) {

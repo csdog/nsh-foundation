@@ -1,6 +1,7 @@
 """Check the standalone native Sheet capture routing without a device."""
 
 from contextlib import redirect_stderr
+import ctypes
 import io
 import json
 from pathlib import Path
@@ -107,6 +108,7 @@ class StandaloneSheetMotion(unittest.TestCase):
                     patch.object(wgc_sheet_close.subprocess, "run"),
                     patch.object(wgc_sheet_close, "capture_trial", side_effect=StopBeforeCapture) as trial,
                     patch.object(wgc_sheet_close, "capture_native") as capture,
+                    patch.object(wgc_sheet_close, "run_owned_native") as owned,
                     patch.object(wgc_sheet_close, "revision", return_value=source),
                     self.assertRaises(StopBeforeCapture),
                 ):
@@ -124,6 +126,10 @@ class StandaloneSheetMotion(unittest.TestCase):
                 self.assertEqual(capture.call_args.kwargs["window_size"], {"width": 1028, "height": 749})
                 self.assertTrue(capture.call_args.kwargs["motion"])
                 self.assertEqual(trial.call_args.args[4], 800)
+                self.assertEqual(trial.call_args.kwargs["standalone"], isolated)
+                capture.call_args.kwargs["command_runner"](["nsh", "test", "--target", "windows"])
+                self.assertEqual(owned.call_args.args[0], ["nsh", "test", "--target", "windows"]
+                                 + (["--foreground"] if isolated else []))
                 plan = result / "capture-plan.json"
                 if isolated:
                     self.assertEqual(json.loads(plan.read_text(encoding="utf-8")), {
@@ -132,6 +138,92 @@ class StandaloneSheetMotion(unittest.TestCase):
                     })
                 else:
                     self.assertFalse(plan.exists())
+
+    def test_standalone_wgc_handoff_binds_all_three_samples_to_the_selected_job_window(self):
+        for outcome in ("matching", "changed", "reused"):
+            with self.subTest(outcome=outcome), TemporaryDirectory() as folder:
+                root = Path(folder)
+                for phase in wgc_sheet_close.PHASES:
+                    (root / f"{phase}.png").write_bytes(f"test-only {phase}".encode())
+                    (root / f"{phase}-frame.json").write_text("{}")
+                acknowledgements = {phase: root / f"{phase}-ack" for phase in wgc_sheet_close.PHASES}
+                owned = MagicMock()
+                owned.owns_window.return_value = True
+                runner = MagicMock()
+                runner.wait.return_value = 0
+                open_window = (41, 204) if outcome == "changed" else (41, 203)
+                snapshots = [((41, 203), 1, 0), (open_window, 2, 0), ((41, 203), 3, 0)]
+                selected = {"pid": 41, "hwnd": 203, "title": "actual fixture caption"}
+                with (
+                    patch.object(wgc_sheet_close, "acknowledgements_for", return_value=acknowledgements),
+                    patch.object(wgc_sheet_close, "owned_foreground_sheet", return_value=selected),
+                    patch.object(wgc_sheet_close, "request_stream_frame"),
+                    patch.object(wgc_sheet_close, "check_frame", side_effect=snapshots),
+                    patch.object(wgc_sheet_close, "verify_held_frame", return_value={}),
+                    patch.object(wgc_sheet_close.subprocess, "Popen", return_value=runner) as launch,
+                ):
+                    args = ("probe", root, "ignored docs caption", MagicMock(), 800, [], {}, [owned])
+                    if outcome == "reused":
+                        with self.assertRaisesRegex(RuntimeError, "reused an earlier trial's window"):
+                            wgc_sheet_close.capture_trial(*args, standalone=True, previous_windows={(41, 203)})
+                        self.assertEqual(acknowledgements["before"].read_text(), "failed")
+                        launch.assert_not_called()
+                        continue
+                    if outcome == "matching":
+                        result = wgc_sheet_close.capture_trial(*args, standalone=True)
+                        self.assertEqual([row[0] for row in result], list(wgc_sheet_close.PHASES))
+                        self.assertEqual([p.read_text() for p in acknowledgements.values()], ["captured"] * 3)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "does not match the exact standalone window handoff"):
+                            wgc_sheet_close.capture_trial(*args, standalone=True)
+                        self.assertEqual(acknowledgements["open"].read_text(), "failed")
+                        self.assertFalse(acknowledgements["settled"].exists())
+                    self.assertEqual(launch.call_args.args[0], ["probe", "--stream-owned-window", "203", "41", folder])
+                    recorded = json.loads((root / "window-handoff.json").read_text())
+                    self.assertEqual((recorded["pid"], recorded["hwnd"]), (41, 203))
+                    self.assertRegex(recorded["native_before_sha256"], r"^[0-9a-f]{64}$")
+
+    def test_foreground_discovery_never_selects_an_unowned_or_unverified_client(self):
+        def pid_at(_hwnd, output):
+            output._obj.value = 41
+            return 1
+
+        def client_rect(_hwnd, output):
+            output._obj.right, output._obj.bottom = 1028, 749
+            return 1
+
+        def text(result):
+            def get(_hwnd, buffer, _size):
+                buffer.value = result
+                return len(result)
+            return get
+
+        for issue in (None, "foreign", "wrong-class", "minimized", "wrong-dpi", "handoff"):
+            with self.subTest(issue=issue):
+                api = MagicMock()
+                job = MagicMock()
+                job.window_pid.side_effect = pid_at
+                job.owns_window.return_value = issue != "foreign"
+                api.GetForegroundWindow.side_effect = [203, 204 if issue == "handoff" else 203]
+                api.GetClassNameW.side_effect = text("Other" if issue == "wrong-class" else "NshWindow")
+                api.GetWindowTextW.side_effect = text("actual fixture caption")
+                api.GetClientRect.side_effect = client_rect
+                api.GetDpiForWindow.return_value = 120 if issue == "wrong-dpi" else 96
+                api.IsWindowVisible.return_value = 1
+                api.IsIconic.return_value = issue == "minimized"
+                with (
+                    patch.object(ctypes, "WinDLL", return_value=api, create=True),
+                    patch.object(wgc_sheet_close.time, "monotonic", side_effect=[0, 0, 6]),
+                    patch.object(wgc_sheet_close.time, "sleep"),
+                ):
+                    if issue:
+                        with self.assertRaisesRegex(RuntimeError, "No live, owned foreground Sheet client"):
+                            wgc_sheet_close.owned_foreground_sheet(job)
+                        api.GetWindowTextW.assert_not_called()
+                    else:
+                        result = wgc_sheet_close.owned_foreground_sheet(job)
+                        self.assertEqual((result["pid"], result["hwnd"], result["title"]),
+                                         (41, 203, "actual fixture caption"))
 
 
 if __name__ == "__main__":
