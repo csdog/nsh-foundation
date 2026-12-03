@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use nsh_core::{keymap::Keystroke, prelude::*};
+use nsh_core::{keymap::Keystroke, platform::Os, prelude::*};
 
 use crate::{
     direction::{Direction, use_direction},
@@ -179,6 +179,8 @@ impl ToggleGroup {
         let change = Rc::new(self.change);
         let count = targets.len();
         let joined = self.spacing == 0.0 && count > 1;
+        // Android applies a z-index change by detaching the view, cancelling an in-progress tap.
+        let raise_focused = os() != Os::Android;
         let mut group = view()
             .role(AccessibilityRole::Toolbar)
             .label(self.label)
@@ -244,7 +246,10 @@ impl ToggleGroup {
                     }
                 })
                 .flex_shrink_0()
-                .style_when(move || focus.get() == Some(index), |style| style.z_index(1))
+                .style_when(
+                    move || raise_focused && focus.get() == Some(index),
+                    |style| style.z_index(1),
+                )
                 .when(vertical, |item| item.self_stretch());
             if joined {
                 let before = index > 0;
@@ -360,5 +365,69 @@ fn next_target(targets: &[Target], current: usize, key: &str, mirrored: bool) ->
                 .find(enabled)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use nsh_core::{Checked, EventKind, EventPayload, MountItem, element::Root};
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+
+    use super::*;
+
+    #[component]
+    fn Formatting() -> impl IntoElement {
+        ToggleGroup::new("Text formatting").items([
+            ToggleGroupItem::new("italic", "Italic").style(|item| item.test_id("italic")),
+            ToggleGroupItem::new("bold", "Bold").style(|item| item.test_id("bold")),
+        ])
+    }
+
+    #[test]
+    fn focus_preserves_android_press_target_stacking() {
+        for platform in [Os::Android, Os::Linux] {
+            let mut config = EngineConfig::new(Root::of::<Formatting>());
+            config.environment.os = platform;
+            config.environment.reduce_motion = true;
+            let mut app = Headless::start(config).unwrap();
+            app.first_render().unwrap();
+            let bold = app
+                .screen()
+                .layout_nodes()
+                .into_iter()
+                .find(|node| node.test_id.as_deref() == Some("bold"))
+                .unwrap()
+                .id;
+
+            app.engine()
+                .control()
+                .dispatch_event(bold, EventKind::Focus, EventPayload::None);
+            let batch = app.next_batch(Duration::from_secs(1)).unwrap();
+            assert!(batch.items.iter().any(|item| matches!(
+                item, MountItem::ViewProps { id, props }
+                    if *id == bold && props.focusable == Some(true)
+            )));
+            let reordered = batch
+                .items
+                .iter()
+                .any(|item| matches!(item, MountItem::Insert { child, .. } if *child == bold));
+            assert_eq!(reordered, platform == Os::Linux);
+
+            app.press("id:bold").unwrap();
+            assert_eq!(
+                app.screen().accessibility_state("id:bold").unwrap().pressed,
+                Some(Checked::True)
+            );
+            assert_eq!(
+                app.screen()
+                    .accessibility_state("id:italic")
+                    .unwrap()
+                    .pressed,
+                Some(Checked::False)
+            );
+        }
     }
 }
