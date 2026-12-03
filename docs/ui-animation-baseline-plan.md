@@ -667,3 +667,5 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | Checkbox Linux 与 Android 发布后通过 | 两个平台分别复拍两轮，每端四张完整 PNG 均逐字节匹配已发布原图。已核对合并源码、新基准及每个归档的 SHA-256。Windows 和 iOS 尚待发布后结果 | `8ecd400` / `25cc362` | [Linux 发布后原档](https://github.com/csdog/nsh-foundation/actions/runs/47019895640/artifacts/15680161213) · [Android 发布后原档](https://github.com/csdog/nsh-foundation/actions/runs/47019896397/artifacts/15678809723) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
+| 2026-12-03 | Drawer 正式门禁的 Android Sheet 同源复验 | 原生 Sheet 交互 1 项通过，录屏保留 13 张原始帧。唯一有效开场姿态到稳定帧间隔 154.422 毫秒，仍未满足至少两个中间变化，采集与比对保留失败。定向模式未启用默认整批的同机复拍。PR #18 保持开放，先对照原始采样链路再决定下一次托管验证 | `a126d3a` / `9b49bf2` | [原始录像、PTS 和 JUnit](https://github.com/csdog/nsh-foundation/actions/runs/47020718753/artifacts/15679403108) · [比对](https://github.com/csdog/nsh-foundation/actions/runs/47020718753/artifacts/15680216489) |
+| 2026-12-03 | 原生 Dialog 独立夹具候选 | 复用 Edit Profile 示例。四端覆盖浅色与深色打开状态，断言表单初值及真实取消。桌面补关闭后焦点恢复和 Enter 再打开。Linux 缓存 GTK 宿主双轮各通过 4 项，四对 384×480 完整原图逐字节一致；候选源码的托管原生采集待复验 | `b1aa41a` / `25cc362` | [独立夹具范围](#实施顺序) |
