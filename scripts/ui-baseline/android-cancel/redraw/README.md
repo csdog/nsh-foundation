@@ -59,3 +59,10 @@ two hidden status-bar samples have identical pixels.
 
 A successful preflight verifies the SystemUI setup. Drawer baseline review
 still requires two independent captures of the actual fixture.
+
+The stock branch also runs this preflight before the standalone Drawer
+capture, under `systemui-initial/`. An authorized warm restart archives
+that evidence under `first-attempt/`. After confirming a new boot, the
+wrapper verifies the archived policy and raw capture receipts, checks the
+persisted hide list, and records the hidden-state checks in
+`systemui-warm-retry/` before the next capture.

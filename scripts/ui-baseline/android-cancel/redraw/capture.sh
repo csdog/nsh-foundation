@@ -73,6 +73,15 @@ check_device
 prepare_stock_display() {
     if [[ "$GITHUB_REF" == refs/heads/baseline-android-drawer-stock-display ]]; then
         bash "$here/stock-display.sh" "$device" "$output"
+        if [[ "$probe" == drawer-cancel-standalone-probe ]]; then
+            local evidence="$output/systemui-initial" previous=""
+            if [[ "${1:-}" == warm ]]; then
+                evidence="$output/systemui-warm-retry"
+                previous="$output/first-attempt/systemui-initial"
+            fi
+            mkdir "$evidence"
+            bash "$here/systemui-preflight.sh" "$device" "$evidence" "$previous"
+        fi
     fi
 }
 prepare_stock_display
@@ -186,11 +195,11 @@ check_owner
     timeout --kill-after=5 40 bash scripts/ui-baseline/boot-android.sh --stop
     timeout --kill-after=5 330 bash scripts/ui-baseline/boot-android.sh
     check_device root
-    prepare_stock_display
     timeout 5 "${adb_device[@]}" shell cat /proc/sys/kernel/random/boot_id | tr -d '\r' > "$output/redraw-guest-boot.txt"
     second_boot=$(cat "$output/redraw-guest-boot.txt")
     [[ "$second_boot" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ &&
         "$second_boot" != "$(cat "$output/first-attempt/redraw-guest-boot.txt")" ]]
+    prepare_stock_display warm
     # The diagnostic injector is signed with a fresh key on every capture.
     # A warm emulator restart keeps user data and the first installed APK.
     injector=com.nshfoundation.baseline.inputprobe
