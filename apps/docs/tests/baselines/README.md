@@ -374,3 +374,9 @@ opening a submenu, returning to the parent, and selecting an item. Open
 For a local run, set the disposable app entry to
 `apps/docs/tests/ui-visual-overlays.tsx`, run the package command above, and
 pass `--overlays` to the capture script.
+
+### Android Slider touch endpoint
+
+After approving both grouped `android/slider/slider-touch-dragged-phone-{light,dark}.png` files, run the UI baseline workflow on `main` or the fixed pre-merge branch `baseline-android-slider-managed-verify` with `mode=verify`, `platform=android`, `case=slider-touch-dragged`, `device=emulator-5554`, and the full approved `baseline_revision`. This managed-emulator run captures a new native contact for each theme and compares its final original with the normal Android static comparator.
+
+The collector and contact proof come from source `fb25dcbb545b6288468d840db88e45c4fccf1ce2`, baseline pin `cd91dc6afc8837f79c4b0e278f8abf8019f00905`, and [the diagnostic artifact](https://github.com/csdog/nsh-foundation/actions/runs/47091068815/artifacts/15711502336), SHA-256 `dce6ce3d21428197b05bf294f1169c9fd9fd8a7fe48ff3d2d69709bdcf93bdda`. Its two independent passes each observed tick 90 while the same native contact was down and confirmed tick 90 after release. The artifact provides provenance for the collector and leaves baseline approval to the normal review process.

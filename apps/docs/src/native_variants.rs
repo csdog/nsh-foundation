@@ -95,6 +95,8 @@ macro_rules! gallery_variants {
             match id {
                 "baseline_carousel_nested" => Some(|| carousel_examples::nested_baseline().into_element()),
                 "baseline_input_mobile_focus" => Some(|| input_examples::mobile_focus_baseline().into_element()),
+                "baseline_textarea_disabled" => Some(|| textarea_examples::disabled().into_element()),
+                "baseline_textarea_invalid" => Some(|| textarea_examples::invalid().into_element()),
                 $(stringify!($id) => Some($id::rust),)*
                 _ => None,
             }

@@ -49,11 +49,13 @@ for (const [index, fixture] of cases.entries()) {
     const basicInput = fixture.state === "input-empty" || showInputFocus;
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
     const mobileInputFocusRing = fixture.state === "input-keyboard-focus-ring";
+    const invalidTextarea = fixture.state === "textarea-invalid";
+    const linuxTextarea = fixture.platform === "linux" && invalidTextarea;
     const radioGroup = fixture.state === "radio-group-compact" || fixture.state === "radio-group-disabled";
     const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
     const formState = basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
-      "switch-focus", "switch-disabled"].includes(fixture.state);
+      "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
       || accordionFixture
       || overlayScenario !== undefined;
@@ -74,7 +76,8 @@ for (const [index, fixture] of cases.entries()) {
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
-          ...(linuxBasicInput ? { linuxInput: "true" } : {}), ...(overlayScenario ? { scenario: overlayScenario } : {}),
+          ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
+          ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
@@ -630,12 +633,13 @@ for (const [index, fixture] of cases.entries()) {
     }
     if (formState) {
       const root = `id:form-states-${fixture.theme}`;
-      const linuxNeutral = `${root} >> id:input-field-neutral >> label:Text`;
-      const linuxFocused = `${root} >> id:input-field-focused >> label:Text`;
+      const fieldLabel = invalidTextarea ? "Message" : "Text";
+      const linuxNeutral = `${root} >> id:input-field-neutral >> label:${fieldLabel}`;
+      const linuxFocused = `${root} >> id:input-field-focused >> label:${fieldLabel}`;
       const linuxParking = `${root} >> id:input-parking-focused`;
       let parkedAtStartup = false;
-      if (linuxBasicInput) {
-        const control = `${root} >> label:Text`;
+      if (linuxBasicInput || linuxTextarea) {
+        const control = `${root} >> label:${fieldLabel}`;
         try {
           await app.waitFor(control);
           await app.wait(settleMs);
@@ -657,6 +661,13 @@ for (const [index, fixture] of cases.entries()) {
         } catch (error) {
           await diagnosticFrame("startup-unverified");
           throw error;
+        }
+      }
+      if (invalidTextarea && !linuxTextarea) {
+        await app.waitUntil(() => Boolean(app.layout(root) || app.layout(`${root}-focused`)));
+        if (app.layout(`${root}-focused`)) {
+          await diagnosticFrame("textarea-startup-focused");
+          throw new Error("Expected the invalid Textarea to start without focus");
         }
       }
       await app.waitFor(root);
@@ -951,6 +962,58 @@ for (const [index, fixture] of cases.entries()) {
         // Space verifies that the focused Checkbox owned keyboard input during capture.
         await app.keyboard.press("space");
         await app.waitUntil(() => app.accessibility(terms)?.checked === "true");
+        return;
+      }
+      if (fixture.state === "textarea-disabled") {
+        const field = `${root} >> label:Message`;
+        await app.waitFor(field);
+        const assertDisabled = () => {
+          expect(app.enabled(field)).toBe(false);
+          expect(app.accessibility(field)?.disabled).toBe(true);
+          expect(app.value(field)).toBe("");
+        };
+        assertDisabled();
+        assertVisible(field);
+        await app.drag(field, { x: 0, y: 0 });
+        await app.keyboard.press("7");
+        assertDisabled();
+        await screenshot(field);
+        assertDisabled();
+        return;
+      }
+      if (invalidTextarea) {
+        const field = linuxTextarea ? linuxNeutral : `${root} >> label:Message`;
+        const feedback = "Please enter a valid message.";
+        await app.waitFor(field);
+        await app.waitFor(`${root} >> text:${feedback}`);
+        expect(app.enabled(field)).toBe(true);
+        expect(app.value(field)).toBe("");
+        await screenshot(field, `${root} >> text:${feedback}`);
+        await app.type(field, "7");
+        // The focus observer can change the wrapper ID once the field accepts input.
+        await app.waitUntil(() => app.value("label:Message") === "7");
+        await app.waitFor(`text:${feedback}`, { state: "gone" });
+        expect(app.value("label:Message")).toBe("7");
+        return;
+      }
+      if (fixture.state === "toggle-pressed") {
+        const button = `${root} >> role:button[Toggle bookmark]`;
+        const outline = `${root} >> id:bookmark-outline`;
+        const filled = `${root} >> id:bookmark-filled`;
+        await app.waitFor(button);
+        await app.waitFor(outline);
+        expect(app.enabled(button)).toBe(true);
+        expect(app.accessibility(button)?.pressed).toBe("false");
+        await app.press(button);
+        await app.waitFor(filled);
+        await app.waitFor(outline, { state: "gone" });
+        expect(app.accessibility(button)?.pressed).toBe("true");
+        await screenshot(button, filled);
+        expect(app.accessibility(button)?.pressed).toBe("true");
+        await app.press(button);
+        await app.waitFor(outline);
+        await app.waitFor(filled, { state: "gone" });
+        expect(app.accessibility(button)?.pressed).toBe("false");
         return;
       }
       if (fixture.state === "input-disabled") {
