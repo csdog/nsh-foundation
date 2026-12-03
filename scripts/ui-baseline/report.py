@@ -138,6 +138,9 @@ def attach_fixture_references(output, rows, fixture):
         raise ValueError("Expected a pinned fixture reference at scale 1")
     viewport = metadata["viewport"]
     size = (viewport["width"], viewport["height"])
+    native_p5 = metadata.get("fixtureGroup") == "native-p5"
+    if native_p5 and size != (384, 480):
+        raise ValueError("Expected the native P5 reference canvas to be 384×480")
     references = {}
     for case in metadata["captures"]:
         key = (case["case"], case["theme"])
@@ -168,9 +171,25 @@ def attach_fixture_references(output, rows, fixture):
         ref_name = item["image"]
         if not re.fullmatch(r"[a-z0-9-]+[.]png", ref_name):
             raise ValueError("Expected a plain fixture PNG filename")
-        image = (fixture / ref_name).read_bytes()
+        image_path = fixture / ref_name
+        repeat_path = None
+        if native_p5:
+            repeat_name = item.get("repeatImage")
+            if (not isinstance(repeat_name, str) or not re.fullmatch(r"[a-z0-9-]+[.]png", repeat_name)
+                    or repeat_name == ref_name):
+                raise ValueError("Expected a distinct plain native P5 repeat PNG filename")
+            repeat_path = fixture / repeat_name
+            if (image_path.is_symlink() or repeat_path.is_symlink()
+                    or not image_path.is_file() or not repeat_path.is_file()
+                    or image_path.samefile(repeat_path)):
+                raise ValueError(f"Expected two separate native P5 reference files for {ref_name}")
+        image = image_path.read_bytes()
         if not item["repeatMatches"] or sha256(image).hexdigest() != item["sha256"] or item["sha256"] != item["repeatSha256"]:
             raise ValueError(f"Reference capture and repeat do not match for {ref_name}")
+        if repeat_path is not None:
+            repeat = repeat_path.read_bytes()
+            if item["repeatMatches"] is not True or repeat != image:
+                raise ValueError(f"Native P5 repeat bytes do not match the recorded reference for {ref_name}")
         with Image.open(BytesIO(image)) as reference, Image.open(output / actual_name) as actual:
             if reference.format != "PNG" or reference.size != size or actual.size != size:
                 raise ValueError(f"Fixture canvas differs for {row['name']}")
@@ -178,6 +197,9 @@ def attach_fixture_references(output, rows, fixture):
         target = relative_folder / ref_name
         (output / target).parent.mkdir(parents=True, exist_ok=True)
         (output / target).write_bytes(image)
+        if repeat_path is not None:
+            # Identical bytes share the primary PNG's validated format, canvas, and SHA-256.
+            (output / relative_folder / repeat_path.name).write_bytes(repeat)
         row["files"].update(shadcn=target.as_posix(), source=(relative_folder / "provenance.json").as_posix())
         attached = True
     if not matched:
