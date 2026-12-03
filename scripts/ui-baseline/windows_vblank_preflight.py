@@ -14,10 +14,12 @@ import subprocess
 import sys
 import time
 
-from windows_desktop_output import DesktopOutput, controls_in_capture
+from windows_desktop_output import DesktopOutput, control_identity, controls_in_capture
 from windows_held_desktop import held_desktop
-from windows_phase_calibration import CLIENT, IDENTITY, MODE, MONITOR, LiveCalibration, SheetROI, poll_rows, replay
-from windows_sheet_desktop_evidence import verify_polls
+from windows_phase_calibration import (
+    CLIENT, IDENTITY, MODE, MONITOR, LiveCalibration, SheetROI, cadence, poll_rows, read_waits, replay,
+)
+from windows_sheet_desktop_evidence import ALIGNMENT_MS, verify_polls
 
 TITLE = "NSH vblank preflight witness"
 MIN_WITNESS_STATES = 8
@@ -112,6 +114,8 @@ def run_control(args, original, poll=None, *, interval=0.002):
     command = [str(args.wgc_probe), "--present-control", TITLE, str(original), "--held-geometry"]
     if args.indexed_colors:
         command.append("--indexed-colors")
+    if args.compare_one_period_dd:
+        command.append("--paced-1p")
     with (args.output / "present-control.log").open("wb") as log, subprocess.Popen(
         command,
         stdout=log, stderr=subprocess.STDOUT,
@@ -170,17 +174,18 @@ def observe_control(args, target, frequency, counter, calibration=None):
             raise ValueError("Desktop Duplication monitor or QPC does not match the primary witness")
         if args.wait_vblank:
             with output_waiter(args.desktop_probe, observer.layout, folder) as layout:
+                if calibration is not None or args.compare_one_period_dd:
+                    if layout["monitor"] != MONITOR or layout["client"] != CLIENT or layout["refresh_hz"] != 64:
+                        raise ValueError("The Win32 witness does not match the held Sheet output and client")
                 if calibration is None:
                     result = run_control(args, original)
                 else:
-                    if layout["monitor"] != MONITOR or layout["client"] != CLIENT or layout["refresh_hz"] != 64:
-                        raise ValueError("The Win32 witness does not match the held Sheet output and client")
                     calibration.frequency, calibration.period = frequency, frequency // layout["refresh_hz"]
                     calibration.identity = {key: layout[key] for key in IDENTITY}
                     result = run_control(args, original, calibration.poll, interval=0.00025)
-                    if args.indexed_colors:
-                        # Retain the existing guard after the last real color.
-                        time.sleep(0.025)
+                if args.indexed_colors:
+                    # Retain the existing guard after the last real color.
+                    time.sleep(0.025)
         else:
             timing = bind(c.WinDLL("dwmapi"), "DwmGetCompositionTimingInfo", c.c_int32, w.HWND, c.POINTER(DwmTiming))
             raw_timing = DwmTiming()
@@ -217,7 +222,7 @@ def observe_control(args, target, frequency, counter, calibration=None):
     receipt = json.loads((observer.folder / "observer.json").read_text(encoding="utf-8"))
     if observer.process.returncode or receipt["status"] != "desktop-stream":
         raise ValueError("Desktop Duplication did not complete; see observer.json")
-    if calibration is not None:
+    if calibration is not None or args.compare_one_period_dd:
         return observer.folder
     with (observer.folder / "polls.csv").open(newline="", encoding="utf-8") as file:
         polls = [{k: v if k == "kind" else int(v) for k, v in row.items()} for row in csv.DictReader(file)]
@@ -268,7 +273,7 @@ def native_preflight(args):
         frequency = clock(qpf)
         counter = lambda: clock(query)
         calibration = (LiveCalibration(args.output, counter, prearm=args.prearm_dd_readback)
-                       if args.sheet_calibration else None)
+                       if args.sheet_calibration and not args.compare_one_period_dd else None)
         with ThreadPoolExecutor(max_workers=1) as worker:
             work = worker.submit(observe_control, args, hwnd, frequency, counter, calibration)
             try:
@@ -286,7 +291,7 @@ def native_preflight(args):
                     finally:
                         (args.output / "phase-calibration-native.json").write_text(
                             json.dumps(calibration.receipt(), indent=2) + "\n", encoding="utf-8")
-        if calibration is not None:
+        if calibration is not None or args.compare_one_period_dd:
             return observed
         monitor, witnesses, result = observed
         return {"status": "phase-correlated-control", "monitor": monitor,
@@ -321,7 +326,7 @@ def readback_times(rows, timing, profile):
     return history
 
 
-def indexed_color_evidence(desktop, calls, witnesses):
+def observed_color_indices(desktop, calls, witnesses):
     raw = (desktop / "control.rgb").read_bytes()
     sequences = []
     for witness in witnesses:
@@ -338,7 +343,11 @@ def indexed_color_evidence(desktop, calls, witnesses):
         if len(indices) != 1 or witness["present_qpc"] < calls[indices[0]]["before_qpc"]:
             raise ValueError("An indexed original color is ambiguous or predates its own present")
         sequences.append(indices[0])
-    if sequences != list(range(16)):
+    return sequences
+
+
+def indexed_color_evidence(desktop, calls, witnesses):
+    if observed_color_indices(desktop, calls, witnesses) != list(range(16)):
         raise ValueError("Desktop duplication did not retain every indexed color in original order")
 
 
@@ -407,6 +416,126 @@ def compare_readback(args):
             "profiles": profiles, "same_output": stable_output, "formal_sheet_gate": "unchanged"}
 
 
+def control_cadence(calls, frequency):
+    period = (frequency + 32) // 64
+    if (period < 8 or [row["color_index"] for row in calls] != list(range(16))
+            or any(row["hresult"] or not 0 < row.get("deadline_qpc", 0) <= row["before_qpc"] < row["after_qpc"]
+                   for row in calls)
+            or any(a["after_qpc"] >= b["before_qpc"] for a, b in zip(calls, calls[1:]))):
+        raise ValueError("Missing original paced indexed Presents")
+    deadlines = [row["deadline_qpc"] for row in calls]
+    submits = [row["before_qpc"] for row in calls]
+    if any(abs(64 * (deadline - deadlines[0]) - frequency * index) >= 64
+           for index, deadline in enumerate(deadlines)):
+        raise ValueError("Indexed Present deadlines do not follow the held refresh rate")
+    lag = [stamp - deadline for stamp, deadline in zip(submits, deadlines)]
+    deltas = [b - a for a, b in zip(submits, submits[1:])]
+    stable = max(lag) * 8 <= period and all(abs(delta - period) * 4 <= period for delta in deltas)
+    return {"stable": stable, "period_qpc": period, "submit_delta_qpc": deltas, "deadline_lag_qpc": lag}
+
+
+def one_period_census(folder, desktop, timeout, report):
+    layout = json.loads((desktop / "layout.json").read_text(encoding="utf-8"))
+    receipt = json.loads((desktop / "observer.json").read_text(encoding="utf-8"))
+    if (receipt["status"] != "desktop-stream"
+            or any(receipt[k] != layout[k] for k in ("pid", "hwnd", "qpc_hz", "adapter_luid"))
+            or receipt["monitor"] != layout["monitor_id"] or receipt["desktop_coordinates"] != MONITOR
+            or layout["monitor"] != MONITOR or layout["client"] != CLIENT or layout["poll_timeout_ms"] != timeout):
+        raise ValueError("Original duplication receipt does not match the held output or requested profile")
+    report["layout"] = layout
+    frequency = layout["qpc_hz"]
+    control = folder / "present-control.jsonl"
+    metadata, native_control, *calls, shutdown = [
+        json.loads(line) for line in control.read_text(encoding="utf-8").splitlines()
+    ]
+    control_identity(layout, metadata, native_control)
+    if metadata["driver"] not in ("hardware", "warp"):
+        raise ValueError("Unknown native DXGI Present control driver")
+    report["control"] = {"driver": metadata["driver"], **control_cadence(calls, frequency)}
+    period = report["control"]["period_qpc"]
+    waiter = json.loads((folder / "wait-layout.json").read_text(encoding="utf-8"))
+    if any(waiter[key] != layout[key] for key in IDENTITY) or waiter["refresh_hz"] != 64:
+        raise ValueError("Independent DXGI WaitForVBlank measured a different output")
+    waits = read_waits(folder / "wait-vblank.csv")
+    steps = cadence(waits, period)
+    start, end = calls[0]["before_qpc"], calls[-1]["after_qpc"]
+    if (any(row[2] for row in waits) or not waits[0][1] <= start < end < shutdown["destroyed_qpc"] <= waits[-1][1]):
+        raise ValueError("Independent DXGI WaitForVBlank did not bracket the native color control")
+    report["independent_waits"] = {
+        "end_qpc_and_periods_during_control": [[row[1], step] for row, step in zip(waits, steps)
+                                               if row[1] >= start and row[0] <= end]
+    }
+    rows = poll_rows(desktop)
+    with (desktop / "readback-timing.csv").open(newline="", encoding="utf-8") as file:
+        timing = [{key: int(value) for key, value in row.items()} for row in csv.DictReader(file)]
+    history = readback_times(rows, timing, "deferred")
+    leases = [entry["lease_qpc"] for entry in history]
+    report["deferred_lease_qpc"] = {"median": median(leases), "max": max(leases)}
+    if any(row["hresult"] != (0x887A0027 if row["kind"] == "timeout" else 0) for row in rows):
+        raise ValueError("Original Desktop Duplication HRESULT contradicts the recorded poll")
+    witnessed = controls_in_capture(desktop, layout, control, rows)
+    stamps = [row["present_qpc"] for row in witnessed]
+    colors = observed_color_indices(desktop, calls, witnessed)
+    indices = {row["raw_index"]: color for row, color in zip(witnessed, colors)}
+    report["desktop_colors"] = [
+        {"last_present_qpc": row["present_qpc"], "raw_index": row["control_index"],
+         "accumulated_frames": row["accumulated_frames"], "color_index": indices[row["control_index"]]}
+        for row in rows if row["control_index"] in indices
+    ]
+    if colors != list(range(16)):
+        raise ValueError("Desktop duplication did not retain every indexed color in original order")
+    report["indexed_colors_verified"] = True
+    deltas = [b - a for a, b in zip(stamps, stamps[1:])]
+    report["desktop_delta_qpc"] = deltas
+    report["submit_to_desktop_qpc"] = [stamp - call["before_qpc"] for stamp, call in zip(stamps, calls)]
+    normalized = [
+        {**row, "start_qpc": row["begin_qpc"], "end_qpc": row["released_qpc"],
+         "kind": "pointer-only" if row["kind"] == "pointer" else row["kind"]}
+        for row in rows
+    ]
+    margin = frequency * ALIGNMENT_MS // 1000
+    first = max((row["start_qpc"] for row in normalized if row["start_qpc"] <= stamps[0] - margin), default=0)
+    last = min((row["end_qpc"] for row in normalized if row["end_qpc"] >= stamps[-1] + margin), default=0)
+    if not first or not last:
+        raise ValueError("Desktop polls do not cover the guarded interval")
+    # Validate whole original polls bracketing both edges, including the
+    # measured gap when an edge falls between nonblocking calls.
+    verify_polls(normalized, first + margin, last - margin, frequency, SheetROI(desktop, layout))
+    report["guarded_poll_qpc"] = [first, last]
+    if not report["control"]["stable"] or any(abs(delta - period) * 4 > period for delta in deltas):
+        raise ValueError("Original DXGI submits or desktop color changes are outside single-refresh cadence")
+    report["coverage"] = "loss-free-one-period-output"
+
+
+def compare_one_period(args):
+    profiles = {}
+    with held_desktop(args.wgc_probe, args.output) as display:
+        if display["monitor"] != MONITOR or display["mode"] != MODE:
+            raise ValueError("Expected the original 1440 × 900, 64 Hz held Sheet display")
+        for profile, timeout in (("deferred-5ms", 5), ("deferred-0ms", 0)):
+            folder = args.output / profile
+            folder.mkdir()
+            report = profiles[profile] = {"coverage": "unverified"}
+            mode = "--observe-deferred-zero" if timeout == 0 else "--observe-deferred"
+            options = argparse.Namespace(**(vars(args) | {"output": folder, "observer_mode": mode}))
+            try:
+                desktop = native_preflight(options)
+                report["desktop_evidence"] = desktop.name
+                one_period_census(folder, desktop, timeout, report)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, csv.Error, subprocess.SubprocessError) as error:
+                report["reason"] = str(error)
+    default, nonblocking = profiles.values()
+    stable_output = all("layout" in profile for profile in profiles.values()) and all(
+        default["layout"][key] == nonblocking["layout"][key] for key in IDENTITY if key not in ("pid", "hwnd"))
+    comparable = (stable_output and all(
+        profile.get("control", {}).get("stable") and profile.get("independent_waits") for profile in profiles.values())
+        and default["control"]["driver"] == nonblocking["control"]["driver"])
+    usable = [name for name, profile in profiles.items() if profile["coverage"] == "loss-free-one-period-output"]
+    return {"status": "one-period-desktop-observed" if comparable and usable else "unverified",
+            "profiles": profiles, "same_output": stable_output, "comparable_controls": comparable,
+            "one_period_profiles": usable, "formal_sheet_gate": "unchanged"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-sha", required=True)
@@ -422,9 +551,11 @@ def main():
                       help="Compare measured blocking and deferred Desktop Duplication without a native app")
     mode.add_argument("--prearm-dd-readback", action="store_true",
                       help="Test a live pre-arm cadence check with the deferred Desktop Duplication observer")
+    mode.add_argument("--compare-one-period-dd", action="store_true",
+                      help="Compare bounded nonblocking and 5 ms deferred acquisition of native 64 Hz colors")
     args = parser.parse_args()
     args.observer_mode = "--observe"
-    args.indexed_colors = args.compare_dd_readback or args.prearm_dd_readback
+    args.indexed_colors = args.compare_dd_readback or args.prearm_dd_readback or args.compare_one_period_dd
     args.sheet_calibration = args.sheet_calibration or args.indexed_colors
     args.wait_vblank = args.wait_vblank or args.sheet_calibration
     args.output = args.output.resolve()
@@ -433,7 +564,9 @@ def main():
     try:
         if sys.platform != "win32":
             raise ValueError("An interactive Windows desktop is required")
-        if args.prearm_dd_readback:
+        if args.compare_one_period_dd:
+            report.update(compare_one_period(args))
+        elif args.prearm_dd_readback:
             deferred = measured_readback(args, "deferred", args.output)
             good = (deferred["coverage"] == "loss-free-indexed-output"
                     and deferred["phase"]["status"] == "1p-prearm-calibration")
@@ -459,6 +592,8 @@ def main():
         expected = "deferred-output-observed"
     if args.prearm_dd_readback:
         expected = "prearm-deferred-observed"
+    if args.compare_one_period_dd:
+        expected = "one-period-desktop-observed"
     return int(report["status"] != expected)
 
 

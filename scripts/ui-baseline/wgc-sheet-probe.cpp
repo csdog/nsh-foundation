@@ -24,6 +24,8 @@
 #include <type_traits>
 #include <vector>
 
+#include "wgc-probe-deadline.h"
+
 using namespace winrt;
 using namespace winrt::Windows::Graphics::Capture;
 using namespace winrt::Windows::Graphics::DirectX;
@@ -398,7 +400,7 @@ void stream(Device& device, const wchar_t* title, const std::filesystem::path& f
 }
 
 void present_control(Device& device, const wchar_t* title, const std::filesystem::path& path, bool held_title_control,
-                     bool indexed) {
+                     bool indexed, bool paced) {
     check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
     const auto target = FindWindowW(nullptr, title);
     WindowGeometry reference{};
@@ -471,6 +473,9 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
     output << "}\n" << std::flush;
     if (!output) throw std::runtime_error("Could not write Present control metadata");
 
+    const probe_deadline::Timer timer{paced};
+    // Give the observer four refreshes to attach to the control after its geometry is published.
+    const auto epoch = paced ? probe_deadline::Timer::counter() : 0;
     for (int i = 0; i < 16; ++i) {
         check_window();
         float color[]{i % 2 ? 0.8f : 0.2f, 0.3f, i % 2 ? 0.2f : 0.8f, 1.f};
@@ -483,20 +488,25 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
         device.context->OMSetRenderTargets(1, &render_target, nullptr);
         device.context->ClearRenderTargetView(view.get(), color);
         LARGE_INTEGER before{}, after{};
+        const auto deadline = paced ? probe_deadline::refresh(epoch, frequency.QuadPart, i + 4) : 0;
+        if (paced) timer.wait_until(deadline, frequency.QuadPart);
         check_bool(QueryPerformanceCounter(&before));
         const auto result = chain->Present(1, 0);
         check_bool(QueryPerformanceCounter(&after));
         output << "{\"before_qpc\":" << before.QuadPart << ",\"after_qpc\":" << after.QuadPart
                << ",\"hresult\":" << result;
         if (indexed) output << ",\"color_index\":" << i;
+        if (paced) output << ",\"deadline_qpc\":" << deadline;
         output << "}\n" << std::flush;
         if (result != S_OK || !output) throw std::runtime_error("The DXGI Present control did not submit a frame");
         MSG message{};
         while (PeekMessageW(&message, control.get(), 0, 0, PM_REMOVE)) {
             DispatchMessageW(&message);
         }
-        Sleep(30);
+        if (!paced) Sleep(30);
     }
+    if (paced) timer.wait_until(probe_deadline::refresh(probe_deadline::Timer::counter(), frequency.QuadPart, 2),
+                                frequency.QuadPart);
     check_window();
     const auto control_hwnd = control.get();
     device.context->OMSetRenderTargets(0, nullptr, nullptr);
@@ -534,9 +544,10 @@ int wmain(int argc, wchar_t** argv) {
                         && std::wstring_view(argv[5]) == L"--held-geometry")) && option == L"--stream") {
             stream(device, argv[2], argv[3], argc >= 5, argc == 6);
         } else if ((argc == 4 || (argc == 5 && std::wstring_view(argv[4]) == L"--held-geometry")
-                    || (argc == 6 && std::wstring_view(argv[4]) == L"--held-geometry"
-                        && std::wstring_view(argv[5]) == L"--indexed-colors")) && option == L"--present-control") {
-            present_control(device, argv[2], argv[3], argc >= 5, argc == 6);
+                    || ((argc == 6 || argc == 7) && std::wstring_view(argv[4]) == L"--held-geometry"
+                        && std::wstring_view(argv[5]) == L"--indexed-colors"
+                        && (argc == 6 || std::wstring_view(argv[6]) == L"--paced-1p"))) && option == L"--present-control") {
+            present_control(device, argv[2], argv[3], argc >= 5, argc >= 6, argc == 7);
         } else {
             throw std::runtime_error("Expected --check, --capture TITLE FRAME.bgra FRAME.json, --stream TITLE OUTPUT [--record-geometry], or --present-control TITLE OUTPUT");
         }

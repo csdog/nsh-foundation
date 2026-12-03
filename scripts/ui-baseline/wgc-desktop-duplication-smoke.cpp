@@ -24,6 +24,8 @@
 #include <utility>
 #include <vector>
 
+#include "wgc-probe-deadline.h"
+
 struct Failure {
     const char* stage;
     HRESULT hr;
@@ -411,7 +413,8 @@ struct StagingSlot {
     bool has_control = false;
 };
 
-void observe(Result& result, const std::filesystem::path& folder, ReadbackMode mode) {
+void observe(Result& result, const std::filesystem::path& folder, ReadbackMode mode, UINT poll_timeout) {
+    const probe_deadline::Timer poll_timer{poll_timeout == 0};
     if (!SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
         throw Failure{"per-monitor-DPI", E_FAIL};
     }
@@ -495,7 +498,8 @@ void observe(Result& result, const std::filesystem::path& folder, ReadbackMode m
         ready.exceptions(std::ios::badbit | std::ios::failbit);
         ready << "{\"pid\":" << result.pid << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(result.hwnd)
               << ",\"monitor_id\":" << reinterpret_cast<std::uintptr_t>(result.monitor)
-              << ",\"qpc_hz\":" << result.qpc_hz << ",\"poll_timeout_ms\":5,\"adapter_luid\":["
+              << ",\"qpc_hz\":" << result.qpc_hz << ",\"poll_timeout_ms\":" << poll_timeout
+              << ",\"adapter_luid\":["
               << result.adapter.HighPart << ',' << result.adapter.LowPart << "],\"monitor\":";
         write_rect(ready, initial.desktop);
         ready << ",\"client\":";
@@ -515,7 +519,8 @@ void observe(Result& result, const std::filesystem::path& folder, ReadbackMode m
     const auto control_path = folder / "control.rect";
     int image_samples = 0;
     int iteration = 0;
-    for (; iteration < 3500 && qpc() < deadline && !std::filesystem::exists(stop); ++iteration) {
+    const int iteration_limit = poll_timeout == 0 ? 24000 : 3500;
+    for (; iteration < iteration_limit && qpc() < deadline && !std::filesystem::exists(stop); ++iteration) {
         if (mode == ReadbackMode::deferred) drain();
         if (!same_target(initial, target_geometry(result.hwnd, result.pid))) {
             throw Failure{"geometry-changed", DXGI_ERROR_ACCESS_LOST};
@@ -548,7 +553,7 @@ void observe(Result& result, const std::filesystem::path& folder, ReadbackMode m
         winrt::com_ptr<IDXGIResource> resource;
         int sheet_index = -1, control_index = -1;
         const auto begin = qpc();
-        const HRESULT acquired = duplication->AcquireNextFrame(5, &frame.frame, resource.put());
+        const HRESULT acquired = duplication->AcquireNextFrame(poll_timeout, &frame.frame, resource.put());
         const auto arrived = qpc();
         const auto presented = frame.frame.LastPresentTime.QuadPart;
         const auto count = frame.frame.AccumulatedFrames;
@@ -631,6 +636,8 @@ void observe(Result& result, const std::filesystem::path& folder, ReadbackMode m
         if (mode == ReadbackMode::deferred) receipts.push_back(poll);
         else write_poll(poll);
         if (acquired != DXGI_ERROR_WAIT_TIMEOUT) check(status, "AcquireNextFrame-or-ReleaseFrame");
+        // Nonblocking acquisition still yields to the compositor and timing probes.
+        else if (poll_timeout == 0) poll_timer.wait_until(poll.released + result.qpc_hz / 2000, result.qpc_hz);
     }
     if (!std::filesystem::exists(stop)) throw Failure{"observer-coverage-limit", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
     if (mode == ReadbackMode::deferred) {
@@ -746,7 +753,9 @@ int wmain(int argc, wchar_t** argv) {
     Result result;
     try {
         const auto option = argc == 5 ? std::wstring_view(argv[1]) : std::wstring_view{};
-        const bool watching = option == L"--observe" || option == L"--observe-blocking" || option == L"--observe-deferred";
+        const bool polling = option == L"--observe-deferred-zero";
+        const bool watching = option == L"--observe" || option == L"--observe-blocking"
+            || option == L"--observe-deferred" || polling;
         const bool waiting = argc == 5 && std::wstring_view(argv[1]) == L"--wait-vblank";
         if (!watching && !waiting && argc != 3 && argc != 4) throw Failure{"arguments: HWND PID [TIMEOUT_MS]", E_INVALIDARG};
         const int handle_arg = watching || waiting ? 2 : 1;
@@ -756,8 +765,8 @@ int wmain(int argc, wchar_t** argv) {
         if (watching) {
             ReadbackMode mode = ReadbackMode::existing;
             if (option == L"--observe-blocking") mode = ReadbackMode::blocking;
-            if (option == L"--observe-deferred") mode = ReadbackMode::deferred;
-            observe(result, argv[4], mode);
+            if (option == L"--observe-deferred" || polling) mode = ReadbackMode::deferred;
+            observe(result, argv[4], mode, polling ? 0 : 5);
         }
         else if (waiting) wait_vblank(result, argv[4]);
         else capture(result, argc == 4 ? static_cast<UINT>(number(argv[3], 2000)) : 1000);
