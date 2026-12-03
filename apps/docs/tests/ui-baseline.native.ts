@@ -2,6 +2,12 @@ import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
+const intersectionEpsilon = 0.001;
+
+function hasF32IntersectionRounding(origin: number, size: number) {
+  const reconstructed = Math.fround(Math.fround(origin + size) - origin);
+  return reconstructed !== size && Math.abs(reconstructed - size) <= intersectionEpsilon;
+}
 
 const drawerArchiveStatus = (name: string) => fetch(`asset:/.nsh/ui-motion-archive-${name}.txt`,
   { cache: "no-store" }).then((response) => response.text()).catch(() => "");
@@ -309,14 +315,21 @@ for (const [index, fixture] of cases.entries()) {
           || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
         throw new Error(`Unexpected standalone Dialog viewport: ${JSON.stringify(viewport)}`);
       }
-      const assertVisible = (selector: string) => {
+      const android = fixture.platform === "android";
+      const epsilon = android ? intersectionEpsilon : 0.5;
+      const assertVisible = (selector: string, ...containers: NonNullable<typeof viewport>[]) => {
         const bounds = app.layout(selector);
-        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
-          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
-          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
-          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
-          throw new Error(`Expected ${selector} fully inside the Dialog viewport: ${JSON.stringify({ bounds, viewport })}`);
+        // NSH 0.7 compares exact f32 extents after intersecting a control with its scrolling ancestors.
+        if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0
+          || (bounds.clipped && !(android && (hasF32IntersectionRounding(bounds.x, bounds.width)
+            || hasF32IntersectionRounding(bounds.y, bounds.height))))
+          || [viewport, ...containers].some((parent) =>
+            bounds.x < parent.x - epsilon || bounds.y < parent.y - epsilon
+            || bounds.x + bounds.width > parent.x + parent.width + epsilon
+            || bounds.y + bounds.height > parent.y + parent.height + epsilon)) {
+          throw new Error(`Expected ${selector} fully inside the Dialog viewport: ${JSON.stringify({ bounds, viewport, containers })}`);
         }
+        return bounds;
       };
       expect(app.shows(dialog)).toBe(false);
       await app.press(trigger);
@@ -339,8 +352,18 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitFor(name);
       } else {
         await app.wait(settleMs);
-        for (const selector of [panel, name, username, `${dialog} >> role:button[Save changes]`, cancel]) {
-          assertVisible(selector);
+        try {
+          const panelBounds = assertVisible(panel);
+          const panelContainers = android ? [panelBounds] : [];
+          const bodyContainers = android
+            ? [panelBounds, assertVisible(`${panel} >> id:dialog-body`, panelBounds)] : [];
+          assertVisible(name, ...bodyContainers);
+          assertVisible(username, ...bodyContainers);
+          assertVisible(`${dialog} >> role:button[Save changes]`, ...panelContainers);
+          assertVisible(cancel, ...panelContainers);
+        } catch (error) {
+          if (android) await diagnosticFrame("layout-unverified");
+          throw error;
         }
         await app.screenshot(fixture.output);
       }
@@ -616,17 +639,13 @@ for (const [index, fixture] of cases.entries()) {
       await app.wait(settleMs);
       try {
         const popup = assertVisible(list);
-        const epsilon = 0.001;
-        const hasRoundingDifference = (origin: number, size: number) => {
-          const reconstructed = Math.fround(Math.fround(origin + size) - origin);
-          return reconstructed !== size && Math.abs(reconstructed - size) <= epsilon;
-        };
+        const epsilon = intersectionEpsilon;
         for (const selector of [apple, banana]) {
           const bounds = app.layout(selector);
           // NSH 0.7's f32 intersection can round an option's extent when its origin is fractional.
           if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0
-            || (bounds.clipped && !hasRoundingDifference(bounds.x, bounds.width)
-              && !hasRoundingDifference(bounds.y, bounds.height))
+            || (bounds.clipped && !hasF32IntersectionRounding(bounds.x, bounds.width)
+              && !hasF32IntersectionRounding(bounds.y, bounds.height))
             || [popup, viewport].some((parent) =>
               bounds.x < parent.x - epsilon || bounds.y < parent.y - epsilon
               || bounds.x + bounds.width > parent.x + parent.width + epsilon
