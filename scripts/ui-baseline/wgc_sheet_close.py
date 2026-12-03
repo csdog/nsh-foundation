@@ -21,6 +21,7 @@ from desktop_motion import select_middle
 from index import write
 from run import ROOT, capture_native, cases, revision
 from windows_held_desktop import CLIENT_SIZE, held_desktop, verify_held_frame
+from windows_owned_desktop import OwnedDesktop
 from windows_owned_test import run_owned_native
 
 
@@ -126,10 +127,11 @@ def owned_foreground_sheet(job):
 
 
 def capture_trial(probe, folder, title, running, close_wait, following, display, owned_jobs, *, standalone=False,
-                  previous_windows=()):
+                  previous_windows=(), desktop_probe=None):
     acknowledgements = acknowledgements_for(close_wait)
     rows, boundaries = [], []
-    geometry = stream = handoff = None
+    geometry = stream = handoff = desktop = None
+    complete = False
     with (folder / "wgc-stream.log").open("wb") as log:
         try:
             for phase, ack in acknowledgements.items():
@@ -148,6 +150,9 @@ def capture_trial(probe, folder, title, running, close_wait, following, display,
                                 raise RuntimeError("Standalone Sheet handoff reused an earlier trial's window")
                             handoff["native_before_sha256"] = sha256((folder / "before.png").read_bytes()).hexdigest()
                             (folder / "window-handoff.json").write_text(json.dumps(handoff, indent=2) + "\n", encoding="utf-8")
+                            if desktop_probe:
+                                desktop = OwnedDesktop(folder, probe, desktop_probe, (handoff["pid"], handoff["hwnd"]))
+                                desktop.start()
                             command = [str(probe), "--stream-owned-window",
                                        str(handoff["hwnd"]), str(handoff["pid"]), str(folder)]
                         else:
@@ -167,6 +172,8 @@ def capture_trial(probe, folder, title, running, close_wait, following, display,
                     if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
                         raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
                     rows.append((phase, window, presented, difference))
+                    if desktop is not None and phase == "settled":
+                        desktop.stop()
                 except Exception:
                     boundaries.append((phase, observed, time.perf_counter_ns(), "failed", "", ""))
                     ack.write_text("failed", encoding="utf-8")
@@ -175,6 +182,7 @@ def capture_trial(probe, folder, title, running, close_wait, following, display,
                 ack.write_text("captured", encoding="utf-8")
             if stream.wait(timeout=15):
                 raise RuntimeError("WGC stream failed. Read wgc-stream.log.")
+            complete = True
         finally:
             if stream is not None and stream.poll() is None:
                 stream.kill()
@@ -184,6 +192,8 @@ def capture_trial(probe, folder, title, running, close_wait, following, display,
                 writer.writerow(("phase", "marker_observed_qpc_ns", "acknowledgement_qpc_ns", "status",
                                  "owned_pid", "owned_hwnd"))
                 writer.writerows(boundaries)
+            if desktop is not None:
+                desktop.finish(complete)
     return rows
 
 
@@ -226,7 +236,8 @@ def pack_streams(folder):
             source.unlink()
 
 
-def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=False, standalone_sheet=False):
+def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=False, standalone_sheet=False,
+                               desktop_probe=None):
     """Capture the raw close, with two fresh windows in one build when requested."""
     if standalone_sheet:
         output /= "standalone-sheet"
@@ -247,9 +258,11 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
     if standalone_sheet:
         plan = {"source": revision(ROOT), "fixture": "sheet-motion", "platform": "windows", "theme": "light",
                 "client_size": CLIENT_SIZE, "cases": {fixture.name: fixture.state for fixture, *_ in captures}}
+        if desktop_probe:
+            plan["independent_desktop"] = "owned-client-dxgi-output-duplication"
         (output / "capture-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
 
-    results = []
+    results, errors = [], []
     windows = set()
     expected_geometry = None
     try:
@@ -274,8 +287,14 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
             )
             for i, (label, close_wait, folder) in enumerate(trials):
                 following = [item[2] for item in trials[i + 1:]]
-                rows = capture_trial(probe, folder, title, running, close_wait, following, display, owned_jobs,
-                                     standalone=standalone_sheet, previous_windows=windows)
+                rows = capture_trial(
+                    probe, folder, title, running, close_wait, following, display, owned_jobs,
+                    standalone=standalone_sheet, previous_windows=windows, desktop_probe=desktop_probe)
+                if desktop_probe:
+                    desktop_status = json.loads((folder / "desktop-duplication" / "report.json").read_text(
+                        encoding="utf-8"))["status"]
+                    if desktop_status != "verified-independent-originals":
+                        errors.append(f"{label}: independent Desktop Duplication observations are unverified")
                 window = rows[0][1]
                 if window in windows:
                     raise RuntimeError("Windows Sheet closing captures reused the same compositor window")
@@ -289,7 +308,6 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
                 expected_geometry = geometry
                 results.append((label, folder, rows))
             running.result()
-        errors = []
         for _, folder, _ in results:
             try:
                 stream_checkpoints(folder, "open", "settled", "closing")
@@ -321,6 +339,8 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
             lines.extend([f"- [Original opening BGRA]({rel}/opening-frames.bgra.gz) · "
                           f"[Original opening PTS]({rel}/opening-pts.csv)",
                           f"- [Owned foreground window handoff]({rel}/window-handoff.json)", ""])
+        if desktop_probe:
+            lines.extend([f"- [Independent full-client DXGI observations]({rel}/desktop-duplication/report.json)", ""])
     write(output / "report.md", lines)
 
 
@@ -331,14 +351,20 @@ def main():
     parser.add_argument("--repeat", action="store_true")
     parser.add_argument("--standalone-sheet", action="store_true",
                         help="record the independent Sheet fixture in an isolated Windows report folder")
+    parser.add_argument("--owned-desktop-probe", type=Path,
+                        help="also collect the independent, calibrated full-client DXGI output")
     args = parser.parse_args()
+    if args.owned_desktop_probe and not (args.standalone_sheet and args.repeat):
+        parser.error("Owned desktop evidence requires the standalone two-window pair")
     if sys.platform != "win32":
         parser.error("This verifier requires a Windows desktop session")
     title = None
     if not args.standalone_sheet:
         title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
     capture_closing_checkpoint(args.probe.resolve(strict=True), args.output.resolve(), title, 3120,
-                               repeat=args.repeat, standalone_sheet=args.standalone_sheet)
+                               repeat=args.repeat, standalone_sheet=args.standalone_sheet,
+                               desktop_probe=(args.owned_desktop_probe.resolve(strict=True)
+                                              if args.owned_desktop_probe else None))
 
 
 if __name__ == "__main__":

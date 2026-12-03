@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
       - name: Validate the managed standalone Windows Sheet dispatch
-        if: github.ref == 'refs/heads/baseline-windows-sheet-standalone-proof'
+        if: github.ref == 'refs/heads/baseline-windows-sheet-standalone-dd-proof'
         shell: bash
         env:
           DISPATCH_PLATFORM: ${{ github.event.inputs.platform }}
@@ -58,15 +58,16 @@ jobs:
           CAPTURE_SOURCE: ${{ inputs.source_sha }}
           CAPTURE_BASELINE: ${{ inputs.baseline_revision }}
         run: |
-          ref=refs/heads/baseline-windows-sheet-standalone-proof
+          ref=refs/heads/baseline-windows-sheet-standalone-dd-proof
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Windows &&
              "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "$ref" &&
              "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
              "$CAPTURE_PLATFORM" == windows && "$CAPTURE_MODE" == motion && "$CAPTURE_CASE" == sheet &&
              "$CAPTURE_PLATFORM" == "$DISPATCH_PLATFORM" && "$CAPTURE_MODE" == "$DISPATCH_MODE" &&
              "$CAPTURE_CASE" == "$DISPATCH_CASE" && -z "$DISPATCH_COMPONENT" && -z "$DISPATCH_DEVICE" &&
              -z "$CAPTURE_COMPONENT" && -z "$CAPTURE_DEVICE" && "$CAPTURE_SOURCE" =~ ^[a-f0-9]{40}$ &&
-             "$CAPTURE_SOURCE" == "$GITHUB_SHA" && "$CAPTURE_BASELINE" =~ ^[a-f0-9]{40}$ &&
+             "$CAPTURE_SOURCE" == "$GITHUB_SHA" && "$CAPTURE_BASELINE" == 1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b &&
              "$CAPTURE_BASELINE" == "$DISPATCH_BASELINE" ]]
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
@@ -151,7 +152,7 @@ jobs:
           path: baselines
           persist-credentials: false
       - name: Verify the standalone Windows Sheet baseline pin is on approved main
-        if: github.ref == 'refs/heads/baseline-windows-sheet-standalone-proof'
+        if: github.ref == 'refs/heads/baseline-windows-sheet-standalone-dd-proof'
         shell: bash
         working-directory: baselines
         run: |
@@ -429,19 +430,23 @@ jobs:
               ;;
             windows)
               export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
-              if [[ "$GITHUB_REF" == refs/heads/baseline-windows-sheet-standalone-proof ]]; then
+              if [[ "$GITHUB_REF" == refs/heads/baseline-windows-sheet-standalone-dd-proof ]]; then
                 [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" ]]
                 output=target/ui-motion/windows
                 mkdir -p "$output/standalone-sheet"
                 printf 'source=%s\nbaseline=%s\nrun=%s\nattempt=%s\n' "$GITHUB_SHA" "$BASELINE_SHA" \
                   "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$output/standalone-sheet/dispatch.txt"
-                pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
+                pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -OwnedDesktopStream
                 python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
-                  --repeat --standalone-sheet --output "$output"
+                  --repeat --standalone-sheet --output "$output" \
+                  --owned-desktop-probe target/wgc-sheet-probe/wgc-sheet-desktop-stream.exe
                 [[ -s "$output/standalone-sheet/capture-plan.json" ]]
                 for slot in first repeat; do
                   for evidence in before.png open.png settled.png closing.png wgc-boundaries.csv window-handoff.json \
-                    opening-frames.bgra.gz opening-pts.csv closing-frames.bgra.gz closing-pts.csv; do
+                    opening-frames.bgra.gz opening-pts.csv closing-frames.bgra.gz closing-pts.csv \
+                    desktop-duplication/report.json desktop-duplication/layout.json desktop-duplication/polls.csv \
+                    desktop-duplication/present-control.jsonl desktop-duplication/client.bgra.gz \
+                    desktop-duplication/control.bgra; do
                     path="$output/standalone-sheet/$slot/sheet-close/$evidence"
                     [[ -s "$path" ]] || { echo "::error::Missing standalone Windows Sheet evidence $path"; exit 1; }
                   done

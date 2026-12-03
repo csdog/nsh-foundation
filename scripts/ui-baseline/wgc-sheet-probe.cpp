@@ -368,6 +368,125 @@ std::uintptr_t unsigned_id(const wchar_t* value) {
     return static_cast<std::uintptr_t>(parsed);
 }
 
+bool same_geometry(const WindowGeometry& a, const WindowGeometry& b) {
+    return a.pid == b.pid && a.foreground == b.foreground && a.monitor == b.monitor
+        && EqualRect(&a.window, &b.window) && EqualRect(&a.frame, &b.frame) && EqualRect(&a.client, &b.client)
+        && EqualRect(&a.screen, &b.screen) && EqualRect(&a.work, &b.work);
+}
+
+void present_control(Device& device, HWND target, DWORD pid, const std::filesystem::path& path) {
+    check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
+    WindowGeometry reference{};
+    if (!read_geometry(target, reference) || reference.pid != pid || reference.foreground != target
+        || GetDpiForWindow(target) != 96) {
+        throw std::runtime_error("Cannot verify the owned Sheet window's calibration geometry");
+    }
+    LARGE_INTEGER frequency{};
+    check_bool(QueryPerformanceFrequency(&frequency));
+    std::ofstream output{path};
+    output << "{\"target_pid\":" << reference.pid << ",\"target_hwnd\":" << reinterpret_cast<std::uintptr_t>(target)
+           << ",\"qpc_hz\":" << frequency.QuadPart << ",\"driver\":\"" << device.driver << "\",\"target_geometry\":";
+    write_geometry(output, reference);
+    output << "}\n" << std::flush;
+    if (!output) throw std::runtime_error("Could not write Present control geometry");
+
+    constexpr LONG side = 16;
+    const RECT slot{reference.screen.right - 32, reference.screen.top + 32,
+                    reference.screen.right - 16, reference.screen.top + 48};
+    RECT overlap{};
+    if (slot.left < reference.work.left || slot.top < reference.work.top ||
+        slot.right > reference.work.right || slot.bottom > reference.work.bottom ||
+        IntersectRect(&overlap, &slot, &reference.client)) {
+        throw std::runtime_error("No independent desktop control slot beside the owned Sheet client");
+    }
+
+    std::unique_ptr<std::remove_pointer_t<HWND>, decltype(&DestroyWindow)> control{
+        CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"NSH DXGI Present control", WS_POPUP,
+                        slot.left, slot.top, side, side, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr),
+        DestroyWindow};
+    check_bool(control != nullptr);
+    check_bool(SetWindowPos(control.get(), HWND_TOPMOST, slot.left, slot.top, side, side,
+                             SWP_NOACTIVATE | SWP_SHOWWINDOW));
+
+    const auto check_window = [&] {
+        DWORD cloaked{};
+        check_hresult(DwmGetWindowAttribute(control.get(), DWMWA_CLOAKED, &cloaked, sizeof(cloaked)));
+        RECT actual{}, intersection{};
+        WindowGeometry current{};
+        check_bool(GetWindowRect(control.get(), &actual));
+        if (cloaked || !IsWindowVisible(control.get()) || !read_geometry(target, current) || !same_geometry(reference, current)
+            || MonitorFromWindow(control.get(), MONITOR_DEFAULTTONULL) != reference.monitor
+            || !EqualRect(&actual, &slot) || IntersectRect(&intersection, &actual, &current.client)) {
+            throw std::runtime_error("The Present control lost visibility, bounds, or desktop focus isolation");
+        }
+    };
+    check_window();
+
+    com_ptr<IDXGIAdapter> adapter;
+    check_hresult(device.gpu.as<IDXGIDevice>()->GetAdapter(adapter.put()));
+    com_ptr<IDXGIFactory2> factory;
+    check_hresult(adapter->GetParent(IID_PPV_ARGS(factory.put())));
+    DXGI_SWAP_CHAIN_DESC1 description{};
+    description.Width = side;
+    description.Height = side;
+    description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    description.SampleDesc.Count = 1;
+    description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    description.BufferCount = 2;
+    description.Scaling = DXGI_SCALING_STRETCH;
+    description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    description.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    com_ptr<IDXGISwapChain1> chain;
+    check_hresult(factory->CreateSwapChainForHwnd(device.gpu.get(), control.get(), &description,
+                                                   nullptr, nullptr, chain.put()));
+    com_ptr<ID3D11Texture2D> buffer;
+    check_hresult(chain->GetBuffer(0, IID_PPV_ARGS(buffer.put())));
+    com_ptr<ID3D11RenderTargetView> view;
+    check_hresult(device.gpu->CreateRenderTargetView(buffer.get(), nullptr, view.put()));
+
+    output << "{\"pid\":" << GetCurrentProcessId()
+           << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(control.get())
+           << ",\"control_bounds\":";
+    write_rect(output, slot);
+    output << "}\n" << std::flush;
+    if (!output) throw std::runtime_error("Could not write Present control metadata");
+
+    for (int i = 0; i < 16; ++i) {
+        check_window();
+        const float color[]{i % 2 ? 0.8f : 0.2f, 0.3f, i % 2 ? 0.2f : 0.8f, 1.f};
+        auto* render_target = view.get();
+        device.context->OMSetRenderTargets(1, &render_target, nullptr);
+        device.context->ClearRenderTargetView(view.get(), color);
+        LARGE_INTEGER before{}, after{};
+        check_bool(QueryPerformanceCounter(&before));
+        const auto result = chain->Present(1, 0);
+        check_bool(QueryPerformanceCounter(&after));
+        output << "{\"before_qpc\":" << before.QuadPart << ",\"after_qpc\":" << after.QuadPart
+               << ",\"hresult\":" << result << "}\n" << std::flush;
+        if (result != S_OK || !output) throw std::runtime_error("The DXGI Present control did not submit a frame");
+        MSG message{};
+        while (PeekMessageW(&message, control.get(), 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+        Sleep(30);
+    }
+    check_window();
+    const auto control_hwnd = control.get();
+    device.context->OMSetRenderTargets(0, nullptr, nullptr);
+    view = nullptr;
+    buffer = nullptr;
+    chain = nullptr;
+    control.reset();
+    WindowGeometry final{};
+    if (IsWindow(control_hwnd) || !read_geometry(target, final) || !same_geometry(reference, final)) {
+        throw std::runtime_error("Cannot verify control destruction and unchanged Sheet geometry");
+    }
+    LARGE_INTEGER destroyed{};
+    check_bool(QueryPerformanceCounter(&destroyed));
+    output << "{\"destroyed_qpc\":" << destroyed.QuadPart << "}\n" << std::flush;
+    if (!output) throw std::runtime_error("Could not write Present control destruction time");
+}
+
 int wmain(int argc, wchar_t** argv) {
     try {
         const auto option = argc > 1 ? std::wstring_view(argv[1]) : std::wstring_view{};
@@ -385,6 +504,11 @@ int wmain(int argc, wchar_t** argv) {
                    && std::wstring_view(argv[4]) == L"--record-geometry"
                    && std::wstring_view(argv[5]) == L"--held-geometry") {
             stream(device, FindWindowW(nullptr, argv[2]), 0, argv[3]);
+        } else if (option == L"--owned-present-control" && argc == 5) {
+            const auto hwnd = reinterpret_cast<HWND>(unsigned_id(argv[2]));
+            const auto pid = unsigned_id(argv[3]);
+            if (pid > std::numeric_limits<DWORD>::max()) throw std::runtime_error("Invalid Windows process id");
+            present_control(device, hwnd, static_cast<DWORD>(pid), argv[4]);
         } else if (option == L"--stream-owned-window" && argc == 5) {
             const auto hwnd = reinterpret_cast<HWND>(unsigned_id(argv[2]));
             const auto pid = unsigned_id(argv[3]);
@@ -392,7 +516,8 @@ int wmain(int argc, wchar_t** argv) {
             stream(device, hwnd, static_cast<DWORD>(pid), argv[4]);
         } else {
             throw std::runtime_error("Expected --check, --hold/restore-desktop, --stream TITLE OUTPUT "
-                                     "--record-geometry --held-geometry, or --stream-owned-window HWND PID OUTPUT");
+                                     "--record-geometry --held-geometry, --stream-owned-window HWND PID OUTPUT, "
+                                     "or --owned-present-control HWND PID OUTPUT");
         }
         return 0;
     } catch (const hresult_error& error) {
