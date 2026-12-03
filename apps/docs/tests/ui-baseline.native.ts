@@ -321,6 +321,10 @@ for (const [index, fixture] of cases.entries()) {
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
+    const diagnosticFrame = async (name: string) => {
+      const path = fixture.output.replace(/\.png$/, `-${name}.png`);
+      await app.screenshot(path).catch((error) => console.warn(String(error)));
+    };
     if (responsiveDetails) {
       const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
       const pointerCorner = `${root} >> id:visual-details-pointer-corner`;
@@ -383,11 +387,45 @@ for (const [index, fixture] of cases.entries()) {
         const left = initial?.left ?? inside(first);
         const right = initial?.right ?? inside(second);
         const dx = 56;
-        await app.drag(divider, { x: dx });
-        await app.waitUntil(() => {
-          const panel = app.layout(first);
-          return !!panel && Math.abs(panel.width - left.width - dx) <= 2;
-        });
+        const samples = { count: 0, first: null as number | null, last: null as number | null,
+          min: null as number | null, max: null as number | null };
+        if (initial) {
+          console.log(`Android Resizable before drag ${JSON.stringify({
+            case: fixture.name, output: fixture.output, dx, viewport, initial, divider: app.layout(divider),
+          })}`);
+        }
+        let dragReturned = false;
+        try {
+          await app.drag(divider, { x: dx });
+          dragReturned = true;
+          await app.waitUntil(() => {
+            const panel = app.layout(first);
+            if (initial && panel && Number.isFinite(panel.width)) {
+              const delta = panel.width - left.width;
+              samples.count += 1;
+              samples.first ??= delta;
+              samples.last = delta;
+              samples.min = samples.min === null ? delta : Math.min(samples.min, delta);
+              samples.max = samples.max === null ? delta : Math.max(samples.max, delta);
+            }
+            return !!panel && Math.abs(panel.width - left.width - dx) <= 2;
+          });
+        } catch (error) {
+          if (initial) {
+            try {
+              console.log(`Android Resizable drag unverified ${JSON.stringify({
+                case: fixture.name, output: fixture.output, dx, dragReturned, samples,
+                left: app.layout(first), right: app.layout(second), divider: app.layout(divider),
+                grip: app.layout(`${divider} >> id:resizable-grip`),
+                value: app.accessibility(divider)?.value ?? null,
+              })}`);
+            } catch (traceError) {
+              console.warn(`Android Resizable failure layout unavailable: ${String(traceError)}`);
+            }
+            await diagnosticFrame("resizable-drag-unverified");
+          }
+          throw error;
+        }
         if (!fixture.mobile) await app.hover(pointerCorner);
         await app.wait(settleMs);
         const dragged = initial ? measureAndroidResizable(app, root, viewport) : null;
@@ -396,7 +434,7 @@ for (const [index, fixture] of cases.entries()) {
         expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
         if (initial && dragged) {
           expect(Math.abs(dragged.grip.x - initial.grip.x - dx) <= 2).toBe(true);
-          console.log(`Android Resizable verified geometry ${JSON.stringify({ case: fixture.name, initial, dragged })}`);
+          console.log(`Android Resizable verified geometry ${JSON.stringify({ case: fixture.name, initial, dragged, samples })}`);
         } else {
           inside(divider);
           inside(`${first} >> text:Sidebar`, inside(first));
@@ -729,10 +767,6 @@ for (const [index, fixture] of cases.entries()) {
     }
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
-    };
-    const diagnosticFrame = async (name: string) => {
-      const path = fixture.output.replace(/\.png$/, `-${name}.png`);
-      await app.screenshot(path).catch((error) => console.warn(String(error)));
     };
     const beginGesture = async (before = "before") => {
       if (!fixture.motion) return true;
