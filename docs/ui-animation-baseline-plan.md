@@ -29,14 +29,14 @@
 
 P5 已发布的组件原图覆盖 Web 66 个组件，Linux 和 Windows 各 37 个，Android 31 个，iOS 29 个。按拟合入源码 `b8081e2` 的原生用例清单，基准 PR #23 含 218 张深浅色原图，每张均经两次原生 JUnit 与逐字节复拍核验。下表的已发布用例取自 `ad34fba` 的分组原图，候选图在源码与资产合入后进行定向复验。 [已入库基准](https://github.com/csdog/nsh-foundation-baselines/blob/ad34fbad57823456df309870635c6360df2ce4d5/Index.md) · [四端资产批次](https://github.com/csdog/nsh-foundation-baselines/pull/23)
 
-| 平台 | 清单用例 | 已发布 | PR #23 待合入 | 未完成 |
-| --- | ---: | ---: | ---: | ---: |
-| Linux | 91 | 62 | 29 | 0 |
-| Windows | 91 | 62 | 27 | 2 |
-| Android | 81 | 47 | 29 | 5 |
-| iOS | 82 | 46 | 24 | 12 |
+| 平台 | 清单用例 | 已发布 | PR #23 待合入 | 后续双拍已通过 | 未完成 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux | 91 | 62 | 29 | 0 | 0 |
+| Windows | 91 | 62 | 27 | 0 | 2 |
+| Android | 81 | 47 | 29 | 1 | 4 |
+| iOS | 82 | 46 | 24 | 5 | 7 |
 
-Windows 两项字形差异和 iOS 十二项交互与布局正在定向复验。Android Trace 正在双拍，其余四项 Android 用例按新原始回执检查。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，随基准 PR #23 待合入。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
+Windows 两项浅色字形仍超出逐字节门槛。Android Trace 已通过双拍，其余四项开始合批实测。iOS 的 Chart、Context Menu、Hover Card、Menubar、Navigation Menu 已取得十张通过双拍的完整原图，另七项按原始失败回执处理。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，随基准 PR #23 待合入。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
 
 ### 独立组件夹具试点
 
@@ -938,3 +938,9 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | Android 独立 Sheet 关闭首拍 | 首轮原生点击验证 1/1，保存 14 个原始时标、窗口呈现记录及完整检查点。选出的暂定关闭帧是原录像第 6 帧。仍需独立启动的复拍和固定姿态、端点与像素门禁。 | `ddb0f8a` / `988961c` | [首拍原档](https://github.com/csdog/nsh-foundation/actions/runs/47204353996/artifacts/15776940349) |
 | 2026-12-03 | Android Trace 双拍原图通过 | 独立重放真实 Press、裁剪链、两处文字的实拍像素与保存前后的布局回执。两轮 JUnit 各 2/2，深浅色的首拍、复拍与候选逐字节一致。两张未改动的完整 1080×2400 PNG 已核对并列入下一批。旧版诊断原档仍独立保留。 | `3109f6d` / `ad34fba` | [正式双拍原档](https://github.com/csdog/nsh-foundation/actions/runs/47204708596/artifacts/15775946311) |
 | 2026-12-03 | Windows Chart 与 Trace 预构建对照 | 不挂载组件的预构建确实执行，两轮原生 JUnit 各 4/4。三个托管运行在对应阶段的原 PNG 逐字节一致。每轮浅色 Chart 的六个 April 首字母共差 42 像素，Trace 的 $ 字符差 6 像素。深色一致。保留两案待验，后续先用同一窗口重复截图与同进程重建窗口区分采样和绘制。 | `90c87ff` / `988961c` | [预构建原档](https://github.com/csdog/nsh-foundation/actions/runs/47200662008/artifacts/15774986787) |
+| 2026-12-03 | Android 四场景实际复拍 | 将 Message Scroller 的点击与圆角边界、Scroll Area 的真实偏移、Resizable 的拖柄与可见文字、Sidebar 独立弹窗放进一次浅深色采集。临时分支触发一次普通只读审核，精确固定被测树，独立诊断入口照常保留。 | `97211b7` / `ad34fba` | [四项复拍](https://github.com/csdog/nsh-foundation/actions/runs/47208572284) |
+| 2026-12-03 | Android 独立 Sheet 双拍未过中间姿态 | 两轮各一条原生 JUnit 通过，完整起点和终点逐字节一致。首拍关闭时遮罩消退 24.359%，复拍 28.205% 超过 25%。复拍稳定检查点与实际目标图层呈现相差 22.150 毫秒，超过 10 毫秒关联窗口。保留两份原始录像。 | `ddb0f8a` / `988961c` | [首拍](https://github.com/csdog/nsh-foundation/actions/runs/47204353996/artifacts/15776940349) · [复拍](https://github.com/csdog/nsh-foundation/actions/runs/47204353996/artifacts/15775072562) |
+| 2026-12-03 | iOS 独立 Sheet 原始复拍 | 两条原生测试通过。两段原始 H.264 录像各有 26 帧，逐时标重放一致。入场从完全关闭到展开相邻原始画面间隔 275 毫秒，缺少中间姿态。关闭录到两个不同的真实面板位置，保留原始时序和首拍待配对。 | `cc80a85` / `ad34fba` | [复拍原档](https://github.com/csdog/nsh-foundation/actions/runs/47201064456/artifacts/15776970113) |
+| 2026-12-03 | Windows 独立 Sheet 按所有权复验 | 独立验收实际 HWND、PID、所属测试 Job、客户区和真实前台状态，窗口标题只留档。每个端点都要求同一窗口，原始 WGC 帧与时间轴门槛保持原样。 | `14de6e6` / `ad34fba` | [一次定向复验](https://github.com/csdog/nsh-foundation/actions/runs/47208764803) |
+| 2026-12-03 | Android 旧版 Sheet 入场定向复验 | 固定 PR 旧提交的原生步骤通过，完整起止画面再次精确一致，中间帧差异 31.361%。把首轮及此次复验的原始视频帧全部与批准版比较，没有帧落在已有 3% 像素门槛内。两份失败保留。 | `60d6602` / `988961c` | [原始复验](https://github.com/csdog/nsh-foundation/actions/runs/47204122997/artifacts/15774697884) · [比对](https://github.com/csdog/nsh-foundation/actions/runs/47204122997/artifacts/15775622687) |
+| 2026-12-03 | iOS 定向 12 案部分通过 | 两轮各 10/24，五个场景两主题共十张完整原图与复拍逐字节一致。Table、Resizable、Sidebar、Direction、Message Scroller 的边界仍待核对，Combobox、Scroll Area 的交互等待超时，失败时保存的图全部留作诊断。 | `6954567` / `ad34fba` | [原始归档](https://github.com/csdog/nsh-foundation/actions/runs/47202656478/artifacts/15776683530) |
