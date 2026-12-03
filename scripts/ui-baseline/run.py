@@ -33,6 +33,7 @@ from baseline_layout import static_baseline_paths
 from card_clip_proof import require_card_original_frame
 from collapsible_clip_trace import require_original_frame_regions
 from combobox_clip_trace import require_original_frame as require_combobox_original_frame
+from ios_combobox_caret import SAMPLE_DELAYS_MS, sample_paths as ios_combobox_sample_paths, select_original_sample
 from report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -443,6 +444,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const windowSize = {json.dumps(window_size)};\n"
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
         f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
+        f"export const iosComboboxCaretDelays = {json.dumps(SAMPLE_DELAYS_MS)};\n"
         f"export const traceAndroidMountStates = {json.dumps(trace_android_mount_states)};\n",
         encoding="utf-8",
     )
@@ -873,6 +875,7 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
         paths["actual"] = actual
         expected, repeat, diff = paths["expected"], paths["repeat"], paths["diff"]
         focus_evidence = {}
+        caret_samples = {}
         if actual.name in references:
             upstream, source = references[actual.name]
             if (output / upstream).is_file():
@@ -884,6 +887,9 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                     if actual.stem not in (native_interaction_passes or {}).get(phase, ()):
                         component = case.label if case.state in NATIVE_STANDALONE_STATES else "Select"
                         raise ValueError(f"Missing passing native {component} interaction receipt for {phase}")
+            if platform == "ios" and case.state == "combobox-filtered":
+                for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
+                    caret_samples[frame.parent.name] = select_original_sample(output / "capture.log", frame)
             for kind in ("actual", "expected", "repeat", "shadcn"):
                 path = paths.get(kind)
                 if path and path.is_file():
@@ -940,6 +946,7 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
             "theme": theme, "status": status, "detail": detail,
             "files": {kind: path.relative_to(output).as_posix() for kind, path in paths.items() if path.is_file()},
             **({"focus_evidence": focus_evidence} if windows_focus or case.state == "input-keyboard-focus-ring" else {}),
+            **({"ios_combobox_caret_samples": caret_samples} if caret_samples else {}),
         })
     return rows
 
@@ -1103,7 +1110,11 @@ def main():
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
             issues.append(f"采集异常 · {phase} · {error}")
-            if not any(path.is_file() for _, _, _, path in capture_pass):
+            if not any(
+                path.is_file() or (args.platform == "ios" and case.state == "combobox-filtered"
+                                   and ios_combobox_sample_paths(path)[0].is_file())
+                for case, _, _, path in capture_pass
+            ):
                 break
         finally:
             if interaction_receipt is not None:

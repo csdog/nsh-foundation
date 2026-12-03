@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
+import { cases, clockTime, iosComboboxCaretDelays, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
 import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, iosDetailHasProvenRoundoff, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 import { measureIosResizableLabels, measureIosSidebarSheet } from "./ui-baseline-ios-responsive-visibility";
 
@@ -1892,7 +1892,13 @@ for (const [index, fixture] of cases.entries()) {
               || menu.y + menu.height > keyboardTop - 8) {
               throw new Error(`iOS Combobox list overlaps the software keyboard: ${JSON.stringify({ menu, keyboardHeight, keyboardTop })}`);
             }
-            await app.screenshot(fixture.output);
+            // UIKit's caret blinks independently of the settled component.
+            // Keep the full native samples and compare one fully visible phase.
+            for (const [index, delay] of iosComboboxCaretDelays.entries()) {
+              if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+              assertFiltered();
+              await app.screenshot(fixture.output.replace(/\.png$/, `-caret-${index}.png`));
+            }
             assertFiltered();
             expect(app.accessibility(input)?.value ?? null).toBe(null);
             recordTap("before");
