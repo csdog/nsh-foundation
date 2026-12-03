@@ -976,6 +976,10 @@ def main():
         "review", "android", ["trace-disclosure-open"], None
     ):
         parser.error("--diagnose-android-trace requires review --platform android --case trace-disclosure-open")
+    if args.diagnose_android_trace:
+        if args.device not in (None, "emulator-5554"):
+            parser.error("--diagnose-android-trace requires emulator-5554")
+        args.device = "emulator-5554"
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
         (args.mode, args.platform, args.device, args.case, args.component)
