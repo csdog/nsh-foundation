@@ -580,6 +580,28 @@ for (const [index, fixture] of cases.entries()) {
         expect(app.accessibility(selectors[0])?.level).toBe(2);
       }
       if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
+      const glyphVisit = (fixture as typeof fixture & { windowsGlyphVisit?: string }).windowsGlyphVisit;
+      if (glyphVisit !== undefined) {
+        if (fixture.platform !== "windows" || fixture.theme !== "light" || fixture.motion
+          || (fixture.state !== "chart-mobile-series" && fixture.state !== "trace-disclosure-open")
+          || (glyphVisit !== "first" && glyphVisit !== "reopened")) {
+          throw new Error("Invalid Windows glyph diagnostic fixture");
+        }
+        const window = app.window("main");
+        const before = window.state();
+        if (!before?.visible || before.minimized || before.scaleFactor !== 1
+          || before.contentBounds.size.width !== formCanvas.width || before.contentBounds.size.height !== formCanvas.height) {
+          throw new Error(`Unexpected Windows glyph diagnostic window: ${JSON.stringify(before)}`);
+        }
+        await app.screenshot(fixture.output);
+        if (glyphVisit === "first") {
+          await app.screenshot(fixture.output.replace(/\.png$/, "-same-window.png"));
+        }
+        const after = window.state();
+        if (!after?.visible || after.minimized) throw new Error("Windows glyph window closed during capture");
+        console.log(`Windows glyph diagnostic window ${JSON.stringify({ case: fixture.state, visit: glyphVisit, before, after })}`);
+        return;
+      }
       await app.screenshot(fixture.output);
       if (cardFrame) console.log(`Android Card trace saved frame ${JSON.stringify(cardFrame)}`);
       return;
