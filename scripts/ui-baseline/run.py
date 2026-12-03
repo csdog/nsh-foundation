@@ -718,6 +718,7 @@ NATIVE_STANDALONE_STATES = {
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
     "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
+    "alert-dialog-standalone-open", "context-menu-standalone-open", "hover-card-standalone-open",
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
     "collapsible-open", "toggle-group-bold", "progress-label",
 }
