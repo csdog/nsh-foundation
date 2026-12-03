@@ -30,6 +30,7 @@ from xml.etree import ElementTree
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
 from baseline_layout import static_baseline_paths
+from collapsible_clip_trace import require_original_frame_regions
 from report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -423,6 +424,9 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         }
         for case, _, theme, path in captures
     ]
+    trace_android_collapsible = platform == "android" and not motion and any(
+        fixture["state"] == "collapsible-open" for fixture in fixtures
+    )
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
         window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
@@ -430,7 +434,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const cases = {json.dumps(fixtures)};\n"
         f"export const windowSize = {json.dumps(window_size)};\n"
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
-        f"export const settleMs = {3000 if platform == 'android' else 1200};\n",
+        f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
+        f"export const traceAndroidCollapsible = {json.dumps(trace_android_collapsible)};\n",
         encoding="utf-8",
     )
     entry = folder / "ui-baseline-native.test.ts"
@@ -441,6 +446,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         command += ["--device", device]
     if junit is not None:
         command += ["--junit", str(junit)]
+    if trace_android_collapsible:
+        command.append("--trace")
     environment = os.environ.copy()
     if platform == "linux":
         environment.update(
@@ -718,7 +725,7 @@ def require_mobile_input_focus_ring(raw, paths, *, platform):
     return {"focus_outline": True, "empty_insertion_caret_visible": False, "typed_content_visible": True}
 
 
-def require_collapsible_title_foreground(frame, log, theme):
+def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=None):
     """Require legible glyphs inside the two measured title boxes of an original PNG."""
     prefix = "Standalone Collapsible title geometry "
     frame_key = f"{frame.parent.name}/{frame.name}"
@@ -732,6 +739,10 @@ def require_collapsible_title_foreground(frame, log, theme):
     viewport = matches[0]["viewport"]
     if viewport["x"] != 0 or viewport["y"] != 0 or min(viewport["width"], viewport["height"]) <= 0:
         raise ValueError("Expected the Collapsible viewport at the original PNG origin")
+    if trace_regions is not None and (trace_regions["viewport"] != viewport or any(
+        trace_regions[title] != bounds for title, bounds in matches[0]["titles"].items()
+    )):
+        raise ValueError("The title geometry disagrees with the verified native clip trace")
 
     def luminance(color):
         channels = [component / 255 for component in color]
@@ -747,7 +758,8 @@ def require_collapsible_title_foreground(frame, log, theme):
         rim_x, rim_y = max(1, round(sx)), max(1, round(sy))
         for title, bounds in matches[0]["titles"].items():
             x, y, w, h = (bounds[key] for key in ("x", "y", "width", "height"))
-            if bounds["hidden"] or bounds["clipped"] or not all(map(isfinite, (x, y, w, h))) or min(w, h) <= 0:
+            if (bounds["hidden"] or (bounds["clipped"] and trace_regions is None)
+                    or not all(map(isfinite, (x, y, w, h))) or min(w, h) <= 0):
                 raise ValueError(f"Invalid native Collapsible title bounds for {title}")
             box = (round(sx * x), round(sy * y), round(sx * (x + w)), round(sy * (y + h)))
             if not (0 <= box[0] < box[2] <= image.width and 0 <= box[1] < box[3] <= image.height):
@@ -853,9 +865,10 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                             raise ValueError(f"Expected an original {platform} {case.label} fixture PNG for {kind}")
                         image.verify()
             if case.state == "collapsible-open" and platform != "web":
-                require_collapsible_title_foreground(actual, output / "capture.log", theme)
-                if mode in ("review", "record"):
-                    require_collapsible_title_foreground(repeat, output / "capture.log", theme)
+                log = output / "capture.log"
+                for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
+                    regions = require_original_frame_regions(log, frame, theme) if platform == "android" else None
+                    require_collapsible_title_foreground(frame, log, theme, trace_regions=regions)
             if case.state == "input-focused":
                 focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
                 if mode in ("review", "record"):
