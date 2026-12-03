@@ -6,9 +6,10 @@ device=${1:?Expected the managed emulator serial}
 output=${2:?Expected the diagnostic artifact directory}
 previous=${3:-}
 calibrated_bar=a933aaaefcc510b9ee745490034602bd27aee368312d50b3f9b7ee0f6de30b9c
+ref=${GITHUB_REF:-}
 [[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
-   "${GITHUB_REF:-}" == refs/heads/main &&
-   "${GITHUB_WORKFLOW_REF:-}" == csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/main ]]
+   ("$ref" == refs/heads/main || "$ref" == refs/heads/baseline-android-drawer-standalone) &&
+   "${GITHUB_WORKFLOW_REF:-}" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]
 
 adb_device=(adb -s "$device")
 guest() {

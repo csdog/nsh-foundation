@@ -69,7 +69,8 @@ check_device() {
 check_device
 
 prepare_stock_display() {
-    [[ "$probe" == drawer-cancel-standalone-probe && "$ref" == refs/heads/main ]] || return 0
+    [[ "$probe" == drawer-cancel-standalone-probe &&
+       ("$ref" == refs/heads/main || "$ref" == refs/heads/baseline-android-drawer-standalone) ]] || return 0
     bash "$here/stock-display.sh" "$device" "$output"
     local evidence="$output/systemui-initial" previous=""
     if [[ "${1:-}" == warm ]]; then
