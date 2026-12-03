@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -8,6 +9,7 @@ from unittest.mock import patch
 from PIL import Image
 
 import native_slider_interior_android as slider
+from native_button_hold_android import ACTIVITY
 
 
 class ContactTest(TestCase):
@@ -16,7 +18,7 @@ class ContactTest(TestCase):
     boot = "a0000000-0000-0000-0000-000000000000"
     prefix = "slider-touch-dragged-phone-light"
 
-    def run_contact(self, fault=None):
+    def run_contact(self, fault=None, *, recheck=None):
         def bounds(x, y, w, h):
             return dict(x=x, y=y, width=w, height=h, hidden=False, clipped=False)
 
@@ -52,7 +54,11 @@ class ContactTest(TestCase):
                     stamp += 24 if index < 7 else 32
             raw += status(endpointAccepted=self.marker, endpointMs=stamp)
             release = []
+            recheck_calls = []
             original_publish = slider.atomic_json
+            original_window = slider.owned_window
+            name = f"a {ACTIVITY}"
+            owner = {"pid": 101, "window_id": 7, "name": name}
 
             def publish(path, payload):
                 original_publish(path, payload)
@@ -63,6 +69,26 @@ class ContactTest(TestCase):
                     original_publish(artifact("-released.json"), geometry("released", 273.524))
 
             def adb(*cmd, **kwargs):
+                if recheck is not None and cmd == ("shell", "cat", slider.BOOT):
+                    return self.boot
+                if recheck is not None and cmd == ("shell", "dumpsys", "input"):
+                    raise subprocess.CalledProcessError(255, cmd, output=b"other error" if recheck == "nonempty" else b"")
+                if recheck is not None and cmd[:2] == ("shell", "-T"):
+                    recheck_calls.append(cmd[-1])
+                    if recheck == "terminal":
+                        with artifact("-input.log").open("a", encoding="utf-8") as stream:
+                            stream.write("INSTRUMENTATION_CODE: 0\n")
+                    before, after = ("3.30", "3.35") if recheck == "late" else ("1.40", "1.45")
+                    pid = 102 if recheck == "other-window" else 101
+                    return (
+                        f"NSH_SLIDER_UPTIME {before}\n"
+                        "INPUT MANAGER (dumpsys input)\nInput Dispatcher State:\n"
+                        f"  FocusedWindows:\n    displayId=0, name='{name}'\n"
+                        f"      0: name={name}, id=7, displayId=0, frame=[0,0][1080,2400], globalScale=1, "
+                        f"touchableRegion=[0,0][1080,2400], ownerPid={pid}, ownerUid=10123,\n"
+                        "Input Manager Service (Java) State:\n  KeyboardLedController: 0 keyboard mic mute lights\n"
+                        f"NSH_SLIDER_UPTIME {after}\n"
+                    ).encode()
                 if cmd[:2] == ("shell", "touch"):
                     release.append(cmd[-1])
                     with log.open("a", encoding="utf-8") as stream:
@@ -83,7 +109,7 @@ class ContactTest(TestCase):
                     return 0 if self.ended else None
 
                 def wait(self, timeout):
-                    if fault != "no-terminal":
+                    if fault != "no-terminal" and recheck != "terminal":
                         evidence = dict(release=self_marker, downMs=1000, downReturnedMs=1002,
                             releaseSeenMs=1330, upMs=1603, terminalReturnedMs=1607,
                             terminalAction=1 if release else 3, terminalX=862, terminalY=1200)
@@ -105,6 +131,7 @@ class ContactTest(TestCase):
                 boot = self.boot
                 owner = "1 2"
                 pending = False
+                latch = output / "outstanding.json"
 
                 def verify(self):
                     pass
@@ -113,23 +140,36 @@ class ContactTest(TestCase):
                     if f"slider-interior-{nonce}.release" != self_marker or self.pending:
                         raise AssertionError("Invalid or duplicate latch")
                     self.pending = True
+                    original_publish(self.latch, {"boot": self.boot, "owner": self.owner, "nonce": nonce})
 
                 def finish(self, nonce):
                     if not self.pending:
                         raise AssertionError("Cleared non-existent latch")
                     self.pending = False
+                    self.latch.unlink()
 
             self_marker = self.marker
-            owner = {"pid": 101, "window_id": 7, "name": "NSH"}
-            owners = [owner, {"pid": 102} if fault == "wrong-owner" else owner, owner]
+            owners = iter([owner, {"pid": 102} if fault == "wrong-owner" else owner, owner])
+
+            def owned(device, boot, path):
+                if recheck is not None and path == artifact("-focus-held.log"):
+                    return original_window(device, boot, path)
+                return next(owners)
+
+            launcher_values = iter(("1 2", "9 9" if recheck == "other-launcher" else "1 2"))
             lease = Lease()
-            with patch.object(slider, "owned_window", side_effect=owners), patch.object(slider.subprocess, "Popen", Probe), patch.object(
-                slider, "atomic_json", side_effect=publish):
-                if fault:
-                    with self.assertRaises(slider.Unverified):
+            with (patch.object(slider, "owned_window", side_effect=owned),
+                  patch.object(slider, "launcher_owner", side_effect=lambda **_: next(launcher_values)),
+                  patch.object(slider.subprocess, "Popen", Probe),
+                  patch.object(slider, "atomic_json", side_effect=publish)):
+                if fault or recheck not in (None, "same-window"):
+                    expected_error = subprocess.CalledProcessError if recheck == "nonempty" else slider.Unverified
+                    with self.assertRaises(expected_error):
                         slider.capture_contact(adb, output, App(), log, lease, "light", self.nonce, ready_seconds=0.1)
                     self.assertEqual(bool(release), fault in {"wrong-up", "no-terminal", "wrong-final-down", "duplicate-terminal"})
-                    self.assertEqual(lease.pending, fault in {"wrong-up", "no-terminal", "wrong-final-down", "duplicate-terminal"})
+                    self.assertEqual(lease.pending, recheck == "terminal" or fault in {
+                        "wrong-up", "no-terminal", "wrong-final-down", "duplicate-terminal",
+                    })
                     self.assertFalse(artifact("-captured.json").exists())
                 else:
                     result = slider.capture_contact(adb, output, App(), log, lease, "light", self.nonce, ready_seconds=0.1)
@@ -137,6 +177,29 @@ class ContactTest(TestCase):
                     self.assertTrue(artifact("-captured.json").exists())
                     self.assertEqual(release, [f"/data/user/0/{slider.PACKAGE}/files/{self.marker}"])
                     self.assertFalse(lease.pending)
+
+            if recheck is not None:
+                first = artifact("-focus-held.raw.log")
+                self.assertEqual(first.read_bytes(), b"other error" if recheck == "nonempty" else b"")
+                self.assertEqual(json.loads(artifact("-focus-held.status.json").read_bytes())["returncode"], 255)
+                self.assertEqual(len(recheck_calls), 0 if recheck == "nonempty" else 1)
+                if recheck_calls:
+                    command = recheck_calls[0]
+                    self.assertEqual(command.count("/proc/uptime"), 2)
+                    self.assertEqual(command.count(self.marker), 2)
+                    self.assertNotIn("touch", command)
+                    self.assertTrue(artifact("-focus-held-recheck.raw.log").is_file())
+
+    def test_held_empty_transport_failure_rechecks_same_window_once(self):
+        self.run_contact(recheck="same-window")
+
+    def test_held_recheck_cannot_release_late_terminal_or_foreign_contact(self):
+        for reason in ("late", "terminal", "other-window", "other-launcher"):
+            with self.subTest(reason=reason):
+                self.run_contact(recheck=reason)
+
+    def test_nonempty_held_transport_failure_cannot_recheck(self):
+        self.run_contact(recheck="nonempty")
 
     def test_full_contact(self):
         self.run_contact()
