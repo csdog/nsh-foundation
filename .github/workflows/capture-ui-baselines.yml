@@ -339,6 +339,9 @@ jobs:
         env:
           BASELINE_PLATFORM: ${{ inputs.platform }}
           MOTION_CASE: ${{ inputs.case }}
+          MOTION_REQUEST_MODE: ${{ github.event.inputs.mode }}
+          MOTION_REQUEST_BASELINE: ${{ github.event.inputs.baseline_revision }}
+          MOTION_RESOLVED_BASELINE: ${{ inputs.baseline_revision }}
           MOTION_DEVICE: ${{ inputs.device }}
         run: |
           args=()
@@ -353,6 +356,20 @@ jobs:
               ;;
             windows)
               export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
+              if [[ "$MOTION_CASE" == sheet-close ]]; then
+                if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                      ("$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != refs/heads/baseline-windows-sheet-close-verify) ||
+                      "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/animation-baselines.yml@$GITHUB_REF" ||
+                      "$MOTION_REQUEST_MODE" != verify || -n "$MOTION_DEVICE" ||
+                      ! "$MOTION_REQUEST_BASELINE" =~ ^[a-f0-9]{40}$ ||
+                      "$MOTION_REQUEST_BASELINE" != "$MOTION_RESOLVED_BASELINE" ||
+                      "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+                  echo '::error::Windows Sheet close requires explicit animation verification with a pinned baseline.'
+                  exit 1
+                fi
+                pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
+                exec python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe
+              fi
               python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
               ;;
             android)

@@ -64,6 +64,9 @@ TOLERANCE = {
 }
 
 
+WINDOWS_SHEET_CLOSE = {"sheet-close": ("open", "closing", "settled")}
+
+
 def selected_cases(cases, selectors):
     groups = set(selectors or ()).difference(cases)
     return [case for case in cases
@@ -87,6 +90,13 @@ def plan():
     mode = os.environ["MODE"]
     scope = os.environ["PLATFORM"]
     component = ",".join(item.strip() for item in os.environ["COMPONENT"].split(","))
+    explicit_windows_close = scope == "windows" and "sheet-close" in component.split(",")
+    if explicit_windows_close and (component != "sheet-close" or mode != "verify"
+                                   or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
+                                   or os.environ["GITHUB_REF"] not in (
+                                       "refs/heads/main", "refs/heads/baseline-windows-sheet-close-verify"
+                                   ) or not SHA.fullmatch(os.environ["BASELINE_REVISION"])):
+        raise SystemExit("Windows Sheet close requires explicit close-only verification with a full baseline SHA")
     if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
         raise SystemExit("Publish animations from source main")
     requested = set()
@@ -106,7 +116,7 @@ def plan():
         requested.update((platform, component) for platform in CASES if scope in ("all", platform))
     entries = []
     for platform, name in sorted(requested):
-        if selection(platform, name):
+        if selection(platform, name) or (platform == "windows" and explicit_windows_close):
             tag = f"{platform}-{name}" if name else platform
             entries.append(dict(platform=platform, component=name, tag=tag))
     if not entries and os.environ["GITHUB_EVENT_NAME"] != "pull_request_target":
@@ -283,7 +293,8 @@ def match_windows_drawer_sample(reference, selected, open_frame):
 
 
 def compare(platform, component, reference, candidate, output):
-    cases = selection(platform, component)
+    cases = (WINDOWS_SHEET_CLOSE if platform == "windows" and component == "sheet-close"
+             else selection(platform, component))
     if not cases:
         raise SystemExit(f"No animation cases match {component!r} on {platform}")
     output.mkdir(parents=True, exist_ok=True)
@@ -310,7 +321,8 @@ def compare(platform, component, reference, candidate, output):
                 if anchor.is_file():
                     drawer_anchor = anchor
                     b = match_windows_drawer_sample(left, b, anchor)
-            if platform in ("linux", "windows") and case == "sheet" and phase in ("opening", "closing"):
+            if (platform in ("linux", "windows") and case == "sheet" and phase in ("opening", "closing")
+                    or platform == "windows" and case == "sheet-close" and phase == "closing"):
                 b = match_sheet_sample(left, b)
             with Image.open(b) as right:
                 right = right.convert("RGB")
@@ -357,7 +369,7 @@ def compare(platform, component, reference, candidate, output):
     write(output / "report.md", rows)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
-        with open(summary, "a") as file:
+        with open(summary, "a", encoding="utf-8") as file:
             file.write("\n".join(rows) + "\n")
     return int(bool(failed))
 

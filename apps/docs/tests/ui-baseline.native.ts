@@ -1157,11 +1157,25 @@ for (const [index, fixture] of cases.entries()) {
     switch (fixture.state) {
       case "sheet-desktop-motion":
       case "sheet-desktop-motion-retry":
+      case "sheet-desktop-wgc-probe-800":
+      case "sheet-desktop-wgc-probe-800-repeat":
       case "sheet-close-mobile-motion":
       case "sheet-mobile-motion": {
         const trigger = "role:region[Sheet demo] >> id:sheet-profile-trigger";
         const panel = "id:sheet-panel";
         const dialog = "role:dialog[Edit profile]";
+        const wgcTrial = /^sheet-desktop-wgc-probe-(800(?:-repeat)?)$/.exec(fixture.state)?.[1];
+        const waitForWgc = async (phase: string) => {
+          const uri = `asset:/.nsh/ui-motion-wgc-${wgcTrial}-${phase}.txt`;
+          const deadline = Date.now() + 30000;
+          while (Date.now() < deadline) {
+            const status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+            if (status === "captured") return;
+            if (status === "failed") throw new Error(`WGC failed at ${phase}`);
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          throw new Error(`Timed out waiting for WGC at ${phase}`);
+        };
         // Shift the actual input relative to the sampler on a Windows retry.
         const beforeInput = fixture.state === "sheet-desktop-motion-retry" ? 830 : 800;
         await app.waitFor(trigger);
@@ -1169,6 +1183,7 @@ for (const [index, fixture] of cases.entries()) {
           if (!mobileSheetClose && !await beginGesture()) return;
         } else {
           await frame("before");
+          if (wgcTrial) await waitForWgc("before");
           await app.wait(beforeInput);
         }
         await app.press(trigger);
@@ -1186,11 +1201,18 @@ for (const [index, fixture] of cases.entries()) {
           if (!await beginGesture()) return;
         } else {
           await frame("open");
+          if (wgcTrial) await waitForWgc("open");
         }
         await app.wait(beforeInput);
         await app.press("id:sheet-corner-close");
         await app.waitFor(panel, { state: "gone" });
-        if (mobileSheetClose) await app.waitFor(dialog, { state: "gone" });
+        if (mobileSheetClose || wgcTrial) await app.waitFor(dialog, { state: "gone" });
+        if (wgcTrial) {
+          await app.wait(settleMs);
+          await frame("settled");
+          await waitForWgc("settled");
+          return;
+        }
         break;
       }
       case "drawer-desktop-motion": {
