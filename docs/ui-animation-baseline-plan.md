@@ -33,10 +33,10 @@ P5 已发布的组件原图覆盖 Web 66 个组件，Linux 和 Windows 各 37 �
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Linux | 91 | 62 | 29 | 0 | 0 |
 | Windows | 91 | 62 | 27 | 0 | 2 |
-| Android | 81 | 47 | 29 | 1 | 4 |
+| Android | 81 | 47 | 29 | 4 | 1 |
 | iOS | 82 | 46 | 24 | 5 | 7 |
 
-Windows 两项浅色字形仍超出逐字节门槛。Android Trace 已通过双拍，其余四项开始合批实测。iOS 的 Chart、Context Menu、Hover Card、Menubar、Navigation Menu 已取得十张通过双拍的完整原图，另七项按原始失败回执处理。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，随基准 PR #23 待合入。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
+Windows 两项浅色字形仍超出逐字节门槛。Android 的 Trace、Message Scroller、Scroll Area、Sidebar 已通过深浅色双拍，Resizable 深色仍待复拍。iOS 的 Chart、Context Menu、Hover Card、Menubar、Navigation Menu 已取得十张通过双拍的完整原图，另七项按原始失败回执处理。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，随基准 PR #23 待合入。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
 
 ### 独立组件夹具试点
 
@@ -944,3 +944,9 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | Windows 独立 Sheet 按所有权复验 | 独立验收实际 HWND、PID、所属测试 Job、客户区和真实前台状态，窗口标题只留档。每个端点都要求同一窗口，原始 WGC 帧与时间轴门槛保持原样。 | `14de6e6` / `ad34fba` | [一次定向复验](https://github.com/csdog/nsh-foundation/actions/runs/47208764803) |
 | 2026-12-03 | Android 旧版 Sheet 入场定向复验 | 固定 PR 旧提交的原生步骤通过，完整起止画面再次精确一致，中间帧差异 31.361%。把首轮及此次复验的原始视频帧全部与批准版比较，没有帧落在已有 3% 像素门槛内。两份失败保留。 | `60d6602` / `988961c` | [原始复验](https://github.com/csdog/nsh-foundation/actions/runs/47204122997/artifacts/15774697884) · [比对](https://github.com/csdog/nsh-foundation/actions/runs/47204122997/artifacts/15775622687) |
 | 2026-12-03 | iOS 定向 12 案部分通过 | 两轮各 10/24，五个场景两主题共十张完整原图与复拍逐字节一致。Table、Resizable、Sidebar、Direction、Message Scroller 的边界仍待核对，Combobox、Scroll Area 的交互等待超时，失败时保存的图全部留作诊断。 | `6954567` / `ad34fba` | [原始归档](https://github.com/csdog/nsh-foundation/actions/runs/47202656478/artifacts/15776683530) |
+| 2026-12-03 | 当前源码 PR 的 Web 与 Linux 复验 | Web 静态 Actions 通过。固定本批真实合并候选树与基准，独立重放 Web 35 项和 Linux 18 项动画检查点，全部通过。最大差异分别为 0.086% 和 0.037%，Linux Sheet 五帧差异均为 0%。其余端仍采集。 | `edbcc9b` / `ad34fba` | [Web 静态](https://github.com/csdog/nsh-foundation/actions/runs/47207389518) · [五端原始采集](https://github.com/csdog/nsh-foundation/actions/runs/47207389545) |
+| 2026-12-03 | Android 三组件原图双拍 | Message Scroller、Scroll Area、Sidebar 两轮真实测试通过，共六张完整原图与复拍逐字节一致。两轮 JUnit 均为 7/8。Resizable 深色拖动后未在五秒内达到左面板增加 56pt，浅色虽通过，双主题仍一并待验。 | `97211b7` / `ad34fba` | [原始归档](https://github.com/csdog/nsh-foundation/actions/runs/47208572284/artifacts/15776603940) |
+| 2026-12-03 | iOS 七个剩余场景合跑 | 真实 Combobox 点按原先落入软件键盘，夹具复验先确认列表完全露出。Scroll Area 通过实际 UIScrollView 偏移核对两次触摸。Table、Direction、Message Scroller 检查实测裁剪祖先，Resizable 和 Sidebar 分别检查圆角标签和独立弹窗。七项在同一次托管作业双拍。 | `e06583d` / `ad34fba` | [iOS 七项复验](https://github.com/csdog/nsh-foundation/actions/runs/47210683335) |
+| 2026-12-03 | iOS Sheet 独立双拍结论 | 两轮真实原生测试各 2/2。首拍关闭段最后仍打开至下一帧关闭相隔 1,443.333 毫秒，复拍入场缺少中间帧。两轮原视频及逐帧解码保留，开与关尚未取得符合验收的配对。 | `cc80a85` / `ad34fba` | [首拍原档](https://github.com/csdog/nsh-foundation/actions/runs/47201064456/artifacts/15775453667) · [复拍原档](https://github.com/csdog/nsh-foundation/actions/runs/47201064456/artifacts/15776970113) |
+| 2026-12-03 | macOS 原始窗体采集预检 | 真实 arm64 macOS 15.8.2 以 Xcode 16.4 编译 ScreenCaptureKit 采集器。系统报告流程已有录屏权限，预检保存零帧。下一轮仅启动一个自有模拟器，用编号画面校准原像素与两路时标，并在结束时清理本次设备和进程。 | `e7ac992` 预检、`0ff343a` 校准 | [权限与编译回执](https://github.com/csdog/nsh-foundation/actions/runs/47210160943/artifacts/15775958600) · [原图校准](https://github.com/csdog/nsh-foundation/actions/runs/47211811880) |
+| 2026-12-03 | Android Resizable 拖动定向复验 | 两轮深色均在原生拖动返回后的宽度等待超时。新的定向作业保留实际 56pt 输入与原门槛，记录拖前、拖后采样值和超时时的界面。超时原图单独归诊断。 | `36ab5ce` / `ad34fba` | [Resizable 定向复拍](https://github.com/csdog/nsh-foundation/actions/runs/47212610188) |
