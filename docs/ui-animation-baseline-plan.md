@@ -4,16 +4,16 @@
 
 ## 当前进度
 
-下表统计基准仓库提交 `c3ff037` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态和 32 张独立 Web 表单原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
+下表统计基准仓库提交 `215a426` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态、32 张独立 Web 表单原图和 12 张独立 Web 浮层原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
 
 | 平台 | 静态矩阵 | 独立夹具 | 动画帧 | 已发布的动画场景 |
 | --- | ---: | ---: | ---: | --- |
-| Web | 340 | 34 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
+| Web | 340 | 46 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
 | Linux | 64 | 14 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
 | Windows | 64 | 14 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
 | Android | 56 | 14 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
 | iOS | 56 | 14 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
-| 合计 | 580 | 90 | 112 | |
+| 合计 | 580 | 102 | 112 | |
 
 另有 24 张 Web 独立 Dropdown Menu 普通开关动画原图，使用可选夹具入口复验。 [独立动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md)
 
@@ -616,5 +616,10 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-02 | Android Sheet 客体调度实测 | 同一模态窗口实际绑定了原始帧 11 与 16，关闭请求至首个变化 335.089 毫秒。RenderThread 的该段 `DrawFrames` 共 276.759 毫秒，其中运行 132.981 毫秒、可运行但被抢占 143.391 毫秒。主线程约 171.116 毫秒在等待。修正原始 Perfetto 配置经过 CSV 的传输后，原档离线复验通过。标准视觉门槛未通过，保持 3% | `2a57370`、`229f9fa` / `75de1d7` | [调度与原片](https://github.com/csdog/nsh-foundation/actions/runs/46992261881/artifacts/15666947639) |
 | 2026-12-02 | Windows 实时预热后再启相位窗口 | 首个实际健康 1P 在旧启动点后 73.790 毫秒，超出原先四个周期的判定窗。预检先在有界时间内观察健康 1P，再从当时的实时 QPC 开始同一四周期门槛。保持原始颜色、回调和 20 毫秒覆盖检查，采用已实测的延后读回。此轮无需构建应用 | `1d06123` / `75de1d7` | [实时校准](https://github.com/csdog/nsh-foundation/actions/runs/46996127089) |
 | 2026-12-02 | Android Drawer 核对真实 SystemUI 演示状态 | Pixel 6 切口和画布读回已通过。五次系统广播完成，但广播入口不更新开发者设置中的演示状态字段。现从 SystemUI 控制器读取实时允许和运行状态，再进入应用构建。未进入构建的历史原档保留 | `f6de710` / `75de1d7` | [旧预检原档](https://github.com/csdog/nsh-foundation/actions/runs/46995081515/artifacts/15665774279) · [实时状态复验](https://github.com/csdog/nsh-foundation/actions/runs/46996126775) |
+| 2026-12-03 | Web 浮层源码和 12 张原图入库 | Web、Linux、Windows、iOS 首轮完整通过。首次 Android 七项原生均通过，但 Sheet 只有一个原始中间姿态。相同合并候选、基准及门槛的 Android 单端复验通过采集和比对。源码及基准合并树均与验收树一致。站点正式构建和使用新基准的定向复验已启动 | `d28c2e9` / `215a426` | [源码 PR #14](https://github.com/csdog/nsh-foundation/pull/14) · [基准 PR #11](https://github.com/csdog/nsh-foundation-baselines/pull/11) · [Android 原门槛复验](https://github.com/csdog/nsh-foundation/actions/runs/46996376240) · [发布后复验](https://github.com/csdog/nsh-foundation/actions/runs/46999856732) |
+| 2026-12-03 | Switch 四端原生 PR #16 | 四端共 12 张完整原图逐字节通过双拍。Linux、Windows 的 Tab 和 Space、四端禁用控件和标签的实际输入全部通过。四端归档和画面完成独立复核。固定头的源码门禁在运行 | `b294644` / `c3ff037` | [源码 PR #16](https://github.com/csdog/nsh-foundation/pull/16) · [Windows 原档](https://github.com/csdog/nsh-foundation/actions/runs/46992150376/artifacts/15668556665) · [iOS 原档](https://github.com/csdog/nsh-foundation/actions/runs/46992150337/artifacts/15668012509) |
+| 2026-12-03 | Android Drawer 固定系统元素首轮 | 固定原生物理切口与 SystemUI 演示状态。三次真实触点都看到相同的 128 像素状态栏及切口，两组移动各三张原始视频帧落在已证明时窗内，三组离线均通过。使用同一源码和基准复拍完整原图 | `3dd3f47` / `75de1d7` | [第一轮原档](https://github.com/csdog/nsh-foundation/actions/runs/46996792464/artifacts/15668851623) · [独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/46999804632) |
+| 2026-12-03 | Android Sheet 四核真实采集 | 宿主四核和无额外硬配额、客体四核上线均有回执。保留 25 个实际视频时间戳和两端点。Perfetto 在客体写完 4293825 字节，ADB 拉取及清理失败，未取得可用追踪，因果判断继续待验证 | `88d5cac` / `75de1d7` | [四核及原片](https://github.com/csdog/nsh-foundation/actions/runs/46996902913/artifacts/15668073061) |
+| 2026-12-03 | iOS Carousel 启动诊断 | 首轮成功编译并验证对应宿主，在原始夹具几何前超时，未发出取消。补精确模拟器命令和分段时限。只对已证明的应用启动前超时使用同一已核验宿主二进制重试一次，保留首轮原档，原始 UIKit 输入与回弹门槛保持 | `283ff85`、`b75553e` / `75de1d7` | [首轮启动原档](https://github.com/csdog/nsh-foundation/actions/runs/46992373755/artifacts/15667637593) · [诊断复验](https://github.com/csdog/nsh-foundation/actions/runs/46999669733) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
