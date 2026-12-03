@@ -328,6 +328,10 @@ jobs:
             owner="$(bash scripts/ui-baseline/boot-android.sh --owner)"
             boot="$(timeout 8 adb -s emulator-5554 shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
             [[ "$boot" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+            python -B scripts/ui-baseline/android_launcher_prebuild.py --launcher-owner "$owner" --boot-id "$boot" \
+              --output target/ui-baseline/android/launcher-prebuild
+            [[ "$(bash scripts/ui-baseline/boot-android.sh --owner)" == "$owner" &&
+               "$(timeout 8 adb -s emulator-5554 shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')" == "$boot" ]]
             timeout 10 adb -s emulator-5554 root
             timeout 25 adb -s emulator-5554 wait-for-device
             [[ "$(bash scripts/ui-baseline/boot-android.sh --owner)" == "$owner" &&
