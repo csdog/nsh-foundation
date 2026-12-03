@@ -124,6 +124,7 @@ impl IntoElement for AlertDialogContent {
                                 .test_id("alert-dialog-panel")
                                 .child(
                                     scroll()
+                                        .test_id("alert-dialog-header-scroll")
                                         .min_h(px(0.0))
                                         .flex_shrink(1.0)
                                         .child(self.header.render(desktop, direction)),

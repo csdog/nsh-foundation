@@ -590,10 +590,10 @@ for (const [index, fixture] of cases.entries()) {
         throw new Error(`Invalid standalone ${overlayScenario} viewport: ${JSON.stringify(viewport)}`);
       }
       type Region = NonNullable<typeof viewport>;
-      const inside = (selector: string, ...containers: Region[]) => {
+      const insideLayout = (selector: string, containers: Region[], allowRoundoff = fixture.platform === "android") => {
         const bounds = app.layout(selector);
-        // On Android, exact f32 intersection can report clipping even for a contained region.
-        const rounding = fixture.platform === "android" && bounds?.clipped
+        // Exact f32 intersection can report clipping even for a contained region.
+        const rounding = allowRoundoff && bounds?.clipped
           && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height));
         if (!bounds || bounds.hidden || (bounds.clipped && !rounding) || bounds.width <= 0 || bounds.height <= 0
           || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
@@ -608,12 +608,15 @@ for (const [index, fixture] of cases.entries()) {
         }
         return bounds;
       };
+      const inside = (selector: string, ...containers: Region[]) => insideLayout(selector, containers);
 
       if (standaloneAlertDialog) {
         const trigger = `${root} >> role:button[Show Dialog]`;
         const panel = "id:alert-dialog-panel";
-        const title = `${panel} >> text:Are you absolutely sure?`;
-        const description = `${panel} >> text:This action cannot be undone. This will permanently delete your account from our servers.`;
+        const ios = fixture.platform === "ios";
+        const header = ios ? `${panel} >> id:alert-dialog-header-scroll` : panel;
+        const title = `${header} >> text:Are you absolutely sure?`;
+        const description = `${header} >> text:This action cannot be undone. This will permanently delete your account from our servers.`;
         const cancel = `${panel} >> role:button[Cancel]`;
         const confirm = `${panel} >> role:button[Continue]`;
         const result = `${root} >> text:Confirmed in this preview.`;
@@ -624,7 +627,18 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitFor(title);
         await app.wait(settleMs);
         const modal = inside(panel);
-        for (const selector of [title, description, cancel, confirm]) inside(selector, modal);
+        if (ios) {
+          const scroll = inside(header, modal);
+          const titleBounds = insideLayout(title, [modal, scroll], true);
+          const descriptionBounds = insideLayout(description, [modal, scroll], true);
+          console.log(`Standalone Alert Dialog header geometry ${JSON.stringify({
+            frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
+            viewport, modal, scroll, title: titleBounds, description: descriptionBounds,
+          })}`);
+        } else {
+          for (const selector of [title, description]) inside(selector, modal);
+        }
+        for (const selector of [cancel, confirm]) inside(selector, modal);
         await app.screenshot(fixture.output);
 
         // Enter on a freshly opened modal proves the safer Cancel button took keyboard focus.
