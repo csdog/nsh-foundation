@@ -4,8 +4,11 @@ set -euo pipefail
 device="$1"
 output="$2"
 ref=${GITHUB_REF:-}
+recovery_ref=refs/heads/baseline-android-drawer-owned-recovery
 [[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
-   ("$ref" == refs/heads/main || "$ref" == refs/heads/baseline-android-drawer-standalone) &&
+   ("$ref" == refs/heads/main || "$ref" == refs/heads/baseline-android-drawer-standalone ||
+    ("$ref" == "$recovery_ref" && "${MOTION_CASE:-}" == drawer-cancel-owned-recovery &&
+     "${RUNNER_ENVIRONMENT:-}" == github-hosted)) &&
    "${GITHUB_WORKFLOW_REF:-}" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]
 adb_device=(adb -s "$device")
 profile=com.android.internal.emulation.pixel_6

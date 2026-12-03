@@ -7,8 +7,11 @@ output=${2:?Expected the diagnostic artifact directory}
 previous=${3:-}
 calibrated_bar=a933aaaefcc510b9ee745490034602bd27aee368312d50b3f9b7ee0f6de30b9c
 ref=${GITHUB_REF:-}
+recovery_ref=refs/heads/baseline-android-drawer-owned-recovery
 [[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
-   ("$ref" == refs/heads/main || "$ref" == refs/heads/baseline-android-drawer-standalone) &&
+   ("$ref" == refs/heads/main || "$ref" == refs/heads/baseline-android-drawer-standalone ||
+    ("$ref" == "$recovery_ref" && "${MOTION_CASE:-}" == drawer-cancel-owned-recovery &&
+     "${RUNNER_ENVIRONMENT:-}" == github-hosted)) &&
    "${GITHUB_WORKFLOW_REF:-}" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]
 
 adb_device=(adb -s "$device")
@@ -16,12 +19,27 @@ guest() {
     timeout 8 "${adb_device[@]}" shell "$@"
 }
 wait_wifi_view() {
-    local state="$1" file="$2" views
+    local state="$1" file="$2" views suffix=""
+    if [[ "$ref" == "$recovery_ref" ]]; then suffix='\.'; fi
     for attempt in {1..8}; do
         if guest dumpsys -T 1600 activity service com.android.systemui/.SystemUIService StatusBarIconControllerImpl > "$file"; then
-            views=$(grep -F "ModernStatusBarWifiView(slot='wifi'," "$file" || true)
+            if [[ "$ref" == "$recovery_ref" ]]; then
+                views=$(awk -v slot="ModernStatusBarWifiView(slot='wifi'," '
+                    index($0, slot) {
+                        if ($0 ~ /, isCollecting=true,/) {
+                            active = $0
+                            count++
+                        } else if ($0 !~ /, isCollecting=false,/) {
+                            malformed = 1
+                        }
+                    }
+                    END { if (malformed || count != 1) exit 1; print active }
+                ' "$file") || views=""
+            else
+                views=$(grep -F "ModernStatusBarWifiView(slot='wifi'," "$file" || true)
+            fi
             if [[ "$views" != *$'\n'* ]] &&
-               grep -Eq "isCollecting=true.*viewString=com\.android\.systemui\.[^{}]+\{[0-9a-f]+ $state" <<< "$views"; then
+               grep -Eq "isCollecting=true.*viewString=com\.android\.systemui\.[^{}]+\{[0-9a-f]+ $state$suffix" <<< "$views"; then
                 return 0
             fi
         fi
@@ -66,7 +84,12 @@ printf 'wifi_radio_before=%s\nhide_slots_readback_before=%s\n' "$wifi_before" "$
 } >> "$output/systemui-preflight.log"
 [[ "$wifi_before" == 1 ]]
 previous_bar=""
-if [[ -n "$previous" ]]; then
+if [[ "$ref" == "$recovery_ref" && -n "$previous" ]]; then
+    # The recovery entry already authenticated the exact stale original pair.
+    # Preserve the actual icon setting and apply the unmodified pixel check below.
+    expected=$(sed -n 's/^hide_slots_expected=//p' "$previous/systemui-preflight.log")
+    [[ "$expected" =~ ^([a-z0-9_]+,)*wifi$ && "$blacklist" == "$expected" ]]
+elif [[ -n "$previous" ]]; then
     receipt="$previous/systemui-preflight.log"
     [[ $(tail -n 1 "$receipt") == 'systemui_preflight_passed=true' ]]
     expected=$(sed -n 's/^hide_slots_expected=//p' "$receipt")

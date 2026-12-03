@@ -135,6 +135,19 @@ jobs:
         shell: bash
         run: |
           probe="${CASE//[[:space:]]/}"
+          recovery_ref=refs/heads/baseline-android-drawer-owned-recovery
+          if [[ "$GITHUB_REF" == "$recovery_ref" || "$probe" == drawer-cancel-owned-recovery ]]; then
+            if [[ "$RUNNER_ENVIRONMENT" != github-hosted || "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                  "$GITHUB_REF" != "$recovery_ref" ||
+                  "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$recovery_ref" ||
+                  "$CASE" != drawer-cancel-owned-recovery || "$MODE" != motion ||
+                  "$PLATFORM" != android || -n "$COMPONENT" || "$DEVICE" != emulator-5554 ||
+                  "$BASELINE_REVISION" != e3af922664e58e4b3c879d4d78145880f94764ad ]]; then
+              echo '::error::Owned Android Drawer recovery requires the exact hosted dispatch and baseline.'
+              exit 1
+            fi
+            exit 0
+          fi
           case "$probe" in
             drawer-cancel-redraw-probe) ref=refs/heads/baseline-android-drawer-redraw-probe ;;
             drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-standalone ;;

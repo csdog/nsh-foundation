@@ -13,6 +13,10 @@ case "$probe" in
         ref=refs/heads/baseline-android-drawer-standalone
         fixture=--android-drawer-cancel-standalone
         ;;
+    drawer-cancel-owned-recovery)
+        ref=refs/heads/baseline-android-drawer-owned-recovery
+        fixture=--android-drawer-cancel-standalone
+        ;;
     *) exit 1 ;;
 esac
 if [[ "$probe" == drawer-cancel-standalone-probe && "${GITHUB_REF:-}" == refs/heads/main ]]; then
@@ -80,7 +84,11 @@ prepare_stock_display() {
     mkdir "$evidence"
     bash "$here/systemui-preflight.sh" "$device" "$evidence" "$previous"
 }
-prepare_stock_display
+if [[ "$probe" == drawer-cancel-owned-recovery ]]; then
+    python -B "$here/systemui-restart.py" "$device" "$output" prepare
+else
+    prepare_stock_display
+fi
 
 work=$(mktemp -d "$RUNNER_TEMP/nsh-drawer-redraw.XXXXXX")
 cp nsh.json "$work/nsh.json"
@@ -135,7 +143,7 @@ import sys
 
 path = Path("nsh.json")
 config = json.loads(path.read_text())
-if sys.argv[1] == "drawer-cancel-standalone-probe":
+if sys.argv[1] in ("drawer-cancel-standalone-probe", "drawer-cancel-owned-recovery"):
     # Native Shell 0.7 only applies ancestor config to its named entry.
     entry = Path("apps/docs/tests/ui-baseline-drawer-cancel-standalone.tsx")
     if not entry.is_file() or entry.with_name("nsh.json").exists():
@@ -158,6 +166,22 @@ data_sources {
 TRACE
 cp "$trace" "$output/redraw-perfetto.textproto"
 new_nonce
+if [[ "$probe" == drawer-cancel-owned-recovery ]]; then
+    python -B "$here/systemui-restart.py" "$device" "$output" before-test
+    started=true
+    result=0
+    python -B scripts/ui-baseline/native_motion.py --platform android --device "$device" "$fixture" || result=$?
+    python -B "$here/systemui-restart.py" "$device" "$output" after-test || result=1
+    collect_redraw
+    if [[ "$result" == 0 ]]; then
+        # Package only the untouched native evidence for the existing strict verifier.
+        (cd "$output" && zip -q -r "$work/standalone-originals.zip" drawer-cancel-probe)
+        python -B scripts/ui-baseline/verify_android_drawer_cancel.py "$work/standalone-originals.zip" \
+            --source "$GITHUB_SHA" --standalone > "$output/standalone-strict.json"
+    fi
+    exit "$result"
+fi
+
 owner=$(cat "$RUNNER_TEMP/nsh-emulator.pid")
 journal=false
 if python -B "$here/retry.py" start "$device" "$output" "$NSH_DRAWER_REDRAW_PROBE" "$probe" \

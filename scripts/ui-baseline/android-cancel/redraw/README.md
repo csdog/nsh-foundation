@@ -57,3 +57,26 @@ Both captures must pass the existing standalone input, original settled-window,
 and video checks on the same source and geometry. The repeat check compares the
 nine full original before, held-display, and settled PNG files byte for byte
 and records both archive and image checksums.
+
+## Owned calibration with one standalone Drawer capture
+
+The hosted-only case `drawer-cancel-owned-recovery` is scoped to the
+`baseline-android-drawer-owned-recovery` branch, `platform=android`,
+`mode=motion`, `device=emulator-5554`, and explicit baseline
+`e3af922664e58e4b3c879d4d78145880f94764ad`.
+
+The same run checks the owned stock Pixel 6 before building the fixture.
+A passing original calibration goes directly to the ordinary standalone
+Drawer test. The historical stale bar can authorize one verified SystemUI
+process replacement on the same emulator boot. Both original bad PNGs and
+their receipts are preserved, and two new complete screenshots must pass
+the original calibrated hash before the test proceeds. Any other failure
+preserves the evidence and stops.
+
+The workflow records the approved calibration branch, host owner, guest
+boot, SystemUI process and start time before and after the one native
+invocation. The existing verifier then checks the untouched CANCEL, UP
+and stationary trials. This diagnostic does not use the ordinary app
+transport retry. Before publishing, use two strict standalone captures at
+the same source and approved baseline, on independent emulator boots,
+and require all nine original PNGs to match byte for byte.
