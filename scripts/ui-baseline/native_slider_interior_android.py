@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+from shlex import quote
 import shutil
 import stat
 import subprocess
@@ -17,6 +18,8 @@ from xml.etree import ElementTree
 
 from PIL import Image
 
+from android_drawer_input_trace import current_dispatcher_state
+from android_input_snapshot import read_complete_input_dump
 from native_button_hold_android import PACKAGE, focused_window, validate_pixelcopy
 from native_button_hold_capture import COLD_READY_SECONDS, Unverified, atomic_json, native_runner, wait_for_native_exit, wait_for_request
 from native_visual_fixture import ROOT, rectangle, within
@@ -32,10 +35,10 @@ STAGE_PREFIX = "INSTRUMENTATION_STATUS: "
 RESULT_PREFIX = "INSTRUMENTATION_RESULT: "
 
 
-def launcher_owner():
+def launcher_owner(timeout=2):
     try:
         owner = subprocess.check_output(["bash", str(ROOT / "scripts/ui-baseline/boot-android.sh"), "--owner"],
-                                        text=True, stderr=subprocess.STDOUT, timeout=2).strip()
+                                        text=True, stderr=subprocess.STDOUT, timeout=timeout).strip()
     except subprocess.SubprocessError as error:
         raise Unverified("No live Android launcher owner receipt") from error
     if not re.fullmatch(r"[1-9][0-9]* [0-9]+", owner):
@@ -170,6 +173,70 @@ def precontact_window(adb, lease, child, request_path, request, log_path, nonce,
             or request_path.read_bytes() != request or contacts(log_path, nonce, theme)):
         raise Unverified("Managed Slider request ended before contact authorization")
     return owner
+
+
+def held_focus_recheck(adb, lease, owner, remote, down, path, assert_current):
+    # This is one held read, not a renewed contact or Java release deadline.
+    started = time.monotonic()
+    deadline = started + 0.6
+
+    def remaining():
+        available = deadline - time.monotonic()
+        if available <= 0:
+            raise Unverified("Held Slider focus recheck exhausted its host budget")
+        return available
+
+    def verify_owner():
+        if launcher_owner(timeout=remaining()) != lease.owner:
+            raise Unverified("Held Slider launcher changed during the focus recheck")
+
+    ready = (
+        f'[ "$(cat {BOOT})" = {quote(lease.boot)} ] && [ "$(id -u)" = 0 ] '
+        f'&& [ "$(getprop ro.build.version.sdk)" = 35 ] && [ ! -e {quote(remote)} ] '
+        "&& read -r uptime unused < /proc/uptime "
+        """&& printf 'NSH_SLIDER_UPTIME %s\n' "$uptime" """
+    )
+    recheck = path.with_name(path.stem + "-recheck.log")
+    raw_receipt = recheck.with_suffix(".raw.log")
+    assert_current()
+    verify_owner()
+    try:
+        raw = adb("shell", "-T", f"({ready}) && dumpsys -T 450 input && ({ready})",
+                  timeout=remaining(), raw_output=True)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raw_receipt.write_bytes(error.output or b"")
+        atomic_json(recheck.with_suffix(".status.json"), {
+            "boot": lease.boot, "returncode": getattr(error, "returncode", None),
+            "timed_out": isinstance(error, subprocess.TimeoutExpired), "window_verified": False,
+        })
+        raise
+    raw_receipt.write_bytes(raw)
+    lines = raw.splitlines(keepends=True)
+    samples = [re.fullmatch(rb"NSH_SLIDER_UPTIME ([0-9]+)\.([0-9]{2})\n", line)
+               for line in (lines[0], lines[-1])] if len(lines) >= 3 else []
+    if len(samples) != 2 or not all(samples):
+        raise Unverified("Missing the held focus guest clock bracket")
+    before, after = [int(sample[1]) * 1000 + int(sample[2]) * 10 for sample in samples]
+    recheck.write_bytes(b"".join(lines[1:-1]))
+    current = current_dispatcher_state(read_complete_input_dump(recheck))
+    if len(re.findall(r"(?m)^  FocusedWindows:", current)) != 1:
+        raise Unverified("Held Slider recheck did not get a unique current focus section")
+    window = focused_window(current)
+    if window != owner:
+        raise Unverified("The focused NSH window changed during the held recheck")
+    verify_owner()
+    assert_current()
+    # /proc/uptime includes suspend unlike Java uptimeMillis; rounding and
+    # time spent since starting this receipt only make this bound stricter.
+    upper_now = after + 10 + (time.monotonic() - started) * 1000
+    release_timeout = min(remaining(), (down + 2400 - upper_now - 100) / 1000)
+    if not down <= before <= after or release_timeout <= 0:
+        raise Unverified("No time remains for the held Slider release within its original guest deadline")
+    atomic_json(recheck.with_suffix(".status.json"), {
+        "boot": lease.boot, "returncode": 0, "timed_out": False, "window_verified": True,
+        "uptime_before_ms": before, "uptime_after_ms": after, "down_ms": down,
+    })
+    return min(release_timeout, remaining())
 
 
 def records(lines, prefix, delimiter, *, complete=False):
@@ -342,7 +409,8 @@ def capture_contact(adb, output, child, log_path, lease, theme, nonce, *, ready_
             atomic_json(artifact("-endpoint.json"), {"stage": "endpoint", "nonce": nonce, "endpointMs": endpoint})
             held_file = artifact("-held.json")
             wait_for(lambda: True if held_file.is_file() else None, raw, 1.0)
-            held = json.loads(held_file.read_bytes())
+            held_bytes = held_file.read_bytes()
+            held = json.loads(held_bytes)
             if held.get("endpointMs") != endpoint or geometry(held, "held", nonce, theme, 90) != initial:
                 raise Unverified("Held Slider geometry does not match the live contact")
             events = contacts(log_path, nonce, theme)
@@ -353,9 +421,27 @@ def capture_contact(adb, output, child, log_path, lease, theme, nonce, *, ready_
             if not down <= start["timestamp"] <= returned < times[0] or returned - down > 250:
                 raise Unverified("Slider fixture DOWN is outside the live native DOWN receipt")
             lease.verify()
-            if owned_window(adb, boot, artifact("-focus-held.log")) != owner or raw.poll() is not None or child.poll() is not None:
+            held_focus = artifact("-focus-held.log")
+            release_timeout = 1
+            try:
+                focused = owned_window(adb, boot, held_focus)
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 255 or error.output or tuple(error.cmd[-2:]) != ("dumpsys", "input"):
+                    raise
+
+                def assert_current():
+                    status = input_log.read_text()
+                    if (raw.poll() is not None or child.poll() is not None or held_file.read_bytes() != held_bytes
+                            or json.loads(lease.latch.read_bytes()) != {"boot": boot, "owner": lease.owner, "nonce": nonce}
+                            or "INSTRUMENTATION_RESULT:" in status or "INSTRUMENTATION_CODE:" in status
+                            or accepted(status, marker, complete=True) != live or contacts(log_path, nonce, theme) != [start]):
+                        raise Unverified("The original Slider contact ended or changed during the held recheck")
+
+                release_timeout = held_focus_recheck(adb, lease, owner, remote, down, held_focus, assert_current)
+                focused = owner
+            if focused != owner or raw.poll() is not None or child.poll() is not None:
                 raise Unverified("Managed Slider fixture or touch probe ended or changed with a contact down")
-            adb("shell", "touch", remote, timeout=1)
+            adb("shell", "touch", remote, timeout=release_timeout)
             may_release = True
             if raw.wait(timeout=4):
                 raise Unverified("Slider touch probe returned an error")
@@ -417,10 +503,10 @@ def main():
     if os.environ.get("NSH_MANAGED_ANDROID_SLIDER") != "1" or not UUID.fullmatch(args.boot_id) or not args.probe.is_file():
         parser.error("Expected an owned managed emulator boot and the locally built Slider-enabled probe")
 
-    def adb(*command, timeout=2):
+    def adb(*command, timeout=2, raw_output=False):
         response = subprocess.check_output(["adb", "-s", "emulator-5554", *command],
                                            stderr=subprocess.STDOUT, timeout=timeout)
-        return response.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        return response if raw_output else response.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
     with managed_boot(adb, args.boot_id) as lease:
         return capture(args, adb, lease)
