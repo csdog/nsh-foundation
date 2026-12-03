@@ -312,9 +312,11 @@ python scripts/ui-baseline/publish.py verify-plan "$baseline_repo" "$before" "$a
 ```
 
 Pass each output row's `platform` and `case` to the static workflow in
-`verify` mode with the returned baseline SHA. Use `device` when populated.
+`verify` mode with the returned baseline SHA. Use `device` when populated
+and check that Actions ran the merged source SHA used to plan the batch.
 The plan checks the component paths and every required theme and viewport.
-The managed Android Slider proof receives its own row.
+It accepts the removal of legacy flat paths when the grouped images are
+present. The managed Android Slider proof receives its own row.
 
 ## Read the report
 
