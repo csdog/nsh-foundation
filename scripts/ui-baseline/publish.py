@@ -59,16 +59,17 @@ def plan():
     platform, component = os.environ["PLATFORM"], os.environ["COMPONENT"]
     requested, matrix, expected = {}, [], {}
     diagnose_android_trace = os.environ.get("DIAGNOSE_ANDROID_TRACE") == "true"
+    trace_ref = "refs/heads/baseline-p5-android-trace-diagnostic"
     if diagnose_android_trace and (
         (mode, platform, os.environ["CASE"], component) != ("review", "android", "trace-disclosure-open", "")
         or os.environ["DEVICE"] not in ("", "emulator-5554")
         or not SHA.fullmatch(os.environ["BASELINE_REVISION"])
-        or (os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.environ.get("GITHUB_REF_PROTECTED"))
-        != ("workflow_dispatch", "refs/heads/main", "true")
-        or os.environ.get("GITHUB_WORKFLOW_REF") != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/main"
+        or (os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"]) != ("workflow_dispatch", trace_ref)
+        or os.environ.get("GITHUB_WORKFLOW_REF") != f"csdog/nsh-foundation/.github/workflows/ui-baseline.yml@{trace_ref}"
         or source != os.environ.get("GITHUB_SHA")
     ):
-        raise SystemExit("Android Trace diagnostics require a protected main dispatch, exact Android Trace review, "
+        raise SystemExit("Android Trace diagnostics require the baseline-p5-android-trace-diagnostic branch, "
+                         "an exact Android Trace review dispatch, "
                          "a full approved baseline SHA, and the managed emulator-5554")
     if os.environ.get("CASE", "").strip() in WEB_INTERACTION_FIXTURES and mode != "visual-fixture":
         raise SystemExit("Web interaction fixtures require visual-fixture mode")

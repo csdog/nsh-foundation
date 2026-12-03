@@ -33,7 +33,7 @@ on:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
       diagnose_android_trace:
-        description: Collect unverified Android Trace evidence in an exact review
+        description: Collect unverified Android Trace evidence on baseline-p5-android-trace-diagnostic
         type: boolean
         default: false
 
