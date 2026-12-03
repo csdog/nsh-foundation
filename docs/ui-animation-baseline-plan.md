@@ -29,7 +29,9 @@
 
 源码 PR #28 与基准 PR #23 已合入。四个原生平台新增 218 张深浅色原图，另有 44 张 Base Nova 对照图。每张原生候选图均经两次原生 JUnit 与逐字节复拍核验。发布后按本次新增范围定向复验。 [源码 PR #28](https://github.com/csdog/nsh-foundation/pull/28) · [基准 PR #23](https://github.com/csdog/nsh-foundation-baselines/pull/23)
 
-发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Linux、Windows、Android 和 iOS 按本批新增场景定向复验。Windows 正式比对完成后，同一 Runner 另作字形诊断。 [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
+Sites v113 已发布，构建固定使用 GitHub 主线 `ed6a37a`。 [线上站点](https://nsh-foundation.r8smtvbm6v.chatgpt.site) · [发布包](https://github.com/csdog/nsh-foundation/actions/runs/47220015561)
+
+发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Web 静态检查已通过。Linux、Windows、Android 和 iOS 按本批新增场景定向复验。Windows 正式比对完成后，同一 Runner 另作字形诊断。 [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
 
 | 平台 | 清单用例 | 已入库 | 后续双拍已通过 | 未完成 |
 | --- | ---: | ---: | ---: | ---: |
