@@ -1191,56 +1191,129 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitFor(scroll);
         await app.waitFor(first);
         const port = inside(scroll);
-        inside(`${first} >> text:v1.2.0-beta.7`, inside(first, port));
+        const topText = `${first} >> text:v1.2.0-beta.7`;
+        const bottomText = `${last} >> text:v1.2.0-beta.1`;
+        inside(topText, inside(first, port));
         expect(atEdge(first, "top")).toBe(true);
         expect(atEdge(last, "bottom")).toBe(false);
-        const dragToAndroidEdge = async (anchor: number, target: string, edge: "top" | "bottom") => {
-          const initialFirst = app.layout(first);
-          if (!initialFirst || initialFirst.hidden || !Number.isFinite(initialFirst.y)) {
-            throw new Error(`Missing Android Scroll Area initial first-tag layout: ${JSON.stringify(initialFirst)}`);
+        if (fixture.platform === "android") {
+          // Android's test screen keeps mounted frames. A user's drag moves
+          // the native scroll view without necessarily updating that mirror.
+          const observer = `${scroll} >> id:scroll-area-touch-observer`;
+          const readMetrics = () => {
+            const value = app.accessibility(observer)?.value;
+            if (!value) return undefined;
+            const values = JSON.parse(value);
+            if (!Array.isArray(values) || values.length !== 3 || !values.every(Number.isFinite)) {
+              throw new Error(`Invalid Android Scroll Area native metrics: ${value}`);
+            }
+            const [offset, height, content] = values;
+            return { offset, height, content };
+          };
+          await app.waitUntil(() => {
+            const measured = readMetrics();
+            return !!measured && measured.height > 0 && measured.content > measured.height;
+          });
+          const started = readMetrics();
+          if (!started || Math.abs(started.offset) > 1 || Math.abs(started.height - port.height) > 1) {
+            throw new Error(`Android Scroll Area did not start at the native viewport top: ${JSON.stringify(started)}`);
           }
-          const initial = initialFirst.y - inside(scroll).y;
-          const direction = edge === "bottom" ? -1 : 1;
-          const source = `${scroll} >> id:scroll-area-tag-${anchor}`;
-          for (let attempt = 0; attempt < 2 && !atEdge(target, edge); attempt++) {
-            const viewport = inside(scroll);
-            const row = inside(source, viewport);
-            const end = viewport.y + (edge === "bottom" ? 16 : viewport.height - 16);
-            const travel = end - (row.y + row.height / 2);
-            if (direction * travel <= 0) {
-              throw new Error(`Invalid Android Scroll Area ${edge} drag: ${JSON.stringify({ row, viewport, travel })}`);
+          const maxOffset = started.content - started.height;
+          const geometry = (selector: string) => {
+            const row = app.layout(selector);
+            if (!row || row.hidden || row.width <= 0 || row.height <= 0
+              || ![row.x, row.y, row.width, row.height].every(Number.isFinite)) {
+              throw new Error(`Invalid Android Scroll Area layout for ${selector}: ${JSON.stringify(row)}`);
+            }
+            return row;
+          };
+          const top = geometry(first);
+          const bottom = geometry(last);
+          const topLabel = geometry(topText);
+          const bottomLabel = geometry(bottomText);
+          const downSource = `${scroll} >> id:scroll-area-tag-3`;
+          const upSource = `${scroll} >> id:scroll-area-tag-5`;
+          const downAnchor = geometry(downSource);
+          const upAnchor = geometry(upSource);
+          if (Math.abs(bottom.y + bottom.height - port.y + 12 - started.content) > 1) {
+            throw new Error("Android Scroll Area native content does not match the mounted tag layout");
+          }
+          type Rect = Pick<Region, "x" | "y" | "width" | "height">;
+          const project = ({ x, y, width, height }: Rect, offset: number) =>
+            ({ x, y: y + started.offset - offset, width, height });
+          const contains = (outer: Rect, inner: Rect) =>
+            inner.x >= outer.x && inner.y >= outer.y
+              && Math.fround(inner.x + inner.width) <= Math.fround(outer.x + outer.width)
+              && Math.fround(inner.y + inner.height) <= Math.fround(outer.y + outer.height);
+          const verifyEndpoint = (offset: number, edge: "top" | "bottom") => {
+            const atTop = edge === "top";
+            const row = project(atTop ? top : bottom, offset);
+            const label = project(atTop ? topLabel : bottomLabel, offset);
+            const other = project(atTop ? bottom : top, offset);
+            const inset = atTop ? row.y - port.y : port.y + port.height - row.y - row.height;
+            if (!contains(port, row) || !contains(row, label) || contains(port, other) || Math.abs(inset - 12) > 1) {
+              throw new Error(`Android Scroll Area ${edge} tag or text lies outside the live scroll viewport: ${JSON.stringify({
+                offset, port, row, label, other,
+              })}`);
+            }
+            return { row, label, other, inset };
+          };
+          const dragToEdge = async (source: string, anchor: Region, startOffset: number, endOffset: number,
+            edge: "top" | "bottom") => {
+            const row = project(anchor, startOffset);
+            // Both anchors have room to travel in their respective directions.
+            const end = port.y + (edge === "bottom" ? 16 : port.height - 16);
+            const contact = { x: row.x + row.width / 2, startY: row.y + row.height / 2, endY: end };
+            const travel = contact.endY - contact.startY;
+            if (!contains(port, row) || (edge === "bottom" ? -travel : travel) <= 0) {
+              throw new Error(`Invalid Android Scroll Area ${edge} touch path: ${JSON.stringify({ row, port, travel })}`);
             }
             await app.drag(source, { y: travel });
             await app.wait(settleMs);
+            const reached = readMetrics();
+            if (!reached || Math.abs(reached.offset - endOffset) > 1 || Math.abs(reached.offset - startOffset) <= 1
+              || Math.abs(reached.height - started.height) > 1 || Math.abs(reached.content - started.content) > 1) {
+              throw new Error(`Android Scroll Area did not reach the native ${edge} by touch: ${JSON.stringify({
+                startOffset, endOffset, reached, contact,
+              })}`);
+            }
+            const endpoint = verifyEndpoint(reached.offset, edge);
+            console.log(`Android Scroll Area ${edge} reached ${JSON.stringify({ startOffset, reached, contact, endpoint })}`);
+            return reached.offset;
+          };
+          verifyEndpoint(started.offset, "top");
+          const offset = await dragToEdge(downSource, downAnchor, started.offset, maxOffset, "bottom");
+          const frame = new Uint8Array(await app.screenshot(fixture.output));
+          const header = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+          if (header.byteLength < 24 || header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a
+            || header.getUint32(12) !== 0x49484452) {
+            throw new Error("Expected the original Android Scroll Area PNG");
           }
-          const final = app.layout(first);
-          const viewport = inside(scroll);
-          if (!final || final.hidden || !Number.isFinite(final.y) || direction * (final.y - viewport.y - initial) <= 1
-            || !atEdge(target, edge)) {
-            throw new Error(`Android Scroll Area did not reach the ${edge} by touch: ${JSON.stringify({
-              initial, first: final, last: app.layout(last), viewport,
+          const pixelWidth = header.getUint32(16);
+          const pixelHeight = header.getUint32(20);
+          const scaleX = pixelWidth / viewport.width;
+          const scaleY = pixelHeight / viewport.height;
+          if (viewport.x !== 0 || viewport.y !== 0 || scaleX <= 0 || scaleY <= 0 || Math.abs(scaleX - scaleY) > 0.02) {
+            throw new Error(`Android Scroll Area PNG does not match the full native viewport: ${JSON.stringify({
+              viewport, pixelWidth, pixelHeight, scaleX, scaleY,
             })}`);
           }
-        };
-        // iOS uses the viewport center. Android starts at a visible tag away from the destination.
-        const travel = Math.floor(port.height / 2) - 16;
-        if (fixture.platform === "android") {
-          await dragToAndroidEdge(3, last, "bottom");
-        } else {
-          await app.drag(scroll, { y: -travel });
-          await app.waitUntil(() => atEdge(last, "bottom"));
-          await app.wait(settleMs);
+          console.log(`Android Scroll Area bottom original ${JSON.stringify({
+            output: fixture.output, viewport, scroll: port, offset, pixelWidth, pixelHeight, scaleX, scaleY,
+          })}`);
+          await dragToEdge(upSource, upAnchor, offset, 0, "top");
+          return;
         }
-        inside(`${last} >> text:v1.2.0-beta.1`, inside(last, inside(scroll)));
+        const travel = Math.floor(port.height / 2) - 16;
+        await app.drag(scroll, { y: -travel });
+        await app.waitUntil(() => atEdge(last, "bottom"));
+        await app.wait(settleMs);
+        inside(bottomText, inside(last, inside(scroll)));
         expect(atEdge(last, "bottom")).toBe(true);
         expect(atEdge(first, "top")).toBe(false);
         await app.screenshot(fixture.output);
-        if (fixture.platform === "android") {
-          await dragToAndroidEdge(5, first, "top");
-        } else {
-          await app.drag(scroll, { y: travel });
-          await app.waitUntil(() => atEdge(first, "top"));
-        }
+        await app.drag(scroll, { y: travel });
+        await app.waitUntil(() => atEdge(first, "top"));
         inside(first, inside(scroll));
         return;
       }

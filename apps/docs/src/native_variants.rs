@@ -7,7 +7,7 @@ use components::{
     scroll_area::ScrollArea,
 };
 use nsh_base::theme;
-use nsh_core::prelude::*;
+use nsh_core::{AccessibilityValue, element::watch_scroll, prelude::*};
 
 use crate::{demo_source::DemoSource, docs::DocsPage, examples::*, tsx_examples::TsxExample};
 
@@ -149,10 +149,33 @@ fn baseline_data_table_pagination() -> impl IntoElement {
 }
 
 fn baseline_scroll_area_touch() -> ScrollArea {
+    let viewport = element_ref();
+    let native_metrics = signal(None::<ScrollEvent>);
+    if cfg!(target_os = "android") {
+        watch_scroll(
+            move || viewport.node(),
+            move |event| native_metrics.set(Some(*event)),
+        );
+    }
     let tags = view()
         .w_full()
         .flex_shrink_0()
         .p(px(12.0))
+        .when(cfg!(target_os = "android"), |tags| {
+            tags.test_id("scroll-area-touch-observer")
+                .accessibility_value(move || {
+                    native_metrics.get().map(|event| AccessibilityValue {
+                        text: Some(
+                            format!(
+                                "[{},{},{}]",
+                                event.offset.y.0, event.size.height.0, event.content_size.height.0
+                            )
+                            .into(),
+                        ),
+                        ..Default::default()
+                    })
+                })
+        })
         .children((1..=7).rev().map(|number| {
             view()
                 .test_id(&format!("scroll-area-tag-{number}"))
@@ -163,5 +186,7 @@ fn baseline_scroll_area_touch() -> ScrollArea {
                 .border_color(|| theme().border)
                 .child(text(format!("v1.2.0-beta.{number}")).text_sm())
         }));
-    ScrollArea::new("Tags", tags).height(192.0)
+    ScrollArea::new("Tags", tags)
+        .height(192.0)
+        .viewport_ref(viewport)
 }
