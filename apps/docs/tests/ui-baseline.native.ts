@@ -1137,6 +1137,7 @@ for (const [index, fixture] of cases.entries()) {
               || target.y + target.height > preview.y) {
               throw new Error(`iOS Search dismissal target is outside the safe blank area: ${JSON.stringify({ scene, target, preview })}`);
             }
+            expect(focusLabel()).toBe("Search preview focused");
             expect(dismissal()?.startsWith("Search dismiss requests 0, keyboard height ")).toBe(true);
             searchEvidence("before");
             await app.press(dismiss);
