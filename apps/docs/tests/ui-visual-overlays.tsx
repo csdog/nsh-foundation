@@ -1,5 +1,7 @@
 import { colorScheme, host, mount, setColorScheme, signal, View } from "nsh";
-import { DialogExample, GalleryVariant, TooltipExample } from "nsh-foundation/native";
+import {
+  AlertDialogExample, ContextMenuExample, DialogExample, GalleryVariant, HoverCardExample, TooltipExample,
+} from "nsh-foundation/native";
 
 function TooltipFixture() {
   const parked = signal(false);
@@ -15,8 +17,22 @@ function TooltipFixture() {
   </>;
 }
 
+function HoverCardFixture() {
+  const focused = signal(false);
+  return <>
+    <View class="absolute left-4 top-4 h-4 w-4" focusable testID="hover-card-away" />
+    <View testID={focused() ? "hover-card-trigger-focused" : "hover-card-trigger-unfocused"}
+      onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
+      <HoverCardExample />
+    </View>
+  </>;
+}
+
 const examples = {
+  "alert-dialog": () => <AlertDialogExample />,
+  "context-menu": () => <ContextMenuExample />,
   dialog: () => <DialogExample />,
+  "hover-card": () => <HoverCardFixture />,
   "dropdown-submenu": () => <GalleryVariant variant="variant_dropdown_menu_submenu" />,
   "select-alignment": () => <GalleryVariant variant="variant_select_align_item_with_trigger" />,
   tooltip: () => <TooltipFixture />,
@@ -30,7 +46,9 @@ setColorScheme(host.params.theme === "light" || host.params.theme === "dark" ? h
 mount(() => (
   <View class={leadingSubmenu
     ? "flex-1 items-start justify-center bg-background p-4 pl-12 text-foreground"
-    : "flex-1 items-center justify-center bg-background p-4 text-foreground"}
+    : scenario === "context-menu"
+      ? "flex-1 items-center justify-start bg-background p-4 text-foreground"
+      : "flex-1 items-center justify-center bg-background p-4 text-foreground"}
     testID={`visual-overlay-${scenario}-${colorScheme()}`}>
     <Example />
   </View>

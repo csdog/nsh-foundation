@@ -1,5 +1,8 @@
 import { colorScheme, host, mount, setColorScheme, signal, View } from "nsh";
-import { CheckboxExample, GalleryVariant, RadioGroupExample, SelectExample, SliderExample, ToggleExample } from "nsh-foundation/native";
+import {
+  CheckboxExample, CollapsibleExample, GalleryVariant, RadioGroupExample, SelectExample, SliderExample,
+  ToggleExample, ToggleGroupExample,
+} from "nsh-foundation/native";
 
 function FormStates() {
   const state = host.params.state;
@@ -27,6 +30,9 @@ function FormStates() {
     : state === "toggle-pressed" ? <ToggleExample />
     : state === "slider-disabled" ? <GalleryVariant variant="variant_slider_disabled" />
     : state === "slider-keyboard-value-changed" || state === "slider-touch-dragged" ? <SliderExample />
+    : state === "collapsible-open" ? <CollapsibleExample />
+    : state === "toggle-group-bold" ? <View class="items-center"><ToggleGroupExample /></View>
+    : state === "progress-label" ? <GalleryVariant variant="variant_progress_label" />
     : state === "select-focused" || state === "select-touch-open" || state === "select-placeholder" ? <SelectExample />
     : undefined;
   if (!example) throw new Error(`Unknown form fixture state: ${String(state)}`);

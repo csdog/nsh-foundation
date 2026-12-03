@@ -98,6 +98,7 @@ fn order_detail(title: &'static str, message: &'static str, direction: LayoutDir
             text(title)
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
+                .dark(|style| style.text_color(theme().foreground))
                 .when(rtl, |text| text.text_right()),
         )
         .child(
