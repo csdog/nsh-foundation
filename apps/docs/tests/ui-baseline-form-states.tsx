@@ -1,5 +1,5 @@
 import { colorScheme, host, mount, setColorScheme, signal, View } from "nsh";
-import { CheckboxExample, GalleryVariant, SelectExample } from "nsh-foundation/native";
+import { CheckboxExample, GalleryVariant, RadioGroupExample, SelectExample, SliderExample } from "nsh-foundation/native";
 
 function FormStates() {
   const state = host.params.state;
@@ -17,8 +17,12 @@ function FormStates() {
     : basicInput ? <GalleryVariant variant="variant_input_basic" />
     : state === "switch-focus" ? <GalleryVariant variant="variant_switch_switch_demo" />
     : state === "switch-disabled" ? <GalleryVariant variant="variant_switch_disabled" />
+    : state === "radio-group-compact" ? <RadioGroupExample />
+    : state === "radio-group-disabled" ? <GalleryVariant variant="variant_radio_group_disabled" />
     : state === "select-disabled" ? <GalleryVariant variant="variant_select_disabled" />
     : state === "select-invalid" ? <GalleryVariant variant="variant_select_invalid" />
+    : state === "slider-disabled" ? <GalleryVariant variant="variant_slider_disabled" />
+    : state === "slider-keyboard-value-changed" || state === "slider-touch-dragged" ? <SliderExample />
     : state === "select-focused" || state === "select-touch-open" || state === "select-placeholder" ? <SelectExample />
     : undefined;
   if (!example) throw new Error(`Unknown form fixture state: ${String(state)}`);

@@ -34,7 +34,12 @@ for (const [index, fixture] of cases.entries()) {
     const dialogFocusRestored = fixture.state === "dialog-standalone-focus-restored";
     const standaloneDialog = fixture.state === "dialog-standalone-open" || dialogFocusRestored;
     const standaloneSubmenu = fixture.state === "dropdown-menu-standalone-submenu";
-    const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu" : undefined;
+    const keyboardTooltip = fixture.state === "tooltip-standalone-keyboard-open";
+    const standaloneTooltip = keyboardTooltip || fixture.state === "tooltip-standalone-hover-open";
+    const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
+      : standaloneTooltip ? "tooltip" : undefined;
+    const accordionFixture = fixture.state === "accordion-standalone-expanded"
+      || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
     const linuxInput = fixture.platform === "linux" && inputValidation;
     const iosInput = fixture.platform === "ios" && inputValidation;
@@ -44,20 +49,24 @@ for (const [index, fixture] of cases.entries()) {
     const basicInput = fixture.state === "input-empty" || showInputFocus;
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
     const mobileInputFocusRing = fixture.state === "input-keyboard-focus-ring";
-    const formState = basicInput || mobileInputFocusRing || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
+    const radioGroup = fixture.state === "radio-group-compact" || fixture.state === "radio-group-disabled";
+    const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
+    const formState = basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
+      || accordionFixture
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
+      : accordionFixture ? "../apps/docs/tests/ui-visual-accordion.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
-      ...((formState || overlayScenario) && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario || accordionFixture) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
@@ -69,6 +78,108 @@ for (const [index, fixture] of cases.entries()) {
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
+    if (accordionFixture) {
+      const root = `id:accordion-fixture-viewport-${fixture.theme}`;
+      const subject = `${root} >> id:accordion-fixture`;
+      const labels = ["Can I access my account history?", "Premium feature information", "How do I update my email address?"];
+      const triggers = labels.map((label) => `${subject} >> role:button[${label}]`);
+      const panels = labels.map((label) => `${subject} >> role:region[${label}]`);
+      const [first, disabled, last] = triggers;
+      await app.waitFor(root);
+      for (const trigger of triggers) await app.waitFor(trigger);
+      const assertState = async (openIndex: number | null) => {
+        for (const [index, trigger] of triggers.entries()) {
+          const expanded = index === openIndex;
+          await app.waitUntil(() => app.accessibility(trigger)?.expanded === expanded);
+          expect(app.enabled(trigger)).toBe(index !== 1);
+          expect(app.accessibility(trigger)?.disabled === true).toBe(index === 1);
+          if (expanded) await app.waitFor(panels[index]);
+          else await app.waitFor(panels[index], { state: "gone" });
+        }
+      };
+
+      await assertState(null);
+      if (fixture.mobile) await app.press(first);
+      else {
+        await app.keyboard.press("tab");
+        await app.keyboard.press("enter");
+      }
+      await assertState(0);
+
+      let openIndex: number | null = 0;
+      if (fixture.state !== "accordion-standalone-expanded") {
+        if (fixture.mobile) await app.press(last);
+        else {
+          // Enter opens the last row only if ArrowDown skipped the disabled middle row.
+          await app.keyboard.press("down");
+          await app.keyboard.press("enter");
+        }
+        await assertState(2);
+        openIndex = 2;
+        if (fixture.state === "accordion-standalone-collapsed") {
+          if (fixture.mobile) await app.press(last);
+          else await app.keyboard.press("enter");
+          openIndex = null;
+        } else {
+          await expect(app.press(disabled)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+          // A stationary drag sends native pointer input past the disabled precheck.
+          await app.drag(disabled, { x: 0, y: 0 });
+        }
+      }
+
+      await assertState(openIndex);
+      await app.wait(settleMs);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)
+        || (!fixture.mobile && (Math.abs(viewport.width - formCanvas.width) > 0.5
+          || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
+        throw new Error(`Invalid Accordion client viewport: ${JSON.stringify(viewport)}`);
+      }
+      const android = fixture.platform === "android";
+      const inside = (selector: string, containers: readonly (typeof viewport)[], insideAccordion = false) => {
+        const bounds = app.layout(selector);
+        // For Android only, distinguish exact f32 intersection rounding from a real clip.
+        const rounding = android && insideAccordion && bounds?.clipped
+          && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height));
+        if (!bounds || bounds.hidden || (bounds.clipped && !rounding) || bounds.width <= 0 || bounds.height <= 0
+          || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+          || containers.some((outer) => rounding
+            ? bounds.x < outer.x || bounds.y < outer.y
+              || Math.fround(bounds.x + bounds.width) > Math.fround(outer.x + outer.width)
+              || Math.fround(bounds.y + bounds.height) > Math.fround(outer.y + outer.height)
+            : bounds.x < outer.x - 0.5 || bounds.y < outer.y - 0.5
+              || bounds.x + bounds.width > outer.x + outer.width + 0.5
+              || bounds.y + bounds.height > outer.y + outer.height + 0.5)) {
+          const detail = android ? { bounds, containers } : bounds;
+          throw new Error(`Accordion fixture region ${selector} is outside its container: ${JSON.stringify(detail)}`);
+        }
+        return bounds;
+      };
+      const group = inside(subject, [viewport]);
+      const accordion = android ? inside(`${subject} >> role:group`, [group, viewport]) : null;
+      const containers = accordion ? [accordion, group, viewport] : [group];
+      const controls = triggers.map((trigger) => inside(trigger, containers, true));
+      const panel = openIndex === null ? null : inside(panels[openIndex], containers, true);
+      let answer = null;
+      if (openIndex !== null && panel) {
+        const answerText = openIndex === 0
+          ? "Yes, you can view your complete account history including all transactions, plan changes, and support tickets "
+            + "in the Account History section of your dashboard."
+          : "You can update your email address in your account settings. You'll receive a verification email "
+            + "at your new address to confirm the change.";
+        const answerSelector = `${panels[openIndex]} >> text:${answerText}`;
+        await app.waitFor(answerSelector);
+        answer = inside(answerSelector, accordion ? [panel, ...containers] : [panel], true);
+      }
+      await app.screenshot(fixture.output);
+      await assertState(openIndex);
+      console.log(`Standalone Accordion geometry ${JSON.stringify({
+        theme: fixture.theme, state: fixture.state, viewport, group, controls, panel, answer, ...(accordion ? { accordion } : {}),
+        input: fixture.mobile ? "touch" : fixture.state === "accordion-standalone-disabled" ? "keyboard,pointer" : "keyboard",
+      })}`);
+      return;
+    }
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
@@ -460,6 +571,63 @@ for (const [index, fixture] of cases.entries()) {
       await app.waitFor(dialog, { state: "gone" });
       return;
     }
+    if (standaloneTooltip) {
+      const root = `id:visual-overlay-tooltip-${fixture.theme}`;
+      const trigger = `${root} >> role:button[Hover]`;
+      const focused = `${root} >> id:tooltip-trigger-focused`;
+      const away = `${root} >> id:tooltip-away`;
+      const parked = `${root} >> id:tooltip-away-focused`;
+      const content = "id:tooltip-content";
+      const message = `${content} >> text:Add to library`;
+      await app.waitFor(trigger);
+      await app.hover(app.shows(parked) ? parked : away);
+      // A desktop host may focus the trigger at startup. Move that focus
+      // off the trigger before testing that a new Tab or hover opens it.
+      if (app.shows(focused)) {
+        await app.keyboard.press("shift+tab");
+        await app.waitFor(parked);
+      }
+      await app.waitFor(content, { state: "gone" });
+      if (keyboardTooltip) {
+        if (!app.shows(parked)) {
+          await app.keyboard.press("tab");
+          await app.waitFor(parked);
+        }
+        await app.keyboard.press("tab");
+        await app.waitFor(focused);
+      } else {
+        await app.hover(trigger);
+      }
+      await app.waitFor(message);
+      await app.wait(settleMs);
+      expect(app.shows(focused)).toBe(keyboardTooltip);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped
+        || Math.abs(viewport.width - formCanvas.width) > 0.5 || Math.abs(viewport.height - formCanvas.height) > 0.5) {
+        throw new Error(`Expected the full 384×480 Tooltip fixture client area: ${JSON.stringify(viewport)}`);
+      }
+      for (const selector of [trigger, content, message, "id:tooltip-arrow"]) {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
+          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
+          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
+          throw new Error(`Expected ${selector} fully visible in the Tooltip fixture: ${JSON.stringify({ bounds, viewport })}`);
+        }
+      }
+      await app.screenshot(fixture.output);
+
+      if (keyboardTooltip) {
+        await app.keyboard.press("escape");
+      } else {
+        await app.hover(app.shows(parked) ? parked : away);
+      }
+      await app.waitFor(content, { state: "gone" });
+      await app.wait(settleMs);
+      expect(app.shows(content)).toBe(false);
+      expect(app.shows(focused)).toBe(keyboardTooltip);
+      return;
+    }
     if (formState) {
       const root = `id:form-states-${fixture.theme}`;
       const linuxNeutral = `${root} >> id:input-field-neutral >> label:Text`;
@@ -641,6 +809,70 @@ for (const [index, fixture] of cases.entries()) {
         expect(selected?.expanded).toBe(false);
         return;
       }
+      if (sliderState) {
+        const thumb = `${root} >> id:slider-thumb`;
+        const rail = `${root} >> id:slider-track`;
+        const disabled = fixture.state === "slider-disabled";
+        const keyboard = fixture.state === "slider-keyboard-value-changed";
+        const initial = disabled ? 50 : 75;
+        const target = disabled ? initial : keyboard ? 76 : 90;
+        const diagnoseAndroidTouch = fixture.platform === "android" && fixture.state === "slider-touch-dragged";
+        const geometry = () => {
+          const track = assertVisible(rail);
+          const handle = assertVisible(thumb);
+          return { travel: track.width - handle.width, offset: handle.x - track.x };
+        };
+        let lastPosition: ReturnType<typeof geometry> | undefined;
+        let initialPosition: ReturnType<typeof geometry> | undefined;
+        let requestedDx: number | undefined;
+        const matchesPosition = (value: number) => {
+          const position = geometry();
+          if (diagnoseAndroidTouch) lastPosition = position;
+          const { travel, offset } = position;
+          // NSH 0.7 exposes accessibilityValue.text, while Slider supplies a numeric now value.
+          // Match the rendered thumb's position with a tolerance smaller than half a tick.
+          return travel > 0 && Math.abs(offset - travel * value / 100) <= Math.min(0.75, travel / 250);
+        };
+        const waitForPosition = async (value: number, phase: "before-drag" | "after-drag") => {
+          try {
+            await app.waitUntil(() => matchesPosition(value));
+          } catch (error) {
+            if (!diagnoseAndroidTouch) throw error;
+            const evidence = {
+              expectedValue: value, initialPosition, lastPosition, requestedDx, viewport,
+              control: app.layout(`${root} >> id:slider-control`), track: app.layout(rail),
+              fill: app.layout(`${root} >> id:slider-fill`), thumb: app.layout(thumb),
+            };
+            // A diagnostic original cannot substitute for the named passing case PNG.
+            await diagnosticFrame(`slider-${phase}-unverified`);
+            throw new Error(`Android Slider ${phase}: ${JSON.stringify(evidence)}; ${String(error)}`);
+          }
+        };
+        await app.waitFor(thumb);
+        await app.waitFor(rail);
+        expect(app.accessibility(thumb)?.role).toBe("adjustable");
+        expect(app.accessibility(thumb)?.name).toBe(disabled ? "Disabled slider" : "Volume");
+        expect(app.accessibility(thumb)?.disabled).toBe(disabled);
+        expect(app.enabled(thumb)).toBe(!disabled);
+        await waitForPosition(initial, "before-drag");
+        initialPosition = lastPosition;
+        if (keyboard) {
+          await app.keyboard.press("tab");
+          await app.keyboard.press("right");
+        } else {
+          // Drag sends physical input even when a disabled thumb refuses a normal press.
+          requestedDx = Math.round(geometry().travel * 0.15);
+          await app.drag(thumb, { x: requestedDx });
+        }
+        await waitForPosition(target, "after-drag");
+        await screenshot(rail, thumb);
+        expect(matchesPosition(target)).toBe(true);
+        if (keyboard) {
+          await app.keyboard.press("left");
+          await app.waitUntil(() => matchesPosition(initial));
+        }
+        return;
+      }
       if (fixture.state === "switch-focus") {
         const control = `${root} >> role:switch[Airplane Mode]`;
         const focused = `${root}-focused >> role:switch[Airplane Mode]`;
@@ -735,6 +967,53 @@ for (const [index, fixture] of cases.entries()) {
         expect(app.accessibility(email)?.disabled).toBe(true);
         expect(app.value(email)).toBe("");
         await screenshot(email, help);
+        return;
+      }
+      if (radioGroup) {
+        const disabled = fixture.state === "radio-group-disabled";
+        const labels = disabled ? ["Disabled", "Option 2", "Option 3"] : ["Default", "Comfortable", "Compact"];
+        const options = labels.map((label) => `${root} >> role:radio[${label}]`);
+        const [first, , third] = options;
+        const assertSelection = (selected: number) => {
+          options.forEach((option, index) => {
+            expect(app.accessibility(option)?.checked).toBe(index === selected ? "true" : "false");
+          });
+        };
+        for (const option of options) await app.waitFor(option);
+        assertSelection(1);
+        if (disabled) {
+          const assertDisabled = () => {
+            expect(app.enabled(first)).toBe(false);
+            expect(app.accessibility(first)?.disabled).toBe(true);
+            assertSelection(1);
+          };
+          assertDisabled();
+          assertVisible(first);
+          // Deliver a stationary physical pointer sequence to the disabled radio.
+          await app.drag(first, { x: 0, y: 0 });
+          assertDisabled();
+          await screenshot(...options);
+          assertDisabled();
+          // Confirm that an enabled radio in the same view can be selected.
+          await app.press(third);
+        } else if (fixture.mobile) {
+          await app.press(third);
+        } else {
+          await app.keyboard.press("tab");
+          assertSelection(1);
+          await app.keyboard.press("down");
+        }
+        await app.waitUntil(() => app.accessibility(third)?.checked === "true");
+        assertSelection(2);
+        if (!disabled) {
+          await screenshot(...options);
+          assertSelection(2);
+          if (!fixture.mobile) {
+            await app.keyboard.press("up");
+            await app.waitUntil(() => app.accessibility(options[1])?.checked === "true");
+            assertSelection(1);
+          }
+        }
         return;
       }
       const disabledSelect = fixture.state === "select-disabled";

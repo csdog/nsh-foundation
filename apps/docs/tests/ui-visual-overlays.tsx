@@ -1,10 +1,25 @@
-import { colorScheme, host, mount, setColorScheme, View } from "nsh";
-import { DialogExample, GalleryVariant } from "nsh-foundation/native";
+import { colorScheme, host, mount, setColorScheme, signal, View } from "nsh";
+import { DialogExample, GalleryVariant, TooltipExample } from "nsh-foundation/native";
+
+function TooltipFixture() {
+  const parked = signal(false);
+  const focused = signal(false);
+  return <>
+    <View class="absolute left-4 top-4 h-4 w-4" focusable
+      testID={parked() ? "tooltip-away-focused" : "tooltip-away"}
+      onFocus={() => parked.set(true)} onBlur={() => parked.set(false)} />
+    <View testID={focused() ? "tooltip-trigger-focused" : "tooltip-trigger-unfocused"}
+      onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
+      <TooltipExample />
+    </View>
+  </>;
+}
 
 const examples = {
   dialog: () => <DialogExample />,
   "dropdown-submenu": () => <GalleryVariant variant="variant_dropdown_menu_submenu" />,
   "select-alignment": () => <GalleryVariant variant="variant_select_align_item_with_trigger" />,
+  tooltip: () => <TooltipFixture />,
 };
 
 const scenario = host.params.scenario as keyof typeof examples;

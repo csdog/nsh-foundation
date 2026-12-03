@@ -238,8 +238,10 @@ continues through its own approved workflow.
 ## Published baselines and shadcn references
 
 Check out `csdog/nsh-foundation-baselines` with its `shadcn-baselines`
-submodule initialized. Store approved NSH PNGs under `web/`, `linux/`,
-`windows/`, `android/`, or `ios/` using the filenames from `candidate/`.
+submodule initialized. Store approved NSH static PNGs in
+`<platform>/<component>/`, alongside the component index. Use the original
+filenames from `candidate/`. The platforms are Web, Linux, Windows,
+Android, and iOS.
 Record the source commit, device or renderer, and review evidence in the
 baseline commit. Use the same full commit SHA for every platform when
 verifying that set.
@@ -251,7 +253,10 @@ python scripts/ui-baseline/run.py verify --platform web \
 
 Set `baseline_sha` to the full approved commit from the baseline repository.
 The runner reads the approved PNGs and upstream submodule pointer directly
-from that commit.
+from that commit. It can also replay older revisions with static PNGs
+at the platform root. Move flat PNGs in a baseline repository PR before
+republishing those cases. Automated publication writes to component
+directories.
 Use `--shadcn-references ../nsh-foundation-baselines/shadcn-baselines` to add
 upstream screenshots to a local run. The report links the upstream sample
 and its coverage metadata. Upstream screenshots support visual review.
