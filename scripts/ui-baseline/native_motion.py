@@ -34,6 +34,10 @@ CASES = {
     "switch-normal": ("switch", "switch-mobile-motion"),
     "switch-reduced": ("switch", "switch-mobile-reduced-motion"),
 }
+STANDALONE_SHEET_CASES = {
+    "sheet": ("sheet", "sheet-standalone-mobile-motion"),
+    "sheet-close": ("sheet", "sheet-standalone-close-mobile-motion"),
+}
 PHASES = ("last-edge-setup", "before", "held", "on", "opening", "closing", "released", "inner-settled", "settled")
 ANDROID_SHEET_BATCH = {"drawer", "carousel", "carousel-last-edge", "sheet", "switch-normal", "switch-reduced"}
 ANDROID_SHEET_BATCH_WITH_NESTED = ANDROID_SHEET_BATCH | {"carousel-nested"}
@@ -822,14 +826,20 @@ def main():
                        help="capture the same physical Drawer trials with only the demo mounted")
     parser.add_argument("--android-sheet-close-timeline", action="store_true",
                         help="retain original Android Sheet close clock and FrameTimeline receipts")
+    parser.add_argument("--standalone-sheet", action="store_true",
+                        help="capture only the independent Sheet fixture for --case sheet and/or sheet-close")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
-    output = args.output.resolve() / args.platform
     if args.android_sheet_close_timeline and (
         args.platform != "android" or args.case != ["sheet-close"] or args.device != "emulator-5554"
     ):
         parser.error("--android-sheet-close-timeline requires the managed Android sheet-close case")
-
+    if args.standalone_sheet and (not args.case or set(args.case) - STANDALONE_SHEET_CASES.keys()):
+        parser.error("--standalone-sheet requires --case sheet, sheet-close, or sheet,sheet-close")
+    output_root = args.output.resolve()
+    if args.standalone_sheet:
+        output_root /= "standalone-sheet"
+    output = output_root / args.platform
     if args.android_drawer_cancel or args.android_drawer_cancel_standalone:
         if args.platform != "android" or args.device != "emulator-5554":
             flag = "--android-drawer-cancel-standalone" if args.android_drawer_cancel_standalone else "--android-drawer-cancel"
@@ -864,8 +874,9 @@ def main():
 
     # Capture each case independently within the same Native Shell test run.
     ios = args.platform == "ios"
+    worker = "--capture-sheet-standalone" if args.standalone_sheet else "--capture"
     runner = subprocess.Popen([
-        sys.executable, str(Path(__file__).resolve()), "--capture",
+        sys.executable, str(Path(__file__).resolve()), worker,
         json.dumps([args.platform, args.device, str(output), selected]),
     ], cwd=ROOT, **({"start_new_session": True} if ios else {}))
     started = time.monotonic() if ios else None
@@ -942,8 +953,11 @@ def main():
             failures.extend(f"Android Sheet close diagnostics: {error}" for error in timeline.issues)
 
     report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
-              f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
-              "| --- | --- | --- | --- | --- | --- |"]
+              f"Source: `{revision(ROOT)}`"]
+    if args.standalone_sheet:
+        report.append("Fixture: [Standalone Sheet capture plan](capture-plan.json)")
+    report.extend(["", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",
+                   "| --- | --- | --- | --- | --- | --- |"])
     motion_counts = {}
     for component, raw, start in recorded:
         try:
@@ -1023,25 +1037,40 @@ def main():
     return RETRYABLE_CAPTURE_EXIT if unusable else 0
 
 
+def capture_worker(command, platform, device, root, selected):
+    specs = CASES
+    isolated = command == "--capture-sheet-standalone"
+    root = Path(root)
+    if isolated:
+        if (platform not in ("android", "ios") or not selected or len(selected) != len(set(selected))
+                or set(selected) - STANDALONE_SHEET_CASES.keys() or root.name != platform
+                or root.parent.name != "standalone-sheet"):
+            raise SystemExit("Expected an isolated Android or iOS Sheet motion capture plan")
+        specs = STANDALONE_SHEET_CASES
+        plan = {"source": revision(ROOT), "fixture": "sheet-motion", "platform": platform, "device": device,
+                "theme": "light", "cases": {key: specs[key][1] for key in selected}}
+        (root / "capture-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+    elif command != "--capture":
+        from android_cancel import TRIALS
+
+        if platform != "android" or device != "emulator-5554" or selected != list(TRIALS["drawer"]):
+            raise SystemExit("Expected the managed Android Drawer cancellation trials")
+        specs = dict.fromkeys(selected, ("drawer", command.removeprefix("--capture-")))
+    captures = []
+    routes = {case.name: case for case in cases()}
+    for key in selected:
+        component, state = specs[key]
+        route = routes[component]
+        captures.append((Case(key, route.path, route.label, route.ready, state, True), "phone", "light",
+                         root / key / "settled.png"))
+    capture_native(platform, captures, device, motion=True,
+                   junit=root / "native-test.xml" if platform == "android" or isolated else None)
+
+
 if __name__ == "__main__":
     capture_command = sys.argv[1] if len(sys.argv) > 1 else ""
-    if capture_command in ("--capture", "--capture-drawer-cancel", "--capture-drawer-cancel-standalone"):
-        platform, device, root, selected = json.loads(sys.argv[2])
-        specs = CASES
-        if capture_command != "--capture":
-            from android_cancel import TRIALS
-
-            if platform != "android" or device != "emulator-5554" or selected != list(TRIALS["drawer"]):
-                raise SystemExit("Expected the managed Android Drawer cancellation trials")
-            specs = dict.fromkeys(selected, ("drawer", capture_command.removeprefix("--capture-")))
-        captures = []
-        routes = {case.name: case for case in cases()}
-        for key in selected:
-            component, state = specs[key]
-            route = routes[component]
-            captures.append((Case(key, route.path, route.label, route.ready, state, True), "phone", "light",
-                             Path(root) / key / "settled.png"))
-        capture_native(platform, captures, device, motion=True,
-                       junit=Path(root) / "native-test.xml" if platform == "android" else None)
+    if capture_command in ("--capture", "--capture-drawer-cancel", "--capture-drawer-cancel-standalone",
+                           "--capture-sheet-standalone"):
+        capture_worker(capture_command, *json.loads(sys.argv[2]))
     else:
         raise SystemExit(main())
