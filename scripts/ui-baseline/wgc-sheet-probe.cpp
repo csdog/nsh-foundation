@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -399,8 +400,40 @@ void stream(Device& device, const wchar_t* title, const std::filesystem::path& f
     window.close();
 }
 
+// The paced no-app control owns this worker. Its subprocess is already bounded.
+void sample_present_statistics(const com_ptr<IDXGISwapChain1>& chain, const std::filesystem::path& path,
+                               std::stop_token stop, std::int64_t frequency, HWND hwnd) noexcept {
+    try {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        struct Apartment {
+            ~Apartment() { winrt::uninit_apartment(); }
+        } apartment;
+        auto filename = path;
+        filename.replace_extension(".frame-statistics.csv");
+        std::ofstream output(filename);
+        output.exceptions(std::ios::badbit | std::ios::failbit);
+        output << "# pid=" << GetCurrentProcessId() << " hwnd=" << reinterpret_cast<std::uintptr_t>(hwnd)
+               << " qpc_hz=" << frequency << '\n'
+               << "before_qpc,after_qpc,hresult,present_id,present_refresh,sync_refresh,sync_qpc\n";
+        const probe_deadline::Timer timer{true};
+        for (int i = 0; i < 512 && !stop.stop_requested(); ++i) {
+            DXGI_FRAME_STATISTICS stats{};
+            const auto before = probe_deadline::Timer::counter();
+            const auto status = chain->GetFrameStatistics(&stats);
+            const auto after = probe_deadline::Timer::counter();
+            output << before << ',' << after << ',' << status << ',' << stats.PresentCount << ','
+                   << stats.PresentRefreshCount << ',' << stats.SyncRefreshCount << ','
+                   << stats.SyncQPCTime.QuadPart << '\n';
+            timer.wait_until(after + frequency / 1000, frequency);
+        }
+        output << "# complete\n" << std::flush;
+    } catch (...) {
+        std::cerr << "The independent DXGI frame statistics were not retained\n";
+    }
+}
+
 void present_control(Device& device, const wchar_t* title, const std::filesystem::path& path, bool held_title_control,
-                     bool indexed, bool paced) {
+                     bool indexed, bool paced, bool present_statistics) {
     check_bool(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != nullptr);
     const auto target = FindWindowW(nullptr, title);
     WindowGeometry reference{};
@@ -473,6 +506,12 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
     output << "}\n" << std::flush;
     if (!output) throw std::runtime_error("Could not write Present control metadata");
 
+    std::jthread statistics;
+    if (present_statistics) {
+        statistics = std::jthread([chain, path, hz = frequency.QuadPart, hwnd = control.get()](std::stop_token stop) {
+            sample_present_statistics(chain, path, stop, hz, hwnd);
+        });
+    }
     const probe_deadline::Timer timer{paced};
     // Give the observer four refreshes to attach to the control after its geometry is published.
     const auto epoch = paced ? probe_deadline::Timer::counter() : 0;
@@ -497,6 +536,11 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
                << ",\"hresult\":" << result;
         if (indexed) output << ",\"color_index\":" << i;
         if (paced) output << ",\"deadline_qpc\":" << deadline;
+        if (present_statistics) {
+            UINT id{};
+            const auto status = chain->GetLastPresentCount(&id);
+            output << ",\"present_id\":" << id << ",\"present_id_hresult\":" << status;
+        }
         output << "}\n" << std::flush;
         if (result != S_OK || !output) throw std::runtime_error("The DXGI Present control did not submit a frame");
         MSG message{};
@@ -507,6 +551,10 @@ void present_control(Device& device, const wchar_t* title, const std::filesystem
     }
     if (paced) timer.wait_until(probe_deadline::refresh(probe_deadline::Timer::counter(), frequency.QuadPart, 2),
                                 frequency.QuadPart);
+    if (statistics.joinable()) {
+        statistics.request_stop();
+        statistics.join();
+    }
     check_window();
     const auto control_hwnd = control.get();
     device.context->OMSetRenderTargets(0, nullptr, nullptr);
@@ -544,10 +592,12 @@ int wmain(int argc, wchar_t** argv) {
                         && std::wstring_view(argv[5]) == L"--held-geometry")) && option == L"--stream") {
             stream(device, argv[2], argv[3], argc >= 5, argc == 6);
         } else if ((argc == 4 || (argc == 5 && std::wstring_view(argv[4]) == L"--held-geometry")
-                    || ((argc == 6 || argc == 7) && std::wstring_view(argv[4]) == L"--held-geometry"
+                    || ((argc == 6 || argc == 7 || argc == 8) && std::wstring_view(argv[4]) == L"--held-geometry"
                         && std::wstring_view(argv[5]) == L"--indexed-colors"
-                        && (argc == 6 || std::wstring_view(argv[6]) == L"--paced-1p"))) && option == L"--present-control") {
-            present_control(device, argv[2], argv[3], argc >= 5, argc >= 6, argc == 7);
+                        && (argc == 6 || std::wstring_view(argv[6]) == L"--paced-1p")
+                        && (argc < 8 || std::wstring_view(argv[7]) == L"--present-statistics")))
+                   && option == L"--present-control") {
+            present_control(device, argv[2], argv[3], argc >= 5, argc >= 6, argc >= 7, argc == 8);
         } else {
             throw std::runtime_error("Expected --check, --capture TITLE FRAME.bgra FRAME.json, --stream TITLE OUTPUT [--record-geometry], or --present-control TITLE OUTPUT");
         }

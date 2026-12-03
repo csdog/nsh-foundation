@@ -295,7 +295,7 @@ jobs:
                 echo '::error::Desktop single-period calibration requires the exact diagnostic branch.'
                 exit 1
               fi
-              clock+=(--compare-one-period-dd)
+              clock+=(--compare-one-period-dd --present-statistics)
               output=target/ui-motion/windows/single-period-calibration
             fi
             pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -DesktopDuplicationSmoke

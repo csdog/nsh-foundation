@@ -19,6 +19,7 @@ from windows_held_desktop import held_desktop
 from windows_phase_calibration import (
     CLIENT, IDENTITY, MODE, MONITOR, LiveCalibration, SheetROI, cadence, poll_rows, read_waits, replay,
 )
+from windows_present_statistics import correlate_present_statistics
 from windows_sheet_desktop_evidence import ALIGNMENT_MS, verify_polls
 
 TITLE = "NSH vblank preflight witness"
@@ -116,6 +117,8 @@ def run_control(args, original, poll=None, *, interval=0.002):
         command.append("--indexed-colors")
     if args.compare_one_period_dd:
         command.append("--paced-1p")
+        if getattr(args, "present_statistics", False):
+            command.append("--present-statistics")
     with (args.output / "present-control.log").open("wb") as log, subprocess.Popen(
         command,
         stdout=log, stderr=subprocess.STDOUT,
@@ -434,7 +437,7 @@ def control_cadence(calls, frequency):
     return {"stable": stable, "period_qpc": period, "submit_delta_qpc": deltas, "deadline_lag_qpc": lag}
 
 
-def one_period_census(folder, desktop, timeout, report):
+def one_period_census(folder, desktop, timeout, report, *, present_statistics=False):
     layout = json.loads((desktop / "layout.json").read_text(encoding="utf-8"))
     receipt = json.loads((desktop / "observer.json").read_text(encoding="utf-8"))
     if (receipt["status"] != "desktop-stream"
@@ -482,6 +485,13 @@ def one_period_census(folder, desktop, timeout, report):
          "accumulated_frames": row["accumulated_frames"], "color_index": indices[row["control_index"]]}
         for row in rows if row["control_index"] in indices
     ]
+    if present_statistics:
+        try:
+            path = control.with_suffix(".frame-statistics.csv")
+            report["present_statistics"] = correlate_present_statistics(
+                path, calls, report["desktop_colors"], period, shutdown["destroyed_qpc"], native_control, frequency)
+        except (OSError, ValueError, KeyError, TypeError, csv.Error) as error:
+            report["present_statistics"] = {"status": "inconclusive", "reason": str(error)}
     if colors != list(range(16)):
         raise ValueError("Desktop duplication did not retain every indexed color in original order")
     report["indexed_colors_verified"] = True
@@ -521,7 +531,8 @@ def compare_one_period(args):
             try:
                 desktop = native_preflight(options)
                 report["desktop_evidence"] = desktop.name
-                one_period_census(folder, desktop, timeout, report)
+                one_period_census(folder, desktop, timeout, report,
+                                  present_statistics=getattr(args, "present_statistics", False))
             except (OSError, ValueError, KeyError, TypeError, IndexError, csv.Error, subprocess.SubprocessError) as error:
                 report["reason"] = str(error)
     default, nonblocking = profiles.values()
@@ -553,7 +564,11 @@ def main():
                       help="Test a live pre-arm cadence check with the deferred Desktop Duplication observer")
     mode.add_argument("--compare-one-period-dd", action="store_true",
                       help="Compare bounded nonblocking and 5 ms deferred acquisition of native 64 Hz colors")
+    parser.add_argument("--present-statistics", action="store_true",
+                        help="Record an independent DXGI present ID/QPC census during the no-app 64 Hz control")
     args = parser.parse_args()
+    if args.present_statistics and not args.compare_one_period_dd:
+        parser.error("--present-statistics requires --compare-one-period-dd")
     args.observer_mode = "--observe"
     args.indexed_colors = args.compare_dd_readback or args.prearm_dd_readback or args.compare_one_period_dd
     args.sheet_calibration = args.sheet_calibration or args.indexed_colors
