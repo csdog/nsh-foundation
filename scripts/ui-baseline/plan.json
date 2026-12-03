@@ -43,6 +43,8 @@
     {"name": "select-selected", "component": "select", "variant": "default", "preview": "Select demo", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "select-aligned", "component": "select", "variant": "align-item-with-trigger", "platforms": ["linux", "windows"]},
     {"name": "checkbox-focused", "component": "checkbox", "variant": "basic", "state": "keyboard-focused", "preview": "Basic", "platforms": ["linux", "windows"]},
+    {"name": "radio-group-compact", "component": "radio-group", "variant": "default", "state": "compact", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "radio-group-disabled", "component": "radio-group", "variant": "disabled", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "input-disabled", "component": "input", "variant": "disabled", "state": "initial", "preview": "Disabled", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "input-empty", "component": "input", "variant": "basic", "state": "initial", "preview": "Basic", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "input-focused", "component": "input", "variant": "basic", "state": "keyboard-focused", "preview": "Basic", "platforms": ["linux", "windows"]},

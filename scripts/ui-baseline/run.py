@@ -701,8 +701,13 @@ def require_mobile_input_focus_ring(raw, paths, *, platform):
     return {"focus_outline": True, "empty_insertion_caret_visible": False, "typed_content_visible": True}
 
 
-def passing_select_invalid_cases(receipt, captures):
-    expected = {path.stem for case, _, _, path in captures if case.state == "select-invalid"}
+NATIVE_RADIO_GROUP_STATES = {"radio-group-compact", "radio-group-disabled"}
+NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_RADIO_GROUP_STATES}
+NATIVE_FORM_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
+
+
+def passing_native_interaction_cases(receipt, captures):
+    expected = {path.stem for case, _, _, path in captures if case.state in NATIVE_INTERACTION_STATES}
     if not expected:
         return set()
     try:
@@ -718,7 +723,7 @@ def passing_select_invalid_cases(receipt, captures):
     return result
 
 
-def evaluate(output, captures, references, mode, platform, *, native_select_passes=None):
+def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None):
     rows = []
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
@@ -730,15 +735,19 @@ def evaluate(output, captures, references, mode, platform, *, native_select_pass
             if (output / upstream).is_file():
                 paths.update(shadcn=output / upstream, source=output / source)
         try:
-            if case.state == "select-invalid" and platform != "web":
+            if case.state in NATIVE_INTERACTION_STATES and platform != "web":
                 required_phases = ("actual", "repeat") if mode in ("review", "record") else ("actual",)
                 for phase in required_phases:
-                    if actual.stem not in (native_select_passes or {}).get(phase, ()):
-                        raise ValueError(f"Missing passing native Select interaction receipt for {phase}")
+                    if actual.stem not in (native_interaction_passes or {}).get(phase, ()):
+                        component = case.label if case.state in NATIVE_RADIO_GROUP_STATES else "Select"
+                        raise ValueError(f"Missing passing native {component} interaction receipt for {phase}")
             for kind in ("actual", "expected", "repeat", "shadcn"):
                 path = paths.get(kind)
                 if path and path.is_file():
                     with Image.open(path) as image:
+                        if (kind in ("actual", "repeat") and case.state in NATIVE_RADIO_GROUP_STATES
+                                and (image.format != "PNG" or image.size != NATIVE_FORM_PNG_SIZES[platform])):
+                            raise ValueError(f"Expected an original {platform} Radio Group fixture PNG for {kind}")
                         image.verify()
             if case.state == "input-focused":
                 focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
@@ -864,13 +873,15 @@ def main():
     if args.mode in ("review", "record"):
         passes.append(("repeat", [(case, profile, theme, output / "repeat" / path.name)
                                   for case, profile, theme, path in captures]))
-    native_select_passes = {}
+    native_interaction_passes = {}
     for phase, capture_pass in passes:
-        select_receipt = None
-        if args.platform != "web" and any(case.state == "select-invalid" for case, _, _, _ in capture_pass):
-            select_receipt = output / f"native-select-{phase}.xml"
-            select_receipt.unlink(missing_ok=True)
-        junit = select_receipt.as_posix() if select_receipt is not None else None
+        interaction_receipt = None
+        interaction_states = {case.state for case, _, _, _ in capture_pass} & NATIVE_INTERACTION_STATES
+        if args.platform != "web" and interaction_states:
+            scope = "select" if interaction_states == {"select-invalid"} else "interactions"
+            interaction_receipt = output / f"native-{scope}-{phase}.xml"
+            interaction_receipt.unlink(missing_ok=True)
+        junit = interaction_receipt.as_posix() if interaction_receipt is not None else None
         try:
             if args.platform == "web":
                 renderer = asyncio.run(capture_web(args.site.resolve(), capture_pass, output))
@@ -896,9 +907,9 @@ def main():
             if not any(path.is_file() for _, _, _, path in capture_pass):
                 break
         finally:
-            if select_receipt is not None:
-                native_select_passes[phase] = passing_select_invalid_cases(select_receipt, capture_pass)
-    rows = evaluate(output, captures, references, args.mode, args.platform, native_select_passes=native_select_passes)
+            if interaction_receipt is not None:
+                native_interaction_passes[phase] = passing_native_interaction_cases(interaction_receipt, capture_pass)
+    rows = evaluate(output, captures, references, args.mode, args.platform, native_interaction_passes=native_interaction_passes)
     if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
         names = {path.name for _, _, _, path in captures}
         files = baseline_files(args, baseline_commit)

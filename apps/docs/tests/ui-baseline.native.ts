@@ -44,7 +44,8 @@ for (const [index, fixture] of cases.entries()) {
     const basicInput = fixture.state === "input-empty" || showInputFocus;
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
     const mobileInputFocusRing = fixture.state === "input-keyboard-focus-ring";
-    const formState = basicInput || mobileInputFocusRing || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
+    const radioGroup = fixture.state === "radio-group-compact" || fixture.state === "radio-group-disabled";
+    const formState = basicInput || mobileInputFocusRing || radioGroup || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
@@ -735,6 +736,53 @@ for (const [index, fixture] of cases.entries()) {
         expect(app.accessibility(email)?.disabled).toBe(true);
         expect(app.value(email)).toBe("");
         await screenshot(email, help);
+        return;
+      }
+      if (radioGroup) {
+        const disabled = fixture.state === "radio-group-disabled";
+        const labels = disabled ? ["Disabled", "Option 2", "Option 3"] : ["Default", "Comfortable", "Compact"];
+        const options = labels.map((label) => `${root} >> role:radio[${label}]`);
+        const [first, , third] = options;
+        const assertSelection = (selected: number) => {
+          options.forEach((option, index) => {
+            expect(app.accessibility(option)?.checked).toBe(index === selected ? "true" : "false");
+          });
+        };
+        for (const option of options) await app.waitFor(option);
+        assertSelection(1);
+        if (disabled) {
+          const assertDisabled = () => {
+            expect(app.enabled(first)).toBe(false);
+            expect(app.accessibility(first)?.disabled).toBe(true);
+            assertSelection(1);
+          };
+          assertDisabled();
+          assertVisible(first);
+          // Deliver a stationary physical pointer sequence to the disabled radio.
+          await app.drag(first, { x: 0, y: 0 });
+          assertDisabled();
+          await screenshot(...options);
+          assertDisabled();
+          // Confirm that an enabled radio in the same view can be selected.
+          await app.press(third);
+        } else if (fixture.mobile) {
+          await app.press(third);
+        } else {
+          await app.keyboard.press("tab");
+          assertSelection(1);
+          await app.keyboard.press("down");
+        }
+        await app.waitUntil(() => app.accessibility(third)?.checked === "true");
+        assertSelection(2);
+        if (!disabled) {
+          await screenshot(...options);
+          assertSelection(2);
+          if (!fixture.mobile) {
+            await app.keyboard.press("up");
+            await app.waitUntil(() => app.accessibility(options[1])?.checked === "true");
+            assertSelection(1);
+          }
+        }
         return;
       }
       const disabledSelect = fixture.state === "select-disabled";
