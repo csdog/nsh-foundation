@@ -6,6 +6,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
+from PIL import Image
+
 import foreground_pan_witness as witness
 from verify_phases import HEADER
 
@@ -107,3 +109,11 @@ class ForegroundPanWitness(unittest.TestCase):
             artifact.write_text(json.dumps(receipt))
             with self.assertRaisesRegex(ValueError, "changed the verified host build"):
                 witness.verify_host(harness, original)
+
+    def test_an_original_movie_with_only_the_held_and_restored_poses_still_fails(self):
+        before = Image.new("L", (192, 96))
+        before.putdata([(x * 83 + y * 73 + x * y * 5) % 256 for y in range(96) for x in range(192)])
+        hold, shift = Image.new("L", before.size), 25
+        hold.paste(before.crop((shift, 0, before.width, before.height)), (0, 0))
+        with self.assertRaisesRegex(ValueError, "fewer than two distinct recoil poses"):
+            witness.visible_return(before, hold, before, [before, hold, hold, before, before], shift)

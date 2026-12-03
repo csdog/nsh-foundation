@@ -24,13 +24,15 @@ index 47d752f..09d1e8e 100644
      fn resize(&self, _: Points, _: Points) -> Result<(), String> {
 diff --git a/src/foreground_pan.rs b/src/foreground_pan.rs
 new file mode 100644
-index 0000000..bd1da86
+index 0000000..93d77f4
 --- /dev/null
 +++ b/src/foreground_pan.rs
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,422 @@
 +//! Simulator-only foreground witness for the stock Carousel scroll pan.
 +use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained, sel};
 +use objc2_core_foundation::CGPoint;
++use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes};
++use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink};
 +use objc2_ui_kit::{
 +    UIEvent, UIEventType, UIGestureRecognizerState, UIPanGestureRecognizer, UISceneActivationState,
 +    UIScrollView, UITouchPhase, UIWindow,
@@ -126,10 +128,150 @@ index 0000000..bd1da86
 +    }
 +);
 +
++const MAX_SAMPLES: usize = 300;
++const SAMPLE_BUDGET_S: f64 = 3.0;
++
++struct FrameSample {
++    observed: f64,
++    previous: f64,
++    next: f64,
++    offset: CGPoint,
++    bounds: CGPoint,
++    presentation: Option<CGPoint>,
++    presentation_model: Option<usize>,
++}
++
++struct FrameIvars {
++    contact: RetainedProbeContact,
++    pan: usize,
++    layer: usize,
++    started: f64,
++    incomplete: Cell<bool>,
++    samples: RefCell<Vec<FrameSample>>,
++}
++
++define_class!(
++    #[unsafe(super(objc2_foundation::NSObject))]
++    #[thread_kind = MainThreadOnly]
++    #[ivars = FrameIvars]
++    struct FrameObserver;
++
++    impl FrameObserver {
++        #[unsafe(method(witnessDisplayFrame:))]
++        fn frame(&self, link: &CADisplayLink) {
++            let state = self.ivars();
++            let observed = CACurrentMediaTime();
++            let scroll = &state.contact.scroll;
++            let layer = scroll.layer();
++            let mut samples = state.samples.borrow_mut();
++            if observed - state.started > SAMPLE_BUDGET_S
++                || samples.len() == MAX_SAMPLES
++                || !scroll.window().is_some_and(|window| state.contact.matches(&window))
++                || Retained::as_ptr(&scroll.panGestureRecognizer()) as usize != state.pan
++                || Retained::as_ptr(&layer) as usize != state.layer
++            {
++                state.incomplete.set(true);
++                link.invalidate();
++                return;
++            }
++
++            // These are reads of the stock scroll layer. Do not create frames,
++            // change cadence, or treat a timing callback as pixels presented.
++            let presentation = unsafe { layer.presentationLayer() };
++            let presentation_model = presentation.as_ref().map(|current| {
++                Retained::as_ptr(&unsafe { current.modelLayer() }) as usize
++            });
++            samples.push(FrameSample {
++                observed,
++                previous: link.timestamp(),
++                next: link.targetTimestamp(),
++                offset: scroll.contentOffset(),
++                bounds: layer.bounds().origin,
++                presentation: presentation.map(|current| current.bounds().origin),
++                presentation_model,
++            });
++        }
++    }
++);
++
++struct FrameTrace {
++    target: Retained<FrameObserver>,
++    link: Retained<CADisplayLink>,
++}
++
++impl FrameTrace {
++    fn start(
++        window: &UIWindow,
++        contact: RetainedProbeContact,
++        pan: &UIPanGestureRecognizer,
++    ) -> Self {
++        let layer = Retained::as_ptr(&contact.scroll.layer()) as usize;
++        let target = FrameObserver::alloc(window.mtm()).set_ivars(FrameIvars {
++            contact,
++            pan: pan as *const UIPanGestureRecognizer as usize,
++            layer,
++            started: CACurrentMediaTime(),
++            incomplete: Cell::new(false),
++            samples: RefCell::new(Vec::with_capacity(MAX_SAMPLES)),
++        });
++        let target: Retained<FrameObserver> = unsafe { msg_send![super(target), init] };
++        // The declared callback runs on UIKit's main run loop during tracking,
++        // using the platform's chosen refresh rate.
++        let link = unsafe {
++            let link =
++                CADisplayLink::displayLinkWithTarget_selector(&target, sel!(witnessDisplayFrame:));
++            link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
++            link
++        };
++        Self { target, link }
++    }
++
++    fn archive(&self) -> std::io::Result<()> {
++        let state = self.target.ivars();
++        let contact = &state.contact;
++        let pid = std::process::id();
++        let path = std::env::temp_dir().join(format!("nsh-ios-foreground-frames-{pid}.json"));
++        let mut file = File::options().write(true).create_new(true).open(path)?;
++        let point = |p: CGPoint| [p.x, p.y];
++        let rows: Vec<_> = state
++            .samples
++            .borrow()
++            .iter()
++            .map(|sample| {
++                json!({
++                    "ca_s": sample.observed, "display_timestamp_s": sample.previous,
++                    "target_timestamp_s": sample.next,
++                    "model_offset": point(sample.offset), "model_bounds": point(sample.bounds),
++                    "presentation_bounds": sample.presentation.map(point),
++                    "presentation_model": sample.presentation_model,
++                })
++            })
++            .collect();
++        serde_json::to_writer(
++            &mut file,
++            &json!({
++                "version": 1, "pid": pid, "window": contact.window, "scene": contact.scene,
++                "touch": contact.touch, "scroll": Retained::as_ptr(&contact.scroll) as usize,
++                "pan": state.pan, "model_layer": state.layer,
++                "started_ca_s": state.started, "complete": !state.incomplete.get(),
++                "samples": rows,
++            }),
++        )?;
++        writeln!(file)
++    }
++}
++
++impl Drop for FrameTrace {
++    fn drop(&mut self) {
++        self.link.invalidate();
++    }
++}
++
 +pub(super) struct Probe {
 +    file: File,
 +    contact: RefCell<Option<RetainedProbeContact>>,
 +    observer: RefCell<Option<Retained<PanObserver>>>,
++    frames: RefCell<Option<FrameTrace>>,
 +    began: Cell<bool>,
 +    requested: Cell<bool>,
 +    restored: Cell<bool>,
@@ -153,6 +295,7 @@ index 0000000..bd1da86
 +            file,
 +            contact: RefCell::new(None),
 +            observer: RefCell::new(None),
++            frames: RefCell::new(None),
 +            began: Cell::new(false),
 +            requested: Cell::new(false),
 +            restored: Cell::new(false),
@@ -235,6 +378,8 @@ index 0000000..bd1da86
 +        });
 +        let pan = contact.scroll.panGestureRecognizer();
 +        if contact.matches(window) && contact.write(&self.file, "began", &pan, None) {
++            self.frames
++                .replace(Some(FrameTrace::start(window, contact.clone(), &pan)));
 +            self.contact.replace(Some(contact));
 +        }
 +    }
@@ -250,6 +395,11 @@ index 0000000..bd1da86
 +        if self.requested.replace(true) {
 +            if contact.cancelled_action.get() && !self.restored.replace(true) {
 +                contact.write(&self.file, "restored", &pan, None);
++                if let Some(frames) = self.frames.borrow_mut().take() {
++                    if let Err(error) = frames.archive() {
++                        log::warn!("NSH foreground display trace was not archived: {error}");
++                    }
++                }
 +                if let Some(observer) = self.observer.borrow_mut().take() {
 +                    // The observer was registered with this exact pan and action.
 +                    unsafe {

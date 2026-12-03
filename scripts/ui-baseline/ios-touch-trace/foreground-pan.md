@@ -45,3 +45,33 @@ native evidence. The first attempt remains in the output root, with a fresh
 fixture and receipts under `warm-retry`. Both attempts check the original
 host binary SHA-256 before any recording permit. A launch or capture failure
 keeps its evidence and ends the pilot.
+
+### Presentation-layer observation
+
+The opt-in simulator host uses a passive display link on UIKit's main run
+loop from the original touch start to the restored PNG. The callback leaves
+the system cadence unchanged. It samples the original scroll view's model
+offset, model layer bounds, and presentation layer bounds. The link stops
+after three seconds or 300 samples. It makes no redraw, offset, or animation
+requests. The host checks the same focused scene, scroll view, and stock pan
+throughout. The report also checks that the observed presentation layer
+resolves to the original model and follows both the initial and held poses.
+The original display-link timestamps and Core Animation observation clock
+are retained with the samples. [CADisplayLink](https://developer.apple.com/documentation/quartzcore/cadisplaylink) ·
+[CALayer presentation](https://developer.apple.com/documentation/quartzcore/calayer/presentation())
+
+The original true HID run measured 38 points of stock model offset at UIKit
+cancellation delivery and zero at the stock pan callback 2.447 milliseconds
+later. Its last held video frame and first resting video frame were 253.333
+milliseconds apart. The display observer can find a presentation-layer
+intermediate pose that this video interval missed, or report that the first
+post-cancellation callback already saw rest and the layer stayed there with
+no callback gap over 35 milliseconds in the first 200 milliseconds. A missed
+sample or sub-cadence transition remains possible. These are app-side layer
+observations. The original full-size video still has to show two distinct
+return poses to pass. [Original HID run archive](https://github.com/csdog/nsh-foundation/actions/runs/46999669733/artifacts/15672196101)
+
+Native Shell 0.7 uses UIKit's scroll delegate target offset to snap an
+ordinary drag. The drag-end observer emits scroll events. The actual
+UIKit cancellation and compositor path remain observations of the stock
+framework. [Pinned UIKit delegate source](https://docs.rs/crate/nsh-platform-ios/0.7.0/source/src/target.rs)

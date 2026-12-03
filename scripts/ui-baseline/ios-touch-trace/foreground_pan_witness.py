@@ -21,6 +21,7 @@ from nsh_ios_home_evidence import read_file, scene_prefix
 from nsh_ios_home_harness import Harness, check_junit, complete_png
 from nsh_ios_home_xcode import booted_ios, destination
 from prepare_host import FOREGROUND_PATCH_SHA, binary_digest
+from presentation_witness import MAX_BYTES as PRESENTATION_MAX_BYTES, verify_presentation
 from startup_xcrun import retryable
 
 MODE = "foreground-pan"
@@ -241,6 +242,12 @@ def main():
             live = trial.touch.with_name(f"nsh-ios-foreground-pan-{trial.pid}.jsonl")
             if live.is_file() and not live.is_symlink() and live.stat().st_size <= 32_768:
                 publish_file(trial.folder / "original-foreground-pan.jsonl", live.read_bytes())
+            display = trial.touch.with_name(f"nsh-ios-foreground-frames-{trial.pid}.json")
+            try:
+                if display.is_file() and not display.is_symlink() and display.stat().st_size <= PRESENTATION_MAX_BYTES:
+                    publish_file(trial.folder / "original-presentation.json", display.read_bytes())
+            except OSError as error:
+                report["presentation_diagnostic"] = {"status": "unverified", "reason": str(error)}
         os.kill(trial.pid, 0)
         pan = read_file(trial.folder / "original-foreground-pan.jsonl", "foreground pan trace", trace=True)
         touch = read_file(trial.folder / "original-touch.tsv", "original UIKit touch trace", trace=True)
@@ -252,6 +259,14 @@ def main():
         rect, shift, rows = verify_events(pan, touch, scene, trial.geometry, trial.pid)
         report.update(native_pan=rows, native_pan_sha256=sha256(pan).hexdigest(),
                       touch_sha256=sha256(touch).hexdigest(), scene_sha256=sha256(scene).hexdigest())
+        try:
+            presentation = read_file(trial.folder / "original-presentation.json", "display observer trace", trace=True)
+            require(presentation == read_file(display, "live display observer trace", trace=True),
+                    "The display observer trace changed during archival")
+            report["presentation_diagnostic"] = dict(verify_presentation(presentation, rows),
+                                                       sha256=sha256(presentation).hexdigest())
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, PendingEvidence) as error:
+            report.setdefault("presentation_diagnostic", {"status": "unverified", "reason": str(error)})
         publish_file(trial.finalize_marker, b"archived")
         require(harness.nsh.wait(timeout=30) == 0, "The foreground native fixture failed")
         check_junit(harness.junit, (MODE,))
