@@ -318,9 +318,7 @@ for (const [index, fixture] of cases.entries()) {
       }
       const assertVisible = (selector: string, container = viewport) => {
         const bounds = app.layout(selector);
-        if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0
-          || (bounds.clipped && !(fixture.platform === "android" && (hasF32IntersectionRounding(bounds.x, bounds.width)
-            || hasF32IntersectionRounding(bounds.y, bounds.height))))
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
           || bounds.x < container.x - intersectionEpsilon || bounds.y < container.y - intersectionEpsilon
           || bounds.x + bounds.width > container.x + container.width + intersectionEpsilon
           || bounds.y + bounds.height > container.y + container.height + intersectionEpsilon) {
@@ -329,7 +327,9 @@ for (const [index, fixture] of cases.entries()) {
         return bounds;
       };
       expect(app.shows(invite)).toBe(false);
+      const touchAnchor = fixture.mobile ? assertVisible(trigger) : undefined;
       if (fixture.mobile) {
+        expect(app.enabled(trigger)).toBe(true);
         await app.press(trigger);
         await app.waitFor(invite);
         await app.press(invite);
@@ -345,7 +345,7 @@ for (const [index, fixture] of cases.entries()) {
       await app.waitFor(email);
       await app.wait(settleMs);
       try {
-        const anchor = assertVisible(trigger);
+        const anchor = touchAnchor ?? assertVisible(trigger);
         const parent = fixture.mobile ? undefined : assertVisible(`${menu} >> nth=0`);
         if (parent) {
           for (const row of ["role:menuitem[Team]", invite, "role:menuitem[New Team]"]) assertVisible(row, parent);
