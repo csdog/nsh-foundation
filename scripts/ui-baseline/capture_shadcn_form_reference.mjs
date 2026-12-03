@@ -700,6 +700,7 @@ async function prepareNativeDetails(page, name, theme, insideCanvas) {
   const root = page.locator("#root")
   const slot = (name) => root.locator(`[data-slot="${name}"]`)
   const text = (value) => root.getByText(value, { exact: true })
+  const horizontalSeparator = root.locator('[data-slot="separator"][data-orientation="horizontal"][aria-orientation="horizontal"]')
   const requirements = {
     "alert-destructive": [
       root.getByRole("alert").and(root.locator(".cn-alert-variant-destructive")),
@@ -732,7 +733,7 @@ async function prepareNativeDetails(page, name, theme, insideCanvas) {
     ],
     "separator-demo": [
       text("shadcn/ui"), text("The Foundation for your Design System"),
-      root.locator('[data-slot="separator"][data-orientation="horizontal"][aria-orientation="horizontal"]'),
+      horizontalSeparator,
       text("A set of beautifully designed components that you can customize, extend, and build on."),
     ],
   }
@@ -747,6 +748,9 @@ async function prepareNativeDetails(page, name, theme, insideCanvas) {
       }))
       if (!rendered || !insideCanvas(box)) {
         throw new Error(`Expected ${name} target ${index + 1} inside the full canvas: ${JSON.stringify(box)}`)
+      }
+      if (locator === horizontalSeparator && box.height !== 1) {
+        throw new Error(`Expected the rendered horizontal Separator to be 1 CSS px: ${JSON.stringify(box)}`)
       }
       bounds[`target${index + 1}`] = box
     }
