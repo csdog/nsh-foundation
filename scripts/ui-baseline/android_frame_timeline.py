@@ -4,6 +4,7 @@ import csv
 from hashlib import file_digest
 import json
 import re
+from shlex import quote
 import subprocess
 from uuid import uuid4
 
@@ -21,12 +22,13 @@ ATRACE_CATEGORIES = "frame-timeline-atrace-categories.log"
 TRACE_CONFIG = "frame-timeline-config.pbtxt"
 TRACE = "frame-timeline.pftrace"
 LOG = "frame-timeline.log"
+TRANSFER_LOG = "frame-timeline-transfer.log"
 CLOCK = "screenrecord-clock.csv"
 MANIFEST = "capture-manifest.json"
 ATTEMPT_PREFIX = "sheet-close-attempt-"
 ATTEMPT_FILES = ("gesture.mp4", "before.png", "settled.png", "recorder-handshake.json",
                  "launcher-recovery-before.png", "launcher-recovery-after.png", "launcher-recovery-audit.json",
-                 TRACE, CLOCK, LOG, HOST, PROVIDERS, TRACE_CONFIG, ATRACE_CATEGORIES)
+                 TRACE, CLOCK, LOG, TRANSFER_LOG, HOST, PROVIDERS, TRACE_CONFIG, ATRACE_CATEGORIES)
 CONFIG = f"""buffers {{ size_kb: 4096 fill_policy: RING_BUFFER }}
 duration_ms: 12000
 data_sources {{ config {{ name: "{SOURCE}" }} }}
@@ -148,7 +150,7 @@ class FrameTimelineCapture:
         self.evidence = []
         self.host = None
         try:
-            for name in (TRACE, LOG, CLOCK):
+            for name in (TRACE, LOG, TRANSFER_LOG, CLOCK):
                 (folder / name).unlink(missing_ok=True)
         except OSError as error:
             self.issues.append(f"could not clear previous diagnostic files ({error})")
@@ -182,17 +184,79 @@ class FrameTimelineCapture:
         except DIAGNOSTIC_ERRORS as error:
             self.issues.append(f"could not confirm the same host window owner ({error})")
 
+    def trace_command(self, log, *args, timeout=8):
+        command = [*self.adb, *args]
+        print(f"command={command!r}", file=log, flush=True)
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            print(f"timeout={timeout}\nstdout={error.stdout!r}\nstderr={error.stderr!r}", file=log, flush=True)
+            raise
+        print(f"returncode={result.returncode}\nstdout={result.stdout!r}\nstderr={result.stderr!r}", file=log, flush=True)
+        result.check_returncode()
+        return result.stdout
+
+    def archive_trace(self):
+        log_text = (self.folder / LOG).read_text(encoding="utf-8")
+        sizes = re.findall(r"(?m)^.* Wrote ([0-9]{1,9}) bytes into " + re.escape(self.remote) + r"$", log_text)
+        if len(sizes) != 1 or not 0 < (size := int(sizes[0])) <= 32 * 1024 * 1024:
+            raise ValueError("Perfetto lacks one bounded completion length for the original guest trace")
+        if self.host is None:
+            raise ValueError("Original FrameTimeline has no guest boot receipt")
+        remote = quote(self.remote)
+        boot = self.host["boot_id"]
+        same_boot = (
+            "set -eu\n"
+            "boot=$(cat /proc/sys/kernel/random/boot_id)\n"
+            'printf "%s\\n" "$boot"\n'
+            f'[ "$boot" = {quote(boot)} ] || {{ echo "Android boot changed" >&2; exit 1; }}\n'
+        )
+        inspect = (same_boot
+                   + f'[ -f {remote} ] && [ ! -L {remote} ] || '
+                     '{ echo "Original Perfetto trace is missing or not a regular file" >&2; exit 1; }\n'
+                   + f'stat -c %s {remote}\nsha256sum {remote}')
+        path = self.folder / TRACE
+        original_digest = None
+        with (self.folder / TRANSFER_LOG).open("w", encoding="utf-8") as log:
+            for attempt, suffix in enumerate((".partial", ".retry.partial")):
+                partial = path.with_suffix(path.suffix + suffix)
+                try:
+                    receipt = self.trace_command(log, "shell", "-T", inspect).splitlines()
+                    if len(receipt) != 3 or receipt[:2] != [boot, str(size)]:
+                        raise ValueError("Guest trace boot or file size differs from the original Perfetto receipt")
+                    sha = re.fullmatch(r"([0-9a-f]{64})  " + re.escape(self.remote), receipt[2])
+                    if sha is None or (original_digest is not None and sha[1] != original_digest):
+                        raise ValueError("Guest trace does not have the same SHA-256 at the original path")
+                    original_digest = sha[1]
+                    self.trace_command(log, "pull", self.remote, str(partial))
+                    if partial.stat().st_size != size:
+                        raise ValueError("Pulled FrameTimeline size differs from the completed guest trace")
+                    with partial.open("rb") as raw:
+                        if file_digest(raw, "sha256").hexdigest() != original_digest:
+                            raise ValueError("Pulled FrameTimeline SHA-256 differs from the completed guest trace")
+                    if self.trace_command(log, "shell", "-T", same_boot).splitlines() != [boot]:
+                        raise ValueError("Android boot changed after the FrameTimeline pull")
+                    partial.replace(path)
+                    self.evidence.append(TRACE)
+                    break
+                except subprocess.CalledProcessError as error:
+                    reason = error.stderr.strip().removeprefix("adb: ").removeprefix("error: ")
+                    reason = reason.removeprefix("failed to get feature set: ")
+                    if attempt or reason not in ("device offline", f"device '{self.adb[2]}' not found"):
+                        raise
+                    self.trace_command(log, "wait-for-device", timeout=8)
+            try:
+                # The unique remote file stays available for recovery until local promotion succeeds.
+                self.trace_command(log, "shell", "-T", same_boot + f"rm -f {remote}", timeout=5)
+            except DIAGNOSTIC_ERRORS as error:
+                self.issues.append(f"could not clean up the tracing session ({error})")
+
     def finish(self, video):
         if self.process is not None:
             try:
                 if self.process.wait(timeout=15) != 0:
                     raise ValueError("guest Perfetto exited unsuccessfully")
-                path = self.folder / TRACE
-                subprocess.run([*self.adb, "pull", self.remote, str(path)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=8)
-                if path.stat().st_size == 0:
-                    raise ValueError("guest trace was empty")
-                self.evidence.append(TRACE)
+                self.archive_trace()
             except DIAGNOSTIC_ERRORS as error:
                 self.issues.append(f"no usable FrameTimeline trace ({error})")
             finally:
@@ -200,8 +264,6 @@ class FrameTimelineCapture:
                     if self.process.poll() is None:
                         self.process.kill()
                         self.process.wait(timeout=2)
-                    subprocess.run([*self.adb, "shell", "rm", "-f", self.remote],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
                 except DIAGNOSTIC_ERRORS as error:
                     self.issues.append(f"could not clean up the tracing session ({error})")
         elif not self.issues:

@@ -1,6 +1,7 @@
 """Local transport checks for the manual Android Sheet recorder."""
 
 import csv
+from hashlib import sha256
 from io import BytesIO, StringIO
 import json
 import os
@@ -202,6 +203,104 @@ class SheetRecorder(unittest.TestCase):
             evidence = timeline.read_attempt_manifest(output / "sheet-diagnostic-ordinary")
             self.assertEqual(set(evidence["files"]), {"gesture.mp4"})
             self.assertEqual(len(sheet.native_cases(output)), 3)
+
+    def test_frame_timeline_archive_binds_completed_bytes_and_only_retries_transport_loss(self):
+        boot = "1723615f-d3b3-40c2-8ed8-555e92fdc648"
+        raw = b"test frame timeline" + bytes(4_293_825 - len(b"test frame timeline"))
+        digest = sha256(raw).hexdigest()
+
+        for fault in ("none", "retry", "offline", "path-error", "guest-size", "guest-path", "guest-replaced",
+                      "new-boot", "boot-after-pull", "short-transfer", "local-hash", "cleanup", "completion"):
+            with self.subTest(fault=fault), TemporaryDirectory() as temp:
+                folder = Path(temp)
+                with patch.object(timeline, "frame_timeline_support", return_value=None):
+                    capture = timeline.FrameTimelineCapture("emulator-5554", folder, render_stages=True, scheduling=True)
+                capture.host = {"boot_id": boot, "pid": 4989}
+                capture.process = Mock(poll=Mock(return_value=0), wait=Mock(return_value=0))
+                (folder / timeline.LOG).write_text(
+                    f"[907.017]    perfetto_cmd.cc:1263 Wrote {len(raw)} bytes into {capture.remote}\n"
+                    + ("ambiguity Wrote 8 bytes into " + capture.remote + "\n" if fault == "completion" else "")
+                )
+                video = folder / "gesture.mp4"
+                video.write_bytes(b"original video")
+                seen = []
+
+                def adb(command, *, capture_output, text, errors, timeout):
+                    self.assertEqual(command[:3], ["adb", "-s", "emulator-5554"])
+                    self.assertEqual((capture_output, text, errors), (True, True, "replace"))
+                    self.assertLessEqual(timeout, 8)
+                    args = command[3:]
+                    stdout = stderr = ""
+                    if args[0] == "wait-for-device":
+                        seen.append("wait")
+                    elif args[0] == "pull":
+                        seen.append("pull")
+                        self.assertEqual(args[1], capture.remote)
+                        target = Path(args[2])
+                        self.assertEqual(target.name, timeline.TRACE + (".retry.partial" if "wait" in seen else ".partial"))
+                        payload = raw
+                        if fault == "path-error":
+                            stderr = "adb: error: failed to stat remote object: Permission denied"
+                        elif fault == "offline" or (fault in ("retry", "guest-replaced") and seen.count("pull") == 1):
+                            stderr = "adb: error: failed to get feature set: device offline"
+                            payload = raw[:4096]
+                        elif fault == "short-transfer":
+                            payload = raw[:4096]
+                        elif fault == "local-hash":
+                            payload = b"x" + raw[1:]
+                        if fault != "path-error":
+                            target.write_bytes(payload)
+                    else:
+                        self.assertEqual(args[:2], ["shell", "-T"])
+                        script = args[2]
+                        self.assertIn(f'[ "$boot" = {boot} ]', script)
+                        stdout = boot + "\n"
+                        if "sha256sum" in script:
+                            seen.append("inspect")
+                            self.assertIn(f"[ -f {capture.remote} ] && [ ! -L {capture.remote} ]", script)
+                            size = len(raw) - (fault == "guest-size")
+                            path = capture.remote + ".other" if fault == "guest-path" else capture.remote
+                            current_sha = "a" * 64 if fault == "guest-replaced" and "wait" in seen else digest
+                            stdout += f"{size}\n{current_sha}  {path}\n"
+                            if fault == "new-boot":
+                                stdout = stdout.replace(boot, "other-boot")
+                        elif "rm -f" in script:
+                            seen.append("clean")
+                            self.assertEqual((folder / timeline.TRACE).read_bytes(), raw)
+                            if fault == "cleanup":
+                                stderr = "adb: device offline"
+                        else:
+                            seen.append("boot")
+                            if fault == "boot-after-pull":
+                                stdout = "other-boot\n"
+                    return subprocess.CompletedProcess(command, int(bool(stderr)), stdout, stderr)
+
+                with (patch.object(timeline.subprocess, "run", side_effect=adb),
+                      patch.object(timeline, "write_screenrecord_clock") as clock):
+                    capture.finish(video)
+                clock.assert_called_once_with(video, folder / timeline.CLOCK)
+                accepted = fault in ("none", "retry", "cleanup")
+                trace = folder / timeline.TRACE
+                self.assertEqual(trace.is_file(), accepted)
+                self.assertEqual("clean" in seen, accepted)
+                self.assertEqual(seen.count("wait"), int(fault in ("retry", "offline", "guest-replaced")))
+                self.assertEqual(seen.count("pull"), int(fault not in ("guest-size", "guest-path", "new-boot", "completion"))
+                                 + int(fault in ("retry", "offline")))
+                if accepted:
+                    self.assertEqual(trace.read_bytes(), raw)
+                self.assertEqual(video.read_bytes(), b"original video")
+                if fault == "retry":
+                    self.assertEqual((folder / (timeline.TRACE + ".partial")).read_bytes(), raw[:4096])
+                if fault in ("retry", "offline", "path-error", "cleanup"):
+                    transport = (folder / timeline.TRANSFER_LOG).read_text()
+                    self.assertIn("returncode=1", transport)
+                    self.assertIn("Permission denied" if fault == "path-error" else "device offline", transport)
+                    timeline.write_attempt_manifest(folder, "attempt", "a" * 40)
+                    self.assertIn(timeline.TRANSFER_LOG, timeline.read_attempt_manifest(folder)["files"])
+                if fault == "cleanup":
+                    self.assertIn("could not clean up", capture.status())
+                if not accepted:
+                    self.assertIn("no usable FrameTimeline", capture.status())
 
     def test_trace_window_rejects_wrong_host_and_cross_paired_bytes(self):
         with TemporaryDirectory() as temp:
