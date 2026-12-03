@@ -25,6 +25,11 @@ on:
         type: string
       artifact_name:
         type: string
+      warm_windows_glyphs:
+        type: boolean
+        default: false
+      glyph_source_sha:
+        type: string
 
 permissions:
   contents: read
@@ -40,6 +45,38 @@ jobs:
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
+      - name: Validate the Windows post-publication runner and scope
+        if: inputs.warm_windows_glyphs || github.ref == 'refs/heads/baseline-p5-windows-postpublication-proof'
+        shell: bash
+        env:
+          ENABLE_WARM_WINDOWS_GLYPHS: ${{ inputs.warm_windows_glyphs }}
+          PLATFORM: ${{ inputs.platform }}
+          MODE: ${{ inputs.mode }}
+          CASE: ${{ inputs.case }}
+          COMPONENT: ${{ inputs.component }}
+          DEVICE: ${{ inputs.device }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          BASELINE_REVISION: ${{ inputs.baseline_revision }}
+          GLYPH_SOURCE_SHA: ${{ inputs.glyph_source_sha }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          ARTIFACT_SUFFIX: ${{ inputs.artifact_suffix }}
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+             "$GITHUB_REPOSITORY" == csdog/nsh-foundation &&
+             "$GITHUB_REF" == refs/heads/baseline-p5-windows-postpublication-proof &&
+             "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/ui-baseline.yml@$GITHUB_REF" &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
+             "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ &&
+             "$ENABLE_WARM_WINDOWS_GLYPHS" == true &&
+             "$PLATFORM" == windows && "$MODE" == verify &&
+             "$SOURCE_SHA" == ed6a37a570516b8a024ba0aae3257a8d099f4143 &&
+             "$BASELINE_REVISION" == 1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b &&
+             -z "$COMPONENT" && -z "$DEVICE" &&
+             "$(printf '%s' "$CASE" | sha256sum | cut -d' ' -f1)" == 17d9b30867dbf1801824db2cb99f7be0e77221330ad0512c1f536163d30c8871 ]]
+          [[ "$RUNNER_OS" == Windows &&
+             "$RUNNER_ENVIRONMENT" == github-hosted &&
+             "$GLYPH_SOURCE_SHA" == e2b55510bb671e752bcbf248b6a829abab204759 &&
+             -z "$ARTIFACT_NAME" && -z "$ARTIFACT_SUFFIX" ]]
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
         shell: bash
@@ -122,6 +159,14 @@ jobs:
           ref: ${{ env.BASELINE_SHA }}
           path: baselines
           persist-credentials: false
+      - name: Verify the approved Windows product and baseline trees
+        if: inputs.warm_windows_glyphs
+        shell: bash
+        run: |
+          test "$(git -C source rev-parse HEAD)" = ed6a37a570516b8a024ba0aae3257a8d099f4143
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 7bd1c3c907100689a02e4bbb901b21fa978b5538
+          test "$(git -C baselines rev-parse HEAD)" = 1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b
+          test "$(git -C baselines rev-parse 'HEAD^{tree}')" = 26531b5dc882bed174bbf52794bb5813abe80891
       - name: Check out the pinned public shadcn references
         if: inputs.mode != 'visual-fixture'
         shell: bash
@@ -312,6 +357,7 @@ jobs:
             "${command[@]}"
           fi
       - name: Capture and compare screenshots
+        id: compare-static
         if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
         shell: bash
         working-directory: source
@@ -540,9 +586,109 @@ jobs:
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
+        id: ordinary-ui-report
+        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || inputs.warm_windows_glyphs || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
         with:
           name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
-          if-no-files-found: ignore
+          if-no-files-found: ${{ inputs.warm_windows_glyphs && steps.compare-static.outcome == 'success' && 'error' || 'ignore' }}
+          retention-days: 7
+      - name: Check out the pinned glyph diagnostic after the ordinary gate
+        id: glyph-source
+        if: inputs.warm_windows_glyphs && steps.compare-static.outcome == 'success' && steps.ordinary-ui-report.outcome == 'success'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation
+          ref: ${{ inputs.glyph_source_sha }}
+          path: glyph-source
+          persist-credentials: false
+      - name: Diagnose Windows same-window and reopened-window glyphs
+        id: warm-glyphs
+        if: inputs.warm_windows_glyphs && steps.compare-static.outcome == 'success' && steps.ordinary-ui-report.outcome == 'success' && steps.glyph-source.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        working-directory: source
+        env:
+          BASELINE_CASE: ${{ inputs.case }}
+        run: |
+          source_sha=ed6a37a570516b8a024ba0aae3257a8d099f4143
+          baseline_sha=1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b
+          probe_sha=e2b55510bb671e752bcbf248b6a829abab204759
+          test "$(git rev-parse HEAD)" = "$source_sha"
+          test "$(git -C ../baselines rev-parse HEAD)" = "$baseline_sha"
+          test "$(git -C ../glyph-source rev-parse HEAD)" = "$probe_sha"
+          git fetch --no-tags ../glyph-source "$probe_sha"
+          test "$(git rev-parse "$probe_sha^{tree}")" = 7f2bb14d2abf8c70a1efb24fe7c459b2e88e569e
+          test "$(git cat-file -p "$probe_sha" | sed -n '/^$/q; s/^parent //p')" = "$source_sha"
+          paths=$(printf '%s\n' apps/docs/tests/ui-baseline.native.ts scripts/ui-baseline/run.py scripts/ui-baseline/windows_glyph_window_probe.py)
+          test "$(git diff --name-only "$source_sha" "$probe_sha")" = "$paths"
+
+          ordinary=target/ui-baseline/windows/result.json
+          ordinary_hash="$(sha256sum "$ordinary" | cut -d' ' -f1)"
+          python -B - "$ordinary" "$source_sha" "$baseline_sha" <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          path, source, baseline = sys.argv[1:]
+          report = json.loads(Path(path).read_text(encoding="utf-8"))
+          names = {
+              f"{case}-desktop-{theme}"
+              for case in os.environ["BASELINE_CASE"].split(",")
+              for theme in ("light", "dark")
+          }
+          rows = report["cases"]
+          assert len(names) == 54 and len(rows) == len(names)
+          assert {row["name"] for row in rows} == names
+          assert all(row["status"] == "passed" for row in rows)
+          assert not report["issues"] and report["counts"] == {"passed": 54}
+          run = report["run"]
+          assert (run["platform"], run["mode"], run["checkout"], run["baseline"]) == (
+              "windows", "verify", source, baseline
+          )
+          PY
+
+          out=target/windows-glyph-window-probe
+          trap 'git switch --detach "$source_sha"' EXIT
+          git switch --detach "$probe_sha"
+          export NSH_BASELINE_BASH="$(cygpath -w "$BASH")"
+          probe_result=0
+          python -B scripts/ui-baseline/windows_glyph_window_probe.py \
+            --source "$probe_sha" --output "$out" || probe_result=$?
+          test "$(sha256sum "$ordinary" | cut -d' ' -f1)" = "$ordinary_hash"
+          mkdir -p "$out"
+          python -B - "$out" "$source_sha" "$baseline_sha" "$probe_sha" "$ordinary_hash" "$probe_result" <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          out, source, baseline, probe, ordinary_hash, probe_result = sys.argv[1:]
+          metadata = {
+              "source": source,
+              "baseline": baseline,
+              "diagnostic": probe,
+              "ordinary_report_sha256": ordinary_hash,
+              "diagnostic_exit_code": int(probe_result),
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "workflow_revision": os.environ["GITHUB_WORKFLOW_SHA"],
+              "job": os.environ["GITHUB_JOB"],
+          }
+          (Path(out) / "ordinary-verification.json").write_text(
+              json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+          exit "$probe_result"
+      - name: Upload the supplemental Windows glyph diagnostic
+        if: ${{ !cancelled() && inputs.warm_windows_glyphs && steps.warm-glyphs.outcome != 'skipped' && steps.warm-glyphs.outcome != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-glyph-window-diagnostic-${{ github.run_attempt }}
+          path: source/target/windows-glyph-window-probe/
+          if-no-files-found: warn
           retention-days: 7

@@ -32,6 +32,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      warm_windows_glyphs:
+        description: Collect the one-time Windows glyph diagnostic after the published baseline gate
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,7 +47,7 @@ concurrency:
 jobs:
   shadcn-form-reference:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      github.ref != 'refs/heads/baseline-p5-windows-postpublication-proof' && !inputs.warm_windows_glyphs && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -97,7 +101,7 @@ jobs:
           retention-days: 7
 
   shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
+    if: github.ref != 'refs/heads/baseline-p5-windows-postpublication-proof' && !inputs.warm_windows_glyphs && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -128,11 +132,11 @@ jobs:
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
-      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      && !(github.ref != 'refs/heads/baseline-p5-windows-postpublication-proof' && !inputs.warm_windows_glyphs && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
     env:
-      SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
+      SOURCE_SHA: ${{ inputs.warm_windows_glyphs && 'ed6a37a570516b8a024ba0aae3257a8d099f4143' || github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
       MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.mode || 'verify' }}
       PLATFORM: ${{ inputs.platform || 'web' }}
       COMPONENT: ${{ inputs.component }}
@@ -147,6 +151,24 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the Windows post-publication dispatch before planning
+        if: inputs.warm_windows_glyphs || github.ref == 'refs/heads/baseline-p5-windows-postpublication-proof'
+        shell: bash
+        env:
+          ENABLE_WARM_WINDOWS_GLYPHS: ${{ inputs.warm_windows_glyphs }}
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+             "$GITHUB_REPOSITORY" == csdog/nsh-foundation &&
+             "$GITHUB_REF" == refs/heads/baseline-p5-windows-postpublication-proof &&
+             "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/ui-baseline.yml@$GITHUB_REF" &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
+             "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ &&
+             "$ENABLE_WARM_WINDOWS_GLYPHS" == true &&
+             "$PLATFORM" == windows && "$MODE" == verify &&
+             "$SOURCE_SHA" == ed6a37a570516b8a024ba0aae3257a8d099f4143 &&
+             "$BASELINE_REVISION" == 1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b &&
+             -z "$COMPONENT" && -z "$DEVICE" &&
+             "$(printf '%s' "$CASE" | sha256sum | cut -d' ' -f1)" == 17d9b30867dbf1801824db2cb99f7be0e77221330ad0512c1f536163d30c8871 ]]
       - name: Validate the Android Drawer diagnostic dispatch before planning
         shell: bash
         run: |
@@ -193,6 +215,8 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
+      warm_windows_glyphs: ${{ inputs.warm_windows_glyphs == true }}
+      glyph_source_sha: ${{ inputs.warm_windows_glyphs && 'e2b55510bb671e752bcbf248b6a829abab204759' || '' }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
