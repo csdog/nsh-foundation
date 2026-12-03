@@ -4,16 +4,16 @@
 
 ## 当前进度
 
-下表统计基准仓库提交 `215a426` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态、32 张独立 Web 表单原图和 12 张独立 Web 浮层原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/215a426/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
+下表统计基准仓库提交 `9b49bf2` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态、32 张独立 Web 表单原图、12 张独立 Web 浮层原图和 12 张四端 Switch 原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/9b49bf2/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
 
 | 平台 | 静态矩阵 | 独立夹具 | 动画帧 | 已发布的动画场景 |
 | --- | ---: | ---: | ---: | --- |
 | Web | 340 | 46 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
-| Linux | 64 | 14 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
-| Windows | 64 | 14 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
-| Android | 56 | 14 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
-| iOS | 56 | 14 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
-| 合计 | 580 | 102 | 112 | |
+| Linux | 64 | 18 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
+| Windows | 64 | 18 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
+| Android | 56 | 16 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
+| iOS | 56 | 16 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
+| 合计 | 580 | 114 | 112 | |
 
 另有 24 张 Web 独立 Dropdown Menu 普通开关动画原图，使用可选夹具入口复验。 [独立动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md)
 
@@ -637,5 +637,7 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | Switch 源码合并及原图 PR | Web、Linux、Windows 和 iOS 原矩阵采集、比对通过。Android 使用同一冻结合并候选和同一基准复验，七项采集与比对均通过。实际合并树与叠加 Drawer 源码的核验树一致。四端双拍的 12 张完整原图及独立索引进入基准审查 | `b294644`、`5694d56` / `2e4d828` | [源码 PR #16](https://github.com/csdog/nsh-foundation/pull/16) · [Android 正式复验](https://github.com/csdog/nsh-foundation/actions/runs/47003031225) · [基准 PR #12](https://github.com/csdog/nsh-foundation-baselines/pull/12) |
 | 2026-12-03 | iOS Carousel 前台原生取消实测 | 首次安装超时，暖重试核验同一宿主二进制，获得真实原档。同一前台窗口及触点收到 UIKit 取消，stock pan 状态变为 4，模型偏移从 38 点归零。原生测试通过，两张完整端点 PNG 逐字节一致。原始 MOV 在按住与归位间存在 253.333 毫秒缺口，没有中间姿态，动画仍待验收 | `b75553e` / `75de1d7` | [原始触点、手势状态、PNG 与 MOV](https://github.com/csdog/nsh-foundation/actions/runs/46999669733/artifacts/15672196101) |
 | 2026-12-03 | Checkbox 未选中和禁用四端批次 | Linux 本地原生复拍两轮各四项通过，四张完整客户区 PNG 逐字节一致。组合到 Drawer、Switch 合并树后核对用例代码及旧路径，再按四个原生平台分别安排同一构建覆盖未选中、禁用与深浅主题 | `921a01d`、`6a671b6` / `215a426` | [托管采集作业](https://github.com/csdog/nsh-foundation/actions/workflows/ui-baseline.yml?query=branch%3Abaseline-native-checkbox-states) |
+| 2026-12-03 | Switch 原生基准发布 | 12 张完整原图和四端索引已合并。发布树与已审查的候选树一致，独立复核逐张验证两轮原档与入库 PNG 字节一致。源码与新基准均固定，四端再次双拍 | `5694d56` / `9b49bf2` | [基准 PR #12](https://github.com/csdog/nsh-foundation-baselines/pull/12) · [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/47006632189) · [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47006631710) · [Android 复验](https://github.com/csdog/nsh-foundation/actions/runs/47006631379) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47006632234) |
+| 2026-12-03 | iOS Carousel 呈现层诊断 | 只在独立原生取消诊断中读取目标滚动视图的模型和呈现层偏移及 CADisplayLink 时间。记录不触发重绘。旧原档回放仍确认真实取消，并拒绝没有回弹中间帧的原片。托管采集用于区分已采样时刻的呈现层变化和立即复位，原 MOV 视觉门槛仍适用 | `60c45bf` / `75de1d7` | [托管呈现层诊断](https://github.com/csdog/nsh-foundation/actions/runs/47006728465) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
