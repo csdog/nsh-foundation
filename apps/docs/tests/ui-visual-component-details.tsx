@@ -25,7 +25,7 @@ const examples = {
   "skeleton-person-static": () => <SkeletonExample />,
   "chart-mobile-series": () => <GalleryVariant variant="baseline_chart_mobile_series" />,
   "direction-arabic-rtl": () => <DirectionExample />,
-  "message-scroller-opening-start": () => <GalleryVariant variant="variant_message_scroller_opening_saved_threads" />,
+  "message-scroller-opening-start": () => <GalleryVariant variant="baseline_message_scroller_opening_position" />,
   "questionnaire-multiple-selected": () => <GalleryVariant variant="variant_questionnaire_multiple_selection" />,
   "attachment-upload-cancelled": () => <GalleryVariant variant="variant_attachment_states" />,
   "bubble-opposite-alignment": () => <GalleryVariant variant="variant_bubble_alignment" />,

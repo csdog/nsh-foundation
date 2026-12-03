@@ -13,7 +13,7 @@ function rect(x, y, width, height, clipped = false) {
 const viewport = rect(0, 0, 440, 956);
 const root = "id:fixture";
 
-// Leaf boxes come from both failed iOS rounds. Ancestors are test data.
+// Leaf boxes come from iOS failure receipts. The new RTL clip also comes from the native log.
 for (const { state, target, clip, size, accepted, rejected, exact } of [
   {
     state: "table-footer-initial", target: "text:Method", clip: "id:table-viewport",
@@ -33,8 +33,20 @@ for (const { state, target, clip, size, accepted, rejected, exact } of [
     accepted: rect(16, 318, 392, 300), rejected: rect(16, 346, 377, 300),
     exact: rect(151, 347, 241, 24, true),
   },
+  {
+    state: "direction-arabic-rtl", target: "id:card-rtl-sign-up", clip: "id:card-rtl",
+    size: rect(48, 347, 96.66666412353516, 28, true),
+    accepted: rect(28, 327, 384, 374), rejected: rect(38, 347, 374, 354),
+    exact: rect(48, 347, 97, 28, true),
+  },
+  {
+    state: "message-scroller-opening-start", target: "role:button[start]", clip: "id:message-scroller-opening-card",
+    size: rect(41, 657, 57.33333206176758, 28, true),
+    accepted: rect(28, 270, 384, 432), rejected: rect(40, 270, 372, 415),
+    exact: rect(41, 657, 57, 28, true),
+  },
 ]) {
-  test(`iOS ${state} requires f32 roundoff and a contained, matching leaf`, () => {
+  test(`iOS ${state} / ${target} requires f32 roundoff and a contained, matching leaf`, () => {
     const host = `${root} >> ${clip}`;
     const nested = `${host} >> ${target}`;
     const boxes = { [host]: accepted, [nested]: size };
@@ -54,9 +66,35 @@ for (const { state, target, clip, size, accepted, rejected, exact } of [
   });
 }
 
+test("iOS Table invoice paint must belong to its first measured body cell within the scroll viewport", () => {
+  const scroll = `${root} >> id:table-viewport`;
+  const cell = `${scroll} >> id:table >> id:table-body >> role:row >> nth=0 >> role:cell >> nth=0`;
+  const invoice = "text:INV001";
+  const exactLeaf = rect(24, 415, 48.33333206176758, 20, true);
+  const boxes = {
+    [scroll]: rect(16, 366, 408, 224),
+    [cell]: rect(16, 405, 100, 40),
+    [`${cell} >> ${invoice}`]: exactLeaf,
+    [`${scroll} >> ${invoice}`]: exactLeaf,
+  };
+  const app = { layout: (selector) => boxes[selector] };
+  const proven = () => iosDetailHasProvenRoundoff(app, root, "table-footer-initial", invoice, viewport, exactLeaf);
+  assert.equal(proven(), true);
+  boxes[cell] = rect(16, 405, 40, 40);
+  assert.equal(proven(), false);
+  delete boxes[cell];
+  assert.equal(proven(), false);
+  boxes[cell] = rect(16, 405, 100, 40);
+  delete boxes[`${cell} >> ${invoice}`];
+  assert.equal(proven(), false);
+});
+
 test("neighboring iOS leaves and Android-only states cannot request the proof", () => {
   const unexpectedLayout = { layout: () => assert.fail("out-of-scope ancestor lookup") };
   const box = rect(224, 376, 50.66666793823242, 20, true);
   assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "table-footer-initial", "text:Status", viewport, box), false);
   assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "data-table-page-two", "text:Method", viewport, box), false);
+  assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "table-footer-initial", "text:INV002", viewport, box), false);
+  assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "message-scroller-opening-start",
+    "role:button[end]", viewport, box), false);
 });

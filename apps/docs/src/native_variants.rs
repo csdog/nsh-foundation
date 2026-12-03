@@ -107,6 +107,9 @@ macro_rules! gallery_variants {
                 "baseline_resizable_handle" => Some(|| {
                     resizable_examples::handle().test_id("baseline-resizable-frame").into_element()
                 }),
+                "baseline_message_scroller_opening_position" => {
+                    Some(|| message_scroller_examples::baseline_opening_position().into_element())
+                }
                 "baseline_scroll_area_touch" => Some(|| baseline_scroll_area_touch().into_element()),
                 "baseline_carousel_nested" => Some(|| carousel_examples::nested_baseline().into_element()),
                 "baseline_input_mobile_focus" => Some(|| input_examples::mobile_focus_baseline().into_element()),

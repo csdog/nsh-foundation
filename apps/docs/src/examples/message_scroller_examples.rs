@@ -397,6 +397,14 @@ pub fn group_chat() -> View {
 }
 
 pub fn opening_position() -> impl IntoElement {
+    opening_position_card(None)
+}
+
+pub(crate) fn baseline_opening_position() -> impl IntoElement {
+    opening_position_card(cfg!(target_os = "ios").then_some("message-scroller-opening-card"))
+}
+
+fn opening_position_card(card_id: Option<&'static str>) -> impl IntoElement {
     let selected_position = signal(OpeningPosition::LastAnchor);
     dynamic(move || {
         let position = selected_position.get();
@@ -421,6 +429,7 @@ pub fn opening_position() -> impl IntoElement {
                 }),
             ),
         )
+        .when_some(card_id, |card, id| card.test_id(id))
     })
 }
 

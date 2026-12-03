@@ -15,11 +15,15 @@ const detailClipPaths: Readonly<Record<string, readonly string[]>> = {
   "data-table-page-two": ["id:data-table-clip", "id:data-table-viewport"],
 };
 
-const iosRoundoffTargets: Readonly<Record<string, string>> = {
-  "table-footer-initial": "text:Method",
-  "chart-mobile-series": "label:Daily page views",
-  "direction-arabic-rtl": "text:تسجيل الدخول إلى حسابك",
+const iosRoundoffTargets: Readonly<Record<string, readonly string[]>> = {
+  "table-footer-initial": ["text:Method", "text:INV001"],
+  "chart-mobile-series": ["label:Daily page views"],
+  "direction-arabic-rtl": ["text:تسجيل الدخول إلى حسابك", "id:card-rtl-sign-up"],
+  "message-scroller-opening-start": ["role:button[start]"],
 };
+
+const messageScrollerCard = "id:message-scroller-opening-card";
+const firstInvoiceCell = "id:table >> id:table-body >> role:row >> nth=0 >> role:cell >> nth=0";
 
 const invoiceTable = /^role:table\[Invoices\] >> (role:row >> nth=[01]) >> (text:.+)$/;
 
@@ -59,20 +63,25 @@ export function androidDetailIsInsideClips(app: DetailApp, root: string, state: 
 
 export function iosDetailHasProvenRoundoff(app: DetailApp, root: string, state: string, target: string,
   viewport: DetailBounds, bounds: DetailBounds) {
-  return iosRoundoffTargets[state] === target && bounds.clipped
+  return iosRoundoffTargets[state]?.includes(target) === true && bounds.clipped
     && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height))
     && detailIsInsideClips(app, root, state, target, viewport, bounds, "iOS");
 }
 
 function detailIsInsideClips(app: DetailApp, root: string, state: string, target: string,
   viewport: DetailBounds, bounds: DetailBounds, platform: "Android" | "iOS") {
-  const path = detailClipPaths[state];
+  const path = platform === "iOS" && state === "message-scroller-opening-start"
+    ? [messageScrollerCard] : detailClipPaths[state];
   if (!path) return false;
   const invoice = state === "data-table-page-two" ? invoiceTable.exec(target) : null;
   if (state === "data-table-page-two" && !invoice) return false;
   // A table's decorative edges can meet the rounded container. Prove its
   // structural table and row rectangles, then check the actual painted leaf.
-  const ancestors = invoice ? [...path, "role:table[Invoices]", invoice[1]] : path;
+  const iosFirstInvoice = platform === "iOS" && state === "table-footer-initial" && target === "text:INV001";
+  // This table is wider than the viewport by design. Measure the first
+  // visible body cell through its real row instead of requiring the whole table to fit.
+  const ancestors = invoice ? [...path, "role:table[Invoices]", invoice[1]]
+    : iosFirstInvoice ? [...path, firstInvoiceCell] : path;
   let scope = root;
   let container = viewport;
   const clips: Record<string, DetailBounds> = {};
@@ -96,6 +105,8 @@ function detailIsInsideClips(app: DetailApp, root: string, state: string, target
   if (chart && !withinRoundedDetail(scoped, chart, 24)) return false;
   const table = clips["id:data-table-clip"];
   if (table && !withinRoundedDetail(scoped, table, 10, 1)) return false;
+  const messageScroller = clips[messageScrollerCard];
+  if (messageScroller && !withinRoundedDetail(scoped, messageScroller, 24, 1)) return false;
   console.log(`${platform} detail clip proof ${JSON.stringify({ root, target, bounds, clips })}`);
   return true;
 }
