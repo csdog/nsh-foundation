@@ -10,21 +10,30 @@ import { pathToFileURL } from "node:url"
 // capture independent so adding form states never invalidates that provenance.
 const [output, selection, ...extra] = process.argv.slice(2)
 if (output === "--help") {
-  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select]")
+  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5]")
   console.log("Install Chromium with playwright-core 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
-  console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with --select).")
-  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select}.")
+  console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with --select or --native-p5).")
+  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5}.")
   process.exit(0)
 }
-if (!output || extra.length || (selection !== undefined && selection !== "--select")) {
-  throw new Error("Pass one output directory and optionally --select")
+if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5"].includes(selection))) {
+  throw new Error("Pass one output directory and optionally --select or --native-p5")
 }
 const selectOnly = selection === "--select"
+const nativeP5 = selection === "--native-p5"
 
 const revision = "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
 const viewport = { width: 384, height: 480 }
 const themes = ["light", "dark"]
-const formCases = selectOnly ? {
+const formCases = nativeP5 ? {
+  "radio-group-compact": { demo: "RadioGroupDemo", example: "radio-group-demo", width: 224, variant: "default", state: "compact", centered: true },
+  "radio-group-disabled": { demo: "RadioGroupDisabled", example: "radio-group-disabled", width: 224, variant: "disabled", state: "initial", centered: true },
+  "slider-keyboard-value-changed": { demo: "SliderDemo", example: "slider-demo", width: 320, variant: "default", state: "keyboard-value-changed" },
+  "slider-disabled": { demo: "SliderDisabled", example: "slider-disabled", width: 320, variant: "disabled", state: "initial" },
+  "accordion-standalone-disabled": { demo: "AccordionDisabled", example: "accordion-disabled", width: 352, variant: "disabled", state: "disabled-activation-ignored", defaultExport: true },
+  "tooltip-standalone-hover-open": { demo: "TooltipDemo", example: "tooltip-demo", width: 128, variant: "default", state: "open", centered: true },
+  "tooltip-standalone-keyboard-open": { demo: "TooltipDemo", example: "tooltip-demo", width: 128, variant: "default", state: "keyboard-focused", centered: true },
+} : selectOnly ? {
   "select-disabled": { demo: "SelectDisabled", example: "select-disabled", width: 192, variant: "disabled", state: "initial" },
   "select-invalid": { demo: "SelectInvalid", example: "select-invalid", width: 192, variant: "invalid", state: "initial" },
 } : {
@@ -33,13 +42,15 @@ const formCases = selectOnly ? {
   "select-focused": { demo: "SelectDemo", example: "select-demo", width: 192, variant: "default", state: "keyboard-focused" },
 }
 const uiSource = (name) => `apps/v4/registry/bases/base/ui/${name}.tsx`
-const destination = resolve(output, "shadcn", selectOnly ? "select" : "forms")
+const destination = resolve(output, "shadcn", selection?.slice(2) ?? "forms")
 const origin = `https://raw.githubusercontent.com/shadcn-ui/ui/${revision}`
 const sources = {
   ...Object.fromEntries(Object.values(formCases).map(({ example }) => [
     `${example}.tsx`, `apps/v4/examples/base/${example}.tsx`,
   ])),
-  ...Object.fromEntries(["checkbox", "field", "input", "label", "select", "separator"].map((name) => [
+  ...Object.fromEntries((nativeP5
+    ? ["accordion", "button", "field", "label", "radio-group", "separator", "slider", "tooltip"]
+    : ["checkbox", "field", "input", "label", "select", "separator"]).map((name) => [
     `ui/${name}.tsx`, uiSource(name),
   ])),
   "icon-placeholder.tsx": "apps/v4/app/(app)/(create)/components/icon-placeholder.tsx",
@@ -58,14 +69,190 @@ const dependencies = {
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const publishedLock = process.env.NSH_SHADCN_LOCKFILE
 const lockBytes = publishedLock ? await readFile(publishedLock) : undefined
-if (selectOnly && (!lockBytes || hash(lockBytes) !== "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000")) {
-  throw new Error("The Select reference requires the exact published lockfile")
+if ((selectOnly || nativeP5) && (!lockBytes || hash(lockBytes) !== "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000")) {
+  throw new Error(`The ${selection} reference requires the exact published lockfile`)
 }
 const work = await mkdtemp(join(tmpdir(), "nsh-shadcn-forms-"))
 const run = (command, args) => execFileSync(command, args, { cwd: work, stdio: "inherit", timeout: 120_000 })
 
 // Use real keyboard or pointer input to establish each state before capture.
 // Record both PNG hashes so the report can validate the repeat alongside case, theme and canvas.
+async function prepareNativeP5(page, name, insideCanvas) {
+  const visibleBounds = async (locator) => {
+    await locator.waitFor({ state: "visible" })
+    const bounds = await locator.boundingBox()
+    if (!insideCanvas(bounds)) throw new Error(`Incomplete ${name} subject: ${locator} ${JSON.stringify(bounds)}`)
+    return bounds
+  }
+  const focus = (locator) => locator.evaluate((node) => node === document.activeElement)
+  const requireFocus = async (locator) => {
+    if (!await focus(locator)) throw new Error(`Unexpected ${name} keyboard target: ${locator}`)
+  }
+  const pointerAt = async (target, box) => {
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    const hitsTarget = await target.evaluate((node, { x, y }) => node.contains(document.elementFromPoint(x, y)), point)
+    if (!hitsTarget) throw new Error(`Physical input misses the rendered ${name} subject: ${JSON.stringify(point)}`)
+    return point
+  }
+  const clickPoint = async (locator, box) => {
+    const { x, y } = await pointerAt(locator, box)
+    await page.mouse.click(x, y)
+  }
+  const outside = () => page.mouse.move(viewport.width - 1, viewport.height - 1)
+
+  if (name === "radio-group-compact" || name === "radio-group-disabled") {
+    const disabled = name === "radio-group-disabled"
+    const labels = disabled ? ["Disabled", "Option 2", "Option 3"] : ["Default", "Comfortable", "Compact"]
+    const items = labels.map((label) => page.getByRole("radio", { name: label, exact: true }))
+    const subjects = await Promise.all(items.flatMap((item, index) => [
+      visibleBounds(item), visibleBounds(page.getByText(labels[index], { exact: true })),
+    ]))
+    const selection = async (selected) => {
+      const checked = await Promise.all(items.map((item) => item.getAttribute("aria-checked")))
+      if (!checked.every((value, index) => value === String(index === selected))
+          || await items[0].isDisabled() !== disabled
+          || await items[1].isDisabled() || await items[2].isDisabled()) {
+        throw new Error(`Unexpected ${name} selection or disabled state: ${JSON.stringify(checked)}`)
+      }
+      return labels[selected]
+    }
+    const initial = await selection(1)
+    if (disabled) {
+      await clickPoint(items[0], subjects[0])
+    } else {
+      await page.keyboard.press("Tab")
+      await requireFocus(items[1])
+      await page.keyboard.press("ArrowDown")
+      await requireFocus(items[2])
+    }
+    const capture = await selection(disabled ? 1 : 2)
+    await outside()
+    return { bounds: subjects[disabled ? 0 : 4], verification: {
+      input: disabled ? ["pointer-click"] : ["Tab", "ArrowDown"], initial, capture, disabled, subjects,
+    }, afterCapture: async () => {
+      if (disabled) await clickPoint(items[2], subjects[4])
+      else await page.keyboard.press("ArrowUp")
+      return selection(disabled ? 2 : 1)
+    } }
+  }
+
+  if (name === "slider-keyboard-value-changed" || name === "slider-disabled") {
+    const disabled = name === "slider-disabled"
+    const input = page.getByRole("slider")
+    const thumb = page.locator('[data-slot="slider-thumb"]')
+    const track = await visibleBounds(page.locator('[data-slot="slider-track"]'))
+    const initial = disabled ? 50 : 75
+    const value = async (expected) => {
+      const native = await input.inputValue()
+      if (native !== String(expected) || await input.getAttribute("aria-valuenow") !== String(expected)
+          || await input.isDisabled() !== disabled) {
+        throw new Error(`Expected ${name} value ${expected} and disabled=${disabled}, got value ${native}`)
+      }
+      return expected
+    }
+    await value(initial)
+    let pointer
+    if (disabled) {
+      const box = await visibleBounds(thumb)
+      pointer = { ...await pointerAt(page.locator('[data-slot="slider"]'), box), delta: track.width * 0.15 }
+      await page.mouse.move(pointer.x, pointer.y)
+      await page.mouse.down()
+      await page.mouse.move(pointer.x + pointer.delta, pointer.y, { steps: 5 })
+      await page.mouse.up()
+    } else {
+      await page.keyboard.press("Tab")
+      await requireFocus(input)
+      await page.keyboard.press("ArrowRight")
+    }
+    const capture = await value(disabled ? initial : 76)
+    const bounds = await visibleBounds(thumb)
+    await outside()
+    return { bounds, verification: {
+      input: disabled ? ["pointer-drag"] : ["Tab", "ArrowRight"], initial, capture, disabled, track, pointer,
+    }, afterCapture: async () => {
+      if (!disabled) await page.keyboard.press("ArrowLeft")
+      return value(initial)
+    } }
+  }
+
+  if (name === "accordion-standalone-disabled") {
+    const labels = ["Can I access my account history?", "Premium feature information", "How do I update my email address?"]
+    const items = labels.map((label) => page.getByRole("button", { name: label, exact: true }))
+    for (const item of items) await visibleBounds(item)
+    const region = page.getByRole("region", { name: labels[2], exact: true })
+    const answer = region.getByText("You can update your email address in your account settings. You'll receive a verification email at your new address to confirm the change.", { exact: true })
+    const state = async (open) => {
+      const expanded = await Promise.all(items.map((item) => item.getAttribute("aria-expanded")))
+      if (!expanded.every((value, index) => value === String(index === open))
+          || !await items[1].isDisabled() || await items[0].isDisabled() || await items[2].isDisabled()) {
+        throw new Error(`Unexpected Accordion state: ${JSON.stringify(expanded)}`)
+      }
+      return open === null ? null : labels[open]
+    }
+    const initial = await state(null)
+    await page.keyboard.press("Tab")
+    await requireFocus(items[0])
+    await page.keyboard.press("Enter")
+    const firstOpen = await state(0)
+    // Base UI 1.6 uses ordinary Tab order, including its focusable disabled trigger.
+    await page.keyboard.press("Tab")
+    const disabledTabStop = await focus(items[1])
+    if (disabledTabStop) await page.keyboard.press("Tab")
+    await requireFocus(items[2])
+    await page.keyboard.press("Enter")
+    await state(2)
+    await region.waitFor({ state: "visible" })
+    // The centered fixture moves when a panel expands. Verify the hit point after settling.
+    await page.evaluate(async () => {
+      const finite = document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      await Promise.allSettled(finite.map((animation) => animation.finished))
+    })
+    const subjects = await Promise.all(items.map(visibleBounds))
+    // Nova disables pointer events on this trigger. The visible header beneath it must
+    // still receive the raw click at the trigger's center, rather than an unrelated row.
+    await clickPoint(items[1].locator("xpath=.."), subjects[1])
+    const capture = await state(2)
+    const panel = await visibleBounds(region)
+    const message = await visibleBounds(answer)
+    if (message.x < panel.x || message.y < panel.y
+        || message.x + message.width > panel.x + panel.width || message.y + message.height > panel.y + panel.height) {
+      throw new Error("Expected the complete Accordion answer inside its panel")
+    }
+    await outside()
+    return { bounds: subjects[1], verification: {
+      input: ["Tab", "Enter", ...Array(disabledTabStop ? 2 : 1).fill("Tab"), "Enter", "pointer-click-disabled"],
+      initial, firstOpen, capture, disabledTabStop, subjects, panel, message,
+    }, afterCapture: () => state(2) }
+  }
+
+  const keyboard = name === "tooltip-standalone-keyboard-open"
+  const trigger = page.getByRole("button", { name: "Hover", exact: true })
+  const tooltip = page.locator('[data-slot="tooltip-content"]').filter({ hasText: "Add to library" })
+  const bounds = await visibleBounds(trigger)
+  if (await tooltip.isVisible() || await focus(trigger)) throw new Error("Tooltip opened or focused before input")
+  if (keyboard) await page.keyboard.press("Tab")
+  else await trigger.hover()
+  const popup = await visibleBounds(tooltip)
+  const message = await visibleBounds(tooltip.getByText("Add to library", { exact: true }))
+  const arrow = await visibleBounds(tooltip.locator(".cn-tooltip-arrow"))
+  const side = await tooltip.getAttribute("data-side")
+  const focused = await focus(trigger)
+  if (side !== "top" || focused !== keyboard) {
+    throw new Error("Expected top Tooltip with trigger focus matching the selected input")
+  }
+  const role = await tooltip.getAttribute("role")
+  const describedBy = await trigger.getAttribute("aria-describedby")
+  return { bounds, verification: { input: [keyboard ? "Tab" : "hover"], popup, message, arrow, side, focused, role, describedBy },
+    afterCapture: async () => {
+      if (keyboard) {
+        await page.keyboard.press("Escape")
+        await requireFocus(trigger)
+      } else await outside()
+      await tooltip.waitFor({ state: "hidden" })
+      return "closed"
+    } }
+}
+
 async function captureForms(browser, { viewport, themes, geist, css, script, destination, sourceSha256 }) {
   const captures = []
   for (const [name, fixture] of Object.entries(formCases)) {
@@ -81,10 +268,40 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
               @font-face{font-family:Geist;src:url(data:font/woff2;base64,${geist.toString("base64")}) format("woff2");font-weight:100 900}
               body{--font-sans:Geist,sans-serif;--font-heading:Geist,sans-serif;font-family:var(--font-sans);background:var(--background);color:var(--foreground)}
               #canvas{box-sizing:border-box;width:100vw;height:100vh;padding:16px;display:grid;place-items:center}
-              #root{width:100%;max-width:${fixture.width}px}
+              #root{width:100%;max-width:${fixture.width}px${fixture.centered ? ";display:grid;place-items:center" : ""}}
             </style></head><body data-fixture="${name}"><div id="canvas"><main id="root"></main></div></body></html>`)
           await page.addStyleTag({ content: css })
           await page.addScriptTag({ content: script })
+
+          const insideCanvas = (box) => box && box.x >= 0 && box.y >= 0 && box.width > 0 && box.height > 0
+            && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height
+          const screenshot = async () => {
+            const bytes = await page.screenshot({ animations: "disabled", caret: "hide", scale: "css" })
+            if (bytes.readUInt32BE(16) !== viewport.width || bytes.readUInt32BE(20) !== viewport.height) {
+              throw new Error(`Unexpected PNG dimensions for ${name}`)
+            }
+            return bytes
+          }
+          if (nativeP5) {
+            page.setDefaultTimeout(10_000)
+            const font = await page.evaluate(async () => {
+              const faces = await document.fonts.load("14px Geist")
+              await document.fonts.ready
+              return faces.length
+            })
+            if (!font) throw new Error("The pinned Geist font did not load")
+            const { bounds, verification, afterCapture } = await prepareNativeP5(page, name, insideCanvas)
+            const wrapper = await page.locator("#root").boundingBox()
+            if (!insideCanvas(wrapper) || wrapper.width !== fixture.width
+                || Math.abs(wrapper.x + wrapper.width / 2 - viewport.width / 2) > 0.5
+                || Math.abs(wrapper.y + wrapper.height / 2 - viewport.height / 2) > 0.5) {
+              throw new Error(`Expected complete centered ${name} fixture: ${JSON.stringify(wrapper)}`)
+            }
+            const bytes = await screenshot()
+            verification.afterCapture = await afterCapture()
+            attempts.push({ bytes, bounds, wrapper, sha256: hash(bytes), verification })
+            continue
+          }
 
           const control = name === "checkbox-focused" ? page.getByRole("checkbox", { name: "Accept terms and conditions", exact: true })
             : name === "input-disabled" ? page.getByRole("textbox", { name: "Email", exact: true })
@@ -95,8 +312,6 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
           }
           const bounds = await control.boundingBox()
           const wrapper = await page.locator("#root").boundingBox()
-          const insideCanvas = (box) => box && box.x >= 0 && box.y >= 0 && box.width > 0 && box.height > 0
-            && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height
           if (!insideCanvas(bounds) || !insideCanvas(wrapper)
               || wrapper.width !== fixture.width
               || Math.abs(wrapper.x + wrapper.width / 2 - viewport.width / 2) > 0.5
@@ -176,10 +391,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
           }
           await checkState()
           await page.mouse.move(viewport.width - 1, viewport.height - 1)
-          const bytes = await page.screenshot({ animations: "disabled", caret: "hide", scale: "css" })
-          if (bytes.readUInt32BE(16) !== viewport.width || bytes.readUInt32BE(20) !== viewport.height) {
-            throw new Error(`Unexpected PNG dimensions for ${name}`)
-          }
+          const bytes = await screenshot()
           if (name === "select-invalid") {
             await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
             await listbox.waitFor({ state: "visible" })
@@ -205,19 +417,19 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
       const image = `${name}-${theme}.png`
       await writeFile(join(destination, image), first.bytes)
       const repeatMatches = first.bytes.equals(repeat.bytes)
-      const repeatImage = repeatMatches && !selectOnly ? image : `${name}-${theme}-repeat.png`
+      const repeatImage = repeatMatches && !selectOnly && !nativeP5 ? image : `${name}-${theme}-repeat.png`
       if (repeatImage !== image) await writeFile(join(destination, repeatImage), repeat.bytes)
       captures.push({ case: name, theme, variant: fixture.variant, state: fixture.state,
         example: `https://github.com/shadcn-ui/ui/blob/${revision}/apps/v4/examples/base/${fixture.example}.tsx`,
         image, sha256: first.sha256, repeatImage, repeatSha256: repeat.sha256, repeatMatches,
         bounds: first.bounds, wrapper: first.wrapper, repeatBounds: repeat.bounds, repeatWrapper: repeat.wrapper,
-        ...(selectOnly && { verification: [first.verification, repeat.verification] }) })
+        ...((selectOnly || nativeP5) && { verification: [first.verification, repeat.verification] }) })
     }
   }
   const lock = await readFile(join(work, "package-lock.json"))
   await writeFile(join(destination, "package-lock.json"), lock)
   await writeFile(join(destination, "provenance.json"), JSON.stringify({
-    ...(selectOnly && { schemaVersion: 1, fixtureGroup: "select" }),
+    ...((selectOnly || nativeP5) && { schemaVersion: 1, fixtureGroup: selection.slice(2) }),
     sourceRevision: revision, sourceSha256, browser: browser.version(), node: process.version,
     style: "base-nova", iconLibrary: "lucide", viewport, deviceScaleFactor: 1, locale: "en-US",
     reducedMotion: "reduce", comparison: "upstream visual reference",
@@ -252,7 +464,9 @@ try {
   ))
   await writeFile(join(work, "main.tsx"), `
     import { createRoot } from "react-dom/client"
-    ${Object.values(formCases).map(({ demo, example }) => `import { ${demo} } from "./${example}"`).join("\n")}
+    ${[...new Set(Object.values(formCases).map(({ demo, example, defaultExport }) =>
+      `import ${defaultExport ? demo : `{ ${demo} }`} from "./${example}"`,
+    ))].join("\n")}
     const fixtures = { ${Object.entries(formCases).map(([name, { demo }]) => `"${name}": ${demo}`).join(", ")} }
     const Component = fixtures[document.body.dataset.fixture]
     createRoot(document.getElementById("root")!).render(<Component />)
