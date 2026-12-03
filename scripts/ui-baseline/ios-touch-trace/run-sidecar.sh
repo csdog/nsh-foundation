@@ -100,16 +100,17 @@ read -r device state <<< "$device_state"
 if [[ "$state" != Booted ]]; then simctl 45 boot "$device"; fi
 if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
   simctl 180 bootstatus "$device" -b | tee "$output/simulator-boot.log"
-  capture_startup simulator-owned-home 30 xcrun simctl getenv "$device" HOME >/dev/null
-  python3 -B "$scope/owned_simulator.py" --output "$output"
   direct=()
   if [[ "${NSH_IOS_FOREGROUND_DIRECT:-0}" == 1 ]]; then
+    python3 -B "$scope/owned_simulator.py" --output "$output" --capture-home
     cli_archive="$build/nsh-cli-0.7.0.crate"
     curl --proto '=https' --fail --location --silent --show-error --max-time 45 \
       https://static.crates.io/crates/nsh-cli/nsh-cli-0.7.0.crate -o "$cli_archive"
     python3 -B "$scope/prepare_cli.py" --archive "$cli_archive" --directory "$build" --output "$output"
     direct=(--direct-cli-receipt "$output/direct-cli-build.json")
   else
+    capture_startup simulator-owned-home 30 xcrun simctl getenv "$device" HOME >/dev/null
+    python3 -B "$scope/owned_simulator.py" --output "$output"
     # Preflight the exact inventory request made by the pinned stock CLI.
     capture_startup simulator-nsh-inventory 75 xcrun simctl list devices available --json >/dev/null
     python3 -B "$scope/owned_simulator.py" --output "$output" --nsh-inventory

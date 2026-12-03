@@ -88,6 +88,15 @@ class SimulatorStartupShim(unittest.TestCase):
         self.assertEqual(child.wait.call_count, 2)
         self.assertEqual(startup.run_owned([sys.executable, "-c", "raise SystemExit(124)"], 5), (124, False))
 
+    def test_timeout_kills_owned_group_even_if_its_leader_already_exited(self):
+        child = Mock(pid=208, poll=Mock(return_value=0))
+        child.wait.side_effect = (subprocess.TimeoutExpired(["xcrun"], 1), 0)
+        command = ["/usr/bin/xcrun", "simctl", "getenv", UDID, "HOME"]
+        with patch.object(startup.subprocess, "Popen", return_value=child), patch.object(startup.os, "killpg") as kill:
+            self.assertEqual(startup.run_owned(command, 1), (124, True))
+        kill.assert_called_once_with(208, signal.SIGKILL)
+        self.assertEqual(child.wait.call_count, 2)
+
     def receipts(self, attempts, *, udid=UDID, short=False):
         self.trace.unlink(missing_ok=True)
         clock = 20

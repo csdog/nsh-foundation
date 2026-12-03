@@ -35,19 +35,26 @@ def operation(args, udid, bundle):
     return None
 
 
+def reap_owned_group(child):
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    child.wait(timeout=5)
+
+
 def run_owned(command, seconds, **kwargs):
     child = subprocess.Popen(command, start_new_session=True, **kwargs)
     try:
         return child.wait(timeout=seconds), False
     except subprocess.TimeoutExpired:
+        # The leader can exit at the deadline while its children still hold the capture files.
+        reap_owned_group(child)
         return 124, True
-    finally:
+    except BaseException:
         if child.poll() is None:
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            child.wait(timeout=5)
+            reap_owned_group(child)
+        raise
 
 
 def record(path, udid, name, outcome, **receipt):

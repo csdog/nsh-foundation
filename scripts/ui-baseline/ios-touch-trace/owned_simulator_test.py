@@ -3,11 +3,15 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from owned_simulator import DEVICE_SET_PARTS, device_properties, prove_live_uuid, selected_device, verify
+from owned_simulator import (
+    DEVICE_SET_PARTS, HOME_REPROBE_TIMEOUT, HOME_TIMEOUT, PRIMARY_HOME, REPROBE_HOME,
+    capture_owned_home, device_properties, prove_live_uuid, selected_device, verify,
+)
 
 
 class OwnedSimulator(unittest.TestCase):
@@ -99,6 +103,104 @@ class OwnedSimulator(unittest.TestCase):
                 prove_live_uuid(self.output, self.udid)
             self.assertEqual((self.output / "simulator-direct-home.stdout").read_bytes(), b"")
             self.assertFalse((self.output / "simulator-direct-home.plist").exists())
+
+    def mock_home_probe(self, responses):
+        replies = iter(responses)
+
+        def probe(command, limit, *, stdout, stderr):
+            expected_limit, status, timed_out, out, err = next(replies)
+            self.assertEqual(command, ["/usr/bin/xcrun", "simctl", "getenv", self.udid, "HOME"])
+            self.assertEqual(limit, expected_limit)
+            stdout.write(out)
+            stderr.write(err)
+            return status, timed_out
+
+        return patch("owned_simulator.run_owned", side_effect=probe)
+
+    def test_owned_home_primary_success_does_not_reprobe(self):
+        replies = [(HOME_TIMEOUT, 0, False, self.home.encode(), b"")]
+        with self.mock_home_probe(replies) as run:
+            capture_owned_home(self.output, self.host_home)
+        run.assert_called_once()
+        self.assertEqual((self.output / f"{PRIMARY_HOME}.stdout").read_bytes(), self.home.encode())
+        self.assertEqual((self.output / f"{PRIMARY_HOME}.plist").read_bytes(), self.plist.read_bytes())
+        self.assertFalse((self.output / f"{REPROBE_HOME}.json").exists())
+
+    def test_owned_home_reprobes_once_and_archives_both_exact_reads(self):
+        replies = [(HOME_TIMEOUT, 124, True, b"", b""),
+                   (HOME_REPROBE_TIMEOUT, 0, False, self.home.encode(), b"")]
+        clock = (0, HOME_TIMEOUT, HOME_TIMEOUT + 1, HOME_TIMEOUT + 8)
+        with self.mock_home_probe(replies) as run, patch("owned_simulator.time.monotonic", side_effect=clock):
+            capture_owned_home(self.output, self.host_home)
+        self.assertEqual(run.call_count, 2)
+        command = ["/usr/bin/xcrun", "simctl", "getenv", self.udid, "HOME"]
+        first = json.loads((self.output / f"{PRIMARY_HOME}.json").read_bytes())
+        second = json.loads((self.output / f"{REPROBE_HOME}.json").read_bytes())
+        self.assertEqual(first, {"command": command, "elapsed_seconds": HOME_TIMEOUT, "timeout_seconds": HOME_TIMEOUT,
+                                 "timed_out": True, "exit": 124})
+        self.assertEqual(second, {"command": command, "elapsed_seconds": 7, "timeout_seconds": HOME_REPROBE_TIMEOUT,
+                                  "timed_out": False, "exit": 0})
+        first_stdout = self.output / f"{PRIMARY_HOME}.stdout"
+        self.assertEqual(first_stdout.read_bytes(), b"")
+        self.assertEqual((self.output / f"{PRIMARY_HOME}.stderr").read_bytes(), b"")
+        self.assertEqual((self.output / f"{REPROBE_HOME}.stdout").read_bytes(), self.home.encode())
+        for name in (f"{REPROBE_HOME}.plist", "simulator-device-before-home-reprobe.plist"):
+            self.assertEqual((self.output / name).read_bytes(), self.plist.read_bytes())
+
+        with (patch("owned_simulator.Path.home", return_value=self.host_home),
+              self.mock_home_probe([(HOME_TIMEOUT, 0, False, b"/different/device\n", b"")]) as launch_probe):
+            with self.assertRaisesRegex(ValueError, "does not identify"):
+                prove_live_uuid(self.output, self.udid)
+        launch_probe.assert_called_once()
+        self.assertEqual(first_stdout.read_bytes(), b"")
+
+    def test_owned_home_does_not_reprobe_other_results(self):
+        outcomes = (
+            (124, False, b"", b"", HOME_TIMEOUT),
+            (124, True, b"partial output", b"", HOME_TIMEOUT),
+            (124, True, b"", b"device error", HOME_TIMEOUT),
+            (124, True, b"", b"", HOME_TIMEOUT - 1),
+            (0, False, b"/different/device\n", b"", 1),
+            (1, False, b"", b"device error", 1),
+        )
+        for index, (status, timed_out, out, err, elapsed) in enumerate(outcomes):
+            with self.subTest(index=index):
+                output = self.output.with_name(f"evidence-{index}")
+                shutil.copytree(self.output, output)
+                replies = [(HOME_TIMEOUT, status, timed_out, out, err)]
+                with self.mock_home_probe(replies) as run, patch("owned_simulator.time.monotonic", side_effect=(0, elapsed)):
+                    with self.assertRaises(ValueError):
+                        capture_owned_home(output, self.host_home)
+                run.assert_called_once()
+                self.assertFalse((output / f"{REPROBE_HOME}.json").exists())
+
+    def test_owned_home_requires_terminal_boot_and_current_plist_for_reprobe(self):
+        command = ["bootstatus", self.udid, "-b"]
+        boot_log = (self.output / "simulator-bootstatus.stdout").read_bytes()
+        self.write_receipt("simulator-bootstatus", command, b"not finished")
+        with self.mock_home_probe([]) as run:
+            with self.assertRaisesRegex(ValueError, "terminal Finished"):
+                capture_owned_home(self.output, self.host_home)
+        run.assert_not_called()
+
+        self.write_receipt("simulator-bootstatus", command, boot_log)
+        self.plist.write_bytes(plistlib.dumps(dict(self.properties, state=1)))
+        replies = [(HOME_TIMEOUT, 124, True, b"", b"")]
+        with self.mock_home_probe(replies) as run, patch("owned_simulator.time.monotonic", side_effect=(0, HOME_TIMEOUT)):
+            with self.assertRaisesRegex(ValueError, "does not attest"):
+                capture_owned_home(self.output, self.host_home)
+        run.assert_called_once()
+        self.assertFalse((self.output / f"{REPROBE_HOME}.json").exists())
+
+    def test_owned_home_never_retries_the_reprobe_or_accepts_plist_alone(self):
+        replies = [(HOME_TIMEOUT, 124, True, b"", b""), (HOME_REPROBE_TIMEOUT, 124, True, b"", b"")]
+        clock = (0, HOME_TIMEOUT, HOME_TIMEOUT + 1, HOME_TIMEOUT + HOME_REPROBE_TIMEOUT + 1)
+        with self.mock_home_probe(replies) as run, patch("owned_simulator.time.monotonic", side_effect=clock):
+            with self.assertRaisesRegex(ValueError, f"{REPROBE_HOME} did not succeed"):
+                capture_owned_home(self.output, self.host_home)
+        self.assertEqual(run.call_count, 2)
+        self.assertTrue((self.output / f"{REPROBE_HOME}.json").exists())
+        self.assertFalse((self.output / f"{REPROBE_HOME}.plist").exists())
 
     def test_uuid_request_is_bound_to_the_real_inventory_name(self):
         self.record("simulator-selection.json", dict(self.selected, device=self.udid))
