@@ -30,8 +30,15 @@ for (const [index, fixture] of cases.entries()) {
   test(fixture.name, async () => {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
-    const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";
-    const mobileSheetMotion = fixture.state === "sheet-mobile-motion" || mobileSheetClose;
+    const isolatedSheetMotion = fixture.state.startsWith("sheet-standalone-");
+    const motionState = isolatedSheetMotion ? fixture.state.replace("sheet-standalone-", "sheet-") : fixture.state;
+    const mobileSheetClose = motionState === "sheet-close-mobile-motion";
+    const mobileSheetMotion = motionState === "sheet-mobile-motion" || mobileSheetClose;
+    const wgcTrial = /^sheet-desktop-wgc-probe-(800(?:-repeat)?)$/.exec(motionState)?.[1];
+    if (isolatedSheetMotion && (!fixture.motion || !(
+      fixture.mobile ? mobileSheetMotion && ["android", "ios"].includes(fixture.platform)
+        : wgcTrial && fixture.platform === "windows"
+    ))) throw new Error("Standalone Sheet requires the native WGC or phone motion fixture");
     const carouselLastEdge = fixture.state === "carousel-last-edge";
     const standaloneDrawer = fixture.state === "drawer-cancel-standalone";
     const drawerCancel = standaloneDrawer || fixture.state === "drawer-cancel";
@@ -59,7 +66,8 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneToast = fixture.state === "toast-visible";
     const newOverlay = standaloneSheet ? "sheet-no-close-button" : standaloneScroll ? "scroll-area"
       : standaloneMenubar ? "menubar" : standaloneToast ? "toast" : undefined;
-    const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
+    const overlayScenario = isolatedSheetMotion ? "sheet-motion"
+      : standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
       : standaloneTooltip ? "tooltip" : standaloneAlertDialog ? "alert-dialog"
       : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : newOverlay;
     const detailTargets = componentDetails[fixture.state];
@@ -114,7 +122,8 @@ for (const [index, fixture] of cases.entries()) {
     } : undefined;
     if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
     const app = await open(entry, {
-      ...((formState || overlayScenario || accordionFixture || detailTargets) && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario || accordionFixture || detailTargets)
+        && !fixture.mobile && !isolatedSheetMotion ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
@@ -1834,7 +1843,7 @@ for (const [index, fixture] of cases.entries()) {
       expect(app.accessibility(trigger)?.expanded).toBe(false);
       return;
     }
-    if (!centeredInput && !standaloneDrawer) {
+    if (!centeredInput && !standaloneDrawer && !isolatedSheetMotion) {
       // The first Android host can attach before the Drawer docs route renders.
       const coldDrawer = fixture.platform === "android" && fixture.motion
         && fixture.state === "drawer-swipe-dismissed";
@@ -1893,17 +1902,19 @@ for (const [index, fixture] of cases.entries()) {
           && Math.abs(end.y - start.y) <= 4);
       });
     };
-    switch (fixture.state) {
+    switch (motionState) {
       case "sheet-desktop-motion":
       case "sheet-desktop-motion-retry":
       case "sheet-desktop-wgc-probe-800":
       case "sheet-desktop-wgc-probe-800-repeat":
       case "sheet-close-mobile-motion":
       case "sheet-mobile-motion": {
-        const trigger = "role:region[Sheet demo] >> id:sheet-profile-trigger";
+        const root = `id:visual-overlay-sheet-motion-${fixture.theme}`;
+        const trigger = isolatedSheetMotion ? `${root} >> role:button[Open]`
+          : "role:region[Sheet demo] >> id:sheet-profile-trigger";
         const panel = "id:sheet-panel";
         const dialog = "role:dialog[Edit profile]";
-        const wgcTrial = /^sheet-desktop-wgc-probe-(800(?:-repeat)?)$/.exec(fixture.state)?.[1];
+        const close = "id:sheet-corner-close";
         const waitForWgc = async (phase: string) => {
           const uri = `asset:/.nsh/ui-motion-wgc-${wgcTrial}-${phase}.txt`;
           const deadline = Date.now() + 30000;
@@ -1916,8 +1927,14 @@ for (const [index, fixture] of cases.entries()) {
           throw new Error(`Timed out waiting for WGC at ${phase}`);
         };
         // Shift the actual input relative to the sampler on a Windows retry.
-        const beforeInput = fixture.state === "sheet-desktop-motion-retry" ? 830 : 800;
+        const beforeInput = motionState === "sheet-desktop-motion-retry" ? 830 : 800;
         await app.waitFor(trigger);
+        if (isolatedSheetMotion) {
+          expect(app.accessibility(trigger)?.expanded).toBe(false);
+          expect(app.shows(dialog)).toBe(false);
+          expect(app.shows("id:drawer-docs-scroll")).toBe(false);
+          expect(app.shows("role:button[Search components]")).toBe(false);
+        }
         if (fixture.mobile) {
           if (!mobileSheetClose && !await beginGesture()) return;
         } else {
@@ -1928,6 +1945,12 @@ for (const [index, fixture] of cases.entries()) {
         await app.press(trigger);
         await app.waitFor(dialog);
         await app.waitFor(panel);
+        if (isolatedSheetMotion) {
+          expect(app.accessibility(trigger)?.expanded).toBe(true);
+          await app.waitFor(`${panel} >> ${close}`);
+          expect(app.shows(`${dialog} >> label:Name`)).toBe(false);
+          expect(app.shows(`${dialog} >> label:Username`)).toBe(false);
+        }
         await app.waitUntil(() => {
           const edge = app.layout(panel);
           const backdrop = app.layout("id:sheet-overlay");
@@ -1943,9 +1966,14 @@ for (const [index, fixture] of cases.entries()) {
           if (wgcTrial) await waitForWgc("open");
         }
         await app.wait(beforeInput);
-        await app.press("id:sheet-corner-close");
+        await app.press(close);
         await app.waitFor(panel, { state: "gone" });
         if (mobileSheetClose || wgcTrial) await app.waitFor(dialog, { state: "gone" });
+        if (isolatedSheetMotion) {
+          await app.waitFor("id:sheet-overlay", { state: "gone" });
+          await app.waitFor(trigger);
+          expect(app.accessibility(trigger)?.expanded).toBe(false);
+        }
         if (wgcTrial) {
           await app.wait(settleMs);
           await frame("settled");

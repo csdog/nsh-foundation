@@ -68,6 +68,7 @@ const examples = {
   "select-alignment": () => <GalleryVariant variant="variant_select_align_item_with_trigger" />,
   menubar: () => <KeyboardFixture scenario="menubar" />,
   "scroll-area": () => <KeyboardFixture scenario="scroll-area" />,
+  "sheet-motion": () => <GalleryVariant variant="baseline_sheet_motion" />,
   "sheet-no-close-button": () => <GalleryVariant variant="variant_sheet_no_close_button" />,
   toast: () => <ToastExample />,
   tooltip: () => <TooltipFixture />,
