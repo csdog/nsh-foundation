@@ -40,17 +40,24 @@ with TemporaryDirectory(prefix="nsh-sheet-binding-") as room:
         tail = [f"# rows={len(rows)}"] if footer else []
         file.write_text("\n".join([header, "event,begin_qpc,end_qpc", *rows, *tail]) + "\n")
 
-    def boundaries(open_seen=51000, open_ack=60000, prior_ack=20000, open_status="captured"):
+    def boundaries(open_seen=51000, open_ack=60000, prior_ack=20000, open_status="captured", owners=()):
+        records = (
+            ("before", 11000, prior_ack, "captured"),
+            ("open", open_seen, open_ack, open_status),
+            ("settled", 91000, 100000, "captured"),
+        )
+        fields = ("phase", "marker_observed_qpc_ns", "acknowledgement_qpc_ns", "status")
+        if owners:
+            fields += ("owned_pid", "owned_hwnd")
+            records = [(*row, *owner) for row, owner in zip(records, owners, strict=True)]
         with (trial / "wgc-boundaries.csv").open("w", newline="") as file:
-            csv.writer(file).writerows([
-                ("phase", "marker_observed_qpc_ns", "acknowledgement_qpc_ns", "status"),
-                ("before", 11000, prior_ack, "captured"),
-                ("open", open_seen, open_ack, open_status),
-                ("settled", 91000, 100000, "captured"),
-            ])
+            csv.writer(file).writerows((fields, *records))
 
     def bind():
         return bind_trial(archives, trial)
+
+    def bind_owned():
+        return bind_trial(archives, trial, owned_window=True)
 
     trace(called, opening)
     trace(settled, opening + closing, end=900)
@@ -59,6 +66,11 @@ with TemporaryDirectory(prefix="nsh-sheet-binding-") as room:
     assert result["drawable"] == "app-window" and result["surface_hwnd"] == 2
     assert result["successful_present_calls"] == [1, 1]
     rejected(lambda: bind_trial(archives, trial, press_receipt=True), "Expected one native pointer")
+    rejected(bind_owned, "same owned native test window")
+    boundaries(owners=((14, 8), (14, 8), (14, 8)))
+    assert bind_owned()["status"] == "same-window-timing"
+    boundaries(owners=((14, 8), (15, 8), (14, 8)))
+    rejected(bind_owned, "same owned native test window")
 
     for options in ({"open_seen": 49000}, {"open_ack": 50000}, {"prior_ack": 50000},
                     {"open_status": "failed"}):

@@ -53,13 +53,14 @@ jobs:
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || 45 }}
     steps:
       - name: Validate the passive Windows Sheet capture scope
-        if: inputs.device == 'sheet-passive-close'
+        if: inputs.device == 'sheet-passive-close' || github.ref == 'refs/heads/baseline-windows-sheet-passive-close'
         shell: bash
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           MODE: ${{ inputs.mode }}
           PLATFORM: ${{ inputs.platform }}
           CASE: ${{ inputs.case }}
+          DEVICE: ${{ inputs.device }}
           COMPONENT: ${{ inputs.component }}
           STREAM: ${{ inputs.sheet_desktop_stream }}
           HELD: ${{ inputs.sheet_held_desktop }}
@@ -69,7 +70,7 @@ jobs:
           ref=refs/heads/baseline-windows-sheet-passive-close
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
                 "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
-                "$SOURCE_SHA" != "$GITHUB_SHA" ||
+                "$SOURCE_SHA" != "$GITHUB_SHA" || "$DEVICE" != sheet-passive-close ||
                 "$MODE" != motion || "$PLATFORM" != windows || "$CASE" != sheet || -n "$COMPONENT" ||
                 "$STREAM" != true || "$HELD" != true || "$RENDERER" != true || "$SCHEDULER" != true ]]; then
             echo '::error::The passive Windows Sheet close requires the exact manual held scheduler capture.'

@@ -153,13 +153,17 @@ The equivalent local renderer command adds `--sheet-press-receipt
 The existing display holder must yield 1440×900, 32 bpp, 64 Hz at 96 DPI
 before the app is built. It restores the original mode on exit. The normal
 800 ms close delay and native pointer release are unchanged.
+The observer checks that the live window belongs to the test Job before
+starting capture and verifies the same owner at each WGC acknowledgement.
 
 The uploaded motion report retains the real Down, Up and Press QPC, WGC
 pixels and timestamps, six original Desktop Duplication regions and their
 polls, PresentMon submissions, and the named WPR ETL. Read
 `sheet/renderer-timing/report.json` for the window binding and sidecar
-status, including when a later visual check fails. The Desktop Duplication
-observer still uses synchronous readback. Check original accumulated-frame
+status, including when a later visual check fails. PresentMon reports opening
+and closing submissions separately. The actual Press receipt covers the
+close button. Opening is bounded by the before and open checkpoints.
+The Desktop Duplication observer still uses synchronous readback. Check original accumulated-frame
 counts and ETL loss before attributing a gap. The six regions provide
 diagnostic evidence. Full-client comparisons still use the WGC pixels and
 the existing 0.5% limit.

@@ -160,7 +160,7 @@ def bind_press_receipt(rows, frequency, open_ack_ns, native_settled):
             "phase_scheduling": "unverified"}
 
 
-def bind_trial(archives, folder, *, press_receipt=False):
+def bind_trial(archives, folder, *, press_receipt=False, owned_window=False):
     trial = json.loads((folder / "trial-status.json").read_text(encoding="utf-8"))
     if trial["capture"] != "passed" or set(trial["endpoints"]) != {"before", "open", "settled"}:
         raise ValueError("WGC did not accept the native checkpoint pixels and held window")
@@ -178,6 +178,9 @@ def bind_trial(archives, folder, *, press_receipt=False):
         raise ValueError("Renderer traces do not bind to the same WGC owner and checkpoints")
     _, _, _, a, b, c, surface, drawable = both
     boundaries = capture_boundaries(folder, frequency, [a, b, c])
+    if owned_window and any((row.get("owned_pid"), row.get("owned_hwnd")) != (str(pid), str(hwnd))
+                            for row in boundaries):
+        raise ValueError("WGC acknowledgements do not prove the same owned native test window")
     if complete[:len(opening)] != opening:
         raise ValueError("The settled trace does not keep the original opening rows")
     closes = complete[len(opening):]
@@ -251,6 +254,8 @@ def main():
     own_press = args.sheet_press_ownership or args.sheet_phase_close
     if args.require_sheet_display_mode and (not args.sheet_press_receipt or not args.sheet_scheduler or own_press):
         parser.error("The exact display mode requires a passive close receipt and scheduler trace")
+    if args.require_sheet_display_mode and args.owned_native_deadline != 3120:
+        parser.error("The passive Sheet capture requires --owned-native-deadline 3120")
     if own_press and not args.check and (args.owned_native_deadline or 0) <= 0:
         parser.error("The owned Sheet press requires --owned-native-deadline")
     with TemporaryDirectory(prefix="nsh-sheet-renderer-") as private:
@@ -309,7 +314,8 @@ def main():
         for trial in (("800ms",) if args.sheet_scheduler or args.sheet_phase_close else ("800ms", "800-repeat")):
             attempt = folder / "presentmon-trials" / trial / "sheet"
             try:
-                state["trials"][trial] = bind_trial(artifacts, attempt, press_receipt=observe_press)
+                state["trials"][trial] = bind_trial(artifacts, attempt, press_receipt=observe_press,
+                                                   owned_window=args.require_sheet_display_mode)
             except (OSError, ValueError, KeyError) as error:
                 state["trials"][trial] = {"status": "unverified", "reason": str(error)}
         if args.sheet_scheduler:
@@ -318,10 +324,10 @@ def main():
             except (OSError, ValueError, KeyError) as error:
                 state["scheduler"] = {"status": "unverified", "reason": str(error)}
         if args.require_sheet_display_mode:
+            trial = state["trials"]["800ms"]
             desktop_report = attempt / "desktop-duplication-stream.json"
             try:
                 desktop = json.loads(desktop_report.read_text(encoding="utf-8"))
-                trial = state["trials"]["800ms"]
                 if desktop["status"] != "endpoint-matched-raw-roi" or not desktop["brackets_wgc_settle_receipt"]:
                     raise ValueError(f"Desktop Duplication observer status: {desktop['status']}")
                 if any(desktop["observer"][key] != trial[key] for key in ("pid", "hwnd", "qpc_hz")):
@@ -330,6 +336,17 @@ def main():
                                            "report": desktop_report.relative_to(folder).as_posix()}
             except (OSError, ValueError, KeyError) as error:
                 state["desktop_output"] = {"status": "unverified", "reason": str(error)}
+            presentmon_report = attempt / "presentmon-correlation.json"
+            try:
+                presentmon = json.loads(presentmon_report.read_text(encoding="utf-8"))
+                if presentmon["mode"] != "submit" or any(
+                        presentmon[key] != trial[key] for key in ("pid", "hwnd", "qpc_hz")):
+                    raise ValueError("PresentMon submits do not bind to the native close receipt")
+                state["presentmon_submissions"] = {
+                    phase: presentmon["phases"][phase]["status"] for phase in ("opening", "closing")
+                }
+            except (OSError, ValueError, KeyError) as error:
+                state["presentmon_submissions"] = {"closing": "unverified", "reason": str(error)}
         state["capture_exit"] = result.returncode
         if args.sheet_phase_close:
             state["phase_close"] = {"status": "unverified", "reason": "Independent raw display matching required",
@@ -347,6 +364,7 @@ def main():
         passive_incomplete = args.require_sheet_display_mode and (
             state["desktop_output"]["status"] != "endpoint-matched-raw-roi"
             or state["scheduler"]["status"] != "etl-retained-pending-offline-verification"
+            or state["presentmon_submissions"]["closing"] != "submissions-observed"
         )
         return result.returncode or int(passive_incomplete or "resolved_renderer" not in state or any(
             row["status"] != "same-window-timing" for row in state["trials"].values()))

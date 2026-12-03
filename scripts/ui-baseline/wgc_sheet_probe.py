@@ -20,7 +20,7 @@ from animation import TOLERANCE
 from desktop_motion import select_middle
 from index import write
 from run import ROOT, capture_native, cases, revision
-from windows_desktop_output import DesktopOutput, REPORT as DESKTOP_STREAM_REPORT
+from windows_desktop_output import DesktopOutput, REPORT as DESKTOP_STREAM_REPORT, find_window
 from windows_held_desktop import CLIENT_SIZE, held_desktop, verify_held_frame
 from windows_presentmon import PresentMonCapture, verified_binary
 from windows_owned_test import run_owned_native
@@ -199,7 +199,8 @@ def write_phase_input(path, desktop, frame):
 
 
 def capture_trial(probe, folder, title, motion, running, close_wait=None, following=(), presentmon=None, *,
-                  desktop_smoke=None, desktop_stream=None, held_display=None, scheduler=None, phase_input=None):
+                  desktop_smoke=None, desktop_stream=None, held_display=None, scheduler=None, phase_input=None,
+                  owned_jobs=None):
     acknowledgements = acknowledgements_for(close_wait)
     rows = []
     boundaries = []
@@ -208,6 +209,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
     smoke = None
     desktop = None
     first_geometry = None
+    ownership_columns = ("owned_pid", "owned_hwnd") if owned_jobs is not None else ()
+    owned_window = None
     try:
         for phase, ack in acknowledgements.items():
             while not (folder / f"{phase}.png").exists():
@@ -220,6 +223,10 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
             try:
                 if motion:
                     if stream is None:
+                        if owned_jobs is not None:
+                            owned_window = find_window(title)
+                            if len(owned_jobs) != 1 or not owned_jobs[0].owns_window(*owned_window):
+                                raise RuntimeError("Sheet window is outside the owned native test Job before observation")
                         command = [str(probe), "--stream", title, str(folder)]
                         if presentmon is not None:
                             if desktop_stream is not None:
@@ -245,6 +252,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                 if held_display is not None:
                     info = json.loads((folder / f"{phase}-frame.json").read_text(encoding="utf-8"))
                     first_geometry = verify_held_frame(info, held_display, first_geometry)
+                if owned_window is not None and (window != owned_window or not owned_jobs[0].owns_window(*window)):
+                    raise RuntimeError(f"WGC {phase} window is outside the owned native test Job")
                 if rows and (window != rows[-1][1] or presented <= rows[-1][2]):
                     raise RuntimeError(f"Unexpected compositor window or timestamp at {phase}")
                 if phase_input is not None and phase == "open":
@@ -252,7 +261,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                     write_phase_input(phase_input, getattr(desktop, "layout", None), info)
                 rows.append((phase, window, presented, difference))
             except Exception:
-                boundaries.append((phase, observed, time.perf_counter_ns(), "failed"))
+                ownership = ("", "") if owned_jobs is not None else ()
+                boundaries.append((phase, observed, time.perf_counter_ns(), "failed", *ownership))
                 ack.write_text("failed", encoding="utf-8")
                 raise
             if desktop_smoke is not None and phase == "open":
@@ -265,7 +275,8 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                     scheduler.start(info)
                 elif phase == "settled":
                     scheduler.observe(info)
-            boundaries.append((phase, observed, time.perf_counter_ns(), "captured"))
+            ownership = window if owned_jobs is not None else ()
+            boundaries.append((phase, observed, time.perf_counter_ns(), "captured", *ownership))
             ack.write_text("captured", encoding="utf-8")
             if scheduler is not None and phase == "settled":
                 finish_scheduler(scheduler)
@@ -282,7 +293,7 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
         if motion:
             with (folder / "wgc-boundaries.csv").open("w", newline="", encoding="utf-8") as file:
                 writer = csv.writer(file)
-                writer.writerow(("phase", "marker_observed_qpc_ns", "acknowledgement_qpc_ns", "status"))
+                writer.writerow(("phase", "marker_observed_qpc_ns", "acknowledgement_qpc_ns", "status", *ownership_columns))
                 writer.writerows(boundaries)
         if desktop_smoke is not None:
             write_desktop_smoke(folder, smoke or {
@@ -366,7 +377,7 @@ def prepare_output(folder):
 
 
 def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke=None, desktop_stream=None, held_display=None,
-                         scheduler=False, native_deadline=None, phase_input=None):
+                         scheduler=False, native_deadline=None, phase_input=None, passive_close=False):
     route = next(route for route in cases() if route.name == "sheet")
     delays = (800,) if scheduler or phase_input else (CLOSE_WAITS if presentmon is None else (800, "800-repeat"))
     batch = folder / ("close-trials" if presentmon is None else "presentmon-trials")
@@ -391,6 +402,7 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
     results = []
     windows = set()
     native_error = None
+    owned_jobs = [] if passive_close else None
     capture_errors = (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError)
     try:
         with ThreadPoolExecutor(max_workers=1) as worker:
@@ -398,6 +410,7 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
             if native_deadline is not None:
                 options["command_runner"] = partial(
                     run_owned_native, timeout=native_deadline, evidence=folder / "native-deadline.json",
+                    on_owned_job=owned_jobs.append if owned_jobs is not None else None,
                 )
             running = worker.submit(capture_native, "windows", captures, None, motion=True, **options)
             for i, (delay, output) in enumerate(zip(delays, trials)):
@@ -409,7 +422,7 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
                                          collectors.get(output), desktop_smoke=desktop_smoke if i == 0 else None,
                                          desktop_stream=desktop_stream if i == 0 else None,
                                          held_display=held_display, scheduler=Scheduler(output) if scheduler else None,
-                                         phase_input=phase_input)
+                                         phase_input=phase_input, owned_jobs=owned_jobs)
                     window = rows[0][1]
                     if window in windows:
                         raise RuntimeError("Native Sheet trials reused the same compositor window")
@@ -513,8 +526,9 @@ def main():
         parser.error("--owned-native-deadline requires --held-desktop and a positive deadline")
     if args.sheet_scheduler and not args.held_desktop:
         parser.error("--sheet-scheduler requires --held-desktop")
-    if args.require_sheet_display_mode and not args.held_desktop:
-        parser.error("--require-sheet-display-mode requires --held-desktop")
+    if args.require_sheet_display_mode and (not args.held_desktop or not args.sheet_scheduler
+                                            or args.owned_native_deadline != 3120):
+        parser.error("The passive Sheet capture requires --held-desktop, --sheet-scheduler and --owned-native-deadline 3120")
     if args.held_desktop and args.desktop_duplication_stream is None:
         parser.error("--held-desktop requires the fixed --desktop-duplication-stream diagnostic")
     if args.desktop_duplication_smoke is not None and args.presentmon is None:
@@ -548,7 +562,8 @@ def main():
             capture_close_trials(probe, folder, title, args.presentmon,
                                  desktop_stream=args.desktop_duplication_stream, held_display=display,
                                  scheduler=args.sheet_scheduler, native_deadline=args.owned_native_deadline,
-                                 phase_input=Path(phase_dir) / "phase-input.json" if args.sheet_phase_close else None)
+                                 phase_input=Path(phase_dir) / "phase-input.json" if args.sheet_phase_close else None,
+                                 passive_close=args.require_sheet_display_mode)
         return
     if args.close_trials or args.presentmon is not None:
         capture_close_trials(probe, folder, title, args.presentmon,

@@ -7,6 +7,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+from threading import Lock
 import time
 
 
@@ -37,6 +38,10 @@ class _Accounting(ctypes.Structure):
 class _OwnedJob:
     def __init__(self):
         self.api = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.window_pid = ctypes.WinDLL("user32", use_last_error=True).GetWindowThreadProcessId
+        self.window_pid.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+        self.window_pid.restype = wintypes.DWORD
+        self.lock = Lock()
         ptr, dword, handle = ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE
         for name, arguments, result in (
             ("CreateJobObjectW", (ptr, wintypes.LPCWSTR), handle),
@@ -44,6 +49,7 @@ class _OwnedJob:
             ("QueryInformationJobObject", (handle, ctypes.c_int, ptr, dword, ptr), wintypes.BOOL),
             ("OpenProcess", (dword, wintypes.BOOL, dword), handle),
             ("AssignProcessToJobObject", (handle, handle), wintypes.BOOL),
+            ("IsProcessInJob", (handle, handle, ctypes.POINTER(wintypes.BOOL)), wintypes.BOOL),
             ("TerminateJobObject", (handle, wintypes.UINT), wintypes.BOOL),
             ("CloseHandle", (handle,), wintypes.BOOL),
         ):
@@ -73,6 +79,19 @@ class _OwnedJob:
         finally:
             self.api.CloseHandle(child)
 
+    def owns_window(self, pid, hwnd):
+        with self.lock:
+            owner = wintypes.DWORD()
+            if self.handle is None or not self.window_pid(hwnd, ctypes.byref(owner)) or owner.value != pid:
+                return False
+            process = self._checked("OpenProcess", 0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            try:
+                member = wintypes.BOOL()
+                self._checked("IsProcessInJob", process, self.handle, ctypes.byref(member))
+                return bool(member.value and self.window_pid(hwnd, ctypes.byref(owner)) and owner.value == pid)
+            finally:
+                self.api.CloseHandle(process)
+
     def reap(self, deadline):
         info = _Accounting()
         terminated = False
@@ -88,10 +107,12 @@ class _OwnedJob:
             time.sleep(0.02)
 
     def close(self):
-        self._checked("CloseHandle", self.handle)
+        with self.lock:
+            handle, self.handle = self.handle, None
+            self._checked("CloseHandle", handle)
 
 
-def run_owned_native(command, *, timeout, evidence, cwd, env, stdout, stderr):
+def run_owned_native(command, *, timeout, evidence, cwd, env, stdout, stderr, on_owned_job=None):
     """On return no owned process is left, or cleanup is explicitly unconfirmed."""
     started = time.monotonic()
     report = {"deadline_seconds": timeout, "status": "not-started", "cleanup": "no-child"}
@@ -109,6 +130,8 @@ def run_owned_native(command, *, timeout, evidence, cwd, env, stdout, stderr):
         report["trampoline_pid"] = process.pid
         job.attach(process)
         attached = True
+        if on_owned_job is not None:
+            on_owned_job(job)
         try:
             remaining = started + timeout - time.monotonic()
             if remaining <= 0:
