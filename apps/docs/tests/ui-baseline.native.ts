@@ -44,7 +44,8 @@ for (const [index, fixture] of cases.entries()) {
     const basicInput = fixture.state === "input-empty" || showInputFocus;
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
     const mobileInputFocusRing = fixture.state === "input-keyboard-focus-ring";
-    const formState = basicInput || mobileInputFocusRing || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
+    const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
+    const formState = basicInput || mobileInputFocusRing || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
@@ -639,6 +640,46 @@ for (const [index, fixture] of cases.entries()) {
         const selected = app.accessibility(trigger);
         expect(selected?.value).toBe("Banana");
         expect(selected?.expanded).toBe(false);
+        return;
+      }
+      if (sliderState) {
+        const thumb = `${root} >> id:slider-thumb`;
+        const rail = `${root} >> id:slider-track`;
+        const disabled = fixture.state === "slider-disabled";
+        const keyboard = fixture.state === "slider-keyboard-value-changed";
+        const initial = disabled ? 50 : 75;
+        const target = disabled ? initial : keyboard ? 76 : 90;
+        const geometry = () => {
+          const track = assertVisible(rail);
+          const handle = assertVisible(thumb);
+          return { travel: track.width - handle.width, offset: handle.x - track.x };
+        };
+        const matchesPosition = (value: number) => {
+          const { travel, offset } = geometry();
+          // NSH 0.7 exposes accessibilityValue.text, while Slider supplies a numeric now value.
+          // Match the rendered thumb's position with a tolerance smaller than half a tick.
+          return travel > 0 && Math.abs(offset - travel * value / 100) <= Math.min(0.75, travel / 250);
+        };
+        await app.waitFor(thumb);
+        await app.waitFor(rail);
+        expect(app.accessibility(thumb)?.name).toBe(disabled ? "Disabled slider" : "Volume");
+        expect(app.accessibility(thumb)?.disabled).toBe(disabled);
+        expect(app.enabled(thumb)).toBe(!disabled);
+        await app.waitUntil(() => matchesPosition(initial));
+        if (keyboard) {
+          await app.keyboard.press("tab");
+          await app.keyboard.press("right");
+        } else {
+          // Drag sends physical input even when a disabled thumb refuses a normal press.
+          await app.drag(thumb, { x: Math.round(geometry().travel * 0.15) });
+        }
+        await app.waitUntil(() => matchesPosition(target));
+        await screenshot(rail, thumb);
+        expect(matchesPosition(target)).toBe(true);
+        if (keyboard) {
+          await app.keyboard.press("left");
+          await app.waitUntil(() => matchesPosition(initial));
+        }
         return;
       }
       if (fixture.state === "switch-focus") {
