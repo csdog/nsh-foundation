@@ -1,12 +1,13 @@
 import { colorScheme, host, mount, setColorScheme, signal, View } from "nsh";
-import { CheckboxExample, GalleryVariant, RadioGroupExample, SelectExample, SliderExample } from "nsh-foundation/native";
+import { CheckboxExample, GalleryVariant, RadioGroupExample, SelectExample, SliderExample, ToggleExample } from "nsh-foundation/native";
 
 function FormStates() {
   const state = host.params.state;
   const basicInput = state === "input-empty" || state === "input-focused";
-  const linuxInput = basicInput && host.params.linuxInput === "true";
-  const observeFocus = !linuxInput && (basicInput || state === "input-keyboard-focus-ring" || state === "select-placeholder" || state === "switch-focus"
-    || state === "checkbox-unchecked");
+  const invalidTextarea = state === "textarea-invalid";
+  const linuxInput = (basicInput || invalidTextarea) && host.params.linuxInput === "true";
+  const observeFocus = !linuxInput && (basicInput || invalidTextarea || state === "input-keyboard-focus-ring"
+    || state === "select-placeholder" || state === "switch-focus" || state === "checkbox-unchecked");
   const focused = signal(false);
   const parked = signal(false);
   const example = state === "checkbox-focused" ? <GalleryVariant variant="variant_checkbox_basic" />
@@ -21,6 +22,9 @@ function FormStates() {
     : state === "radio-group-disabled" ? <GalleryVariant variant="variant_radio_group_disabled" />
     : state === "select-disabled" ? <GalleryVariant variant="variant_select_disabled" />
     : state === "select-invalid" ? <GalleryVariant variant="variant_select_invalid" />
+    : state === "textarea-disabled" ? <GalleryVariant variant="baseline_textarea_disabled" />
+    : invalidTextarea ? <GalleryVariant variant="baseline_textarea_invalid" />
+    : state === "toggle-pressed" ? <ToggleExample />
     : state === "slider-disabled" ? <GalleryVariant variant="variant_slider_disabled" />
     : state === "slider-keyboard-value-changed" || state === "slider-touch-dragged" ? <SliderExample />
     : state === "select-focused" || state === "select-touch-open" || state === "select-placeholder" ? <SelectExample />

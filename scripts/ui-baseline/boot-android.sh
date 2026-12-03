@@ -29,6 +29,18 @@ wait_for_emulator_exit() {
   ! emulator_running "$1" "$2"
 }
 
+if [[ "${1:-}" == --owner ]]; then
+  [[ -f "$pid_file" && ! -L "$pid_file" && -O "$pid_file" ]] || exit 1
+  read -r emulator_pid emulator_started extra < "$pid_file"
+  [[ "$emulator_pid" =~ ^[1-9][0-9]*$ && "$emulator_started" =~ ^[0-9]+$ && -z "$extra" ]] || exit 1
+  emulator_running "$emulator_pid" "$emulator_started" || exit 1
+  case "$(ps -o comm= -p "$emulator_pid")" in
+    emulator*|qemu-system-*) printf '%s %s\n' "$emulator_pid" "$emulator_started" ;;
+    *) exit 1 ;;
+  esac
+  exit 0
+fi
+
 if [[ "${1:-}" == --stop ]]; then
   read -r emulator_pid emulator_started < "$pid_file"
   [[ "$emulator_pid" =~ ^[1-9][0-9]*$ && "$emulator_started" =~ ^[0-9]+$ ]]
