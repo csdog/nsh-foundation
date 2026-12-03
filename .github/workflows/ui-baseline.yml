@@ -133,6 +133,19 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the Android Collapsible clip proof dispatch
+        if: github.ref == 'refs/heads/baseline-android-collapsible-clip-proof'
+        shell: bash
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+             "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF" &&
+             "$SOURCE_SHA" == "$GITHUB_SHA" && "$PLATFORM" == android && "$MODE" == review &&
+             "$CASE" == collapsible-open && -z "$COMPONENT" &&
+             "$DEVICE" == emulator-5554 &&
+             "$BASELINE_REVISION" == c86b39250412363bf413f710c208d21d159e7fd6 ]] || {
+            echo '::error::The Android Collapsible clip proof requires its exact manual capture scope and baseline.'
+            exit 1
+          }
       - name: Validate the Android Drawer diagnostic dispatch before planning
         shell: bash
         run: |

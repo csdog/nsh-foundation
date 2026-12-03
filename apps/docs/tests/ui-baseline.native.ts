@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
+import { androidCollapsibleClipProof, cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
 const intersectionEpsilon = 0.001;
@@ -72,6 +72,9 @@ for (const [index, fixture] of cases.entries()) {
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
+    if (androidCollapsibleClipProof) {
+      console.log(`Android component trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
+    }
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
@@ -854,15 +857,16 @@ for (const [index, fixture] of cases.entries()) {
         || Math.abs(viewport.height - formCanvas.height) > 0.5)) {
         throw new Error(`Expected a 384×480 form fixture client area: ${JSON.stringify(viewport)}`);
       }
-      const assertVisible = (selector: string, roundingEnvelope?: typeof viewport) => {
+      const assertVisible = (selector: string, roundingEnvelope?: typeof viewport, awaitClipProof = false) => {
         const bounds = app.layout(selector);
-        // NSH reconstructs f32 widths from intersected corners. The measured,
-        // unclipped content envelope proves its clipping ancestors contain the leaf.
-        const rounding = roundingEnvelope && bounds?.clipped
+        // Exact f32 corner reconstruction can flag containment as clipping.
+        // An ambiguous Android frame still requires the native clip trace before review.
+        const rounding = bounds?.clipped
           && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height))
-          && bounds.x >= roundingEnvelope.x && bounds.y >= roundingEnvelope.y
-          && Math.fround(bounds.x + bounds.width) <= Math.fround(roundingEnvelope.x + roundingEnvelope.width)
-          && Math.fround(bounds.y + bounds.height) <= Math.fround(roundingEnvelope.y + roundingEnvelope.height);
+          && (awaitClipProof || (roundingEnvelope
+            && bounds.x >= roundingEnvelope.x && bounds.y >= roundingEnvelope.y
+            && Math.fround(bounds.x + bounds.width) <= Math.fround(roundingEnvelope.x + roundingEnvelope.width)
+            && Math.fround(bounds.y + bounds.height) <= Math.fround(roundingEnvelope.y + roundingEnvelope.height)));
         if (!bounds || bounds.hidden || (bounds.clipped && !rounding) || bounds.width <= 0 || bounds.height <= 0
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
           || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
@@ -879,8 +883,8 @@ for (const [index, fixture] of cases.entries()) {
       if (fixture.state === "collapsible-open") {
         const trigger = `${root} >> role:button[Toggle details]`;
         const clippingEnvelope = fixture.platform === "android" ? `${root} >> id:collapsible-order-details` : undefined;
-        const details = ["100 Market St, San Francisco", "2x Studio Headphones"]
-          .map((text) => `${clippingEnvelope ?? root} >> text:${text}`);
+        const detailText = ["100 Market St, San Francisco", "2x Studio Headphones"];
+        const details = detailText.map((text) => `${clippingEnvelope ?? root} >> text:${text}`);
         await app.waitFor(trigger);
         const assertExpanded = async (expanded: boolean) => {
           await app.waitUntil(() => app.accessibility(trigger)?.expanded === expanded);
@@ -893,18 +897,31 @@ for (const [index, fixture] of cases.entries()) {
         await app.press(trigger);
         await assertExpanded(true);
         const titles = ["Shipping address", "Items"];
-        const titleSelector = (title: string) => `${root} >> text:${title}`;
+        const titleSelector = (title: string) =>
+          `${androidCollapsibleClipProof ? clippingEnvelope : root} >> text:${title}`;
         await app.wait(settleMs);
         const measuredViewport = assertVisible(root);
-        assertVisible(trigger);
-        const envelope = clippingEnvelope ? assertVisible(clippingEnvelope) : undefined;
-        for (const detail of details) assertVisible(detail, envelope);
-        const titleBounds = Object.fromEntries(titles.map((title) => [title, assertVisible(titleSelector(title))]));
+        const measuredTrigger = assertVisible(trigger);
+        const envelope = clippingEnvelope ? assertVisible(clippingEnvelope, undefined, androidCollapsibleClipProof) : undefined;
+        const detailBounds = Object.fromEntries(details.map((detail, index) =>
+          [detailText[index], assertVisible(detail, envelope, androidCollapsibleClipProof)]));
+        const titleBounds = Object.fromEntries(titles.map((title) =>
+          [title, assertVisible(titleSelector(title), undefined, androidCollapsibleClipProof)]));
         console.log(`Standalone Collapsible title geometry ${JSON.stringify({
           frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
           viewport: measuredViewport, titles: titleBounds,
         })}`);
+        const frame = { case: fixture.name, theme: fixture.theme, output: fixture.output,
+          phase: fixture.output.split("/").at(-2) };
+        if (androidCollapsibleClipProof) {
+          if (!envelope) throw new Error("Missing Android Collapsible content envelope");
+          console.log(`Android Collapsible source frame before ${JSON.stringify({
+            ...frame, regions: { viewport: measuredViewport, trigger: measuredTrigger, content: envelope,
+              ...detailBounds, ...titleBounds },
+          })}`);
+        }
         await app.screenshot(fixture.output);
+        if (androidCollapsibleClipProof) console.log(`Android Collapsible source frame saved ${JSON.stringify(frame)}`);
         await assertExpanded(true);
         await app.press(trigger);
         await assertExpanded(false);

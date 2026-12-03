@@ -30,6 +30,7 @@ from xml.etree import ElementTree
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
 from baseline_layout import static_baseline_paths
+from collapsible_clip_trace import require_original_frame_regions
 from report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -408,7 +409,7 @@ def steady_windows_caret():
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None):
+                   window_size=None, command_runner=None, android_collapsible_clip_proof=False):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -430,7 +431,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const cases = {json.dumps(fixtures)};\n"
         f"export const windowSize = {json.dumps(window_size)};\n"
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
-        f"export const settleMs = {3000 if platform == 'android' else 1200};\n",
+        f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
+        f"export const androidCollapsibleClipProof = {json.dumps(android_collapsible_clip_proof)};\n",
         encoding="utf-8",
     )
     entry = folder / "ui-baseline-native.test.ts"
@@ -441,6 +443,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         command += ["--device", device]
     if junit is not None:
         command += ["--junit", str(junit)]
+    if android_collapsible_clip_proof:
+        command.append("--trace")
     environment = os.environ.copy()
     if platform == "linux":
         environment.update(
@@ -718,7 +722,7 @@ def require_mobile_input_focus_ring(raw, paths, *, platform):
     return {"focus_outline": True, "empty_insertion_caret_visible": False, "typed_content_visible": True}
 
 
-def require_collapsible_title_foreground(frame, log, theme):
+def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=None):
     """Require legible glyphs inside the two measured title boxes of an original PNG."""
     prefix = "Standalone Collapsible title geometry "
     frame_key = f"{frame.parent.name}/{frame.name}"
@@ -732,6 +736,10 @@ def require_collapsible_title_foreground(frame, log, theme):
     viewport = matches[0]["viewport"]
     if viewport["x"] != 0 or viewport["y"] != 0 or min(viewport["width"], viewport["height"]) <= 0:
         raise ValueError("Expected the Collapsible viewport at the original PNG origin")
+    if trace_regions is not None and (trace_regions["viewport"] != viewport or any(
+        trace_regions[title] != bounds for title, bounds in matches[0]["titles"].items()
+    )):
+        raise ValueError("The title geometry disagrees with the verified native clip trace")
 
     def luminance(color):
         channels = [component / 255 for component in color]
@@ -747,7 +755,8 @@ def require_collapsible_title_foreground(frame, log, theme):
         rim_x, rim_y = max(1, round(sx)), max(1, round(sy))
         for title, bounds in matches[0]["titles"].items():
             x, y, w, h = (bounds[key] for key in ("x", "y", "width", "height"))
-            if bounds["hidden"] or bounds["clipped"] or not all(map(isfinite, (x, y, w, h))) or min(w, h) <= 0:
+            if (bounds["hidden"] or (bounds["clipped"] and trace_regions is None)
+                    or not all(map(isfinite, (x, y, w, h))) or min(w, h) <= 0):
                 raise ValueError(f"Invalid native Collapsible title bounds for {title}")
             box = (round(sx * x), round(sy * y), round(sx * (x + w)), round(sy * (y + h)))
             if not (0 <= box[0] < box[2] <= image.width and 0 <= box[1] < box[3] <= image.height):
@@ -826,7 +835,8 @@ def passing_native_interaction_cases(receipt, captures):
     return result
 
 
-def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None):
+def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None,
+             android_collapsible_clip_proof=False):
     rows = []
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
@@ -853,9 +863,10 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                             raise ValueError(f"Expected an original {platform} {case.label} fixture PNG for {kind}")
                         image.verify()
             if case.state == "collapsible-open" and platform != "web":
-                require_collapsible_title_foreground(actual, output / "capture.log", theme)
-                if mode in ("review", "record"):
-                    require_collapsible_title_foreground(repeat, output / "capture.log", theme)
+                log = output / "capture.log"
+                for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
+                    regions = require_original_frame_regions(log, frame, theme) if android_collapsible_clip_proof else None
+                    require_collapsible_title_foreground(frame, log, theme, trace_regions=regions)
             if case.state == "input-focused":
                 focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
                 if mode in ("review", "record"):
@@ -902,6 +913,8 @@ def main():
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
+    parser.add_argument("--android-collapsible-clip-proof", action="store_true",
+                        help="Require native clipping trace for the isolated Android Collapsible review")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -909,6 +922,13 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
+    if args.android_collapsible_clip_proof and (
+        (args.mode, args.platform, args.case, args.component)
+        != ("review", "android", ["collapsible-open"], None)
+        or args.android_slider_probe or args.device != "emulator-5554"
+        or args.baseline_revision != "c86b39250412363bf413f710c208d21d159e7fd6"
+    ):
+        parser.error("Android Collapsible clip proof requires its exact managed review and baseline")
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
         (args.mode, args.platform, args.device, args.case, args.component)
@@ -1037,7 +1057,8 @@ def main():
                             diagnostics.flush()
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
-                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit)
+                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
+                                       android_collapsible_clip_proof=args.android_collapsible_clip_proof)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
@@ -1047,7 +1068,9 @@ def main():
         finally:
             if interaction_receipt is not None:
                 native_interaction_passes[phase] = passing_native_interaction_cases(interaction_receipt, capture_pass)
-    rows = evaluate(output, captures, references, args.mode, args.platform, native_interaction_passes=native_interaction_passes)
+    rows = evaluate(output, captures, references, args.mode, args.platform,
+                    native_interaction_passes=native_interaction_passes,
+                    android_collapsible_clip_proof=args.android_collapsible_clip_proof)
     if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
         issues.extend(f"未使用的基准 · {path}" for path in sorted(stored_files - consumed) if path.endswith(".png"))
     if args.mode == "record" and not issues and all(row["status"] == "review" for row in rows):
