@@ -28,9 +28,15 @@ function FormStates() {
   const linuxInput = (basicInput || invalidTextarea) && host.params.linuxInput === "true";
   const observeFocus = !linuxInput && (basicInput || invalidTextarea || state === "input-keyboard-focus-ring"
     || state === "select-placeholder" || state === "switch-focus" || state === "checkbox-unchecked");
-  const iosSearch = host.params.iosSearch === "true";
+  const iosSearch = state === "input-group-search-submitted" && host.params.iosSearch === "true";
   const focused = signal(false);
   const parked = signal(false);
+  const searchDismissRequests = signal(0);
+  const searchFocus = (value: boolean) => {
+    focused.set(value);
+    console.log(`iOS Search preview focus ${JSON.stringify({ theme: colorScheme(), focused: value,
+      keyboardHeight: keyboardFrame().height })}`);
+  };
   const example = state === "checkbox-focused" ? <GalleryVariant variant="variant_checkbox_basic" />
     : state === "checkbox-unchecked" ? <CheckboxExample />
     : state === "checkbox-disabled" ? <GalleryVariant variant="variant_checkbox_disabled" />
@@ -63,13 +69,8 @@ function FormStates() {
     <View
       class="flex-1 items-center justify-center bg-background p-4 text-foreground"
       testID={`form-states-${colorScheme()}${observeFocus && focused() ? "-focused" : ""}`}
-      accessibilityLabel={iosSearch ? (focused() ? "Search field focused" : "Search field unfocused") : undefined}
-      onFocusIn={observeFocus || iosSearch ? () => focused.set(true) : undefined}
-      onFocusOut={observeFocus || iosSearch ? () => focused.set(false) : undefined}
-      onPress={iosSearch ? (event) => {
-        // The fixture's outer padding provides a background tap to dismiss the keyboard.
-        if (event.pagePosition.x > 0 && event.pagePosition.x < 12) Keyboard.dismiss();
-      } : undefined}
+      onFocusIn={observeFocus ? () => focused.set(true) : undefined}
+      onFocusOut={observeFocus ? () => focused.set(false) : undefined}
     >
       {linuxInput ? <>
         <View class="absolute left-4 top-4 h-4 w-4" focusable
@@ -79,6 +80,22 @@ function FormStates() {
           onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
           {example}
         </View>
+      </> : iosSearch ? <>
+        <View class="w-full items-center" testID="search-preview-focus-scope"
+          accessibilityLabel={focused() ? "Search preview focused" : "Search preview unfocused"}
+          onFocusIn={() => searchFocus(true)}
+          onFocusOut={() => searchFocus(false)}>
+          {example}
+        </View>
+        <View class="absolute top-24 left-8 h-10 w-10" focusable={false}
+          testID="search-dismiss-keyboard"
+          accessibilityLabel={`Search dismiss requests ${searchDismissRequests()}, keyboard height ${keyboardFrame().height}`}
+          onPress={(event) => {
+            searchDismissRequests.set(searchDismissRequests() + 1);
+            console.log(`iOS Search dismiss requested ${JSON.stringify({ theme: colorScheme(),
+              request: searchDismissRequests(), page: event.pagePosition, keyboardHeight: keyboardFrame().height })}`);
+            Keyboard.dismiss();
+          }} />
       </> : example}
     </View>
   );
