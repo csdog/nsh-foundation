@@ -245,6 +245,7 @@ for (const [index, fixture] of cases.entries()) {
     const searchInputState = touchCommand || ["input-group-search-submitted", "input-otp-controlled-edited",
       "combobox-filtered", "command-filtered"].includes(fixture.state);
     const iosSearch = fixture.platform === "ios" && fixture.state === "input-group-search-submitted";
+    const iosCombobox = fixture.platform === "ios" && fixture.state === "combobox-filtered";
     const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
@@ -289,6 +290,7 @@ for (const [index, fixture] of cases.entries()) {
         host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
+          ...(iosCombobox ? { iosCombobox: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
@@ -1731,36 +1733,67 @@ for (const [index, fixture] of cases.entries()) {
         }
         await screenshot(input, list, result);
         assertFiltered();
-        if (fixture.platform === "ios") {
-          const scene = app.layout(root);
-          if (!scene || scene.hidden || scene.clipped
-            || ![scene.x, scene.y, scene.width, scene.height].every(Number.isFinite)
-            || scene.width <= 0 || scene.height <= 0) {
-            throw new Error(`Invalid iOS Combobox viewport for option tap: ${JSON.stringify(scene)}`);
-          }
-          const anchor = assertVisible(input, scene);
-          const menu = assertVisible(list, scene);
-          const option = assertVisible(result, menu);
-          if ([anchor, menu, option].some(({ x, y, width, height }) =>
-            ![x, y, width, height].every(Number.isFinite))
-            || [scene, menu].some((bounds) => option.x < bounds.x || option.y < bounds.y
-              || option.x + option.width > bounds.x + bounds.width || option.y + option.height > bounds.y + bounds.height)) {
-            throw new Error(`iOS Combobox option is not fully contained: ${JSON.stringify({ anchor, option, menu, scene })}`);
-          }
-          // UIKit hit-tests the window point instead of requiring the row's native view.
-          const position = {
-            x: option.x + option.width / 2 - anchor.x,
-            y: option.y + option.height / 2 - anchor.y,
+        const assertSelected = async () => {
+          await app.waitFor(list, { state: "gone" });
+          await app.waitUntil(() => app.accessibility(input)?.expanded === false);
+          await app.waitUntil(() => app.value(input) === "Nuxt.js");
+        };
+        if (iosCombobox) {
+          const optionText = `${result} >> text:Nuxt.js`;
+          const recordTap = (stage: "before" | "after" | "selected" | "failed") => {
+            const state = app.accessibility(input);
+            const environment = app.accessibility(root)?.label;
+            console.log(`iOS Combobox option text tap ${JSON.stringify({
+              stage, frame: fixture.output.split("/").slice(-2).join("/"),
+              environment: environment ? JSON.parse(environment) : null,
+              viewport: app.layout(root), input: app.layout(input), list: app.layout(list),
+              option: app.layout(result), text: app.layout(optionText),
+              rawValue: app.value(input), selectedValue: state?.value ?? null,
+              expanded: state?.expanded, noItems: app.shows("text:No items found."),
+            })}`);
           };
-          await app.press(input, { position });
-        } else if (fixture.mobile) {
-          await app.press(result);
-        } else {
-          await app.keyboard.press("enter");
+          try {
+            const scene = app.layout(root);
+            if (!scene || scene.hidden || scene.clipped
+              || ![scene.x, scene.y, scene.width, scene.height].every(Number.isFinite)
+              || scene.width <= 0 || scene.height <= 0) {
+              throw new Error(`Invalid iOS Combobox viewport for option tap: ${JSON.stringify(scene)}`);
+            }
+            const anchor = assertVisible(input, scene);
+            const menu = assertVisible(list, scene);
+            const option = assertVisible(result, menu);
+            const title = assertVisible(optionText, option);
+            if ([anchor, menu, option, title].some(({ x, y, width, height }) =>
+              ![x, y, width, height].every(Number.isFinite))
+              || [scene, menu].some((bounds) => option.x < bounds.x || option.y < bounds.y
+                || option.x + option.width > bounds.x + bounds.width || option.y + option.height > bounds.y + bounds.height)
+              || title.x < option.x || title.y < option.y
+              || title.x + title.width > option.x + option.width || title.y + title.height > option.y + option.height) {
+              throw new Error(`iOS Combobox option or text is not fully contained: ${JSON.stringify({ anchor, option, title, menu, scene })}`);
+            }
+            expect(app.accessibility(input)?.value ?? null).toBe(null);
+            recordTap("before");
+            // The native driver uses the displayed text's UIKit bounds within its pressable row.
+            await app.press(optionText);
+            recordTap("after");
+            await app.waitUntil(() => app.accessibility(input)?.value === "Nuxt.js");
+            await assertSelected();
+            expect(app.accessibility(input)?.value).toBe("Nuxt.js");
+            recordTap("selected");
+          } catch (error) {
+            try {
+              recordTap("failed");
+            } catch (traceError) {
+              console.warn(`iOS Combobox failure receipt unavailable: ${String(traceError)}`);
+            }
+            await diagnosticFrame("ios-combobox-text-tap-failed");
+            throw error;
+          }
+          return;
         }
-        await app.waitFor(list, { state: "gone" });
-        await app.waitUntil(() => app.accessibility(input)?.expanded === false);
-        await app.waitUntil(() => app.value(input) === "Nuxt.js");
+        if (fixture.mobile) await app.press(result);
+        else await app.keyboard.press("enter");
+        await assertSelected();
         return;
       }
       if (fixture.state === "command-filtered" || touchCommand) {
