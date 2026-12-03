@@ -303,6 +303,19 @@ from source `main` after approval. Store `NSH_BASELINES_WRITE_TOKEN` in the
 source repository with **Contents** and **Pull requests** write access to
 `csdog/nsh-foundation-baselines` for this publishing job.
 
+Once the source and approved static screenshots are on their main branches,
+derive the verification scopes from the baseline commits using the merged
+source checkout.
+
+```bash
+python scripts/ui-baseline/publish.py verify-plan "$baseline_repo" "$before" "$approved"
+```
+
+Pass each output row's `platform` and `case` to the static workflow in
+`verify` mode with the returned baseline SHA. Use `device` when populated.
+The plan checks the component paths and every required theme and viewport.
+The managed Android Slider proof receives its own row.
+
 ## Read the report
 
 Under `target/ui-baseline/<platform>/`, open `report.md` for the case table,
