@@ -22,14 +22,18 @@ pub fn input() -> Input {
 
 /// Adds reactive validation styling and the matching accessible invalid state.
 pub fn invalid_input(invalid: impl IntoReactive<bool>) -> Input {
-    let input = styled_input(bare_input(), invalid);
+    let input = with_android_dark_placeholder(styled_input(bare_input(), invalid));
+    #[cfg(target_os = "ios")]
+    let input = input.style_with(|style| style.placeholder_color(move || theme().muted_foreground));
+    input
+}
+
+pub(crate) fn with_android_dark_placeholder(input: Input) -> Input {
     // Android's system hint color can stay dark when the app switches appearance.
     #[cfg(target_os = "android")]
     let input = input.style_when(dark, |style| {
         style.placeholder_color(move || theme().muted_foreground)
     });
-    #[cfg(target_os = "ios")]
-    let input = input.style_with(|style| style.placeholder_color(move || theme().muted_foreground));
     input
 }
 
