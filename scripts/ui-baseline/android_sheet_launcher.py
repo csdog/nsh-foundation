@@ -11,19 +11,14 @@ import time
 from PIL import Image
 
 from android_frame_timeline import HOST_PACKAGE, host_identity
+from android_input_snapshot import MANAGED, pull_guest_input_dump, read_complete_input_dump
 
 
 LAUNCHER = "com.google.android.apps.nexuslauncher"
 ACTIVITY = f"{HOST_PACKAGE}/com.longbridge.nsh.DevActivity"
 ANR = f"Application Not Responding: {LAUNCHER}"
-MANAGED = ["adb", "-s", "emulator-5554"]
 BUDGET_SECONDS = 8
 INPUT_HEADER = b"INPUT MANAGER (dumpsys input)\n"
-BUFFERED_INPUT_DUMP = (
-    "snapshot=$(mktemp /data/local/tmp/nsh-sheet-input.XXXXXXXX) || exit; "
-    "trap 'rm -f \"$snapshot\"' EXIT; dumpsys -T 1200 input > \"$snapshot\" 2>&1; result=$?; "
-    "cat \"$snapshot\" || exit; exit \"$result\""
-)
 
 
 @dataclass(frozen=True)
@@ -32,17 +27,6 @@ class Window:
     input_id: int
     pid: int
     uid: int
-
-
-def require_complete_buffered_dump(dump):
-    # Android 15's Java dump ends with the mic-mute LED count and that many rows.
-    tail = re.search(r"(?m)^ +KeyboardLedController: (\d+) keyboard mic mute lights\n([\s\S]*)$", dump)
-    if (not dump.startswith(INPUT_HEADER.decode()) or not dump.endswith("\n") or tail is None
-            or "\nInput Manager Service (Java) State:\n" not in dump[:tail.start()]
-            or int(tail[1]) != len(tail[2].strip().splitlines())
-            or any(error in dump for error in ("DUMP TIMEOUT", "Failed to ", "Error in poll while dumping service",
-                                                "Error with service 'input' while dumping"))):
-        raise ValueError("Incomplete buffered InputDispatcher snapshot")
 
 
 def confirmed_windows(input_dump, wm_dump):
@@ -117,15 +101,19 @@ def recover_launcher(adb, folder, obscured, before_input, check_visibility, log)
                 input_dump = archive(f"{name}-input", "dumpsys", "input")
             except subprocess.CalledProcessError as error:
                 partial = error.output or b""
-                # One original hosted attempt lost exactly the first dumpsys buffer.
-                # Keep those bytes and use a regular file for the service's stdout.
-                if (name != "before" or error.returncode != 255 or len(partial) != 4096
-                        or not partial.startswith(INPUT_HEADER) or partial.endswith(b"\n")):
+                # Only the two observed initial exit-255 transport shapes are eligible.
+                exact_partial = (len(partial) == 4096 and partial.startswith(INPUT_HEADER)
+                                 and not partial.endswith(b"\n"))
+                if name != "before" or error.returncode != 255 or (partial and not exact_partial):
                     raise
-                receipt["input_transport"] = "buffered-after-partial-direct-dump"
+                receipt["input_transport"] = ("guest-file-after-partial-direct-dump" if partial else
+                                              "guest-file-after-empty-direct-dump")
         if receipt["input_transport"] != "direct":
-            input_dump = archive(f"{name}-input-buffered", BUFFERED_INPUT_DUMP)
-            require_complete_buffered_dump(input_dump)
+            path = folder / f"launcher-recovery-{name}-input-buffered.log"
+            pending = path.with_suffix(".log.partial")
+            pull_guest_input_dump(adb, pending, bound=bound)
+            input_dump = read_complete_input_dump(pending)
+            pending.replace(path)
         wm_dump = archive(f"{name}-wm", "dumpsys", "window")
         return confirmed_windows(input_dump, wm_dump)
 
@@ -145,12 +133,14 @@ def recover_launcher(adb, folder, obscured, before_input, check_visibility, log)
         if (archive("sdk", "getprop", "ro.build.version.sdk").strip() != "35"
                 or archive("emulator", "getprop", "ro.kernel.qemu").strip() != "1"):
             raise ValueError("Launcher recovery requires the managed API 35 emulator")
+        host = host_identity(adb, timeout=bound(2))
         target, alert = snapshot("before")
         if target == alert:
             raise ValueError("The obscured frame did not have a focused Pixel Launcher ANR")
-        host = host_identity(adb, timeout=bound(2))
         if target.pid != host["pid"] or snapshot("confirmed") != (target, alert):
             raise ValueError("Launcher alert focus or the original NSH window changed before recovery")
+        if host_identity(adb, timeout=bound(2)) != host:
+            raise ValueError("The managed boot or NSH process changed before Launcher recovery")
         receipt.update(original_target=asdict(target), alert=asdict(alert), host=host)
         archive("force-stop", "am", "force-stop", LAUNCHER)
         receipt["force_stop_confirmed"] = True

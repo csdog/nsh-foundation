@@ -20,6 +20,7 @@ import mobile_sheet_diagnostic as sheet
 import android_frame_timeline as timeline
 import android_sheet_close_present as presents
 import android_sheet_launcher as launcher
+import android_input_snapshot as input_snapshot
 
 
 def launcher_snapshot(focus="alert", *, token="64805f0", pid=4615, wm_focus=None):
@@ -71,21 +72,33 @@ class SheetRecorder(unittest.TestCase):
 
         obscured, clear = png("black"), png("white")
         partial = launcher.INPUT_HEADER.ljust(4096, b"x")
-        success = {"valid", "buffered"}
-        for case, total_stops in (("valid", 1), ("buffered", 1), ("buffered-incomplete", 0), ("buffered-poll-error", 0),
-                                  ("buffered-service-error", 0), ("adb-offline", 0),
-                                  ("refocus-other", 0), ("replaced", 1), ("still-obscured", 1),
-                                  ("input-started", 0), ("wrong-device", 0)):
+        success = {"valid", "buffered", "buffered-empty"}
+        for case, total_stops, guest_dumps in (
+            ("valid", 1, 0), ("buffered", 1, 4), ("buffered-empty", 1, 4), ("buffered-incomplete", 0, 1),
+            ("buffered-poll-error", 0, 1), ("buffered-service-error", 0, 1), ("buffered-offline", 0, 1),
+            ("buffered-reboot", 0, 2), ("buffered-new-pid", 0, 2), ("buffered-refocus", 0, 2),
+            ("buffered-input-started", 0, 1),
+            ("wrong-guest-file", 0, 0), ("different-exit", 0, 0), ("different-truncation", 0, 0),
+            ("adb-offline", 0, 0), ("refocus-other", 0, 0), ("replaced", 1, 0),
+            ("still-obscured", 1, 0), ("input-started", 0, 0), ("wrong-device", 0, 0),
+        ):
             with self.subTest(case=case), TemporaryDirectory() as temp:
                 folder = Path(temp)
                 poll = Mock(return_value=True)
                 after = launcher_snapshot("target", token="64805f1" if case == "replaced" else "64805f0")
                 states = iter((launcher_snapshot(),
-                               launcher_snapshot(wm_focus="target" if case == "refocus-other" else "alert"),
-                               after, after))
+                               launcher_snapshot(wm_focus="target" if case in {"refocus-other", "buffered-refocus"}
+                                                 else "alert"), after, after))
                 observed = iter(())
-                stops = []
-                buffered = []
+                stops, dumps, cleanup = [], [], []
+                remote = input_snapshot.PREFIX + "X1y2Z3k4"
+                guest_data = b""
+                direct_bytes = b"" if case in {"buffered-empty", "buffered-offline", "different-exit",
+                                               "wrong-guest-file"} else partial
+                if case == "different-truncation":
+                    direct_bytes = partial[:-1]
+                if case == "adb-offline":
+                    direct_bytes = b"error: device offline\n"
 
                 def execute(args, **opts):
                     nonlocal observed
@@ -94,21 +107,14 @@ class SheetRecorder(unittest.TestCase):
                     if args[-1] == "ro.kernel.qemu":
                         return b"1\n"
                     if args[-1] == "input":
-                        if case.startswith("buffered") or case == "adb-offline":
-                            output = b"error: device offline\n" if case == "adb-offline" else partial
-                            raise subprocess.CalledProcessError(255, args, output=output)
+                        if (case.startswith("buffered") or case in
+                                {"wrong-guest-file", "different-exit", "different-truncation", "adb-offline"}):
+                            raise subprocess.CalledProcessError(
+                                1 if case == "different-exit" else 255, args, output=direct_bytes)
                         observed = iter(next(states))
                         return next(observed).encode()
-                    if args[-1] == launcher.BUFFERED_INPUT_DUMP:
-                        buffered.append(args)
-                        observed = iter(next(states))
-                        trailer = b"\nInput Manager Service (Java) State:\n"
-                        failures = {"buffered-poll-error": b"Error in poll while dumping service input\n",
-                                    "buffered-service-error": b"Error with service 'input' while dumping: -1\n"}
-                        trailer += failures.get(case, b"")
-                        if case != "buffered-incomplete":
-                            trailer += b"  KeyboardLedController: 0 keyboard mic mute lights\n"
-                        return launcher.INPUT_HEADER + next(observed).encode() + trailer
+                    if args[-1] == f"umask 077; mktemp {input_snapshot.PREFIX}XXXXXXXX":
+                        return "/data/local/tmp/not-our-file\n" if case == "wrong-guest-file" else remote + "\n"
                     if args[-1] == "window":
                         if case == "input-started" and (folder / "launcher-recovery-before-wm.log").exists():
                             poll.return_value = False
@@ -120,19 +126,56 @@ class SheetRecorder(unittest.TestCase):
                     self.assertEqual(len(stops), 1)
                     return obscured if case == "still-obscured" else clear
 
+                def guest_file(args, **opts):
+                    nonlocal observed, guest_data
+                    self.assertEqual(args[:3], launcher.MANAGED)
+                    self.assertTrue(0 < opts["timeout"] <= 3)
+                    if args[3] == "pull":
+                        self.assertEqual(args[4], remote)
+                        selected = Path(args[5])
+                        self.assertEqual(selected.parent, folder)
+                        self.assertTrue(selected.name.endswith("-input-buffered.log.partial"))
+                        selected.write_bytes(guest_data)
+                    elif args[-4:] == ["rm", "-f", "--", remote]:
+                        cleanup.append(args)
+                    else:
+                        self.assertEqual(args[3:5], ["shell", "-T"])
+                        self.assertEqual(args[-1], f"test -f {remote} && test ! -L {remote} || exit 1; "
+                                                  f"dumpsys -T 1200 input > {remote} 2>&1")
+                        dumps.append(args)
+                        observed = iter(next(states))
+                        trailer = b"\nInput Manager Service (Java) State:\n"
+                        failures = {"buffered-poll-error": b"Error in poll while dumping service input\n",
+                                    "buffered-service-error": b"Error with service 'input' while dumping: -1\n"}
+                        trailer += failures.get(case, b"")
+                        if case != "buffered-incomplete":
+                            trailer += b"  KeyboardLedController: 0 keyboard mic mute lights\n"
+                        guest_data = launcher.INPUT_HEADER + next(observed).encode() + trailer
+                        if case == "buffered-input-started":
+                            poll.return_value = False
+                        if case == "buffered-offline":
+                            guest_data = b""
+                            return subprocess.CompletedProcess(args, 255)
+                    return subprocess.CompletedProcess(args, 0)
+
                 def check_visibility(image):
                     sheet.require_visible(sheet.comparable(BytesIO(clear)), [sheet.comparable(BytesIO(image))], "ready")
 
+                host = {"boot_id": "original-boot", "pid": 4615}
+                checked = [{"boot_id": "different-boot", "pid": 4615}] if case == "buffered-reboot" else (
+                    [{"boot_id": "original-boot", "pid": 4972}] if case == "buffered-new-pid" else [host, host])
                 adb = ["adb", "-s", "emulator-5556"] if case == "wrong-device" else launcher.MANAGED
                 with (patch.object(launcher.subprocess, "check_output", side_effect=execute),
-                      patch.object(launcher, "host_identity", return_value={"boot_id": "boot", "pid": 4615}),
+                      patch.object(launcher.subprocess, "run", side_effect=guest_file),
+                      patch.object(launcher, "host_identity", side_effect=[host, *checked]),
                       patch.object(launcher.time, "sleep")):
                     if case in success:
                         self.assertEqual(launcher.recover_launcher(adb, folder, obscured, poll, check_visibility, BytesIO()), clear)
                     else:
                         with self.assertRaises((ValueError, RuntimeError, subprocess.CalledProcessError)):
                             launcher.recover_launcher(adb, folder, obscured, poll, check_visibility, BytesIO())
-                self.assertEqual(len(stops), total_stops)
+                self.assertEqual((len(stops), len(dumps), len(cleanup)),
+                                 (total_stops, guest_dumps, 0 if case == "buffered-input-started" else guest_dumps))
                 if case == "wrong-device":
                     self.assertFalse(list(folder.iterdir()))
                     continue
@@ -140,10 +183,22 @@ class SheetRecorder(unittest.TestCase):
                 audit = json.loads((folder / "launcher-recovery-audit.json").read_text())
                 self.assertEqual(audit["force_stop_attempted"], bool(total_stops))
                 self.assertEqual(audit["status"], "recovered" if case in success else "unverified")
-                self.assertEqual(len(buffered), 4 if case == "buffered" else int(case.startswith("buffered")))
-                if case.startswith("buffered"):
-                    self.assertEqual((folder / "launcher-recovery-before-input.log").read_bytes(), partial)
-                    self.assertEqual(audit["input_transport"], "buffered-after-partial-direct-dump")
+                if case.startswith("buffered") or case in {"wrong-guest-file", "different-exit",
+                                                           "different-truncation", "adb-offline"}:
+                    self.assertEqual((folder / "launcher-recovery-before-input.log").read_bytes(), direct_bytes)
+                    if guest_dumps or case == "wrong-guest-file":
+                        shape = "partial" if direct_bytes else "empty"
+                        self.assertEqual(audit["input_transport"], f"guest-file-after-{shape}-direct-dump")
+                    else:
+                        self.assertEqual(audit["input_transport"], "direct")
+                if case in {"buffered-incomplete", "buffered-poll-error", "buffered-service-error", "buffered-offline"}:
+                    pending = folder / "launcher-recovery-before-input-buffered.log.partial"
+                    self.assertEqual(pending.read_bytes(), guest_data)
+                    self.assertFalse(pending.with_suffix("").exists())
+                if case == "buffered-input-started":
+                    self.assertIn("lost the live pre-input window", audit["reason"])
+                    self.assertTrue((folder / "launcher-recovery-before-input-buffered-guest-cleanup.log").is_file())
+                    self.assertFalse((folder / "launcher-recovery-before-input-buffered.log").exists())
                 if case in success:
                     self.assertEqual(audit["focus_confirmations"], 2)
                     self.assertEqual((folder / "launcher-recovery-after.png").read_bytes(), clear)

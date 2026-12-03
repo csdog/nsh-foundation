@@ -34,7 +34,7 @@ Add `--ordinary-frame-timeline` to the Android command above to run only the ord
 
 The managed API 35 workflow permits one Pixel Launcher ANR recovery before the recorder or input handshake starts. It requires matching focused system-alert and visible NSH activity identities from InputDispatcher and Window Manager, then verifies the original boot, PID and activity token and checks two consecutive focus confirmations after stopping the launcher. The original display before and after, raw observations and audit JSON stay with the take. Recording starts only after the fresh display passes the existing Ready pixel check.
 
-If the first InputDispatcher query fails with the observed one-buffer truncation, the diagnostic keeps those 4096 original bytes and switches to a bounded device-local snapshot for its Window Manager comparisons. A truncated or timed-out buffered response, any unrelated ADB failure, or any loss of the pre-input handshake retains the failed audit and prevents recording.
+When the first InputDispatcher query exits 255 with either the observed 4096-byte truncation or no bytes, the diagnostic preserves the original direct log. It uses a private device-local file and ADB Sync to pull each full snapshot within the same pre-input budget. It checks the owned boot and Native Shell PID before the initial query and again before stopping the Launcher. A truncated or timed-out guest response, an unrelated ADB failure, or loss of the pre-input handshake retains the failed audit and prevents recording.
 
 Read the report's `closed_after` first. Then pick two consecutive original frame indices bracketing one phase gap in the same video and run the existing present parser on the `sheet-diagnostic-ordinary` subdirectory:
 
