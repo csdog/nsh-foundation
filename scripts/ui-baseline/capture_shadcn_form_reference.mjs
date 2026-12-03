@@ -4,20 +4,20 @@ import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 // The published Dropdown reference pins its runner's exact bytes. Keep form
 // capture independent so adding form states never invalidates that provenance.
 const [output, selection, ...extra] = process.argv.slice(2)
 if (output === "--help") {
-  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components|--native-surfaces|--native-search|--native-details|--native-content]")
+  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components|--native-surfaces|--native-search|--native-details|--native-content|--native-layout]")
   console.log("Install Chromium with playwright-core 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
   console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with a fixture selection).")
-  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components,native-surfaces,native-search,native-details,native-content}.")
+  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components,native-surfaces,native-search,native-details,native-content,native-layout}.")
   process.exit(0)
 }
-if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components", "--native-surfaces", "--native-search", "--native-details", "--native-content"].includes(selection))) {
-  throw new Error("Pass one output directory and optionally --select, --native-p5, --native-components, --native-surfaces, --native-search, --native-details, or --native-content")
+if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components", "--native-surfaces", "--native-search", "--native-details", "--native-content", "--native-layout"].includes(selection))) {
+  throw new Error("Pass one output directory and optionally --select, --native-p5, --native-components, --native-surfaces, --native-search, --native-details, --native-content, or --native-layout")
 }
 const selectOnly = selection === "--select"
 const nativeP5 = selection === "--native-p5"
@@ -26,13 +26,20 @@ const nativeSurfaces = selection === "--native-surfaces"
 const nativeSearch = selection === "--native-search"
 const nativeDetails = selection === "--native-details"
 const nativeContent = selection === "--native-content"
+const nativeLayout = selection === "--native-layout"
 const generatedSkeletonSha = "144c2ce403e0099393a7b80a1b384de04e0b4e0c3cb01fd300c44b6761c27df1"
-const verifiedRepeats = selectOnly || nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails || nativeContent
+const verifiedRepeats = selectOnly || nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails || nativeContent || nativeLayout
 
 const revision = "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
 const viewport = { width: 384, height: 480 }
 const themes = ["light", "dark"]
-const formCases = nativeContent ? {
+const formCases = nativeLayout ? {
+  "aspect-ratio-landscape": { demo: "AspectRatioDemo", example: "aspect-ratio-demo", width: 352, variant: "default", state: "landscape", defaultExport: true },
+  "empty-projects": { demo: "EmptyDemo", example: "empty-demo", width: 352, variant: "default", state: "initial", defaultExport: true },
+  "spinner-payment-reduced": { demo: "SpinnerDemo", example: "spinner-demo", width: 320, variant: "default", state: "reduced-motion", centered: true },
+  "table-footer-initial": { demo: "TableFooterExample", example: "table-footer", width: 352, variant: "footer", state: "initial" },
+  "typography-heading-two": { demo: "TypographyH2", example: "typography-h2", width: 352, variant: "h2", state: "initial" },
+} : nativeContent ? {
   "button-group-compact": { demo: "ButtonGroupDemo", example: "button-group-demo", width: 352, variant: "default", state: "initial", defaultExport: true, centered: true },
   "item-outline-initial": { demo: "ItemDemo", example: "item-demo", width: 352, variant: "default", state: "initial" },
   "label-terms-unchecked": { demo: "LabelDemo", example: "label-demo", width: 352, variant: "default", state: "initial", defaultExport: true, centered: true },
@@ -84,7 +91,9 @@ const sources = {
   ...Object.fromEntries(Object.values(formCases).map(({ example }) => [
     `${example}.tsx`, `apps/v4/examples/base/${example}.tsx`,
   ])),
-  ...Object.fromEntries((nativeContent
+  ...Object.fromEntries((nativeLayout
+    ? ["aspect-ratio", "button", "empty", "item", "separator", "spinner", "table"]
+    : nativeContent
     ? ["button", "button-group", "checkbox", "dropdown-menu", "item", "label", "native-select", "pagination", "separator", "skeleton"]
     : nativeDetails
     ? ["alert", "badge", "breadcrumb", "button", "card", "kbd", "separator"]
@@ -102,7 +111,7 @@ const sources = {
   "legacy-themes.css": "apps/v4/app/legacy-themes.css",
   "style-nova.css": "apps/v4/registry/styles/style-nova.css",
   "shadcn.css": "packages/shadcn/src/tailwind.css",
-  ...(nativeSearch && { "upstream-pnpm-lock.yaml": "pnpm-lock.yaml" }),
+  ...((nativeSearch || nativeLayout) && { "upstream-pnpm-lock.yaml": "pnpm-lock.yaml" }),
 }
 const dependencies = {
   react: "19.2.3", "react-dom": "19.2.3", "@base-ui/react": "1.6.0",
@@ -115,12 +124,30 @@ const publishedLock = process.env.NSH_SHADCN_LOCKFILE
 const baseLockBytes = publishedLock ? await readFile(publishedLock) : undefined
 const publishedLockHash = "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000"
 const searchLockHash = "bfb36f797e735cda7b4773dd7df4eef375b45b5189928691a2caf7b1024e5d25"
+const layoutLockHash = "efd8f53bfe45f413394aee0661bceb958464bbd35355c7e3e8e4f94691ebbdb5"
+const layoutPatchHash = "e6691cb73dfec070deaa85b739a54eac3cf54ace435ad63addd0b23213a0feac"
+const layoutPhotoHash = "82a889804014e7d2669ca3ccb9a0d44985c08dfacafb719195d97de423d25cc3"
+const tablerVersion = "3.34.1"
+const tabler = {
+  "@tabler/icons": "sha512-9gTnUvd7Fd/DmQgr3MKY+oJLa1RfNsQo8c/ir3TJAWghOuZXodbtbVp0QBY2DxWuuvrSZFys0HEbv1CoiI5y6A==",
+  "@tabler/icons-react": "sha512-Ld6g0NqOO05kyyHsfU8h787PdHBm7cFmOycQSIrGp45XcXYDuOK2Bs0VC4T2FWSKZ6bx5g04imfzazf/nqtk1A==",
+}
+const layoutModuleHashes = {
+  button: "b27aaeff37aa03bf1656a565606c530187c43e9fba8021066cccd882645d1733",
+  empty: "4c1df11ff88f54b5216c2bae80e281589dfa8c3d49cfd3aa2e56b9957a146bc2",
+  item: "66312d5cdc776b1ef098f8d103690393ff8047c75e3a9b36d3d0f7fe19aa33b4",
+  table: "2d7e0e5c842e2dec73ddbec610b2ae57629c92f7e52a1dd8f5d2cca86113339c",
+}
 const otpIntegrity = "sha512-l3jWwYNvrEa6NTCt7BECfCm48GvwuZzkoeG3gBL2w4CHeOXW3eKFmf9UNYkNfYc3mxMrthMnxjIE07MT0zLBQA=="
 if (verifiedRepeats && (!baseLockBytes || hash(baseLockBytes) !== publishedLockHash)) {
   throw new Error(`The ${selection} reference requires the exact published lockfile`)
 }
 let lockBytes = baseLockBytes
-const installedDependencies = nativeSearch ? { ...dependencies, "input-otp": "1.4.2" } : dependencies
+const installedDependencies = {
+  ...dependencies,
+  ...(nativeSearch && { "input-otp": "1.4.2" }),
+  ...(nativeLayout && { "@tabler/icons-react": tablerVersion }),
+}
 if (nativeSearch) {
   // Input OTP is the only new package. It shares the already pinned React peers.
   const lock = JSON.parse(baseLockBytes)
@@ -135,6 +162,22 @@ if (nativeSearch) {
   }
   lockBytes = Buffer.from(JSON.stringify(lock, null, 2) + "\n")
   if (hash(lockBytes) !== searchLockHash) throw new Error("Unexpected derived Input OTP fixture lockfile")
+}
+if (nativeLayout) {
+  const lock = JSON.parse(baseLockBytes)
+  lock.packages[""].dependencies["@tabler/icons-react"] = tablerVersion
+  for (const [name, integrity] of Object.entries(tabler)) {
+    lock.packages[`node_modules/${name}`] = {
+      version: tablerVersion,
+      resolved: `https://registry.npmjs.org/${name}/-/${name.split("/")[1]}-${tablerVersion}.tgz`,
+      integrity,
+      ...(name === "@tabler/icons-react" && {
+        dependencies: { "@tabler/icons": tablerVersion }, peerDependencies: { react: ">= 16" },
+      }),
+    }
+  }
+  lockBytes = Buffer.from(JSON.stringify(lock, null, 2) + "\n")
+  if (hash(lockBytes) !== layoutLockHash) throw new Error("Unexpected derived layout fixture lockfile")
 }
 const work = await mkdtemp(join(tmpdir(), "nsh-shadcn-forms-"))
 const run = (command, args) => execFileSync(command, args, { cwd: work, stdio: "inherit", timeout: 120_000 })
@@ -901,6 +944,111 @@ async function prepareNativeContent(page, name, theme, insideCanvas) {
   }
 }
 
+async function prepareNativeLayout(page, name, theme, insideCanvas) {
+  const root = page.locator("#root")
+  const slot = (name) => root.locator(`[data-slot="${name}"]`)
+  const bodyRows = slot("table-body").getByRole("row")
+  const text = (value) => root.getByText(value, { exact: true })
+  const image = root.getByRole("img", { name: "Photo", exact: true })
+  const spinner = root.getByRole("status", { name: "Loading", exact: true })
+  const heading = root.getByRole("heading", { name: "The People of the Kingdom", level: 2 })
+  const table = slot("table-container")
+  const targets = {
+    "aspect-ratio-landscape": [slot("aspect-ratio"), image],
+    "empty-projects": [slot("empty"), slot("empty-icon").locator("svg.tabler-icon-folder-code"),
+      text("No Projects Yet"),
+      text("You haven't created any projects yet. Get started by creating your first project."),
+      root.getByRole("button", { name: "Create Project", exact: true }),
+      root.getByRole("button", { name: "Import Project", exact: true }),
+      root.locator('a[href="#"]').and(text("Learn More")).locator("svg.lucide-arrow-up-right")],
+    "spinner-payment-reduced": [slot("item"), slot("item-media"), text("Processing payment..."), text("$100.00")],
+    "table-footer-initial": [table, root.locator("caption").and(text("A list of your recent invoices.")),
+      ...["Invoice", "Status", "Method", "Amount"].map((label) =>
+        root.getByRole("columnheader", { name: label, exact: true })),
+      ...["INV001", "INV002", "INV003"].map(text), text("Total"), text("$2,500.00")],
+    "typography-heading-two": [heading],
+  }
+  await page.mouse.move(0, 0)
+  if (name === "aspect-ratio-landscape") await image.evaluate((node) => node.decode())
+
+  const measure = async () => {
+    const bounds = {}
+    for (const [index, target] of targets[name].entries()) {
+      await target.waitFor({ state: "visible" })
+      const box = await target.boundingBox()
+      if (!insideCanvas(box)) throw new Error(`Incomplete ${name} target ${index + 1}: ${JSON.stringify(box)}`)
+      bounds[`target${index + 1}`] = box
+    }
+    const pageState = await page.evaluate(() => ({
+      theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+      neutralFocus: document.activeElement === document.body,
+      reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      scrollX, scrollY,
+    }))
+    if (pageState.theme !== theme || !pageState.neutralFocus || !pageState.reducedMotion
+        || pageState.scrollX !== 0 || pageState.scrollY !== 0) {
+      throw new Error(`Expected the neutral ${theme} layout state for ${name}`)
+    }
+    let state
+    if (name === "aspect-ratio-landscape") {
+      const frame = bounds.target1
+      state = await image.evaluate((node) => ({
+        naturalWidth: node.naturalWidth, naturalHeight: node.naturalHeight,
+        objectFit: getComputedStyle(node).objectFit, filter: getComputedStyle(node).filter,
+      }))
+      if (Math.abs(frame.height - frame.width * 9 / 16) > 0.5
+          || JSON.stringify(frame) !== JSON.stringify(bounds.target2)
+          || state.naturalWidth !== 120 || state.naturalHeight !== 120 || state.objectFit !== "cover"
+          || !state.filter.includes("grayscale(1)") || state.filter.includes("brightness(0.2)") !== (theme === "dark")) {
+        throw new Error(`Unexpected Aspect Ratio photo geometry or style: ${JSON.stringify(state)}`)
+      }
+    } else if (name === "empty-projects") {
+      if (!(await targets[name][4].isEnabled() && await targets[name][5].isEnabled())) {
+        throw new Error("Expected both Empty project actions enabled")
+      }
+      state = "empty-with-create-import-and-learn-more"
+    } else if (name === "spinner-payment-reduced") {
+      await spinner.waitFor({ state: "visible" })
+      // Rotation changes the visual bounding box between frames, even though
+      // the layout box and the screenshot's initial rotation are fixed.
+      const animation = await spinner.evaluate((node) => {
+        const css = getComputedStyle(node)
+        return { name: css.animationName, count: css.animationIterationCount, width: css.width, height: css.height }
+      })
+      if (animation.width !== "16px" || animation.height !== "16px"
+          || animation.name !== "spin" || animation.count !== "infinite") {
+        throw new Error(`Expected the upstream 16px Loader2 spin: ${JSON.stringify(animation)}`)
+      }
+      state = { upstreamStillSpinsUnderReducedMotion: true, screenshotAnimation: "disabled-at-start" }
+    } else if (name === "table-footer-initial") {
+      state = await table.evaluate((node) => ({
+        width: node.clientWidth, contentWidth: node.scrollWidth, scrollLeft: node.scrollLeft,
+        horizontalOverflow: getComputedStyle(node).overflowX,
+      }))
+      if (await bodyRows.count() !== 3 || await slot("table-footer").getByRole("cell").count() !== 2
+          || await slot("table-footer").getByRole("cell").first().getAttribute("colspan") !== "3"
+          || state.scrollLeft !== 0 || state.horizontalOverflow !== "auto") {
+        throw new Error(`Unexpected Table footer or initial scroll state: ${JSON.stringify(state)}`)
+      }
+    } else {
+      const border = await heading.evaluate((node) => getComputedStyle(node).borderBottomWidth)
+      if (border !== "1px") throw new Error("Expected the pinned H2 bottom border")
+      state = "h2-with-bottom-border"
+    }
+    return { bounds, verification: { ...pageState, state } }
+  }
+  const first = await measure()
+  return {
+    ...first,
+    afterCapture: async () => {
+      if (JSON.stringify(await measure()) !== JSON.stringify(first)) {
+        throw new Error(`Reference state or layout changed during capture: ${name}`)
+      }
+      return "capture-state-retained"
+    },
+  }
+}
+
 async function captureForms(browser, { viewport, themes, geist, css, script, destination, sourceSha256 }) {
   const captures = []
   for (const [name, fixture] of Object.entries(formCases)) {
@@ -930,7 +1078,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             }
             return bytes
           }
-          if (nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails || nativeContent) {
+          if (nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails || nativeContent || nativeLayout) {
             page.setDefaultTimeout(10_000)
             const font = await page.evaluate(async () => {
               const faces = await document.fonts.load("14px Geist")
@@ -940,7 +1088,9 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             if (!font) throw new Error("The pinned Geist font did not load")
             const prepare = nativeSurfaces ? prepareNativeSurfaces
               : nativeSearch ? prepareNativeSearch : nativeComponents ? prepareNativeComponents : prepareNativeP5
-            const { bounds, verification, afterCapture } = nativeContent
+            const { bounds, verification, afterCapture } = nativeLayout
+              ? await prepareNativeLayout(page, name, theme, insideCanvas)
+              : nativeContent
               ? await prepareNativeContent(page, name, theme, insideCanvas)
               : nativeDetails ? await prepareNativeDetails(page, name, theme, insideCanvas)
               : await prepare(page, name, insideCanvas)
@@ -1081,6 +1231,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
     }
   }
   const lock = await readFile(join(work, "package-lock.json"))
+  if (nativeLayout && hash(lock) !== layoutLockHash) throw new Error("Layout fixture lockfile changed during installation")
   if (nativeSearch && hash(lock) !== searchLockHash) throw new Error("Input OTP fixture lockfile changed during installation")
   await writeFile(join(destination, "package-lock.json"), lock)
   await writeFile(join(destination, "provenance.json"), JSON.stringify({
@@ -1089,7 +1240,9 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
     style: "base-nova", iconLibrary: "lucide", viewport, deviceScaleFactor: 1, locale: "en-US",
     reducedMotion: "reduce", comparison: "upstream visual reference",
     dependencies: installedDependencies, packageLockSha256: hash(lock), fontSha256: hash(geist),
-    ...(nativeSearch && { basePackageLockSha256: publishedLockHash }),
+    ...((nativeSearch || nativeLayout) && { basePackageLockSha256: publishedLockHash }),
+    ...(nativeLayout && { generatedModuleSha256: layoutModuleHashes, transformationPatchSha256: layoutPatchHash,
+      photo: { source: "https://avatar.vercel.sh/shadcn1", sha256: layoutPhotoHash } }),
     runnerSha256: hash(await readFile(new URL(import.meta.url))), captures,
   }, null, 2) + "\n")
 }
@@ -1106,6 +1259,35 @@ try {
     const upstreamLock = await readFile(join(work, "upstream-pnpm-lock.yaml"), "utf8")
     const receipt = upstreamLock.match(/^  input-otp@1[.]4[.]2:\n    resolution: \{integrity: ([^}]+)\}/m)
     if (receipt?.[1] !== otpIntegrity) throw new Error("Input OTP does not match the pinned upstream package integrity")
+  }
+  if (nativeLayout) {
+    const upstreamLock = await readFile(join(work, "upstream-pnpm-lock.yaml"), "utf8")
+    for (const [name, integrity] of Object.entries(tabler)) {
+      if (!upstreamLock.includes(`  '${name}@${tablerVersion}':\n    resolution: {integrity: ${integrity}}`)) {
+        throw new Error(`Tabler package ${name} differs from the pinned upstream lock`)
+      }
+    }
+    // Materialize the layout demos' authored modules with the exact Base Nova
+    // class changes emitted by the pinned createStyleMap and transformStyle.
+    const patch = new URL("./shadcn-base-nova-layout.patch", import.meta.url)
+    if (hash(await readFile(patch)) !== layoutPatchHash) throw new Error("Unexpected Base Nova layout patch")
+    run("git", ["apply", "--unidiff-zero", fileURLToPath(patch)])
+    for (const [name, digest] of Object.entries(layoutModuleHashes)) {
+      if (hash(await readFile(join(work, `ui/${name}.tsx`))) !== digest) {
+        throw new Error(`Generated Base Nova ${name} bytes changed`)
+      }
+    }
+    // The Next image wrapper supplies fill geometry. Keep the original demo
+    // styles and embed the tracked bytes, verified against the upstream URL.
+    const photo = await readFile(new URL("../../apps/docs/assets/aspect-ratio.png", import.meta.url))
+    if (hash(photo) !== layoutPhotoHash) throw new Error("Unexpected pinned Aspect Ratio photo")
+    await writeFile(join(work, "next-image.tsx"), `
+      export default function Image({ src, fill, ...props }) {
+        if (!fill || src !== "https://avatar.vercel.sh/shadcn1") throw new Error("Unexpected upstream photo")
+        return <img {...props} src="data:image/png;base64,${photo.toString("base64")}"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
+      }
+    `)
   }
   const config = await readFile(join(work, "registry-config.ts"), "utf8")
   const nova = config.match(/name: "base-nova",[^}]+\}/)?.[0]
@@ -1158,6 +1340,7 @@ try {
   if (nativeSurfaces) icons.push("XIcon", "CircleCheckIcon", "InfoIcon", "TriangleAlertIcon", "OctagonXIcon", "Loader2Icon")
   if (nativeSearch) icons.push("MinusIcon", "XIcon")
   if (nativeContent) icons.push("ChevronLeftIcon", "MoreHorizontalIcon")
+  if (nativeLayout) icons.push("Loader2Icon")
   await writeFile(join(work, "icon-lucide.tsx"), `
     import { ${icons.join(", ")} } from "lucide-react"
     const icons = { ${icons.join(", ")} }
@@ -1174,6 +1357,7 @@ try {
   run("node_modules/.bin/esbuild", [
     "main.tsx", "--bundle", "--jsx=automatic", "--outfile=preview.js",
     "--alias:@/styles/base-nova/ui=./ui",
+    ...(nativeLayout ? ["--alias:next/image=./next-image.tsx"] : []),
     "--alias:@/registry/bases/base/ui=./ui",
     "--alias:@/app/(create)/components/icon-placeholder=./icon-placeholder.tsx",
     "--alias:@/app/(app)/(create)/lib/search-params=./icon-config.ts",

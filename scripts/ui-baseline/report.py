@@ -139,19 +139,34 @@ def attach_fixture_references(output, rows, fixture):
     viewport = metadata["viewport"]
     size = (viewport["width"], viewport["height"])
     group = metadata.get("fixtureGroup")
-    native_group = group in ("native-p5", "native-components", "native-surfaces", "native-search", "native-details", "native-content")
-    if group in ("native-components", "native-surfaces", "native-search", "native-details", "native-content"):
+    native_group = group in ("native-p5", "native-components", "native-surfaces", "native-search", "native-details", "native-content", "native-layout")
+    if group in ("native-components", "native-surfaces", "native-search", "native-details", "native-content", "native-layout"):
         published_lock = "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000"
-        pinned_lock = ("bfb36f797e735cda7b4773dd7df4eef375b45b5189928691a2caf7b1024e5d25"
-                       if group == "native-search" else published_lock)
-        if group == "native-search" and metadata.get("basePackageLockSha256") != published_lock:
-            raise ValueError("Expected the approved source lock for the Input OTP fixture")
+        derived_locks = {
+            "native-search": "bfb36f797e735cda7b4773dd7df4eef375b45b5189928691a2caf7b1024e5d25",
+            "native-layout": "efd8f53bfe45f413394aee0661bceb958464bbd35355c7e3e8e4f94691ebbdb5",
+        }
+        pinned_lock = derived_locks.get(group, published_lock)
+        if group in derived_locks and metadata.get("basePackageLockSha256") != published_lock:
+            raise ValueError("Expected the approved source lock for the derived fixture")
         lock = fixture / "package-lock.json"
         if (revision != "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
                 or metadata.get("style") != "base-nova" or metadata.get("iconLibrary") != "lucide"
                 or metadata.get("reducedMotion") != "reduce" or metadata.get("packageLockSha256") != pinned_lock
                 or lock.is_symlink() or not lock.is_file() or sha256(lock.read_bytes()).hexdigest() != pinned_lock):
             raise ValueError("Expected the pinned Base Nova native-component reference sources and lockfile")
+    if group == "native-layout" and (
+            metadata.get("transformationPatchSha256") != "e6691cb73dfec070deaa85b739a54eac3cf54ace435ad63addd0b23213a0feac"
+            or metadata.get("generatedModuleSha256") != {
+                "button": "b27aaeff37aa03bf1656a565606c530187c43e9fba8021066cccd882645d1733",
+                "empty": "4c1df11ff88f54b5216c2bae80e281589dfa8c3d49cfd3aa2e56b9957a146bc2",
+                "item": "66312d5cdc776b1ef098f8d103690393ff8047c75e3a9b36d3d0f7fe19aa33b4",
+                "table": "2d7e0e5c842e2dec73ddbec610b2ae57629c92f7e52a1dd8f5d2cca86113339c",
+            } or metadata.get("photo") != {
+                "source": "https://avatar.vercel.sh/shadcn1",
+                "sha256": "82a889804014e7d2669ca3ccb9a0d44985c08dfacafb719195d97de423d25cc3",
+            }):
+        raise ValueError("Expected the generated Base Nova layout modules and pinned photo")
     if native_group and size != (384, 480):
         raise ValueError("Expected the native P5 reference canvas to be 384×480")
     references = {}
