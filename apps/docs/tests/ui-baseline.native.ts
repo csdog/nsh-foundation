@@ -33,8 +33,8 @@ for (const [index, fixture] of cases.entries()) {
     const showInputFocus = fixture.state === "input-focused";
     const basicInput = fixture.state === "input-empty" || showInputFocus;
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
-    const formState = basicInput || ["checkbox-focused", "input-disabled", "select-focused", "select-touch-open",
-      "select-placeholder", "switch-focus", "switch-disabled"].includes(fixture.state);
+    const formState = basicInput || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
+      "select-focused", "select-touch-open", "select-placeholder", "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
@@ -464,6 +464,43 @@ for (const [index, fixture] of cases.entries()) {
         await app.drag(label, { x: 0, y: 0 });
         assertDisabled();
         await screenshot(control, label);
+        return;
+      }
+      if (fixture.state === "checkbox-unchecked") {
+        const terms = "id:terms-checkbox";
+        const mark = `${terms} >> id:checkbox-mark`;
+        const label = `${terms} >> text:Accept terms and conditions`;
+        await app.waitFor(`${root} >> ${terms}`);
+        expect(app.enabled(terms)).toBe(true);
+        expect(app.accessibility(terms)?.checked).toBe("false");
+        // Save the initial state before pointer input can move focus.
+        await screenshot(root, mark, label);
+        await app.press(mark);
+        await app.waitUntil(() => app.accessibility(terms)?.checked === "true");
+        await app.press(label);
+        await app.waitUntil(() => app.accessibility(terms)?.checked === "false");
+        return;
+      }
+      if (fixture.state === "checkbox-disabled") {
+        const control = `${root} >> role:checkbox[Enable notifications]`;
+        const mark = `${control} >> id:checkbox-mark`;
+        const label = `${control} >> text:Enable notifications`;
+        await app.waitFor(control);
+        const assertDisabled = () => {
+          expect(app.enabled(control)).toBe(false);
+          expect(app.accessibility(control)?.disabled).toBe(true);
+          expect(app.accessibility(control)?.checked).toBe("false");
+        };
+        assertDisabled();
+        assertVisible(mark);
+        assertVisible(label);
+        // A stationary drag delivers physical input even when press rejects a disabled target.
+        await app.drag(mark, { x: 0, y: 0 });
+        assertDisabled();
+        await app.drag(label, { x: 0, y: 0 });
+        assertDisabled();
+        await screenshot(mark, label);
+        assertDisabled();
         return;
       }
       if (fixture.state === "checkbox-focused") {
