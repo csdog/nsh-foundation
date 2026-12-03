@@ -595,7 +595,6 @@ impl CodeBlockContent {
             if let Some(height) = max_height {
                 scroll()
                     .max_h(px(height))
-                    .test_id("code-block-vertical-viewport")
                     .focusable(focusable)
                     .child(body)
                     .into_element()

@@ -1,10 +1,10 @@
 import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
+import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 
 const formCanvas = { width: 384, height: 480 };
 // The actual Sidebar demo needs width >= 768 for its desktop rail and a 500-point frame.
 const sidebarRailCanvas = { width: 800, height: 560 };
-const intersectionEpsilon = 0.001;
 const questionnaireChoices = ["Relevant source files", "Existing tests", "Architecture documentation", "Recent commit history"]
   .map((label) => `role:checkbox[${label}]`);
 
@@ -24,8 +24,11 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
     "text:Choose a unique username for your account.", "text:Password", "label:Password",
     "text:Use at least 8 characters."],
   "code-block-line-numbers": ["text:1", 'text:"name": "chat",', 'text:"build": "next build"', "text:8"],
-  "data-table-page-two": ["role:button[Previous]", "role:button[Next]", "text:INV-003",
-    "role:table[Invoices]", "text:Invoice", "text:Status", "text:Overdue", "text:0 of 3 row(s) selected."],
+  "data-table-page-two": ["role:button[Previous]", "role:button[Next]",
+    "role:table[Invoices] >> role:row >> nth=1 >> text:INV-003",
+    "role:table[Invoices] >> role:row >> nth=0 >> text:Invoice",
+    "role:table[Invoices] >> role:row >> nth=0 >> text:Status",
+    "role:table[Invoices] >> role:row >> nth=1 >> text:Overdue", "text:0 of 3 row(s) selected."],
   "calendar-booked-date": ["role:button[2025-03-14]", "role:button[2025-03-15]", "text:March", "text:2025",
     "role:button[Previous month]", "role:button[Next month]"],
   "date-picker-input-selected": ["text:Subscription Date", "label:Subscription Date",
@@ -170,78 +173,6 @@ async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>
       expect(app.shows(`${root} >> id:questionnaire-response`)).toBe(false);
     }
   }
-}
-
-function hasF32IntersectionRounding(origin: number, size: number) {
-  const reconstructed = Math.fround(Math.fround(origin + size) - origin);
-  return reconstructed !== size && Math.abs(reconstructed - size) <= intersectionEpsilon;
-}
-
-const androidDetailClipPaths: Readonly<Record<string, readonly string[]>> = {
-  "table-footer-initial": ["id:table-viewport"],
-  "chart-mobile-series": ["id:chart-interactive-card"],
-  "direction-arabic-rtl": ["id:card-rtl"],
-  // The pinned Collapsible's reveal wrapper sizes to its disclosure child when fully open.
-  // The rendered Trace uses wrapped code with only a vertical scroll viewport.
-  "trace-disclosure-open": ["id:trace-disclosure", "id:code-block-vertical-viewport"],
-  "code-block-line-numbers": ["id:code-block-horizontal-viewport"],
-  "data-table-page-two": ["id:data-table-clip", "id:data-table-viewport"],
-};
-
-type DetailApp = Awaited<ReturnType<typeof open>>;
-type DetailBounds = NonNullable<ReturnType<DetailApp["layout"]>>;
-
-function detailRect({ x, y, width, height }: DetailBounds) {
-  return { left: x, top: y, right: Math.fround(x + width), bottom: Math.fround(y + height) };
-}
-
-function containsDetailBounds(outer: DetailBounds, inner: DetailBounds) {
-  const a = detailRect(outer);
-  const b = detailRect(inner);
-  return !inner.hidden && a.left <= b.left && b.left < b.right && b.right <= a.right
-    && a.top <= b.top && b.top < b.bottom && b.bottom <= a.bottom;
-}
-
-function withinRoundedDetail(bounds: DetailBounds, clip: DetailBounds, radius: number, border = 0) {
-  const a = detailRect(clip);
-  const b = detailRect(bounds);
-  // An inset border reduces the radius without moving the two corner centers.
-  return [b.left, b.right].every((x) => [b.top, b.bottom].every((y) =>
-    Math.hypot(Math.max(a.left + radius - x, x - (a.right - radius), 0),
-      Math.max(a.top + radius - y, y - (a.bottom - radius), 0)) <= radius - border));
-}
-
-function androidDetailIsInsideClips(app: DetailApp, root: string, state: string, target: string,
-  viewport: DetailBounds, bounds: DetailBounds) {
-  const path = androidDetailClipPaths[state];
-  if (!path) return false;
-  let scope = root;
-  let container = viewport;
-  const clips: Record<string, DetailBounds> = {};
-  for (const id of path) {
-    scope += ` >> ${id}`;
-    const clip = app.layout(scope);
-    if (!clip || !containsDetailBounds(container, clip)
-      || (clip.clipped && !hasF32IntersectionRounding(clip.x, clip.width)
-        && !hasF32IntersectionRounding(clip.y, clip.height))) return false;
-    clips[id] = clip;
-    container = clip;
-  }
-  const scoped = app.layout(`${scope} >> ${target.split(" >> ").at(-1)}`);
-  if (!scoped || !scoped.clipped || !containsDetailBounds(container, scoped)
-    || scoped.x !== bounds.x || scoped.y !== bounds.y
-    || scoped.width !== bounds.width || scoped.height !== bounds.height) return false;
-
-  const direction = clips["id:card-rtl"];
-  if (direction && !withinRoundedDetail(scoped, direction, 24)) return false;
-  // The plot and table surfaces paint up to their rounded component outline.
-  // The user-visible text/control rectangles still have to clear that outline.
-  const chart = clips["id:chart-interactive-card"];
-  if (chart && target !== "label:Daily page views" && !withinRoundedDetail(scoped, chart, 24)) return false;
-  const table = clips["id:data-table-clip"];
-  if (table && target !== "role:table[Invoices]" && !withinRoundedDetail(scoped, table, 10, 1)) return false;
-  console.log(`Android detail f32 clip proof ${JSON.stringify({ root, target, bounds, clips })}`);
-  return true;
 }
 
 const drawerArchiveStatus = (name: string) => fetch(`asset:/.nsh/ui-motion-archive-${name}.txt`,
@@ -534,10 +465,13 @@ for (const [index, fixture] of cases.entries()) {
         const rounds = bounds?.clipped
           && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height));
         // Android Small Card still requires the report's original rounded mount proof.
-        // The scoped fixtures below recheck each actual clipping host at capture time.
-        const provenRounding = rounds && (cardFrame || (fixture.platform === "android"
-          && androidDetailIsInsideClips(app, root, fixture.state, detailTargets[index], viewport, bounds)));
-        if (!bounds || bounds.hidden || (bounds.clipped && !provenRounding) || bounds.width <= 0 || bounds.height <= 0
+        // Definitions for the other fixtures are limited to measurable clipping hosts.
+        const needsClipProof = fixture.platform === "android"
+          && requiresAndroidDetailClipProof(fixture.state, detailTargets[index], Boolean(rounds));
+        const provenClip = bounds && needsClipProof
+          && androidDetailIsInsideClips(app, root, fixture.state, detailTargets[index], viewport, bounds);
+        if (!bounds || bounds.hidden || (bounds.clipped && !(rounds && (cardFrame || provenClip)))
+          || (needsClipProof && !provenClip) || bounds.width <= 0 || bounds.height <= 0
           || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
           || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
@@ -557,6 +491,9 @@ for (const [index, fixture] of cases.entries()) {
         }
       } else if (fixture.state === "data-table-page-two") {
         const [previous, next] = selectors;
+        const table = `${root} >> role:table[Invoices]`;
+        expect(app.accessibility(table)?.name).toBe("Invoices");
+        expect(app.count(`${table} >> role:row`)).toBe(2);
         expect(app.enabled(previous)).toBe(true);
         expect(app.enabled(next)).toBe(false);
       } else if (fixture.state === "calendar-booked-date") {

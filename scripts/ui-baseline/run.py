@@ -448,6 +448,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
     )
     entry = folder / "ui-baseline-native.test.ts"
     shutil.copyfile(ROOT / "apps/docs/tests/ui-baseline.native.ts", entry)
+    visibility = "ui-baseline-detail-visibility.ts"
+    shutil.copyfile(ROOT / "apps/docs/tests" / visibility, folder / visibility)
     bash = os.environ.get("NSH_BASELINE_BASH", "bash")
     command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
     if device:
