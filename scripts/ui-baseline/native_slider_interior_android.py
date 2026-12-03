@@ -175,6 +175,39 @@ def precontact_window(adb, lease, child, request_path, request, log_path, nonce,
     return owner
 
 
+def held_guest_guard(lease, remote):
+    return (
+        f'[ "$(cat {BOOT})" = {quote(lease.boot)} ] && [ "$(id -u)" = 0 ] '
+        f'&& [ "$(getprop ro.build.version.sdk)" = 35 ] '
+        f'&& [ ! -e {quote(remote)} ] && [ ! -L {quote(remote)} ]'
+    )
+
+
+def release_rechecked_contact(adb, lease, remote, down, timeout):
+    # The single marker write must use the same guest and original Java deadline
+    # even if the ADB transport changed after the host's window recheck.
+    seconds, centiseconds = divmod((down + 2400 - 100) // 10, 100)
+    command = f"""set -e
+{held_guest_guard(lease, remote)} || exit 1
+read -r uptime unused < /proc/uptime
+whole=${{uptime%%.*}}
+fraction=${{uptime#*.}}
+case "$whole" in ''|*[!0-9]*) exit 1 ;; esac
+case "$fraction" in [0-9][0-9]) ;; *) exit 1 ;; esac
+[ "$whole" != "$uptime" ] || exit 1
+if [ "$whole" -lt {seconds} ] ||
+   {{ [ "$whole" -eq {seconds} ] && [ "$((1${{fraction}} - 100))" -lt {centiseconds} ]; }}; then
+    set -C
+    : > {quote(remote)}
+    printf 'NSH_SLIDER_MARKER_CREATED\n'
+else
+    exit 1
+fi
+"""
+    if adb("shell", "-T", command, timeout=timeout).strip() != "NSH_SLIDER_MARKER_CREATED":
+        raise Unverified("Managed Slider release marker result is unknown")
+
+
 def held_focus_recheck(adb, lease, owner, remote, down, path, assert_current):
     # This is one held read, not a renewed contact or Java release deadline.
     started = time.monotonic()
@@ -191,9 +224,8 @@ def held_focus_recheck(adb, lease, owner, remote, down, path, assert_current):
             raise Unverified("Held Slider launcher changed during the focus recheck")
 
     ready = (
-        f'[ "$(cat {BOOT})" = {quote(lease.boot)} ] && [ "$(id -u)" = 0 ] '
-        f'&& [ "$(getprop ro.build.version.sdk)" = 35 ] && [ ! -e {quote(remote)} ] '
-        "&& read -r uptime unused < /proc/uptime "
+        held_guest_guard(lease, remote)
+        + " && read -r uptime unused < /proc/uptime "
         """&& printf 'NSH_SLIDER_UPTIME %s\n' "$uptime" """
     )
     recheck = path.with_name(path.stem + "-recheck.log")
@@ -403,6 +435,7 @@ def capture_contact(adb, output, child, log_path, lease, theme, nonce, *, ready_
         lease.begin(nonce)
         raw = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT)
         may_release = False
+        recheck_marker_attempted = False
         try:
             live = wait_for(lambda: accepted(input_log.read_text(), marker), raw, 4)
             down, returned, times, endpoint = live
@@ -422,7 +455,7 @@ def capture_contact(adb, output, child, log_path, lease, theme, nonce, *, ready_
                 raise Unverified("Slider fixture DOWN is outside the live native DOWN receipt")
             lease.verify()
             held_focus = artifact("-focus-held.log")
-            release_timeout = 1
+            release_timeout = None
             try:
                 focused = owned_window(adb, boot, held_focus)
             except subprocess.CalledProcessError as error:
@@ -441,7 +474,11 @@ def capture_contact(adb, output, child, log_path, lease, theme, nonce, *, ready_
                 focused = owner
             if focused != owner or raw.poll() is not None or child.poll() is not None:
                 raise Unverified("Managed Slider fixture or touch probe ended or changed with a contact down")
-            adb("shell", "touch", remote, timeout=release_timeout)
+            if release_timeout is None:
+                adb("shell", "touch", remote, timeout=1)
+            else:
+                recheck_marker_attempted = True
+                release_rechecked_contact(adb, lease, remote, down, release_timeout)
             may_release = True
             if raw.wait(timeout=4):
                 raise Unverified("Slider touch probe returned an error")
@@ -458,7 +495,8 @@ def capture_contact(adb, output, child, log_path, lease, theme, nonce, *, ready_
             if known_cancel(input_log.read_text(), marker):
                 lease.finish(nonce)
             if not may_release:
-                atomic_json(artifact("-unverified.json"), {"nonce": nonce, "stage": "release not authorized"})
+                stage = "release unconfirmed" if recheck_marker_attempted else "release not authorized"
+                atomic_json(artifact("-unverified.json"), {"nonce": nonce, "stage": stage})
     down, up, finished = terminal(input_log.read_text(), marker, live)
     lease.verify()
     if owned_window(adb, boot, artifact("-focus-after.log")) != owner:
