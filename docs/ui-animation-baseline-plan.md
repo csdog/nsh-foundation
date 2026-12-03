@@ -4,16 +4,16 @@
 
 ## 当前进度
 
-下表统计基准仓库提交 `9b49bf2` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态、32 张独立 Web 表单原图、12 张独立 Web 浮层原图和 12 张四端 Switch 原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/9b49bf2/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
+下表统计基准仓库提交 `25cc362` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态、32 张独立 Web 表单原图、12 张独立 Web 浮层原图、12 张四端 Switch 原图和 16 张四端 Checkbox 原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/25cc362/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
 
 | 平台 | 静态矩阵 | 独立夹具 | 动画帧 | 已发布的动画场景 |
 | --- | ---: | ---: | ---: | --- |
 | Web | 340 | 46 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
-| Linux | 64 | 18 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
-| Windows | 64 | 18 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
-| Android | 56 | 16 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
-| iOS | 56 | 16 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
-| 合计 | 580 | 114 | 112 | |
+| Linux | 64 | 22 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
+| Windows | 64 | 22 | 13 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附 |
+| Android | 56 | 20 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
+| iOS | 56 | 20 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
+| 合计 | 580 | 130 | 112 | |
 
 另有 24 张 Web 独立 Dropdown Menu 普通开关动画原图，使用可选夹具入口复验。 [独立动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md)
 
@@ -662,5 +662,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | iOS 安装对照固定工具链 | 首轮归档确认实际用 Xcode 16.4 操作 iOS 26.2 模拟器。下一次无编译对照在访问设备前要求 Xcode 26.2 构建 17C52、匹配的 Simulator SDK 和同一工具链的 simctl。保留原清单检查、单次限时安装和清理条件。用于观察工具链差异，尚不能归因旧的安装超时 | `1a7f53d` | [固定工具链的对照](https://github.com/csdog/nsh-foundation/actions/runs/47017868131) |
 | 2026-12-03 | iOS 固定工具链对照止于设备枚举 | 真实备好的签名包、Xcode 26.2 构建 17C52、Simulator SDK 26.2 和工具链内 simctl 均通过前置校验。simctl 设备枚举超时，未选定模拟器或执行安装。此运行没有新运动证据，等待可稳定枚举及安装的托管设备后再进行呈现层诊断 | `1a7f53d` | [签名、工具链和设备枚举原始输出](https://github.com/csdog/nsh-foundation/actions/runs/47017868131/artifacts/15677068291) |
 | 2026-12-03 | Checkbox 源码合并和基准候选 | Windows Drawer 以同一冻结源码、基准和原比较器定向复验，实拍与比对均通过。源码已合并，合并树与原托管采集及冻结候选源码树一致。16 张四端原图、采集回执及独立索引进入基准仓库审查 | `8ecd400` / `8228926` | [源码 PR #17](https://github.com/csdog/nsh-foundation/pull/17) · [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47014040293) · [基准 PR #13](https://github.com/csdog/nsh-foundation-baselines/pull/13) |
+| 2026-12-03 | Checkbox 基准发布 | 四端 16 张完整原图、固定 shadcn 对照、平台计数及独立索引入库，发布树与确审树一致。已按合并源码及发布基准启动四端双拍 | `8ecd400` / `25cc362` | [基准 PR #13](https://github.com/csdog/nsh-foundation-baselines/pull/13) · [已发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/25cc362/fixtures/checkbox/Index.md) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
