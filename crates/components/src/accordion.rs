@@ -5,7 +5,19 @@ use std::rc::Rc;
 use nsh_base::{
     accordion, accordion_header, accordion_item, accordion_panel, accordion_trigger, theme,
 };
-use nsh_core::{element::LayoutDirection, keyboard::KeyCapture, keymap::Keystroke, prelude::*};
+use nsh_core::{
+    element::{LayoutDirection, StyleRefinement},
+    keyboard::KeyCapture,
+    keymap::Keystroke,
+    prelude::*,
+};
+
+fn panel_body_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .px_4()
+        .pb_4()
+        .dark(|style| style.text_color(theme().foreground))
+}
 
 pub struct Accordion {
     value: Signal<Vec<SharedString>>,
@@ -177,7 +189,7 @@ impl IntoElement for Accordion {
                         accordion_panel()
                             .reveal(true)
                             .accessibility_label(item.trigger.label)
-                            .child(view().px_4().pb_4().child(item.content.0)),
+                            .child(view().style_with(panel_body_style).child(item.content.0)),
                     ),
             );
         }
