@@ -38,18 +38,23 @@ jobs:
   baseline:
     env:
       SHEET_ADB_PREFLIGHT: ${{ github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' }}
-      SHEET_HOST_WEBM: ${{ github.ref == 'refs/heads/baseline-mobile-sheet-host-webm' }}
+      SHEET_RENDERER_AB: ${{ github.ref == 'refs/heads/baseline-android-sheet-renderer-ab' }}
+      SHEET_HOST_WEBM: >-
+        ${{ github.ref == 'refs/heads/baseline-mobile-sheet-host-webm' ||
+            github.ref == 'refs/heads/baseline-android-sheet-renderer-ab' }}
       SHEET_SCHED_4VCPU: >-
         ${{ (github.ref == 'refs/heads/baseline-mobile-sheet-sched-4vcpu' ||
              github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' ||
-             github.ref == 'refs/heads/baseline-mobile-sheet-host-webm') && inputs.case == 'sheet-mobile-render-trace' }}
+             github.ref == 'refs/heads/baseline-mobile-sheet-host-webm' ||
+             github.ref == 'refs/heads/baseline-android-sheet-renderer-ab') && inputs.case == 'sheet-mobile-render-trace' }}
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     # The explicit Sheet pilot has a 48-minute cold-ready bound plus serial
     # recording, finalization and offline analysis. Leave time for setup and upload.
     timeout-minutes: >-
       ${{ (github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' ||
-           github.ref == 'refs/heads/baseline-mobile-sheet-host-webm') && 15 ||
+           github.ref == 'refs/heads/baseline-mobile-sheet-host-webm' ||
+           github.ref == 'refs/heads/baseline-android-sheet-renderer-ab') && 15 ||
           ((inputs.platform == 'windows' ||
            (github.event_name == 'workflow_dispatch' && github.event.inputs.platform == 'android' &&
             github.event.inputs.mode == 'motion' && github.event.inputs.case == inputs.case &&
@@ -258,11 +263,13 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           avdmanager create avd --force --name nsh-baseline --package "$image" --device pixel_6 <<< no
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx nsh-baseline
-          if [[ "$SHEET_SCHED_4VCPU" == true ]]; then
-            bash source/scripts/ui-baseline/boot-android.sh --sheet-sched-4vcpu \
-              2>&1 | tee -a source/target/ui-motion/android/sheet-4vcpu.log
-          else
-            bash source/scripts/ui-baseline/boot-android.sh
+          if [[ "$SHEET_RENDERER_AB" != true ]]; then
+            if [[ "$SHEET_SCHED_4VCPU" == true ]]; then
+              bash source/scripts/ui-baseline/boot-android.sh --sheet-sched-4vcpu \
+                2>&1 | tee -a source/target/ui-motion/android/sheet-4vcpu.log
+            else
+              bash source/scripts/ui-baseline/boot-android.sh
+            fi
           fi
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           if [[ "$SHEET_ADB_PREFLIGHT" != true && "$SHEET_HOST_WEBM" != true ]]; then
@@ -277,7 +284,7 @@ jobs:
           python3 -B scripts/ui-baseline/android_sheet_adb_preflight.py \
             --source-sha "$GITHUB_SHA" --output target/ui-motion/android/adb-preflight
       - name: Probe native-size host WebM on the stock Android emulator
-        if: env.SHEET_HOST_WEBM == 'true'
+        if: env.SHEET_HOST_WEBM == 'true' && env.SHEET_RENDERER_AB != 'true'
         timeout-minutes: 2
         shell: bash
         working-directory: source
@@ -290,6 +297,13 @@ jobs:
             cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/emulator.log
           fi
           exit "$result"
+      - name: Compare Android host WebM on SwiftShader and Lavapipe
+        if: env.SHEET_RENDERER_AB == 'true'
+        timeout-minutes: 13
+        shell: bash
+        working-directory: source
+        run: |
+          bash scripts/ui-baseline/android_renderer_ab.sh target/ui-motion/android/renderer-ab "$GITHUB_SHA"
       - name: Prepare the iOS simulator toolchain
         if: inputs.platform == 'ios'
         run: |
