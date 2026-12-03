@@ -43,7 +43,8 @@ concurrency:
 jobs:
   shadcn-form-reference:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      github.ref != 'refs/heads/baseline-windows-sheet-standalone-proof'
+      && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -89,7 +90,9 @@ jobs:
           retention-days: 7
 
   shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
+    if: >-
+      github.ref != 'refs/heads/baseline-windows-sheet-standalone-proof'
+      && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -120,7 +123,8 @@ jobs:
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
-      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      && !(github.ref != 'refs/heads/baseline-windows-sheet-standalone-proof'
+      && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference'))
     runs-on: ubuntu-24.04
     env:
@@ -139,6 +143,16 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the standalone Windows Sheet dispatch before planning
+        if: github.ref == 'refs/heads/baseline-windows-sheet-standalone-proof'
+        shell: bash
+        run: |
+          ref=refs/heads/baseline-windows-sheet-standalone-proof
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "$ref" &&
+             "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" &&
+             "$PLATFORM" == windows && "$MODE" == motion && "$CASE" == sheet &&
+             -z "$COMPONENT" && -z "$DEVICE" && "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ &&
+             "$SOURCE_SHA" == "$GITHUB_SHA" && "$BASELINE_REVISION" =~ ^[a-f0-9]{40}$ ]]
       - name: Validate the Android Drawer diagnostic dispatch before planning
         shell: bash
         run: |
@@ -185,6 +199,7 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
+      artifact_name: ${{ github.ref == 'refs/heads/baseline-windows-sheet-standalone-proof' && 'windows-sheet-standalone-proof' || '' }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
