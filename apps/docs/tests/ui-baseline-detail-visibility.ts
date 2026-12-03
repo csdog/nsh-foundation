@@ -7,7 +7,7 @@ export function hasF32IntersectionRounding(origin: number, size: number) {
   return reconstructed !== size && Math.abs(reconstructed - size) <= intersectionEpsilon;
 }
 
-const androidDetailClipPaths: Readonly<Record<string, readonly string[]>> = {
+const detailClipPaths: Readonly<Record<string, readonly string[]>> = {
   "table-footer-initial": ["id:table-viewport"],
   "chart-mobile-series": ["id:chart-interactive-card"],
   "direction-arabic-rtl": ["id:card-rtl"],
@@ -15,11 +15,17 @@ const androidDetailClipPaths: Readonly<Record<string, readonly string[]>> = {
   "data-table-page-two": ["id:data-table-clip", "id:data-table-viewport"],
 };
 
+const iosRoundoffTargets: Readonly<Record<string, string>> = {
+  "table-footer-initial": "text:Method",
+  "chart-mobile-series": "label:Daily page views",
+  "direction-arabic-rtl": "text:تسجيل الدخول إلى حسابك",
+};
+
 const invoiceTable = /^role:table\[Invoices\] >> (role:row >> nth=[01]) >> (text:.+)$/;
 
 export function requiresAndroidDetailClipProof(state: string, target: string, rounded: boolean) {
   if (state === "data-table-page-two") return invoiceTable.test(target);
-  return Object.hasOwn(androidDetailClipPaths, state)
+  return Object.hasOwn(detailClipPaths, state)
     && (rounded || (state === "chart-mobile-series" && target === "label:Daily page views"));
 }
 
@@ -48,7 +54,19 @@ function withinRoundedDetail(bounds: DetailBounds, clip: DetailBounds, radius: n
 
 export function androidDetailIsInsideClips(app: DetailApp, root: string, state: string, target: string,
   viewport: DetailBounds, bounds: DetailBounds) {
-  const path = androidDetailClipPaths[state];
+  return detailIsInsideClips(app, root, state, target, viewport, bounds, "Android");
+}
+
+export function iosDetailHasProvenRoundoff(app: DetailApp, root: string, state: string, target: string,
+  viewport: DetailBounds, bounds: DetailBounds) {
+  return iosRoundoffTargets[state] === target && bounds.clipped
+    && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height))
+    && detailIsInsideClips(app, root, state, target, viewport, bounds, "iOS");
+}
+
+function detailIsInsideClips(app: DetailApp, root: string, state: string, target: string,
+  viewport: DetailBounds, bounds: DetailBounds, platform: "Android" | "iOS") {
+  const path = detailClipPaths[state];
   if (!path) return false;
   const invoice = state === "data-table-page-two" ? invoiceTable.exec(target) : null;
   if (state === "data-table-page-two" && !invoice) return false;
@@ -78,6 +96,6 @@ export function androidDetailIsInsideClips(app: DetailApp, root: string, state: 
   if (chart && !withinRoundedDetail(scoped, chart, 24)) return false;
   const table = clips["id:data-table-clip"];
   if (table && !withinRoundedDetail(scoped, table, 10, 1)) return false;
-  console.log(`Android detail clip proof ${JSON.stringify({ root, target, bounds, clips })}`);
+  console.log(`${platform} detail clip proof ${JSON.stringify({ root, target, bounds, clips })}`);
   return true;
 }

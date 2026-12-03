@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
-import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
+import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, iosDetailHasProvenRoundoff, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 
 const formCanvas = { width: 384, height: 480 };
 // The actual Sidebar demo needs width >= 768 for its desktop rail and a 500-point frame.
@@ -472,7 +472,9 @@ for (const [index, fixture] of cases.entries()) {
           && requiresAndroidDetailClipProof(fixture.state, detailTargets[index], Boolean(rounds));
         const provenClip = bounds && needsClipProof
           && androidDetailIsInsideClips(app, root, fixture.state, detailTargets[index], viewport, bounds);
-        if (!bounds || bounds.hidden || (bounds.clipped && !(rounds && (cardFrame || provenClip)))
+        const provenIosRoundoff = bounds && fixture.platform === "ios"
+          && iosDetailHasProvenRoundoff(app, root, fixture.state, detailTargets[index], viewport, bounds);
+        if (!bounds || bounds.hidden || (bounds.clipped && !provenIosRoundoff && !(rounds && (cardFrame || provenClip)))
           || (needsClipProof && !provenClip) || bounds.width <= 0 || bounds.height <= 0
           || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
