@@ -36,9 +36,12 @@ same detached guest journal can verify transport loss before injection. The
 legacy retry signature recognizes the exact 4096-byte cutoff from the earlier
 direct window dump. The current standalone route buffers the dump on the guest
 and requires its full InputDispatcher tail before promoting the pulled file.
-An incomplete buffered snapshot stops capture before input. Recovery requires
-matching reset and offline events in the same guest boot, intact logs, and the
-owned emulator. Any evidence of injection or later capture prevents a retry.
+It can consider a warm retry if the first trial's buffered pull and its
+cleanup both fail for the same exact guest lease before any partial or
+promoted local window snapshot exists. Recovery also requires the independent
+recorder disconnect, matching reset and offline events in the same guest
+boot, intact logs, and the owned emulator. Any evidence of injection or later
+capture prevents a retry.
 
 For review and publication, run `python3 scripts/ui-baseline/verify_android_drawer_cancel.py ARCHIVE --source SHA --standalone`.
 This requires the standalone fixture marker and each trial's original settled

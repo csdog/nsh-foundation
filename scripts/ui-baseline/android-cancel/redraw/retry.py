@@ -10,9 +10,17 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from android_drawer_retry import DEVICE, THREADTIME, TRIALS, exact_junit, recorded_disconnect
+from android_input_snapshot import PREFIX
 
 RECORDER_FILES = {"display.png", "ready.png", "recorder-adb.log", "recorder-process.json"}
 WINDOW_SNAPSHOT_FILES = {"before.png", "density.log", "trial.json", "windows-before.log"}
+BUFFERED_WINDOW_FILES = (WINDOW_SNAPSHOT_FILES - {"windows-before.log"}) | {"windows-before-guest-cleanup.log"}
+INPUT_FAILURE = "- drawer-cancel input collection failed ("
+WINDOW_PULL_FAILURE = re.compile(
+    re.escape(INPUT_FAILURE + "Command '['adb', '-s', 'emulator-5554', 'pull', '")
+    + re.escape(PREFIX) + r"([0-9A-Za-z]{8})', '(/[^'\n]{1,1024})"
+    + re.escape("']' returned non-zero exit status 1.)")
+)
 WINDOW_SNAPSHOT_FAILURE = (
     "- drawer-cancel input collection failed (Command '['adb', '-s', 'emulator-5554', "
     "'shell', 'dumpsys', 'input']' returned non-zero exit status 255.)"
@@ -27,6 +35,22 @@ BOOT_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 OFFLINE_STATE = re.compile(r"(?:(?:adb|error): )?(?:offline|device offline|device disconnected|device 'emulator-5554' not found)")
 
 
+def failed_buffered_window(root, cancel, report):
+    failures = [line for line in report if line.startswith(INPUT_FAILURE)]
+    match = WINDOW_PULL_FAILURE.fullmatch(failures[0]) if len(failures) == 1 else None
+    if match is None:
+        return False
+    expected = ("target", "ui-motion", "android", "drawer-cancel-probe", root.name, cancel.name,
+                "windows-before.log.partial")
+    parts = Path(match[2]).parts
+    if parts[-len(expected):] != expected or ".." in parts:
+        return False
+    cleanup = subprocess.CalledProcessError(
+        1, ["adb", "-s", DEVICE, "shell", "-T", "rm", "-f", "--", PREFIX + match[1]],
+    )
+    return (cancel / "windows-before-guest-cleanup.log").read_text() == f"{cleanup}\n"
+
+
 def offline_attempt(output, *, standalone=False):
     root, = (output / "drawer-cancel-probe").glob("run-*")
     cancel = root / TRIALS[0]
@@ -36,15 +60,21 @@ def offline_attempt(output, *, standalone=False):
     report = (root / "report.md").read_text().splitlines()
     first_failure = "the host left"
     ready = (cancel / "ready.png").read_bytes()
-    if standalone and files == early | WINDOW_SNAPSHOT_FILES:
-        # The archive is from the pre-injection window query. Reboot only after
-        # independent guest evidence confirms why both connections were lost.
+    direct_snapshot = files == early | WINDOW_SNAPSHOT_FILES
+    buffered_snapshot = files == early | BUFFERED_WINDOW_FILES
+    if standalone and (direct_snapshot or buffered_snapshot):
+        # The exact buffered failure leaves neither a partial nor a promoted
+        # local dump. Both shapes still need an independent same-boot journal.
         first_failure = "no host that takes test steps is connected"
         trial = json.loads((cancel / "trial.json").read_text())
+        if direct_snapshot:
+            snapshot_failed = (WINDOW_SNAPSHOT_FAILURE in report
+                               and len((cancel / "windows-before.log").read_bytes()) == 4096)
+        else:
+            snapshot_failed = failed_buffered_window(root, cancel, report)
         failure_matches = (
             "Fixture `variant_drawer_swipe_handle` · standalone app window" in report
-            and WINDOW_SNAPSHOT_FAILURE in report
-            and len((cancel / "windows-before.log").read_bytes()) == 4096
+            and snapshot_failed
             and (cancel / "before.png").read_bytes() == ready
             and trial["mode"] == "cancel" and trial["display_pixels"] == [1080, 2400]
             and trial["scale"] == 2.625
@@ -65,6 +95,8 @@ def offline_attempt(output, *, standalone=False):
         and bool(native_log) and not re.search(r"(?i)panicked at|segmentation fault|fatal signal|SIGSEGV", native_log)
         and receipt["recorder_status_before_stop"] == receipt["recorder_exit_status"] == 255
         and receipt["guest_recorder_pid"] > 1
+        and (not buffered_snapshot or re.fullmatch(r"/sdcard/nsh-baseline-[1-9][0-9]{0,9}-drawer-cancel\.mp4",
+                                                  receipt["remote_path"]) is not None)
         and re.search(r"(?m)^adb: error: failed to get feature set: device offline\s*$",
                       (cancel / "recorder-adb.log").read_text()) is not None
     )
