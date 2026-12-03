@@ -10,14 +10,14 @@ import { pathToFileURL } from "node:url"
 // capture independent so adding form states never invalidates that provenance.
 const [output, selection, ...extra] = process.argv.slice(2)
 if (output === "--help") {
-  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components|--native-surfaces|--native-search|--native-details]")
+  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components|--native-surfaces|--native-search|--native-details|--native-content]")
   console.log("Install Chromium with playwright-core 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
   console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with a fixture selection).")
-  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components,native-surfaces,native-search,native-details}.")
+  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components,native-surfaces,native-search,native-details,native-content}.")
   process.exit(0)
 }
-if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components", "--native-surfaces", "--native-search", "--native-details"].includes(selection))) {
-  throw new Error("Pass one output directory and optionally --select, --native-p5, --native-components, --native-surfaces, --native-search, or --native-details")
+if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components", "--native-surfaces", "--native-search", "--native-details", "--native-content"].includes(selection))) {
+  throw new Error("Pass one output directory and optionally --select, --native-p5, --native-components, --native-surfaces, --native-search, --native-details, or --native-content")
 }
 const selectOnly = selection === "--select"
 const nativeP5 = selection === "--native-p5"
@@ -25,12 +25,21 @@ const nativeComponents = selection === "--native-components"
 const nativeSurfaces = selection === "--native-surfaces"
 const nativeSearch = selection === "--native-search"
 const nativeDetails = selection === "--native-details"
-const verifiedRepeats = selectOnly || nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails
+const nativeContent = selection === "--native-content"
+const generatedSkeletonSha = "144c2ce403e0099393a7b80a1b384de04e0b4e0c3cb01fd300c44b6761c27df1"
+const verifiedRepeats = selectOnly || nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails || nativeContent
 
 const revision = "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
 const viewport = { width: 384, height: 480 }
 const themes = ["light", "dark"]
-const formCases = nativeDetails ? {
+const formCases = nativeContent ? {
+  "button-group-compact": { demo: "ButtonGroupDemo", example: "button-group-demo", width: 352, variant: "default", state: "initial", defaultExport: true, centered: true },
+  "item-outline-initial": { demo: "ItemDemo", example: "item-demo", width: 352, variant: "default", state: "initial" },
+  "label-terms-unchecked": { demo: "LabelDemo", example: "label-demo", width: 352, variant: "default", state: "initial", defaultExport: true, centered: true },
+  "native-select-status-placeholder": { demo: "NativeSelectDemo", example: "native-select-demo", width: 160, variant: "default", state: "initial", defaultExport: true, centered: true },
+  "pagination-page-two": { demo: "PaginationDemo", example: "pagination-demo", width: 352, variant: "default", state: "initial", defaultExport: true },
+  "skeleton-person-static": { demo: "SkeletonDemo", example: "skeleton-demo", width: 314, variant: "default", state: "initial" },
+} : nativeDetails ? {
   "alert-destructive": { demo: "AlertDestructive", example: "alert-destructive", width: 352, variant: "destructive", state: "initial", defaultExport: true },
   "badge-variants": { demo: "BadgeVariants", example: "badge-variants", width: 352, variant: "variants", state: "initial", centered: true },
   "breadcrumb-basic": { demo: "BreadcrumbBasic", example: "breadcrumb-basic", width: 352, variant: "basic", state: "initial", centered: true },
@@ -75,7 +84,9 @@ const sources = {
   ...Object.fromEntries(Object.values(formCases).map(({ example }) => [
     `${example}.tsx`, `apps/v4/examples/base/${example}.tsx`,
   ])),
-  ...Object.fromEntries((nativeDetails
+  ...Object.fromEntries((nativeContent
+    ? ["button", "button-group", "checkbox", "dropdown-menu", "item", "label", "native-select", "pagination", "separator", "skeleton"]
+    : nativeDetails
     ? ["alert", "badge", "breadcrumb", "button", "card", "kbd", "separator"]
     : nativeSurfaces
     ? ["button", "dropdown-menu", "menubar", "scroll-area", "separator", "sheet", "toast"]
@@ -780,6 +791,116 @@ async function prepareNativeDetails(page, name, theme, insideCanvas) {
   }
 }
 
+async function prepareNativeContent(page, name, theme, insideCanvas) {
+  const root = page.locator("#root")
+  const slot = (name) => root.locator(`[data-slot="${name}"]`)
+  const text = (name) => root.getByText(name, { exact: true })
+  const button = (name) => root.getByRole("button", { name, exact: true })
+  const link = (name) => root.getByRole("link", { name, exact: true })
+  const terms = "Accept terms and conditions"
+  const select = root.locator('select[data-slot="native-select"]')
+  const pages = root.locator('nav a[href="#"]')
+  const skeleton = slot("skeleton")
+  const requirements = {
+    "button-group-compact": [button("Archive"), button("Report"), button("Snooze"),
+      button("More Options").and(root.locator('[aria-expanded="false"]')),
+      button("More Options").locator("svg.lucide-ellipsis")],
+    "item-outline-initial": [slot("item").nth(0), text("Basic Item"), text("A simple item with title and description."),
+      button("Action"), link("Your profile has been verified."),
+      slot("item").nth(1).locator("svg.lucide-badge-check"), slot("item").nth(1).locator("svg.lucide-chevron-right")],
+    "label-terms-unchecked": [root.getByRole("checkbox", { name: terms, exact: true, checked: false }),
+      root.locator('label[for="terms"]').and(text(terms))],
+    "native-select-status-placeholder": [select, root.locator('[data-slot="native-select-icon"].lucide-chevron-down')],
+    "pagination-page-two": [
+      pages.and(root.locator('[aria-label="Go to previous page"]')).locator("svg.lucide-chevron-left"),
+      pages.and(text("1")), pages.and(root.locator('[aria-current="page"]')).and(text("2")),
+      pages.and(text("3")), slot("pagination-ellipsis").locator("svg.lucide-ellipsis"),
+      pages.and(root.locator('[aria-label="Go to next page"]')).locator("svg.lucide-chevron-right")],
+    "skeleton-person-static": [0, 1, 2].map((i) => skeleton.nth(i)),
+  }
+  await page.mouse.move(0, 0)
+  const measure = async () => {
+    const bounds = {}
+    for (const [index, locator] of requirements[name].entries()) {
+      await locator.waitFor({ state: "visible" })
+      const box = await locator.boundingBox()
+      const rendered = await locator.evaluate((node) => node.checkVisibility({
+        checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true,
+      }))
+      if (!rendered || !insideCanvas(box)) throw new Error(`Incomplete ${name} target ${index + 1}`)
+      bounds[`target${index + 1}`] = box
+    }
+    const pageState = await page.evaluate(() => ({
+      theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+      neutralFocus: document.activeElement === document.body,
+      reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      scrollX, scrollY,
+    }))
+    if (pageState.theme !== theme || !pageState.neutralFocus || !pageState.reducedMotion
+        || pageState.scrollX !== 0 || pageState.scrollY !== 0) {
+      throw new Error(`Expected the neutral initial ${theme} state for ${name}`)
+    }
+    let state
+    if (name === "button-group-compact") {
+      if (await button("Go Back").isVisible() || await page.getByRole("menu").isVisible()) {
+        throw new Error("Expected the compact Button Group with its menu closed")
+      }
+      state = "compact-menu-closed"
+    } else if (name === "item-outline-initial") {
+      if (await root.locator('[data-slot="item"][data-variant="outline"]').count() !== 2
+          || await slot("item").nth(1).getAttribute("data-size") !== "sm") {
+        throw new Error("Expected the normal and small outline Items")
+      }
+      state = "outline-and-small-linked-outline"
+    } else if (name === "label-terms-unchecked") {
+      state = "terms-label-bound-and-unchecked"
+    } else if (name === "native-select-status-placeholder") {
+      const selection = await select.evaluate((node) => ({
+        value: node.value,
+        open: node.matches(":open"),
+        disabled: node.disabled,
+        options: [...node.options].map((option) => option.text),
+      }))
+      if (selection.value !== "" || selection.open || selection.disabled
+          || JSON.stringify(selection.options) !== JSON.stringify(["Select status", "Todo", "In Progress", "Done", "Cancelled"])) {
+        throw new Error(`Unexpected Native Select state: ${JSON.stringify(selection)}`)
+      }
+      state = selection
+    } else if (name === "pagination-page-two") {
+      if (await text("Previous").isVisible() || await text("Next").isVisible()) {
+        throw new Error("Expected the compact Pagination step controls")
+      }
+      state = "compact-current-page-two"
+    } else {
+      const dimensions = [[48, 48], [250, 16], [200, 16]]
+      if (await skeleton.count() !== 3 || dimensions.some(([width, height], index) =>
+        bounds[`target${index + 1}`].width !== width || bounds[`target${index + 1}`].height !== height)) {
+        throw new Error("Expected all three original Skeleton placeholders")
+      }
+      const avatarRadius = await skeleton.first().evaluate((node) => getComputedStyle(node).borderTopLeftRadius)
+      if (!avatarRadius.endsWith("px") || Number.parseFloat(avatarRadius) < 24) {
+        throw new Error(`Expected the generated Nova Skeleton to preserve the circular demo shape: ${avatarRadius}`)
+      }
+      state = {
+        capture: "static-screenshot-with-infinite-animations-disabled",
+        avatarRadius, generatedModuleSha256: generatedSkeletonSha,
+      }
+    }
+    return { bounds, verification: { ...pageState, state } }
+  }
+  const { bounds, verification } = await measure()
+  return {
+    bounds, verification,
+    afterCapture: async () => {
+      const after = await measure()
+      if (JSON.stringify(after) !== JSON.stringify({ bounds, verification })) {
+        throw new Error(`Reference state or layout changed during capture: ${name}`)
+      }
+      return "initial-state-retained"
+    },
+  }
+}
+
 async function captureForms(browser, { viewport, themes, geist, css, script, destination, sourceSha256 }) {
   const captures = []
   for (const [name, fixture] of Object.entries(formCases)) {
@@ -809,7 +930,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             }
             return bytes
           }
-          if (nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails) {
+          if (nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails || nativeContent) {
             page.setDefaultTimeout(10_000)
             const font = await page.evaluate(async () => {
               const faces = await document.fonts.load("14px Geist")
@@ -819,8 +940,9 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             if (!font) throw new Error("The pinned Geist font did not load")
             const prepare = nativeSurfaces ? prepareNativeSurfaces
               : nativeSearch ? prepareNativeSearch : nativeComponents ? prepareNativeComponents : prepareNativeP5
-            const { bounds, verification, afterCapture } = nativeDetails
-              ? await prepareNativeDetails(page, name, theme, insideCanvas)
+            const { bounds, verification, afterCapture } = nativeContent
+              ? await prepareNativeContent(page, name, theme, insideCanvas)
+              : nativeDetails ? await prepareNativeDetails(page, name, theme, insideCanvas)
               : await prepare(page, name, insideCanvas)
             const wrapper = await page.locator("#root").boundingBox()
             if (!insideCanvas(wrapper) || wrapper.width !== fixture.width
@@ -992,6 +1114,22 @@ try {
     throw new Error("The pinned Base Nova preset did not supply the expected Lucide and Geist configuration")
   }
 
+  if (nativeContent) {
+    // The pinned page imports generated styles/base-nova/ui, whose
+    // build-registry.mts applies createStyleMap and transformStyle. For
+    // Skeleton the output is exactly this one cn() class substitution.
+    // The generated byte hash was checked with those pinned upstream transforms.
+    const file = join(work, "ui/skeleton.tsx")
+    const original = await readFile(file, "utf8")
+    const novaStyles = await readFile(join(work, "style-nova.css"), "utf8")
+    const styles = [...novaStyles.matchAll(/^\s*\.cn-skeleton\s*\{\s*@apply ([^;]+);\s*\}\s*$/gm)]
+    if (styles.length !== 1) throw new Error("Missing unique pinned Nova Skeleton style")
+    const generated = original.replace('cn("cn-skeleton animate-pulse", className)',
+      `cn("${styles[0][1]} animate-pulse", className)`)
+    if (hash(generated) !== generatedSkeletonSha) throw new Error("Generated Base Nova Skeleton bytes changed")
+    await writeFile(file, generated)
+  }
+
   await writeFile(join(work, "package.json"), JSON.stringify({ name: "nsh-shadcn-dropdown-reference", private: true, dependencies: installedDependencies }))
   if (lockBytes) await writeFile(join(work, "package-lock.json"), lockBytes)
   run("npm", [publishedLock ? "ci" : "install", "--cache", join(work, "npm-cache"), "--no-audit", "--no-fund"])
@@ -1019,6 +1157,7 @@ try {
   const icons = ["CheckIcon", "ChevronRightIcon", "ChevronDownIcon", "ChevronUpIcon"]
   if (nativeSurfaces) icons.push("XIcon", "CircleCheckIcon", "InfoIcon", "TriangleAlertIcon", "OctagonXIcon", "Loader2Icon")
   if (nativeSearch) icons.push("MinusIcon", "XIcon")
+  if (nativeContent) icons.push("ChevronLeftIcon", "MoreHorizontalIcon")
   await writeFile(join(work, "icon-lucide.tsx"), `
     import { ${icons.join(", ")} } from "lucide-react"
     const icons = { ${icons.join(", ")} }

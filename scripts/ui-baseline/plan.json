@@ -20,6 +20,12 @@
   ],
   "alignment_components": ["button", "tabs", "popover", "dialog", "dropdown-menu", "checkbox", "input", "select", "switch"],
   "alignment_cases": [
+    {"name": "button-group-compact", "component": "button-group", "variant": "default", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "item-outline-initial", "component": "item", "variant": "default", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "label-terms-unchecked", "component": "label", "variant": "default", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "native-select-status-placeholder", "component": "native-select", "variant": "default", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "pagination-page-two", "component": "pagination", "variant": "default", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "skeleton-person-static", "component": "skeleton", "variant": "default", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "alert-destructive", "component": "alert", "variant": "destructive", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "badge-variants", "component": "badge", "variant": "variants", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "breadcrumb-basic", "component": "breadcrumb", "variant": "basic", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},

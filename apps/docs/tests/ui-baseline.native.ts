@@ -16,6 +16,15 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
   "kbd-demo": ["text:⌘", "text:⇧", "text:⌥", "text:⌃", "text:Ctrl", "text:+", "text:B"],
   "separator-demo": ["text:shadcn/ui", "text:The Foundation for your Design System", "id:separator-horizontal",
     "text:A set of beautifully designed components that you can customize, extend, and build on."],
+  "button-group-compact": ["role:button[Archive]", "role:button[Report]", "role:button[Snooze]",
+    "role:button[More Options]"],
+  "item-outline-initial": ["text:Basic Item", "text:A simple item with title and description.",
+    "role:button[Action]", "role:link[Your profile has been verified.]"],
+  "label-terms-unchecked": ["role:checkbox[Accept terms and conditions]", "text:Accept terms and conditions"],
+  "native-select-status-placeholder": ["id:native-select-trigger", "id:native-select-value", "id:native-select-chevron"],
+  "pagination-page-two": ["role:button[Go to previous page]", "role:button[Page 1]", "role:button[Page 2]",
+    "role:button[Page 3]", "role:button[Go to next page]"],
+  "skeleton-person-static": [0, 1, 2].map((index) => `id:skeleton-placeholder >> nth=${index}`),
 };
 
 function hasF32IntersectionRounding(origin: number, size: number) {
@@ -144,6 +153,7 @@ for (const [index, fixture] of cases.entries()) {
         throw new Error(`Invalid component fixture viewport: ${JSON.stringify(viewport)}`);
       }
       const regions: Record<string, typeof viewport> = { viewport };
+      const visibleBounds = [];
       for (const [index, selector] of selectors.entries()) {
         const bounds = app.layout(selector);
         // Only Android Small Card can defer an exact f32 discrepancy to
@@ -157,7 +167,34 @@ for (const [index, fixture] of cases.entries()) {
           || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
           throw new Error(`Expected ${selector} fully visible in the component fixture: ${JSON.stringify({ bounds, viewport })}`);
         }
+        visibleBounds.push(bounds);
         if (cardFrame) regions[detailTargets[index]] = bounds;
+      }
+      if (fixture.state === "button-group-compact") {
+        expect(viewport.width < 640).toBe(true);
+        expect(app.shows(`${root} >> role:button[Go Back]`)).toBe(false);
+        expect(app.shows("role:menu")).toBe(false);
+      } else if (fixture.state === "label-terms-unchecked") {
+        expect(app.accessibility(selectors[0])?.checked).toBe("false");
+      } else if (fixture.state === "native-select-status-placeholder") {
+        expect(app.accessibility(selectors[0])?.expanded).toBe(false);
+        expect(app.enabled(selectors[0])).toBe(true);
+        expect(app.shows(`${root} >> text:Select status`)).toBe(true);
+        expect(app.shows("role:listbox")).toBe(false);
+      } else if (fixture.state === "pagination-page-two") {
+        expect(viewport.width < 640).toBe(true);
+        expect(app.shows(`${root} >> text:Previous`)).toBe(false);
+        expect(app.shows(`${root} >> text:Next`)).toBe(false);
+        expect(app.enabled(selectors[0])).toBe(true);
+        expect(app.enabled(selectors[4])).toBe(true);
+      } else if (fixture.state === "skeleton-person-static") {
+        expect(app.count(`${root} >> id:skeleton-placeholder`)).toBe(3);
+        for (const [index, [width, height]] of [[48, 48], [250, 16], [200, 16]].entries()) {
+          const bounds = visibleBounds[index];
+          if (Math.abs(bounds.width - width) > 0.5 || Math.abs(bounds.height - height) > 0.5) {
+            throw new Error(`Expected complete Skeleton placeholder ${index + 1}: ${JSON.stringify(bounds)}`);
+          }
+        }
       }
       if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
       await app.screenshot(fixture.output);
