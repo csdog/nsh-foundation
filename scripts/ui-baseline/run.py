@@ -719,6 +719,7 @@ def require_mobile_input_focus_ring(raw, paths, *, platform):
 NATIVE_STANDALONE_STATES = {
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
+    "textarea-disabled", "textarea-invalid", "toggle-pressed",
     "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
 }

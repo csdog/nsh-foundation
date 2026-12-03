@@ -61,6 +61,9 @@
     {"name": "select-invalid", "component": "select", "variant": "invalid", "state": "initial", "preview": "Invalid", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "slider-keyboard-value-changed", "component": "slider", "variant": "default", "state": "keyboard-value-changed", "platforms": ["linux", "windows"]},
     {"name": "slider-touch-dragged", "component": "slider", "variant": "default", "state": "touch-dragged", "platforms": ["android", "ios"]},
-    {"name": "slider-disabled", "component": "slider", "variant": "disabled", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]}
+    {"name": "slider-disabled", "component": "slider", "variant": "disabled", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "textarea-disabled", "component": "textarea", "variant": "disabled", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "textarea-invalid", "component": "textarea", "variant": "invalid", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "toggle-pressed", "component": "toggle", "variant": "default", "state": "pressed", "platforms": ["linux", "windows", "android", "ios"]}
   ]
 }
