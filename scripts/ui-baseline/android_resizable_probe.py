@@ -157,6 +157,7 @@ class ResizableProbe:
                     status = runner.wait()
                     if status:
                         raise subprocess.CalledProcessError(status, command)
+                    self.verify_owner()
                 finally:
                     if runner.poll() is None:
                         runner.terminate()
