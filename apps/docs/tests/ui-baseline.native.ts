@@ -33,6 +33,8 @@ for (const [index, fixture] of cases.entries()) {
     const selectAligned = fixture.state === "select-aligned";
     const dialogFocusRestored = fixture.state === "dialog-standalone-focus-restored";
     const standaloneDialog = fixture.state === "dialog-standalone-open" || dialogFocusRestored;
+    const standaloneSubmenu = fixture.state === "dropdown-menu-standalone-submenu";
+    const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu" : undefined;
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
     const linuxInput = fixture.platform === "linux" && inputValidation;
     const iosInput = fixture.platform === "ios" && inputValidation;
@@ -44,16 +46,16 @@ for (const [index, fixture] of cases.entries()) {
     const formState = basicInput || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
-      || standaloneDialog;
+      || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
-      : standaloneDialog ? "../apps/docs/tests/ui-visual-overlays.tsx"
+      : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
-      ...((formState || standaloneDialog) && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
@@ -61,7 +63,8 @@ for (const [index, fixture] of cases.entries()) {
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
-          ...(linuxBasicInput ? { linuxInput: "true" } : {}), ...(standaloneDialog ? { scenario: "dialog" } : {}) } },
+          ...(linuxBasicInput ? { linuxInput: "true" } : {}), ...(overlayScenario ? { scenario: overlayScenario } : {}),
+          ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
     const frame = async (phase: string) => {
@@ -298,6 +301,90 @@ for (const [index, fixture] of cases.entries()) {
       });
       await app.keyboard.press("escape");
       await app.waitFor(list, { state: "gone" });
+      return;
+    }
+    if (standaloneSubmenu) {
+      const root = `id:visual-overlay-dropdown-submenu-${fixture.theme}`;
+      const trigger = `${root} >> role:button[Open]`;
+      const menu = "role:menu";
+      const invite = "role:menuitem[Invite users]";
+      const email = "role:menuitem[Email]";
+      const back = "role:menuitem[Back]";
+      await app.waitFor(trigger);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || (!fixture.mobile && (viewport.width !== formCanvas.width || viewport.height !== formCanvas.height))) {
+        throw new Error(`Unexpected standalone Dropdown Menu viewport: ${JSON.stringify(viewport)}`);
+      }
+      const assertVisible = (selector: string, container = viewport) => {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0
+          || (bounds.clipped && !(fixture.platform === "android" && (hasF32IntersectionRounding(bounds.x, bounds.width)
+            || hasF32IntersectionRounding(bounds.y, bounds.height))))
+          || bounds.x < container.x - intersectionEpsilon || bounds.y < container.y - intersectionEpsilon
+          || bounds.x + bounds.width > container.x + container.width + intersectionEpsilon
+          || bounds.y + bounds.height > container.y + container.height + intersectionEpsilon) {
+          throw new Error(`Expected ${selector} fully visible in the submenu fixture: ${JSON.stringify({ bounds, container })}`);
+        }
+        return bounds;
+      };
+      expect(app.shows(invite)).toBe(false);
+      if (fixture.mobile) {
+        await app.press(trigger);
+        await app.waitFor(invite);
+        await app.press(invite);
+        await app.waitFor(back);
+        await app.waitFor(invite, { state: "gone" });
+      } else {
+        await app.keyboard.press("tab");
+        await app.keyboard.press("down");
+        await app.waitFor(invite);
+        await app.keyboard.press("down");
+        await app.keyboard.press("right");
+      }
+      await app.waitFor(email);
+      await app.wait(settleMs);
+      try {
+        const anchor = assertVisible(trigger);
+        const parent = fixture.mobile ? undefined : assertVisible(`${menu} >> nth=0`);
+        if (parent) {
+          for (const row of ["role:menuitem[Team]", invite, "role:menuitem[New Team]"]) assertVisible(row, parent);
+        }
+        const child = assertVisible(fixture.mobile ? menu : `${menu} >> nth=1`);
+        if (parent && child.x < parent.x + parent.width - intersectionEpsilon) {
+          throw new Error(`The submenu must fit beside the parent menu: ${JSON.stringify({ parent, child })}`);
+        }
+        for (const row of [email, "role:menuitem[Message]", "role:menuitem[More options]", "role:menuitem[Advanced...]"]) {
+          assertVisible(row, child);
+        }
+        if (fixture.mobile) assertVisible(back, child);
+        console.log(`Standalone submenu geometry ${JSON.stringify({ theme: fixture.theme, viewport, anchor, parent, child })}`);
+      } catch (error) {
+        await diagnosticFrame("layout-unverified");
+        throw error;
+      }
+      await app.screenshot(fixture.output);
+      if (fixture.mobile) {
+        await app.press(back);
+        await app.waitFor(email, { state: "gone" });
+        await app.waitFor(invite);
+        await app.press(invite);
+        await app.waitFor(email);
+        await app.press(email);
+      } else {
+        for (const key of ["left", "escape"]) {
+          await app.keyboard.press(key);
+          await app.waitFor(email, { state: "gone" });
+          await app.waitFor(invite);
+          // Reopening with Right alone verifies focus returned to Invite users.
+          await app.keyboard.press("right");
+          await app.waitFor(email);
+        }
+        await app.keyboard.press("enter");
+      }
+      await app.waitFor(invite, { state: "gone" });
+      await app.waitFor(email, { state: "gone" });
+      await app.waitFor(`${root} >> text:Selected in this preview: Email`);
       return;
     }
     if (standaloneDialog) {
