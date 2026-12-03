@@ -1,0 +1,17 @@
+# Simulator window capture calibration
+
+The opt-in workflow exercises the stock macOS 15 runner's capture capability. It uses one iPhone 16 Pro Max on iOS 26.2 and a local Safari page. It builds the ScreenCaptureKit recorder with the runner's selected Xcode and checks the resulting process's existing recording grant before accessing Simulator. If permission is unavailable, the expected runtime is missing, an unrelated Simulator is running, or the device window cannot be identified exactly, the run remains unverified.
+
+The dedicated dispatch uses the existing UI baseline workflow.
+
+```sh
+gh workflow run ui-baseline.yml -R csdog/nsh-foundation \
+  --ref diagnostic-ios-sck-permission-preflight \
+  -f platform=ios -f mode=review -f case=ios-sck-window-calibration
+```
+
+Only the fresh UUID returned by Simulator creation, matched by device type, runtime, device name and account-owned data path, can be booted or deleted. If creation times out before returning a valid new UUID, the workflow leaves cleanup to the ephemeral runner. The window must be the only visible Simulator window and carry the unique calibration device name verbatim. The bundle and PID must match the Simulator from the active Xcode.
+
+The server binds to loopback on an ephemeral port. It releases the page only after the original UUID screenshot and the first complete ScreenCaptureKit buffer both decode as the fresh nonce in the ready state. The page draws 32 numbered canvases using Safari’s frame callbacks. The archive retains the unmodified guest PNG, original active BGRA rows, sample and display timing, calibration interaction receipt, and Simulator creation and cleanup logs. The successful outcome is `calibration-only`. It requires at least 16 consecutive numbered original frames with gaps of at most 35 ms in both recorded clocks. The run produces no Carousel acceptance evidence or baseline assets.
+
+If the managed Mac cannot show a uniquely owned Simulator window, check the window inventory with the compiled recorder’s `--simulator-windows` mode in a session that already has permission. A manual calibration can use an existing owned iPhone 16 Pro Max visible in that session. Serve only this calibration page on loopback, open it with `?run=<eight hex digits>` on that UUID, run the recorder with the exact window ID, owner PID and title, and press the page’s start button after the tool reports ready. Use `verify_calibration.py` against the preserved originals and the two measured grid rectangles. Leave the hosted result unverified if the managed host could not perform those steps.

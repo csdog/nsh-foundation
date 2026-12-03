@@ -22,7 +22,7 @@ def version(command):
     return completed.stdout.strip()
 
 
-def inspect(output, source_sha):
+def inspect(output, source_sha, calibrate=False):
     source = Path(__file__).with_name("CaptureSimulator.swift")
     receipt = {
         "scope": "existing-permission-only",
@@ -46,7 +46,7 @@ def inspect(output, source_sha):
             binary = Path(temporary, "capture-simulator")
             command = ["/usr/bin/xcrun", "swiftc", "-swift-version", "5", "-parse-as-library", "-O",
                        "-target", f"{arch}-apple-macos15.0", str(source)]
-            for framework in ("CoreGraphics", "CoreMedia", "CoreVideo", "CryptoKit", "ScreenCaptureKit"):
+            for framework in ("AppKit", "CoreGraphics", "CoreMedia", "CoreVideo", "CryptoKit", "ScreenCaptureKit"):
                 command.extend(["-framework", framework])
             compiled = run(command + ["-o", str(binary)], 120)
             (output / "compile.log").write_text(compiled.stdout + compiled.stderr)
@@ -58,6 +58,11 @@ def inspect(output, source_sha):
             receipt["preflight_exit"] = result.returncode
             if (result.returncode, result.stdout) == (0, "granted\n"):
                 receipt["status"] = "existing-permission-granted"
+                if calibrate:
+                    completed = run([sys.executable, "-B", str(source.with_name("calibrate.py")),
+                                     str(output / "calibration"), str(binary)], 305)
+                    (output / "calibration.log").write_text(completed.stdout + completed.stderr)
+                    receipt["calibration_exit"] = completed.returncode
             elif (result.returncode, result.stdout) == (3, "denied\n"):
                 receipt["status"] = "existing-permission-denied"
             else:
@@ -69,14 +74,18 @@ def inspect(output, source_sha):
     serialized = json.dumps(receipt, indent=2, sort_keys=True) + "\n"
     (output / "preflight.json").write_text(serialized)
     print(serialized, end="")
-    return 1 if receipt["status"] == "error" else 0
+    return 1 if receipt["status"] == "error" or (
+        calibrate and (receipt["status"] != "existing-permission-granted" or receipt["calibration_exit"] != 0)
+    ) else 0
 
 
 if __name__ == "__main__":
+    if len(sys.argv) < 3 or sys.argv[3:] not in ([], ["--calibrate"]):
+        sys.exit("Use OUTPUT_DIR SOURCE_SHA [--calibrate]")
     output = Path(sys.argv[1])
     source_sha = sys.argv[2]
     if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
         sys.exit("Provide the dispatched source commit")
     os.umask(0o077)
     output.mkdir()
-    sys.exit(inspect(output, source_sha))
+    sys.exit(inspect(output, source_sha, sys.argv[3:] == ["--calibrate"]))

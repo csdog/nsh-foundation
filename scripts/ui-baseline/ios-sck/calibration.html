@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Window capture calibration</title>
+<style>
+  body { margin: 0; padding: 16px; font: 16px system-ui; }
+  canvas { display: block; max-width: 100%; margin-block: 20px; image-rendering: pixelated; outline: 6px solid magenta; }
+  textarea { width: 100%; min-height: 8em; }
+</style>
+<main>
+  <p id="status" role="status"></p>
+  <canvas id="witness" width="320" height="120" aria-label="Calibration identifier and frame counter"></canvas>
+  <button id="start" type="button" disabled>Start 32-frame calibration</button>
+  <label id="receipt-label" hidden>Guest callback receipt
+    <textarea id="receipt" readonly></textarea>
+  </label>
+</main>
+<script>
+  const params = new URLSearchParams(location.search);
+  const nonce = params.get("run") ?? "";
+  const managed = params.get("managed") === "1";
+  const status = document.querySelector("#status");
+  const start = document.querySelector("#start");
+  const receipt = document.querySelector("#receipt");
+  const context = document.querySelector("#witness").getContext("2d", { alpha: false });
+  const frameCount = 32;
+  const callbacks = [];
+
+  if (!/^[a-f0-9]{8}$/.test(nonce)) {
+    status.textContent = "Open with an eight-digit lowercase hexadecimal run identifier.";
+  } else {
+    const nonceBytes = nonce.match(/../g).map((pair) => Number.parseInt(pair, 16));
+    const draw = (frame) => {
+      const code = [0x9d, ...nonceBytes, frame];
+      for (const [row, byte] of code.entries()) {
+        for (let bit = 0; bit < 8; bit++) {
+          const high = (byte & (0x80 >> bit)) !== 0;
+          context.fillStyle = high ? "#fff" : "#000";
+          context.fillRect(bit * 20, row * 20, 20, 20);
+          context.fillStyle = high ? "#000" : "#fff";
+          context.fillRect((bit + 8) * 20, row * 20, 20, 20);
+        }
+      }
+    };
+    draw(0);
+    status.textContent = "Ready " + nonce;
+    start.disabled = false;
+    const begin = () => {
+      start.disabled = true;
+      const next = (timestamp) => {
+        const frame = callbacks.length + 1;
+        draw(frame);
+        callbacks.push({ frame, callback_ms: timestamp, observed_ms: performance.now() });
+        if (frame < frameCount) {
+          requestAnimationFrame(next);
+        } else {
+          // Leave the final numbered pixels on screen as the closing anchor.
+          receipt.value = JSON.stringify({ run: nonce, frameCount, callbacks }, null, 2);
+          document.querySelector("#receipt-label").hidden = false;
+          status.textContent = "Completed " + nonce;
+          if (managed) fetch("/receipt?run=" + nonce, { method: "POST", body: receipt.value });
+        }
+      };
+      requestAnimationFrame(next);
+    };
+    if (managed) {
+      start.disabled = true;
+      const awaitRelease = async () => {
+        try {
+          const response = await fetch("/release?run=" + nonce, { cache: "no-store" });
+          if (response.status === 200) {
+            begin();
+            return;
+          }
+        } catch {}
+        setTimeout(awaitRelease, 30);
+      };
+      requestAnimationFrame(() => requestAnimationFrame(awaitRelease));
+    } else {
+      start.addEventListener("click", begin, { once: true });
+    }
+  }
+</script>
+</html>

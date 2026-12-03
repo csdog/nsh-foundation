@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import CoreMedia
 import CoreVideo
@@ -17,6 +18,8 @@ func require(_ condition: Bool, _ message: String) throws {
 
 let simulatorBundle = "com.apple.iphonesimulator"
 let deviceName = "iPhone 16 Pro Max"
+let managedPrefix = "NSH SCK Calibration "
+let iphoneDeviceType = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
 let sampleLimit = 120
 let byteLimit = 512 * 1024 * 1024
 
@@ -28,8 +31,9 @@ struct Request {
     let title: String
     let run: String
     let output: URL
+    let managed: Bool
 
-    init(_ args: [String]) throws {
+    init(_ args: [String], managed: Bool = false) throws {
         let usage = "CaptureSimulator UUID RUNTIME WINDOW_ID SIMULATOR_PID EXACT_TITLE NONCE OUTPUT_DIR"
         try require(args.count == 7, usage)
         guard let uuid = UUID(uuidString: args[0]),
@@ -46,6 +50,7 @@ struct Request {
         self.pid = pid
         self.title = args[4]
         self.run = args[5]
+        self.managed = managed
         self.output = URL(fileURLWithPath: args[6], isDirectory: true).standardizedFileURL
     }
 }
@@ -104,7 +109,12 @@ func proveSimulator(_ request: Request, stage: String) throws -> String {
     let home = try simctl(["getenv", request.udid, "HOME"], stage + "-home", request.output)
     let guestHome = String(decoding: home, as: UTF8.self).trimmingCharacters(in: .newlines)
     let listedHome = device["dataPath"] as? String
-    try require(runtime == request.runtime && device["name"] as? String == deviceName
+    let expectedName = request.managed ? managedPrefix + request.run : deviceName
+    if request.managed {
+        try require(device["deviceTypeIdentifier"] as? String == iphoneDeviceType && request.title == expectedName,
+                    "Managed calibration window and device name do not match")
+    }
+    try require(runtime == request.runtime && device["name"] as? String == expectedName
                 && device["state"] as? String == "Booted" && device["isAvailable"] as? Bool == true
                 && guestHome == owned.path && listedHome == owned.path
                 && owned.resolvingSymlinksInPath().path == owned.path,
@@ -228,6 +238,26 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
 @main
 struct CaptureSimulator {
+    @MainActor
+    static func simulatorWindows() async throws {
+        try require(CGPreflightScreenCaptureAccess(), "Screen Recording permission is not already available")
+        let applications = NSRunningApplication.runningApplications(withBundleIdentifier: simulatorBundle)
+        let inventory = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let windows = inventory.windows.compactMap { window -> [String: Any]? in
+            guard let owner = window.owningApplication, owner.bundleIdentifier == simulatorBundle else {
+                return nil
+            }
+            return ["id": window.windowID, "pid": owner.processID, "title": window.title ?? "",
+                    "frame": box(window.frame)]
+        }
+        let all = applications.map { application -> [String: Any] in
+            ["pid": application.processIdentifier, "bundle": application.bundleURL?.standardizedFileURL.path ?? ""]
+        }
+        let output = try JSONSerialization.data(withJSONObject: ["applications": all, "windows": windows],
+                                                options: [.sortedKeys])
+        FileHandle.standardOutput.write(output + Data([10]))
+    }
+
     static func main() async {
         if CommandLine.arguments.dropFirst().elementsEqual(["--preflight-only"]) {
             if CGPreflightScreenCaptureAccess() {
@@ -237,7 +267,16 @@ struct CaptureSimulator {
             print("denied")
             exit(3)
         }
-        do { try await capture(Request(Array(CommandLine.arguments.dropFirst()))) }
+        do {
+            let args = Array(CommandLine.arguments.dropFirst())
+            if args == ["--simulator-windows"] {
+                try await simulatorWindows()
+            } else if args.first == "--managed-calibration" {
+                try await capture(Request(Array(args.dropFirst()), managed: true))
+            } else {
+                try await capture(Request(args))
+            }
+        }
         catch {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
             exit(1)
@@ -287,7 +326,7 @@ struct CaptureSimulator {
             try await stream.startCapture()
             began = true
             FileHandle.standardOutput.write(Data("READY — start the already visible calibration now.\n".utf8))
-            try await Task.sleep(nanoseconds: 5_000_000_000)
+            try await Task.sleep(nanoseconds: request.managed ? 1_700_000_000 : 5_000_000_000)
             try await stream.stopCapture()
             began = false
         } catch {

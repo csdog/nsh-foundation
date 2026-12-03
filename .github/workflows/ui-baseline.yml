@@ -46,9 +46,9 @@ jobs:
       github.event_name == 'workflow_dispatch'
       && github.repository == 'csdog/nsh-foundation'
       && github.ref == 'refs/heads/diagnostic-ios-sck-permission-preflight'
-      && inputs.case == 'ios-sck-permission-preflight'
+      && (inputs.case == 'ios-sck-permission-preflight' || inputs.case == 'ios-sck-window-calibration')
     runs-on: macos-15
-    timeout-minutes: 5
+    timeout-minutes: 9
     steps:
       - name: Validate the exact capability-only dispatch
         shell: bash
@@ -64,7 +64,8 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REPOSITORY" != csdog/nsh-foundation ||
                 "$GITHUB_REF" != "$ref" ||
                 "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
-                "$PLATFORM" != ios || "$MODE" != review || "$CASE" != ios-sck-permission-preflight ||
+                "$PLATFORM" != ios || "$MODE" != review ||
+                ( "$CASE" != ios-sck-permission-preflight && "$CASE" != ios-sck-window-calibration" ) ||
                 -n "$COMPONENT" || -n "$DEVICE" || -n "$BASELINE_REVISION" ]]; then
             echo '::error::This probe accepts only its exact iOS review dispatch with no overrides.'
             exit 1
@@ -76,14 +77,25 @@ jobs:
       - name: Compile the recorder and check its existing permission
         id: sck-probe
         shell: bash
+        env:
+          SCK_CASE: ${{ inputs.case }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          python3 -B scripts/ui-baseline/ios-sck/preflight.py "$RUNNER_TEMP/ios-sck-preflight" "$GITHUB_SHA"
+          python=python3
+          args=()
+          if [[ "$SCK_CASE" == ios-sck-window-calibration ]]; then
+            python3 -m venv "$RUNNER_TEMP/ios-sck-python"
+            python="$RUNNER_TEMP/ios-sck-python/bin/python"
+            "$python" -m pip --disable-pip-version-check --timeout 8 --retries 0 install --only-binary :all: Pillow==11.3.0
+            args+=(--calibrate)
+          fi
+          "$python" -B scripts/ui-baseline/ios-sck/preflight.py "$RUNNER_TEMP/ios-sck-preflight" "$GITHUB_SHA" "${args[@]}"
       - name: Preserve capability receipt and build log
         if: always() && (steps.sck-probe.outcome == 'success' || steps.sck-probe.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
-          name: ios-sck-permission-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.case }}-${{ github.run_id }}-${{ github.run_attempt }}
+          compression-level: 1
           path: ${{ runner.temp }}/ios-sck-preflight/
           if-no-files-found: error
           retention-days: 7
@@ -172,7 +184,7 @@ jobs:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/diagnostic-ios-sck-permission-preflight'
-      || inputs.case == 'ios-sck-permission-preflight'))
+      || inputs.case == 'ios-sck-permission-preflight' || inputs.case == 'ios-sck-window-calibration'))
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference'))
     runs-on: ubuntu-24.04
