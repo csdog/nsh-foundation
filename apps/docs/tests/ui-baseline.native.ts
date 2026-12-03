@@ -107,6 +107,12 @@ for (const [index, fixture] of cases.entries()) {
     if (androidComboboxClipProof) {
       console.log(`Android Combobox trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
     }
+    const traceAndroidCard = traceAndroidMountStates.includes(fixture.state)
+      && fixture.platform === "android" && fixture.state === "card-small";
+    const cardFrame = traceAndroidCard ? {
+      case: fixture.name, output: fixture.output, theme: fixture.theme, phase: fixture.output.split("/").at(-2),
+    } : undefined;
+    if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture || detailTargets) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
@@ -137,17 +143,25 @@ for (const [index, fixture] of cases.entries()) {
           || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
         throw new Error(`Invalid component fixture viewport: ${JSON.stringify(viewport)}`);
       }
-      for (const selector of selectors) {
+      const regions: Record<string, typeof viewport> = { viewport };
+      for (const [index, selector] of selectors.entries()) {
         const bounds = app.layout(selector);
-        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+        // Only Android Small Card can defer an exact f32 discrepancy to
+        // the report's full mounted rounded-clip proof.
+        const awaitingProof = cardFrame && bounds?.clipped
+          && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height));
+        if (!bounds || bounds.hidden || (bounds.clipped && !awaitingProof) || bounds.width <= 0 || bounds.height <= 0
           || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
           || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
           || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
           throw new Error(`Expected ${selector} fully visible in the component fixture: ${JSON.stringify({ bounds, viewport })}`);
         }
+        if (cardFrame) regions[detailTargets[index]] = bounds;
       }
+      if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
       await app.screenshot(fixture.output);
+      if (cardFrame) console.log(`Android Card trace saved frame ${JSON.stringify(cardFrame)}`);
       return;
     }
     if (accordionFixture) {

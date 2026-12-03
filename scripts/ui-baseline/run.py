@@ -30,6 +30,7 @@ from xml.etree import ElementTree
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
 from baseline_layout import static_baseline_paths
+from card_clip_proof import require_card_original_frame
 from collapsible_clip_trace import require_original_frame_regions
 from combobox_clip_trace import require_original_frame as require_combobox_original_frame
 from report import write_report
@@ -430,6 +431,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         selected_fixture_states = {fixture["state"] for fixture in fixtures}
         if "collapsible-open" in selected_fixture_states:
             trace_android_mount_states.append("collapsible-open")
+        if "card-small" in selected_fixture_states:
+            trace_android_mount_states.append("card-small")
         if trace_android_combobox and "combobox-filtered" in selected_fixture_states:
             trace_android_mount_states.append("combobox-filtered")
     config = folder / "ui-baseline-cases.ts"
@@ -878,6 +881,9 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                 for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
                     regions = require_original_frame_regions(log, frame, theme) if platform == "android" else None
                     require_collapsible_title_foreground(frame, log, theme, trace_regions=regions)
+            if platform == "android" and case.state == "card-small":
+                for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
+                    require_card_original_frame(output / "capture.log", frame, theme)
             if trace_android_combobox and case.state == "combobox-filtered":
                 for frame in (actual, repeat) if mode == "review" else (actual,):
                     require_combobox_original_frame(output / "capture.log", frame, theme)
