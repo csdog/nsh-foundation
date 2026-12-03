@@ -1,0 +1,113 @@
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from android_host_webm_probe import analyze, BOOT_PATH, GEOMETRY, PNG_HEADER, probe
+from android_input_snapshot import MANAGED
+
+
+BOOT = b"00000000-0000-4000-8000-000000000001\n"
+PNG = PNG_HEADER + struct.pack(">II", *GEOMETRY)
+
+
+class AndroidHostWebmProbeTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.output = Path(temp.name) / "host-webm"
+        self.calls = []
+        self.settings = (0, b"Status: ok\nActivity: com.android.settings/.Settings\n", b"")
+        self.stop = (0, b"OK\r\n", b"")
+        self.geometry = GEOMETRY
+
+    def invoke(self):
+        def subprocess_run(command, *, cwd, capture_output, timeout):
+            self.assertEqual(cwd, self.output)
+            self.assertEqual(list(command[:3]), MANAGED)
+            args = tuple(command[3:])
+            self.calls.append(args)
+            if args[:3] == ("emu", "screenrecord", "start"):
+                self.assertEqual(args[3:], ("--size", "1080x2400", "--fps", "60", "--time-limit", "12",
+                                            str(self.output / "original.webm")))
+                response = (0, b"OK\r\n", b"")
+            elif args == ("exec-out", "screencap", "-p"):
+                response = (0, PNG_HEADER + struct.pack(">II", *self.geometry) + bytes([len(self.calls)]), b"")
+            else:
+                response = {
+                    ("emu", "avd", "name"): (0, b"nsh-baseline\r\nOK\r\n", b""),
+                    ("shell", "getprop", "ro.build.version.sdk"): (0, b"35\n", b""),
+                    ("shell", "cat", BOOT_PATH): (0, BOOT, b""),
+                    ("emu", "help", "screenrecord", "start"): (0, b"--size --fps --time-limit .webm\r\nOK\r\n", b""),
+                    ("shell", "input", "keyevent", "KEYCODE_HOME"): (0, b"", b""),
+                    ("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS", "-p", "com.android.settings"): self.settings,
+                    ("emu", "screenrecord", "stop"): self.stop,
+                }[args]
+            return subprocess.CompletedProcess(command, *response)
+
+        with (patch("android_host_webm_probe.subprocess.run", side_effect=subprocess_run),
+              patch("android_host_webm_probe.managed_process", return_value={"pid": 125}),
+              patch("android_host_webm_probe.time.sleep"),
+              patch("android_host_webm_probe.analyze", return_value={"substantial_changes": 1})):
+            return probe(self.output, self.output / "unused.pid", "test-source")
+
+    def test_console_start_and_stop_bracket_stock_settings(self):
+        receipt = self.invoke()
+        self.assertEqual(receipt["status"], "host-webm-capability-verified")
+        self.assertLess(self.calls.index(("shell", "input", "keyevent", "KEYCODE_HOME")),
+                        next(i for i, args in enumerate(self.calls) if args[:3] == ("emu", "screenrecord", "start")))
+        self.assertEqual(self.calls[-3], ("emu", "screenrecord", "stop"))
+        self.assertTrue((self.output / "before.png").read_bytes().startswith(PNG))
+        self.assertNotEqual(receipt["after_png_sha256"], receipt["before_png_sha256"])
+
+    def test_failed_activity_still_stops_owned_capture(self):
+        self.settings = (1, b"", b"synthetic activity failure\n")
+        self.assertEqual(self.invoke()["status"], "unverified")
+        self.assertEqual(self.calls[-1], ("emu", "screenrecord", "stop"))
+        self.assertEqual((self.output / "settings.stderr").read_bytes(), b"synthetic activity failure\n")
+
+    def test_already_stopped_is_not_an_explicit_finalization_receipt(self):
+        self.stop = (0, b"OK: recording is already stopped.\r\nOK\r\n", b"")
+        receipt = self.invoke()
+        self.assertEqual(receipt["status"], "unverified")
+        self.assertNotIn("video", receipt)
+
+    def test_wrong_display_geometry_never_starts(self):
+        self.geometry = (660, 1466)
+        self.assertEqual(self.invoke()["status"], "unverified")
+        self.assertFalse(any(args[:3] == ("emu", "screenrecord", "start") for args in self.calls))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg tools required")
+class AndroidHostWebmAnalysisTest(unittest.TestCase):
+    def test_original_full_size_pts_and_repeats_are_preserved(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            original = folder / "original.webm"
+            result = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=1080x2400:r=10:d=0.4",
+                                     "-f", "lavfi", "-i", "color=white:s=1080x2400:r=10:d=0.4",
+                                     "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0",
+                                     "-c:v", "libvpx-vp9", "-deadline", "realtime", str(original)],
+                                    capture_output=True, timeout=15)
+            if "Unknown encoder" in result.stderr.decode():
+                self.skipTest("FFmpeg lacks the local synthetic VP9 fixture encoder")
+            result.check_returncode()
+            raw = original.read_bytes()
+
+            def run(_name, *args, **options):
+                return subprocess.check_output(args, cwd=folder, **options)
+
+            fields = analyze(folder, run)
+            self.assertEqual(original.read_bytes(), raw)
+            self.assertEqual(fields["frames"], 8)
+            self.assertEqual(fields["exact_repeats"], 6)
+            self.assertEqual(fields["substantial_changes"], 1)
+            self.assertEqual(fields["largest_pts_gap_ms"], 100)
+            self.assertTrue((folder / "frames.csv").read_text().endswith(",exact-repeat\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

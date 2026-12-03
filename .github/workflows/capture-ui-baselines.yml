@@ -38,15 +38,18 @@ jobs:
   baseline:
     env:
       SHEET_ADB_PREFLIGHT: ${{ github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' }}
+      SHEET_HOST_WEBM: ${{ github.ref == 'refs/heads/baseline-mobile-sheet-host-webm' }}
       SHEET_SCHED_4VCPU: >-
         ${{ (github.ref == 'refs/heads/baseline-mobile-sheet-sched-4vcpu' ||
-             github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight') && inputs.case == 'sheet-mobile-render-trace' }}
+             github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' ||
+             github.ref == 'refs/heads/baseline-mobile-sheet-host-webm') && inputs.case == 'sheet-mobile-render-trace' }}
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     # The explicit Sheet pilot has a 48-minute cold-ready bound plus serial
     # recording, finalization and offline analysis. Leave time for setup and upload.
     timeout-minutes: >-
-      ${{ github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' && 15 ||
+      ${{ (github.ref == 'refs/heads/baseline-mobile-sheet-adb-preflight' ||
+           github.ref == 'refs/heads/baseline-mobile-sheet-host-webm') && 15 ||
           ((inputs.platform == 'windows' ||
            (github.event_name == 'workflow_dispatch' && github.event.inputs.platform == 'android' &&
             github.event.inputs.mode == 'motion' && github.event.inputs.case == inputs.case &&
@@ -55,7 +58,7 @@ jobs:
           && 75 || 45) }}
     steps:
       - name: Validate managed Android Sheet renderer dispatch
-        if: inputs.case == 'sheet-mobile-render-trace' || env.SHEET_ADB_PREFLIGHT == 'true'
+        if: inputs.case == 'sheet-mobile-render-trace' || env.SHEET_ADB_PREFLIGHT == 'true' || env.SHEET_HOST_WEBM == 'true'
         shell: bash
         env:
           CAPTURE_PLATFORM: ${{ inputs.platform }}
@@ -146,25 +149,25 @@ jobs:
           [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || exit 1
           echo "BASELINE_SHA=$pin" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
-        if: inputs.mode != 'visual-fixture' && env.SHEET_ADB_PREFLIGHT != 'true'
+        if: inputs.mode != 'visual-fixture' && env.SHEET_ADB_PREFLIGHT != 'true' && env.SHEET_HOST_WEBM != 'true'
         with:
           repository: csdog/nsh-foundation-baselines
           ref: ${{ env.BASELINE_SHA }}
           path: baselines
           persist-credentials: false
       - name: Check out the pinned public shadcn references
-        if: inputs.mode != 'visual-fixture' && env.SHEET_ADB_PREFLIGHT != 'true'
+        if: inputs.mode != 'visual-fixture' && env.SHEET_ADB_PREFLIGHT != 'true' && env.SHEET_HOST_WEBM != 'true'
         shell: bash
         working-directory: baselines
         run: git submodule update --init --depth 1
       - uses: actions/setup-python@v5
-        if: inputs.platform != 'linux' && env.SHEET_ADB_PREFLIGHT != 'true'
+        if: inputs.platform != 'linux' && env.SHEET_ADB_PREFLIGHT != 'true' && env.SHEET_HOST_WEBM != 'true'
         with:
           python-version: '3.12'
-      - if: env.SHEET_ADB_PREFLIGHT != 'true'
+      - if: env.SHEET_ADB_PREFLIGHT != 'true' && env.SHEET_HOST_WEBM != 'true'
         run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
       - name: Install the pinned Native Shell distribution
-        if: inputs.platform != 'windows' && env.SHEET_ADB_PREFLIGHT != 'true'
+        if: inputs.platform != 'windows' && env.SHEET_ADB_PREFLIGHT != 'true' && env.SHEET_HOST_WEBM != 'true'
         shell: bash
         run: |
           release="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
@@ -240,7 +243,11 @@ jobs:
         run: |
           image='system-images;android-35;google_apis;x86_64'
           ndk='27.3.13750724'
-          if [[ "$SHEET_ADB_PREFLIGHT" == true ]]; then
+          if [[ "$SHEET_HOST_WEBM" == true ]]; then
+            command -v ffmpeg
+            command -v ffprobe
+          fi
+          if [[ "$SHEET_ADB_PREFLIGHT" == true || "$SHEET_HOST_WEBM" == true ]]; then
             sdkmanager --install emulator "$image"
           else
             sdkmanager --install 'platforms;android-35' 'build-tools;35.0.1' "ndk;$ndk" emulator "$image"
@@ -258,7 +265,7 @@ jobs:
             bash source/scripts/ui-baseline/boot-android.sh
           fi
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          if [[ "$SHEET_ADB_PREFLIGHT" != true ]]; then
+          if [[ "$SHEET_ADB_PREFLIGHT" != true && "$SHEET_HOST_WEBM" != true ]]; then
             echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
           fi
       - name: Probe stock Android shell and InputDispatcher transport without an app
@@ -269,6 +276,20 @@ jobs:
         run: |
           python3 -B scripts/ui-baseline/android_sheet_adb_preflight.py \
             --source-sha "$GITHUB_SHA" --output target/ui-motion/android/adb-preflight
+      - name: Probe native-size host WebM on the stock Android emulator
+        if: env.SHEET_HOST_WEBM == 'true'
+        timeout-minutes: 2
+        shell: bash
+        working-directory: source
+        run: |
+          result=0
+          output=target/ui-motion/android/host-webm
+          python3 -B scripts/ui-baseline/android_host_webm_probe.py \
+            --pid-file "$RUNNER_TEMP/nsh-emulator.pid" --source-sha "$GITHUB_SHA" --output "$output" || result=$?
+          if [[ -f "$RUNNER_TEMP/nsh-emulator.log" ]]; then
+            cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/emulator.log
+          fi
+          exit "$result"
       - name: Prepare the iOS simulator toolchain
         if: inputs.platform == 'ios'
         run: |
@@ -336,7 +357,7 @@ jobs:
           fi
           python scripts/ui-baseline/run.py "${args[@]}"
       - name: Capture motion evidence
-        if: inputs.mode == 'motion' && env.SHEET_ADB_PREFLIGHT != 'true'
+        if: inputs.mode == 'motion' && env.SHEET_ADB_PREFLIGHT != 'true' && env.SHEET_HOST_WEBM != 'true'
         shell: bash
         working-directory: source
         env:
