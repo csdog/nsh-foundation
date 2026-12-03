@@ -29,6 +29,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      ios_standalone_sheet:
+        description: Review the isolated iOS Sheet opening and closing on the dedicated branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,6 +53,27 @@ jobs:
       cases: ${{ steps.plan.outputs.cases }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the standalone iOS Sheet review dispatch
+        if: inputs.ios_standalone_sheet || github.ref == 'refs/heads/baseline-ios-sheet-standalone-proof'
+        shell: bash
+        env:
+          STANDALONE: ${{ inputs.ios_standalone_sheet }}
+          HOST: ${{ runner.environment }}
+          MODE: ${{ inputs.mode }}
+          PLATFORM: ${{ inputs.platform }}
+          COMPONENT: ${{ inputs.component }}
+          BASELINE: ${{ inputs.baseline_revision }}
+        run: |
+          ref=refs/heads/baseline-ios-sheet-standalone-proof
+          if [[ "$GITHUB_REPOSITORY" != csdog/nsh-foundation || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_EVENT_NAME" != workflow_dispatch || "$HOST" != github-hosted ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/animation-baselines.yml@$ref" ||
+                "$STANDALONE" != true || "$MODE" != review || "$PLATFORM" != ios ||
+                "$COMPONENT" != sheet,sheet-close || ! "$BASELINE" =~ ^[0-9a-f]{40}$ ||
+                ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Use the designated hosted standalone iOS Sheet review with a full approved baseline revision.'
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
@@ -81,6 +106,7 @@ jobs:
       mode: motion
       case: ${{ matrix.selection }}
       artifact_name: ${{ format('{0}-motion-report-{1}', matrix.tag, matrix.capture) }}
+      ios_standalone_sheet: ${{ inputs.ios_standalone_sheet || false }}
 
   compare:
     needs: [plan, capture]
@@ -120,14 +146,44 @@ jobs:
           MODE: ${{ needs.plan.outputs.mode }}
           PLATFORM: ${{ matrix.platform }}
           COMPONENT: ${{ matrix.selection }}
+          STANDALONE: ${{ inputs.ios_standalone_sheet }}
+          SOURCE_SHA: ${{ needs.plan.outputs.source }}
+          CAPTURE_RESULT: ${{ needs.capture.result }}
+        shell: bash
         run: |
           reference="baseline/animations/$PLATFORM"
           candidate=first
           if [[ "$MODE" != verify ]]; then reference=first; candidate=repeat; fi
+          if [[ "$STANDALONE" == true ]]; then
+            [[ "$CAPTURE_RESULT" == success && "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+            reference=first/standalone-sheet/ios
+            candidate=repeat/standalone-sheet/ios
+            PYTHONPATH=scripts/ui-baseline python -B - "$SOURCE_SHA" "$reference" "$candidate" <<'PYCODE'
+          import json
+          from pathlib import Path
+          import sys
+
+          from native_motion import STANDALONE_SHEET_CASES, passing_motion_junit
+
+          source, *roots = sys.argv[1:]
+          cases = {key: value[1] for key, value in STANDALONE_SHEET_CASES.items()}
+          expected = {"source": source, "fixture": "sheet-motion", "platform": "ios",
+                      "device": "iPhone 16 Pro Max", "theme": "light", "cases": cases}
+          for path in map(Path, roots):
+              if json.loads((path / "capture-plan.json").read_text()) != expected:
+                  raise SystemExit(f"{path}: standalone capture plan differs from the review scope")
+              if not passing_motion_junit(path / "native-test.xml", cases):
+                  raise SystemExit(f"{path}: expected two passing native Sheet tests")
+              for case in cases:
+                  for name in ("gesture.mov", "frame-times.csv", "sheet-timing.csv"):
+                      if not (path / case / name).stat().st_size:
+                          raise SystemExit(f"{path}/{case}: missing original {name}")
+          PYCODE
+          fi
           python scripts/ui-baseline/animation.py compare --platform "$PLATFORM" --component "$COMPONENT" \
             --reference "$reference" --candidate "$candidate" --output comparison
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ failure() || (!cancelled() && inputs.ios_standalone_sheet) }}
         with:
           name: ${{ format('{0}-animation-diffs', matrix.tag) }}
           path: comparison

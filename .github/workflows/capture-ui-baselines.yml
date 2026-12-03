@@ -25,6 +25,9 @@ on:
         type: string
       artifact_name:
         type: string
+      ios_standalone_sheet:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +43,41 @@ jobs:
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
+      - name: Validate the standalone iOS Sheet capture before simulator setup
+        if: inputs.ios_standalone_sheet || github.ref == 'refs/heads/baseline-ios-sheet-standalone-proof'
+        shell: bash
+        env:
+          STANDALONE: ${{ inputs.ios_standalone_sheet }}
+          DISPATCH_STANDALONE: ${{ github.event.inputs.ios_standalone_sheet }}
+          HOST: ${{ runner.environment }}
+          DISPATCH_MODE: ${{ github.event.inputs.mode }}
+          DISPATCH_PLATFORM: ${{ github.event.inputs.platform }}
+          DISPATCH_COMPONENT: ${{ github.event.inputs.component }}
+          DISPATCH_BASELINE: ${{ github.event.inputs.baseline_revision }}
+          CAPTURE_CASE: ${{ inputs.case }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+          CAPTURE_BASELINE: ${{ inputs.baseline_revision }}
+          CAPTURE_COMPONENT: ${{ inputs.component }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_SUFFIX: ${{ inputs.artifact_suffix }}
+          CAPTURE_ARTIFACT: ${{ inputs.artifact_name }}
+        run: |
+          ref=refs/heads/baseline-ios-sheet-standalone-proof
+          if [[ "$GITHUB_REPOSITORY" != csdog/nsh-foundation || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_EVENT_NAME" != workflow_dispatch || "$HOST" != github-hosted ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/animation-baselines.yml@$ref" ||
+                "$STANDALONE" != true || "$DISPATCH_STANDALONE" != true || "$DISPATCH_MODE" != review ||
+                "$DISPATCH_PLATFORM" != ios || "$DISPATCH_COMPONENT" != sheet,sheet-close ||
+                "$CAPTURE_CASE" != sheet,sheet-close || "$CAPTURE_MODE" != motion || "$CAPTURE_PLATFORM" != ios ||
+                "$CAPTURE_SOURCE" != "$GITHUB_SHA" || ! "$CAPTURE_SOURCE" =~ ^[0-9a-f]{40}$ ||
+                ! "$DISPATCH_BASELINE" =~ ^[0-9a-f]{40}$ || "$CAPTURE_BASELINE" != "$DISPATCH_BASELINE" ||
+                -n "$CAPTURE_COMPONENT" || -n "$CAPTURE_DEVICE" || -n "$CAPTURE_SUFFIX" ||
+                ! "$CAPTURE_ARTIFACT" =~ ^ios-sheet,sheet-close-motion-report-(first|repeat)$ ]]; then
+            echo '::error::The standalone iOS Sheet capture requires the exact designated hosted review.'
+            exit 1
+          fi
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
         shell: bash
@@ -122,6 +160,17 @@ jobs:
           ref: ${{ env.BASELINE_SHA }}
           path: baselines
           persist-credentials: false
+      - name: Verify the standalone iOS Sheet source and reviewed baseline
+        if: inputs.ios_standalone_sheet
+        shell: bash
+        run: |
+          [[ "$(git -C source rev-parse HEAD)" == "$GITHUB_SHA" &&
+             "$(git -C baselines rev-parse HEAD)" == "$BASELINE_SHA" ]]
+          history=()
+          if [[ "$(git -C baselines rev-parse --is-shallow-repository)" == true ]]; then history+=(--unshallow); fi
+          git -C baselines fetch --quiet --no-tags --no-recurse-submodules --filter=blob:none "${history[@]}" \
+            https://github.com/csdog/nsh-foundation-baselines.git +refs/heads/main:refs/remotes/origin/main
+          git -C baselines merge-base --is-ancestor "$BASELINE_SHA" refs/remotes/origin/main
       - name: Check out the pinned public shadcn references
         if: inputs.mode != 'visual-fixture'
         shell: bash
@@ -378,6 +427,7 @@ jobs:
           MOTION_REQUEST_BASELINE: ${{ github.event.inputs.baseline_revision }}
           MOTION_RESOLVED_BASELINE: ${{ inputs.baseline_revision }}
           MOTION_DEVICE: ${{ inputs.device }}
+          IOS_STANDALONE_SHEET: ${{ inputs.ios_standalone_sheet }}
         run: |
           args=()
           if [[ -n "$MOTION_CASE" ]]; then args+=(--case "$MOTION_CASE"); fi
@@ -525,6 +575,10 @@ jobs:
                 brew install ffmpeg
               fi
               device="${MOTION_DEVICE:-iPhone 16 Pro Max}"
+              if [[ "$IOS_STANDALONE_SHEET" == true ]]; then
+                exec python -B scripts/ui-baseline/native_motion.py --platform ios --device "$device" \
+                  --standalone-sheet "${args[@]}"
+              fi
               result=0
               python scripts/ui-baseline/native_motion.py --platform ios --device "$device" "${args[@]}" || result=$?
               if [[ "$result" == 75 ]]; then
@@ -540,7 +594,14 @@ jobs:
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
+        if: ${{ !cancelled() && inputs.ios_standalone_sheet }}
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: source/target/ui-motion/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && !inputs.ios_standalone_sheet && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
         with:
           name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
