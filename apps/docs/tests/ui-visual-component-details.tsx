@@ -1,7 +1,7 @@
 import { colorScheme, host, mount, setColorScheme, View } from "nsh";
 import {
-  ButtonGroupExample, GalleryVariant, ItemExample, KbdExample, LabelExample, NativeSelectExample,
-  PaginationExample, SeparatorExample, SkeletonExample,
+  ButtonGroupExample, ChartExample, DirectionExample, GalleryVariant, ItemExample, KbdExample, LabelExample,
+  NativeSelectExample, PaginationExample, SeparatorExample, SkeletonExample,
 } from "nsh-foundation/native";
 
 const examples = {
@@ -17,6 +17,10 @@ const examples = {
   "native-select-status-placeholder": () => <NativeSelectExample />,
   "pagination-page-two": () => <PaginationExample />,
   "skeleton-person-static": () => <SkeletonExample />,
+  "chart-mobile-series": () => <ChartExample />,
+  "direction-arabic-rtl": () => <DirectionExample />,
+  "message-scroller-opening-start": () => <GalleryVariant variant="variant_message_scroller_opening_saved_threads" />,
+  "questionnaire-multiple-selected": () => <GalleryVariant variant="variant_questionnaire_multiple_selection" />,
 };
 
 const state = host.params.state as keyof typeof examples;

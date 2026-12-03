@@ -3,6 +3,19 @@ import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from 
 
 const formCanvas = { width: 384, height: 480 };
 const intersectionEpsilon = 0.001;
+const questionnaireChoices = ["Relevant source files", "Existing tests", "Architecture documentation", "Recent commit history"]
+  .map((label) => `role:checkbox[${label}]`);
+
+const interactiveComponentDetails: Readonly<Record<string, readonly string[]>> = {
+  "chart-mobile-series": ["text:Bar Chart - Interactive", "role:button[Desktop]", "role:button[Mobile]",
+    "label:Daily page views"],
+  "direction-arabic-rtl": ["role:button[English]", "role:button[العربية]", "text:Current direction: rtl",
+    "text:تسجيل الدخول إلى حسابك", "id:card-rtl-sign-up"],
+  "message-scroller-opening-start": ["text:Opening Position", "id:message-scroller-viewport",
+    "role:button[start]", "role:button[end]", "role:button[last-anchor]"],
+  "questionnaire-multiple-selected": ["role:progressbar[Questionnaire progress]", "id:questionnaire-item",
+    ...questionnaireChoices, "role:button[Share context]"],
+};
 
 const componentDetails: Readonly<Record<string, readonly string[]>> = {
   "alert-destructive": ["text:Payment failed",
@@ -25,7 +38,88 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
   "pagination-page-two": ["role:button[Go to previous page]", "role:button[Page 1]", "role:button[Page 2]",
     "role:button[Page 3]", "role:button[Go to next page]"],
   "skeleton-person-static": [0, 1, 2].map((index) => `id:skeleton-placeholder >> nth=${index}`),
+  ...interactiveComponentDetails,
 };
+
+async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>>, state: string, root: string) {
+  switch (state) {
+    case "chart-mobile-series": {
+      const desktop = `${root} >> role:button[Desktop]`;
+      const mobile = `${root} >> role:button[Mobile]`;
+      await app.waitFor(desktop);
+      await app.waitFor(mobile);
+      await app.waitUntil(() => app.accessibility(desktop)?.selected === true);
+      expect(app.accessibility(mobile)?.selected).toBe(false);
+      await app.press(mobile);
+      await app.waitUntil(() => app.accessibility(desktop)?.selected === false
+        && app.accessibility(mobile)?.selected === true);
+      return;
+    }
+    case "direction-arabic-rtl": {
+      const english = `${root} >> role:button[English]`;
+      const arabic = `${root} >> role:button[العربية]`;
+      const card = `${root} >> id:card-rtl`;
+      const action = `${card} >> id:card-rtl-sign-up`;
+      const actionOn = (side: "left" | "right") => {
+        const surface = app.layout(card);
+        const button = app.layout(action);
+        if (!surface || !button || surface.width <= 0 || button.width <= 0) {
+          return false;
+        }
+        const midpoint = surface.x + surface.width / 2;
+        const center = button.x + button.width / 2;
+        return side === "left" ? center < midpoint : center > midpoint;
+      };
+      await app.waitUntil(() => app.accessibility(arabic)?.selected === true);
+      await app.press(english);
+      await app.waitFor(`${root} >> text:Current direction: ltr`);
+      await app.waitFor(`${card} >> text:Login to your account`);
+      expect(app.accessibility(english)?.selected).toBe(true);
+      await app.waitUntil(() => actionOn("right"));
+      await app.press(arabic);
+      await app.waitFor(`${root} >> text:Current direction: rtl`);
+      await app.waitFor(`${card} >> text:تسجيل الدخول إلى حسابك`);
+      expect(app.accessibility(arabic)?.selected).toBe(true);
+      await app.waitUntil(() => actionOn("left"));
+      return;
+    }
+    case "message-scroller-opening-start": {
+      const viewport = `${root} >> id:message-scroller-viewport`;
+      const first = `${viewport} >> text:We're seeing activation dip after workspace creation. Can you help me find the likely step?`;
+      const last = `${viewport} >> text:What's the risk if we delay the invite prompt?`;
+      const start = `${root} >> role:button[start]`;
+      const lastAnchor = `${root} >> role:button[last-anchor]`;
+      const fullyVisible = (selector: string) => {
+        const row = app.layout(selector);
+        const port = app.layout(viewport);
+        return Boolean(row && port && !row.hidden && !row.clipped && row.width > 0 && row.height > 0
+          && row.y >= port.y - 0.5 && row.y + row.height <= port.y + port.height + 0.5);
+      };
+      await app.waitFor(viewport);
+      await app.waitUntil(() => fullyVisible(last) && !fullyVisible(first));
+      expect(app.accessibility(lastAnchor)?.pressed).toBe("true");
+      await app.press(start);
+      await app.waitUntil(() => app.accessibility(start)?.pressed === "true"
+        && fullyVisible(first) && !fullyVisible(last));
+      expect(app.accessibility(lastAnchor)?.pressed).toBe("false");
+      return;
+    }
+    case "questionnaire-multiple-selected": {
+      const choices = questionnaireChoices.map((choice) => `${root} >> ${choice}`);
+      for (const choice of choices) {
+        await app.waitFor(choice);
+        expect(app.accessibility(choice)?.checked).toBe("false");
+      }
+      for (const choice of choices.slice(1, 3)) {
+        await app.press(choice);
+        await app.waitUntil(() => app.accessibility(choice)?.checked === "true");
+      }
+      expect(choices.map((choice) => app.accessibility(choice)?.checked)).toEqual(["false", "true", "true", "false"]);
+      expect(app.enabled(`${root} >> role:button[Share context]`)).toBe(true);
+      expect(app.shows(`${root} >> id:questionnaire-response`)).toBe(false);
+    }
+  }
+}
 
 function hasF32IntersectionRounding(origin: number, size: number) {
   const reconstructed = Math.fround(Math.fround(origin + size) - origin);
@@ -140,6 +234,9 @@ for (const [index, fixture] of cases.entries()) {
     if (detailTargets) {
       const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
       await app.waitFor(root);
+      if (Object.hasOwn(interactiveComponentDetails, fixture.state)) {
+        await interactWithComponentDetails(app, fixture.state, root);
+      }
       if (!fixture.mobile) await app.hover(`${root} >> id:visual-details-pointer-corner`);
       const selectors = detailTargets.map((target) => `${root} >> ${target}`);
       for (const selector of selectors) await app.waitFor(selector);
