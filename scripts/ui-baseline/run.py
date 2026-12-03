@@ -408,7 +408,7 @@ def steady_windows_caret():
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None):
+                   window_size=None, command_runner=None, android_combobox_clip_trace=False):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -430,7 +430,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const cases = {json.dumps(fixtures)};\n"
         f"export const windowSize = {json.dumps(window_size)};\n"
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
-        f"export const settleMs = {3000 if platform == 'android' else 1200};\n",
+        f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
+        f"export const androidComboboxClipTrace = {json.dumps(android_combobox_clip_trace)};\n",
         encoding="utf-8",
     )
     entry = folder / "ui-baseline-native.test.ts"
@@ -441,6 +442,9 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         command += ["--device", device]
     if junit is not None:
         command += ["--junit", str(junit)]
+    if android_combobox_clip_trace:
+        (captures[0][3].parents[1] / "diagnostic").mkdir(exist_ok=True)
+        command.append("--trace")
     environment = os.environ.copy()
     if platform == "linux":
         environment.update(
@@ -903,6 +907,8 @@ def main():
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
+    parser.add_argument("--android-combobox-clip-trace", action="store_true",
+                        help="Record diagnosis of Android Combobox native clipping without approving any baseline")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -910,6 +916,13 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
+    if args.android_combobox_clip_trace and (
+        (args.mode, args.platform, args.case, args.component, args.device)
+        != ("review", "android", ["combobox-filtered"], None, "emulator-5554")
+        or args.android_slider_probe
+        or args.baseline_revision != "c86b39250412363bf413f710c208d21d159e7fd6"
+    ):
+        parser.error("Android Combobox clip trace requires its exact managed review scope and baseline")
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
         (args.mode, args.platform, args.device, args.case, args.component)
@@ -1038,7 +1051,8 @@ def main():
                             diagnostics.flush()
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
-                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit)
+                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
+                                       android_combobox_clip_trace=args.android_combobox_clip_trace)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
