@@ -3,43 +3,73 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
-from urllib.error import HTTPError
-from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw
 
 from threading import Event
 
-from calibrate import calibration_page, canvas_grid, cleanup_device, owned_device, RUNTIME, DEVICE_TYPE, RunBudget
+from calibrate import (canvas_grid, capture, cleanup_device, guest_documents, launch_guest, owned_device,
+                       read_guest_file, release_guest, DEVICE_TYPE, GUEST_BUNDLE, RUNTIME, RunBudget)
 from preflight import inspect
 
 
 class CalibrationWorkflow(unittest.TestCase):
-    def test_loopback_leaves_page_idle_until_granted_exact_release(self):
+    def test_native_guest_uses_only_new_owned_bundle_container(self):
+        udid = "01234567-0123-0123-0123-0123456789AB"
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            data = home / "Containers/Data/Application" / udid
+            data.mkdir(parents=True)
+            app = home / "CalibrationGuest.app"
+            with patch("calibrate.simctl", side_effect=["", str(data), f"{GUEST_BUNDLE}: 42\n"]) as simctl:
+                documents = launch_guest(RunBudget(Event()), home, udid, home, app, "123456ab")
+            self.assertEqual(documents, data / "Documents")
+            self.assertEqual([call.args[3] for call in simctl.call_args_list], [
+                ["install", udid, app],
+                ["get_app_container", udid, GUEST_BUNDLE, "data"],
+                ["launch", udid, GUEST_BUNDLE, "--calibration-nonce", "123456ab"],
+            ])
+            self.assertEqual(json.loads((home / "guest-launch.json").read_bytes())["pid"], 42)
+            with self.assertRaisesRegex(RuntimeError, "outside the owned Simulator"):
+                guest_documents(str(data), home / "somewhere-else")
+            (documents / "ready").write_bytes(b"oldnonce")
+            with self.assertRaisesRegex(RuntimeError, "prior calibration witness"):
+                guest_documents(str(data), home)
+
+    def test_native_guest_release_and_receipts_never_replace_or_follow_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            documents = Path(directory)
+            self.assertIsNone(read_guest_file(documents / "ready", 8))
+            release_guest(documents, "123456ab")
+            self.assertEqual(read_guest_file(documents / "release", 8), b"123456ab")
+            with self.assertRaises(FileExistsError):
+                release_guest(documents, "another!")
+            self.assertEqual(read_guest_file(documents / "release", 8), b"123456ab")
+            self.assertFalse((documents / "host-release.pending").exists())
+            (documents / "ready").symlink_to(documents / "release")
+            with self.assertRaises(OSError):
+                read_guest_file(documents / "ready", 8)
+            with self.assertRaisesRegex(RuntimeError, "Unexpected native guest file"):
+                read_guest_file(documents / "release", 7)
+
+    def test_bad_original_window_witness_never_releases_the_guest(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
-            with calibration_page(folder, "123456ab") as (url, ready, release, receipt):
-                address = urlsplit(url)
-                root = f"{address.scheme}://{address.netloc}"
-                self.assertIn(b"32-frame calibration", urlopen(url, timeout=2).read())
-                with self.assertRaises(HTTPError):
-                    urlopen(root + "/release?run=other", timeout=2)
-                self.assertFalse(ready.is_set())
-                release_url = root + "/release?run=123456ab"
-                receipt_url = root + "/receipt?run=123456ab"
-                self.assertEqual(urlopen(release_url, timeout=2).status, 204)
-                self.assertTrue(ready.is_set())
-                with self.assertRaises(HTTPError):
-                    urlopen(Request(receipt_url, b"test"), timeout=2)
-                release.set()
-                self.assertEqual(urlopen(release_url, timeout=2).status, 200)
-                self.assertEqual(urlopen(Request(receipt_url, b"first-original"), timeout=2).status, 200)
-                self.assertTrue(receipt.is_set())
-                with self.assertRaises(HTTPError):
-                    urlopen(Request(receipt_url, b"second"), timeout=2)
-                self.assertEqual((folder / "guest-callbacks.json").read_bytes(), b"first-original")
+            documents = folder / "Documents"
+            documents.mkdir()
+            (documents / "ready").write_bytes(b"123456ab")
+            window = {"id": 27, "pid": 100, "title": "NSH SCK Calibration 123456ab"}
+            process = Mock()
+            process.poll.return_value = None
+            with patch("calibrate.subprocess.Popen", return_value=process), (
+                patch("calibrate.first_frame", return_value={"raw_sha256": "original"})
+            ), patch("calibrate.guides", side_effect=ValueError("Wrong original nonce")), patch("calibrate.stop") as stop:
+                with self.assertRaisesRegex(ValueError, "Wrong original nonce"):
+                    capture(RunBudget(Event()), folder, "/binary", "uuid", "123456ab", window, documents)
+            stop.assert_called_once_with(process)
+            self.assertFalse((documents / "release").exists())
+            self.assertFalse((folder / "release.json").exists())
 
     def test_guide_reads_full_pixels_and_rejects_transparency(self):
         image = Image.new("RGBA", (400, 180), (51, 51, 51, 255))
@@ -109,7 +139,6 @@ class CalibrationWorkflow(unittest.TestCase):
         self.assertTrue(all(call.kwargs == {"exclusive": False} for call in owned.call_args_list))
 
     def test_gui_termination_uses_owned_child_handle(self):
-        from unittest.mock import Mock
         from calibrate import stop
         process = Mock()
         process.poll.return_value = None

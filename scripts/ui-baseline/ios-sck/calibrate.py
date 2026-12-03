@@ -1,18 +1,18 @@
-"""Exercise one original simulator window capture using only a calibration page."""
+"""Exercise one original Simulator window capture using a native calibration guest."""
 
-from contextlib import contextmanager
 from hashlib import sha256
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import signal
+import stat
 import subprocess
 import sys
-from threading import Event, Thread
+from tempfile import TemporaryDirectory
+from threading import Event
 from time import monotonic, monotonic_ns, sleep
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from PIL import Image, ImageChops
@@ -21,7 +21,9 @@ from verify_calibration import grid_value, verify
 
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent
+GUEST_BUNDLE = "com.nshfoundation.sckcalibration"
+GUEST_RECEIPT = "guest-callbacks.json"
 
 
 def require(condition, message):
@@ -116,60 +118,84 @@ def owned_device(budget, folder, stage, udid, name, *, exclusive=True):
     return device
 
 
-@contextmanager
-def calibration_page(folder, nonce):
-    page = (HERE / "calibration.html").read_bytes()
-    ready, release, receipt = Event(), Event(), Event()
+def build_guest(budget, folder, build):
+    app = build / "CalibrationGuest.app"
+    app.mkdir()
+    source = HERE / "CalibrationGuest.swift"
+    plist = (HERE / "CalibrationGuest-Info.plist").read_bytes()
+    (app / "Info.plist").write_bytes(plist)
+    executable = app / "CalibrationGuest"
+    arch = os.uname().machine
+    require(arch in ("arm64", "x86_64"), "Unsupported Simulator host architecture")
+    xcrun = ["/usr/bin/xcrun", "--sdk", "iphonesimulator"]
+    sdk = command(budget, folder, "guest-sdk", [*xcrun, "--show-sdk-path"]).strip()
+    require(Path(sdk).is_absolute() and Path(sdk).is_dir(), "The selected iOS Simulator SDK is missing")
+    target = f"{arch}-apple-ios18.0-simulator"
+    command(budget, folder, "guest-build", [*xcrun, "swiftc", "-swift-version", "5", "-parse-as-library",
+            "-O", "-target", target, "-sdk", sdk, source, "-o", executable], 35)
+    command(budget, folder, "guest-sign", ["/usr/bin/codesign", "--force", "--sign", "-", app])
+    write_json(folder / "guest-build.json", {
+        "bundle": GUEST_BUNDLE, "target": target, "sdk": sdk,
+        "source_sha256": sha256(source.read_bytes()).hexdigest(),
+        "plist_sha256": sha256(plist).hexdigest(),
+        "executable_sha256": sha256(executable.read_bytes()).hexdigest(),
+    })
+    return app
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args):
-            pass
 
-        def route(self):
-            query = urlsplit(self.path)
-            return query.path if self.client_address[0] == "127.0.0.1" and parse_qs(query.query).get("run") == [nonce] else ""
+def guest_documents(raw, device_home):
+    container = Path(raw.strip())
+    apps = device_home / "Containers/Data/Application"
+    require(container.parent == apps and str(UUID(container.name)).upper() == container.name
+            and container.resolve(strict=True) == container and container.is_dir(),
+            "Guest data container is outside the owned Simulator or is not canonical")
+    documents = container / "Documents"
+    documents.mkdir(exist_ok=True)
+    require(documents.is_dir() and documents.resolve(strict=True) == documents,
+            "Guest Documents directory is not canonical")
+    require(all(not os.path.lexists(documents / name) for name in ("ready", "release", GUEST_RECEIPT)),
+            "Guest data container has a prior calibration witness")
+    return documents
 
-        def send(self, code, payload=b"", kind="text/plain"):
-            self.send_response(code)
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
 
-        def do_GET(self):
-            route = self.route()
-            if route == "/calibration.html":
-                self.send(200, page, "text/html; charset=utf-8")
-            elif route == "/release":
-                ready.set()
-                self.send(200 if release.is_set() else 204)
-            else:
-                self.send(404)
+def read_guest_file(path, limit):
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(handle, "rb") as stream:
+        metadata = os.fstat(stream.fileno())
+        require(stat.S_ISREG(metadata.st_mode) and 0 < metadata.st_size <= limit,
+                f"Unexpected native guest file {path.name}")
+        data = stream.read(limit + 1)
+        require(len(data) == metadata.st_size, f"Native guest file changed while reading {path.name}")
+        return data
 
-        def do_POST(self):
-            size = self.headers.get("Content-Length", "")
-            if self.route() != "/receipt" or not release.is_set() or not size.isdecimal() or not 0 < int(size) <= 16_384:
-                self.send(404)
-                return
-            try:
-                self.connection.settimeout(2)
-                with (folder / "guest-callbacks.json").open("xb") as original:
-                    original.write(self.rfile.read(int(size)))
-            except (FileExistsError, TimeoutError):
-                self.send(409)
-                return
-            receipt.set()
-            self.send(200)
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        http = Thread(target=server.serve_forever, daemon=True)
-        http.start()
-        try:
-            yield f"http://127.0.0.1:{server.server_port}/calibration.html?run={nonce}&managed=1", ready, release, receipt
-        finally:
-            server.shutdown()
-            http.join(timeout=2)
+def release_guest(documents, nonce):
+    # An exclusive hard link publishes the completed file atomically without replacing a prior release.
+    pending = documents / "host-release.pending"
+    with pending.open("xb") as original:
+        original.write(nonce.encode("ascii"))
+    try:
+        os.link(pending, documents / "release")
+    finally:
+        pending.unlink()
+
+
+def launch_guest(budget, folder, udid, device_home, app, nonce):
+    simctl(budget, folder, "guest-install", ["install", udid, app], 20)
+    data_argument = ["get_app_container", udid, GUEST_BUNDLE, "data"]
+    documents = guest_documents(simctl(budget, folder, "guest-container", data_argument), device_home)
+    launched = simctl(budget, folder, "guest-launch",
+                      ["launch", udid, GUEST_BUNDLE, "--calibration-nonce", nonce], 20).strip()
+    match = re.fullmatch(re.escape(GUEST_BUNDLE) + r": ([1-9][0-9]*)", launched)
+    require(match is not None, "Native calibration launch did not return the owned bundle and PID")
+    write_json(folder / "guest-launch.json", {
+        "udid": udid, "bundle": GUEST_BUNDLE, "pid": int(match[1]), "nonce": nonce,
+        "documents": str(documents),
+    })
+    return documents
 
 
 def wait_for_window(budget, folder, binary, app, name, simulator):
@@ -260,10 +286,12 @@ def guides(folder, nonce):
     return guest_grid, ready_grid(image, nonce)
 
 
-def capture(budget, folder, binary, udid, nonce, window, events):
-    ready, release, receipt = events
+def capture(budget, folder, binary, udid, nonce, window, documents):
     original = folder / "original"
-    budget.wait_for(ready.is_set, 20, "Owned Safari did not show the local ready page")
+    nonce_bytes = nonce.encode("ascii")
+    budget.wait_for(lambda: read_guest_file(documents / "ready", len(nonce_bytes)) == nonce_bytes, 20,
+                    "Owned native guest did not show its fresh nonce")
+    released = False
     args = [binary, "--managed-calibration", udid, RUNTIME, str(window["id"]), str(window["pid"]),
             window["title"], nonce, original]
     with (folder / "capture.stdout").open("xb") as out, (folder / "capture.stderr").open("xb") as err:
@@ -280,17 +308,27 @@ def capture(budget, folder, binary, udid, nonce, window, events):
                         "ready_frame_sha256": first["raw_sha256"], "guest_grid": guest_grid,
                         "window_grid": window_grid, "host_monotonic_ns": monotonic_ns(),
                     })
-                    release.set()
+                    release_guest(documents, nonce)
+                    released = True
                     break
                 sleep(.015)
-            require(release.is_set(), "Recorder did not copy a complete ready frame before deadline")
+            require(released, "Recorder did not copy a complete ready frame before deadline")
             rc = budget.wait_for_exit(process, 35, "Managed recorder exceeded its deadline")
             require(rc == 0, "Managed recorder did not finish successfully")
-            budget.wait_for(receipt.is_set, 2, "No original Safari frame callback receipt")
+            payload = None
+
+            def receipt_arrived():
+                nonlocal payload
+                payload = read_guest_file(documents / GUEST_RECEIPT, 16_384)
+                return payload is not None
+
+            budget.wait_for(receipt_arrived, 2, "No original native guest frame callback receipt")
+            with (folder / GUEST_RECEIPT).open("xb") as receipt:
+                receipt.write(payload)
         finally:
             stop(process)
     proof = verify(original, guest_grid, window_grid, udid, window["id"], window["pid"], nonce,
-                   folder / "guest-callbacks.json")
+                   folder / GUEST_RECEIPT)
     require(proof["status"] == "calibration-only", "Unexpected verifier result")
     return proof
 
@@ -323,7 +361,7 @@ def cleanup_device(budget, folder, udid, name):
             "Owned Simulator still exists after cleanup")
 
 
-def calibrate(folder, binary, budget):
+def calibrate(folder, binary, build, budget):
     nonce = secrets.token_hex(4)
     name = f"NSH SCK Calibration {nonce}"
     initial = json.loads(command(budget, folder, "before-windows", [binary, "--simulator-windows"]))
@@ -339,6 +377,8 @@ def calibrate(folder, binary, budget):
     app = (developer / "Applications/Simulator.app").resolve(strict=True)
     executable = app / "Contents/MacOS/Simulator"
     require(executable.is_file() and executable.resolve() == executable, "Unexpected Simulator executable")
+    guest = build_guest(budget, folder, build)
+
     def created_uuid(raw):
         created = raw.strip()
         udid = str(UUID(created)).upper()
@@ -361,7 +401,8 @@ def calibrate(folder, binary, budget):
         require(owned_device(budget, folder, "created", udid, name)["state"] == "Shutdown",
                 "Newly created Simulator is already active")
         simctl(budget, folder, "bootstatus", ["bootstatus", udid, "-b"], 140)
-        require(owned_device(budget, folder, "booted", udid, name)["state"] == "Booted", "Created Simulator is not Booted")
+        device = owned_device(budget, folder, "booted", udid, name)
+        require(device["state"] == "Booted", "Created Simulator is not Booted")
         initial = json.loads(command(budget, folder, "prelaunch-windows", [binary, "--simulator-windows"]))
         require(initial == {"applications": [], "windows": []}, "Another Simulator application appeared")
         budget.check()
@@ -369,9 +410,8 @@ def calibrate(folder, binary, budget):
             simulator = subprocess.Popen([executable, "-CurrentDeviceUDID", udid], stdout=out, stderr=err)
         window = wait_for_window(budget, folder, binary, app, name, simulator)
         write_json(folder / "owned-window.json", window)
-        with calibration_page(folder, nonce) as (url, *events):
-            simctl(budget, folder, "page", ["openurl", udid, url], 20)
-            proof = capture(budget, folder, binary, udid, nonce, window, events)
+        documents = launch_guest(budget, folder, udid, Path(device["dataPath"]), guest, nonce)
+        proof = capture(budget, folder, binary, udid, nonce, window, documents)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         write_json(folder / "capture-failure.json", {"detail": str(error)})
         raise
@@ -393,7 +433,8 @@ def run_calibration(archive, binary):
     signals = (signal.SIGINT, signal.SIGTERM)
     old_handlers = {sig: signal.signal(sig, lambda *_: cancelled.set()) for sig in signals}
     try:
-        count = calibrate(archive, binary, RunBudget(cancelled))
+        with TemporaryDirectory(prefix="ios-sck-guest-") as build:
+            count = calibrate(archive, binary, Path(build), RunBudget(cancelled))
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         write_json(archive / "outcome.json", {"status": "unverified", "detail": str(error)})
         print(f"Calibration unverified: {error}", file=sys.stderr)
