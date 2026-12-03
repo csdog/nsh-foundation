@@ -67,6 +67,22 @@ class WifiProbe(Launcher):
                 "Expected awake guest, active demo, hidden Wi-Fi slot, real radio enabled and 128px inset")
         return hidden
 
+    def record_status_bar_resources(self):
+        # These reads are adjacent evidence. The overlays use a separate resource context,
+        # and the inset dump is the current cache rather than the PNG's presented view.
+        resources = (
+            ("android", "android:dimen/rounded_corner_content_padding"),
+            ("com.android.systemui", "com.android.systemui:dimen/rounded_corner_content_padding"),
+            ("com.android.systemui", "com.android.systemui:dimen/ongoing_appops_dot_min_padding"),
+        )
+        for package, resource in resources:
+            try:
+                self.adb("shell", "-T", "cmd", "overlay", "lookup", "--user", "0", "--verbose",
+                         package, resource)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                # Launcher.adb retains unsuccessful commands and partial output in the receipt.
+                continue
+
     def observe(self, name, focused):
         self.bare(focused)
         started = time.monotonic_ns()
@@ -77,7 +93,13 @@ class WifiProbe(Launcher):
         with self.receipt.open("a") as log:
             print(f"{name} start_ns={started} png_sha256={sha256(raw).hexdigest()} "
                   f"bar_sha256={bar} right_sha256={right}", file=log)
+        try:
+            self.adb(*SERVICE, "StatusBarInsetsProvider")
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
         dump = self.adb(*SERVICE, SATELLITE_TABLE, "DeviceBasedSatelliteInputLog", "WifiTableLog")
+        if name == "demo-wifi-hide":
+            self.record_status_bar_resources()
         self.bare(focused)
         return started, bar, right, dump
 
