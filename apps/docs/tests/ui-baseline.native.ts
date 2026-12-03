@@ -63,6 +63,16 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
     "id:message-footer >> text:Read", "id:message-footer >> text:Yesterday"],
   "trace-disclosure-open": ["id:trace-trigger", "id:trace-disclosure >> text:$ node --version",
     "id:trace-disclosure >> text:v24.18.0"],
+  "aspect-ratio-landscape": ["id:aspect-demo"],
+  "avatar-initials": ["role:image[Ada Lovelace]", "text:AL"],
+  "empty-projects": ["text:No Projects Yet",
+    "text:You haven't created any projects yet. Get started by creating your first project.",
+    "role:button[Create Project]", "role:button[Import Project]", "text:Learn More"],
+  "spinner-payment-reduced": ["role:progressbar[Loading]", "text:Processing payment...", "text:$100.00"],
+  "table-footer-initial": ["id:table-viewport", "text:Invoice", "text:Status", "text:Method",
+    "text:INV001", "text:INV002", "text:INV003", "id:table-footer >> text:Total",
+    "text:A list of your recent invoices."],
+  "typography-heading-two": ["id:typography-heading", "text:The People of the Kingdom"],
 };
 
 async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>>, state: string, root: string) {
@@ -394,6 +404,31 @@ for (const [index, fixture] of cases.entries()) {
         expect(trigger.y + trigger.height <= command.y + 0.5).toBe(true);
         expect(command.y + command.height <= version.y + 0.5).toBe(true);
         expect(app.accessibility(selectors[0])?.expanded).toBe(true);
+      } else if (fixture.state === "aspect-ratio-landscape") {
+        const [frame] = visibleBounds;
+        if (frame.width > 384.5 || Math.abs(frame.height - frame.width * 9 / 16) > 1) {
+          throw new Error(`Expected the complete 16:9 photo frame: ${JSON.stringify(frame)}`);
+        }
+      } else if (fixture.state === "avatar-initials") {
+        const [avatar] = visibleBounds;
+        expect(avatar.width).toBe(32);
+        expect(avatar.height).toBe(32);
+      } else if (fixture.state === "empty-projects") {
+        expect(app.enabled(selectors[2])).toBe(true);
+        expect(app.enabled(selectors[3])).toBe(true);
+      } else if (fixture.state === "spinner-payment-reduced") {
+        const [spinner] = visibleBounds;
+        expect(spinner.width).toBe(16);
+        expect(spinner.height).toBe(16);
+        expect(app.count(`${root} >> role:progressbar`)).toBe(1);
+      } else if (fixture.state === "table-footer-initial") {
+        // Keep the real narrow table viewport. The rightmost amount is horizontally scrollable.
+        const table = `${root} >> id:table`;
+        expect(app.accessibility(table)?.name).toBe("Recent invoices");
+        expect(app.count(`${table} >> id:table-body >> role:row`)).toBe(3);
+        expect(app.count(`${table} >> id:table-footer >> role:cell`)).toBe(2);
+      } else if (fixture.state === "typography-heading-two") {
+        expect(app.accessibility(selectors[0])?.level).toBe(2);
       }
       if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
       await app.screenshot(fixture.output);

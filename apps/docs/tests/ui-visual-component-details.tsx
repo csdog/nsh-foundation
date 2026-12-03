@@ -1,7 +1,8 @@
 import { colorScheme, host, mount, setColorScheme, View } from "nsh";
 import {
-  ButtonGroupExample, ChartExample, DirectionExample, GalleryVariant, ItemExample, KbdExample, LabelExample,
-  NativeSelectExample, PaginationExample, SeparatorExample, SkeletonExample,
+  AspectRatioExample, Avatar, ButtonGroupExample, ChartExample, DirectionExample, EmptyExample,
+  GalleryVariant, ItemExample, KbdExample, LabelExample, NativeSelectExample, PaginationExample,
+  SeparatorExample, SkeletonExample, SpinnerExample,
 } from "nsh-foundation/native";
 
 const examples = {
@@ -31,6 +32,13 @@ const examples = {
   "marker-variants": () => <GalleryVariant variant="variant_marker_variants" />,
   "message-header-footer": () => <GalleryVariant variant="variant_message_header_and_footer" />,
   "trace-disclosure-open": () => <GalleryVariant variant="variant_trace_collapsible" />,
+  "aspect-ratio-landscape": () => <AspectRatioExample />,
+  "avatar-initials": () => <Avatar name="Ada Lovelace" fallback="AL" />,
+  "empty-projects": () => <EmptyExample />,
+  // The native static runner sets reduced motion, so Spinner shows its intentional resting pose.
+  "spinner-payment-reduced": () => <SpinnerExample />,
+  "table-footer-initial": () => <GalleryVariant variant="variant_table_footer" />,
+  "typography-heading-two": () => <GalleryVariant variant="variant_typography_h2" />,
 };
 
 const state = host.params.state as keyof typeof examples;
