@@ -389,6 +389,8 @@ def index(root, provenance=""):
     for platform, cases in CASES.items():
         if platform == "android":
             cases = {**cases, **ANDROID_DRAWER_CANCEL_CHECKPOINTS}
+        elif platform == "windows":
+            cases = {**cases, **WINDOWS_SHEET_CLOSE}
         for case, phases in cases.items():
             folder = path / platform / case
             if not all((folder / f"{phase}.png").is_file() for phase in phases):

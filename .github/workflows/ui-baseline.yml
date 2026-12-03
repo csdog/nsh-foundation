@@ -44,7 +44,7 @@ jobs:
   shadcn-form-reference:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
-      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference')
+      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -78,9 +78,17 @@ jobs:
             args+=(--native-search)
           elif [[ "$REFERENCE_CASE" == shadcn-native-details-reference ]]; then
             args+=(--native-details)
+          elif [[ "$REFERENCE_CASE" == shadcn-native-layout-reference ]]; then
+            args+=(--native-layout)
+          elif [[ "$REFERENCE_CASE" == shadcn-native-content-reference ||
+                  "$REFERENCE_CASE" == shadcn-native-content-layout-reference ]]; then
+            args+=(--native-content)
           fi
-          NSH_SHADCN_LOCKFILE="$lock" node scripts/ui-baseline/capture_shadcn_form_reference.mjs \
-            "${args[@]}"
+          export NSH_SHADCN_LOCKFILE="$lock"
+          node scripts/ui-baseline/capture_shadcn_form_reference.mjs "${args[@]}"
+          if [[ "$REFERENCE_CASE" == shadcn-native-content-layout-reference ]]; then
+            node scripts/ui-baseline/capture_shadcn_form_reference.mjs "${args[0]}" --native-layout
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.case }}
@@ -121,7 +129,7 @@ jobs:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
-      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference'))
+      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
