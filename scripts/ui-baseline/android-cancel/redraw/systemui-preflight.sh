@@ -128,7 +128,9 @@ guest 'dumpsys -T 1500 window displays | grep -m1 "InsetsSource.*type=statusBars
 grep -Fq 'type=statusBars frame=[0,0][1080,128] visible=true' "$output/systemui-preflight-insets.log"
 
 if [[ "$ref" == "$density_ref" ]]; then
-    exec python3 -B "$(dirname "$0")/density-preflight.py" "$device" "$output"
+    python3 -B "$(dirname "$0")/density-preflight.py" "$device" "$output" 2>&1 |
+        tee "$output/density-canary-verdict.log"
+    exit
 fi
 
 # Check only the status-bar scanlines here. Save and fingerprint each full original PNG.

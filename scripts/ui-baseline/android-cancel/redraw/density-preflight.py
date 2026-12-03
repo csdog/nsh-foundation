@@ -55,8 +55,10 @@ def reported_density(data, pid, density):
     if len(starts) != 1:
         return False
     section = re.split(rb"(?m)^  \*(?:PERS|APP)\* UID ", data[starts[0].end():], maxsplit=1)[0]
-    rows = re.findall(rb"(?m)^    mLastReportedConfiguration=(\{[^\n]+\})$", section)
-    return len(rows) == 1 and b" " + str(density).encode() + b"dpi " in rows[0]
+    # Android 15's ProcessRecord and WindowProcessController contribute four plus one spaces.
+    rows = re.findall(rb"(?m)^[ \t]{1,8}mLastReportedConfiguration=([^\r\n]+)\r?$", section)
+    return (len(rows) == 1 and re.fullmatch(rb"\{[^\r\n]+\}", rows[0]) is not None
+            and b" " + str(density).encode() + b"dpi " in rows[0])
 
 
 class Canary:
@@ -126,7 +128,7 @@ class Canary:
                 print(f"density_canary_dpi={density_dpi} provider_misses_before={initial_misses} after={misses}", flush=True)
                 return misses
             time.sleep(1)
-        raise ValueError(f"Inconclusive: {density_dpi} dpi delivery and cache refresh were not both observed")
+        raise ValueError(f"Inconclusive: {density_dpi} dpi delivery and a new cache lookup were not both observed")
 
     def pulse(self, owner, boot, identity, misses):
         require(self.owner() == owner and self.boot() == boot, "Managed guest changed before the density pulse")
