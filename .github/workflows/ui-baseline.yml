@@ -74,6 +74,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Use Python supported by the pinned calibration wheel
+        if: inputs.case == 'ios-sck-window-calibration'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Compile the recorder and check its existing permission
         id: sck-probe
         shell: bash
@@ -86,7 +91,8 @@ jobs:
           if [[ "$SCK_CASE" == ios-sck-window-calibration ]]; then
             python3 -m venv "$RUNNER_TEMP/ios-sck-python"
             python="$RUNNER_TEMP/ios-sck-python/bin/python"
-            "$python" -m pip --isolated --disable-pip-version-check --timeout 8 --retries 0 install \
+            "$python" -m pip --isolated --disable-pip-version-check --timeout 8 --retries 0 \
+              --log "$RUNNER_TEMP/ios-sck-dependencies.log" install \
               --index-url https://pypi.org/simple --only-binary :all: --require-hashes \
               -r scripts/ui-baseline/ios-sck/requirements.txt
             args+=(--calibrate)
@@ -98,7 +104,9 @@ jobs:
         with:
           name: ${{ inputs.case }}-${{ github.run_id }}-${{ github.run_attempt }}
           compression-level: 1
-          path: ${{ runner.temp }}/ios-sck-preflight/
+          path: |
+            ${{ runner.temp }}/ios-sck-preflight/
+            ${{ runner.temp }}/ios-sck-dependencies.log
           if-no-files-found: error
           retention-days: 7
 
