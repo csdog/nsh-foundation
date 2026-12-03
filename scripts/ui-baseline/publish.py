@@ -1,5 +1,6 @@
 """Plan a component review and stage its validated screenshot updates."""
 
+import argparse
 from fnmatch import fnmatchcase
 import json
 import os
@@ -207,5 +208,67 @@ def publish():
     subprocess.run(["git", "add", "--", *paths], check=True)
 
 
+def verify_plan():
+    """Derive one verification batch per platform from an approved static baseline diff."""
+    from run import ANDROID_SLIDER_DRAG, git, revision
+
+    parser = argparse.ArgumentParser(prog="publish.py verify-plan")
+    parser.add_argument("baselines", type=Path)
+    parser.add_argument("previous")
+    parser.add_argument("approved")
+    args = parser.parse_args(sys.argv[2:])
+    if not all(SHA.fullmatch(value) for value in (args.previous, args.approved)):
+        parser.error("Previous and approved baseline revisions must be full commit SHAs")
+    previous = revision(args.baselines, args.previous)
+    approved = revision(args.baselines, args.approved)
+    git(args.baselines, "merge-base", "--is-ancestor", previous, approved)
+    changed = git(args.baselines, "diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z",
+                  previous, approved, "--", *PLATFORMS).split("\0")
+    runner = Path(__file__).with_name("run.py")
+    batches = []
+    for platform in PLATFORMS:
+        pictures = {name for name in changed if name.startswith(f"{platform}/") and name.endswith(".png")}
+        if not pictures:
+            continue
+        cases = json.loads(subprocess.check_output([
+            sys.executable, runner, "list", "--platform", platform, "--case", "*",
+        ]))
+        selected = {}
+        for case in cases:
+            paths = {
+                str(static_baseline_paths(platform, case["component"], f"{case['name']}-{profile}-{theme}.png")[0])
+                for profile in case["profiles"] for theme in case["themes"]
+            }
+            if paths & pictures:
+                selected[case["name"]] = paths
+
+        verifying = set().union(*selected.values())
+        unknown = pictures - verifying
+        if unknown:
+            parser.error("Unplanned or ungrouped static PNGs: " + ", ".join(sorted(unknown)))
+        published = {
+            entry.split("\t", 1)[1]
+            for entry in git(args.baselines, "ls-tree", "-rz", approved, "--", platform).split("\0")
+            if entry.startswith("100644 blob ")
+        }
+        missing = verifying - published
+        if missing:
+            parser.error("Missing approved profiles or themes: " + ", ".join(sorted(missing)))
+
+        ordinary = sorted(selected)
+        scopes = [(ordinary, "")]
+        if platform == "android" and ANDROID_SLIDER_DRAG in selected:
+            ordinary.remove(ANDROID_SLIDER_DRAG)
+            scopes.append(([ANDROID_SLIDER_DRAG], "emulator-5554"))
+        for names, device in scopes:
+            if names:
+                paths = set().union(*(selected[name] for name in names))
+                batches.append({
+                    "platform": platform, "case": ",".join(names), "device": device,
+                    "changed_images": len(paths & pictures), "verify_images": len(paths),
+                })
+    print(json.dumps({"baseline": approved, "batches": batches}, indent=2))
+
+
 if __name__ == "__main__":
-    {"plan": plan, "publish": publish}[sys.argv[1]]()
+    {"plan": plan, "publish": publish, "verify-plan": verify_plan}[sys.argv[1]]()
