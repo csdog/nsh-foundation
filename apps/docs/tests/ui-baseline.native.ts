@@ -34,7 +34,10 @@ for (const [index, fixture] of cases.entries()) {
     const dialogFocusRestored = fixture.state === "dialog-standalone-focus-restored";
     const standaloneDialog = fixture.state === "dialog-standalone-open" || dialogFocusRestored;
     const standaloneSubmenu = fixture.state === "dropdown-menu-standalone-submenu";
-    const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu" : undefined;
+    const keyboardTooltip = fixture.state === "tooltip-standalone-keyboard-open";
+    const standaloneTooltip = keyboardTooltip || fixture.state === "tooltip-standalone-hover-open";
+    const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
+      : standaloneTooltip ? "tooltip" : undefined;
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
     const linuxInput = fixture.platform === "linux" && inputValidation;
     const iosInput = fixture.platform === "ios" && inputValidation;
@@ -460,6 +463,63 @@ for (const [index, fixture] of cases.entries()) {
       }
       await app.press(cancel);
       await app.waitFor(dialog, { state: "gone" });
+      return;
+    }
+    if (standaloneTooltip) {
+      const root = `id:visual-overlay-tooltip-${fixture.theme}`;
+      const trigger = `${root} >> role:button[Hover]`;
+      const focused = `${root} >> id:tooltip-trigger-focused`;
+      const away = `${root} >> id:tooltip-away`;
+      const parked = `${root} >> id:tooltip-away-focused`;
+      const content = "id:tooltip-content";
+      const message = `${content} >> text:Add to library`;
+      await app.waitFor(trigger);
+      await app.hover(app.shows(parked) ? parked : away);
+      // A desktop host may focus the trigger at startup. Move that focus
+      // off the trigger before testing that a new Tab or hover opens it.
+      if (app.shows(focused)) {
+        await app.keyboard.press("shift+tab");
+        await app.waitFor(parked);
+      }
+      await app.waitFor(content, { state: "gone" });
+      if (keyboardTooltip) {
+        if (!app.shows(parked)) {
+          await app.keyboard.press("tab");
+          await app.waitFor(parked);
+        }
+        await app.keyboard.press("tab");
+        await app.waitFor(focused);
+      } else {
+        await app.hover(trigger);
+      }
+      await app.waitFor(message);
+      await app.wait(settleMs);
+      expect(app.shows(focused)).toBe(keyboardTooltip);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped
+        || Math.abs(viewport.width - formCanvas.width) > 0.5 || Math.abs(viewport.height - formCanvas.height) > 0.5) {
+        throw new Error(`Expected the full 384×480 Tooltip fixture client area: ${JSON.stringify(viewport)}`);
+      }
+      for (const selector of [trigger, content, message, "id:tooltip-arrow"]) {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
+          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
+          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
+          throw new Error(`Expected ${selector} fully visible in the Tooltip fixture: ${JSON.stringify({ bounds, viewport })}`);
+        }
+      }
+      await app.screenshot(fixture.output);
+
+      if (keyboardTooltip) {
+        await app.keyboard.press("escape");
+      } else {
+        await app.hover(app.shows(parked) ? parked : away);
+      }
+      await app.waitFor(content, { state: "gone" });
+      await app.wait(settleMs);
+      expect(app.shows(content)).toBe(false);
+      expect(app.shows(focused)).toBe(keyboardTooltip);
       return;
     }
     if (formState) {

@@ -701,12 +701,13 @@ def require_mobile_input_focus_ring(raw, paths, *, platform):
     return {"focus_outline": True, "empty_insertion_caret_visible": False, "typed_content_visible": True}
 
 
-NATIVE_CONTROL_STATES = {
+NATIVE_STANDALONE_STATES = {
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
+    "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
 }
-NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_CONTROL_STATES}
-NATIVE_FORM_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
+NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
+NATIVE_STANDALONE_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
 
 
 def passing_native_interaction_cases(receipt, captures):
@@ -742,14 +743,14 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                 required_phases = ("actual", "repeat") if mode in ("review", "record") else ("actual",)
                 for phase in required_phases:
                     if actual.stem not in (native_interaction_passes or {}).get(phase, ()):
-                        component = case.label if case.state in NATIVE_CONTROL_STATES else "Select"
+                        component = case.label if case.state in NATIVE_STANDALONE_STATES else "Select"
                         raise ValueError(f"Missing passing native {component} interaction receipt for {phase}")
             for kind in ("actual", "expected", "repeat", "shadcn"):
                 path = paths.get(kind)
                 if path and path.is_file():
                     with Image.open(path) as image:
-                        if (kind in ("actual", "repeat") and case.state in NATIVE_CONTROL_STATES
-                                and (image.format != "PNG" or image.size != NATIVE_FORM_PNG_SIZES[platform])):
+                        if (kind in ("actual", "repeat") and case.state in NATIVE_STANDALONE_STATES
+                                and (image.format != "PNG" or image.size != NATIVE_STANDALONE_PNG_SIZES[platform])):
                             raise ValueError(f"Expected an original {platform} {case.label} fixture PNG for {kind}")
                         image.verify()
             if case.state == "input-focused":
