@@ -18,12 +18,14 @@ from PIL import Image, ImageChops, ImageStat
 import verify_phases as phases
 from nsh_ios_home_auto import PendingEvidence, publish_file
 from nsh_ios_home_evidence import read_file, scene_prefix
-from nsh_ios_home_harness import Harness, check_junit, complete_png
+from nsh_ios_home_harness import FIRST_GEOMETRY_LIMIT, Harness, check_junit, complete_png
 from nsh_ios_home_xcode import booted_ios, destination
 from prepare_host import FOREGROUND_PATCH_SHA, binary_digest
-from startup_xcrun import retryable
+from startup_xcrun import CANCEL_ARM, FOREGROUND_ENV, PAIR_TRIALS, paired_launches, retryable
 
-MODE = "foreground-pan"
+LIFT, MODE = PAIR_TRIALS
+LAUNCH_PERMIT = "cancel-launch-permit"
+STARTUP_RECEIPTS = "simulator-startup.jsonl"
 SIZE = (192, 96)
 MAX_FRAMES = 360
 STARTUP_LIMIT = 360
@@ -183,15 +185,43 @@ def verify_host(harness, expected=None):
     return receipt
 
 
-def open_native_trial(harness, shim, *, warm=False):
-    driver = harness.config({"run_id": uuid4().hex, "marker_name": ""}, (MODE,))
+def open_native_pair(harness, shim, *, warm=False):
+    driver = harness.config({"run_id": uuid4().hex, "marker_name": ""}, PAIR_TRIALS)
     env = dict(os.environ, PATH=f"{shim}{os.pathsep}{os.environ['PATH']}",
                NSH_IOS_STARTUP_UDID=harness.udid,
                NSH_IOS_STARTUP_BUNDLE=str(harness.project / ".nsh/test/ios/ios/NshDev.app"),
-               NSH_IOS_STARTUP_RECEIPTS=str(harness.output / "simulator-startup.jsonl"))
+               NSH_IOS_STARTUP_RECEIPTS=str(harness.output / STARTUP_RECEIPTS),
+               NSH_IOS_CANCEL_ARM=str(harness.output / LAUNCH_PERMIT))
+    env.pop(FOREGROUND_ENV, None)
     options = {"startup_limit": STARTUP_LIMIT} if warm else {}
     deadline = harness.start_native(driver, env=env, **options)
-    return harness.trials[MODE], deadline
+    return harness.trials[LIFT], deadline
+
+
+def unchanged_native_capture(trial):
+    os.kill(trial.pid, 0)
+    touch = read_file(trial.folder / "original-touch.tsv", "original UIKit touch trace", trace=True)
+    scene = read_file(trial.folder / "original-scene.tsv", "original scene trace", trace=True)
+    require(trial.recorder.returncode == 0
+            and touch == read_file(trial.touch, "UIKit touch after recorder stop", trace=True)
+            and scene == read_file(trial.scene, "UIKit scene after recorder stop", trace=True),
+            "The original UIKit contact and foreground scene receipts changed after the recorder stopped")
+    return touch, scene
+
+
+def archive_ordinary_lift(harness, lift, original_host):
+    publish_file(lift.record_marker, b"recording")
+    ordinary = harness.archive(lift, finalize=False)
+    require(ordinary["terminal"] == "uikit-ended" and ordinary["pid"] == lift.pid,
+            "Expected the original ordinary UIKit Up on the selected host")
+    unchanged_native_capture(lift)
+    receipts = harness.output / STARTUP_RECEIPTS
+    require(paired_launches(receipts, harness.udid) == (LIFT,),
+            "The ordinary lift must finish before the foreground launch")
+    verify_host(harness, original_host)
+    publish_file(harness.output / LAUNCH_PERMIT, CANCEL_ARM)
+    publish_file(lift.finalize_marker, b"archived")
+    return ordinary
 
 
 def main():
@@ -202,23 +232,24 @@ def main():
     args = parser.parse_args()
     project, output = args.project.resolve(), args.output.resolve()
     output.mkdir()
-    report = {"status": "unverified", "scope": "foreground UIKit digitizer cancellation, stock scroll pan, and original MOV"}
+    report = {"status": "unverified", "udid": args.udid,
+              "scope": "ordinary UIKit lift and foreground digitizer cancellation with separate original MOVs"}
     harness = Harness(project, output, args.udid, None)
     private = TemporaryDirectory(prefix="nsh-ios-startup-")
     try:
         destination(args.udid)
-        require(booted_ios(args.udid, timeout=20) and os.environ.get("SIMCTL_CHILD_NSH_IOS_FOREGROUND_PAN") == "1"
+        require(booted_ios(args.udid, timeout=20) and os.environ.get(FOREGROUND_ENV) == "1"
                 and os.environ.get("SIMCTL_CHILD_NSH_IOS_TOUCH_TRACE_DIR") == "temp",
                 "Use the verified foreground-pan staging mode and a booted exact simulator UDID")
         (project / ".nsh").mkdir(exist_ok=True)
         shim = Path(private.name)
         (shim / "xcrun").symlink_to(Path(__file__).resolve().with_name("startup_xcrun.py"))
-        trial, deadline = open_native_trial(harness, shim)
+        lift, deadline = open_native_pair(harness, shim)
         original_host = verify_host(harness)
         try:
-            harness.ready_recorder(trial, min(STARTUP_LIMIT, deadline - time.monotonic()))
+            harness.ready_recorder(lift, min(STARTUP_LIMIT, deadline - time.monotonic()))
         except ValueError as error:
-            if not retryable(output / "simulator-startup.jsonl", args.udid, trial):
+            if not retryable(output / STARTUP_RECEIPTS, args.udid, lift):
                 raise
             report["first_startup_failure"] = str(error)
             report["first_cleanup_errors"] = harness.cleanup()
@@ -229,11 +260,19 @@ def main():
             retry = output / "warm-retry"
             retry.mkdir()
             harness = Harness(project, retry, args.udid, None)
-            trial, deadline = open_native_trial(harness, shim, warm=True)
-            harness.ready_recorder(trial, min(STARTUP_LIMIT, deadline - time.monotonic()))
+            lift, deadline = open_native_pair(harness, shim, warm=True)
+            harness.ready_recorder(lift, min(STARTUP_LIMIT, deadline - time.monotonic()))
         verify_host(harness, original_host)
         report["host_binary_sha256"] = original_host["host_binary_sha256"]
         report["attempt"] = "first" if harness.output == output else "warm-retry"
+        report["ordinary_lift"] = archive_ordinary_lift(harness, lift, original_host)
+        trial = harness.trials[MODE]
+        harness.ready_recorder(trial, FIRST_GEOMETRY_LIMIT)
+        require(lift.geometry == trial.geometry and lift.crop == trial.crop and lift.pid != trial.pid,
+                "The two trials require matching fixture geometry and distinct native host PIDs")
+        require(paired_launches(harness.output / STARTUP_RECEIPTS, args.udid) == PAIR_TRIALS,
+                "The paired native launch receipt is incomplete")
+        verify_host(harness, original_host)
         publish_file(trial.record_marker, b"recording")
         try:
             harness.archive(trial, finalize=False)
@@ -241,27 +280,32 @@ def main():
             live = trial.touch.with_name(f"nsh-ios-foreground-pan-{trial.pid}.jsonl")
             if live.is_file() and not live.is_symlink() and live.stat().st_size <= 32_768:
                 publish_file(trial.folder / "original-foreground-pan.jsonl", live.read_bytes())
-        os.kill(trial.pid, 0)
         pan = read_file(trial.folder / "original-foreground-pan.jsonl", "foreground pan trace", trace=True)
-        touch = read_file(trial.folder / "original-touch.tsv", "original UIKit touch trace", trace=True)
-        scene = read_file(trial.folder / "original-scene.tsv", "original scene trace", trace=True)
-        require(trial.recorder.returncode == 0
-                and touch == read_file(trial.touch, "UIKit touch after recorder stop", trace=True)
-                and scene == read_file(trial.scene, "UIKit scene after recorder stop", trace=True),
-                "The original UIKit contact and foreground scene receipts changed after the recorder stopped")
+        touch, scene = unchanged_native_capture(trial)
         rect, shift, rows = verify_events(pan, touch, scene, trial.geometry, trial.pid)
         report.update(native_pan=rows, native_pan_sha256=sha256(pan).hexdigest(),
                       touch_sha256=sha256(touch).hexdigest(), scene_sha256=sha256(scene).hexdigest())
         publish_file(trial.finalize_marker, b"archived")
         require(harness.nsh.wait(timeout=30) == 0, "The foreground native fixture failed")
-        check_junit(harness.junit, (MODE,))
+        check_junit(harness.junit, PAIR_TRIALS)
+        try:
+            report["ordinary_lift"]["original_return_pts"] = verify_movie(lift.folder, rect, shift, lift.geometry[-1])
+        except (OSError, ValueError, TypeError, KeyError, ArithmeticError, subprocess.SubprocessError,
+                PendingEvidence) as error:
+            report["ordinary_lift"]["visual_reason"] = str(error) or type(error).__name__
         report["original_recoil_pts"] = verify_movie(trial.folder, rect, shift, trial.geometry[-1])
+        require("original_return_pts" in report["ordinary_lift"], "The ordinary lift's original visual return was unverified")
         report["status"] = "foreground-pan-rebound-observed"
     except (OSError, ValueError, TypeError, KeyError, ArithmeticError, ElementTree.ParseError,
             subprocess.SubprocessError, PendingEvidence, KeyboardInterrupt) as error:
         report["reason"] = str(error) or type(error).__name__
     finally:
-        errors = harness.cleanup()
+        errors = []
+        try:
+            (harness.output / LAUNCH_PERMIT).unlink(missing_ok=True)
+        except OSError as error:
+            errors.append(str(error))
+        errors.extend(harness.cleanup())
         private.cleanup()
         if errors:
             report["cleanup_errors"] = errors

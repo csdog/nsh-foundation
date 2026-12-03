@@ -114,6 +114,53 @@ class SimulatorStartupShim(unittest.TestCase):
         self.trace.write_bytes(self.trace.read_bytes()[:-5])
         self.assertFalse(startup.retryable(self.trace, UDID, self.trial))
 
+    def test_paired_launch_arms_only_the_exact_second_launch(self):
+        self.receipts([("install", "finished", 0)])
+        permit = self.root / "cancel-launch-permit"
+        args = ["simctl", "launch", "--terminate-running-process", UDID, HOST, "--dev-server",
+                "ws://127.0.0.1:123/ns", "--data-dir", "/tmp/owned"]
+        observed = []
+        env = dict(NSH_IOS_STARTUP_UDID=UDID, NSH_IOS_STARTUP_BUNDLE=str(self.bundle),
+                   NSH_IOS_STARTUP_RECEIPTS=str(self.trace), NSH_IOS_CANCEL_ARM=str(permit))
+
+        def run(_command, _timeout):
+            observed.append(startup.os.environ.get(startup.FOREGROUND_ENV))
+            return 0, False
+
+        with (patch.dict(startup.os.environ, env, clear=True),
+              patch.object(sys, "argv", ["xcrun", *args]),
+              patch.object(startup, "run_owned", side_effect=run) as call):
+            startup.os.environ[startup.FOREGROUND_ENV] = "1"
+            self.assertEqual(startup.main(), 0)
+            self.assertEqual(observed, [None])
+            self.assertEqual(startup.paired_launches(self.trace, UDID), ("lift",))
+            with self.assertRaisesRegex(ValueError, "permit"):
+                startup.main()
+            permit.write_bytes(b"stale")
+            with self.assertRaisesRegex(ValueError, "permit"):
+                startup.main()
+            permit.write_bytes(startup.CANCEL_ARM)
+            self.assertEqual(startup.main(), 0)
+            self.assertEqual(observed, [None, "1"])
+            self.assertEqual(startup.paired_launches(self.trace, UDID), startup.PAIR_TRIALS)
+            self.assertFalse(permit.exists())
+            with self.assertRaisesRegex(ValueError, "permit"):
+                startup.main()
+            self.assertEqual(call.call_count, 2)
+
+    def test_paired_launch_rejects_foreign_and_duplicate_install_receipts(self):
+        permit = self.root / "cancel-launch-permit"
+        self.receipts([("install", "finished", 0)], udid=FOREIGN)
+        with self.assertRaisesRegex(ValueError, "owned command"):
+            startup.authorize_paired_launch(self.trace, UDID, permit)
+        self.receipts([("install", "finished", 0), ("install", "finished", 0)])
+        with self.assertRaisesRegex(ValueError, "owned command"):
+            startup.authorize_paired_launch(self.trace, UDID, permit)
+        self.receipts([("install", "finished", 0)])
+        permit.write_bytes(startup.CANCEL_ARM)
+        with self.assertRaisesRegex(ValueError, "permit"):
+            startup.authorize_paired_launch(self.trace, UDID, permit)
+
     def test_no_retry_after_a_fixture_file_geometry_permit_or_native_process(self):
         self.receipts([("list", "timed-out", 124)])
         self.assertTrue(startup.retryable(self.trace, UDID, self.trial))

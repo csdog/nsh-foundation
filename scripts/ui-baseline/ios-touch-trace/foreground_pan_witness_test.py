@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import foreground_pan_witness as witness
 from verify_phases import HEADER
@@ -53,6 +54,29 @@ def verify(rows, touch=None):
 
 
 class ForegroundPanWitness(unittest.TestCase):
+    def test_cancel_launch_permit_follows_verified_lift_archive(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            lift = SimpleNamespace(pid=43, record_marker=root / "record", finalize_marker=root / "final")
+            ordinary = {"terminal": "uikit-ended", "pid": lift.pid}
+            harness = SimpleNamespace(output=root, udid="selected", archive=Mock(return_value=ordinary))
+            permit = root / witness.LAUNCH_PERMIT
+            with (patch.object(witness, "unchanged_native_capture", side_effect=ValueError("changed")),
+                  patch.object(witness, "paired_launches", return_value=(witness.LIFT,)),
+                  patch.object(witness, "verify_host")):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    witness.archive_ordinary_lift(harness, lift, {})
+            self.assertFalse(permit.exists())
+            self.assertFalse(lift.finalize_marker.exists())
+            lift.record_marker.unlink()
+            with (patch.object(witness, "unchanged_native_capture"),
+                  patch.object(witness, "paired_launches", return_value=(witness.LIFT,)),
+                  patch.object(witness, "verify_host")):
+                self.assertEqual(witness.archive_ordinary_lift(harness, lift, {}), ordinary)
+            self.assertEqual(permit.read_bytes(), witness.CANCEL_ARM)
+            self.assertEqual(lift.finalize_marker.read_bytes(), b"archived")
+            harness.archive.assert_called_with(lift, finalize=False)
+
     def test_records_held_offset_before_stock_delegate_can_reposition(self):
         rows = observation_rows()
         self.assertEqual(verify(rows), (RECT, 38, rows))

@@ -18,6 +18,18 @@ the published nsh-platform-ios-0.7.0 crate are required.
 The diagnostic branch can run the same capture with `ui-baseline.yml` using
 `platform=ios`, `mode=motion` and `case=carousel-foreground-pan-diagnostic`.
 
+The diagnostic installs a single pinned simulator host and opens two
+separate test sessions on the same UDID. Each session has a fresh host PID,
+its own raw PNGs and MOV, and its own recorder and clock receipts. The
+ordinary lift uses the existing short drag and the unmodified UIKit Up.
+The host verifies the original UIKit `.ended` chain and stops its recorder
+before authorizing the next app launch. The foreground Cancel flag is
+enabled only for that one launch. The baseline Carousel layout and the
+strict return-pose verification are the same for both trials. Ordinary
+lift keeps the existing 200 ms hold before Up. Foreground cancellation
+still begins after the held PNG, so the two holds do not measure the same
+timing.
+
 The standard `dragAndHold` moves the real Carousel scroll view. After the held
 PNG, the simulator-only diagnostic uses the same NSH digitizer queue,
 window context, and contact as the drag. It sends one `kIOHIDDigitizerEventCancel`

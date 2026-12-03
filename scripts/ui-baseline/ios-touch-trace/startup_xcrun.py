@@ -12,6 +12,9 @@ REAL_XCRUN = "/usr/bin/xcrun"
 BUNDLE_ID = "com.longbridge.nsh.host"
 LIMITS = {"list": 25, "boot": 45, "bootstatus": 150, "install": 70, "launch": 45, "appearance": 20}
 PRELAUNCH = ("list", "boot", "bootstatus", "install")
+PAIR_TRIALS = ("lift", "foreground-pan")
+CANCEL_ARM = b"original ordinary lift archived"
+FOREGROUND_ENV = "SIMCTL_CHILD_NSH_IOS_FOREGROUND_PAN"
 
 
 def operation(args, udid, bundle):
@@ -84,6 +87,38 @@ def retryable(receipts, udid, trial):
         return False
 
 
+def paired_launches(receipts, udid):
+    """Check the owned install and completed launches before either trial can start."""
+    with receipts.open("rb") as stream:
+        raw = stream.read(8193)
+    if len(raw) > 8192 or not raw.endswith(b"\n"):
+        raise ValueError("The paired startup receipts are incomplete")
+    rows = [json.loads(line) for line in raw.splitlines()]
+    startup = [row for row in rows if row["operation"] in ("install", "launch")]
+    expected = [("install", None), *(("launch", trial) for trial in PAIR_TRIALS)]
+    if not startup or len(startup) % 2 or len(startup) > len(expected) * 2:
+        raise ValueError("The paired witness requires one install and two ordered launches")
+    for (begin, end), (operation_name, trial) in zip(zip(startup[::2], startup[1::2]), expected):
+        if (any(row["udid"] != udid or row["operation"] != operation_name or row.get("trial") != trial
+                for row in (begin, end))
+                or begin["outcome"] != "started" or end["outcome"] != "finished" or end["exit"] != 0
+                or not begin["monotonic_s"] < end["monotonic_s"]):
+            raise ValueError("The paired startup receipt does not bind a successful owned command")
+    return PAIR_TRIALS[:len(startup) // 2 - 1]
+
+
+def authorize_paired_launch(receipts, udid, permit):
+    launches = paired_launches(receipts, udid)
+    if not launches and not permit.exists() and not permit.is_symlink():
+        return PAIR_TRIALS[0]
+    if (launches == PAIR_TRIALS[:1] and not permit.is_symlink()
+            and permit.is_file() and permit.stat().st_size == len(CANCEL_ARM)
+            and permit.read_bytes() == CANCEL_ARM):
+        permit.unlink()
+        return PAIR_TRIALS[1]
+    raise ValueError("The owned foreground launch lacks its one-use ordinary lift permit")
+
+
 def main():
     args = sys.argv[1:]
     command = [REAL_XCRUN, *args]
@@ -100,9 +135,17 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     limit = LIMITS[name]
     path = Path(receipts)
-    record(path, udid, name, "started", timeout_s=limit)
+    details = {}
+    permit = os.environ.get("NSH_IOS_CANCEL_ARM")
+    if name == "launch" and permit:
+        # Only this exact launch can restore the otherwise cleared flag.
+        os.environ.pop(FOREGROUND_ENV, None)
+        details["trial"] = authorize_paired_launch(path, udid, Path(permit))
+        if details["trial"] == PAIR_TRIALS[1]:
+            os.environ[FOREGROUND_ENV] = "1"
+    record(path, udid, name, "started", timeout_s=limit, **details)
     status, timed_out = run_owned(command, limit)
-    record(path, udid, name, "timed-out" if timed_out else "finished", exit=status)
+    record(path, udid, name, "timed-out" if timed_out else "finished", exit=status, **details)
     return status
 
 
