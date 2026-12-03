@@ -4,7 +4,15 @@ set -euo pipefail
 
 device=${1:?Expected the managed emulator serial}
 output=${2:?Expected the diagnostic artifact directory}
-previous=${3:-}
+previous=${4:-}
+calibrated_bar=""
+case "${3:-}" in
+    '') [[ -z "$previous" ]] ;;
+    --calibrated-hidden)
+        calibrated_bar=a933aaaefcc510b9ee745490034602bd27aee368312d50b3f9b7ee0f6de30b9c
+        ;;
+    *) exit 1 ;;
+esac
 ref=refs/heads/baseline-android-drawer-stock-display
 [[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
    "${GITHUB_REF:-}" == "$ref" &&
@@ -41,6 +49,15 @@ wifi_before=$(guest settings get global wifi_on | tr -d '\r')
 blacklist=$(guest settings --user 0 get secure icon_blacklist | tr -d '\r')
 printf 'wifi_radio_before=%s\nhide_slots_readback_before=%s\n' "$wifi_before" "$blacklist" > "$output/systemui-preflight.log"
 [[ "$wifi_before" =~ ^[0-3]$ ]]
+if [[ -n "$calibrated_bar" ]]; then
+    {
+        printf '%s\n' 'calibration_source=14d1945939a21a1b7aa164b8589878218b3fec27'
+        printf '%s\n' 'calibration_artifact=https://github.com/csdog/nsh-foundation/actions/runs/47003612992/artifacts/15671196982'
+        printf '%s\n' 'calibration_archive_sha256=e328a9cfa8a5df10493a339b7389474bf6fd2c87bc1e1ada8e7d0cbe0b5188de'
+        printf 'calibration_bar_sha256=%s\n' "$calibrated_bar"
+    } >> "$output/systemui-preflight.log"
+    [[ "$wifi_before" == 1 ]]
+fi
 previous_bar=""
 if [[ -n "$previous" ]]; then
     receipt="$previous/systemui-preflight.log"
@@ -58,6 +75,7 @@ if [[ -n "$previous" ]]; then
            ( -z "$previous_bar" || "$previous_bar" == "${bar#bar_sha256=}" ) ]]
         previous_bar="${bar#bar_sha256=}"
     done
+    [[ "$previous_bar" == "$calibrated_bar" ]]
 else
     if [[ "$blacklist" == null ]]; then
         # The secure override replaces the resource defaults. Keep those other slots.
@@ -71,10 +89,12 @@ fi
 printf 'hide_slots_before=%s\nhide_slots_expected=%s\n' \
     "$blacklist" "$expected" >> "$output/systemui-preflight.log"
 
-if [[ -z "$previous" ]]; then
+if [[ -z "$calibrated_bar" ]]; then
     demo_wifi show > "$output/systemui-network-show.log"
     wait_wifi_view V "$output/systemui-wifi-shown.log"
     screenshot systemui-wifi-shown
+fi
+if [[ -z "$previous" ]]; then
     guest settings --user 0 put secure icon_blacklist "$expected"
 fi
 demo_wifi hide > "$output/systemui-network-hide.log"
@@ -93,7 +113,7 @@ guest 'dumpsys -T 1500 window displays | grep -m1 "InsetsSource.*type=statusBars
 grep -Fq 'type=statusBars frame=[0,0][1080,128] visible=true' "$output/systemui-preflight-insets.log"
 
 # Check only the status-bar scanlines here. Save and fingerprint each full original PNG.
-python3 - "$output" "$previous_bar" <<'PY' 2>&1 | tee -a "$output/systemui-preflight.log"
+python3 - "$output" "$calibrated_bar" <<'PY' 2>&1 | tee -a "$output/systemui-preflight.log"
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -101,9 +121,9 @@ import sys
 from PIL import Image
 
 folder = Path(sys.argv[1])
-previous_bar = sys.argv[2]
+calibrated_bar = sys.argv[2]
 names = ["systemui-wifi-hidden-first", "systemui-wifi-hidden-repeat"]
-if not previous_bar:
+if not calibrated_bar:
     names.insert(0, "systemui-wifi-shown")
 stride = 1080 * 3
 frames = []
@@ -118,9 +138,9 @@ for name in names:
 first, repeat = frames[-2:]
 if first != repeat:
     raise SystemExit("Original status-bar scanlines differ between the two hidden samples")
-if previous_bar:
-    if sha256(first).hexdigest() != previous_bar:
-        raise SystemExit("Warm retry status-bar scanlines differ from the first attempt")
+if calibrated_bar:
+    if sha256(first).hexdigest() != calibrated_bar:
+        raise SystemExit("Original hidden status-bar scanlines differ from the accepted calibration")
 elif not any(frames[0][row + 610 * 3:row + stride] != first[row + 610 * 3:row + stride]
              for row in range(0, len(first), stride)):
     raise SystemExit("The SystemUI icon group did not change after hiding the visible Wi-Fi control")

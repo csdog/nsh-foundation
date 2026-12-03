@@ -66,3 +66,10 @@ that evidence under `first-attempt/`. After confirming a new boot, the
 wrapper verifies the archived policy and raw capture receipts, checks the
 persisted hide list, and records the hidden-state checks in
 `systemui-warm-retry/` before the next capture.
+
+The standalone capture matches both full-display samples' hidden status-bar
+scanlines to the positive-control [calibration artifact](https://github.com/csdog/nsh-foundation/actions/runs/47003612992/artifacts/15671196982).
+The preflight log records the exact source, archive, and scanline SHA-256
+values. Both samples still require the live hidden view, the original inset,
+and an unchanged enabled radio. The no-app preflight keeps its visible control
+and raster-change check.

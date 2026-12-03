@@ -80,7 +80,7 @@ prepare_stock_display() {
                 previous="$output/first-attempt/systemui-initial"
             fi
             mkdir "$evidence"
-            bash "$here/systemui-preflight.sh" "$device" "$evidence" "$previous"
+            bash "$here/systemui-preflight.sh" "$device" "$evidence" --calibrated-hidden "$previous"
         fi
     fi
 }
