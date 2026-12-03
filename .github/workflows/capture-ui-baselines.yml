@@ -216,6 +216,7 @@ jobs:
         env:
           BASELINE_PLATFORM: ${{ inputs.platform }}
           MOTION_CASE: ${{ inputs.case }}
+          MOTION_COMPONENT: ${{ inputs.component }}
           MOTION_DEVICE: ${{ inputs.device }}
           DESKTOP_DUPLICATION_SMOKE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'motion' }}
           SHEET_DESKTOP_STREAM: ${{ inputs.sheet_desktop_stream }}
@@ -223,6 +224,27 @@ jobs:
           SHEET_RENDERER_TIMING: ${{ inputs.sheet_renderer_timing }}
           SHEET_SCHEDULER: ${{ inputs.sheet_scheduler }}
         run: |
+          if [[ "$MOTION_DEVICE" == sheet-close-wgc ||
+                ("$BASELINE_PLATFORM" == windows && "$MOTION_CASE" == sheet-close) ]]; then
+            ref=refs/heads/baseline-windows-sheet-close-wgc
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
+                  "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                  "$(git rev-parse HEAD)" != "$GITHUB_SHA" || "$BASELINE_PLATFORM" != windows ||
+                  "$MOTION_CASE" != sheet-close || "$MOTION_DEVICE" != sheet-close-wgc ||
+                  -n "$MOTION_COMPONENT" || "$SHEET_DESKTOP_STREAM" != false || "$SHEET_HELD_DESKTOP" != false ||
+                  "$SHEET_RENDERER_TIMING" != false || "$SHEET_SCHEDULER" != false ]]; then
+              echo '::error::Windows Sheet close WGC requires the exact diagnostic dispatch.'
+              exit 1
+            fi
+            export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
+            pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
+            output=target/ui-motion/windows/sheet-close-wgc
+            mkdir -p "$(dirname "$output")"
+            python -B scripts/ui-baseline/wgc_sheet_probe.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
+              --closing-checkpoints "$output" --closing-repeat --owned-native-deadline 3120
+            exec python -B scripts/ui-baseline/animation.py compare --platform windows --component sheet-close \
+              --reference "$output/first" --candidate "$output/repeat" --output "$output/comparison"
+          fi
           if [[ "$MOTION_DEVICE" == sheet-phase-close ]]; then
             ref=refs/heads/baseline-windows-sheet-raw-binding
             if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||

@@ -229,9 +229,10 @@ def capture_trial(probe, folder, title, motion, running, close_wait=None, follow
                                 except (OSError, ValueError) as error:
                                     print(f"Desktop Duplication was not started: {error}", file=sys.stderr)
                             presentmon.start(title)
+                        if presentmon is not None or held_display is not None:
                             command.append("--record-geometry")
-                            if held_display is not None:
-                                command.append("--held-geometry")
+                        if held_display is not None:
+                            command.append("--held-geometry")
                         stream_log = (folder / "wgc-stream.log").open("w", encoding="utf-8")
                         stream = subprocess.Popen(command, stdout=stream_log, stderr=subprocess.STDOUT)
                     request_stream_frame(stream, folder, phase)
@@ -482,11 +483,94 @@ def capture_close_trials(probe, folder, title, presentmon=None, *, desktop_smoke
         raise RuntimeError("Windows Sheet submit evidence is incomplete. See the full trial report.")
 
 
+
+def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=False):
+    """Capture the raw close, with two fresh windows in one build when requested."""
+    output.mkdir()
+    trials = [("first", 800, output / "first" / "sheet-close"),
+              ("repeat", "800-repeat", output / "repeat" / "sheet-close")] if repeat else [
+                  ("first", 800, output / "sheet-close")]
+    with (output / "wgc-preflight.log").open("w", encoding="utf-8") as log:
+        subprocess.run([str(probe), "--check"], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
+    route = next(route for route in cases() if route.name == "sheet")
+    captures = []
+    for label, close_wait, folder in trials:
+        prepare_output(folder)
+        clear_acknowledgements(close_wait)
+        fixture = replace(route, name=f"sheet-close-{label}", state=f"sheet-desktop-wgc-probe-{close_wait}")
+        captures.append((fixture, "desktop", "light", folder / "settled.png"))
+
+    results = []
+    windows = set()
+    expected_geometry = None
+    try:
+        with (
+            held_desktop(probe, output) as display,
+            (output / "native.log").open("wb") as diagnostics,
+            ThreadPoolExecutor(max_workers=1) as worker,
+        ):
+            if repeat and (display["dpi"] != 96 or display["monitor"] != [0, 0, 1440, 900]
+                           or display["mode"][:4] != [1440, 900, 32, 64]):
+                raise RuntimeError("Windows Sheet close WGC repeat requires the verified 1440×900, 64 Hz, 96 DPI display")
+            runner = partial(run_owned_native, timeout=native_deadline, evidence=output / "native-deadline.json")
+            running = worker.submit(
+                capture_native, "windows", captures, None, motion=True, diagnostics=diagnostics,
+                window_size=dict(zip(("width", "height"), CLIENT_SIZE)), command_runner=runner,
+            )
+            for i, (label, close_wait, folder) in enumerate(trials):
+                following = [item[2] for item in trials[i + 1:]]
+                rows = capture_trial(probe, folder, title, True, running, close_wait, following, held_display=display)
+                window = rows[0][1]
+                if window in windows:
+                    raise RuntimeError("Windows Sheet closing captures reused the same compositor window")
+                windows.add(window)
+                info = json.loads((folder / "open-frame.json").read_text(encoding="utf-8"))
+                geometry = tuple(info[k] for k in ("width", "height", "crop", "dpi", "qpc_hz")) + tuple(
+                    info["geometry"][k] for k in ("client", "monitor", "work_area", "monitor_id")
+                )
+                if expected_geometry is not None and geometry != expected_geometry:
+                    raise RuntimeError("Held Windows Sheet closing client geometry changed across captures")
+                expected_geometry = geometry
+                results.append((label, folder, rows))
+            running.result()
+        errors = []
+        for _, folder, _ in results:
+            try:
+                stream_checkpoints(folder, "open", "settled", "closing")
+            except RuntimeError as error:
+                errors.append(str(error))
+        if errors:
+            raise RuntimeError("\n".join(errors))
+    finally:
+        for _, close_wait, folder in trials:
+            clear_acknowledgements(close_wait)
+            pack_streams(folder)
+    lines = [
+        "# Windows Sheet close · original WGC checkpoints", "", f"Source: `{revision(ROOT)}`", "",
+        "The opening action establishes the expanded starting state. This report assesses the closing animation.", "",
+    ]
+    for label, folder, rows in results:
+        rel = folder.relative_to(output).as_posix()
+        lines.extend([f"## {label}", "", "| Stage | Native endpoint | Original WGC client | Frame metadata | Pixel difference |",
+                      "| --- | --- | --- | --- | --- |"])
+        lines.extend(f"| {phase} | [Native]({rel}/{phase}.png) | [WGC]({rel}/{phase}-captured-client.png) | "
+                     f"[Frame]({rel}/{phase}-frame.json) | {difference:.3%} |"
+                     for phase, _, _, difference in rows)
+        lines.extend(["", f"- [Closing checkpoint]({rel}/closing.png)",
+                      f"- [Original BGRA]({rel}/closing-frames.bgra.gz) · [Original PTS]({rel}/closing-pts.csv)",
+                      f"- [Native checkpoint observations]({rel}/wgc-boundaries.csv)", ""])
+    write(output / "report.md", lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--motion", action="store_true", help="Also diagnose the real opening and closing streams")
     parser.add_argument("--close-trials", action="store_true", help="Run all four fixed Windows Sheet close waits")
+    parser.add_argument("--closing-checkpoints", type=Path, metavar="NEW_OUTPUT",
+                        help="Capture original Windows Sheet closing checkpoints in a new directory")
+    parser.add_argument("--closing-repeat", action="store_true",
+                        help="Capture two fresh closing windows in one native test invocation")
     parser.add_argument("--presentmon", type=Path,
                         help="Use a checksum-pinned PresentMon binary in two unchanged 800 ms trials")
     desktop = parser.add_mutually_exclusive_group()
@@ -503,6 +587,20 @@ def main():
     parser.add_argument("--sheet-phase-close", action="store_true",
                         help="Observe one held close with the opt-in native phase probe")
     args = parser.parse_args()
+    if args.closing_repeat and args.closing_checkpoints is None:
+        parser.error("--closing-repeat requires --closing-checkpoints")
+    if args.closing_checkpoints is not None:
+        if (args.motion or args.close_trials or args.presentmon is not None or args.held_desktop
+                or args.desktop_duplication_smoke is not None or args.desktop_duplication_stream is not None
+                or args.sheet_scheduler or args.sheet_phase_close or not args.owned_native_deadline
+                or args.owned_native_deadline < 0):
+            parser.error("--closing-checkpoints is standalone and requires a positive --owned-native-deadline")
+        if sys.platform != "win32":
+            parser.error("This diagnostic requires a Windows desktop session")
+        title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
+        capture_closing_checkpoint(args.probe.resolve(strict=True), args.closing_checkpoints.resolve(),
+                                   title, args.owned_native_deadline, repeat=args.closing_repeat)
+        return
     phase_dir = os.environ.get("NSH_WINDOWS_SHEET_PHASE_DIR")
     if args.sheet_phase_close and (not phase_dir or not args.held_desktop
                                    or args.owned_native_deadline is None or args.sheet_scheduler):

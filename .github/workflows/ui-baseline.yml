@@ -76,6 +76,24 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the Windows Sheet close WGC dispatch
+        if: inputs.device == 'sheet-close-wgc' || (inputs.mode == 'motion' && inputs.platform == 'windows' && inputs.case == 'sheet-close')
+        shell: bash
+        env:
+          STREAM: ${{ inputs.sheet_desktop_stream }}
+          HELD: ${{ inputs.sheet_held_desktop }}
+          RENDERER: ${{ inputs.sheet_renderer_timing }}
+          SCHEDULER: ${{ inputs.sheet_scheduler }}
+        run: |
+          ref=refs/heads/baseline-windows-sheet-close-wgc
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                "$MODE" != motion || "$PLATFORM" != windows || "$CASE" != sheet-close ||
+                "$DEVICE" != sheet-close-wgc || -n "$COMPONENT" || "$STREAM" != false ||
+                "$HELD" != false || "$RENDERER" != false || "$SCHEDULER" != false ]]; then
+            echo '::error::Windows Sheet close WGC requires an exact manual close-only dispatch on the diagnostic branch.'
+            exit 1
+          fi
       - name: Validate the Windows Sheet phase dispatch
         if: inputs.device == 'sheet-phase-close'
         shell: bash

@@ -272,7 +272,9 @@ def match_windows_drawer_sample(reference, selected, open_frame):
 
 
 def compare(platform, component, reference, candidate, output):
-    cases = selection(platform, component)
+    # The explicit WGC experiment has no published or automatic scope yet.
+    cases = ({"sheet-close": ("open", "closing", "settled")}
+             if platform == "windows" and component == "sheet-close" else selection(platform, component))
     if not cases:
         raise SystemExit(f"No animation cases match {component!r} on {platform}")
     output.mkdir(parents=True, exist_ok=True)
@@ -299,7 +301,8 @@ def compare(platform, component, reference, candidate, output):
                 if anchor.is_file():
                     drawer_anchor = anchor
                     b = match_windows_drawer_sample(left, b, anchor)
-            if platform in ("linux", "windows") and case == "sheet" and phase in ("opening", "closing"):
+            if (platform in ("linux", "windows") and case == "sheet" and phase in ("opening", "closing")
+                    or platform == "windows" and case == "sheet-close" and phase == "closing"):
                 b = match_sheet_sample(left, b)
             with Image.open(b) as right:
                 right = right.convert("RGB")
