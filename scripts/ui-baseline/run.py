@@ -403,7 +403,8 @@ def steady_windows_caret():
         set_blink(previous)
 
 
-def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None):
+def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
+                   window_size=None, command_runner=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -419,7 +420,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         for case, _, theme, path in captures
     ]
     config = folder / "ui-baseline-cases.ts"
-    window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
+    if window_size is None:
+        window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
     config.write_text(
         f"export const cases = {json.dumps(fixtures)};\n"
         f"export const windowSize = {json.dumps(window_size)};\n"
@@ -442,8 +444,12 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             FONTCONFIG_FILE=str(HERE / "fonts.conf"),
             XDG_CONFIG_HOME=str(HERE / "linux-config"),
         )
-    subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
-                   stderr=subprocess.STDOUT if diagnostics is not None else None)
+    options = {"cwd": ROOT, "env": environment, "stdout": diagnostics,
+               "stderr": subprocess.STDOUT if diagnostics is not None else None}
+    if command_runner is None:
+        subprocess.run(command, check=True, **options)
+    else:
+        command_runner(command, **options)
 
 
 def compare(reference, actual, destination, *, exact=False):
