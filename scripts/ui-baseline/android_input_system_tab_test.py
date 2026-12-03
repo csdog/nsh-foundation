@@ -132,7 +132,8 @@ class SystemTabTest(unittest.TestCase):
                 probe = AndroidInputSystemTab(root, output)
                 observation = {}
                 def boot(args, **kwargs):
-                    if len(args) == 2:
+                    self.assertEqual((output / "prebuild-original-emulator.log").read_text(), "original")
+                    if args[-1] == "--no-input":
                         log.write_text("new")
 
                 with (patch.dict("os.environ", RUNNER_TEMP=folder, ANDROID_AVD_HOME=str(root / "nsh-avd")),
@@ -150,8 +151,30 @@ class SystemTabTest(unittest.TestCase):
                         self.assertEqual(observation["status"], "restarted")
                 self.assertEqual((output / "prebuild-original-emulator.log").read_text(), "original")
                 self.assertEqual(log.read_text(), "new")
-                self.assertEqual([call.args[0][2:] for call in commands.call_args_list], [["--stop"], []])
+                self.assertEqual([call.args[0][2:] for call in commands.call_args_list], [["--stop"], ["--no-input"]])
                 self.assertEqual(owners.call_args_list[0].args[:2], (old, "prebuild-before-stop"))
+
+    def test_failed_stop_leaves_pre_stop_log_and_does_not_start_another_guest(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / "nsh-emulator.log"
+            log.write_text("original")
+            probe = AndroidInputSystemTab(root, root)
+            observation = {}
+
+            def stop(args, **kwargs):
+                log.write_text("changed during failed stop")
+                raise subprocess.CalledProcessError(1, args)
+
+            with (patch.dict("os.environ", RUNNER_TEMP=folder, ANDROID_AVD_HOME=str(root / "nsh-avd")),
+                  patch.object(probe, "require_owner"),
+                  patch("android_input_system_tab.subprocess.run", side_effect=stop) as commands):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    probe.restart_before_build(("1", "2", "old-boot"), observation)
+            commands.assert_called_once()
+            self.assertEqual(commands.call_args.args[0][-1], "--stop")
+            self.assertEqual((root / "prebuild-original-emulator.log").read_text(), "original")
+            self.assertIn("original_emulator_log_sha256", observation)
 
     def diagnostic(self, *, before_focused=False, after_focused=True, foreign_editor=False,
                    key_fails=False, status=0, missing_png=False):

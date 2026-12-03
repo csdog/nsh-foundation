@@ -153,16 +153,16 @@ class AndroidInputSystemTab:
         temporary = Path(os.environ["RUNNER_TEMP"])
         if Path(os.environ["ANDROID_AVD_HOME"]) != temporary / "nsh-avd":
             raise ValueError("Android Input restart requires the temporary AVD from the managed boot setup")
-        self.require_owner(owner, "prebuild-before-stop", time.monotonic() + 8)
-        observation["restart_attempted"] = True
+        prior = self.output / "prebuild-original-emulator.log"
+        shutil.copyfile(temporary / "nsh-emulator.log", prior)
+        observation["original_emulator_log_sha256"] = sha256(prior.read_bytes()).hexdigest()
         script = self.root / "scripts/ui-baseline/boot-android.sh"
         with (self.output / "prebuild-restart.log").open("x", encoding="utf-8") as log:
+            self.require_owner(owner, "prebuild-before-stop", time.monotonic() + 8)
+            observation["restart_attempted"] = True
             subprocess.run(["bash", str(script), "--stop"], cwd=self.root,
                            stdout=log, stderr=subprocess.STDOUT, timeout=36, check=True)
-            prior = self.output / "prebuild-original-emulator.log"
-            shutil.copyfile(temporary / "nsh-emulator.log", prior)
-            observation["original_emulator_log_sha256"] = sha256(prior.read_bytes()).hexdigest()
-            subprocess.run(["bash", str(script)], cwd=self.root,
+            subprocess.run(["bash", str(script), "--no-input"], cwd=self.root,
                            stdout=log, stderr=subprocess.STDOUT, timeout=310, check=True)
         deadline = time.monotonic() + 12
         fresh = self.owner("restart", deadline)

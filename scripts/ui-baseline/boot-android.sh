@@ -64,7 +64,9 @@ for ((elapsed=0; elapsed<300; elapsed+=2)); do
   if ! emulator_running "$emulator_pid" "$emulator_started"; then break; fi
   if [[ $(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]] &&
     adb -s emulator-5554 shell cmd package path android 2>/dev/null | grep -q '^package:'; then
-    adb -s emulator-5554 shell input keyevent 82
+    if [[ "${1:-}" != --no-input ]]; then
+      adb -s emulator-5554 shell input keyevent 82
+    fi
     exit 0
   fi
   sleep 2
