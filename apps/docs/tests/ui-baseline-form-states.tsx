@@ -1,4 +1,4 @@
-import { colorScheme, host, mount, setColorScheme, signal, View } from "nsh";
+import { colorScheme, host, Keyboard, mount, setColorScheme, signal, View } from "nsh";
 import {
   CheckboxExample, CollapsibleExample, ComboboxExample, CommandExample, GalleryVariant,
   RadioGroupExample, SelectExample, SliderExample, ToggleExample, ToggleGroupExample,
@@ -11,6 +11,7 @@ function FormStates() {
   const linuxInput = (basicInput || invalidTextarea) && host.params.linuxInput === "true";
   const observeFocus = !linuxInput && (basicInput || invalidTextarea || state === "input-keyboard-focus-ring"
     || state === "select-placeholder" || state === "switch-focus" || state === "checkbox-unchecked");
+  const iosSearch = host.params.iosSearch === "true";
   const focused = signal(false);
   const parked = signal(false);
   const example = state === "checkbox-focused" ? <GalleryVariant variant="variant_checkbox_basic" />
@@ -44,8 +45,13 @@ function FormStates() {
     <View
       class="flex-1 items-center justify-center bg-background p-4 text-foreground"
       testID={`form-states-${colorScheme()}${observeFocus && focused() ? "-focused" : ""}`}
-      onFocusIn={observeFocus ? () => focused.set(true) : undefined}
-      onFocusOut={observeFocus ? () => focused.set(false) : undefined}
+      accessibilityLabel={iosSearch ? (focused() ? "Search field focused" : "Search field unfocused") : undefined}
+      onFocusIn={observeFocus || iosSearch ? () => focused.set(true) : undefined}
+      onFocusOut={observeFocus || iosSearch ? () => focused.set(false) : undefined}
+      onPress={iosSearch ? (event) => {
+        // The fixture's outer padding provides a background tap to dismiss the keyboard.
+        if (event.pagePosition.x > 0 && event.pagePosition.x < 12) Keyboard.dismiss();
+      } : undefined}
     >
       {linuxInput ? <>
         <View class="absolute left-4 top-4 h-4 w-4" focusable

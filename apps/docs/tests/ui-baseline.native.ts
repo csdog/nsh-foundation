@@ -59,6 +59,7 @@ for (const [index, fixture] of cases.entries()) {
     const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
     const searchInputState = ["input-group-search-submitted", "input-otp-controlled-edited",
       "combobox-filtered", "command-filtered"].includes(fixture.state);
+    const iosSearch = fixture.platform === "ios" && fixture.state === "input-group-search-submitted";
     const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
@@ -84,6 +85,7 @@ for (const [index, fixture] of cases.entries()) {
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
+          ...(iosSearch ? { iosSearch: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
@@ -881,11 +883,22 @@ for (const [index, fixture] of cases.entries()) {
         expect(app.value(input)).toBe("");
         await app.type(input, "4189");
         await app.waitUntil(() => app.value(input) === "4189");
+        if (iosSearch) await app.waitUntil(() => app.accessibility(root)?.label === "Search field focused");
         expect(app.shows(result)).toBe(false);
         if (fixture.mobile) await app.press(button);
         else await app.submit(input);
         await app.waitFor(result);
+        if (iosSearch) {
+          const scene = app.layout(root);
+          if (!scene || scene.hidden || scene.clipped || scene.x !== 0 || !Number.isFinite(scene.width)
+            || scene.width <= 16 || !Number.isFinite(scene.height) || scene.height <= 0) {
+            throw new Error(`Invalid iOS Search background for keyboard dismissal: ${JSON.stringify(scene)}`);
+          }
+          await app.press(root, { position: { x: 8, y: scene.height / 2 } });
+          await app.waitUntil(() => app.accessibility(root)?.label === "Search field unfocused");
+        }
         await screenshot(input, button, result);
+        if (iosSearch) expect(app.accessibility(root)?.label).toBe("Search field unfocused");
         expect(app.value(input)).toBe("4189");
         expect(app.shows(result)).toBe(true);
         return;
@@ -927,8 +940,33 @@ for (const [index, fixture] of cases.entries()) {
         assertFiltered();
         await screenshot(input, list, result);
         assertFiltered();
-        if (fixture.mobile) await app.press(result);
-        else await app.keyboard.press("enter");
+        if (fixture.platform === "ios") {
+          const scene = app.layout(root);
+          if (!scene || scene.hidden || scene.clipped
+            || ![scene.x, scene.y, scene.width, scene.height].every(Number.isFinite)
+            || scene.width <= 0 || scene.height <= 0) {
+            throw new Error(`Invalid iOS Combobox viewport for option tap: ${JSON.stringify(scene)}`);
+          }
+          const anchor = assertVisible(input, scene);
+          const menu = assertVisible(list, scene);
+          const option = assertVisible(result, menu);
+          if ([anchor, menu, option].some(({ x, y, width, height }) =>
+            ![x, y, width, height].every(Number.isFinite))
+            || [scene, menu].some((bounds) => option.x < bounds.x || option.y < bounds.y
+              || option.x + option.width > bounds.x + bounds.width || option.y + option.height > bounds.y + bounds.height)) {
+            throw new Error(`iOS Combobox option is not fully contained: ${JSON.stringify({ anchor, option, menu, scene })}`);
+          }
+          // UIKit hit-tests the window point instead of requiring the row's native view.
+          const position = {
+            x: option.x + option.width / 2 - anchor.x,
+            y: option.y + option.height / 2 - anchor.y,
+          };
+          await app.press(input, { position });
+        } else if (fixture.mobile) {
+          await app.press(result);
+        } else {
+          await app.keyboard.press("enter");
+        }
         await app.waitFor(list, { state: "gone" });
         await app.waitUntil(() => app.accessibility(input)?.expanded === false);
         await app.waitUntil(() => app.value(input) === "Nuxt.js");
