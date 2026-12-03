@@ -1,0 +1,150 @@
+diff --git a/ui/button.tsx b/ui/button.tsx
+index 2007374..d21ccda 100644
+--- a/ui/button.tsx
++++ b/ui/button.tsx
+@@ -6 +6 @@ const buttonVariants = cva(
+-  "cn-button group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
++  "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+@@ -10,6 +10,6 @@ const buttonVariants = cva(
+-        default: "cn-button-variant-default",
+-        outline: "cn-button-variant-outline",
+-        secondary: "cn-button-variant-secondary",
+-        ghost: "cn-button-variant-ghost",
+-        destructive: "cn-button-variant-destructive",
+-        link: "cn-button-variant-link",
++        default: "bg-primary text-primary-foreground hover:bg-primary/80",
++        outline: "border-border bg-background hover:bg-muted hover:text-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50 aria-expanded:bg-muted aria-expanded:text-foreground",
++        secondary: "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
++        ghost: "hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground",
++        destructive: "bg-destructive/10 hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/20 text-destructive focus-visible:border-destructive/40 dark:hover:bg-destructive/30",
++        link: "text-primary underline-offset-4 hover:underline",
+@@ -18,8 +18,8 @@ const buttonVariants = cva(
+-        default: "cn-button-size-default",
+-        xs: "cn-button-size-xs",
+-        sm: "cn-button-size-sm",
+-        lg: "cn-button-size-lg",
+-        icon: "cn-button-size-icon",
+-        "icon-xs": "cn-button-size-icon-xs",
+-        "icon-sm": "cn-button-size-icon-sm",
+-        "icon-lg": "cn-button-size-icon-lg",
++        default: "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
++        xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
++        sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
++        lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
++        icon: "size-8",
++        "icon-xs": "size-6 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
++        "icon-sm": "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
++        "icon-lg": "size-9",
+diff --git a/ui/empty.tsx b/ui/empty.tsx
+index 6a49a98..f2e1e17 100644
+--- a/ui/empty.tsx
++++ b/ui/empty.tsx
+@@ -9 +9 @@ function Empty({ className, ...props }: React.ComponentProps<"div">) {
+-        "cn-empty flex w-full min-w-0 flex-1 flex-col items-center justify-center text-center text-balance",
++        "gap-4 rounded-xl border-dashed p-6 flex w-full min-w-0 flex-1 flex-col items-center justify-center text-center text-balance",
+@@ -22 +22 @@ function EmptyHeader({ className, ...props }: React.ComponentProps<"div">) {
+-        "cn-empty-header flex max-w-sm flex-col items-center",
++        "gap-2 flex max-w-sm flex-col items-center",
+@@ -31 +31 @@ const emptyMediaVariants = cva(
+-  "cn-empty-media flex shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg]:shrink-0",
++  "mb-2 flex shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg]:shrink-0",
+@@ -35,2 +35,2 @@ const emptyMediaVariants = cva(
+-        default: "cn-empty-media-default",
+-        icon: "cn-empty-media-icon",
++        default: "bg-transparent",
++        icon: "bg-muted text-foreground flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg:not([class*='size-'])]:size-4",
+@@ -64 +64 @@ function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
+-      className={cn("cn-empty-title cn-font-heading", className)}
++      className={cn("text-sm font-medium tracking-tight cn-font-heading", className)}
+@@ -75 +75 @@ function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
+-        "cn-empty-description text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
++        "text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+@@ -88 +88 @@ function EmptyContent({ className, ...props }: React.ComponentProps<"div">) {
+-        "cn-empty-content flex w-full max-w-sm min-w-0 flex-col items-center text-balance",
++        "gap-2.5 text-sm flex w-full max-w-sm min-w-0 flex-col items-center text-balance",
+diff --git a/ui/item.tsx b/ui/item.tsx
+index ebdb220..d0a2ccb 100644
+--- a/ui/item.tsx
++++ b/ui/item.tsx
+@@ -15 +15 @@ function ItemGroup({ className, ...props }: React.ComponentProps<"div">) {
+-        "cn-item-group group/item-group flex w-full flex-col",
++        "gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2 group/item-group flex w-full flex-col",
+@@ -31 +31 @@ function ItemSeparator({
+-      className={cn("cn-item-separator", className)}
++      className={cn("my-2", className)}
+@@ -38 +38 @@ const itemVariants = cva(
+-  "cn-item group/item flex w-full flex-wrap items-center transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors",
++  "[a]:hover:bg-muted rounded-lg border text-sm group/item flex w-full flex-wrap items-center transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors",
+@@ -42,3 +42,3 @@ const itemVariants = cva(
+-        default: "cn-item-variant-default",
+-        outline: "cn-item-variant-outline",
+-        muted: "cn-item-variant-muted",
++        default: "border-transparent",
++        outline: "border-border",
++        muted: "bg-muted/50 border-transparent",
+@@ -47,3 +47,3 @@ const itemVariants = cva(
+-        default: "cn-item-size-default",
+-        sm: "cn-item-size-sm",
+-        xs: "cn-item-size-xs",
++        default: "gap-2.5 px-3 py-2.5",
++        sm: "gap-2.5 px-3 py-2.5",
++        xs: "gap-2 px-2.5 py-2 in-data-[slot=dropdown-menu-content]:p-0",
+@@ -84 +84 @@ const itemMediaVariants = cva(
+-  "cn-item-media flex shrink-0 items-center justify-center [&_svg]:pointer-events-none",
++  "gap-2 group-has-data-[slot=item-description]/item:translate-y-0.5 group-has-data-[slot=item-description]/item:self-start flex shrink-0 items-center justify-center [&_svg]:pointer-events-none",
+@@ -88,3 +88,3 @@ const itemMediaVariants = cva(
+-        default: "cn-item-media-variant-default",
+-        icon: "cn-item-media-variant-icon",
+-        image: "cn-item-media-variant-image",
++        default: "bg-transparent",
++        icon: "[&_svg:not([class*='size-'])]:size-4",
++        image: "size-10 overflow-hidden rounded-sm group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 [&_img]:size-full [&_img]:object-cover",
+@@ -119 +119 @@ function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
+-        "cn-item-content flex flex-1 flex-col [&+[data-slot=item-content]]:flex-none",
++        "gap-1 group-data-[size=xs]/item:gap-0 flex flex-1 flex-col [&+[data-slot=item-content]]:flex-none",
+@@ -132 +132 @@ function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
+-        "cn-item-title line-clamp-1 flex w-fit items-center",
++        "gap-2 text-sm leading-snug font-medium underline-offset-4 line-clamp-1 flex w-fit items-center",
+@@ -145 +145 @@ function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
+-        "cn-item-description line-clamp-2 font-normal [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
++        "text-muted-foreground text-left text-sm leading-normal group-data-[size=xs]/item:text-xs line-clamp-2 font-normal [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+@@ -157 +157 @@ function ItemActions({ className, ...props }: React.ComponentProps<"div">) {
+-      className={cn("cn-item-actions flex items-center", className)}
++      className={cn("gap-2 flex items-center", className)}
+@@ -168 +168 @@ function ItemHeader({ className, ...props }: React.ComponentProps<"div">) {
+-        "cn-item-header flex basis-full items-center justify-between",
++        "gap-2 flex basis-full items-center justify-between",
+@@ -181 +181 @@ function ItemFooter({ className, ...props }: React.ComponentProps<"div">) {
+-        "cn-item-footer flex basis-full items-center justify-between",
++        "gap-2 flex basis-full items-center justify-between",
+diff --git a/ui/table.tsx b/ui/table.tsx
+index 160cf7a..5e330aa 100644
+--- a/ui/table.tsx
++++ b/ui/table.tsx
+@@ -8 +8 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
+-    <div data-slot="table-container" className="cn-table-container">
++    <div data-slot="table-container" className="relative w-full overflow-x-auto">
+@@ -11 +11 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
+-        className={cn("cn-table", className)}
++        className={cn("w-full caption-bottom text-sm", className)}
+@@ -22 +22 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
+-      className={cn("cn-table-header", className)}
++      className={cn("[&_tr]:border-b", className)}
+@@ -32 +32 @@ function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
+-      className={cn("cn-table-body", className)}
++      className={cn("[&_tr:last-child]:border-0", className)}
+@@ -42 +42 @@ function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
+-      className={cn("cn-table-footer", className)}
++      className={cn("bg-muted/50 border-t font-medium [&>tr]:last:border-b-0", className)}
+@@ -52 +52 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
+-      className={cn("cn-table-row has-aria-expanded:bg-muted/50", className)}
++      className={cn("hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors has-aria-expanded:bg-muted/50", className)}
+@@ -62 +62 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
+-      className={cn("cn-table-head", className)}
++      className={cn("text-foreground h-10 px-2 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+@@ -72 +72 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
+-      className={cn("cn-table-cell", className)}
++      className={cn("p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+@@ -85 +85 @@ function TableCaption({
+-      className={cn("cn-table-caption", className)}
++      className={cn("text-muted-foreground mt-4 text-sm", className)}
