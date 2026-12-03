@@ -1,8 +1,22 @@
 import { expect, open, test } from "nsh/test";
-import { traceAndroidCollapsible, cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
+import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
 const intersectionEpsilon = 0.001;
+
+const componentDetails: Readonly<Record<string, readonly string[]>> = {
+  "alert-destructive": ["text:Payment failed",
+    "text:Your payment could not be processed. Please check your payment method and try again."],
+  "badge-variants": ["text:Default", "text:Secondary", "text:Destructive", "text:Outline", "text:Ghost"],
+  "breadcrumb-basic": ["text:Home", "text:Components", "text:Breadcrumb"],
+  "card-small": ["id:card-small", "text:Scheduled reports", "text:Weekly snapshots. No more manual exports.",
+    "text:Choose a schedule (daily, or weekly).", "text:Send to channels or specific teammates.",
+    "text:Include charts, tables, and key metrics.", "role:button[Set up scheduled reports]",
+    "role:button[See what's new]"],
+  "kbd-demo": ["text:⌘", "text:⇧", "text:⌥", "text:⌃", "text:Ctrl", "text:+", "text:B"],
+  "separator-demo": ["text:shadcn/ui", "text:The Foundation for your Design System", "id:separator-horizontal",
+    "text:A set of beautifully designed components that you can customize, extend, and build on."],
+};
 
 function hasF32IntersectionRounding(origin: number, size: number) {
   const reconstructed = Math.fround(Math.fround(origin + size) - origin);
@@ -48,6 +62,7 @@ for (const [index, fixture] of cases.entries()) {
     const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
       : standaloneTooltip ? "tooltip" : standaloneAlertDialog ? "alert-dialog"
       : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : newOverlay;
+    const detailTargets = componentDetails[fixture.state];
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
@@ -63,40 +78,92 @@ for (const [index, fixture] of cases.entries()) {
     const linuxTextarea = fixture.platform === "linux" && invalidTextarea;
     const radioGroup = fixture.state === "radio-group-compact" || fixture.state === "radio-group-disabled";
     const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
-    const formState = basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
+    const searchInputState = ["input-group-search-submitted", "input-otp-controlled-edited",
+      "combobox-filtered", "command-filtered"].includes(fixture.state);
+    const iosSearch = fixture.platform === "ios" && fixture.state === "input-group-search-submitted";
+    const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
       "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
-      || accordionFixture
+      || accordionFixture || detailTargets !== undefined
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : accordionFixture ? "../apps/docs/tests/ui-visual-accordion.tsx"
+      : detailTargets ? "../apps/docs/tests/ui-visual-component-details.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
-    const androidCollapsibleClipProof = traceAndroidCollapsible
+    const androidCollapsibleClipProof = traceAndroidMountStates.includes(fixture.state)
       && fixture.platform === "android" && fixture.state === "collapsible-open";
     if (androidCollapsibleClipProof) {
       console.log(`Android component trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
     }
+    const androidComboboxClipProof = traceAndroidMountStates.includes(fixture.state)
+      && fixture.platform === "android" && fixture.state === "combobox-filtered";
+    if (androidComboboxClipProof) {
+      console.log(`Android Combobox trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
+    }
+    const traceAndroidCard = traceAndroidMountStates.includes(fixture.state)
+      && fixture.platform === "android" && fixture.state === "card-small";
+    const cardFrame = traceAndroidCard ? {
+      case: fixture.name, output: fixture.output, theme: fixture.theme, phase: fixture.output.split("/").at(-2),
+    } : undefined;
+    if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
     const app = await open(entry, {
-      ...((formState || overlayScenario || accordionFixture) && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario || accordionFixture || detailTargets) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
         || nestedCarouselMotion || drawerCancel)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
-        host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
+        host: { params: { theme: fixture.theme, ...(formState || detailTargets ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
+          ...(iosSearch ? { iosSearch: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
+    if (detailTargets) {
+      const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
+      await app.waitFor(root);
+      if (!fixture.mobile) await app.hover(`${root} >> id:visual-details-pointer-corner`);
+      const selectors = detailTargets.map((target) => `${root} >> ${target}`);
+      for (const selector of selectors) await app.waitFor(selector);
+      await app.wait(settleMs);
+
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)
+        || (!fixture.mobile && (Math.abs(viewport.width - formCanvas.width) > 0.5
+          || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
+        throw new Error(`Invalid component fixture viewport: ${JSON.stringify(viewport)}`);
+      }
+      const regions: Record<string, typeof viewport> = { viewport };
+      for (const [index, selector] of selectors.entries()) {
+        const bounds = app.layout(selector);
+        // Only Android Small Card can defer an exact f32 discrepancy to
+        // the report's full mounted rounded-clip proof.
+        const awaitingProof = cardFrame && bounds?.clipped
+          && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height));
+        if (!bounds || bounds.hidden || (bounds.clipped && !awaitingProof) || bounds.width <= 0 || bounds.height <= 0
+          || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
+          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
+          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
+          throw new Error(`Expected ${selector} fully visible in the component fixture: ${JSON.stringify({ bounds, viewport })}`);
+        }
+        if (cardFrame) regions[detailTargets[index]] = bounds;
+      }
+      if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
+      await app.screenshot(fixture.output);
+      if (cardFrame) console.log(`Android Card trace saved frame ${JSON.stringify(cardFrame)}`);
+      return;
+    }
     if (accordionFixture) {
       const root = `id:accordion-fixture-viewport-${fixture.theme}`;
       const subject = `${root} >> id:accordion-fixture`;
@@ -988,7 +1055,12 @@ for (const [index, fixture] of cases.entries()) {
         || Math.abs(viewport.height - formCanvas.height) > 0.5)) {
         throw new Error(`Expected a 384×480 form fixture client area: ${JSON.stringify(viewport)}`);
       }
-      const assertVisible = (selector: string, roundingEnvelope?: typeof viewport, awaitClipProof = false) => {
+      const assertVisible = (
+        selector: string,
+        captureViewport = viewport,
+        roundingEnvelope?: typeof viewport,
+        awaitClipProof = false,
+      ) => {
         const bounds = app.layout(selector);
         // Exact f32 corner reconstruction can flag containment as clipping.
         // An ambiguous Android frame still requires the native clip trace before review.
@@ -999,18 +1071,182 @@ for (const [index, fixture] of cases.entries()) {
             && Math.fround(bounds.x + bounds.width) <= Math.fround(roundingEnvelope.x + roundingEnvelope.width)
             && Math.fround(bounds.y + bounds.height) <= Math.fround(roundingEnvelope.y + roundingEnvelope.height)));
         if (!bounds || bounds.hidden || (bounds.clipped && !rounding) || bounds.width <= 0 || bounds.height <= 0
-          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
-          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
-          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
-          throw new Error(`Expected ${selector} fully inside the form fixture: ${JSON.stringify({ bounds, viewport })}`);
+          || bounds.x < captureViewport.x - 0.5 || bounds.y < captureViewport.y - 0.5
+          || bounds.x + bounds.width > captureViewport.x + captureViewport.width + 0.5
+          || bounds.y + bounds.height > captureViewport.y + captureViewport.height + 0.5) {
+          throw new Error(`Expected ${selector} fully inside the form fixture: ${JSON.stringify({ bounds, viewport: captureViewport })}`);
         }
         return bounds;
       };
       const screenshot = async (...selectors: string[]) => {
         await app.wait(settleMs);
-        for (const selector of selectors) assertVisible(selector);
+        // Opening the mobile keyboard can move or resize the form viewport.
+        const captureViewport = searchInputState ? app.layout(root) : viewport;
+        if (!captureViewport || captureViewport.hidden || captureViewport.clipped
+          || captureViewport.width <= 0 || captureViewport.height <= 0) {
+          throw new Error(`Cannot locate the form fixture viewport at capture: ${JSON.stringify(captureViewport)}`);
+        }
+        for (const selector of selectors) assertVisible(selector, captureViewport);
         await app.screenshot(fixture.output);
       };
+      const editableField = (label: string) => {
+        const labelled = `${root} >> label:${label}`;
+        // The Search button and Command listbox share labels with the native inputs.
+        const fields = Array.from({ length: app.count(labelled) }, (_, index) => `${labelled} >> nth=${index}`)
+          .filter((candidate) => app.value(candidate) !== null);
+        if (fields.length !== 1) {
+          throw new Error(`Expected one input named "${label}" in the form fixture, found ${fields.length}`);
+        }
+        return fields[0];
+      };
+      if (fixture.state === "input-group-search-submitted") {
+        const button = `${root} >> role:button[Search]`;
+        const result = `${root} >> text:Search preview · 4189`;
+        await app.waitFor(button);
+        const input = editableField("Search");
+        expect(app.value(input)).toBe("");
+        await app.type(input, "4189");
+        await app.waitUntil(() => app.value(input) === "4189");
+        if (iosSearch) await app.waitUntil(() => app.accessibility(root)?.label === "Search field focused");
+        expect(app.shows(result)).toBe(false);
+        if (fixture.mobile) await app.press(button);
+        else await app.submit(input);
+        await app.waitFor(result);
+        if (iosSearch) {
+          const scene = app.layout(root);
+          if (!scene || scene.hidden || scene.clipped || scene.x !== 0 || !Number.isFinite(scene.width)
+            || scene.width <= 16 || !Number.isFinite(scene.height) || scene.height <= 0) {
+            throw new Error(`Invalid iOS Search background for keyboard dismissal: ${JSON.stringify(scene)}`);
+          }
+          await app.press(root, { position: { x: 8, y: scene.height / 2 } });
+          await app.waitUntil(() => app.accessibility(root)?.label === "Search field unfocused");
+        }
+        await screenshot(input, button, result);
+        if (iosSearch) expect(app.accessibility(root)?.label).toBe("Search field unfocused");
+        expect(app.value(input)).toBe("4189");
+        expect(app.shows(result)).toBe(true);
+        return;
+      }
+      if (fixture.state === "input-otp-controlled-edited") {
+        const group = `${root} >> id:input-otp`;
+        const input = `${group} >> label:Controlled verification code`;
+        const entered = `${root} >> text:You entered: 1234`;
+        const edited = `${root} >> text:You entered: 123`;
+        await app.waitFor(input);
+        expect(app.value(input)).toBe("");
+        await app.type(input, "1234");
+        await app.waitUntil(() => app.value(input) === "1234");
+        await app.waitFor(entered);
+        await app.keyboard.press("backspace");
+        await app.waitUntil(() => app.value(input) === "123");
+        await app.waitFor(entered, { state: "gone" });
+        await app.waitFor(edited);
+        await screenshot(group, edited);
+        expect(app.value(input)).toBe("123");
+        expect(app.shows(edited)).toBe(true);
+        return;
+      }
+      if (fixture.state === "combobox-filtered") {
+        const input = `${root} >> role:combobox[Framework]`;
+        const list = "role:listbox";
+        const result = `${list} >> role:option[Nuxt.js]`;
+        await app.waitFor(input);
+        expect(app.value(input)).toBe("");
+        // The initial capital is the same on desktop and the mobile text keyboards.
+        await app.type(input, "Nu");
+        await app.waitUntil(() => app.accessibility(input)?.expanded === true);
+        await app.waitFor(result);
+        const assertFiltered = () => {
+          expect(app.value(input)).toBe("Nu");
+          expect(app.count(`${list} >> role:option`)).toBe(1);
+          expect(app.enabled(result)).toBe(true);
+        };
+        assertFiltered();
+        if (androidComboboxClipProof) {
+          await app.wait(settleMs);
+          const phase = fixture.output.split("/").at(-2);
+          if (phase !== "actual" && phase !== "repeat") throw new Error("Unknown Combobox capture phase");
+          const frame = { case: fixture.name, output: fixture.output, phase, theme: fixture.theme,
+            original: fixture.output };
+          const selectors = { viewport: root, input, list, option: result, text: `${result} >> text:Nuxt.js` };
+          const regions = Object.fromEntries(Object.entries(selectors).map(([name, selector]) => {
+            const box = app.layout(selector);
+            if (!box || box.hidden || ![box.x, box.y, box.width, box.height].every(Number.isFinite)
+              || box.width <= 0 || box.height <= 0) {
+              throw new Error(`Cannot read Android Combobox ${name}: ${JSON.stringify(box)}`);
+            }
+            return [name, box];
+          }));
+          // The report independently verifies every clipping ancestor of the original frame.
+          console.log(`Android Combobox trace before frame ${JSON.stringify({ ...frame, regions })}`);
+          await app.screenshot(fixture.output);
+          console.log(`Android Combobox trace saved frame ${JSON.stringify(frame)}`);
+          assertFiltered();
+          await app.press(result);
+          await app.waitFor(list, { state: "gone" });
+          await app.waitUntil(() => app.accessibility(input)?.expanded === false && app.value(input) === "Nuxt.js");
+          console.log(`Android Combobox trace selected ${JSON.stringify({
+            ...frame, value: app.value(input), expanded: app.accessibility(input)?.expanded,
+          })}`);
+          return;
+        }
+        await screenshot(input, list, result);
+        assertFiltered();
+        if (fixture.platform === "ios") {
+          const scene = app.layout(root);
+          if (!scene || scene.hidden || scene.clipped
+            || ![scene.x, scene.y, scene.width, scene.height].every(Number.isFinite)
+            || scene.width <= 0 || scene.height <= 0) {
+            throw new Error(`Invalid iOS Combobox viewport for option tap: ${JSON.stringify(scene)}`);
+          }
+          const anchor = assertVisible(input, scene);
+          const menu = assertVisible(list, scene);
+          const option = assertVisible(result, menu);
+          if ([anchor, menu, option].some(({ x, y, width, height }) =>
+            ![x, y, width, height].every(Number.isFinite))
+            || [scene, menu].some((bounds) => option.x < bounds.x || option.y < bounds.y
+              || option.x + option.width > bounds.x + bounds.width || option.y + option.height > bounds.y + bounds.height)) {
+            throw new Error(`iOS Combobox option is not fully contained: ${JSON.stringify({ anchor, option, menu, scene })}`);
+          }
+          // UIKit hit-tests the window point instead of requiring the row's native view.
+          const position = {
+            x: option.x + option.width / 2 - anchor.x,
+            y: option.y + option.height / 2 - anchor.y,
+          };
+          await app.press(input, { position });
+        } else if (fixture.mobile) {
+          await app.press(result);
+        } else {
+          await app.keyboard.press("enter");
+        }
+        await app.waitFor(list, { state: "gone" });
+        await app.waitUntil(() => app.accessibility(input)?.expanded === false);
+        await app.waitUntil(() => app.value(input) === "Nuxt.js");
+        return;
+      }
+      if (fixture.state === "command-filtered") {
+        const list = `${root} >> role:listbox[Command search]`;
+        const disabled = `${list} >> role:option[Calculator]`;
+        const result = `${list} >> role:option[Search Emoji]`;
+        const selected = `${root} >> text:Selected: emoji`;
+        await app.waitFor(disabled);
+        expect(app.enabled(disabled)).toBe(false);
+        expect(app.shows(selected)).toBe(false);
+        const input = editableField("Command search");
+        await app.type(input, "smile");
+        await app.waitFor(result);
+        const assertFiltered = () => {
+          expect(app.value(input)).toBe("smile");
+          expect(app.count(`${list} >> role:option`)).toBe(1);
+          expect(app.enabled(result)).toBe(true);
+        };
+        assertFiltered();
+        await screenshot(input, list, result);
+        assertFiltered();
+        await app.keyboard.press("enter");
+        await app.waitFor(selected);
+        return;
+      }
       if (fixture.state === "collapsible-open") {
         const trigger = `${root} >> role:button[Toggle details]`;
         const clippingEnvelope = fixture.platform === "android" ? `${root} >> id:collapsible-order-details` : undefined;
@@ -1033,11 +1269,11 @@ for (const [index, fixture] of cases.entries()) {
         await app.wait(settleMs);
         const measuredViewport = assertVisible(root);
         const measuredTrigger = assertVisible(trigger);
-        const envelope = clippingEnvelope ? assertVisible(clippingEnvelope, undefined, androidCollapsibleClipProof) : undefined;
+        const envelope = clippingEnvelope ? assertVisible(clippingEnvelope, viewport, undefined, androidCollapsibleClipProof) : undefined;
         const detailBounds = Object.fromEntries(details.map((detail, index) =>
-          [detailText[index], assertVisible(detail, envelope, androidCollapsibleClipProof)]));
+          [detailText[index], assertVisible(detail, viewport, envelope, androidCollapsibleClipProof)]));
         const titleBounds = Object.fromEntries(titles.map((title) =>
-          [title, assertVisible(titleSelector(title), undefined, androidCollapsibleClipProof)]));
+          [title, assertVisible(titleSelector(title), viewport, undefined, androidCollapsibleClipProof)]));
         console.log(`Standalone Collapsible title geometry ${JSON.stringify({
           frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
           viewport: measuredViewport, titles: titleBounds,

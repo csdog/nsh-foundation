@@ -30,7 +30,9 @@ from xml.etree import ElementTree
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
 from baseline_layout import static_baseline_paths
+from card_clip_proof import require_card_original_frame
 from collapsible_clip_trace import require_original_frame_regions
+from combobox_clip_trace import require_original_frame as require_combobox_original_frame
 from report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -409,7 +411,7 @@ def steady_windows_caret():
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None):
+                   window_size=None, command_runner=None, trace_android_combobox=False):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -424,9 +426,15 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         }
         for case, _, theme, path in captures
     ]
-    trace_android_collapsible = platform == "android" and not motion and any(
-        fixture["state"] == "collapsible-open" for fixture in fixtures
-    )
+    trace_android_mount_states = []
+    if platform == "android" and not motion:
+        selected_fixture_states = {fixture["state"] for fixture in fixtures}
+        if "collapsible-open" in selected_fixture_states:
+            trace_android_mount_states.append("collapsible-open")
+        if "card-small" in selected_fixture_states:
+            trace_android_mount_states.append("card-small")
+        if trace_android_combobox and "combobox-filtered" in selected_fixture_states:
+            trace_android_mount_states.append("combobox-filtered")
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
         window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
@@ -435,7 +443,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const windowSize = {json.dumps(window_size)};\n"
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
         f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
-        f"export const traceAndroidCollapsible = {json.dumps(trace_android_collapsible)};\n",
+        f"export const traceAndroidMountStates = {json.dumps(trace_android_mount_states)};\n",
         encoding="utf-8",
     )
     entry = folder / "ui-baseline-native.test.ts"
@@ -446,7 +454,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         command += ["--device", device]
     if junit is not None:
         command += ["--junit", str(junit)]
-    if trace_android_collapsible:
+    if trace_android_mount_states:
         command.append("--trace")
     environment = os.environ.copy()
     if platform == "linux":
@@ -785,6 +793,7 @@ def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=Non
 
 
 NATIVE_STANDALONE_STATES = {
+    "alert-destructive", "badge-variants", "breadcrumb-basic", "card-small", "kbd-demo", "separator-demo",
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
     "textarea-disabled", "textarea-invalid", "toggle-pressed",
@@ -792,6 +801,7 @@ NATIVE_STANDALONE_STATES = {
     "alert-dialog-standalone-open", "context-menu-standalone-open", "hover-card-standalone-open",
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
     "collapsible-open", "toggle-group-bold", "progress-label",
+    "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered", "command-filtered",
     "sheet-no-close-button-open", "scroll-area-keyboard-scrolled", "menubar-keyboard-open", "toast-visible",
 }
 ANDROID_SLIDER_DRAG = "slider-touch-dragged"
@@ -839,7 +849,8 @@ def passing_native_interaction_cases(receipt, captures):
     return result
 
 
-def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None):
+def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None,
+             trace_android_combobox=False):
     rows = []
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
@@ -870,6 +881,12 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                 for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
                     regions = require_original_frame_regions(log, frame, theme) if platform == "android" else None
                     require_collapsible_title_foreground(frame, log, theme, trace_regions=regions)
+            if platform == "android" and case.state == "card-small":
+                for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
+                    require_card_original_frame(output / "capture.log", frame, theme)
+            if trace_android_combobox and case.state == "combobox-filtered":
+                for frame in (actual, repeat) if mode == "review" else (actual,):
+                    require_combobox_original_frame(output / "capture.log", frame, theme)
             if case.state == "input-focused":
                 focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
                 if mode in ("review", "record"):
@@ -1013,6 +1030,17 @@ def main():
         for case in selected for profile in profiles for theme in themes
     ]
     baseline, consumed = snapshot_baselines(args, captures, output, baseline_commit)
+    combobox_frames = [raw for case, _, _, raw in captures
+                       if args.platform == "android" and case.state == "combobox-filtered"]
+    approved_combobox = bool(combobox_frames) and all(
+        (output / "expected" / raw.name).is_file() for raw in combobox_frames
+    )
+    explicit_combobox = bool(combobox_frames) and bool(args.case or args.component)
+    if args.mode == "verify" and explicit_combobox and not approved_combobox:
+        parser.error("Android Combobox verification requires both approved PNGs")
+    trace_android_combobox = args.mode in ("capture", "review", "verify") and (
+        approved_combobox or explicit_combobox
+    )
     if args.android_slider_probe and any(not (output / "expected" / path.name).is_file() for _, _, _, path in captures):
         parser.error("Both approved Android Slider drag PNGs are required before verification")
     references, upstream = snapshot_shadcn(args, captures, output, baseline_commit)
@@ -1051,7 +1079,8 @@ def main():
                             diagnostics.flush()
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
-                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit)
+                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
+                                       trace_android_combobox=trace_android_combobox)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
@@ -1061,7 +1090,9 @@ def main():
         finally:
             if interaction_receipt is not None:
                 native_interaction_passes[phase] = passing_native_interaction_cases(interaction_receipt, capture_pass)
-    rows = evaluate(output, captures, references, args.mode, args.platform, native_interaction_passes=native_interaction_passes)
+    rows = evaluate(output, captures, references, args.mode, args.platform,
+                    native_interaction_passes=native_interaction_passes,
+                    trace_android_combobox=trace_android_combobox)
     if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
         issues.extend(f"未使用的基准 · {path}" for path in sorted(stored_files - consumed) if path.endswith(".png"))
     if args.mode == "record" and not issues and all(row["status"] == "review" for row in rows):

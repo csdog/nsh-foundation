@@ -5,7 +5,7 @@ use nsh_core::{AccessibilityState, element::Input, prelude::*};
 
 use crate::{
     button::{Button, ButtonSize, ButtonVariant},
-    input::bare_input,
+    input::{bare_input, with_native_input_placeholder},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -227,7 +227,7 @@ fn invalid_ring() -> AdaptiveColor {
 }
 
 pub fn input_group_input() -> Input {
-    bare_input()
+    with_native_input_placeholder(bare_input())
 }
 
 pub fn input_group_textarea() -> Input {
