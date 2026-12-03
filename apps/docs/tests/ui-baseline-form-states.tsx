@@ -16,6 +16,8 @@ function FormStates() {
     : basicInput ? <GalleryVariant variant="variant_input_basic" />
     : state === "switch-focus" ? <GalleryVariant variant="variant_switch_switch_demo" />
     : state === "switch-disabled" ? <GalleryVariant variant="variant_switch_disabled" />
+    : state === "select-disabled" ? <GalleryVariant variant="variant_select_disabled" />
+    : state === "select-invalid" ? <GalleryVariant variant="variant_select_invalid" />
     : state === "select-focused" || state === "select-touch-open" || state === "select-placeholder" ? <SelectExample />
     : undefined;
   if (!example) throw new Error(`Unknown form fixture state: ${String(state)}`);

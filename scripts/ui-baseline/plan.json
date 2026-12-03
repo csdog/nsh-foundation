@@ -48,6 +48,8 @@
     {"name": "input-focused", "component": "input", "variant": "basic", "state": "keyboard-focused", "preview": "Basic", "platforms": ["linux", "windows"]},
     {"name": "select-focused", "component": "select", "variant": "default", "state": "keyboard-focused", "preview": "Select demo", "platforms": ["linux", "windows"]},
     {"name": "select-placeholder", "component": "select", "variant": "default", "state": "initial", "preview": "Select demo", "platforms": ["linux", "windows", "android", "ios"]},
-    {"name": "select-touch-open", "component": "select", "variant": "default", "state": "open", "preview": "Select demo", "platforms": ["android", "ios"]}
+    {"name": "select-touch-open", "component": "select", "variant": "default", "state": "open", "preview": "Select demo", "platforms": ["android", "ios"]},
+    {"name": "select-disabled", "component": "select", "variant": "disabled", "state": "initial", "preview": "Disabled", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "select-invalid", "component": "select", "variant": "invalid", "state": "initial", "preview": "Invalid", "platforms": ["linux", "windows", "android", "ios"]}
   ]
 }

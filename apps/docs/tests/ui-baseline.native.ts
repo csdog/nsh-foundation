@@ -44,7 +44,8 @@ for (const [index, fixture] of cases.entries()) {
     const basicInput = fixture.state === "input-empty" || showInputFocus;
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
     const formState = basicInput || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
-      "select-focused", "select-touch-open", "select-placeholder", "switch-focus", "switch-disabled"].includes(fixture.state);
+      "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
+      "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
@@ -699,13 +700,40 @@ for (const [index, fixture] of cases.entries()) {
         await screenshot(email, help);
         return;
       }
-      const trigger = `${root} >> role:combobox[Fruit]`;
+      const disabledSelect = fixture.state === "select-disabled";
+      const trigger = `${root} >> role:combobox[${disabledSelect ? "Disabled fruit" : "Fruit"}]`;
       const list = "role:listbox";
       const apple = `${list} >> role:option[Apple]`;
       const banana = `${list} >> role:option[Banana]`;
       await app.waitFor(trigger);
       expect(app.accessibility(trigger)?.value).toBe("Select a fruit");
       expect(app.accessibility(trigger)?.expanded).toBe(false);
+      if (disabledSelect) {
+        expect(app.enabled(trigger)).toBe(false);
+        expect(app.accessibility(trigger)?.disabled).toBe(true);
+        await expect(app.press(trigger)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+        // A stationary drag supplies pointer input without the press helper's disabled precheck.
+        await app.drag(trigger, { x: 0, y: 0 });
+        await app.waitFor(list, { state: "gone" });
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        expect(app.accessibility(trigger)?.value).toBe("Select a fruit");
+        await screenshot(trigger);
+        return;
+      }
+      if (fixture.state === "select-invalid") {
+        const feedback = `${root} >> text:Please select a fruit.`;
+        await app.waitFor(feedback);
+        expect(app.enabled(trigger)).toBe(true);
+        await screenshot(trigger, feedback);
+        await app.press(trigger);
+        await app.waitFor(banana);
+        expect(app.accessibility(trigger)?.expanded).toBe(true);
+        await app.press(banana);
+        await app.waitFor(list, { state: "gone" });
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        expect(app.accessibility(trigger)?.value).toBe("Banana");
+        return;
+      }
       if (fixture.state === "select-focused") {
         await app.keyboard.press("tab");
         expect(app.accessibility(trigger)?.expanded).toBe(false);
