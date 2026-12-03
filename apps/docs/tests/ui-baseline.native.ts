@@ -34,7 +34,7 @@ for (const [index, fixture] of cases.entries()) {
     const basicInput = fixture.state === "input-empty" || showInputFocus;
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
     const formState = basicInput || ["checkbox-focused", "input-disabled", "select-focused", "select-touch-open",
-      "select-placeholder"].includes(fixture.state);
+      "select-placeholder", "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
@@ -433,6 +433,37 @@ for (const [index, fixture] of cases.entries()) {
         const selected = app.accessibility(trigger);
         expect(selected?.value).toBe("Banana");
         expect(selected?.expanded).toBe(false);
+        return;
+      }
+      if (fixture.state === "switch-focus") {
+        const control = `${root} >> role:switch[Airplane Mode]`;
+        const focused = `${root}-focused >> role:switch[Airplane Mode]`;
+        await app.waitFor(control);
+        expect(app.accessibility(control)?.checked).toBe("false");
+        await app.keyboard.press("tab");
+        await app.waitFor(focused);
+        expect(app.accessibility(focused)?.checked).toBe("false");
+        await screenshot(focused);
+        await app.keyboard.press("space");
+        await app.waitUntil(() => app.accessibility(focused)?.checked === "true");
+        return;
+      }
+      if (fixture.state === "switch-disabled") {
+        const control = `${root} >> role:switch[Disabled]`;
+        const label = `${root} >> id:switch-label`;
+        await app.waitFor(control);
+        await app.waitFor(label);
+        const assertDisabled = () => {
+          expect(app.enabled(control)).toBe(false);
+          expect(app.accessibility(control)?.disabled).toBe(true);
+          expect(app.accessibility(control)?.checked).toBe("false");
+        };
+        assertDisabled();
+        await app.drag(control, { x: 0, y: 0 });
+        assertDisabled();
+        await app.drag(label, { x: 0, y: 0 });
+        assertDisabled();
+        await screenshot(control, label);
         return;
       }
       if (fixture.state === "checkbox-focused") {
