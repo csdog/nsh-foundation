@@ -222,8 +222,9 @@ def verify_plan():
     previous = revision(args.baselines, args.previous)
     approved = revision(args.baselines, args.approved)
     git(args.baselines, "merge-base", "--is-ancestor", previous, approved)
-    changed = git(args.baselines, "diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z",
-                  previous, approved, "--", *PLATFORMS).split("\0")
+    diff = git(args.baselines, "diff", "--name-status", "--no-renames", "--diff-filter=AMDT", "-z",
+               previous, approved, "--", *PLATFORMS).split("\0")
+    changed = dict(zip(diff[1::2], diff[::2]))
     runner = Path(__file__).with_name("run.py")
     batches = []
     for platform in PLATFORMS:
@@ -234,24 +235,35 @@ def verify_plan():
             sys.executable, runner, "list", "--platform", platform, "--case", "*",
         ]))
         selected = {}
+        removed_legacy = set()
+        legacy_aliases = set()
         for case in cases:
-            paths = {
-                str(static_baseline_paths(platform, case["component"], f"{case['name']}-{profile}-{theme}.png")[0])
+            layouts = [
+                static_baseline_paths(platform, case["component"], f"{case['name']}-{profile}-{theme}.png")
                 for profile in case["profiles"] for theme in case["themes"]
-            }
-            if paths & pictures:
+            ]
+            paths = {str(grouped) for grouped, _ in layouts}
+            aliases = {str(legacy) for _, legacy in layouts}
+            old_paths = {alias for alias in aliases if changed.get(alias) == "D"}
+            if paths & pictures or old_paths:
                 selected[case["name"]] = paths
+                removed_legacy.update(old_paths)
+                legacy_aliases.update(aliases)
 
         verifying = set().union(*selected.values())
-        unknown = pictures - verifying
+        unknown = pictures - verifying - removed_legacy
         if unknown:
             parser.error("Unplanned or ungrouped static PNGs: " + ", ".join(sorted(unknown)))
-        published = {
-            entry.split("\t", 1)[1]
-            for entry in git(args.baselines, "ls-tree", "-rz", approved, "--", platform).split("\0")
-            if entry.startswith("100644 blob ")
-        }
-        missing = verifying - published
+        stored = {}
+        for entry in git(args.baselines, "ls-tree", "-rz", approved, "--", platform).split("\0"):
+            if entry:
+                info, path = entry.split("\t", 1)
+                stored[path] = info
+        duplicates = legacy_aliases & stored.keys()
+        if duplicates:
+            parser.error("Legacy paths still duplicate grouped static PNGs: " + ", ".join(sorted(duplicates)))
+        missing = {path for path in verifying
+                   if not stored.get(path, "").startswith(("100644 blob ", "100755 blob "))}
         if missing:
             parser.error("Missing approved profiles or themes: " + ", ".join(sorted(missing)))
 
