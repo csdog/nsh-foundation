@@ -20,6 +20,7 @@ BOOT_PATH = "/proc/sys/kernel/random/boot_id"
 BOOT_ID = re.compile(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\n")
 PNG_HEADER = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
 SIGNIFICANT_LUMA_CHANGE = 2.0
+LUMA_KEY = "lavfi.signalstats.YDIF="
 
 
 def require(condition, reason):
@@ -37,6 +38,12 @@ def managed_process(pid_file):
     for flag, value in ((b"-avd", b"nsh-baseline"), (b"-port", b"5554"), (b"-gpu", b"swiftshader_indirect")):
         require(flag in args and args[args.index(flag) + 1:][:1] == [value], "Unexpected managed emulator arguments")
     return {"pid": int(pid), "started": int(started), "argv": [arg.decode() for arg in args]}
+
+
+def luma_deltas(log):
+    values = [float(line.removeprefix(LUMA_KEY)) for line in log.splitlines() if line.startswith(LUMA_KEY)]
+    require(all(isfinite(value) and value >= 0 for value in values), "Invalid decoded frame luma delta")
+    return values
 
 
 def analyze(output, run):
@@ -71,8 +78,7 @@ def analyze(output, run):
         "-fps_mode", "passthrough", "-f", "framemd5", "decoded-frames.md5", timeout=30)
     hashes = [line.rsplit(",", 1)[1].strip() for line in (output / "decoded-frames.md5").read_text().splitlines()
               if line and not line.startswith("#")]
-    luma = [float(value) for value in re.findall(r"(?m)^lavfi\.signalstats\.YDIF=([0-9.]+)$",
-                                                (output / "decoded-luma.log").read_text())]
+    luma = luma_deltas((output / "decoded-luma.log").read_text())
     require(len(hashes) == len(luma) == len(pts), "Original PTS and one-to-one decoded frame counts disagree")
     with (output / "frames.csv").open("w", newline="") as file:
         writer = csv.writer(file)
@@ -160,18 +166,26 @@ def probe(output, pid_file, source_sha):
                     and any(line.startswith(b"Activity: com.android.settings/") for line in activity.splitlines()),
                     "Android did not confirm the stock Settings activity")
             time.sleep(1)
+        except (OSError, ValueError) as error:
+            report["activity_failure"] = str(error)
         finally:
             stopped = console("stop", "screenrecord", "stop", timeout=10)
             require(not stopped, "Host recorder was already stopped or did not acknowledge explicit finalization")
+        report["finalization_confirmed"] = True
+        report["video"] = analyze(output, run)
         require(managed_process(pid_file) == report["emulator"]
                 and adb("after-boot", "shell", "cat", BOOT_PATH) == boot, "Managed emulator or Android boot changed")
         report["after_png_sha256"] = screenshot("after")
         require(report["after_png_sha256"] != report["before_png_sha256"], "Stock display did not change")
-        report["video"] = analyze(output, run)
         require(report["video"]["substantial_changes"] > 0, "No substantial full-frame luma change in the original video")
-        report["status"] = "host-webm-capability-verified"
+        if "activity_failure" in report:
+            report["reason"] = report["activity_failure"]
+        else:
+            report["status"] = "host-webm-capability-verified"
     except (KeyError, OSError, ValueError, ZeroDivisionError) as error:
-        report["reason"] = str(error)
+        report["reason"] = report.get("activity_failure", str(error))
+        if report["reason"] != str(error):
+            report["additional_failure"] = str(error)
     finally:
         (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     return report

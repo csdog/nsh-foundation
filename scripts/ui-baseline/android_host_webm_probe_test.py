@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from android_host_webm_probe import analyze, BOOT_PATH, GEOMETRY, PNG_HEADER, probe
+from android_host_webm_probe import analyze, BOOT_PATH, GEOMETRY, luma_deltas, PNG_HEADER, probe
 from android_input_snapshot import MANAGED
 
 
@@ -46,6 +46,8 @@ class AndroidHostWebmProbeTest(unittest.TestCase):
                     ("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS", "-p", "com.android.settings"): self.settings,
                     ("emu", "screenrecord", "stop"): self.stop,
                 }[args]
+            if isinstance(response, subprocess.TimeoutExpired):
+                raise response
             return subprocess.CompletedProcess(command, *response)
 
         with (patch("android_host_webm_probe.subprocess.run", side_effect=subprocess_run),
@@ -63,17 +65,29 @@ class AndroidHostWebmProbeTest(unittest.TestCase):
         self.assertTrue((self.output / "before.png").read_bytes().startswith(PNG))
         self.assertNotEqual(receipt["after_png_sha256"], receipt["before_png_sha256"])
 
-    def test_failed_activity_still_stops_owned_capture(self):
-        self.settings = (1, b"", b"synthetic activity failure\n")
-        self.assertEqual(self.invoke()["status"], "unverified")
-        self.assertEqual(self.calls[-1], ("emu", "screenrecord", "stop"))
-        self.assertEqual((self.output / "settings.stderr").read_bytes(), b"synthetic activity failure\n")
+    def test_activity_timeout_keeps_video_evidence_and_original_failure(self):
+        self.settings = subprocess.TimeoutExpired("adb shell am start", 5, b"Starting: stock settings\n", b"")
+        receipt = self.invoke()
+        self.assertEqual(receipt["status"], "unverified")
+        self.assertEqual(receipt["reason"], receipt["activity_failure"])
+        self.assertIn("settings failed or timed out", receipt["reason"])
+        self.assertTrue(receipt["finalization_confirmed"])
+        self.assertEqual(receipt["video"], {"substantial_changes": 1})
+        self.assertEqual(self.calls[-3], ("emu", "screenrecord", "stop"))
+        self.assertEqual((self.output / "settings.stdout").read_bytes(), b"Starting: stock settings\n")
 
     def test_already_stopped_is_not_an_explicit_finalization_receipt(self):
         self.stop = (0, b"OK: recording is already stopped.\r\nOK\r\n", b"")
         receipt = self.invoke()
         self.assertEqual(receipt["status"], "unverified")
         self.assertNotIn("video", receipt)
+
+    def test_ffmpeg_luma_rows_accept_scientific_notation_and_reject_invalid_values(self):
+        self.assertEqual(luma_deltas("frame:0 pts:0\nlavfi.signalstats.YDIF=3.9e-06\n"
+                                     "frame:1 pts:17\nlavfi.signalstats.YDIF=1.25\n"), [3.9e-06, 1.25])
+        for value in ("nan", "inf", "-1e-3", "bad", ""):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                luma_deltas(f"lavfi.signalstats.YDIF={value}\n")
 
     def test_wrong_display_geometry_never_starts(self):
         self.geometry = (660, 1466)
