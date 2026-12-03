@@ -863,11 +863,21 @@ for (const [index, fixture] of cases.entries()) {
         for (const selector of selectors) assertVisible(selector, captureViewport);
         await app.screenshot(fixture.output);
       };
+      const editableField = (label: string) => {
+        const labelled = `${root} >> label:${label}`;
+        // The Search button and Command listbox share labels with the native inputs.
+        const fields = Array.from({ length: app.count(labelled) }, (_, index) => `${labelled} >> nth=${index}`)
+          .filter((candidate) => app.value(candidate) !== null);
+        if (fields.length !== 1) {
+          throw new Error(`Expected one input named "${label}" in the form fixture, found ${fields.length}`);
+        }
+        return fields[0];
+      };
       if (fixture.state === "input-group-search-submitted") {
-        const input = `${root} >> label:Search`;
         const button = `${root} >> role:button[Search]`;
         const result = `${root} >> text:Search preview · 4189`;
         await app.waitFor(button);
+        const input = editableField("Search");
         expect(app.value(input)).toBe("");
         await app.type(input, "4189");
         await app.waitUntil(() => app.value(input) === "4189");
@@ -875,7 +885,7 @@ for (const [index, fixture] of cases.entries()) {
         if (fixture.mobile) await app.press(button);
         else await app.submit(input);
         await app.waitFor(result);
-        await screenshot(`${root} >> text:4189`, button, result);
+        await screenshot(input, button, result);
         expect(app.value(input)).toBe("4189");
         expect(app.shows(result)).toBe(true);
         return;
@@ -925,14 +935,14 @@ for (const [index, fixture] of cases.entries()) {
         return;
       }
       if (fixture.state === "command-filtered") {
-        const input = `${root} >> label:Command search`;
-        const list = `${root} >> role:listbox`;
+        const list = `${root} >> role:listbox[Command search]`;
         const disabled = `${list} >> role:option[Calculator]`;
         const result = `${list} >> role:option[Search Emoji]`;
         const selected = `${root} >> text:Selected: emoji`;
         await app.waitFor(disabled);
         expect(app.enabled(disabled)).toBe(false);
         expect(app.shows(selected)).toBe(false);
+        const input = editableField("Command search");
         await app.type(input, "smile");
         await app.waitFor(result);
         const assertFiltered = () => {
