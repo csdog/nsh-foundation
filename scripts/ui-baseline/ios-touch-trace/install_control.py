@@ -27,6 +27,9 @@ HOST_PATH = f"nsh/runtime/ios/iphonesimulator/{EXECUTABLE}"
 HOST_BYTES = 54_463_328
 HOST_SHA = "5faf8bc3307064da1018b1dd585083cf28215ddf570c797465f35be3621fe7ce"
 XCRUN = "/usr/bin/xcrun"
+DEVELOPER_DIR = "/Applications/Xcode_26.2.app/Contents/Developer"
+XCODE_VERSION = "26.2"
+XCODE_BUILD = "17C52"
 INSTALL_LIMIT = 180
 
 
@@ -170,7 +173,19 @@ def control(output, work, report):
         "info_plist_sha256": digest(bundle / "Info.plist"),
         "bytes": sum(file.stat().st_size for file in bundle.rglob("*") if file.is_file()),
     }
+    need(os.environ.get("DEVELOPER_DIR") == DEVELOPER_DIR, "The install control requires pinned DEVELOPER_DIR")
     command("toolchain", ["/usr/bin/xcodebuild", "-version"], 20)
+    version = (output / "toolchain.stdout").read_text().splitlines()
+    need(version == [f"Xcode {XCODE_VERSION}", f"Build version {XCODE_BUILD}"],
+         f"The install control requires Xcode {XCODE_VERSION} build {XCODE_BUILD}")
+    command("simulator-sdk", [XCRUN, "--sdk", "iphonesimulator", "--show-sdk-version"], 20)
+    sdk = (output / "simulator-sdk.stdout").read_text().strip()
+    need(sdk == XCODE_VERSION, f"The install control requires the iPhoneSimulator {XCODE_VERSION} SDK")
+    command("simctl-location", [XCRUN, "--find", "simctl"], 20)
+    simctl = (output / "simctl-location.stdout").read_text().strip()
+    need(simctl == f"{DEVELOPER_DIR}/usr/bin/simctl", "simctl resolved outside the pinned Xcode toolchain")
+    report["toolchain"] = {"developer_dir": DEVELOPER_DIR, "xcode_version": XCODE_VERSION, "build": XCODE_BUILD,
+                           "simulator_sdk": sdk, "simctl": simctl}
     command("devices-before", [XCRUN, "simctl", "list", "-j", "devices", "available"], 25)
     udid = device_udid(json.loads((output / "devices-before.stdout").read_bytes())["devices"])
     report.update(udid=udid, runtime=RUNTIME, device=DEVICE)

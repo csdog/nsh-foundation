@@ -79,7 +79,8 @@ class HostInstallControlTest(unittest.TestCase):
         popen.assert_called_once_with(command, stdout=1, stderr=2, start_new_session=True)
         kill.assert_called_once_with(121, signal.SIGKILL)
 
-    def run_control(self, *, install_code, previously_owned=False, installed=False, foreign=False):
+    def run_control(self, *, install_code, previously_owned=False, installed=False, foreign=False,
+                    developer_dir=control.DEVELOPER_DIR, toolchain_output=None):
         outcome = {"commands": {}, "status": "unverified"}
         commands = {}
         with TemporaryDirectory() as directory:
@@ -92,10 +93,14 @@ class HostInstallControlTest(unittest.TestCase):
             signed_bundle = (root / "foreign" if foreign else simulated / "owned") / "NshDev.app"
             signed_bundle.mkdir(parents=True)
 
+            receipts = {"toolchain": "Xcode 26.2\nBuild version 17C52\n", "simulator-sdk": "26.2\n",
+                        "simctl-location": f"{control.DEVELOPER_DIR}/usr/bin/simctl\n"}
+            receipts.update(toolchain_output or {})
+
             def recorded(_output, _outcome, name, args, timeout, *, required=True):
                 self.assertNotIn(name, commands)
                 commands[name] = (args, timeout)
-                stdout, status = "", 0
+                stdout, status = receipts.get(name, ""), 0
                 if name == "download-runtime":
                     (work / control.ASSET).write_bytes(b"test control archive")
                 if name == "signature-identity":
@@ -116,7 +121,8 @@ class HostInstallControlTest(unittest.TestCase):
                 (output / f"{name}.stdout").write_text(stdout)
                 return status
 
-            with (patch.object(control, "recorded", side_effect=recorded),
+            with (patch.dict(control.os.environ, DEVELOPER_DIR=developer_dir),
+                  patch.object(control, "recorded", side_effect=recorded),
                   patch.object(control.Path, "home", return_value=root),
                   patch.object(control, "extract_host", side_effect=lambda archive, binary: binary.write_bytes(b"signed"))):
                 error = None
@@ -126,10 +132,28 @@ class HostInstallControlTest(unittest.TestCase):
                     error = str(exc)
         return outcome, commands, error
 
+    def test_unpinned_toolchain_cannot_access_a_simulator(self):
+        for kwargs, reason in (
+            ({"developer_dir": ""}, "pinned DEVELOPER_DIR"),
+            ({"toolchain_output": {"toolchain": "Xcode 16.4\nBuild version 16F6\n"}}, "requires Xcode 26.2"),
+            ({"toolchain_output": {"toolchain": "Xcode 26.2\nBuild version changed\n"}}, "build 17C52"),
+            ({"toolchain_output": {"simulator-sdk": "26.3\n"}}, "iPhoneSimulator 26.2 SDK"),
+            ({"toolchain_output": {"simctl-location": "/other/usr/bin/simctl\n"}}, "outside the pinned Xcode"),
+        ):
+            with self.subTest(kwargs=kwargs):
+                report, calls, error = self.run_control(install_code=0, installed=True, **kwargs)
+                self.assertIn(reason, error)
+                self.assertEqual(report["status"], "unverified")
+                self.assertNotIn("devices-before", calls)
+                self.assertNotIn("boot", calls)
+                self.assertNotIn("install", calls)
+
     def test_one_bound_install_no_launch_and_only_owned_cleanup(self):
         report, calls, error = self.run_control(install_code=0, installed=True)
         self.assertIsNone(error)
         self.assertEqual(report["status"], "official-dev-host-installed")
+        self.assertEqual(report["toolchain"]["build"], "17C52")
+        self.assertEqual(report["toolchain"]["simulator_sdk"], "26.2")
         self.assertEqual(report["installed_host"]["bundle_id"], control.IDENTIFIER)
         self.assertEqual(calls["install"][0][:4], [control.XCRUN, "simctl", "install", UDID])
         self.assertEqual(calls["install"][1], 180)
