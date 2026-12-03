@@ -139,8 +139,8 @@ def attach_fixture_references(output, rows, fixture):
     viewport = metadata["viewport"]
     size = (viewport["width"], viewport["height"])
     group = metadata.get("fixtureGroup")
-    native_group = group in ("native-p5", "native-components", "native-surfaces", "native-search", "native-details")
-    if group in ("native-components", "native-surfaces", "native-search", "native-details"):
+    native_group = group in ("native-p5", "native-components", "native-surfaces", "native-search", "native-details", "native-content")
+    if group in ("native-components", "native-surfaces", "native-search", "native-details", "native-content"):
         published_lock = "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000"
         pinned_lock = ("bfb36f797e735cda7b4773dd7df4eef375b45b5189928691a2caf7b1024e5d25"
                        if group == "native-search" else published_lock)
@@ -175,6 +175,13 @@ def attach_fixture_references(output, rows, fixture):
             continue
         if row["case"].split("/")[1:] != [item["variant"], item["state"]]:
             raise ValueError(f"Reference state differs from {row['case']}")
+        if group == "native-content" and item["case"] == "skeleton-person-static":
+            generated = "144c2ce403e0099393a7b80a1b384de04e0b4e0c3cb01fd300c44b6761c27df1"
+            evidence = item.get("verification")
+            if (not isinstance(evidence, list) or len(evidence) != 2
+                    or any(not isinstance(receipt, dict) or not isinstance(receipt.get("state"), dict)
+                           or receipt["state"].get("generatedModuleSha256") != generated for receipt in evidence)):
+                raise ValueError("Expected the generated Base Nova Skeleton in both reference captures")
         matched = True
         actual_name = row["files"].get("actual")
         if not actual_name:
