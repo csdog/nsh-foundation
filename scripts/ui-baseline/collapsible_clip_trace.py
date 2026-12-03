@@ -127,11 +127,11 @@ class Scene:
         require(len(ids) == 1, f"expected one live {attr} {value!r}, got {ids}")
         return ids[0]
 
-    def corners(self, nid):
+    def corners(self, nid, *, kinds=("View", "Text")):
         x = y = 0.0
         for ancestor in reversed(self.path(nid)):
             node = self.nodes[ancestor]
-            require(node.kind in ("View", "Text") and node.frame is not None, "unsupported or missing ancestor frame")
+            require(node.kind in kinds and node.frame is not None, "unsupported or missing ancestor frame")
             style = node.style
             if style:
                 require(re.search(r"(?:^|[, {])hidden: false(?:[, }])", style)

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 
-from baseline_layout import static_baseline_paths
+from baseline_layout import BASELINE_REMOTE, static_baseline_paths
 
 PLATFORMS = ("web", "linux", "windows", "android", "ios")
 WEB_INTERACTION_FIXTURES = ("web-form-interactions", "web-form-select-recheck", "web-overlay-interactions")
@@ -20,7 +20,6 @@ PNG_NAME = re.compile(r"[a-z0-9][a-z0-9-]*\.png")
 LABEL = re.compile(r"publish:(?:(web|linux|windows|android|ios):)?([a-z0-9]+(?:-[a-z0-9]+)*)")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 SHA = re.compile(r"[a-f0-9]{40}")
-BASELINE_REMOTE = "https://github.com/csdog/nsh-foundation-baselines.git"
 
 
 def resolve_static_dispatch(matrix, selection, runner):
@@ -210,7 +209,7 @@ def publish():
 
 def verify_plan():
     """Derive one verification batch per platform from an approved static baseline diff."""
-    from run import ANDROID_SLIDER_DRAG, git, revision
+    from run import ANDROID_SLIDER_DRAG, ANDROID_TRACE_OPEN, git, require_approved_android_trace, revision
 
     parser = argparse.ArgumentParser(prog="publish.py verify-plan")
     parser.add_argument("baselines", type=Path)
@@ -267,8 +266,14 @@ def verify_plan():
         if missing:
             parser.error("Missing approved profiles or themes: " + ", ".join(sorted(missing)))
 
+        if platform == "android" and ANDROID_TRACE_OPEN in selected:
+            try:
+                require_approved_android_trace(args.baselines, approved)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                parser.error(str(error))
         ordinary = sorted(selected)
-        scopes = [(ordinary, "")]
+        device = "emulator-5554" if platform == "android" and ANDROID_TRACE_OPEN in selected else ""
+        scopes = [(ordinary, device)]
         if platform == "android" and ANDROID_SLIDER_DRAG in selected:
             ordinary.remove(ANDROID_SLIDER_DRAG)
             scopes.append(([ANDROID_SLIDER_DRAG], "emulator-5554"))

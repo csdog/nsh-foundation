@@ -21,7 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory, mkdtemp
 import tarfile
 from threading import Thread
 import traceback
@@ -29,11 +29,13 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
-from baseline_layout import static_baseline_paths
+from android_launcher_prebuild import managed_launch_arguments
+from baseline_layout import BASELINE_REMOTE, static_baseline_paths
 from card_clip_proof import require_card_original_frame
 from collapsible_clip_trace import require_original_frame_regions
 from combobox_clip_trace import require_original_frame as require_combobox_original_frame
 from report import write_report
+from trace_clip_proof import require_original_frame as require_trace_original_frame
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -411,7 +413,8 @@ def steady_windows_caret():
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None, trace_android_combobox=False):
+                   window_size=None, command_runner=None, trace_android_combobox=False, verify_android_trace=False,
+                   resizable_probe=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -435,6 +438,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             trace_android_mount_states.append("card-small")
         if trace_android_combobox and "combobox-filtered" in selected_fixture_states:
             trace_android_mount_states.append("combobox-filtered")
+        if verify_android_trace and ANDROID_TRACE_OPEN in selected_fixture_states:
+            trace_android_mount_states.append(ANDROID_TRACE_OPEN)
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
         window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
@@ -443,13 +448,14 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const windowSize = {json.dumps(window_size)};\n"
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
         f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
-        f"export const traceAndroidMountStates = {json.dumps(trace_android_mount_states)};\n",
+        f"export const traceAndroidMountStates = {json.dumps(trace_android_mount_states)};\n"
+        f"export const resizableProbe: {{ directory: string; id: string }} | null = {json.dumps(resizable_probe)};\n",
         encoding="utf-8",
     )
     entry = folder / "ui-baseline-native.test.ts"
     shutil.copyfile(ROOT / "apps/docs/tests/ui-baseline.native.ts", entry)
-    visibility = "ui-baseline-detail-visibility.ts"
-    shutil.copyfile(ROOT / "apps/docs/tests" / visibility, folder / visibility)
+    for visibility in ("ui-baseline-detail-visibility.ts", "ui-baseline-ios-responsive-visibility.ts"):
+        shutil.copyfile(ROOT / "apps/docs/tests" / visibility, folder / visibility)
     bash = os.environ.get("NSH_BASELINE_BASH", "bash")
     command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
     if device:
@@ -820,6 +826,7 @@ NATIVE_STANDALONE_STATES = {
     "scroll-area-touch-scrolled", "context-menu-touch-open", "menubar-touch-open", "hover-card-touch-open",
 }
 ANDROID_SLIDER_DRAG = "slider-touch-dragged"
+ANDROID_TRACE_OPEN = "trace-disclosure-open"
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
 NATIVE_STANDALONE_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
 SIDEBAR_RAIL_DESKTOP_SIZE = (800, 560)
@@ -865,8 +872,93 @@ def passing_native_interaction_cases(receipt, captures):
     return result
 
 
+def require_approved_android_trace(repo, commit):
+    grouped = {static_baseline_paths("android", "trace", f"{ANDROID_TRACE_OPEN}-phone-{theme}.png")[0].as_posix()
+               for theme in ("light", "dark")}
+    entries = git(repo, "--no-replace-objects", "ls-tree", "-z", commit, "--", *sorted(grouped)).split("\0")
+    blobs = {}
+    for entry in filter(None, entries):
+        metadata, path = entry.split("\t", 1)
+        mode, kind, object_id = metadata.split()
+        if mode == "100644" and kind == "blob":
+            blobs[path] = object_id
+    if blobs.keys() != grouped or len(set(blobs.values())) != len(grouped):
+        raise ValueError("Android Trace verification needs two distinct regular grouped theme PNGs")
+
+    # A resolved SHA or a local origin/main is not evidence of publication.
+    git_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_NO_LAZY_FETCH="1",
+                   GIT_TERMINAL_PROMPT="0")
+    with TemporaryDirectory(prefix="nsh-trace-approved-") as proof:
+        command = ["git", "-C", proof]
+        try:
+            subprocess.run([*command, "init", "--bare", "--quiet", "--template="],
+                           check=True, capture_output=True, env=git_env, timeout=10)
+            subprocess.run([*command, "fetch", "--quiet", "--no-tags", "--filter=tree:0",
+                            BASELINE_REMOTE, "refs/heads/main:refs/heads/main"],
+                           check=True, capture_output=True, env=git_env, timeout=30)
+        except subprocess.SubprocessError as error:
+            raise ValueError("Cannot resolve trusted baseline main for Android Trace verification") from error
+        status = subprocess.run([*command, "merge-base", "--is-ancestor", commit, "refs/heads/main"],
+                                env=git_env, capture_output=True, timeout=10).returncode
+        if status != 0:
+            raise ValueError("Android Trace baseline SHA is not published in trusted baseline main")
+    return blobs
+
+
+def android_trace_emulator_identity():
+    if any(os.environ.get(key) for key in ("ADB_SERVER_SOCKET", "ANDROID_ADB_SERVER_ADDRESS", "ANDROID_ADB_SERVER_PORT")):
+        raise ValueError("Trace verification requires the local ADB server")
+    owner = subprocess.check_output(
+        ["bash", str(HERE / "boot-android.sh"), "--owner"], text=True, stderr=subprocess.PIPE, timeout=5,
+    ).strip()
+    if not re.fullmatch(r"[1-9][0-9]* [0-9]+", owner):
+        raise ValueError("Missing the live managed Android launcher owner")
+    pid, _ = owner.split()
+    if not managed_launch_arguments((Path("/proc") / pid / "cmdline").read_bytes()):
+        raise ValueError("The managed Android launcher does not own the Trace AVD and port")
+    avd_home = os.environ.get("ANDROID_AVD_HOME")
+    if not avd_home:
+        raise ValueError("Missing the managed Android AVD configuration")
+    config = (Path(avd_home) / "nsh-baseline.avd" / "config.ini").read_text(encoding="utf-8").splitlines()
+    images = [line.split("=", 1)[1].strip().rstrip("/") for line in config
+              if line.split("=", 1)[0].strip() == "image.sysdir.1" and "=" in line]
+    if images != ["system-images/android-35/google_apis/x86_64"]:
+        raise ValueError("Trace verification requires the pinned Android 35 Google APIs x86_64 image")
+
+    def adb(*args):
+        return subprocess.check_output(["adb", "-s", "emulator-5554", *args],
+                                       text=True, stderr=subprocess.PIPE, timeout=5).splitlines()
+
+    avd = adb("emu", "avd", "name")
+    guest = adb("shell", "-T", "getprop ro.build.version.sdk && getprop ro.product.cpu.abi && "
+                "cat /proc/sys/kernel/random/boot_id")
+    if (avd != ["nsh-baseline", "OK"] or len(guest) != 3 or guest[:2] != ["35", "x86_64"]
+            or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", guest[2])):
+        raise ValueError("The actual Trace emulator does not match its managed AVD, API, ABI, and guest boot")
+    return {"owner": owner, "avd": avd[0], "image": images[0], "api": guest[0], "abi": guest[1], "boot": guest[2]}
+
+
+def require_android_trace_junit(receipt, captures):
+    names = {path.stem for _, _, _, path in captures}
+    root = ElementTree.parse(receipt).getroot()
+    suite_name = ".nsh/ui-baseline-native.test.ts"
+    error = "Android Trace verification needs the original passing native JUnit"
+    if root.tag != "testsuites" or root.get("name") != "nsh test" or len(root) != 1:
+        raise ValueError(error)
+    suite = root[0]
+    if (suite.tag != "testsuite" or suite.get("name") != suite_name or len(suite) != len(names)
+            or {test.get("name") for test in suite} != names
+            or any(test.tag != "testcase" or test.get("classname") != suite_name or len(test)
+                   or (test.text or "").strip() for test in suite)
+            or any(summary.get(field) != expected for summary in (root, suite)
+                   for field, expected in (("tests", str(len(names))), ("errors", "0"),
+                                           ("failures", "0"), ("skipped", "0")))):
+        raise ValueError(error)
+
+
 def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None,
-             trace_android_combobox=False):
+             trace_android_combobox=False, trace_verification_error=None):
     rows = []
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
@@ -878,6 +970,13 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
             if (output / upstream).is_file():
                 paths.update(shadcn=output / upstream, source=output / source)
         try:
+            if platform == "android" and mode == "verify" and case.state == ANDROID_TRACE_OPEN:
+                if trace_verification_error is not None:
+                    raise ValueError(trace_verification_error)
+                if not expected.is_file():
+                    raise ValueError("Missing an approved Android Trace baseline")
+                log = (output / "capture.log").read_text(encoding="utf-8").splitlines()
+                require_trace_original_frame(log, actual, theme)
             if case.state in NATIVE_INTERACTION_STATES and platform != "web":
                 required_phases = ("actual", "repeat") if mode in ("review", "record") else ("actual",)
                 for phase in required_phases:
@@ -1036,6 +1135,16 @@ def main():
                            "themes": themes, "required": case.required} for case in selected], indent=2))
         return 0
     output = args.output.resolve() / args.platform
+    probe = None
+    if (args.platform == "android" and args.mode in ("review", "verify")
+            and os.environ.get("NSH_MANAGED_ANDROID_RESIZABLE") == "1"
+            and any(case.name == "resizable-handle-dragged" for case in selected)):
+        from android_resizable_probe import ResizableProbe
+
+        if args.device not in (None, "emulator-5554"):
+            parser.error("Managed Android Resizable requires emulator-5554")
+        args.device = "emulator-5554"
+        probe = ResizableProbe(ROOT, output)
     for name in ("actual", "repeat", "expected", "diff", "candidate", "shadcn"):
         folder = output / name
         if folder.exists():
@@ -1047,7 +1156,28 @@ def main():
         (case, profile, theme, output / "actual" / f"{case.name}-{profile}-{theme}.png")
         for case in selected for profile in profiles for theme in themes
     ]
+    approved_trace_blobs = {}
+    verify_android_trace = args.platform == "android" and args.mode == "verify" and any(
+        case.state == ANDROID_TRACE_OPEN for case, _, _, _ in captures
+    )
+    if verify_android_trace:
+        if not args.baseline_revision:
+            parser.error("Android Trace verification needs an explicit approved baseline SHA")
+        if args.device not in (None, "emulator-5554"):
+            parser.error("Android Trace verification requires emulator-5554")
+        try:
+            approved_trace_blobs = require_approved_android_trace(args.baselines, baseline_commit)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            parser.error(str(error))
+        args.device = "emulator-5554"
     baseline, consumed = snapshot_baselines(args, captures, output, baseline_commit)
+    for name, expected_blob in approved_trace_blobs.items():
+        expected = output / "expected" / Path(name).name
+        try:
+            if git(args.baselines, "hash-object", "--no-filters", expected) != expected_blob:
+                raise ValueError("The snapshotted Android Trace bytes differ from the approved Git blob")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            parser.error(str(error))
     combobox_frames = [raw for case, _, _, raw in captures
                        if args.platform == "android" and case.state == "combobox-filtered"]
     approved_combobox = bool(combobox_frames) and all(
@@ -1097,8 +1227,20 @@ def main():
                             diagnostics.flush()
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
+                        trace_emulator = android_trace_emulator_identity() if verify_android_trace else None
+                        if trace_emulator is not None:
+                            diagnostics.write(f"Android Trace emulator before {json.dumps(trace_emulator)}\n")
+                            diagnostics.flush()
+                        command_runner, resizable_probe = probe.prepare(phase, capture_pass) if probe else (None, None)
                         capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
-                                       trace_android_combobox=trace_android_combobox)
+                                       trace_android_combobox=trace_android_combobox,
+                                       verify_android_trace=verify_android_trace,
+                                       command_runner=command_runner, resizable_probe=resizable_probe)
+                        if trace_emulator is not None:
+                            current = android_trace_emulator_identity()
+                            diagnostics.write(f"Android Trace emulator after {json.dumps(current)}\n")
+                            if current != trace_emulator:
+                                raise ValueError("The managed Android Trace launcher or guest boot changed during capture")
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
@@ -1108,9 +1250,18 @@ def main():
         finally:
             if interaction_receipt is not None:
                 native_interaction_passes[phase] = passing_native_interaction_cases(interaction_receipt, capture_pass)
+    trace_verification_error = None
+    if verify_android_trace:
+        try:
+            if issues:
+                raise ValueError("Android Trace native capture failed")
+            require_android_trace_junit(output / "native-interactions-actual.xml", captures)
+        except (OSError, ValueError, ElementTree.ParseError) as error:
+            trace_verification_error = str(error)
     rows = evaluate(output, captures, references, args.mode, args.platform,
                     native_interaction_passes=native_interaction_passes,
-                    trace_android_combobox=trace_android_combobox)
+                    trace_android_combobox=trace_android_combobox,
+                    trace_verification_error=trace_verification_error)
     if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
         issues.extend(f"未使用的基准 · {path}" for path in sorted(stored_files - consumed) if path.endswith(".png"))
     if args.mode == "record" and not issues and all(row["status"] == "review" for row in rows):

@@ -25,7 +25,8 @@ const examples = {
   "skeleton-person-static": () => <SkeletonExample />,
   "chart-mobile-series": () => <GalleryVariant variant="baseline_chart_mobile_series" />,
   "direction-arabic-rtl": () => <DirectionExample />,
-  "message-scroller-opening-start": () => <GalleryVariant variant="variant_message_scroller_opening_saved_threads" />,
+  "message-scroller-opening-start": () => <GalleryVariant variant={host.params.androidMessageScroller === "true" || host.params.iosMessageScroller === "true"
+    ? "baseline_message_scroller_opening_start" : "variant_message_scroller_opening_saved_threads"} />,
   "questionnaire-multiple-selected": () => <GalleryVariant variant="variant_questionnaire_multiple_selection" />,
   "attachment-upload-cancelled": () => <GalleryVariant variant="variant_attachment_states" />,
   "bubble-opposite-alignment": () => <GalleryVariant variant="variant_bubble_alignment" />,
@@ -40,7 +41,9 @@ const examples = {
   "table-footer-initial": () => <GalleryVariant variant="variant_table_footer" />,
   "typography-heading-two": () => <GalleryVariant variant="variant_typography_h2" />,
   "navigation-menu-getting-started-open": () => <NavigationMenuExample />,
-  "resizable-handle-dragged": () => <GalleryVariant variant="variant_resizable_handle" />,
+  "resizable-handle-dragged": () => <GalleryVariant variant={host.params.androidResizable === "true"
+    || host.params.iosResizable === "true"
+    ? "baseline_resizable_handle" : "variant_resizable_handle"} />,
   "sidebar-icon-rail-collapsed": () => <SidebarExample />,
   "sidebar-mobile-sheet-open": () => <SidebarExample />,
 };
