@@ -4,7 +4,9 @@ use chrono::NaiveDate;
 use components::{
     calendar::{Calendar, Matcher},
     data_table::{DataTable, DataTableColumn},
+    scroll_area::ScrollArea,
 };
+use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::{demo_source::DemoSource, docs::DocsPage, examples::*, tsx_examples::TsxExample};
@@ -100,6 +102,7 @@ macro_rules! gallery_variants {
             match id {
                 "baseline_calendar_booked" => Some(|| baseline_calendar_booked().into_element()),
                 "baseline_data_table_pagination" => Some(|| baseline_data_table_pagination().into_element()),
+                "baseline_scroll_area_touch" => Some(|| baseline_scroll_area_touch().into_element()),
                 "baseline_carousel_nested" => Some(|| carousel_examples::nested_baseline().into_element()),
                 "baseline_input_mobile_focus" => Some(|| input_examples::mobile_focus_baseline().into_element()),
                 "baseline_textarea_disabled" => Some(|| textarea_examples::disabled().into_element()),
@@ -139,4 +142,22 @@ fn baseline_data_table_pagination() -> impl IntoElement {
         )
         .page_size(2),
     )
+}
+
+fn baseline_scroll_area_touch() -> ScrollArea {
+    let tags = view()
+        .w_full()
+        .flex_shrink_0()
+        .p(px(12.0))
+        .children((1..=7).rev().map(|number| {
+            view()
+                .test_id(&format!("scroll-area-tag-{number}"))
+                .h(px(32.0))
+                .flex_shrink_0()
+                .justify_center()
+                .border_b(px(1.0))
+                .border_color(|| theme().border)
+                .child(text(format!("v1.2.0-beta.{number}")).text_sm())
+        }));
+    ScrollArea::new("Tags", tags).height(192.0)
 }

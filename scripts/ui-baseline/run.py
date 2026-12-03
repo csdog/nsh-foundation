@@ -814,6 +814,7 @@ NATIVE_STANDALONE_STATES = {
     "collapsible-open", "toggle-group-bold", "progress-label",
     "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered", "command-filtered",
     "sheet-no-close-button-open", "scroll-area-keyboard-scrolled", "menubar-keyboard-open", "toast-visible",
+    "scroll-area-touch-scrolled", "context-menu-touch-open", "menubar-touch-open", "hover-card-touch-open",
 }
 ANDROID_SLIDER_DRAG = "slider-touch-dragged"
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}

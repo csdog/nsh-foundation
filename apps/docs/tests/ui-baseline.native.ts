@@ -191,16 +191,21 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneTooltip = keyboardTooltip || fixture.state === "tooltip-standalone-hover-open";
     const standaloneAlertDialog = fixture.state === "alert-dialog-standalone-open";
     const standaloneContextMenu = fixture.state === "context-menu-standalone-open";
-    const standaloneHoverCard = fixture.state === "hover-card-standalone-open";
+    const touchContextMenu = fixture.state === "context-menu-touch-open";
+    const touchHoverCard = fixture.state === "hover-card-touch-open";
+    const standaloneHoverCard = fixture.state === "hover-card-standalone-open" || touchHoverCard;
     const standaloneSheet = fixture.state === "sheet-no-close-button-open";
     const standaloneScroll = fixture.state === "scroll-area-keyboard-scrolled";
-    const standaloneMenubar = fixture.state === "menubar-keyboard-open";
+    const touchScroll = fixture.state === "scroll-area-touch-scrolled";
+    const touchMenubar = fixture.state === "menubar-touch-open";
+    const standaloneMenubar = fixture.state === "menubar-keyboard-open" || touchMenubar;
     const standaloneToast = fixture.state === "toast-visible";
     const newOverlay = standaloneSheet ? "sheet-no-close-button" : standaloneScroll ? "scroll-area"
-      : standaloneMenubar ? "menubar" : standaloneToast ? "toast" : undefined;
+      : touchScroll ? "scroll-area-touch" : standaloneMenubar ? "menubar" : standaloneToast ? "toast" : undefined;
     const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
       : standaloneTooltip ? "tooltip" : standaloneAlertDialog ? "alert-dialog"
-      : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : newOverlay;
+      : standaloneContextMenu ? "context-menu" : touchContextMenu ? "context-menu-touch"
+      : standaloneHoverCard ? "hover-card" : newOverlay;
     const detailTargets = componentDetails[fixture.state];
     const navigationMenu = fixture.state === "navigation-menu-icon-panel-open";
     const resizable = fixture.state === "resizable-handle-dragged";
@@ -263,8 +268,8 @@ for (const [index, fixture] of cases.entries()) {
         ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
-        || nestedCarouselMotion || drawerCancel)
+      ...(touchScroll || (fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
+        || nestedCarouselMotion || drawerCancel))
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
@@ -1050,7 +1055,7 @@ for (const [index, fixture] of cases.entries()) {
       await app.waitFor(dialog, { state: "gone" });
       return;
     }
-    if (standaloneAlertDialog || standaloneContextMenu || standaloneHoverCard || newOverlay) {
+    if (standaloneAlertDialog || standaloneContextMenu || touchContextMenu || standaloneHoverCard || newOverlay) {
       const root = `id:visual-overlay-${overlayScenario}-${fixture.theme}`;
       await app.waitFor(root);
       const viewport = app.layout(root);
@@ -1124,6 +1129,38 @@ for (const [index, fixture] of cases.entries()) {
         return;
       }
 
+      if (touchScroll) {
+        const scroll = `${root} >> id:scroll-area-viewport`;
+        const first = `${scroll} >> id:scroll-area-tag-7`;
+        const last = `${scroll} >> id:scroll-area-tag-1`;
+        const atEdge = (selector: string, edge: "top" | "bottom") => {
+          const row = app.layout(selector);
+          const port = app.layout(scroll);
+          if (!row || !port || row.hidden || row.height <= 0) return false;
+          const inset = edge === "top" ? row.y - port.y : port.y + port.height - row.y - row.height;
+          return Math.abs(inset - 12) <= 1;
+        };
+        await app.waitFor(scroll);
+        await app.waitFor(first);
+        const port = inside(scroll);
+        inside(`${first} >> text:v1.2.0-beta.7`, inside(first, port));
+        expect(atEdge(first, "top")).toBe(true);
+        expect(atEdge(last, "bottom")).toBe(false);
+        // The drag starts in the viewport center and ends inside it.
+        const travel = Math.floor(port.height / 2) - 16;
+        await app.drag(scroll, { y: -travel });
+        await app.waitUntil(() => atEdge(last, "bottom"));
+        await app.wait(settleMs);
+        inside(`${last} >> text:v1.2.0-beta.1`, inside(last, inside(scroll)));
+        expect(atEdge(last, "bottom")).toBe(true);
+        expect(atEdge(first, "top")).toBe(false);
+        await app.screenshot(fixture.output);
+        await app.drag(scroll, { y: travel });
+        await app.waitUntil(() => atEdge(first, "top"));
+        inside(first, inside(scroll));
+        return;
+      }
+
       if (standaloneScroll) {
         const scroll = `${root} >> id:scroll-area-viewport`;
         const first = `${scroll} >> text:v1.2.0-beta.50`;
@@ -1160,17 +1197,30 @@ for (const [index, fixture] of cases.entries()) {
         const print = `${menu} >> role:menuitem[Print...]`;
         const result = `${root} >> text:Selected in this preview: Print...`;
         await app.waitFor(file);
-        await focusWithTab();
+        if (!touchMenubar) await focusWithTab();
         expect(app.shows(menu)).toBe(false);
-        await app.keyboard.press("down");
+        if (touchMenubar) {
+          expect(app.accessibility(file)?.expanded).toBe(false);
+          await app.press(file);
+        } else {
+          await app.keyboard.press("down");
+        }
         await app.waitFor(first);
         await app.wait(settleMs);
+        if (touchMenubar) expect(app.accessibility(file)?.expanded).toBe(true);
         inside(file, inside(bar));
         const popup = inside(menu);
         for (const item of [first, `${menu} >> role:menuitem[New Window]`, disabled,
           `${menu} >> role:menuitem[Share]`, print]) inside(item, popup);
         expect(app.enabled(disabled)).toBe(false);
         await app.screenshot(fixture.output);
+        if (touchMenubar) {
+          await app.press(print);
+          await app.waitFor(menu, { state: "gone" });
+          await app.waitFor(result);
+          expect(app.accessibility(file)?.expanded).toBe(false);
+          return;
+        }
         await app.keyboard.press("escape");
         await app.waitFor(menu, { state: "gone" });
         await app.waitFor(keyboardFocused);
@@ -1258,6 +1308,28 @@ for (const [index, fixture] of cases.entries()) {
         return;
       }
 
+      if (touchContextMenu) {
+        const trigger = `${root} >> id:context-menu-basic`;
+        const menu = "role:menu";
+        const back = `${menu} >> role:menuitem[Back]`;
+        const forward = `${menu} >> role:menuitem[Forward]`;
+        await app.waitFor(trigger);
+        inside(`${trigger} >> text:Long press here`, inside(trigger));
+        expect(app.shows(menu)).toBe(false);
+        // This performs a native held finger and advances the app timer while held.
+        await app.longPress(trigger);
+        await app.waitFor(back);
+        await app.wait(settleMs);
+        const popup = inside(menu);
+        for (const item of [back, forward, `${menu} >> role:menuitem[Reload]`]) inside(item, popup);
+        expect(app.enabled(forward)).toBe(false);
+        await app.screenshot(fixture.output);
+        await app.press(back);
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(`${root} >> text:Selected in this preview: Back`);
+        return;
+      }
+
       if (standaloneContextMenu) {
         const trigger = `${root} >> id:context-menu-demo`;
         const focused = `${root} >> id:context-menu-trigger-focused`;
@@ -1320,22 +1392,35 @@ for (const [index, fixture] of cases.entries()) {
       const panel = "id:hover-card-panel";
       const title = `${panel} >> text:@nextjs`;
       await app.waitFor(trigger);
-      await app.hover(away);
-      if (app.shows(focused)) {
-        await app.keyboard.press("shift+tab");
-        await app.waitFor(focused, { state: "gone" });
+      if (touchHoverCard) {
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        expect(app.shows(panel)).toBe(false);
+        await app.press(trigger);
+      } else {
+        await app.hover(away);
+        if (app.shows(focused)) {
+          await app.keyboard.press("shift+tab");
+          await app.waitFor(focused, { state: "gone" });
+        }
+        await app.waitFor(panel, { state: "gone" });
+        await app.hover(trigger);
       }
-      await app.waitFor(panel, { state: "gone" });
-      await app.hover(trigger);
       await app.waitFor(title);
       await app.wait(settleMs);
-      expect(app.shows(focused)).toBe(false);
+      if (touchHoverCard) expect(app.accessibility(trigger)?.expanded).toBe(true);
+      else expect(app.shows(focused)).toBe(false);
       inside(trigger);
       const card = inside(panel);
       inside(title, card);
       inside(`${panel} >> text:The React Framework – created and maintained by @vercel.`, card);
       inside(`${panel} >> text:Joined December 2021`, card);
       await app.screenshot(fixture.output);
+      if (touchHoverCard) {
+        await app.press(trigger);
+        await app.waitFor(panel, { state: "gone" });
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        return;
+      }
 
       await app.hover(panel);
       await app.wait(settleMs);
