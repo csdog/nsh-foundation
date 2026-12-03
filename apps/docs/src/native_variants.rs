@@ -97,6 +97,7 @@ macro_rules! gallery_variants {
                 "baseline_input_mobile_focus" => Some(|| input_examples::mobile_focus_baseline().into_element()),
                 "baseline_textarea_disabled" => Some(|| textarea_examples::disabled().into_element()),
                 "baseline_textarea_invalid" => Some(|| textarea_examples::invalid().into_element()),
+                "baseline_sheet_motion" => Some(|| crate::native_examples::sheet_example::example().into_element()),
                 $(stringify!($id) => Some($id::rust),)*
                 _ => None,
             }
