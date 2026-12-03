@@ -813,6 +813,7 @@ NATIVE_STANDALONE_STATES = {
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
     "collapsible-open", "toggle-group-bold", "progress-label",
     "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered", "command-filtered",
+    "command-touch-filtered",
     "sheet-no-close-button-open", "scroll-area-keyboard-scrolled", "menubar-keyboard-open", "toast-visible",
     "scroll-area-touch-scrolled", "context-menu-touch-open", "menubar-touch-open", "hover-card-touch-open",
 }

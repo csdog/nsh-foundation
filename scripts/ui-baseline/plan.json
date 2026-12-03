@@ -65,6 +65,7 @@
     {"name": "input-otp-controlled-edited", "component": "input-otp", "variant": "controlled", "state": "edited", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "combobox-filtered", "component": "combobox", "variant": "default", "state": "filtered", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "command-filtered", "component": "command", "variant": "default", "state": "filtered", "platforms": ["linux", "windows"]},
+    {"name": "command-touch-filtered", "component": "command", "variant": "default", "state": "filtered", "platforms": ["android", "ios"]},
     {"name": "progress-label", "component": "progress", "variant": "label", "state": "initial", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "sheet-no-close-button-open", "component": "sheet", "variant": "no-close-button", "state": "open", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "scroll-area-keyboard-scrolled", "component": "scroll-area", "variant": "default", "state": "keyboard-scrolled", "platforms": ["linux", "windows"]},

@@ -1,8 +1,25 @@
-import { colorScheme, host, Keyboard, mount, setColorScheme, signal, View } from "nsh";
+import { colorScheme, host, Keyboard, keyboardFrame, mount, setColorScheme, signal, View } from "nsh";
 import {
   CheckboxExample, CollapsibleExample, ComboboxExample, CommandExample, GalleryVariant,
   RadioGroupExample, SelectExample, SliderExample, ToggleExample, ToggleGroupExample,
 } from "nsh-foundation/native";
+
+function CommandTouchFixture() {
+  const focused = signal(false);
+  const dismissals = signal(0);
+  return <>
+    <View class="w-full items-center" testID="command-touch-palette"
+      onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
+      <CommandExample />
+    </View>
+    <View class="absolute left-8 top-24 h-10 w-10" focusable={false} testID="command-touch-dismiss-keyboard"
+      accessibilityLabel={`Command keyboard ${focused() ? "focused" : "unfocused"}, height ${keyboardFrame().height}, dismissals ${dismissals()}`}
+      onPress={() => {
+        dismissals.set(dismissals() + 1);
+        Keyboard.dismiss();
+      }} />
+  </>;
+}
 
 function FormStates() {
   const state = host.params.state;
@@ -38,6 +55,7 @@ function FormStates() {
     : state === "input-otp-controlled-edited" ? <GalleryVariant variant="variant_input_otp_controlled" />
     : state === "combobox-filtered" ? <ComboboxExample />
     : state === "command-filtered" ? <CommandExample />
+    : state === "command-touch-filtered" ? <CommandTouchFixture />
     : state === "select-focused" || state === "select-touch-open" || state === "select-placeholder" ? <SelectExample />
     : undefined;
   if (!example) throw new Error(`Unknown form fixture state: ${String(state)}`);

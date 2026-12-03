@@ -243,7 +243,8 @@ for (const [index, fixture] of cases.entries()) {
     const linuxTextarea = fixture.platform === "linux" && invalidTextarea;
     const radioGroup = fixture.state === "radio-group-compact" || fixture.state === "radio-group-disabled";
     const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
-    const searchInputState = ["input-group-search-submitted", "input-otp-controlled-edited",
+    const touchCommand = fixture.state === "command-touch-filtered";
+    const searchInputState = touchCommand || ["input-group-search-submitted", "input-otp-controlled-edited",
       "combobox-filtered", "command-filtered"].includes(fixture.state);
     const iosSearch = fixture.platform === "ios" && fixture.state === "input-group-search-submitted";
     const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
@@ -1717,26 +1718,55 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitUntil(() => app.value(input) === "Nuxt.js");
         return;
       }
-      if (fixture.state === "command-filtered") {
+      if (fixture.state === "command-filtered" || touchCommand) {
+        const query = touchCommand ? "Calendar" : "smile";
         const list = `${root} >> role:listbox[Command search]`;
         const disabled = `${list} >> role:option[Calculator]`;
-        const result = `${list} >> role:option[Search Emoji]`;
-        const selected = `${root} >> text:Selected: emoji`;
+        const result = `${list} >> role:option[${touchCommand ? "Calendar" : "Search Emoji"}]`;
+        const selected = `${root} >> text:Selected: ${touchCommand ? "calendar" : "emoji"}`;
         await app.waitFor(disabled);
         expect(app.enabled(disabled)).toBe(false);
         expect(app.shows(selected)).toBe(false);
         const input = editableField("Command search");
-        await app.type(input, "smile");
+        await app.type(input, query);
         await app.waitFor(result);
+        if (touchCommand) await app.waitUntil(() => app.count(`${list} >> role:option`) === 1);
         const assertFiltered = () => {
-          expect(app.value(input)).toBe("smile");
+          expect(app.value(input)).toBe(query);
           expect(app.count(`${list} >> role:option`)).toBe(1);
           expect(app.enabled(result)).toBe(true);
         };
         assertFiltered();
+        const dismiss = `${root} >> id:command-touch-dismiss-keyboard`;
+        const keyboard = () => app.accessibility(dismiss)?.label;
+        const keyboardHidden = "Command keyboard unfocused, height 0, dismissals 1";
+        if (touchCommand) {
+          const keyboardFocused = /^Command keyboard focused, height [0-9]+(?:\.[0-9]+)?, dismissals 0$/;
+          await app.waitUntil(() => keyboardFocused.test(keyboard() ?? ""));
+          const scene = app.layout(root);
+          if (!scene || scene.hidden || scene.clipped || scene.width <= 0 || scene.height <= 0) {
+            throw new Error(`Invalid mobile Command fixture viewport: ${JSON.stringify(scene)}`);
+          }
+          const target = assertVisible(dismiss, scene);
+          const palette = assertVisible(`${root} >> id:command-touch-palette`, scene);
+          if (![target.x, target.y, target.width, target.height, palette.y].every(Number.isFinite)
+            || target.x < scene.x + 20 || target.y < scene.y + 64
+            || target.x + target.width > scene.x + scene.width - 20 || target.y + target.height > palette.y) {
+            throw new Error(`Invalid mobile Command keyboard dismissal target: ${JSON.stringify({ scene, target, palette })}`);
+          }
+          await app.press(dismiss);
+          await app.waitUntil(() => keyboard() === keyboardHidden);
+          assertFiltered();
+        }
         await screenshot(input, list, result);
         assertFiltered();
-        await app.keyboard.press("enter");
+        if (touchCommand) {
+          expect(keyboard()).toBe(keyboardHidden);
+          expect(app.shows(selected)).toBe(false);
+          await app.press(result);
+        } else {
+          await app.keyboard.press("enter");
+        }
         await app.waitFor(selected);
         return;
       }
