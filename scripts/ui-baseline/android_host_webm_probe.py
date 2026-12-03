@@ -6,6 +6,7 @@ from fractions import Fraction
 import hashlib
 import json
 from math import isfinite
+import os
 from pathlib import Path
 import re
 from statistics import median
@@ -25,6 +26,7 @@ LUMA_KEY = "lavfi.signalstats.YDIF="
 GPU_MODES = ("swiftshader_indirect", "lavapipe")
 SETTINGS = "com.android.settings"
 HOME = "com.google.android.apps.nexuslauncher"
+SDK_SETUP = "com.google.android.googlesdksetup"
 
 
 def require(condition, reason):
@@ -50,6 +52,7 @@ def renderer_receipt(log, gpu):
         "backend": r"Graphics backend: (\S+)",
         "modes": r"vulkan_mode_selected:(\S+ gles_mode_selected:\S+)",
         "icd": r"ICD set to '([^']+)'",
+        "icd_file": r"Setting ICD filenames for the loader = ([^\r\n]+)",
         "vulkan": r"Selecting Vulkan device: ([^\r\n]+)",
         "gles": r"Graphics Adapter (?!Vendor )([^\r\n]+)",
         "gles_api": r"Graphics API Version ([^\r\n]+)",
@@ -62,15 +65,42 @@ def renderer_receipt(log, gpu):
         result[field] = values.pop()
     require(result["build"] == "37.3.10.0 (build_id 16970787)" and result["backend"] == "gfxstream"
             and result["display"] == "1080x2400, dpi: 420x420", "Unexpected emulator build or physical display")
+    result["vulkan_mode"], result["gles_mode"] = result["modes"].split(" gles_mode_selected:")
     if gpu == "lavapipe":
-        require(result["icd"] == "lavapipe" and result["modes"] == "lavapipe gles_mode_selected:llvmpipe"
-                and re.search(r"llvmpipe|lavapipe", result["vulkan"], re.I)
-                and "llvmpipe" in result["gles"].lower(), "Lavapipe Vulkan or LLVMpipe GLES is unverified")
+        require(result["icd"] == result["vulkan_mode"] == "lavapipe" and result["gles_mode"] == "swangle"
+                and Path(result["icd_file"]).name == "lvp_icd.json"
+                and re.fullmatch(r"llvmpipe \(LLVM 21\.1\.8, \d+ bits\), Version: 1\.4\.363", result["vulkan"])
+                and all(driver in result["gles"] for driver in
+                        ("ANGLE", "Vulkan 1.2.0 (SwiftShader Device (Subzero)", "SwiftShader driver-5.0.0")),
+                "Expected host Lavapipe Vulkan and ANGLE/SwiftShader GLES")
     else:
-        require(result["icd"] == "swiftshader" and result["modes"] == "swiftshader gles_mode_selected:swiftshader"
+        require(result["icd"] == result["vulkan_mode"] == result["gles_mode"] == "swiftshader"
+                and Path(result["icd_file"]).name == "vk_swiftshader_icd.json"
                 and all("swiftshader" in result[field].lower() for field in ("vulkan", "gles")),
                 "Stock SwiftShader Vulkan or GLES is unverified")
     return result
+
+
+def owned_setup_paths(pid_file, renderer_log):
+    runner_temp = Path(os.environ["RUNNER_TEMP"]).resolve()
+    expected = (runner_temp / "nsh-emulator.pid", runner_temp / "nsh-emulator.log", runner_temp / "nsh-avd")
+    actual = (pid_file.resolve(), renderer_log.resolve(), Path(os.environ["ANDROID_AVD_HOME"]).resolve())
+    require(actual == expected and os.environ.get("GITHUB_ACTIONS") == "true",
+            "SDK setup skip requires the workflow-owned disposable AVD")
+
+
+def skip_sdk_setup(adb):
+    require(adb("setup-shell-uid", "shell", "-T", "id", "-u") == b"2000\n",
+            "Expected ordinary Android shell UID before SDK setup skip")
+    package = f"package:{SDK_SETUP}".encode()
+    args = ("shell", "-T", "cmd", "package", "list", "packages", "-s", "--user", "0")
+    require(adb("setup-system-package", *args, SDK_SETUP).splitlines() == [package],
+            "Expected the exact preinstalled Google SDK Setup package")
+    result = adb("setup-disable", "shell", "-T", "pm", "disable-user", "--user", "0", SDK_SETUP)
+    require(result.splitlines() == [f"Package {SDK_SETUP} new state: disabled-user".encode()],
+            "Google SDK Setup did not confirm disabled-user")
+    require(adb("setup-disabled-package", *args, "-d", SDK_SETUP).splitlines() == [package],
+            "Google SDK Setup remains enabled")
 
 
 def luma_deltas(log):
@@ -175,14 +205,23 @@ def probe(output, pid_file, source_sha, gpu=GPU_MODES[0], renderer_log=None):
                 "Guest display screenshot is not a native 1080x2400 PNG")
         return hashlib.sha256(data).hexdigest()
 
-    def focused(name, package):
-        output = adb(name, "shell", "-T", "dumpsys", "-T", "1200", "window", "displays")
-        current = re.findall(rb"(?m)^ *mCurrentFocus=Window\{[a-f0-9]+ u0 ([^/ }]+)/", output)
-        require(current == [package.encode()], f"Expected visible stock {package} window at {name}")
+    def focused(name, package, *, settle=False):
+        attempts = 4 if settle and renderer_log is not None else 1
+        for index in range(attempts):
+            raw = adb(name if index == 0 else f"{name}-{index + 1}", "shell", "-T",
+                      "dumpsys", "-T", "1200", "window", "displays")
+            current = re.findall(rb"(?m)^ *mCurrentFocus=Window\{[a-f0-9]+ u0 ([^/ }]+)/", raw)
+            app = re.findall(rb"(?m)^ *mFocusedApp=ActivityRecord\{[a-f0-9]+ u0 ([^/ }]+)/", raw)
+            if current == [package.encode()] and (renderer_log is None or app == current):
+                return
+            if index + 1 < attempts:
+                time.sleep(0.25)
+        raise ValueError(f"Expected visible stock {package} window at {name}")
 
     try:
         report["emulator"] = managed_process(pid_file, gpu)
         if renderer_log is not None:
+            owned_setup_paths(pid_file, renderer_log)
             report["renderer"] = renderer_receipt(renderer_log.read_text(errors="replace"), gpu)
             require("-wipe-data" in report["emulator"]["argv"], "Renderer comparison requires a fresh AVD data partition")
         require(console("avd", "avd", "name") == [b"nsh-baseline"], "Unexpected managed AVD")
@@ -202,15 +241,23 @@ def probe(output, pid_file, source_sha, gpu=GPU_MODES[0], renderer_log=None):
                 "Installed emulator console does not advertise the exact native-size recording options")
         video = output / "original.webm"
         require(re.fullmatch(r"/[A-Za-z0-9._/-]+\.webm", str(video)), "Console output path must be absolute and space-free")
+        if renderer_log is not None:
+            require(managed_process(pid_file, gpu) == report["emulator"]
+                    and adb("before-setup-boot", "shell", "cat", BOOT_PATH) == boot,
+                    "Managed emulator or Android boot changed before SDK setup skip")
+            skip_sdk_setup(adb)
+            report["sdk_setup"] = "disabled-user"
+            adb("setup-home", "shell", "input", "keyevent", "KEYCODE_HOME")
+            focused("setup-home-focus", HOME, settle=True)
         # Finish the cold launch before opening the timed recording.
         warm = adb("warm-settings", "shell", "am", "start", "-W", "-a", "android.settings.SETTINGS",
                    "-p", SETTINGS, timeout=20).splitlines()
         require(b"Status: ok" in warm and any(line.startswith(f"Activity: {SETTINGS}/".encode()) for line in warm),
                 "Android did not confirm the stock Settings warm-up")
-        focused("warm-settings-focus", SETTINGS)
+        focused("warm-settings-focus", SETTINGS, settle=True)
         adb("home", "shell", "input", "keyevent", "KEYCODE_HOME")
         time.sleep(1)
-        focused("before-focus", HOME)
+        focused("before-focus", HOME, settle=True)
         report["before_png_sha256"] = screenshot("before")
         require(not console("start", "screenrecord", "start", "--size", "1080x2400",
                             "--fps", "60", "--time-limit", "12", str(video), timeout=8),

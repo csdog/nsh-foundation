@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from android_host_webm_probe import (
-    analyze, BOOT_PATH, GEOMETRY, HOME, luma_deltas, PNG_HEADER, probe, renderer_receipt, SETTINGS,
+    analyze, BOOT_PATH, GEOMETRY, HOME, luma_deltas, owned_setup_paths, PNG_HEADER, probe, renderer_receipt,
+    SDK_SETUP, SETTINGS, skip_sdk_setup,
 )
 from android_input_snapshot import MANAGED
 
@@ -108,6 +109,7 @@ class AndroidHostWebmProbeTest(unittest.TestCase):
 Graphics backend: gfxstream
 vulkan_mode_selected:swiftshader gles_mode_selected:swiftshader
 ICD set to 'swiftshader', using Swiftshader ICD
+Setting ICD filenames for the loader = /sdk/emulator/lib64/vulkan/vk_swiftshader_icd.json
 Selecting Vulkan device: SwiftShader Device (Subzero), Version: 1.3.0
 Graphics Adapter Vendor Google (Google Inc.)
 Graphics Adapter Android Emulator OpenGL ES Translator (Google SwiftShader)
@@ -118,12 +120,23 @@ Setting display: 0 configuration to: 1080x2400, dpi: 420x420
         with self.assertRaises(ValueError):
             renderer_receipt(stock, "lavapipe")
         mesa = (stock.replace("vulkan_mode_selected:swiftshader gles_mode_selected:swiftshader",
-                              "vulkan_mode_selected:lavapipe gles_mode_selected:llvmpipe")
-                .replace("'swiftshader'", "'lavapipe'").replace("SwiftShader Device (Subzero)", "llvmpipe (LLVM)")
-                .replace("Google SwiftShader", "Mesa llvmpipe"))
-        self.assertIn("llvmpipe", renderer_receipt(mesa, "lavapipe")["gles"])
-        with self.assertRaises(ValueError):
-            renderer_receipt(mesa.replace("1080x2400", "660x1466"), "lavapipe")
+                              "vulkan_mode_selected:lavapipe gles_mode_selected:swangle")
+                .replace("'swiftshader'", "'lavapipe'").replace("vk_swiftshader_icd.json", "lvp_icd.json")
+                .replace("SwiftShader Device (Subzero), Version: 1.3.0", "llvmpipe (LLVM 21.1.8, 256 bits), Version: 1.4.363")
+                .replace("Google SwiftShader",
+                         "ANGLE (Google, Vulkan 1.2.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver-5.0.0)"))
+        receipt = renderer_receipt(mesa, "lavapipe")
+        self.assertEqual(receipt["vulkan_mode"], "lavapipe")
+        self.assertEqual(receipt["gles_mode"], "swangle")
+        self.assertIn("SwiftShader", receipt["gles"])
+        for broken in (
+            mesa.replace("1080x2400", "660x1466"),
+            mesa.replace("lvp_icd.json", "vk_swiftshader_icd.json"),
+            mesa.replace("llvmpipe (LLVM 21.1.8, 256 bits)", "SwiftShader Device (Subzero)"),
+            mesa.replace("SwiftShader driver-5.0.0", "LLVMpipe driver"),
+        ):
+            with self.subTest(log=broken), self.assertRaises(ValueError):
+                renderer_receipt(broken, "lavapipe")
 
     def test_ffmpeg_luma_rows_accept_scientific_notation_and_reject_invalid_values(self):
         self.assertEqual(luma_deltas("frame:0 pts:0\nlavfi.signalstats.YDIF=3.9e-06\n"
@@ -136,6 +149,45 @@ Setting display: 0 configuration to: 1080x2400, dpi: 420x420
         self.geometry = (660, 1466)
         self.assertEqual(self.invoke()["status"], "unverified")
         self.assertFalse(any(args[:3] == ("emu", "screenrecord", "start") for args in self.calls))
+
+
+class AndroidOwnedSetupTest(unittest.TestCase):
+    def test_package_skip_is_exactly_scoped_and_confirmed_by_independent_query(self):
+        package = f"package:{SDK_SETUP}\n".encode()
+        scheduled = [
+            (("setup-shell-uid", "shell", "-T", "id", "-u"), b"2000\n"),
+            (("setup-system-package", "shell", "-T", "cmd", "package", "list", "packages",
+              "-s", "--user", "0", SDK_SETUP), package),
+            (("setup-disable", "shell", "-T", "pm", "disable-user", "--user", "0", SDK_SETUP),
+             f"Package {SDK_SETUP} new state: disabled-user\n".encode()),
+            (("setup-disabled-package", "shell", "-T", "cmd", "package", "list", "packages",
+              "-s", "--user", "0", "-d", SDK_SETUP), package),
+        ]
+        for keep, bad in ((4, None), (1, b"0\n"), (2, b""), (3, b"enabled\n"), (4, b"")):
+            with self.subTest(keep=keep, bad=bad):
+                invoked = []
+                def adb(*args):
+                    index = len(invoked)
+                    self.assertEqual(args, scheduled[index][0])
+                    invoked.append(args)
+                    return bad if bad is not None and index + 1 == keep else scheduled[index][1]
+                if bad is None:
+                    skip_sdk_setup(adb)
+                else:
+                    with self.assertRaises(ValueError):
+                        skip_sdk_setup(adb)
+                self.assertEqual(len(invoked), keep)
+
+    def test_workflow_paths_guard_disposable_avd(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env = {"RUNNER_TEMP": temp, "ANDROID_AVD_HOME": str(root / "nsh-avd"), "GITHUB_ACTIONS": "true"}
+            with patch.dict("os.environ", env):
+                owned_setup_paths(root / "nsh-emulator.pid", root / "nsh-emulator.log")
+                with self.assertRaises(ValueError):
+                    owned_setup_paths(root / "other.pid", root / "nsh-emulator.log")
+            with patch.dict("os.environ", dict(env, GITHUB_ACTIONS="false")), self.assertRaises(ValueError):
+                owned_setup_paths(root / "nsh-emulator.pid", root / "nsh-emulator.log")
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg tools required")

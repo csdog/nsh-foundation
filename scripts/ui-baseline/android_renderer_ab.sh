@@ -66,7 +66,8 @@ elif failed == "0" and all(r["status"] == "host-webm-capability-verified" and r[
             and stock["guest_online_cpus"] == mesa["guest_online_cpus"]
             and stock["renderer"]["build"] == mesa["renderer"]["build"]):
         status = "renderer-ab-verified"
-        reason = "Both host recorders verified the stock system scene on the same managed runner"
+        reason = ("Both captures verified the stock scene on the same managed runner. "
+                  "Vulkan changed to Lavapipe, while the Lavapipe arm used ANGLE with SwiftShader for GLES.")
     else:
         reason = "Renderer arm boot, system image, build or launch configuration receipts disagree"
 report = {"status": status, "reason": reason, "source_sha": source_sha,
