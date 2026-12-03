@@ -1102,29 +1102,67 @@ for (const [index, fixture] of cases.entries()) {
       if (fixture.state === "input-group-search-submitted") {
         const button = `${root} >> role:button[Search]`;
         const result = `${root} >> text:Search preview · 4189`;
-        await app.waitFor(button);
-        const input = editableField("Search");
-        expect(app.value(input)).toBe("");
-        await app.type(input, "4189");
-        await app.waitUntil(() => app.value(input) === "4189");
-        if (iosSearch) await app.waitUntil(() => app.accessibility(root)?.label === "Search field focused");
-        expect(app.shows(result)).toBe(false);
-        if (fixture.mobile) await app.press(button);
-        else await app.submit(input);
-        await app.waitFor(result);
-        if (iosSearch) {
-          const scene = app.layout(root);
-          if (!scene || scene.hidden || scene.clipped || scene.x !== 0 || !Number.isFinite(scene.width)
-            || scene.width <= 16 || !Number.isFinite(scene.height) || scene.height <= 0) {
-            throw new Error(`Invalid iOS Search background for keyboard dismissal: ${JSON.stringify(scene)}`);
+        const focusScope = `${root} >> id:search-preview-focus-scope`;
+        const dismiss = `${root} >> id:search-dismiss-keyboard`;
+        const focusLabel = () => app.accessibility(focusScope)?.label;
+        const dismissal = () => app.accessibility(dismiss)?.label;
+        const searchEvidence = (phase: string) => {
+          console.log(`Standalone iOS Search dismissal ${JSON.stringify({
+            frame: fixture.output.split("/").slice(-2).join("/"), phase,
+            focus: focusLabel(), dismiss: dismissal(), target: app.layout(dismiss),
+          })}`);
+        };
+        try {
+          await app.waitFor(button);
+          const input = editableField("Search");
+          expect(app.value(input)).toBe("");
+          await app.type(input, "4189");
+          await app.waitUntil(() => app.value(input) === "4189");
+          if (iosSearch) await app.waitUntil(() => focusLabel() === "Search preview focused");
+          expect(app.shows(result)).toBe(false);
+          if (fixture.mobile) await app.press(button);
+          else await app.submit(input);
+          await app.waitFor(result);
+          if (iosSearch) {
+            const scene = app.layout(root);
+            if (!scene || scene.hidden || scene.clipped || scene.x !== 0 || scene.y !== 0
+              || ![scene.width, scene.height].every(Number.isFinite) || scene.width <= 0 || scene.height <= 0) {
+              throw new Error(`Invalid iOS Search fixture viewport: ${JSON.stringify(scene)}`);
+            }
+            await app.waitFor(dismiss);
+            const target = assertVisible(dismiss, scene);
+            const preview = assertVisible(focusScope, scene);
+            if (![target.x, target.y, target.width, target.height, preview.y].every(Number.isFinite)
+              || target.x < 20 || target.y < 64 || target.x + target.width > scene.width - 20
+              || target.y + target.height > preview.y) {
+              throw new Error(`iOS Search dismissal target is outside the safe blank area: ${JSON.stringify({ scene, target, preview })}`);
+            }
+            expect(dismissal()?.startsWith("Search dismiss requests 0, keyboard height ")).toBe(true);
+            searchEvidence("before");
+            await app.press(dismiss);
+            await app.waitUntil(() => dismissal()?.startsWith("Search dismiss requests 1, keyboard height ") ?? false);
+            await app.waitUntil(() => focusLabel() === "Search preview unfocused"
+              && dismissal() === "Search dismiss requests 1, keyboard height 0");
+            searchEvidence("after");
           }
-          await app.press(root, { position: { x: 8, y: scene.height / 2 } });
-          await app.waitUntil(() => app.accessibility(root)?.label === "Search field unfocused");
+          await screenshot(input, button, result);
+          if (iosSearch) {
+            expect(focusLabel()).toBe("Search preview unfocused");
+            expect(dismissal()).toBe("Search dismiss requests 1, keyboard height 0");
+          }
+          expect(app.value(input)).toBe("4189");
+          expect(app.shows(result)).toBe(true);
+        } catch (error) {
+          if (iosSearch) {
+            try {
+              searchEvidence("failed");
+            } catch (probeError) {
+              console.log(`iOS Search dismissal receipt unavailable: ${String(probeError)}`);
+            }
+            await diagnosticFrame("search-ios-dismissal-failed");
+          }
+          throw error;
         }
-        await screenshot(input, button, result);
-        if (iosSearch) expect(app.accessibility(root)?.label).toBe("Search field unfocused");
-        expect(app.value(input)).toBe("4189");
-        expect(app.shows(result)).toBe(true);
         return;
       }
       if (fixture.state === "input-otp-controlled-edited") {
