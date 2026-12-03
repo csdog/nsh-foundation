@@ -1,8 +1,8 @@
 import { colorScheme, host, mount, setColorScheme, View } from "nsh";
 import {
   AspectRatioExample, Avatar, ButtonGroupExample, ChartExample, DirectionExample, EmptyExample,
-  GalleryVariant, ItemExample, KbdExample, LabelExample, NativeSelectExample, PaginationExample,
-  SeparatorExample, SkeletonExample, SpinnerExample,
+  GalleryVariant, ItemExample, KbdExample, LabelExample, NativeSelectExample, NavigationMenuExample,
+  PaginationExample, SeparatorExample, SidebarExample, SkeletonExample, SpinnerExample,
 } from "nsh-foundation/native";
 
 const examples = {
@@ -39,6 +39,10 @@ const examples = {
   "spinner-payment-reduced": () => <SpinnerExample />,
   "table-footer-initial": () => <GalleryVariant variant="variant_table_footer" />,
   "typography-heading-two": () => <GalleryVariant variant="variant_typography_h2" />,
+  "navigation-menu-icon-panel-open": () => <NavigationMenuExample />,
+  "resizable-handle-dragged": () => <GalleryVariant variant="variant_resizable_handle" />,
+  "sidebar-icon-rail-collapsed": () => <SidebarExample />,
+  "sidebar-mobile-sheet-open": () => <SidebarExample />,
 };
 
 const state = host.params.state as keyof typeof examples;

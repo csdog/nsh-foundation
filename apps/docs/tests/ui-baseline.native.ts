@@ -2,6 +2,8 @@ import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
+// The actual Sidebar demo needs width >= 768 for its desktop rail and a 500-point frame.
+const sidebarRailCanvas = { width: 800, height: 560 };
 const intersectionEpsilon = 0.001;
 const questionnaireChoices = ["Relevant source files", "Existing tests", "Architecture documentation", "Recent commit history"]
   .map((label) => `role:checkbox[${label}]`);
@@ -200,6 +202,12 @@ for (const [index, fixture] of cases.entries()) {
       : standaloneTooltip ? "tooltip" : standaloneAlertDialog ? "alert-dialog"
       : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : newOverlay;
     const detailTargets = componentDetails[fixture.state];
+    const navigationMenu = fixture.state === "navigation-menu-icon-panel-open";
+    const resizable = fixture.state === "resizable-handle-dragged";
+    const sidebarRail = fixture.state === "sidebar-icon-rail-collapsed";
+    const sidebarSheet = fixture.state === "sidebar-mobile-sheet-open";
+    const responsiveDetails = navigationMenu || resizable || sidebarRail || sidebarSheet;
+    const desktopCanvas = sidebarRail ? sidebarRailCanvas : formCanvas;
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
@@ -223,13 +231,13 @@ for (const [index, fixture] of cases.entries()) {
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
       "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
-      || accordionFixture || detailTargets !== undefined
+      || accordionFixture || detailTargets !== undefined || responsiveDetails
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : accordionFixture ? "../apps/docs/tests/ui-visual-accordion.tsx"
-      : detailTargets ? "../apps/docs/tests/ui-visual-component-details.tsx"
+      : detailTargets || responsiveDetails ? "../apps/docs/tests/ui-visual-component-details.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
@@ -251,20 +259,134 @@ for (const [index, fixture] of cases.entries()) {
     } : undefined;
     if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
     const app = await open(entry, {
-      ...((formState || overlayScenario || accordionFixture || detailTargets) && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails) && !fixture.mobile
+        ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
         || nestedCarouselMotion || drawerCancel)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
-        host: { params: { theme: fixture.theme, ...(formState || detailTargets ? { state: fixture.state } : {}),
+        host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
+    if (responsiveDetails) {
+      const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
+      const pointerCorner = `${root} >> id:visual-details-pointer-corner`;
+      await app.waitFor(root);
+      if (!fixture.mobile) await app.hover(pointerCorner);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)
+        || (!fixture.mobile && (Math.abs(viewport.width - desktopCanvas.width) > 0.5
+          || Math.abs(viewport.height - desktopCanvas.height) > 0.5))) {
+        throw new Error(`Invalid responsive component fixture viewport: ${JSON.stringify(viewport)}`);
+      }
+      const inside = (selector: string, container = viewport) => {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+          || bounds.x < container.x - 0.5 || bounds.y < container.y - 0.5
+          || bounds.x + bounds.width > container.x + container.width + 0.5
+          || bounds.y + bounds.height > container.y + container.height + 0.5) {
+          throw new Error(`Expected ${selector} inside its responsive fixture: ${JSON.stringify({ bounds, container })}`);
+        }
+        return bounds;
+      };
+      const sidebar = "role:dialog[Workspace sidebar]";
+      const history = `${sidebar} >> role:button[History]`;
+      if (navigationMenu) {
+        const rail = `${root} >> id:navigation-menu-list`;
+        const trigger = `${rail} >> role:button[With Icon]`;
+        const popup = "id:navigation-menu-viewport";
+        await app.waitFor(trigger);
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        expect(app.shows(popup)).toBe(false);
+        if (fixture.mobile) {
+          await app.press(trigger);
+        } else {
+          // At the compact width the two triggers are Getting started and With Icon.
+          expect(app.shows(`${rail} >> role:button[Components]`)).toBe(false);
+          await app.keyboard.press("tab");
+          await app.keyboard.press("right");
+          await app.keyboard.press("down");
+        }
+        await app.waitUntil(() => app.accessibility(trigger)?.expanded === true);
+        const links = ["Backlog", "To Do", "Done"].map((name) => `${popup} >> role:link[${name}]`);
+        for (const link of links) await app.waitFor(link);
+        await app.wait(settleMs);
+        const anchor = inside(rail);
+        const panel = inside(popup);
+        expect(app.accessibility(popup)?.name).toBe("With Icon");
+        expect(panel.y >= anchor.y + anchor.height - 0.5).toBe(true);
+        expect(app.count(`${popup} >> role:link`)).toBe(3);
+        for (const link of links) inside(link, panel);
+      } else if (resizable) {
+        const group = `${root} >> id:resizable-group`;
+        const divider = `${group} >> role:adjustable[Resize sidebar and content]`;
+        const first = `${group} >> id:resizable-panel >> nth=0`;
+        const second = `${group} >> id:resizable-panel >> nth=1`;
+        await app.waitFor(divider);
+        expect(app.accessibility(divider)?.value).toBe("25%");
+        const left = inside(first);
+        const right = inside(second);
+        const dx = 56;
+        await app.drag(divider, { x: dx });
+        await app.waitUntil(() => {
+          const panel = app.layout(first);
+          return !!panel && Math.abs(panel.width - left.width - dx) <= 2;
+        });
+        if (!fixture.mobile) await app.hover(pointerCorner);
+        await app.wait(settleMs);
+        expect(Math.abs(inside(first).width - left.width - dx) <= 2).toBe(true);
+        expect(Math.abs(inside(second).width - right.width + dx) <= 2).toBe(true);
+        expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
+        inside(divider);
+        inside(`${first} >> text:Sidebar`, inside(first));
+        inside(`${second} >> text:Content`, inside(second));
+      } else {
+        const trigger = `${root} >> role:button[Toggle Sidebar]`;
+        await app.waitFor(trigger);
+        if (sidebarRail) {
+          const gap = `${root} >> id:sidebar-gap`;
+          const panel = `${root} >> id:sidebar-panel`;
+          const historyLink = `${panel} >> role:button[History]`;
+          await app.waitFor(historyLink);
+          expect(app.accessibility(trigger)?.expanded).toBe(true);
+          expect(Math.abs(inside(gap).width - 256) <= 0.5).toBe(true);
+          await app.press(trigger);
+          await app.waitFor(historyLink, { state: "gone" });
+          await app.waitUntil(() => app.accessibility(trigger)?.expanded === false);
+          await app.hover(pointerCorner);
+          await app.wait(settleMs);
+          expect(Math.abs(inside(gap).width - 48) <= 0.5).toBe(true);
+          expect(Math.abs(inside(panel).width - 48) <= 0.5).toBe(true);
+          inside(`${panel} >> role:button[Playground]`, inside(panel));
+          expect(app.shows(sidebar)).toBe(false);
+        } else {
+          expect(app.accessibility(trigger)?.expanded).toBe(false);
+          expect(app.shows(`${root} >> id:sidebar-panel`)).toBe(false);
+          await app.press(trigger);
+          await app.waitFor(history);
+          await app.wait(settleMs);
+          const panel = inside(`${sidebar} >> id:sheet-panel`);
+          expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
+          expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
+          inside(history, panel);
+        }
+      }
+      await app.screenshot(fixture.output);
+      if (sidebarSheet) {
+        await app.press(history);
+        await app.waitFor(sidebar, { state: "gone" });
+        await app.waitFor(`${root} >> text:History`);
+      }
+      return;
+    }
     if (detailTargets) {
       const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
       await app.waitFor(root);
