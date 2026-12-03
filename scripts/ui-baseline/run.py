@@ -890,22 +890,29 @@ def require_android_trace_review(output, captures, native_passes, issues):
         raise ValueError("Android Trace review needs both original theme cases")
     log = (output / "capture.log").read_text(encoding="utf-8").splitlines()
     for phase in ("actual", "repeat"):
-        receipt = ElementTree.parse(output / f"native-interactions-{phase}.xml")
-        root = receipt.getroot()
-        suites = root.findall("testsuite")
-        tests = receipt.findall(".//testcase")
-        if (root.tag != "testsuites" or root.get("name") != "nsh test" or len(suites) != 1
-                or suites[0].get("name") != ".nsh/ui-baseline-native.test.ts"
-                or native_passes.get(phase) != names or len(tests) != len(names)
-                or any(summary.get(field) != expected for summary in (root, *suites)
+        root = ElementTree.parse(output / f"native-interactions-{phase}.xml").getroot()
+        suite_name = ".nsh/ui-baseline-native.test.ts"
+        error = f"Android Trace review needs the original passing JUnit for {phase}"
+        if root.tag != "testsuites" or root.get("name") != "nsh test" or len(root) != 1:
+            raise ValueError(error)
+        suite = root[0]
+        if (suite.tag != "testsuite" or suite.get("name") != suite_name
+                or native_passes.get(phase) != names or len(suite) != len(names)
+                or {test.get("name") for test in suite} != names
+                or any(test.tag != "testcase" or test.get("classname") != suite_name or len(test)
+                       or (test.text or "").strip() for test in suite)
+                or any(summary.get(field) != expected for summary in (root, suite)
                        for field, expected in (("tests", "2"), ("errors", "0"), ("failures", "0"), ("skipped", "0")))):
-            raise ValueError(f"Android Trace review needs the original passing JUnit for {phase}")
+            raise ValueError(error)
         for _, _, theme, actual in captures:
             require_trace_original_frame(log, output / phase / actual.name, theme, review=True)
     for _, _, _, actual in captures:
-        diff = output / "diff" / actual.name
-        if change := compare(output / "repeat" / actual.name, actual, diff, exact=True):
-            raise ValueError(f"Android Trace original frames differ for {actual.stem} · {change}")
+        repeat = output / "repeat" / actual.name
+        original = actual.read_bytes()
+        if not original or original != repeat.read_bytes():
+            change = compare(repeat, actual, output / "diff" / actual.name, exact=True)
+            detail = f" · {change}" if change else ""
+            raise ValueError(f"Android Trace original frames differ byte-for-byte for {actual.stem}{detail}")
 
 
 def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None,

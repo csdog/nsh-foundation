@@ -124,7 +124,8 @@ def find_frame(log, frame, theme, *, review=False):
             "missing original Trace frame digest")
     require(measured == saved_frame and set(measured) == set(identity) | {"regions", "trigger"}
             and all(measured[key] == value for key, value in identity.items()), "Trace before/saved receipts differ")
-    require(not any(line.startswith(("── ", "   ", "perf event ")) for line in span[start_frame + 1:saved[0][0]]),
+    require(not any(line.startswith(("── ", "   ", "perf event ", "perf commit:"))
+                    for line in span[start_frame + 1:saved[0][0]]),
             "native mount or input changed between Trace frame receipts")
     native = span[:start_frame]
     # The runner can print the previous light failure after it announces dark.
