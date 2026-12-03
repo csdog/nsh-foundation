@@ -2,6 +2,12 @@ import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
+const intersectionEpsilon = 0.001;
+
+function hasF32IntersectionRounding(origin: number, size: number) {
+  const reconstructed = Math.fround(Math.fround(origin + size) - origin);
+  return reconstructed !== size && Math.abs(reconstructed - size) <= intersectionEpsilon;
+}
 
 const drawerArchiveStatus = (name: string) => fetch(`asset:/.nsh/ui-motion-archive-${name}.txt`,
   { cache: "no-store" }).then((response) => response.text()).catch(() => "");
@@ -25,6 +31,10 @@ for (const [index, fixture] of cases.entries()) {
     const buttonDisabled = fixture.state === "button-disabled";
     const dropdownMenuEdge = fixture.state === "dropdown-menu-edge";
     const selectAligned = fixture.state === "select-aligned";
+    const dialogFocusRestored = fixture.state === "dialog-standalone-focus-restored";
+    const standaloneDialog = fixture.state === "dialog-standalone-open" || dialogFocusRestored;
+    const standaloneSubmenu = fixture.state === "dropdown-menu-standalone-submenu";
+    const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu" : undefined;
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
     const linuxInput = fixture.platform === "linux" && inputValidation;
     const iosInput = fixture.platform === "ios" && inputValidation;
@@ -35,15 +45,17 @@ for (const [index, fixture] of cases.entries()) {
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
     const formState = basicInput || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "switch-focus", "switch-disabled"].includes(fixture.state);
-    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState;
+    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
+      || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
+      : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
-      ...(formState && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
@@ -51,7 +63,8 @@ for (const [index, fixture] of cases.entries()) {
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
-          ...(linuxBasicInput ? { linuxInput: "true" } : {}) } },
+          ...(linuxBasicInput ? { linuxInput: "true" } : {}), ...(overlayScenario ? { scenario: overlayScenario } : {}),
+          ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
     const frame = async (phase: string) => {
@@ -288,6 +301,161 @@ for (const [index, fixture] of cases.entries()) {
       });
       await app.keyboard.press("escape");
       await app.waitFor(list, { state: "gone" });
+      return;
+    }
+    if (standaloneSubmenu) {
+      const root = `id:visual-overlay-dropdown-submenu-${fixture.theme}`;
+      const trigger = `${root} >> role:button[Open]`;
+      const menu = "role:menu";
+      const invite = "role:menuitem[Invite users]";
+      const email = "role:menuitem[Email]";
+      const back = "role:menuitem[Back]";
+      await app.waitFor(trigger);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || (!fixture.mobile && (viewport.width !== formCanvas.width || viewport.height !== formCanvas.height))) {
+        throw new Error(`Unexpected standalone Dropdown Menu viewport: ${JSON.stringify(viewport)}`);
+      }
+      const assertVisible = (selector: string, container = viewport) => {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || bounds.x < container.x - intersectionEpsilon || bounds.y < container.y - intersectionEpsilon
+          || bounds.x + bounds.width > container.x + container.width + intersectionEpsilon
+          || bounds.y + bounds.height > container.y + container.height + intersectionEpsilon) {
+          throw new Error(`Expected ${selector} fully visible in the submenu fixture: ${JSON.stringify({ bounds, container })}`);
+        }
+        return bounds;
+      };
+      expect(app.shows(invite)).toBe(false);
+      const touchAnchor = fixture.mobile ? assertVisible(trigger) : undefined;
+      if (fixture.mobile) {
+        expect(app.enabled(trigger)).toBe(true);
+        await app.press(trigger);
+        await app.waitFor(invite);
+        await app.press(invite);
+        await app.waitFor(back);
+        await app.waitFor(invite, { state: "gone" });
+      } else {
+        await app.keyboard.press("tab");
+        await app.keyboard.press("down");
+        await app.waitFor(invite);
+        await app.keyboard.press("down");
+        await app.keyboard.press("right");
+      }
+      await app.waitFor(email);
+      await app.wait(settleMs);
+      try {
+        const anchor = touchAnchor ?? assertVisible(trigger);
+        const parent = fixture.mobile ? undefined : assertVisible(`${menu} >> nth=0`);
+        if (parent) {
+          for (const row of ["role:menuitem[Team]", invite, "role:menuitem[New Team]"]) assertVisible(row, parent);
+        }
+        const child = assertVisible(fixture.mobile ? menu : `${menu} >> nth=1`);
+        if (parent && child.x < parent.x + parent.width - intersectionEpsilon) {
+          throw new Error(`The submenu must fit beside the parent menu: ${JSON.stringify({ parent, child })}`);
+        }
+        for (const row of [email, "role:menuitem[Message]", "role:menuitem[More options]", "role:menuitem[Advanced...]"]) {
+          assertVisible(row, child);
+        }
+        if (fixture.mobile) assertVisible(back, child);
+        console.log(`Standalone submenu geometry ${JSON.stringify({ theme: fixture.theme, viewport, anchor, parent, child })}`);
+      } catch (error) {
+        await diagnosticFrame("layout-unverified");
+        throw error;
+      }
+      await app.screenshot(fixture.output);
+      if (fixture.mobile) {
+        await app.press(back);
+        await app.waitFor(email, { state: "gone" });
+        await app.waitFor(invite);
+        await app.press(invite);
+        await app.waitFor(email);
+        await app.press(email);
+      } else {
+        for (const key of ["left", "escape"]) {
+          await app.keyboard.press(key);
+          await app.waitFor(email, { state: "gone" });
+          await app.waitFor(invite);
+          // Reopening with Right alone verifies focus returned to Invite users.
+          await app.keyboard.press("right");
+          await app.waitFor(email);
+        }
+        await app.keyboard.press("enter");
+      }
+      await app.waitFor(invite, { state: "gone" });
+      await app.waitFor(email, { state: "gone" });
+      await app.waitFor(`${root} >> text:Selected in this preview: Email`);
+      return;
+    }
+    if (standaloneDialog) {
+      const root = `id:visual-overlay-dialog-${fixture.theme}`;
+      const trigger = `${root} >> id:profile-dialog-trigger`;
+      const dialog = "role:dialog[Edit profile]";
+      const panel = "id:dialog-panel";
+      const name = `${dialog} >> label:Name`;
+      const username = `${dialog} >> label:Username`;
+      const cancel = `${dialog} >> role:button[Cancel]`;
+      await app.waitFor(trigger);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || (!fixture.mobile && (Math.abs(viewport.width - formCanvas.width) > 0.5
+          || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
+        throw new Error(`Unexpected standalone Dialog viewport: ${JSON.stringify(viewport)}`);
+      }
+      const android = fixture.platform === "android";
+      const epsilon = android ? intersectionEpsilon : 0.5;
+      const assertVisible = (selector: string, ...containers: NonNullable<typeof viewport>[]) => {
+        const bounds = app.layout(selector);
+        // NSH 0.7 compares exact f32 extents after intersecting a control with its scrolling ancestors.
+        if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0
+          || (bounds.clipped && !(android && (hasF32IntersectionRounding(bounds.x, bounds.width)
+            || hasF32IntersectionRounding(bounds.y, bounds.height))))
+          || [viewport, ...containers].some((parent) =>
+            bounds.x < parent.x - epsilon || bounds.y < parent.y - epsilon
+            || bounds.x + bounds.width > parent.x + parent.width + epsilon
+            || bounds.y + bounds.height > parent.y + parent.height + epsilon)) {
+          throw new Error(`Expected ${selector} fully inside the Dialog viewport: ${JSON.stringify({ bounds, viewport, containers })}`);
+        }
+        return bounds;
+      };
+      expect(app.shows(dialog)).toBe(false);
+      await app.press(trigger);
+      await app.waitFor(name);
+      await app.waitFor(username);
+      expect(app.value(name)).toBe("Pedro Duarte");
+      expect(app.value(username)).toBe("@peduarte");
+      if (dialogFocusRestored) {
+        await app.keyboard.press("escape");
+        await app.waitFor(dialog, { state: "gone" });
+        await app.waitFor(trigger);
+        await app.wait(settleMs);
+        if (app.texts().some((text) => text.startsWith("Save changes · "))) {
+          throw new Error("Closing the Dialog with Escape must not save the profile");
+        }
+        assertVisible(trigger);
+        await app.screenshot(fixture.output);
+        // Enter without another Tab proves the trigger recovered keyboard focus.
+        await app.keyboard.press("enter");
+        await app.waitFor(name);
+      } else {
+        await app.wait(settleMs);
+        try {
+          const panelBounds = assertVisible(panel);
+          const panelContainers = android ? [panelBounds] : [];
+          const bodyContainers = android
+            ? [panelBounds, assertVisible(`${panel} >> id:dialog-body`, panelBounds)] : [];
+          assertVisible(name, ...bodyContainers);
+          assertVisible(username, ...bodyContainers);
+          assertVisible(`${dialog} >> role:button[Save changes]`, ...panelContainers);
+          assertVisible(cancel, ...panelContainers);
+        } catch (error) {
+          if (android) await diagnosticFrame("layout-unverified");
+          throw error;
+        }
+        await app.screenshot(fixture.output);
+      }
+      await app.press(cancel);
+      await app.waitFor(dialog, { state: "gone" });
       return;
     }
     if (formState) {
@@ -558,17 +726,13 @@ for (const [index, fixture] of cases.entries()) {
       await app.wait(settleMs);
       try {
         const popup = assertVisible(list);
-        const epsilon = 0.001;
-        const hasRoundingDifference = (origin: number, size: number) => {
-          const reconstructed = Math.fround(Math.fround(origin + size) - origin);
-          return reconstructed !== size && Math.abs(reconstructed - size) <= epsilon;
-        };
+        const epsilon = intersectionEpsilon;
         for (const selector of [apple, banana]) {
           const bounds = app.layout(selector);
           // NSH 0.7's f32 intersection can round an option's extent when its origin is fractional.
           if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0
-            || (bounds.clipped && !hasRoundingDifference(bounds.x, bounds.width)
-              && !hasRoundingDifference(bounds.y, bounds.height))
+            || (bounds.clipped && !hasF32IntersectionRounding(bounds.x, bounds.width)
+              && !hasF32IntersectionRounding(bounds.y, bounds.height))
             || [popup, viewport].some((parent) =>
               bounds.x < parent.x - epsilon || bounds.y < parent.y - epsilon
               || bounds.x + bounds.width > parent.x + parent.width + epsilon
