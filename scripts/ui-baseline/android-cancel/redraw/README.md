@@ -36,11 +36,24 @@ same detached guest journal can verify transport loss before injection. The
 legacy retry signature recognizes the exact 4096-byte cutoff from the earlier
 direct window dump. The current standalone route buffers the dump on the guest
 and requires its full InputDispatcher tail before promoting the pulled file.
-An incomplete buffered snapshot stops capture before input. Recovery requires
-matching reset and offline events in the same guest boot, intact logs, and the
-owned emulator. Any evidence of injection or later capture prevents a retry.
+On `main`, a failed buffered pull may use the same warm recovery if the
+first trial left no partial or promoted local window snapshot and its cleanup
+failed for the same exact guest file. The independent recorder disconnect,
+same-boot guest reset and offline events, and owned-emulator checks still
+apply. Any evidence of injection or later capture prevents a retry.
 
-For review and publication, run `python3 scripts/ui-baseline/verify_android_drawer_cancel.py ARCHIVE --source SHA --standalone`.
-This requires the standalone fixture marker and each trial's original settled
-window dump, hash receipt, and recorder receipt alongside the existing input
-and video checks. Verify two independent captures before publishing.
+Before building the standalone fixture on a managed `main` dispatch, the
+wrapper verifies Pixel 6 geometry and fixes the SystemUI clock and icons
+without changing Wi-Fi or the 128 px status-bar inset. It compares the hidden
+status-bar scanlines from two full original PNGs to the
+[positive-control calibration](https://github.com/csdog/nsh-foundation/actions/runs/47003612992/artifacts/15671196982).
+The receipts under `systemui-initial/` record the source, archive, and scanline
+SHA-256 values. A warm retry archives them with the first attempt and checks
+the persisted icon settings and the new boot under `systemui-warm-retry/`.
+
+For review and publication, run
+`python3 scripts/ui-baseline/verify_android_drawer_cancel.py ARCHIVE --source SHA --standalone --repeat REPEAT_ARCHIVE`.
+Both captures must pass the existing standalone input, original settled-window,
+and video checks on the same source and geometry. The repeat check compares the
+nine full original before, held-display, and settled PNG files byte for byte
+and records both archive and image checksums.
