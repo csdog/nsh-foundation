@@ -10,24 +10,28 @@ import { pathToFileURL } from "node:url"
 // capture independent so adding form states never invalidates that provenance.
 const [output, selection, ...extra] = process.argv.slice(2)
 if (output === "--help") {
-  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components]")
+  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components|--native-search]")
   console.log("Install Chromium with playwright-core 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
   console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with a fixture selection).")
-  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components}.")
+  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components,native-search}.")
   process.exit(0)
 }
-if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components"].includes(selection))) {
+if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components", "--native-search"].includes(selection))) {
   throw new Error("Pass one output directory and optionally --select or --native-p5")
 }
 const selectOnly = selection === "--select"
 const nativeP5 = selection === "--native-p5"
 const nativeComponents = selection === "--native-components"
-const verifiedRepeats = selectOnly || nativeP5 || nativeComponents
+const nativeSearch = selection === "--native-search"
+const verifiedRepeats = selectOnly || nativeP5 || nativeComponents || nativeSearch
 
 const revision = "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
 const viewport = { width: 384, height: 480 }
 const themes = ["light", "dark"]
-const formCases = nativeComponents ? {
+const formCases = nativeSearch ? {
+  "input-otp-controlled-edited": { demo: "InputOTPControlled", example: "input-otp-controlled", width: 320, variant: "controlled", state: "edited", defaultExport: true, centered: true },
+  "combobox-filtered": { demo: "ComboboxAutoHighlight", example: "combobox-auto-highlight", width: 320, variant: "default", state: "filtered" },
+} : nativeComponents ? {
   "collapsible-open": { demo: "CollapsibleDemo", example: "collapsible-demo", width: 350, variant: "default", state: "open", defaultExport: true },
   "toggle-group-bold": { demo: "ToggleGroupDemo", example: "toggle-group-demo", width: 320, variant: "default", state: "bold", centered: true },
   "progress-label": { demo: "ProgressWithLabel", example: "progress-label", width: 352, variant: "label", state: "initial" },
@@ -57,8 +61,9 @@ const sources = {
   ...Object.fromEntries(Object.values(formCases).map(({ example }) => [
     `${example}.tsx`, `apps/v4/examples/base/${example}.tsx`,
   ])),
-  ...Object.fromEntries((nativeComponents
-    ? ["alert-dialog", "avatar", "button", "collapsible", "context-menu", "hover-card", "progress", "toggle", "toggle-group"]
+  ...Object.fromEntries((nativeSearch
+    ? ["button", "combobox", "input", "input-group", "input-otp", "textarea"]
+    : nativeComponents ? ["alert-dialog", "avatar", "button", "collapsible", "context-menu", "hover-card", "progress", "toggle", "toggle-group"]
     : nativeP5 ? ["accordion", "button", "field", "label", "radio-group", "separator", "slider", "tooltip"]
     : ["checkbox", "field", "input", "label", "select", "separator"]).map((name) => [
     `ui/${name}.tsx`, uiSource(name),
@@ -69,6 +74,7 @@ const sources = {
   "legacy-themes.css": "apps/v4/app/legacy-themes.css",
   "style-nova.css": "apps/v4/registry/styles/style-nova.css",
   "shadcn.css": "packages/shadcn/src/tailwind.css",
+  ...(nativeSearch && { "upstream-pnpm-lock.yaml": "pnpm-lock.yaml" }),
 }
 const dependencies = {
   react: "19.2.3", "react-dom": "19.2.3", "@base-ui/react": "1.6.0",
@@ -78,15 +84,120 @@ const dependencies = {
 }
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const publishedLock = process.env.NSH_SHADCN_LOCKFILE
-const lockBytes = publishedLock ? await readFile(publishedLock) : undefined
-if (verifiedRepeats && (!lockBytes || hash(lockBytes) !== "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000")) {
+const baseLockBytes = publishedLock ? await readFile(publishedLock) : undefined
+const publishedLockHash = "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000"
+const searchLockHash = "bfb36f797e735cda7b4773dd7df4eef375b45b5189928691a2caf7b1024e5d25"
+const otpIntegrity = "sha512-l3jWwYNvrEa6NTCt7BECfCm48GvwuZzkoeG3gBL2w4CHeOXW3eKFmf9UNYkNfYc3mxMrthMnxjIE07MT0zLBQA=="
+if (verifiedRepeats && (!baseLockBytes || hash(baseLockBytes) !== publishedLockHash)) {
   throw new Error(`The ${selection} reference requires the exact published lockfile`)
+}
+let lockBytes = baseLockBytes
+const installedDependencies = nativeSearch ? { ...dependencies, "input-otp": "1.4.2" } : dependencies
+if (nativeSearch) {
+  // Input OTP is the only new package. It shares the already pinned React peers.
+  const lock = JSON.parse(baseLockBytes)
+  lock.packages[""].dependencies["input-otp"] = "1.4.2"
+  const reactPeer = "^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc"
+  lock.packages["node_modules/input-otp"] = {
+    version: "1.4.2",
+    resolved: "https://registry.npmjs.org/input-otp/-/input-otp-1.4.2.tgz",
+    integrity: otpIntegrity,
+    license: "MIT",
+    peerDependencies: { react: reactPeer, "react-dom": reactPeer },
+  }
+  lockBytes = Buffer.from(JSON.stringify(lock, null, 2) + "\n")
+  if (hash(lockBytes) !== searchLockHash) throw new Error("Unexpected derived Input OTP fixture lockfile")
 }
 const work = await mkdtemp(join(tmpdir(), "nsh-shadcn-forms-"))
 const run = (command, args) => execFileSync(command, args, { cwd: work, stdio: "inherit", timeout: 120_000 })
 
 // Use real keyboard or pointer input to establish each state before capture.
 // Record both PNG hashes so the report can validate the repeat alongside case, theme and canvas.
+async function prepareNativeSearch(page, name, insideCanvas) {
+  const visibleBounds = async (target) => {
+    await target.waitFor({ state: "visible" })
+    const bounds = await target.boundingBox()
+    if (!insideCanvas(bounds)) {
+      throw new Error(`Incomplete ${name} subject: ${target} ${JSON.stringify(bounds)}`)
+    }
+    return bounds
+  }
+
+  if (name === "input-otp-controlled-edited") {
+    const input = page.locator('input[data-slot="input-otp"]')
+    const group = page.locator('[data-slot="input-otp-group"]')
+    const slots = group.locator('[data-slot="input-otp-slot"]')
+    const entered = (code) => page.getByText(`You entered: ${code}`, { exact: true })
+    const bounds = await visibleBounds(group)
+    if (await slots.count() !== 6 || await input.inputValue() !== "") {
+      throw new Error("Expected an empty controlled six-digit OTP")
+    }
+    for (const slot of await slots.all()) await visibleBounds(slot)
+    await page.getByText("Enter your one-time password.", { exact: true }).waitFor({ state: "visible" })
+    await input.focus()
+    await input.pressSequentially("1234")
+    await entered("1234").waitFor({ state: "visible" })
+    if (await input.inputValue() !== "1234") throw new Error("OTP did not accept the original four digits")
+    await input.press("Backspace")
+    await entered("1234").waitFor({ state: "hidden" })
+    await group.evaluate(async (element) => {
+      const paint = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      await paint()
+      // The earlier slots also transition when focus passes through them.
+      const finite = element.getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+      await Promise.allSettled(finite.map((animation) => animation.finished))
+      await paint()
+    })
+    const verify = async () => {
+      await visibleBounds(entered("123"))
+      const digits = await slots.allTextContents()
+      const activeSlots = await slots.evaluateAll((elements) => elements.flatMap((element, index) =>
+        element.getAttribute("data-active") === "true" ? [index] : []))
+      const value = await input.inputValue()
+      const focused = await input.evaluate((element) => element === document.activeElement)
+      if (value !== "123" || JSON.stringify(digits) !== JSON.stringify(["1", "2", "3", "", "", ""]) || !focused) {
+        throw new Error(`Unexpected edited OTP: ${JSON.stringify({ digits, activeSlots, value, focused })}`)
+      }
+      return { value, digits, activeSlots, focused, feedback: "You entered: 123" }
+    }
+    return { bounds, verification: { input: "type,Backspace", entered: "1234", ...(await verify()) }, afterCapture: verify }
+  }
+
+  if (name === "combobox-filtered") {
+    const input = page.getByRole("combobox")
+    const list = page.getByRole("listbox")
+    const option = list.getByRole("option", { name: "Nuxt.js", exact: true })
+    await visibleBounds(input)
+    await list.waitFor({ state: "hidden" })
+    if (await input.inputValue() !== "") throw new Error("Expected an empty framework Combobox")
+    await input.focus()
+    await input.pressSequentially("Nu")
+    await option.waitFor({ state: "visible" })
+    const bounds = await visibleBounds(list)
+    const item = await visibleBounds(option)
+    const optionId = await option.getAttribute("id")
+    if (item.x < bounds.x - 0.5 || item.y < bounds.y - 0.5
+        || item.x + item.width > bounds.x + bounds.width + 0.5 || item.y + item.height > bounds.y + bounds.height + 0.5
+        || await input.inputValue() !== "Nu" || await input.getAttribute("aria-expanded") !== "true"
+        || await list.getByRole("option").count() !== 1 || !await option.isEnabled()
+        || !optionId || await input.getAttribute("aria-activedescendant") !== optionId) {
+      throw new Error("Expected an expanded Combobox with Nuxt.js as the single enabled, highlighted match")
+    }
+    return { bounds, verification: { input: "type", query: "Nu", expanded: true, options: ["Nuxt.js"], highlighted: "Nuxt.js" },
+      afterCapture: async () => {
+        await input.press("Enter")
+        await list.waitFor({ state: "hidden" })
+        if (await input.inputValue() !== "Nuxt.js" || await input.getAttribute("aria-expanded") !== "false") {
+          throw new Error("Enter did not select Nuxt.js and close the Combobox")
+        }
+        return { selected: "Nuxt.js", expanded: false }
+      } }
+  }
+
+  throw new Error(`Unexpected native-search reference: ${name}`)
+}
+
 async function prepareNativeComponents(page, name, insideCanvas) {
   const visibleBounds = async (locator, container) => {
     await locator.waitFor({ state: "visible" })
@@ -460,7 +571,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             }
             return bytes
           }
-          if (nativeP5 || nativeComponents) {
+          if (nativeP5 || nativeComponents || nativeSearch) {
             page.setDefaultTimeout(10_000)
             const font = await page.evaluate(async () => {
               const faces = await document.fonts.load("14px Geist")
@@ -468,7 +579,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
               return faces.length
             })
             if (!font) throw new Error("The pinned Geist font did not load")
-            const prepare = nativeComponents ? prepareNativeComponents : prepareNativeP5
+            const prepare = nativeSearch ? prepareNativeSearch : nativeComponents ? prepareNativeComponents : prepareNativeP5
             const { bounds, verification, afterCapture } = await prepare(page, name, insideCanvas)
             const wrapper = await page.locator("#root").boundingBox()
             if (!insideCanvas(wrapper) || wrapper.width !== fixture.width
@@ -607,13 +718,15 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
     }
   }
   const lock = await readFile(join(work, "package-lock.json"))
+  if (nativeSearch && hash(lock) !== searchLockHash) throw new Error("Input OTP fixture lockfile changed during installation")
   await writeFile(join(destination, "package-lock.json"), lock)
   await writeFile(join(destination, "provenance.json"), JSON.stringify({
     ...(verifiedRepeats && { schemaVersion: 1, fixtureGroup: selection.slice(2) }),
     sourceRevision: revision, sourceSha256, browser: browser.version(), node: process.version,
     style: "base-nova", iconLibrary: "lucide", viewport, deviceScaleFactor: 1, locale: "en-US",
     reducedMotion: "reduce", comparison: "upstream visual reference",
-    dependencies, packageLockSha256: hash(lock), fontSha256: hash(geist),
+    dependencies: installedDependencies, packageLockSha256: hash(lock), fontSha256: hash(geist),
+    ...(nativeSearch && { basePackageLockSha256: publishedLockHash }),
     runnerSha256: hash(await readFile(new URL(import.meta.url))), captures,
   }, null, 2) + "\n")
 }
@@ -626,6 +739,11 @@ try {
     await mkdir(join(work, dirname(file)), { recursive: true })
     await writeFile(join(work, file), contents)
   }
+  if (nativeSearch) {
+    const upstreamLock = await readFile(join(work, "upstream-pnpm-lock.yaml"), "utf8")
+    const receipt = upstreamLock.match(/^  input-otp@1[.]4[.]2:\n    resolution: \{integrity: ([^}]+)\}/m)
+    if (receipt?.[1] !== otpIntegrity) throw new Error("Input OTP does not match the pinned upstream package integrity")
+  }
   const config = await readFile(join(work, "registry-config.ts"), "utf8")
   const nova = config.match(/name: "base-nova",[^}]+\}/)?.[0]
   if (!["base: \"base\"", "style: \"nova\"", "iconLibrary: \"lucide\"", "font: \"geist\""]
@@ -633,7 +751,7 @@ try {
     throw new Error("The pinned Base Nova preset did not supply the expected Lucide and Geist configuration")
   }
 
-  await writeFile(join(work, "package.json"), JSON.stringify({ name: "nsh-shadcn-dropdown-reference", private: true, dependencies }))
+  await writeFile(join(work, "package.json"), JSON.stringify({ name: "nsh-shadcn-dropdown-reference", private: true, dependencies: installedDependencies }))
   if (lockBytes) await writeFile(join(work, "package-lock.json"), lockBytes)
   run("npm", [publishedLock ? "ci" : "install", "--cache", join(work, "npm-cache"), "--no-audit", "--no-fund"])
 
@@ -654,9 +772,11 @@ try {
   // Keep the upstream selector. The standalone wrapper fixes the same preset
   // without Next.js routing and uses the actual version-pinned Lucide SVGs.
   await writeFile(join(work, "icon-config.ts"), 'export function useDesignSystemSearchParams() { return [{ iconLibrary: "lucide" }] }\n')
+  const lucideIcons = "CheckIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon"
+    + (nativeSearch ? ", MinusIcon, XIcon" : "")
   await writeFile(join(work, "icon-lucide.tsx"), `
-    import { CheckIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
-    const icons = { CheckIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon }
+    import { ${lucideIcons} } from "lucide-react"
+    const icons = { ${lucideIcons} }
     export function IconLucide({ name, ...props }) {
       const Icon = icons[name]
       if (!Icon) throw new Error("Unexpected Lucide icon: " + name)
