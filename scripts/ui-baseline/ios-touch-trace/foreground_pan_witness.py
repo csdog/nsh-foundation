@@ -21,6 +21,7 @@ from nsh_ios_home_evidence import read_file, scene_prefix
 from nsh_ios_home_harness import FIRST_GEOMETRY_LIMIT, Harness, check_junit, complete_png
 from nsh_ios_home_xcode import booted_ios, destination
 from prepare_host import FOREGROUND_PATCH_SHA, binary_digest
+from presentation_witness import MAX_BYTES as PRESENTATION_MAX_BYTES, verify_presentation
 from startup_xcrun import CANCEL_ARM, FOREGROUND_ENV, PAIR_TRIALS, paired_launches, retryable
 
 LIFT, MODE = PAIR_TRIALS
@@ -209,6 +210,28 @@ def unchanged_native_capture(trial):
     return touch, scene
 
 
+def live_presentation_trace(trial):
+    path = trial.touch.with_name(f"nsh-ios-foreground-frames-{trial.pid}.json")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("No original display trace for the selected process")
+    with path.open("rb") as stream:
+        data = stream.read(PRESENTATION_MAX_BYTES + 1)
+    if len(data) > PRESENTATION_MAX_BYTES:
+        raise ValueError("The original display trace exceeds its size limit")
+    return data
+
+
+def presentation_diagnostic(trial, rows):
+    archive = trial.folder / "original-presentation.json"
+    try:
+        raw = read_file(archive, "display observer trace", trace=True)
+        require(raw == live_presentation_trace(trial),
+                "The display observer trace changed during archival")
+        return dict(verify_presentation(raw, rows), sha256=sha256(raw).hexdigest())
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError, PendingEvidence) as error:
+        return {"status": "unverified", "reason": str(error) or type(error).__name__}
+
+
 def archive_ordinary_lift(harness, lift, original_host):
     publish_file(lift.record_marker, b"recording")
     ordinary = harness.archive(lift, finalize=False)
@@ -280,11 +303,17 @@ def main():
             live = trial.touch.with_name(f"nsh-ios-foreground-pan-{trial.pid}.jsonl")
             if live.is_file() and not live.is_symlink() and live.stat().st_size <= 32_768:
                 publish_file(trial.folder / "original-foreground-pan.jsonl", live.read_bytes())
+            try:
+                publish_file(trial.folder / "original-presentation.json", live_presentation_trace(trial))
+            except (OSError, ValueError) as error:
+                report["presentation_diagnostic"] = {"status": "unverified", "reason": str(error)}
         pan = read_file(trial.folder / "original-foreground-pan.jsonl", "foreground pan trace", trace=True)
         touch, scene = unchanged_native_capture(trial)
         rect, shift, rows = verify_events(pan, touch, scene, trial.geometry, trial.pid)
         report.update(native_pan=rows, native_pan_sha256=sha256(pan).hexdigest(),
                       touch_sha256=sha256(touch).hexdigest(), scene_sha256=sha256(scene).hexdigest())
+        if "presentation_diagnostic" not in report:
+            report["presentation_diagnostic"] = presentation_diagnostic(trial, rows)
         publish_file(trial.finalize_marker, b"archived")
         require(harness.nsh.wait(timeout=30) == 0, "The foreground native fixture failed")
         check_junit(harness.junit, PAIR_TRIALS)

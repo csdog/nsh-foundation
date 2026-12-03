@@ -7,7 +7,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from PIL import Image
+
 import foreground_pan_witness as witness
+from presentation_witness_test import trace
 from verify_phases import HEADER
 
 GEOMETRY = (198, 248, 202, 252, 177, 48, 0, 0, 380, 400, 390)
@@ -131,3 +134,60 @@ class ForegroundPanWitness(unittest.TestCase):
             artifact.write_text(json.dumps(receipt))
             with self.assertRaisesRegex(ValueError, "changed the verified host build"):
                 witness.verify_host(harness, original)
+
+
+    def test_presentation_diagnostic_requires_original_bytes_and_same_native_owner(self):
+        data, native = trace(transitioned=True)
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            trial = SimpleNamespace(folder=folder, touch=folder / "touch.tsv", pid=data["pid"])
+            live = folder / f'nsh-ios-foreground-frames-{trial.pid}.json'
+            archived = folder / "original-presentation.json"
+            raw = (json.dumps(data) + "\n").encode()
+            live.write_bytes(raw)
+            archived.write_bytes(raw)
+            result = witness.presentation_diagnostic(trial, native)
+            self.assertEqual(result["status"], "presentation-transition-sampled")
+            self.assertEqual(result["sha256"], witness.sha256(raw).hexdigest())
+
+            live.write_bytes(raw + b" ")
+            self.assertIn("changed during archival", witness.presentation_diagnostic(trial, native)["reason"])
+            data["window"] += 1
+            foreign = (json.dumps(data) + "\n").encode()
+            live.write_bytes(foreign)
+            archived.write_bytes(foreign)
+            self.assertIn("another native target", witness.presentation_diagnostic(trial, native)["reason"])
+
+    def test_presentation_diagnostic_refuses_missing_symlink_and_oversized_live_files(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            trial = SimpleNamespace(folder=folder, touch=folder / "touch.tsv", pid=367)
+            live = folder / "nsh-ios-foreground-frames-367.json"
+            other = folder / "unowned.json"
+            other.write_bytes(b"{}\n")
+            with self.assertRaisesRegex(ValueError, "No original display trace"):
+                witness.live_presentation_trace(trial)
+            live.symlink_to(other)
+            with self.assertRaisesRegex(ValueError, "No original display trace"):
+                witness.live_presentation_trace(trial)
+            live.unlink()
+            live.write_bytes(b"x" * (witness.PRESENTATION_MAX_BYTES + 1))
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                witness.live_presentation_trace(trial)
+
+    def test_matching_presentation_trace_cannot_supply_missing_original_movie_poses(self):
+        data, native = trace(transitioned=True)
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            trial = SimpleNamespace(folder=folder, touch=folder / "touch.tsv", pid=367)
+            raw = (json.dumps(data) + "\n").encode()
+            (folder / "nsh-ios-foreground-frames-367.json").write_bytes(raw)
+            (folder / "original-presentation.json").write_bytes(raw)
+            self.assertEqual(witness.presentation_diagnostic(trial, native)["status"],
+                             "presentation-transition-sampled")
+        before = Image.new("L", (192, 96))
+        before.putdata([(x * 83 + y * 73 + x * y * 5) % 256 for y in range(96) for x in range(192)])
+        hold, shift = Image.new("L", before.size), 25
+        hold.paste(before.crop((shift, 0, before.width, before.height)), (0, 0))
+        with self.assertRaisesRegex(ValueError, "fewer than two distinct recoil poses"):
+            witness.visible_return(before, hold, before, [before, hold, hold, before, before], shift)
