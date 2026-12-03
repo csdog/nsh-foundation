@@ -47,7 +47,8 @@ concurrency:
 jobs:
   shadcn-form-reference:
     if: >-
-      github.event_name == 'workflow_dispatch' && !inputs.diagnose_android_trace && inputs.platform == 'web' && inputs.mode == 'review'
+      github.ref != 'refs/heads/baseline-p5-android-trace-review'
+      && github.event_name == 'workflow_dispatch' && !inputs.diagnose_android_trace && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -101,7 +102,9 @@ jobs:
           retention-days: 7
 
   shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && !inputs.diagnose_android_trace && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
+    if: >-
+      github.ref != 'refs/heads/baseline-p5-android-trace-review'
+      && github.event_name == 'workflow_dispatch' && !inputs.diagnose_android_trace && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -132,7 +135,8 @@ jobs:
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
-      && !(github.event_name == 'workflow_dispatch' && !inputs.diagnose_android_trace && inputs.platform == 'web' && inputs.mode == 'review'
+      && !(github.ref != 'refs/heads/baseline-p5-android-trace-review'
+      && github.event_name == 'workflow_dispatch' && !inputs.diagnose_android_trace && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
     env:
@@ -199,6 +203,7 @@ jobs:
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
       diagnose_android_trace: ${{ matrix.diagnose_android_trace == true }}
+      review_android_trace: ${{ matrix.review_android_trace == true }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
