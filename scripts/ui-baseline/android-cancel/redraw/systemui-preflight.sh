@@ -8,9 +8,11 @@ previous=${3:-}
 calibrated_bar=a933aaaefcc510b9ee745490034602bd27aee368312d50b3f9b7ee0f6de30b9c
 ref=${GITHUB_REF:-}
 density_ref=refs/heads/baseline-android-drawer-density-preflight
+restart_ref=refs/heads/baseline-android-drawer-systemui-restart
 [[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
-   ( "$ref" == refs/heads/main || ( "$ref" == "$density_ref" &&
-     "${MOTION_CASE:-}" == drawer-cancel-standalone-probe ) ) &&
+   ( "$ref" == refs/heads/main ||
+     ( "$ref" == "$density_ref" && "${MOTION_CASE:-}" == drawer-cancel-standalone-probe ) ||
+     ( "$ref" == "$restart_ref" && "${MOTION_CASE:-}" == drawer-systemui-restart-preflight ) ) &&
    "${GITHUB_WORKFLOW_REF:-}" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]
 
 adb_device=(adb -s "$device")
@@ -50,9 +52,16 @@ monotonic_ns() {
 }
 record_status_bar_context() {
     # Adjacent readbacks are diagnostic. They are not a presented-frame witness.
-    guest dumpsys -T 1600 activity service com.android.systemui/.SystemUIService \
-        StatusBarInsetsProvider DeviceBasedSatelliteInputLog ||
-        printf 'status_bar_context_dump_exit=%s\n' "$?"
+    if [[ "$ref" == "$restart_ref" ]]; then
+        guest 'printf "cache_sample_boot_id="; cat /proc/sys/kernel/random/boot_id
+            dumpsys -T 1600 activity service com.android.systemui/.SystemUIService \
+                StatusBarInsetsProvider DeviceBasedSatelliteInputLog' ||
+            printf 'status_bar_context_dump_exit=%s\n' "$?"
+    else
+        guest dumpsys -T 1600 activity service com.android.systemui/.SystemUIService \
+            StatusBarInsetsProvider DeviceBasedSatelliteInputLog ||
+            printf 'status_bar_context_dump_exit=%s\n' "$?"
+    fi
     local resource package
     for resource in android:dimen/rounded_corner_content_padding \
         com.android.systemui:dimen/rounded_corner_content_padding \
@@ -74,7 +83,12 @@ printf 'wifi_radio_before=%s\nhide_slots_readback_before=%s\n' "$wifi_before" "$
 } >> "$output/systemui-preflight.log"
 [[ "$wifi_before" == 1 ]]
 previous_bar=""
-if [[ -n "$previous" ]]; then
+if [[ "$ref" == "$restart_ref" && -n "$previous" ]]; then
+    # The restart diagnostic already authenticated the failed original cohort.
+    # Retain its real secure icon settings and apply the ordinary good PNG gate below.
+    expected=$(sed -n 's/^hide_slots_expected=//p' "$previous/systemui-preflight.log")
+    [[ "$expected" =~ ^([a-z0-9_]+,)*wifi$ && "$blacklist" == "$expected" ]]
+elif [[ -n "$previous" ]]; then
     receipt="$previous/systemui-preflight.log"
     [[ $(tail -n 1 "$receipt") == 'systemui_preflight_passed=true' ]]
     expected=$(sed -n 's/^hide_slots_expected=//p' "$receipt")

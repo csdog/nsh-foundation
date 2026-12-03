@@ -96,6 +96,18 @@ jobs:
         run: |
           probe="${CASE//[[:space:]]/}"
           density_ref=refs/heads/baseline-android-drawer-density-preflight
+          restart_ref=refs/heads/baseline-android-drawer-systemui-restart
+          if [[ "$GITHUB_REF" == "$restart_ref" || "$probe" == drawer-systemui-restart-preflight ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$restart_ref" ||
+                  "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$restart_ref" ||
+                  "$CASE" != drawer-systemui-restart-preflight || "$MODE" != motion ||
+                  "$PLATFORM" != android || -n "$COMPONENT" || "$DEVICE" != emulator-5554 ||
+                  "$BASELINE_REVISION" != e3af922664e58e4b3c879d4d78145880f94764ad ]]; then
+              echo '::error::The SystemUI restart preflight requires its exact managed dispatch and baseline.'
+              exit 1
+            fi
+            exit 0
+          fi
           if [[ "$GITHUB_REF" == "$density_ref" && "$probe" != drawer-cancel-standalone-probe ]]; then
             echo '::error::The Android density preflight requires the exact standalone diagnostic case.'
             exit 1

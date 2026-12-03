@@ -57,3 +57,26 @@ Both captures must pass the existing standalone input, original settled-window,
 and video checks on the same source and geometry. The repeat check compares the
 nine full original before, held-display, and settled PNG files byte for byte
 and records both archive and image checksums.
+
+## Standalone no-app SystemUI restart experiment
+
+The dedicated hosted diagnostic branch is
+`baseline-android-drawer-systemui-restart`. Its workflow inputs are
+`platform=android`, `mode=motion`, `case=drawer-systemui-restart-preflight`,
+`device=emulator-5554`, and
+`baseline_revision=e3af922664e58e4b3c879d4d78145880f94764ad`.
+
+The experiment starts with stock Pixel 6 configuration and an owned
+disposable userdebug AVD. It can signal only the verified SystemUI process and
+only after reproducing the [historical left-inset failure](https://github.com/csdog/nsh-foundation/actions/runs/47120055420/artifacts/15731140293)
+in two original complete PNGs. This requires the original off-calibration
+status-bar pixels, visible 128 px system bar, left cache inset of 0, resolved
+50 px padding, persisted icon settings, and adjacent same-process receipts.
+A healthy or ambiguous starting state ends the experiment before the signal.
+
+The diagnostic allows one SystemUI process replacement on the same boot and
+checks the original approved calibration again. It saves both full capture
+pairs and the identity and timing receipts under `systemui-before-restart/`
+and `systemui-after-restart/`. Success shows environment recovery only. The
+ordinary standalone Drawer still requires two independent gesture captures with
+the original input, video, and full unmodified PNG checks.
