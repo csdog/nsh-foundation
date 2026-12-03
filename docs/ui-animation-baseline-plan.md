@@ -34,9 +34,9 @@ P5 已发布的组件原图覆盖 Web 66 个组件，Linux 和 Windows 各 37 �
 | Linux | 91 | 62 | 29 | 0 | 0 |
 | Windows | 91 | 62 | 27 | 0 | 2 |
 | Android | 81 | 47 | 29 | 4 | 1 |
-| iOS | 82 | 46 | 24 | 5 | 7 |
+| iOS | 82 | 46 | 24 | 9 | 3 |
 
-Windows 两项浅色字形仍超出逐字节门槛。Android 的 Trace、Message Scroller、Scroll Area、Sidebar 已通过深浅色双拍，Resizable 深色仍待复拍。iOS 的 Chart、Context Menu、Hover Card、Menubar、Navigation Menu 已取得十张通过双拍的完整原图，另七项按原始失败回执处理。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，随基准 PR #23 待合入。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
+Windows 两项浅色字形仍超出逐字节门槛。Android 的 Trace、Message Scroller、Scroll Area、Sidebar 已通过深浅色双拍，Resizable 深色仍待复拍。iOS 已取得九个场景深浅色双拍通过的 18 张完整原图。Table、Message Scroller 和 Combobox 正在定向复验。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，随基准 PR #23 待合入。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
 
 ### 独立组件夹具试点
 
@@ -950,3 +950,5 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | iOS Sheet 独立双拍结论 | 两轮真实原生测试各 2/2。首拍关闭段最后仍打开至下一帧关闭相隔 1,443.333 毫秒，复拍入场缺少中间帧。两轮原视频及逐帧解码保留，开与关尚未取得符合验收的配对。 | `cc80a85` / `ad34fba` | [首拍原档](https://github.com/csdog/nsh-foundation/actions/runs/47201064456/artifacts/15775453667) · [复拍原档](https://github.com/csdog/nsh-foundation/actions/runs/47201064456/artifacts/15776970113) |
 | 2026-12-03 | macOS 原始窗体采集预检 | 真实 arm64 macOS 15.8.2 以 Xcode 16.4 编译 ScreenCaptureKit 采集器。系统报告流程已有录屏权限，预检保存零帧。下一轮仅启动一个自有模拟器，用编号画面校准原像素与两路时标，并在结束时清理本次设备和进程。 | `e7ac992` 预检、`0ff343a` 校准 | [权限与编译回执](https://github.com/csdog/nsh-foundation/actions/runs/47210160943/artifacts/15775958600) · [原图校准](https://github.com/csdog/nsh-foundation/actions/runs/47211811880) |
 | 2026-12-03 | Android Resizable 拖动定向复验 | 两轮深色均在原生拖动返回后的宽度等待超时。新的定向作业保留实际 56pt 输入与原门槛，记录拖前、拖后采样值和超时时的界面。超时原图单独归诊断。 | `36ab5ce` / `ad34fba` | [Resizable 定向复拍](https://github.com/csdog/nsh-foundation/actions/runs/47212610188) |
+| 2026-12-03 | iOS 七项复验新增四项通过 | Direction、Resizable、Scroll Area、Sidebar 深浅色均通过两轮原生检查。八张完整原图与复拍、候选逐字节一致，已分组暂存。Table 的 INV002、Message Scroller 的 End 仍有浮点裁剪回执，Combobox 列表与软键盘重叠。 | `e06583d` / `ad34fba` | [原档](https://github.com/csdog/nsh-foundation/actions/runs/47210683335/artifacts/15780390193) |
+| 2026-12-03 | iOS 三项定向复验 | Table 和 Message Scroller 保留实际裁剪边界检查，仅补已观测元素。Combobox 加入键盘全高定位与弹层最大可用高度，保留 8pt 间距和原生点按门禁。三项共用一次托管作业。 | `faaaed1` / `ad34fba` | [iOS 三项复验](https://github.com/csdog/nsh-foundation/actions/runs/47218892797) |
