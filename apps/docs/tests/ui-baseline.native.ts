@@ -840,7 +840,17 @@ for (const [index, fixture] of cases.entries()) {
         await assertExpanded(false);
         await app.press(trigger);
         await assertExpanded(true);
-        await screenshot(trigger, ...details);
+        const titles = ["Shipping address", "Items"];
+        const titleSelector = (title: string) => `${root} >> text:${title}`;
+        await app.wait(settleMs);
+        const measuredViewport = assertVisible(root);
+        for (const selector of [trigger, ...details]) assertVisible(selector);
+        const titleBounds = Object.fromEntries(titles.map((title) => [title, assertVisible(titleSelector(title))]));
+        console.log(`Standalone Collapsible title geometry ${JSON.stringify({
+          frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
+          viewport: measuredViewport, titles: titleBounds,
+        })}`);
+        await app.screenshot(fixture.output);
         await assertExpanded(true);
         await app.press(trigger);
         await assertExpanded(false);
