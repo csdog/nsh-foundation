@@ -37,8 +37,12 @@ monotonic_ns() {
 }
 record_status_bar_context() {
     # Adjacent readbacks are diagnostic. They are not a presented-frame witness.
-    guest dumpsys -T 1600 activity service com.android.systemui/.SystemUIService \
-        StatusBarInsetsProvider DeviceBasedSatelliteInputLog ||
+    guest 'printf "cache_sample_started_uptime="; cat /proc/uptime
+        printf "cache_sample_boot_id="; cat /proc/sys/kernel/random/boot_id
+        dumpsys -T 1600 activity service com.android.systemui/.SystemUIService StatusBarInsetsProvider DeviceBasedSatelliteInputLog
+        status=$?
+        printf "cache_sample_ended_uptime="; cat /proc/uptime
+        exit "$status"' ||
         printf 'status_bar_context_dump_exit=%s\n' "$?"
     local resource package
     for resource in android:dimen/rounded_corner_content_padding \

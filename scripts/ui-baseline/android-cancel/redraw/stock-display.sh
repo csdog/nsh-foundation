@@ -13,12 +13,37 @@ guest() {
     timeout 8 "${adb_device[@]}" shell "$@"
 }
 
+# Read the provider's cached values without waiting for the probe. A complete
+# sample must end strictly before the overlay request on the same guest boot.
+# An already-enabled overlay, equal timestamps, or overlap gives no ordering.
+sample_cache() {
+    local file="$1"
+    {
+        timeout --kill-after=0.1s 0.65s "${adb_device[@]}" shell '
+            printf "cache_sample_started_uptime="; cat /proc/uptime
+            printf "cache_sample_boot_id="; cat /proc/sys/kernel/random/boot_id
+            dumpsys -T 350 activity service com.android.systemui/.SystemUIService StatusBarInsetsProvider
+            status=$?
+            printf "cache_sample_ended_uptime="; cat /proc/uptime
+            exit "$status"
+        ' || printf 'cache_sample_exit=%s\n' "$?"
+    } > "$file" 2>&1
+}
+
 overlays="$output/display-overlays.log"
+sample_cache "$output/display-cache-before-overlay.log" &
 guest cmd overlay list --user 0 android > "$overlays"
 if ! grep -Fxq "[x] $profile" "$overlays"; then
     grep -Fxq "[ ] $profile" "$overlays"
-    guest cmd overlay enable-exclusive --category --user 0 "$profile"
+    guest "printf 'overlay_request_boot_id='; cat /proc/sys/kernel/random/boot_id
+        printf 'overlay_request_started_uptime='; cat /proc/uptime
+        cmd overlay enable-exclusive --category --user 0 $profile
+        status=\$?
+        printf 'overlay_request_ended_uptime='; cat /proc/uptime
+        exit \$status" | tee "$output/display-overlay-request.log"
     guest cmd overlay list --user 0 android > "$overlays"
+else
+    printf '%s\n' 'overlay_already_enabled=true' > "$output/display-overlay-request.log"
 fi
 grep -Fx "[x] $profile" "$overlays"
 if grep -E '^\[x\] com\.android\.internal\.display\.cutout\.emulation\.' "$overlays"; then
@@ -36,8 +61,14 @@ read_geometry() {
         grep -Fq 'type=statusBars frame=[0,0][1080,128] visible=true' "$file"
 }
 stable=false
+sampled_stock_geometry=false
 for attempt in {1..15}; do
     if read_geometry "$output/display-geometry.log"; then
+        if ! "$sampled_stock_geometry"; then
+            cp "$output/display-geometry.log" "$output/display-cache-first-stock-window.log" || true
+            sample_cache "$output/display-cache-first-stock-geometry.log" &
+            sampled_stock_geometry=true
+        fi
         sleep 1
         if read_geometry "$output/display-confirmed.log"; then
             stable=true
