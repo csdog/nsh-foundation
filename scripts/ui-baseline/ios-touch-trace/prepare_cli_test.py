@@ -60,7 +60,9 @@ class PrivateCLI(unittest.TestCase):
 
     def test_release_build_adjustment_is_private_and_receipted(self):
         with TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve(strict=True)
+            build_path = root / "private-build-alias"
+            build_path.symlink_to(root, target_is_directory=True)
             stock = root / "stock" / "nsh"
             stock.parent.mkdir()
             stock.write_bytes(b"stock binary")
@@ -84,6 +86,7 @@ class PrivateCLI(unittest.TestCase):
                 self.assertEqual(command, [self.cargo, "build", "--release", "--locked", "--bin", "nsh",
                                            "--target-dir", str(target)])
                 self.assertEqual(limit, 33 * 60)
+                self.assertEqual(kwargs["cwd"], root / "nsh-cli-0.7.0")
                 self.assertEqual(kwargs["env"][OPT_LEVEL_ENV], "1")
                 self.assertEqual(kwargs["env"]["NSH_BUILD_FOREGROUND_DIRECT"], "1")
                 self.assertEqual(kwargs["env"]["RUSTC"], self.rustc)
@@ -101,7 +104,7 @@ class PrivateCLI(unittest.TestCase):
                   patch("prepare_cli.shutil.which", side_effect={"cargo": self.cargo, "rustc": self.rustc}.get),
                   patch("prepare_cli.subprocess.check_output", side_effect=version),
                   patch("prepare_cli.run_owned", side_effect=compile) as run):
-                build(archive, root, output)
+                build(archive, build_path, output)
                 receipt_path = output / "direct-cli-build.json"
                 self.assertEqual(verified_environment(receipt_path), (cli.parent, runtime))
 

@@ -64,6 +64,7 @@ def compiler_version(tool, binary, source, env):
 def build(archive, directory, output):
     verify_release(archive)
     stock, runtime = stock_distribution()
+    directory = directory.resolve(strict=True)
     with tarfile.open(archive, "r:gz") as package:
         package.extractall(directory, filter="data")
     source = directory / PREFIX
