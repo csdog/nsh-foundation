@@ -67,6 +67,23 @@ jobs:
             echo '::error::The Android Drawer probe requires its exact diagnostic branch and managed motion dispatch.'
             exit 1
           fi
+      - name: Validate managed Android Slider verification
+        if: inputs.platform == 'android' && inputs.mode == 'verify' && inputs.case == 'slider-touch-dragged'
+        shell: bash
+        env:
+          DISPATCH_CASE: ${{ github.event.inputs.case }}
+          DISPATCH_BASELINE: ${{ github.event.inputs.baseline_revision }}
+          CAPTURE_BASELINE: ${{ inputs.baseline_revision }}
+          CAPTURE_COMPONENT: ${{ inputs.component }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+             ("$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/baseline-android-slider-managed-verify) &&
+             "$GITHUB_WORKFLOW_REF" == csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF &&
+             "$DISPATCH_CASE" == slider-touch-dragged && -z "$CAPTURE_COMPONENT" &&
+             "$CAPTURE_DEVICE" == emulator-5554 && "$CAPTURE_SOURCE" == "$GITHUB_SHA" &&
+             "$DISPATCH_BASELINE" =~ ^[0-9a-f]{40}$ && "$DISPATCH_BASELINE" == "$CAPTURE_BASELINE" ]]
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
         shell: bash
@@ -306,6 +323,20 @@ jobs:
           BASELINE_DEVICE: ${{ inputs.device }}
         run: |
           args=("$BASELINE_MODE" --platform "$BASELINE_PLATFORM" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
+          if [[ "$BASELINE_PLATFORM" == android && "$BASELINE_MODE" == verify && "$BASELINE_CASE" == slider-touch-dragged ]]; then
+            [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" ]]
+            owner="$(bash scripts/ui-baseline/boot-android.sh --owner)"
+            boot="$(timeout 8 adb -s emulator-5554 shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
+            [[ "$boot" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+            timeout 10 adb -s emulator-5554 root
+            timeout 25 adb -s emulator-5554 wait-for-device
+            [[ "$(bash scripts/ui-baseline/boot-android.sh --owner)" == "$owner" &&
+               "$(timeout 8 adb -s emulator-5554 shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')" == "$boot" ]]
+            probe="$RUNNER_TEMP/nsh-slider-interior-probe.apk"
+            bash scripts/ui-baseline/android-button-clean/build.sh "$probe"
+            export NSH_MANAGED_ANDROID_SLIDER=1 NSH_SLIDER_BOOT_ID="$boot"
+            args+=(--android-slider-probe "$probe")
+          fi
           if [[ -n "$BASELINE_CASE" ]]; then
             IFS=, read -r -a cases <<< "$BASELINE_CASE"
             for fixture in "${cases[@]}"; do
@@ -505,7 +536,7 @@ jobs:
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify') }}
+        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
         with:
           name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
