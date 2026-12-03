@@ -33,6 +33,8 @@
     {"name": "dropdown-menu-open", "component": "dropdown-menu", "variant": "default", "preview": "Dropdown Menu demo", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "dropdown-menu-edge", "component": "dropdown-menu", "variant": "basic", "platforms": ["linux", "windows"]},
     {"name": "checkbox-checked", "component": "checkbox", "variant": "default", "preview": "Checkbox demo", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "checkbox-unchecked", "component": "checkbox", "variant": "default", "state": "initial", "preview": "Checkbox demo", "platforms": ["linux", "windows", "android", "ios"]},
+    {"name": "checkbox-disabled", "component": "checkbox", "variant": "disabled", "state": "initial", "preview": "Disabled", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "input-value", "component": "input", "variant": "field-group", "preview": "Field Group", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "input-error", "component": "input", "variant": "field-group", "preview": "Field Group", "platforms": ["linux", "windows", "android", "ios"]},
     {"name": "select-selected", "component": "select", "variant": "default", "preview": "Select demo", "platforms": ["linux", "windows", "android", "ios"]},

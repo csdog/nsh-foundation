@@ -1,14 +1,17 @@
 import { colorScheme, host, mount, setColorScheme, signal, View } from "nsh";
-import { GalleryVariant, SelectExample } from "nsh-foundation/native";
+import { CheckboxExample, GalleryVariant, SelectExample } from "nsh-foundation/native";
 
 function FormStates() {
   const state = host.params.state;
   const basicInput = state === "input-empty" || state === "input-focused";
   const linuxInput = basicInput && host.params.linuxInput === "true";
-  const observeFocus = !linuxInput && (basicInput || state === "select-placeholder" || state === "switch-focus");
+  const observeFocus = !linuxInput && (basicInput || state === "select-placeholder" || state === "switch-focus"
+    || state === "checkbox-unchecked");
   const focused = signal(false);
   const parked = signal(false);
   const example = state === "checkbox-focused" ? <GalleryVariant variant="variant_checkbox_basic" />
+    : state === "checkbox-unchecked" ? <CheckboxExample />
+    : state === "checkbox-disabled" ? <GalleryVariant variant="variant_checkbox_disabled" />
     : state === "input-disabled" ? <GalleryVariant variant="variant_input_disabled" />
     : basicInput ? <GalleryVariant variant="variant_input_basic" />
     : state === "switch-focus" ? <GalleryVariant variant="variant_switch_switch_demo" />
