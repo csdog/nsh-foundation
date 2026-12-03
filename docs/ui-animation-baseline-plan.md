@@ -31,7 +31,7 @@
 
 Sites v113 已发布，构建固定使用 GitHub 主线 `ed6a37a`。 [线上站点](https://nsh-foundation.r8smtvbm6v.chatgpt.site) · [发布包](https://github.com/csdog/nsh-foundation/actions/runs/47220015561)
 
-发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Web 静态检查已通过。Linux、Windows、Android 和 iOS 按本批新增场景定向复验。Windows 正式比对完成后，同一 Runner 另作字形诊断。 [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
+发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Web 静态检查与 Linux 本批 29 个场景复验已通过。Windows 正式比对完成后，同一 Runner 另作字形诊断。Android 模拟器在测试中失联，已得到的 7 张原图与基准逐字节一致，剩余 26 个场景待定向复验。iOS 的定向复验仍在排队。 [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
 
 | 平台 | 清单用例 | 已入库 | 后续双拍已通过 | 未完成 |
 | --- | ---: | ---: | ---: | ---: |
@@ -40,7 +40,7 @@ Sites v113 已发布，构建固定使用 GitHub 主线 `ed6a37a`。 [线上站�
 | Android | 81 | 76 | 4 | 1 |
 | iOS | 82 | 70 | 9 | 3 |
 
-Windows 两项浅色字形仍超出逐字节门槛。Android 的 Trace、Message Scroller、Scroll Area、Sidebar 已通过深浅色双拍，Resizable 深色仍待复拍。iOS 已取得九个场景深浅色双拍通过的 18 张完整原图。Table、Message Scroller 和 Combobox 正在定向复验。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，已随基准 PR #23 入库。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
+Windows 两项浅色字形仍超出逐字节门槛。Android 的 Trace、Message Scroller、Scroll Area、Sidebar 已通过深浅色双拍，Resizable 正在用同一原生触点定向复验。iOS 已取得九个场景深浅色双拍通过的 18 张完整原图。Combobox 的筛选和真实点选已通过两次深浅色测试，弹层与键盘相距 8pt。浅色输入光标仍有 358 个像素差异。Table 和 Message Scroller 已通过前一批可见性断言，仍各有一个控件待验证。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，已随基准 PR #23 入库。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478) · [iOS 三项复验](https://github.com/csdog/nsh-foundation/actions/runs/47218892797)
 
 ### 独立组件夹具试点
 
