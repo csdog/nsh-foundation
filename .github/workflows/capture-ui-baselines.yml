@@ -41,6 +41,8 @@ jobs:
     timeout-minutes: >-
       ${{ inputs.platform == 'windows' && 75
           || (github.ref == 'refs/heads/baseline-ios-carousel-direct-cli' && github.event_name == 'workflow_dispatch'
+              && github.repository == 'csdog/nsh-foundation'
+              && github.workflow_ref == 'csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/baseline-ios-carousel-direct-cli'
               && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'carousel-foreground-pan-diagnostic'
               && inputs.device == 'iPhone 16 Pro Max' && inputs.source_sha == github.sha
               && inputs.component == '' && github.event.inputs.component == ''
@@ -90,6 +92,8 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
                 "$GITHUB_REF" != refs/heads/baseline-ios-carousel-direct-cli ||
+                "$GITHUB_REPOSITORY" != csdog/nsh-foundation ||
+                "$GITHUB_WORKFLOW_REF" != csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/baseline-ios-carousel-direct-cli ||
                 "$SOURCE_SHA" != "$GITHUB_SHA" ||
                 "$(git rev-parse HEAD)" != "$SOURCE_SHA" ||
                 "$BASELINE_PLATFORM" != ios || "$BASELINE_MODE" != motion ||
