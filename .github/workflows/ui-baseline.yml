@@ -200,7 +200,7 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
-      artifact_name: ${{ github.ref == 'refs/heads/baseline-windows-sheet-standalone-dd-proof' && 'windows-sheet-standalone-dd-proof' || '' }}
+      artifact_name: ${{ github.ref == 'refs/heads/baseline-windows-sheet-standalone-dd-proof' && 'windows-sheet-standalone-dd-only-proof' || '' }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
