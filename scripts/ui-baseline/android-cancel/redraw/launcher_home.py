@@ -16,7 +16,7 @@ LAUNCHER = "com.google.android.apps.nexuslauncher"
 MENU_ITEMS = {"Wallpaper & style", "Widgets", "Home settings"}
 WORKFLOW = "csdog/nsh-foundation/.github/workflows/ui-baseline.yml"
 BOOT_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
-FOCUS = re.compile(r"(?m)^\s*mCurrentFocus=Window\{([a-f0-9]+) u0 ([^\s}]+)\}[ \t]*$")
+FOCUS = re.compile(r"mCurrentFocus=Window\{([a-f0-9]+) u0 ([^\s}]+)\}")
 SIZE = (1080, 2400)
 BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
@@ -80,10 +80,13 @@ class Launcher:
         return boot
 
     def focus(self):
-        dump = self.adb("shell", "dumpsys -T 1500 window windows | grep -F 'mCurrentFocus=' || true").decode()
-        match = FOCUS.findall(dump)
-        if len(match) == 1:
-            return match[0][0], component(match[0][1])
+        dump = self.adb(
+            "shell", "dumpsys -T 1200 window displays | grep -E 'mCurrentFocus=|mFocusedApp=|mObscuringWindow=' || true",
+        ).decode()
+        lines = [line.strip() for line in dump.splitlines() if line.lstrip().startswith("mCurrentFocus=")]
+        match = FOCUS.fullmatch(lines[0]) if len(lines) == 1 else None
+        if match:
+            return match[1], component(match[2])
         return None, None
 
     def ready(self):
