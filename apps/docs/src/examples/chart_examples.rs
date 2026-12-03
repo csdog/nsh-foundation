@@ -117,7 +117,7 @@ pub fn demo() -> impl IntoElement {
     .grid()
     .axis(9)
     .tooltip(ChartIndicator::Dot);
-    Card::new().spacing(0.0).content(CardContent::new(
+    let content = CardContent::new(
         view()
             .child(
                 view()
@@ -143,7 +143,12 @@ pub fn demo() -> impl IntoElement {
                     .child(controls),
             )
             .child(view().px_3().pt_4().child(visitors)),
-    ))
+    );
+    Card::new()
+        .spacing(0.0)
+        .content(content)
+        .surface()
+        .test_id("chart-interactive-card")
 }
 
 pub fn basic() -> impl IntoElement {
