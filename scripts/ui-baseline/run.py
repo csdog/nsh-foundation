@@ -44,6 +44,7 @@ PLATFORMS = tuple(PLAN["platforms"])
 DESKTOP = (1280, 900)
 PHONE = (390, 844)
 FIXED_TIME = datetime(2026, 5, 12, 12, tzinfo=timezone.utc)
+WINDOWS_GLYPH_CASES = ("chart-mobile-series", "trace-disclosure-open")
 
 
 @dataclass(frozen=True)
@@ -411,18 +412,28 @@ def steady_windows_caret():
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None, trace_android_combobox=False):
+                   window_size=None, command_runner=None, trace_android_combobox=False,
+                   windows_glyph_probe=False):
+    if windows_glyph_probe:
+        scope = [(case.state, profile, theme, path.parent.name) for case, profile, theme, path in captures]
+        expected = [(case, "desktop", "light", visit) for case in WINDOWS_GLYPH_CASES
+                    for visit in ("first", "reopened")]
+        if platform != "windows" or motion or device is not None or junit is None or scope != expected:
+            raise ValueError("Windows glyph window probe requires the two light fixtures and one native test invocation")
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
     fixtures = [
         {
-            "name": f"{case.name}-{theme}-motion" if motion else path.stem,
+            "name": f"{case.name}-{theme}-motion" if motion else (
+                f"{path.stem}-{path.parent.name}" if windows_glyph_probe else path.stem
+            ),
             "output": path.as_posix(), "theme": theme, "mobile": mobile,
             "platform": platform,
             "motion": motion,
             "page": case.component, "label": case.label,
             "ready": case.ready, "state": case.state, "preview": case.preview,
+            **({"windowsGlyphVisit": path.parent.name} if windows_glyph_probe else {}),
         }
         for case, _, theme, path in captures
     ]
@@ -452,6 +463,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
     shutil.copyfile(ROOT / "apps/docs/tests" / visibility, folder / visibility)
     bash = os.environ.get("NSH_BASELINE_BASH", "bash")
     command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
+    if windows_glyph_probe:
+        command.insert(2, "--verbose")
     if device:
         command += ["--device", device]
     if junit is not None:
@@ -459,6 +472,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
     if trace_android_mount_states:
         command.append("--trace")
     environment = os.environ.copy()
+    if windows_glyph_probe:
+        environment["NSH_WINDOWS_GLYPH_SCREENSHOT_LOG"] = "1"
     if platform == "linux":
         environment.update(
             GSK_RENDERER="cairo", GDK_SCALE="1", GDK_DPI_SCALE="1",
