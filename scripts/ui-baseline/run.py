@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from itertools import groupby
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import platform as host
@@ -28,6 +30,7 @@ from xml.etree import ElementTree
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
 from baseline_layout import static_baseline_paths
+from collapsible_clip_trace import require_original_frame_regions
 from report import write_report
 
 HERE = Path(__file__).resolve().parent
@@ -421,6 +424,9 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         }
         for case, _, theme, path in captures
     ]
+    trace_android_collapsible = platform == "android" and not motion and any(
+        fixture["state"] == "collapsible-open" for fixture in fixtures
+    )
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
         window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
@@ -428,7 +434,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const cases = {json.dumps(fixtures)};\n"
         f"export const windowSize = {json.dumps(window_size)};\n"
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
-        f"export const settleMs = {3000 if platform == 'android' else 1200};\n",
+        f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
+        f"export const traceAndroidCollapsible = {json.dumps(trace_android_collapsible)};\n",
         encoding="utf-8",
     )
     entry = folder / "ui-baseline-native.test.ts"
@@ -439,6 +446,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         command += ["--device", device]
     if junit is not None:
         command += ["--junit", str(junit)]
+    if trace_android_collapsible:
+        command.append("--trace")
     environment = os.environ.copy()
     if platform == "linux":
         environment.update(
@@ -716,12 +725,74 @@ def require_mobile_input_focus_ring(raw, paths, *, platform):
     return {"focus_outline": True, "empty_insertion_caret_visible": False, "typed_content_visible": True}
 
 
+def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=None):
+    """Require legible glyphs inside the two measured title boxes of an original PNG."""
+    prefix = "Standalone Collapsible title geometry "
+    frame_key = f"{frame.parent.name}/{frame.name}"
+    rows = (json.loads(line.split(prefix, 1)[1]) for line in log.read_text(encoding="utf-8").splitlines()
+            if prefix in line)
+    matches = [row for row in rows if row["frame"] == frame_key]
+    if len(matches) != 1 or set(matches[0]["titles"]) != {"Shipping address", "Items"}:
+        raise ValueError("Missing unique native Collapsible title geometry for " + frame_key)
+    if theme not in ("light", "dark") or matches[0].get("theme") != theme:
+        raise ValueError("Unexpected native Collapsible title theme for " + frame_key)
+    viewport = matches[0]["viewport"]
+    if viewport["x"] != 0 or viewport["y"] != 0 or min(viewport["width"], viewport["height"]) <= 0:
+        raise ValueError("Expected the Collapsible viewport at the original PNG origin")
+    if trace_regions is not None and (trace_regions["viewport"] != viewport or any(
+        trace_regions[title] != bounds for title, bounds in matches[0]["titles"].items()
+    )):
+        raise ValueError("The title geometry disagrees with the verified native clip trace")
+
+    def luminance(color):
+        channels = [component / 255 for component in color]
+        linear = [component / 12.92 if component <= 0.04045 else ((component + 0.055) / 1.055) ** 2.4
+                  for component in channels]
+        return sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+    with Image.open(frame) as original:
+        image = original.convert("RGB")
+        sx, sy = image.width / viewport["width"], image.height / viewport["height"]
+        if not (isfinite(sx) and isfinite(sy)) or abs(sx - sy) > 0.02:
+            raise ValueError("The native Collapsible viewport does not match the original PNG")
+        rim_x, rim_y = max(1, round(sx)), max(1, round(sy))
+        for title, bounds in matches[0]["titles"].items():
+            x, y, w, h = (bounds[key] for key in ("x", "y", "width", "height"))
+            if (bounds["hidden"] or (bounds["clipped"] and trace_regions is None)
+                    or not all(map(isfinite, (x, y, w, h))) or min(w, h) <= 0):
+                raise ValueError(f"Invalid native Collapsible title bounds for {title}")
+            box = (round(sx * x), round(sy * y), round(sx * (x + w)), round(sy * (y + h)))
+            if not (0 <= box[0] < box[2] <= image.width and 0 <= box[1] < box[3] <= image.height):
+                raise ValueError(f"Native Collapsible title {title} is outside the original PNG")
+            left, top, right, bottom = box
+            if right - left <= 2 * rim_x or bottom - top <= 2 * rim_y:
+                raise ValueError(f"No native Collapsible title interior for {title}")
+            interior = image.crop((left + rim_x, top + rim_y, right - rim_x, bottom - rim_y))
+            pixels = interior.get_flattened_data()
+            colors = Counter(pixels)
+            background = luminance(colors.most_common(1)[0][0]) + 0.05
+            foregrounds = set()
+            for color in colors:
+                foreground = luminance(color) + 0.05
+                contrast = foreground / background if theme == "dark" else background / foreground
+                if contrast >= 4.5:
+                    foregrounds.add(color)
+            positions = [divmod(index, interior.width) for index, color in enumerate(pixels) if color in foregrounds]
+            rows = {int(y / sy) for y, _ in positions}
+            columns = {int(x / sx) for _, x in positions}
+            if len(positions) < max(12, round(12 * sx * sy)) or min(len(rows), len(columns)) < 3:
+                raise ValueError(f"Native Collapsible title {title} lacks contrasting glyph pixels: {frame_key}")
+
+
 NATIVE_STANDALONE_STATES = {
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
     "textarea-disabled", "textarea-invalid", "toggle-pressed",
     "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
+    "alert-dialog-standalone-open", "context-menu-standalone-open", "hover-card-standalone-open",
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
+    "collapsible-open", "toggle-group-bold", "progress-label",
+    "sheet-no-close-button-open", "scroll-area-keyboard-scrolled", "menubar-keyboard-open", "toast-visible",
 }
 ANDROID_SLIDER_DRAG = "slider-touch-dragged"
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
@@ -794,6 +865,11 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                                 and (image.format != "PNG" or image.size != NATIVE_STANDALONE_PNG_SIZES[platform])):
                             raise ValueError(f"Expected an original {platform} {case.label} fixture PNG for {kind}")
                         image.verify()
+            if case.state == "collapsible-open" and platform != "web":
+                log = output / "capture.log"
+                for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
+                    regions = require_original_frame_regions(log, frame, theme) if platform == "android" else None
+                    require_collapsible_title_foreground(frame, log, theme, trace_regions=regions)
             if case.state == "input-focused":
                 focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
                 if mode in ("review", "record"):

@@ -138,8 +138,17 @@ def attach_fixture_references(output, rows, fixture):
         raise ValueError("Expected a pinned fixture reference at scale 1")
     viewport = metadata["viewport"]
     size = (viewport["width"], viewport["height"])
-    native_p5 = metadata.get("fixtureGroup") == "native-p5"
-    if native_p5 and size != (384, 480):
+    group = metadata.get("fixtureGroup")
+    native_group = group in ("native-p5", "native-components", "native-surfaces")
+    if group in ("native-components", "native-surfaces"):
+        pinned_lock = "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000"
+        lock = fixture / "package-lock.json"
+        if (revision != "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
+                or metadata.get("style") != "base-nova" or metadata.get("iconLibrary") != "lucide"
+                or metadata.get("reducedMotion") != "reduce" or metadata.get("packageLockSha256") != pinned_lock
+                or lock.is_symlink() or not lock.is_file() or sha256(lock.read_bytes()).hexdigest() != pinned_lock):
+            raise ValueError("Expected the pinned Base Nova native-component reference sources and lockfile")
+    if native_group and size != (384, 480):
         raise ValueError("Expected the native P5 reference canvas to be 384×480")
     references = {}
     for case in metadata["captures"]:
@@ -173,7 +182,7 @@ def attach_fixture_references(output, rows, fixture):
             raise ValueError("Expected a plain fixture PNG filename")
         image_path = fixture / ref_name
         repeat_path = None
-        if native_p5:
+        if native_group:
             repeat_name = item.get("repeatImage")
             if (not isinstance(repeat_name, str) or not re.fullmatch(r"[a-z0-9-]+[.]png", repeat_name)
                     or repeat_name == ref_name):

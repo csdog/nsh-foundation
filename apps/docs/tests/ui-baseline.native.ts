@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
+import { traceAndroidCollapsible, cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
 const intersectionEpsilon = 0.001;
@@ -36,8 +36,18 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneSubmenu = fixture.state === "dropdown-menu-standalone-submenu";
     const keyboardTooltip = fixture.state === "tooltip-standalone-keyboard-open";
     const standaloneTooltip = keyboardTooltip || fixture.state === "tooltip-standalone-hover-open";
+    const standaloneAlertDialog = fixture.state === "alert-dialog-standalone-open";
+    const standaloneContextMenu = fixture.state === "context-menu-standalone-open";
+    const standaloneHoverCard = fixture.state === "hover-card-standalone-open";
+    const standaloneSheet = fixture.state === "sheet-no-close-button-open";
+    const standaloneScroll = fixture.state === "scroll-area-keyboard-scrolled";
+    const standaloneMenubar = fixture.state === "menubar-keyboard-open";
+    const standaloneToast = fixture.state === "toast-visible";
+    const newOverlay = standaloneSheet ? "sheet-no-close-button" : standaloneScroll ? "scroll-area"
+      : standaloneMenubar ? "menubar" : standaloneToast ? "toast" : undefined;
     const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
-      : standaloneTooltip ? "tooltip" : undefined;
+      : standaloneTooltip ? "tooltip" : standaloneAlertDialog ? "alert-dialog"
+      : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : newOverlay;
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
@@ -55,7 +65,8 @@ for (const [index, fixture] of cases.entries()) {
     const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
     const formState = basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
-      "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed"].includes(fixture.state);
+      "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
+      "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
       || accordionFixture
       || overlayScenario !== undefined;
@@ -67,6 +78,11 @@ for (const [index, fixture] of cases.entries()) {
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
+    const androidCollapsibleClipProof = traceAndroidCollapsible
+      && fixture.platform === "android" && fixture.state === "collapsible-open";
+    if (androidCollapsibleClipProof) {
+      console.log(`Android component trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
+    }
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
@@ -574,6 +590,301 @@ for (const [index, fixture] of cases.entries()) {
       await app.waitFor(dialog, { state: "gone" });
       return;
     }
+    if (standaloneAlertDialog || standaloneContextMenu || standaloneHoverCard || newOverlay) {
+      const root = `id:visual-overlay-${overlayScenario}-${fixture.theme}`;
+      await app.waitFor(root);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)
+        || (!fixture.mobile && (Math.abs(viewport.width - formCanvas.width) > 0.5
+          || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
+        throw new Error(`Invalid standalone ${overlayScenario} viewport: ${JSON.stringify(viewport)}`);
+      }
+      type Region = NonNullable<typeof viewport>;
+      const insideLayout = (selector: string, containers: Region[], allowRoundoff = fixture.platform === "android") => {
+        const bounds = app.layout(selector);
+        // Exact f32 intersection can report clipping even for a contained region.
+        const rounding = allowRoundoff && bounds?.clipped
+          && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height));
+        if (!bounds || bounds.hidden || (bounds.clipped && !rounding) || bounds.width <= 0 || bounds.height <= 0
+          || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+          || [viewport, ...containers].some((outer) => rounding
+            ? bounds.x < outer.x || bounds.y < outer.y
+              || Math.fround(bounds.x + bounds.width) > Math.fround(outer.x + outer.width)
+              || Math.fround(bounds.y + bounds.height) > Math.fround(outer.y + outer.height)
+            : bounds.x < outer.x - 0.5 || bounds.y < outer.y - 0.5
+              || bounds.x + bounds.width > outer.x + outer.width + 0.5
+              || bounds.y + bounds.height > outer.y + outer.height + 0.5)) {
+          throw new Error(`Expected ${selector} fully inside the ${overlayScenario} fixture: ${JSON.stringify({ bounds, viewport, containers })}`);
+        }
+        return bounds;
+      };
+      const inside = (selector: string, ...containers: Region[]) => insideLayout(selector, containers);
+
+      const keyboardFocused = `${root} >> id:standalone-control-focused`;
+      const focusWithTab = async () => {
+        const parked = `${root} >> id:standalone-parking-focused`;
+        if (app.shows(keyboardFocused)) {
+          await app.keyboard.press("shift+tab");
+          await app.waitFor(parked);
+        } else if (!app.shows(parked)) {
+          await app.keyboard.press("tab");
+          await app.waitFor(parked);
+        }
+        await app.keyboard.press("tab");
+        await app.waitFor(keyboardFocused);
+      };
+
+      if (standaloneSheet) {
+        const trigger = `${root} >> role:button[Open Sheet]`;
+        const panel = "id:sheet-panel";
+        const overlay = "id:sheet-overlay";
+        const title = `${panel} >> text:No Close Button`;
+        const description = `${panel} >> text:This sheet doesn't have a close button in the top-right corner. Click outside to close.`;
+        await app.waitFor(trigger);
+        expect(app.shows(panel)).toBe(false);
+        await app.press(trigger);
+        await app.waitFor(title);
+        await app.wait(settleMs);
+        const surface = inside(panel);
+        const backdrop = inside(overlay);
+        inside(title, surface);
+        inside(description, surface);
+        expect(app.shows("id:sheet-corner-close")).toBe(false);
+        // Find a point on the uncovered part of the real backdrop.
+        const gap = surface.x - backdrop.x;
+        if (gap <= 0 || gap >= backdrop.width) {
+          throw new Error(`No backdrop remains to the left of the Sheet: ${JSON.stringify({ surface, backdrop })}`);
+        }
+        await app.screenshot(fixture.output);
+        await app.press(overlay, { position: { x: gap / 2, y: backdrop.height / 2 } });
+        await app.waitFor(panel, { state: "gone" });
+        await app.waitFor(overlay, { state: "gone" });
+        await app.waitFor(trigger);
+        return;
+      }
+
+      if (standaloneScroll) {
+        const scroll = `${root} >> id:scroll-area-viewport`;
+        const first = `${scroll} >> text:v1.2.0-beta.50`;
+        const last = `${scroll} >> text:v1.2.0-beta.1`;
+        const fullyVisible = (selector: string) => {
+          const row = app.layout(selector);
+          const port = app.layout(scroll);
+          return Boolean(row && port && !row.hidden && !row.clipped && row.width > 0 && row.height > 0
+            && row.y >= port.y - 0.5 && row.y + row.height <= port.y + port.height + 0.5);
+        };
+        await app.waitFor(scroll);
+        await focusWithTab();
+        inside(first, inside(scroll));
+        expect(fullyVisible(last)).toBe(false);
+        await app.keyboard.press("end");
+        await app.waitUntil(() => fullyVisible(last) && !fullyVisible(first));
+        await app.wait(settleMs);
+        inside(last, inside(scroll));
+        expect(fullyVisible(first)).toBe(false);
+        expect(app.shows(keyboardFocused)).toBe(true);
+        await app.screenshot(fixture.output);
+        await app.keyboard.press("home");
+        await app.waitUntil(() => fullyVisible(first) && !fullyVisible(last));
+        inside(first, inside(scroll));
+        return;
+      }
+
+      if (standaloneMenubar) {
+        const bar = `${root} >> role:menubar[Application menu]`;
+        const file = `${bar} >> role:menuitem[File]`;
+        const menu = "role:menu";
+        const first = `${menu} >> role:menuitem[New Tab]`;
+        const disabled = `${menu} >> role:menuitem[New Incognito Window]`;
+        const print = `${menu} >> role:menuitem[Print...]`;
+        const result = `${root} >> text:Selected in this preview: Print...`;
+        await app.waitFor(file);
+        await focusWithTab();
+        expect(app.shows(menu)).toBe(false);
+        await app.keyboard.press("down");
+        await app.waitFor(first);
+        await app.wait(settleMs);
+        inside(file, inside(bar));
+        const popup = inside(menu);
+        for (const item of [first, `${menu} >> role:menuitem[New Window]`, disabled,
+          `${menu} >> role:menuitem[Share]`, print]) inside(item, popup);
+        expect(app.enabled(disabled)).toBe(false);
+        await app.screenshot(fixture.output);
+        await app.keyboard.press("escape");
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(keyboardFocused);
+        expect(app.shows(result)).toBe(false);
+        await app.keyboard.press("down");
+        await app.waitFor(print);
+        await app.press(print);
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(result);
+        return;
+      }
+
+      if (standaloneToast) {
+        const trigger = `${root} >> role:button[Show Toast]`;
+        const card = "id:toast-card";
+        const title = `${card} >> text:Event created`;
+        const description = `${card} >> text:Sunday, December 3 at 9:00 AM`;
+        const undo = `${card} >> role:button[Undo]`;
+        const close = `${card} >> role:button[Close toast]`;
+        await app.waitFor(trigger);
+        expect(app.shows(card)).toBe(false);
+        await app.press(trigger);
+        // The standalone app uses reduced motion and an explicit clock.
+        // Bound arrival and dismissal below the demo's five-second timeout.
+        await app.waitFor(title, { timeout: 1000 });
+        const toast = inside(card);
+        for (const item of [title, description, undo, close]) inside(item, toast);
+        await app.screenshot(fixture.output);
+        await app.press(undo);
+        await app.waitFor(card, { state: "gone", timeout: 1000 });
+        return;
+      }
+
+      if (standaloneAlertDialog) {
+        const trigger = `${root} >> role:button[Show Dialog]`;
+        const panel = "id:alert-dialog-panel";
+        const ios = fixture.platform === "ios";
+        const header = ios ? `${panel} >> id:alert-dialog-header-scroll` : panel;
+        const title = `${header} >> text:Are you absolutely sure?`;
+        const description = `${header} >> text:This action cannot be undone. This will permanently delete your account from our servers.`;
+        const cancel = `${panel} >> role:button[Cancel]`;
+        const confirm = `${panel} >> role:button[Continue]`;
+        const result = `${root} >> text:Confirmed in this preview.`;
+        await app.waitFor(trigger);
+        inside(trigger);
+        expect(app.shows(panel)).toBe(false);
+        await app.press(trigger);
+        await app.waitFor(title);
+        await app.wait(settleMs);
+        const modal = inside(panel);
+        if (ios) {
+          const scroll = inside(header, modal);
+          const titleBounds = insideLayout(title, [modal, scroll], true);
+          const descriptionBounds = insideLayout(description, [modal, scroll], true);
+          console.log(`Standalone Alert Dialog header geometry ${JSON.stringify({
+            frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
+            viewport, modal, scroll, title: titleBounds, description: descriptionBounds,
+          })}`);
+        } else {
+          for (const selector of [title, description]) inside(selector, modal);
+        }
+        for (const selector of [cancel, confirm]) inside(selector, modal);
+        await app.screenshot(fixture.output);
+
+        // Enter on a freshly opened modal proves the safer Cancel button took keyboard focus.
+        if (fixture.mobile) await app.press(cancel);
+        else await app.keyboard.press("enter");
+        await app.waitFor(panel, { state: "gone" });
+        expect(app.shows(result)).toBe(false);
+        if (fixture.mobile) {
+          await app.press(trigger);
+        } else {
+          // Reopen by Enter without Tab to prove dismissal restored trigger focus.
+          await app.keyboard.press("enter");
+          await app.waitFor(title);
+          await app.keyboard.press("escape");
+          await app.waitFor(panel, { state: "gone" });
+          expect(app.shows(result)).toBe(false);
+          await app.keyboard.press("enter");
+        }
+        await app.waitFor(title);
+        await app.press(confirm);
+        await app.waitFor(panel, { state: "gone" });
+        await app.waitFor(result);
+        return;
+      }
+
+      if (standaloneContextMenu) {
+        const trigger = `${root} >> id:context-menu-demo`;
+        const focused = `${root} >> id:context-menu-trigger-focused`;
+        const parked = `${root} >> id:context-menu-parking-focused`;
+        const menu = "role:menu";
+        const back = "role:menuitem[Back]";
+        const forward = "role:menuitem[Forward]";
+        const tools = "role:menuitem[More Tools]";
+        const save = "role:menuitem[Save Page...]";
+        const result = `${root} >> text:Selected in this preview: Save Page...`;
+        await app.waitFor(trigger);
+        inside(trigger);
+        expect(app.shows(back)).toBe(false);
+        await app.rightClick(trigger);
+        await app.waitFor(tools);
+        await app.wait(settleMs);
+        expect(app.enabled(forward)).toBe(false);
+        const popup = inside(menu);
+        for (const selector of [back, forward, "role:menuitem[Reload]", tools,
+          "role:menuitemcheckbox[Show Bookmarks]", "role:menuitemcheckbox[Show Full URLs]", "text:People",
+          "role:menuitemradio[Pedro Duarte]", "role:menuitemradio[Colm Tuite]"]) {
+          inside(selector, popup);
+        }
+        await app.screenshot(fixture.output);
+
+        await app.keyboard.press("escape");
+        await app.waitFor(menu, { state: "gone" });
+        expect(app.shows(result)).toBe(false);
+        // A pointer-opened menu need not move keyboard focus. Establish it
+        // by Tab before testing the keyboard-opened menu's focus restoration.
+        if (app.shows(focused)) {
+          await app.keyboard.press("shift+tab");
+          await app.waitFor(parked);
+        } else if (!app.shows(parked)) {
+          await app.keyboard.press("tab");
+          await app.waitFor(parked);
+        }
+        await app.keyboard.press("tab");
+        await app.waitFor(focused);
+        await app.keyboard.press("shift+f10");
+        await app.waitFor(tools);
+        await app.keyboard.press("escape");
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(focused);
+        expect(app.shows(result)).toBe(false);
+        await app.keyboard.press("shift+f10");
+        await app.waitFor(tools);
+        await app.press(tools);
+        await app.waitFor(save);
+        inside(save);
+        await app.press(save);
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(result);
+        return;
+      }
+
+      const trigger = `${root} >> role:button[Hover Here]`;
+      const focused = `${root} >> id:hover-card-trigger-focused`;
+      const away = `${root} >> id:hover-card-away`;
+      const panel = "id:hover-card-panel";
+      const title = `${panel} >> text:@nextjs`;
+      await app.waitFor(trigger);
+      await app.hover(away);
+      if (app.shows(focused)) {
+        await app.keyboard.press("shift+tab");
+        await app.waitFor(focused, { state: "gone" });
+      }
+      await app.waitFor(panel, { state: "gone" });
+      await app.hover(trigger);
+      await app.waitFor(title);
+      await app.wait(settleMs);
+      expect(app.shows(focused)).toBe(false);
+      inside(trigger);
+      const card = inside(panel);
+      inside(title, card);
+      inside(`${panel} >> text:The React Framework – created and maintained by @vercel.`, card);
+      inside(`${panel} >> text:Joined December 2021`, card);
+      await app.screenshot(fixture.output);
+
+      await app.hover(panel);
+      await app.wait(settleMs);
+      expect(app.shows(title)).toBe(true);
+      await app.hover(away);
+      await app.waitFor(panel, { state: "gone" });
+      expect(app.shows(focused)).toBe(false);
+      return;
+    }
     if (standaloneTooltip) {
       const root = `id:visual-overlay-tooltip-${fixture.theme}`;
       const trigger = `${root} >> role:button[Hover]`;
@@ -677,9 +988,17 @@ for (const [index, fixture] of cases.entries()) {
         || Math.abs(viewport.height - formCanvas.height) > 0.5)) {
         throw new Error(`Expected a 384×480 form fixture client area: ${JSON.stringify(viewport)}`);
       }
-      const assertVisible = (selector: string) => {
+      const assertVisible = (selector: string, roundingEnvelope?: typeof viewport, awaitClipProof = false) => {
         const bounds = app.layout(selector);
-        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+        // Exact f32 corner reconstruction can flag containment as clipping.
+        // An ambiguous Android frame still requires the native clip trace before review.
+        const rounding = bounds?.clipped
+          && (hasF32IntersectionRounding(bounds.x, bounds.width) || hasF32IntersectionRounding(bounds.y, bounds.height))
+          && (awaitClipProof || (roundingEnvelope
+            && bounds.x >= roundingEnvelope.x && bounds.y >= roundingEnvelope.y
+            && Math.fround(bounds.x + bounds.width) <= Math.fround(roundingEnvelope.x + roundingEnvelope.width)
+            && Math.fround(bounds.y + bounds.height) <= Math.fround(roundingEnvelope.y + roundingEnvelope.height)));
+        if (!bounds || bounds.hidden || (bounds.clipped && !rounding) || bounds.width <= 0 || bounds.height <= 0
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
           || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
           || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
@@ -692,6 +1011,127 @@ for (const [index, fixture] of cases.entries()) {
         for (const selector of selectors) assertVisible(selector);
         await app.screenshot(fixture.output);
       };
+      if (fixture.state === "collapsible-open") {
+        const trigger = `${root} >> role:button[Toggle details]`;
+        const clippingEnvelope = fixture.platform === "android" ? `${root} >> id:collapsible-order-details` : undefined;
+        const detailText = ["100 Market St, San Francisco", "2x Studio Headphones"];
+        const details = detailText.map((text) => `${clippingEnvelope ?? root} >> text:${text}`);
+        await app.waitFor(trigger);
+        const assertExpanded = async (expanded: boolean) => {
+          await app.waitUntil(() => app.accessibility(trigger)?.expanded === expanded);
+          for (const detail of details) {
+            if (expanded) await app.waitFor(detail);
+            else await app.waitFor(detail, { state: "gone" });
+          }
+        };
+        await assertExpanded(false);
+        await app.press(trigger);
+        await assertExpanded(true);
+        const titles = ["Shipping address", "Items"];
+        const titleSelector = (title: string) =>
+          `${androidCollapsibleClipProof ? clippingEnvelope : root} >> text:${title}`;
+        await app.wait(settleMs);
+        const measuredViewport = assertVisible(root);
+        const measuredTrigger = assertVisible(trigger);
+        const envelope = clippingEnvelope ? assertVisible(clippingEnvelope, undefined, androidCollapsibleClipProof) : undefined;
+        const detailBounds = Object.fromEntries(details.map((detail, index) =>
+          [detailText[index], assertVisible(detail, envelope, androidCollapsibleClipProof)]));
+        const titleBounds = Object.fromEntries(titles.map((title) =>
+          [title, assertVisible(titleSelector(title), undefined, androidCollapsibleClipProof)]));
+        console.log(`Standalone Collapsible title geometry ${JSON.stringify({
+          frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
+          viewport: measuredViewport, titles: titleBounds,
+        })}`);
+        const frame = { case: fixture.name, theme: fixture.theme, output: fixture.output,
+          phase: fixture.output.split("/").at(-2) };
+        if (androidCollapsibleClipProof) {
+          if (!envelope) throw new Error("Missing Android Collapsible content envelope");
+          console.log(`Android Collapsible source frame before ${JSON.stringify({
+            ...frame, regions: { viewport: measuredViewport, trigger: measuredTrigger, content: envelope,
+              ...detailBounds, ...titleBounds },
+          })}`);
+        }
+        await app.screenshot(fixture.output);
+        if (androidCollapsibleClipProof) console.log(`Android Collapsible source frame saved ${JSON.stringify(frame)}`);
+        await assertExpanded(true);
+        await app.press(trigger);
+        await assertExpanded(false);
+        return;
+      }
+      if (fixture.state === "toggle-group-bold") {
+        const group = `${root} >> id:toggle-group`;
+        const items = ["Toggle bold", "Toggle italic", "Toggle strikethrough"]
+          .map((label) => `${group} >> role:button[${label}]`);
+        await app.waitFor(group);
+        expect(app.accessibility(group)?.role).toBe("toolbar");
+        for (const item of items) await app.waitFor(item);
+        const toggleReceipt = (phase: string, expected: boolean, failedItem?: string) => {
+          if (fixture.platform !== "android") return;
+          const frame = fixture.output.split("/").slice(-2).join("/");
+          try {
+            console.log(`Standalone Toggle Group interaction ${JSON.stringify({
+              frame, phase, failedItem,
+              items: items.map((item, index) => ({
+                item, expected: expected && index === 0 ? "true" : "false",
+                pressed: app.accessibility(item)?.pressed ?? null, bounds: app.layout(item),
+              })),
+            })}`);
+          } catch (error) {
+            console.log(`Standalone Toggle Group receipt unavailable ${JSON.stringify({
+              frame, phase, failedItem, error: String(error),
+            })}`);
+          }
+        };
+        const assertBold = async (phase: string, pressed: boolean) => {
+          for (const [index, item] of items.entries()) {
+            const expected = pressed && index === 0 ? "true" : "false";
+            try {
+              await app.waitUntil(() => app.accessibility(item)?.pressed === expected);
+            } catch (error) {
+              toggleReceipt(phase, pressed, item);
+              throw error;
+            }
+          }
+          toggleReceipt(phase, pressed);
+        };
+        await assertBold("before-first-press", false);
+        await app.press(items[0]);
+        toggleReceipt("first-press-returned", true);
+        await assertBold("before-screenshot", true);
+        await screenshot(group, ...items);
+        await assertBold("before-second-press", true);
+        await app.press(items[0]);
+        toggleReceipt("second-press-returned", false);
+        await assertBold("after-second-press", false);
+        return;
+      }
+      if (fixture.state === "progress-label") {
+        const progress = `${root} >> role:progressbar[Upload progress]`;
+        const track = `${root} >> id:progress-track`;
+        const indicator = `${track} >> id:progress-indicator`;
+        await app.waitFor(progress);
+        await app.waitFor(indicator);
+        expect(app.accessibility(progress)?.value).toBe("56%");
+        const rail = assertVisible(track);
+        const fill = app.layout(indicator);
+        // Reduced motion sets the layout width. Ordinary animation scales a full-width view.
+        const rounding = fixture.platform === "android" && fill?.clipped
+          && (hasF32IntersectionRounding(fill.x, fill.width) || hasF32IntersectionRounding(fill.y, fill.height));
+        if (!fill || fill.hidden || (fill.clipped && !rounding) || fill.width <= 0 || fill.height <= 0
+          || ![fill.x, fill.y, fill.width, fill.height].every(Number.isFinite)
+          || fill.x < rail.x || fill.y < rail.y
+          || fill.x - rail.x > 0.5 || fill.y - rail.y > 0.5
+          || Math.fround(fill.x + fill.width) > Math.fround(rail.x + rail.width)
+          || Math.fround(fill.y + fill.height) > Math.fround(rail.y + rail.height)
+          || Math.abs(fill.height - rail.height) > 0.5
+          || Math.abs(fill.width - rail.width * 0.56) > 0.5) {
+          throw new Error(`Expected the reduced-motion Progress fill at 56%: ${JSON.stringify({ rail, fill })}`);
+        }
+        console.log(`Standalone Progress geometry ${JSON.stringify({ theme: fixture.theme, viewport, rail, fill })}`);
+        await screenshot(progress, track);
+        expect(app.accessibility(progress)?.value).toBe("56%");
+        return;
+      }
       if (mobileInputFocusRing) {
         const control = `${root} >> label:Text`;
         const focusRoot = `${root}-focused`;

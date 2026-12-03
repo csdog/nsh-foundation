@@ -44,7 +44,7 @@ jobs:
   shadcn-form-reference:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
-      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference')
+      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -70,6 +70,10 @@ jobs:
             args+=(--select)
           elif [[ "$REFERENCE_CASE" == shadcn-native-p5-reference ]]; then
             args+=(--native-p5)
+          elif [[ "$REFERENCE_CASE" == shadcn-native-components-reference ]]; then
+            args+=(--native-components)
+          elif [[ "$REFERENCE_CASE" == shadcn-native-surfaces-reference ]]; then
+            args+=(--native-surfaces)
           fi
           NSH_SHADCN_LOCKFILE="$lock" node scripts/ui-baseline/capture_shadcn_form_reference.mjs \
             "${args[@]}"
@@ -113,7 +117,7 @@ jobs:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
-      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference'))
+      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference'))
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}

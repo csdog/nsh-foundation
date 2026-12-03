@@ -1,5 +1,6 @@
 """Plan a component review and stage its validated screenshot updates."""
 
+from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,37 @@ LABEL = re.compile(r"publish:(?:(web|linux|windows|android|ios):)?([a-z0-9]+(?:-
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 SHA = re.compile(r"[a-f0-9]{40}")
 BASELINE_REMOTE = "https://github.com/csdog/nsh-foundation-baselines.git"
+
+
+def resolve_static_dispatch(matrix, selection, runner):
+    """Reject bad selectors before provisioning a capture runner."""
+    selectors = [selector.strip() for selector in selection.split(",")]
+    if not all(selectors):
+        raise SystemExit("The static case list contains an empty selector")
+    unmatched = set(selectors)
+    selected = []
+    for row in matrix:
+        cases = json.loads(subprocess.check_output([
+            sys.executable, runner, "list", "--platform", row["platform"], "--case", "*",
+        ]))
+        supported = [selector for selector in selectors
+                     if any(fnmatchcase(case["name"], selector) for case in cases)]
+        managed_slider = "slider-touch-dragged"
+        if row["platform"] == "android" and row["mode"] == "verify" and any(
+            fnmatchcase(managed_slider, selector) for selector in supported
+        ):
+            if (os.environ["CASE"] != managed_slider or row["device"] != "emulator-5554"
+                    or not SHA.fullmatch(os.environ["BASELINE_REVISION"])
+                    or os.environ["GITHUB_REF"] not in (
+                        "refs/heads/main", "refs/heads/baseline-android-slider-managed-verify",
+                    )):
+                raise SystemExit("Verify Android Slider drag through its exact managed workflow dispatch")
+        if supported:
+            unmatched.difference_update(supported)
+            selected.append({**row, "case": ",".join(supported)})
+    if unmatched:
+        raise SystemExit("No planned static cases match " + ", ".join(sorted(unmatched)))
+    return selected
 
 
 def plan():
@@ -80,6 +112,8 @@ def plan():
             raise SystemExit("Select one platform for this mode")
 
     runner = Path(__file__).with_name("run.py")
+    if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and mode in ("verify", "review", "capture") and selected_cases:
+        matrix = resolve_static_dispatch(matrix, selected_cases, runner)
     for name, platforms in sorted(requested.items()):
         found = False
         for target in sorted(platforms):
