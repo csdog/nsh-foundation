@@ -1,0 +1,18 @@
+buffers { size_kb: 2048 fill_policy: DISCARD }
+duration_ms: 15000
+data_sources {
+  config {
+    name: "android.input.inputevent"
+    android_input_event_config {
+      mode: TRACE_MODE_TRACE_ALL
+      trace_dispatcher_input_events: true
+      trace_dispatcher_window_dispatch: true
+    }
+  }
+}
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config { atrace_categories: "input" }
+  }
+}

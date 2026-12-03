@@ -40,6 +40,33 @@ jobs:
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
+      - name: Validate the Android Drawer diagnostic dispatch
+        if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
+        shell: bash
+        env:
+          DISPATCH_CASE: ${{ github.event.inputs.case }}
+          CAPTURE_CASE: ${{ inputs.case }}
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          case "$CAPTURE_CASE" in
+            drawer-cancel-redraw-probe) ref=refs/heads/baseline-android-drawer-redraw-probe ;;
+            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-standalone ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$CAPTURE_CASE" == drawer-cancel-standalone-probe && "$GITHUB_REF" == refs/heads/main ]]; then
+            ref=refs/heads/main
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                "$DISPATCH_CASE" != "$CAPTURE_CASE" || "$CAPTURE_PLATFORM" != android ||
+                "$CAPTURE_MODE" != motion || "$CAPTURE_SOURCE" != "$GITHUB_SHA" ||
+                (-n "$CAPTURE_DEVICE" && "$CAPTURE_DEVICE" != emulator-5554) ]]; then
+            echo '::error::The Android Drawer probe requires its exact diagnostic branch and managed motion dispatch.'
+            exit 1
+          fi
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
         shell: bash
@@ -334,6 +361,39 @@ jobs:
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
+              if [[ "$MOTION_CASE" == drawer-cancel-redraw-probe || "$MOTION_CASE" == drawer-cancel-standalone-probe ]]; then
+                probe_output=target/ui-motion/android
+                mkdir -p "$probe_output"
+                (
+                  read -r emulator_pid emulator_start < "$RUNNER_TEMP/nsh-emulator.pid"
+                  [[ "$emulator_pid" =~ ^[1-9][0-9]*$ && "$emulator_start" =~ ^[0-9]+$ ]]
+                  read -r emulator_stat < "/proc/$emulator_pid/stat"
+                  read -r -a emulator_fields <<< "${emulator_stat##*) }"
+                  [[ "${emulator_fields[0]:-}" != Z && "${emulator_fields[19]:-}" == "$emulator_start" ]]
+                  timeout 5 adb -s "$device" emu avd name > "$probe_output/redraw-avd-before-root.log"
+                  [[ $(tr -d '\r' < "$probe_output/redraw-avd-before-root.log") == $'nsh-baseline\nOK' ]]
+                  sdk=$(timeout 5 adb -s "$device" shell getprop ro.build.version.sdk | tr -d '\r')
+                  build=$(timeout 5 adb -s "$device" shell getprop ro.build.type | tr -d '\r')
+                  boot=$(timeout 5 adb -s "$device" shell getprop sys.boot_completed | tr -d '\r')
+                  printf 'Managed emulator API %s, build %s, boot completed %s\n' "$sdk" "$build" "$boot"
+                  if [[ "$sdk" != 35 || "$boot" != 1 || ("$build" != userdebug && "$build" != eng) ]]; then
+                    echo '::error::The cancellation probe requires a booted debuggable API 35 emulator.'
+                    exit 1
+                  fi
+                  timeout 10 adb -s "$device" root
+                  # wait-for-device can see the old transport before adbd restarts.
+                  if ! timeout 30 bash -c '
+                    adb -s "$1" wait-for-device || exit
+                    until [[ $(adb -s "$1" shell id -u 2>/dev/null | tr -d "\r") == 0 ]]; do
+                      sleep 1
+                    done
+                  ' _ "$device"; then
+                    echo '::error::Root ADB connection did not recover within 30 seconds.'
+                    exit 1
+                  fi
+                ) 2>&1 | tee "$probe_output/drawer-cancel-redraw-bootstrap.log"
+                exec bash scripts/ui-baseline/android-cancel/redraw/capture.sh "$device" "$MOTION_CASE"
+              fi
               capture_android_motion() {
                 local guest_log=target/ui-motion/android/android-logcat.log
                 guest_log_available=0

@@ -1,0 +1,51 @@
+--- a/java/com/longbridge/nsh/Mounter.java
++++ b/java/com/longbridge/nsh/Mounter.java
+@@ -2306,4 +2306,22 @@
+     }
+
++    /** Drawer diagnostic only: resolve a unique visible native child in the given subtree. */
++    View drawerRedrawNode(View root, String testId) {
++        View result = null;
++        for (int i = 0; i < a11y.size(); i++) {
++            if (!testId.equals(a11y.valueAt(i).testId)) continue;
++            View candidate = views.get(a11y.keyAt(i));
++            if (candidate == null || !candidate.isAttachedToWindow() || !candidate.isShown()) continue;
++            for (View at = candidate; at != null;
++                    at = at.getParent() instanceof View ? (View) at.getParent() : null) {
++                if (at != root) continue;
++                if (result != null) return null;
++                result = candidate;
++                break;
++            }
++        }
++        return result;
++    }
++
+     /** The window of the topmost dialog shown, or null. */
+     View topModalWindow() {
+--- a/java/com/longbridge/nsh/ModalHost.java
++++ b/java/com/longbridge/nsh/ModalHost.java
+@@ -440,4 +440,5 @@
+
+         private final TouchTracker touches;
++        private final DrawerRedrawProbe redrawProbe = new DrawerRedrawProbe(mounter);
+
+         Container(Context context) {
+@@ -474,4 +475,5 @@
+             boolean handled = super.dispatchTouchEvent(t) || tracking;
+             if (t != e) t.recycle();
++            redrawProbe.observe(ModalHost.this.window(), e);
+             return handled;
+         }
+@@ -493,4 +495,5 @@
+                 keys.focusLost();
+                 if (mounter.handle() != 0) Native.keyReset(mounter.handle());
++                redrawProbe.reset();
+             } else if (findFocus() == null) {
+                 requestFocus();
+@@ -517,4 +520,5 @@
+         @Override
+         protected void onDetachedFromWindow() {
++            redrawProbe.reset();
+             getViewTreeObserver().removeOnTouchModeChangeListener(keyboardFocus);
+             super.onDetachedFromWindow();
