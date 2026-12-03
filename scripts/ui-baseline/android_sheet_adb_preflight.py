@@ -1,12 +1,14 @@
 """Probe the managed stock Android shell without building or launching an app."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
+import time
 
-from android_input_snapshot import MANAGED, PREFIX, read_complete_input_dump
+from android_input_snapshot import MANAGED, MAX_BYTES, PREFIX, read_complete_input_dump
 
 
 def probe(output: Path, source_sha: str):
@@ -15,7 +17,8 @@ def probe(output: Path, source_sha: str):
 
     def adb(name, *args, timeout=2):
         command = [*MANAGED, *args]
-        details = {"argv": command}
+        started = time.monotonic_ns()
+        details = {"argv": command, "started_monotonic_ns": started}
         report["commands"][name] = details
         try:
             result = subprocess.run(command, capture_output=True, timeout=timeout)
@@ -26,7 +29,8 @@ def probe(output: Path, source_sha: str):
         except OSError as error:
             details["error"] = str(error)
             code, stdout, stderr = None, b"", b""
-        details.update(returncode=code, stdout_bytes=len(stdout), stderr_bytes=len(stderr))
+        details.update(returncode=code, stdout_bytes=len(stdout), stderr_bytes=len(stderr),
+                       elapsed_ns=time.monotonic_ns() - started)
         (output / f"{name}.stdout").write_bytes(stdout)
         (output / f"{name}.stderr").write_bytes(stderr)
         return code, stdout, stderr
@@ -73,21 +77,64 @@ def probe(output: Path, source_sha: str):
         require(code == 0 and re.fullmatch(re.escape(PREFIX.encode()) + rb"[A-Za-z0-9]{8}\n", lease),
                 "Guest mktemp did not return a valid owned path")
         remote = lease.rstrip(b"\n").decode("ascii")
+        boot = boot_id.decode("ascii").strip()
+        owned = (
+            f'test "$(cat {boot_path})" = {boot} && test "$(id -u)" = 2000 && '
+            f'test -f {remote} && test ! -L {remote} && test "$(stat -c "%u %a" -- {remote})" = "2000 600"'
+        )
+        metadata = f'{owned} && stat -c "%i %s" -- {remote} && sha256sum -- {remote}'
         partial = output / "guest-input.log.partial"
+        receipt = None
+        final_check = None
         try:
             dumped = adb("guest-dump", "shell", "-T", f"test -f {remote} && test ! -L {remote} || exit 1; "
                          f"dumpsys -T 1200 input > {remote} 2>&1", timeout=3)
+            before = adb("before-stream-file", "shell", "-T", metadata)
+            final_check = before
+            receipt = re.fullmatch(rb"([0-9]+) ([0-9]+)\n([0-9a-f]{64})  " + re.escape(remote.encode()) + rb"\n",
+                                   before[1]) if before[0] == 0 and not before[2] else None
+            require(dumped[0] == 0 and receipt is not None and 0 < int(receipt[2]) <= MAX_BYTES,
+                    "Guest dump or same-boot file receipt is unverified")
+            report["guest_file"] = {"inode": int(receipt[1]), "bytes": int(receipt[2]),
+                                    "sha256": receipt[3].decode("ascii")}
+
+            def payload_matches(path):
+                if not dump_complete(path):
+                    return False
+                with path.open("rb") as source:
+                    raw = source.read(MAX_BYTES + 1)
+                return len(raw) == int(receipt[2]) and hashlib.sha256(raw).hexdigest().encode() == receipt[3]
+
+            streamed = adb("guest-stream", "shell", "-T", f"{owned} && cat -- {remote}", timeout=3)
+            report["stream_payload_matches"] = (
+                streamed[0] == 0 and payload_matches(output / "guest-stream.stdout")
+            )
+            final_check = adb("after-stream-file", "shell", "-T", metadata)
+            require(final_check == before, "Same-boot guest file is unverified after shell stream")
             pulled = adb("guest-pull", "pull", remote, str(partial), timeout=3)
-            require(dumped[0] == 0 and pulled[0] == 0 and dump_complete(partial),
-                    "Guest service or pull did not produce a complete InputDispatcher dump")
+            report["pull_payload_matches"] = pulled[0] == 0 and payload_matches(partial)
+            final_check = adb("after-pull-file", "shell", "-T", metadata)
+            require(final_check == before, "Same-boot guest file is unverified after ADB pull")
+            require(report["stream_payload_matches"] and report["pull_payload_matches"],
+                    "One or both transports did not return the complete original file")
         finally:
-            same_boot = adb("before-cleanup-boot", "shell", "-T", "cat", boot_path)[:2] == (0, boot_id)
+            # An offline receipt permits only a passive wait and same-boot cleanup, never a transfer retry.
+            if final_check is not None and final_check[0] != 0 and final_check[2] == b"adb: device offline\n":
+                wait = adb("offline-wait", "wait-for-device", timeout=5)
+                report["same_boot_after_offline"] = (
+                    wait[0] == 0 and adb("after-offline-boot", "shell", "-T", "cat", boot_path)[:2] == (0, boot_id)
+                )
+                can_cleanup = report["same_boot_after_offline"]
+            else:
+                can_cleanup = True
+            if receipt is not None:
+                owned += f' && test "$(stat -c %i -- {remote})" = {int(receipt[1])}'
             report["guest_cleanup"] = (
-                same_boot and adb("guest-cleanup", "shell", "-T", "rm", "-f", "--", remote)[0] == 0
+                can_cleanup and adb("guest-cleanup", "shell", "-T", f"{owned} && rm -f -- {remote}")[0] == 0
             )
         require(report["guest_cleanup"], "Guest cleanup is unverified")
         partial.rename(output / "guest-input.log")
-        report["status"] = "guest-file-complete"
+        report["status"] = "guest-file-ab-complete"
     except ValueError as error:
         report["reason"] = str(error)
     finally:
@@ -101,9 +148,9 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     report = probe(args.output, args.source_sha)
-    if report["status"] != "guest-file-complete":
+    if report["status"] != "guest-file-ab-complete":
         raise SystemExit(report["reason"])
-    print("Guest-file InputDispatcher transport completed on the stock no-app emulator.")
+    print("Shell stream and ADB pull returned the same complete original InputDispatcher dump.")
 
 
 if __name__ == "__main__":
