@@ -75,7 +75,7 @@ jobs:
              "$(printf '%s' "$CASE" | sha256sum | cut -d' ' -f1)" == 17d9b30867dbf1801824db2cb99f7be0e77221330ad0512c1f536163d30c8871 ]]
           [[ "$RUNNER_OS" == Windows &&
              "$RUNNER_ENVIRONMENT" == github-hosted &&
-             "$GLYPH_SOURCE_SHA" == e2b55510bb671e752bcbf248b6a829abab204759 &&
+             "$GLYPH_SOURCE_SHA" == 419e922a099768cbd03206b54bb8796107782447 &&
              -z "$ARTIFACT_NAME" && -z "$ARTIFACT_SUFFIX" ]]
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
@@ -615,12 +615,12 @@ jobs:
         run: |
           source_sha=ed6a37a570516b8a024ba0aae3257a8d099f4143
           baseline_sha=1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b
-          probe_sha=e2b55510bb671e752bcbf248b6a829abab204759
+          probe_sha=419e922a099768cbd03206b54bb8796107782447
           test "$(git rev-parse HEAD)" = "$source_sha"
           test "$(git -C ../baselines rev-parse HEAD)" = "$baseline_sha"
           test "$(git -C ../glyph-source rev-parse HEAD)" = "$probe_sha"
           git fetch --no-tags ../glyph-source "$probe_sha"
-          test "$(git rev-parse "$probe_sha^{tree}")" = 7f2bb14d2abf8c70a1efb24fe7c459b2e88e569e
+          test "$(git rev-parse "$probe_sha^{tree}")" = 37c692f7f269ad5686a5685a6f7611ed4b4ec865
           test "$(git cat-file -p "$probe_sha" | sed -n '/^$/q; s/^parent //p')" = "$source_sha"
           paths=$(printf '%s\n' apps/docs/tests/ui-baseline.native.ts scripts/ui-baseline/run.py scripts/ui-baseline/windows_glyph_window_probe.py)
           test "$(git diff --name-only "$source_sha" "$probe_sha")" = "$paths"

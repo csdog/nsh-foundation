@@ -216,7 +216,7 @@ jobs:
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
       warm_windows_glyphs: ${{ inputs.warm_windows_glyphs == true }}
-      glyph_source_sha: ${{ inputs.warm_windows_glyphs && 'e2b55510bb671e752bcbf248b6a829abab204759' || '' }}
+      glyph_source_sha: ${{ inputs.warm_windows_glyphs && '419e922a099768cbd03206b54bb8796107782447' || '' }}
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
