@@ -65,6 +65,27 @@ for (const [index, fixture] of cases.entries()) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       await frame("before");
       await app.press(trigger);
+      await app.waitFor("role:dialog[Edit profile]");
+      await app.waitFor("id:sheet-panel");
+      await app.wait(300);
+      const openPanel = () => {
+        const panel = app.layout("id:sheet-panel");
+        const overlay = app.layout("id:sheet-overlay");
+        if (!panel || !overlay || panel.hidden || panel.clipped || overlay.hidden
+          || panel.width <= 0 || panel.height <= 0 || overlay.width <= 0 || overlay.height <= 0
+          || Math.abs(overlay.width - viewport.width) > 2
+          || Math.abs(panel.x + panel.width - overlay.x - overlay.width) > 2
+          || Math.abs(panel.width - overlay.width * 0.75) > 2) {
+          throw new Error("The native right Sheet panel did not settle flush with its viewport");
+        }
+        return [panel.x - overlay.x, panel.width, overlay.width].map((point) => Math.round(1000 * point)).join("_");
+      };
+      const openGeometry = openPanel();
+      await frame(`open_${openGeometry}`);
+      await app.wait(150);
+      if (openPanel() !== openGeometry) throw new Error("The native open Sheet geometry changed during the hold");
+      await frame("open-held");
+      await app.press("role:dialog[Edit profile] >> id:sheet-corner-close");
       await app.waitFor("text:Cycle completed after panel layout");
       await app.waitFor("id:sheet-panel", { state: "gone" });
       await app.waitFor("role:dialog[Edit profile]", { state: "gone" });

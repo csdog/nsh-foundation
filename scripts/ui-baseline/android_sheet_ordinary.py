@@ -20,9 +20,9 @@ from uuid import uuid4
 from PIL import Image, ImageChops, ImageStat
 
 from android_drawer_recorder import read_pid, stop_command
-from android_sheet_close_proof import DEVICE, device_identity, guest_command
-from android_sheet_close_timeline import FrameTimelineCapture, frame_timeline_support
-from animation import SHA, sheet_pose
+from android_sheet_close_proof import DEVICE, device_identity, guest_command, target_presents
+from android_sheet_close_timeline import TRACE, FrameTimelineCapture, frame_timeline_support
+from animation import SHA, TOLERANCE, sheet_pose
 from native_motion import comparable, ios_recorder_status, original_video_samples, passing_motion_junit, require_visible
 from run import Case, ROOT, capture_native, revision
 from screenrecord_clock import read_frame_clock
@@ -235,6 +235,54 @@ def verify_endpoints(first, last, before, settled):
             raise ValueError("Original pre-input or completed closed frame does not match its native endpoint")
 
 
+def open_content(image):
+    # Omit the left diagnostic cells and the system bars from the visual anchor.
+    w, h = image.size
+    return image.crop((w // 5, h // 12, w, h * 11 // 12)).convert("RGB")
+
+
+def matching_open_frame(a, b):
+    red, green, blue = ImageChops.difference(a, b).split()
+    largest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    threshold, limit = TOLERANCE["android"]
+    return sum(largest.histogram()[threshold + 1:]) <= a.width * a.height * limit
+
+
+def close_to_open_pose(pose, reference):
+    shade, panel, edge = pose
+    expected_shade, expected_panel, expected_edge = reference
+    return (edge is not None and abs(edge - expected_edge) <= 2
+            and abs(shade - expected_shade) <= 3 and abs(panel - expected_panel) <= 3)
+
+
+def open_reference(folder, bright):
+    captures = list(folder.glob("open_*.png"))
+    held = folder / "open-held.png"
+    if len(captures) != 1 or not held.is_file():
+        raise ValueError("Missing both native open screenshots or their measured right-panel geometry")
+    original, = captures
+    x, width, viewport = map(int, original.stem.split("_")[1:])
+    if (viewport <= 0 or x <= 0 or width <= 0 or abs(x + width - viewport) > 2000
+            or abs(width - viewport * 0.75) > 2000):
+        raise ValueError("Invalid native geometry for a flush-right 75% mobile Sheet panel")
+    expected_edge = 660 * x / viewport
+
+    poses, content = [], []
+    for path in (original, held):
+        with Image.open(path) as frame:
+            if frame.size != SIZE:
+                raise ValueError("Native open screenshot does not span the original 1080×2400 viewport")
+            scaled = frame.resize((660, 1466))
+            shade, panel, edge = sheet_pose(scaled, scaled.width // 5)
+            if edge is None or abs(edge - expected_edge) > 2 or shade > bright - 55 or panel < 245:
+                raise ValueError("Native open screenshot does not show the painted, fully open right Sheet")
+            poses.append((shade, panel, edge))
+            content.append(open_content(scaled))
+    if not close_to_open_pose(poses[0], poses[1]) or not matching_open_frame(*content):
+        raise ValueError("Native open screenshots disagree during the hold")
+    return poses[0], content[0], expected_edge
+
+
 def original_frames(raw, target):
     target.mkdir()
     subprocess.run([
@@ -285,19 +333,24 @@ def measure(folder):
     after_light, final_panel, final_edge = poses[-1]
     if before_edge is not None or final_edge is not None or abs(bright - after_light) > 4:
         raise ValueError("Original beginning or settled frame still contains the Sheet panel")
-    open_frames = [i for i in range(open_request, close_request) if poses[i][2] is not None]
-    if not open_frames:
-        raise ValueError("Original open interval contains no visible panel")
-    # Anchor the open endpoint in this take before handling any middle pose.
-    open_edge = min(poses[i][2] for i in open_frames)
-    stable_open = next((i for i in open_frames if poses[i][2] <= open_edge + 1
-                        and poses[i][0] <= bright - 55 and poses[i][1] >= 245), None)
+    open_pose, open_pixels, expected_edge = open_reference(folder, bright)
+    dark, opened_panel, open_edge = open_pose
+    stable_open = None
+    for index in range(open_request, close_request):
+        if not close_to_open_pose(poses[index], open_pose) or abs(poses[index][2] - expected_edge) > 2:
+            continue
+        with Image.open(paths[index]) as frame:
+            content = open_content(frame.resize((660, 1466)))
+        if matching_open_frame(content, open_pixels):
+            stable_open = index
+            break
     stable_closed = next((i for i in range(close_request, len(poses))
                           if poses[i][2] is None and abs(poses[i][0] - bright) <= 4
                           and abs(poses[i][1] - final_panel) <= 4), None)
-    if stable_open is None or stable_closed is None:
-        raise ValueError("Original frames lack a fully open or fully closed Sheet endpoint")
-    dark, opened_panel, _ = poses[stable_open]
+    if stable_open is None:
+        raise ValueError("No original phase-open frame matches the native fully open Sheet endpoint")
+    if stable_closed is None:
+        raise ValueError("No original phase-close frame matches the native closed surfaces")
     spans = {"open": (open_request, stable_open), "close": (close_request, stable_closed)}
     results, failures = {}, []
     for motion, (request, stable) in spans.items():
@@ -309,12 +362,37 @@ def measure(folder):
             if not moving:
                 raise ValueError("No original frame shows both a displaced and fading panel")
             results[motion]["moving_frames"] = moving
+            results[motion]["stable_frame"] = stable + 1
         except ValueError as error:
             failures.append(f"{motion}: {error}")
-    return {"motion_status": "unverified" if failures else "observed", "coverage": results, "failures": failures}
+    return {"motion_status": "unverified" if failures else "observed", "coverage": results, "failures": failures,
+            "open_endpoint": {"original_frame": stable_open + 1, "original_pts": str(times[stable_open]),
+                              "native_edge_px": open_edge, "expected_edge_px": expected_edge}}
 
 
-def capture(output, source, baseline):
+def attribute_motion_anchors(folder, processor, host_pid, observations):
+    _, clock = read_frame_clock(folder / "gesture.mp4")
+    result = {}
+    for name, motion in observations.items():
+        if "moving_frames" not in motion:
+            continue
+        moving, stable = motion["moving_frames"][0], motion["stable_frame"]
+        start, end = clock[moving - 1][1], clock[stable - 1][1]
+        guard = min(10_000_000, (end - start) // 3)
+        if guard <= 0:
+            result[name] = {"status": "unverified", "reason": "The source frames do not leave a guarded interval"}
+            continue
+        try:
+            presents = target_presents(processor, folder / TRACE, start, end, guard, host_pid)
+        except CAPTURE_ERRORS as error:
+            result[name] = {"status": "unverified", "reason": str(error)}
+        else:
+            result[name] = {"status": "anchor-presents-observed", "video_frames": [moving, stable],
+                            "association_guard_ns": guard, "presents": presents}
+    return result
+
+
+def capture(output, source, baseline, processor=None):
     if revision(ROOT) != source or revision(ROOT.parent / "baselines") != baseline:
         raise ValueError("Source or approved baseline differs from the manual dispatch pin")
     output.mkdir(parents=True, exist_ok=False)
@@ -324,7 +402,9 @@ def capture(output, source, baseline):
     status = ios_recorder_status(folder)
     status.unlink(missing_ok=True)
     report = {"source": source, "baseline": baseline, "case": CASE,
-              "capture_status": "failed", "motion_status": "unverified"}
+              "capture_status": "failed", "motion_status": "unverified",
+              "scope": "Ordinary motion with diagnostic markers. This receipt covers only the instrumented fixture.",
+              "frame_timeline": "Unavailable"}
     timeline, runner = None, None
     try:
         report["boot_before"] = device_identity()
@@ -360,11 +440,21 @@ def capture(output, source, baseline):
             raw = folder / "gesture.mp4"
             timeline.finish(raw if raw.is_file() else None)
             report["timeline_issues"] = timeline.issues
+            if not timeline.issues:
+                report["frame_timeline"] = "Original trace retained. Actual target-layer attribution is unverified."
     if report["capture_status"] == "captured" and not report["timeline_issues"]:
         try:
             report.update(measure(folder))
         except CAPTURE_ERRORS as error:
             report["analysis_error"] = str(error)
+        if processor is not None and report.get("coverage"):
+            try:
+                report["frame_timeline_anchors"] = attribute_motion_anchors(
+                    folder, processor, timeline.host_pid, report["coverage"],
+                )
+                report["frame_timeline"] = "Original trace retained. See the separate original anchor attributions."
+            except CAPTURE_ERRORS as error:
+                report["frame_timeline_anchors"] = {"status": "unverified", "reason": str(error)}
     # Bind the untouched local recordings, native screenshots, trace and
     # native test receipt, including useful partial originals on failure.
     report["files"] = {}
@@ -389,10 +479,13 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--source", required=True)
     parser.add_argument("--baseline", required=True)
+    parser.add_argument("--trace-processor", type=Path,
+                        help="Optional pinned Perfetto binary for independent actual-present attribution")
     args = parser.parse_args()
     if not all(SHA.fullmatch(value) for value in (args.source, args.baseline)):
         parser.error("Expected exact source and baseline SHAs")
-    return capture(args.output.resolve(), args.source, args.baseline)
+    processor = args.trace_processor.resolve() if args.trace_processor else None
+    return capture(args.output.resolve(), args.source, args.baseline, processor)
 
 
 if __name__ == "__main__":

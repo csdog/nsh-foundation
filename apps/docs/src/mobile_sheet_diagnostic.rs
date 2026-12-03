@@ -1,4 +1,4 @@
-//! App-owned timing for the opt-in mobile Sheet recording diagnostic.
+//! Visible timing and input markers for the opt-in mobile Sheet diagnostic.
 
 use std::time::Duration;
 
@@ -26,33 +26,19 @@ pub fn MobileSheetDiagnostic() -> impl IntoElement {
             }
         }
     });
-    effect(move || {
-        if phase.get_untracked() != 0 || !sheet.open.get() {
-            return;
-        }
-        phase.set(1);
-        // The task outlives this effect's next run when it closes the Sheet.
-        owner.run(|| {
-            spawn(async move {
-                let first = next_frame().await;
-                let close_after = Duration::from_millis(700);
-                loop {
-                    let now = next_frame().await;
-                    let elapsed = now.duration_since(first);
-                    if elapsed >= close_after && phase.get_untracked() == 1 {
-                        if !sheet.open.get_untracked() {
-                            return;
-                        }
-                        phase.set(2);
-                        sheet.close();
-                    }
-                    if elapsed >= Duration::from_millis(1700) && phase.get_untracked() == 2 {
-                        phase.set(3);
-                        return;
-                    }
-                }
+    effect(move || match (phase.get_untracked(), sheet.open.get()) {
+        (0, true) => phase.set(1),
+        (1, false) => {
+            phase.set(2);
+            owner.run(|| {
+                spawn(async move {
+                    let first = next_frame().await;
+                    while next_frame().await.duration_since(first) < Duration::from_millis(1000) {}
+                    phase.set(3);
+                });
             });
-        });
+        }
+        _ => {}
     });
 
     let cells = (0..11).map(move |cell| {
