@@ -139,9 +139,13 @@ def attach_fixture_references(output, rows, fixture):
     viewport = metadata["viewport"]
     size = (viewport["width"], viewport["height"])
     group = metadata.get("fixtureGroup")
-    native_group = group in ("native-p5", "native-components", "native-surfaces")
-    if group in ("native-components", "native-surfaces"):
-        pinned_lock = "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000"
+    native_group = group in ("native-p5", "native-components", "native-surfaces", "native-search")
+    if group in ("native-components", "native-surfaces", "native-search"):
+        published_lock = "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000"
+        pinned_lock = ("bfb36f797e735cda7b4773dd7df4eef375b45b5189928691a2caf7b1024e5d25"
+                       if group == "native-search" else published_lock)
+        if group == "native-search" and metadata.get("basePackageLockSha256") != published_lock:
+            raise ValueError("Expected the approved source lock for the Input OTP fixture")
         lock = fixture / "package-lock.json"
         if (revision != "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
                 or metadata.get("style") != "base-nova" or metadata.get("iconLibrary") != "lucide"
