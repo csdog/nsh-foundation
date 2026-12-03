@@ -139,8 +139,8 @@ def attach_fixture_references(output, rows, fixture):
     viewport = metadata["viewport"]
     size = (viewport["width"], viewport["height"])
     group = metadata.get("fixtureGroup")
-    native_group = group in ("native-p5", "native-components", "native-surfaces", "native-search")
-    if group in ("native-components", "native-surfaces", "native-search"):
+    native_group = group in ("native-p5", "native-components", "native-surfaces", "native-search", "native-details")
+    if group in ("native-components", "native-surfaces", "native-search", "native-details"):
         published_lock = "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000"
         pinned_lock = ("bfb36f797e735cda7b4773dd7df4eef375b45b5189928691a2caf7b1024e5d25"
                        if group == "native-search" else published_lock)
