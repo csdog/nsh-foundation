@@ -296,6 +296,11 @@ for (const [index, fixture] of cases.entries()) {
       case: fixture.name, output: fixture.output, theme: fixture.theme, phase: fixture.output.split("/").at(-2),
     } : undefined;
     if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
+    const responsiveClipTrace = fixture.platform === "android" && (resizable || sidebarSheet)
+      && traceAndroidMountStates.includes(fixture.state) ? {
+        case: fixture.name, output: fixture.output, theme: fixture.theme, phase: fixture.output.split("/").at(-2),
+      } : undefined;
+    if (responsiveClipTrace) console.log(`Android responsive clip trace start ${JSON.stringify(responsiveClipTrace)}`);
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails) && !fixture.mobile
         ? desktopCanvas : windowSize),
@@ -337,85 +342,112 @@ for (const [index, fixture] of cases.entries()) {
       };
       const sidebar = "role:dialog[Workspace sidebar]";
       const history = `${sidebar} >> role:button[History]`;
-      if (navigationMenu) {
-        const rail = `${root} >> id:navigation-menu-list`;
-        const trigger = `${rail} >> role:button[Getting started]`;
-        const popup = "id:navigation-menu-viewport";
-        await app.waitFor(trigger);
-        expect(app.accessibility(trigger)?.expanded).toBe(false);
-        expect(app.shows(popup)).toBe(false);
-        if (fixture.mobile) {
-          await app.press(trigger);
-        } else {
-          expect(app.shows(`${rail} >> role:button[Components]`)).toBe(false);
-          await app.keyboard.press("tab");
-          // Activate the trigger without focusing a link and showing its destination hint.
-          await app.keyboard.press("enter");
-        }
-        await app.waitUntil(() => app.accessibility(trigger)?.expanded === true);
-        const links = ["Introduction", "Installation", "Typography"].map((name) => `${popup} >> role:link[${name}]`);
-        for (const link of links) await app.waitFor(link);
-        await app.wait(settleMs);
-        const anchor = inside(rail);
-        const panel = inside(popup);
-        expect(app.accessibility(popup)?.name).toBe("Getting started");
-        expect(app.shows("text:https://ui.shadcn.com")).toBe(false);
-        expect(panel.y >= anchor.y + anchor.height - 0.5).toBe(true);
-        expect(app.count(`${popup} >> role:link`)).toBe(3);
-        for (const link of links) inside(link, panel);
-      } else if (resizable) {
-        const group = `${root} >> id:resizable-group`;
-        const divider = `${group} >> role:adjustable[Resize sidebar and content]`;
-        const first = `${group} >> id:resizable-panel >> nth=0`;
-        const second = `${group} >> id:resizable-panel >> nth=1`;
-        await app.waitFor(divider);
-        expect(app.accessibility(divider)?.value).toBe("25%");
-        const left = inside(first);
-        const right = inside(second);
-        const dx = 56;
-        await app.drag(divider, { x: dx });
-        await app.waitUntil(() => {
-          const panel = app.layout(first);
-          return !!panel && Math.abs(panel.width - left.width - dx) <= 2;
-        });
-        if (!fixture.mobile) await app.hover(pointerCorner);
-        await app.wait(settleMs);
-        expect(Math.abs(inside(first).width - left.width - dx) <= 2).toBe(true);
-        expect(Math.abs(inside(second).width - right.width + dx) <= 2).toBe(true);
-        expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
-        inside(divider);
-        inside(`${first} >> text:Sidebar`, inside(first));
-        inside(`${second} >> text:Content`, inside(second));
-      } else {
-        const trigger = `${root} >> role:button[Toggle Sidebar]`;
-        await app.waitFor(trigger);
-        if (sidebarRail) {
-          const gap = `${root} >> id:sidebar-gap`;
-          const panel = `${root} >> id:sidebar-panel`;
-          const historyLink = `${panel} >> role:button[History]`;
-          await app.waitFor(historyLink);
-          expect(app.accessibility(trigger)?.expanded).toBe(true);
-          expect(Math.abs(inside(gap).width - 256) <= 0.5).toBe(true);
-          await app.press(trigger);
-          await app.waitFor(historyLink, { state: "gone" });
-          await app.waitUntil(() => app.accessibility(trigger)?.expanded === false);
-          await app.hover(pointerCorner);
-          await app.wait(settleMs);
-          expect(Math.abs(inside(gap).width - 48) <= 0.5).toBe(true);
-          expect(Math.abs(inside(panel).width - 48) <= 0.5).toBe(true);
-          inside(`${panel} >> role:button[Playground]`, inside(panel));
-          expect(app.shows(sidebar)).toBe(false);
-        } else {
+      try {
+        if (navigationMenu) {
+          const rail = `${root} >> id:navigation-menu-list`;
+          const trigger = `${rail} >> role:button[Getting started]`;
+          const popup = "id:navigation-menu-viewport";
+          await app.waitFor(trigger);
           expect(app.accessibility(trigger)?.expanded).toBe(false);
-          expect(app.shows(`${root} >> id:sidebar-panel`)).toBe(false);
-          await app.press(trigger);
-          await app.waitFor(history);
+          expect(app.shows(popup)).toBe(false);
+          if (fixture.mobile) {
+            await app.press(trigger);
+          } else {
+            expect(app.shows(`${rail} >> role:button[Components]`)).toBe(false);
+            await app.keyboard.press("tab");
+            // Activate the trigger without focusing a link and showing its destination hint.
+            await app.keyboard.press("enter");
+          }
+          await app.waitUntil(() => app.accessibility(trigger)?.expanded === true);
+          const links = ["Introduction", "Installation", "Typography"].map((name) => `${popup} >> role:link[${name}]`);
+          for (const link of links) await app.waitFor(link);
           await app.wait(settleMs);
-          const panel = inside(`${sidebar} >> id:sheet-panel`);
-          expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
-          expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
-          inside(history, panel);
+          const anchor = inside(rail);
+          const panel = inside(popup);
+          expect(app.accessibility(popup)?.name).toBe("Getting started");
+          expect(app.shows("text:https://ui.shadcn.com")).toBe(false);
+          expect(panel.y >= anchor.y + anchor.height - 0.5).toBe(true);
+          expect(app.count(`${popup} >> role:link`)).toBe(3);
+          for (const link of links) inside(link, panel);
+        } else if (resizable) {
+          const group = `${root} >> id:resizable-group`;
+          const divider = `${group} >> role:adjustable[Resize sidebar and content]`;
+          const first = `${group} >> id:resizable-panel >> nth=0`;
+          const second = `${group} >> id:resizable-panel >> nth=1`;
+          await app.waitFor(divider);
+          expect(app.accessibility(divider)?.value).toBe("25%");
+          const left = inside(first);
+          const right = inside(second);
+          const dx = 56;
+          await app.drag(divider, { x: dx });
+          await app.waitUntil(() => {
+            const panel = app.layout(first);
+            return !!panel && Math.abs(panel.width - left.width - dx) <= 2;
+          });
+          if (!fixture.mobile) await app.hover(pointerCorner);
+          await app.wait(settleMs);
+          expect(Math.abs(inside(first).width - left.width - dx) <= 2).toBe(true);
+          expect(Math.abs(inside(second).width - right.width + dx) <= 2).toBe(true);
+          expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
+          inside(divider);
+          inside(`${first} >> text:Sidebar`, inside(first));
+          inside(`${second} >> text:Content`, inside(second));
+        } else {
+          const trigger = `${root} >> role:button[Toggle Sidebar]`;
+          await app.waitFor(trigger);
+          if (sidebarRail) {
+            const gap = `${root} >> id:sidebar-gap`;
+            const panel = `${root} >> id:sidebar-panel`;
+            const historyLink = `${panel} >> role:button[History]`;
+            await app.waitFor(historyLink);
+            expect(app.accessibility(trigger)?.expanded).toBe(true);
+            expect(Math.abs(inside(gap).width - 256) <= 0.5).toBe(true);
+            await app.press(trigger);
+            await app.waitFor(historyLink, { state: "gone" });
+            await app.waitUntil(() => app.accessibility(trigger)?.expanded === false);
+            await app.hover(pointerCorner);
+            await app.wait(settleMs);
+            expect(Math.abs(inside(gap).width - 48) <= 0.5).toBe(true);
+            expect(Math.abs(inside(panel).width - 48) <= 0.5).toBe(true);
+            inside(`${panel} >> role:button[Playground]`, inside(panel));
+            expect(app.shows(sidebar)).toBe(false);
+          } else {
+            expect(app.accessibility(trigger)?.expanded).toBe(false);
+            expect(app.shows(`${root} >> id:sidebar-panel`)).toBe(false);
+            await app.press(trigger);
+            await app.waitFor(history);
+            await app.wait(settleMs);
+            const panel = inside(`${sidebar} >> id:sheet-panel`);
+            expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
+            expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
+            inside(history, panel);
+          }
         }
+      } catch (error) {
+        if (responsiveClipTrace) {
+          const group = `${root} >> id:resizable-group`;
+          const first = `${group} >> id:resizable-panel >> nth=0`;
+          const second = `${group} >> id:resizable-panel >> nth=1`;
+          const selectors = resizable
+            ? [root, group, first, second, `${group} >> role:adjustable[Resize sidebar and content]`,
+              `${first} >> text:Sidebar`, `${second} >> text:Content`]
+            : [root, `${root} >> role:button[Toggle Sidebar]`, sidebar, `${sidebar} >> id:sheet-panel`, history];
+          const logicalBounds = selectors.map((selector) => {
+            try {
+              return { selector, layout: app.layout(selector), accessibility: app.accessibility(selector) };
+            } catch (probeError) {
+              return { selector, error: String(probeError) };
+            }
+          });
+          const diagnostic = fixture.output.replace(/\.png$/, "-clip-diagnostic.png");
+          console.log(`Android responsive clip trace failure ${JSON.stringify({
+            ...responsiveClipTrace, diagnostic, logicalBounds, failure: String(error),
+          })}`);
+          await app.screenshot(diagnostic).then(() => {
+            console.log(`Android responsive clip trace saved ${JSON.stringify({ ...responsiveClipTrace, diagnostic })}`);
+          }).catch((screenshotError) => console.warn(String(screenshotError)));
+        }
+        throw error;
       }
       await app.screenshot(fixture.output);
       if (sidebarSheet) {

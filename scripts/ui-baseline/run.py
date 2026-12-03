@@ -410,8 +410,12 @@ def steady_windows_caret():
         set_blink(previous)
 
 
+ANDROID_RESPONSIVE_CLIP_CASES = ("resizable-handle-dragged", "sidebar-mobile-sheet-open")
+
+
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None, trace_android_combobox=False):
+                   window_size=None, command_runner=None, trace_android_combobox=False,
+                   trace_android_responsive_clips=False):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -435,6 +439,9 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             trace_android_mount_states.append("card-small")
         if trace_android_combobox and "combobox-filtered" in selected_fixture_states:
             trace_android_mount_states.append("combobox-filtered")
+        if trace_android_responsive_clips:
+            trace_android_mount_states.extend(state for state in ANDROID_RESPONSIVE_CLIP_CASES
+                                             if state in selected_fixture_states)
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
         window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
@@ -951,6 +958,8 @@ def main():
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
+    parser.add_argument("--trace-android-responsive-clips", action="store_true",
+                        help="Review Android Resizable and Sidebar clips with native failure diagnostics")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -958,6 +967,11 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
+    if args.trace_android_responsive_clips and (
+        (args.mode, args.platform, args.component) != ("review", "android", None)
+        or sorted(args.case or []) != sorted(ANDROID_RESPONSIVE_CLIP_CASES)
+    ):
+        parser.error("Responsive clip tracing requires Android review of exactly Resizable and mobile Sidebar")
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
         (args.mode, args.platform, args.device, args.case, args.component)
@@ -1098,12 +1112,14 @@ def main():
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
                         capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
-                                       trace_android_combobox=trace_android_combobox)
+                                       trace_android_combobox=trace_android_combobox,
+                                       trace_android_responsive_clips=args.trace_android_responsive_clips)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
             issues.append(f"采集异常 · {phase} · {error}")
-            if not any(path.is_file() for _, _, _, path in capture_pass):
+            # A trace-only failure may leave no ordinary frames. Still collect the independent repeat.
+            if not args.trace_android_responsive_clips and not any(path.is_file() for _, _, _, path in capture_pass):
                 break
         finally:
             if interaction_receipt is not None:
