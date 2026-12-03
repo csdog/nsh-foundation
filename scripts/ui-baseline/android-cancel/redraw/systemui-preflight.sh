@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Check SystemUI on the owned stock emulator before building a Drawer fixture.
+set -euo pipefail
+
+device=${1:?Expected the managed emulator serial}
+output=${2:?Expected the diagnostic artifact directory}
+previous=${3:-}
+calibrated_bar=a933aaaefcc510b9ee745490034602bd27aee368312d50b3f9b7ee0f6de30b9c
+[[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
+   "${GITHUB_REF:-}" == refs/heads/main &&
+   "${GITHUB_WORKFLOW_REF:-}" == csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/main ]]
+
+adb_device=(adb -s "$device")
+guest() {
+    timeout 8 "${adb_device[@]}" shell "$@"
+}
+demo_wifi() {
+    guest am broadcast -a com.android.systemui.demo -e command network -e airplane hide \
+        -e wifi "$1" -e level 4 -e mobile hide
+}
+wait_wifi_view() {
+    local state="$1" file="$2" views
+    for attempt in {1..8}; do
+        if guest dumpsys -T 1600 activity service com.android.systemui/.SystemUIService StatusBarIconControllerImpl > "$file"; then
+            views=$(grep -F "ModernStatusBarWifiView(slot='wifi'," "$file" || true)
+            if [[ "$views" != *$'\n'* ]] &&
+               grep -Eq "isCollecting=true.*viewString=com\.android\.systemui\.[^{}]+\{[0-9a-f]+ $state" <<< "$views"; then
+                return 0
+            fi
+        fi
+        sleep 1
+    done
+    echo "SystemUI Wi-Fi view never reached state $state" >&2
+    return 1
+}
+screenshot() {
+    timeout 8 "${adb_device[@]}" exec-out screencap -p > "$output/$1.png"
+}
+
+wifi_before=$(guest settings get global wifi_on | tr -d '\r')
+blacklist=$(guest settings --user 0 get secure icon_blacklist | tr -d '\r')
+printf 'wifi_radio_before=%s\nhide_slots_readback_before=%s\n' "$wifi_before" "$blacklist" > "$output/systemui-preflight.log"
+{
+    printf '%s\n' 'calibration_source=14d1945939a21a1b7aa164b8589878218b3fec27'
+    printf '%s\n' 'calibration_artifact=https://github.com/csdog/nsh-foundation/actions/runs/47003612992/artifacts/15671196982'
+    printf '%s\n' 'calibration_archive_sha256=e328a9cfa8a5df10493a339b7389474bf6fd2c87bc1e1ada8e7d0cbe0b5188de'
+    printf 'calibration_bar_sha256=%s\n' "$calibrated_bar"
+} >> "$output/systemui-preflight.log"
+[[ "$wifi_before" == 1 ]]
+previous_bar=""
+if [[ -n "$previous" ]]; then
+    receipt="$previous/systemui-preflight.log"
+    [[ $(tail -n 1 "$receipt") == 'systemui_preflight_passed=true' ]]
+    expected=$(sed -n 's/^hide_slots_expected=//p' "$receipt")
+    [[ "$expected" =~ ^([a-z0-9_]+,)*wifi$ && "$blacklist" == "$expected" &&
+       $(sed -n 's/^hide_slots_applied=//p' "$receipt") == "$expected" &&
+       $(sed -n 's/^wifi_radio_after=//p' "$receipt") == "$wifi_before" ]]
+    for sample in systemui-wifi-hidden-first systemui-wifi-hidden-repeat; do
+        record=$(grep -E "^$sample full_sha256=[0-9a-f]{64} bar_sha256=[0-9a-f]{64}$" "$receipt")
+        [[ "$record" != *$'\n'* ]]
+        read -r _ full bar <<< "$record"
+        actual=$(sha256sum "$previous/$sample.png")
+        [[ "${actual%% *}" == "${full#full_sha256=}" &&
+           ( -z "$previous_bar" || "$previous_bar" == "${bar#bar_sha256=}" ) ]]
+        previous_bar="${bar#bar_sha256=}"
+    done
+    [[ "$previous_bar" == "$calibrated_bar" ]]
+else
+    if [[ "$blacklist" == null ]]; then
+        # The secure override replaces the resource defaults. Keep those other slots.
+        defaults=$(guest cmd overlay lookup --user 0 com.android.systemui \
+            com.android.systemui:array/config_statusBarIconsToExclude | tr -d '\r')
+        blacklist=${defaults//$'\n'/,}
+    fi
+    [[ "$blacklist" =~ ^([a-z0-9_]+(,[a-z0-9_]+)*)?$ && ",$blacklist," != *,wifi,* ]]
+    expected="${blacklist:+$blacklist,}wifi"
+fi
+printf 'hide_slots_before=%s\nhide_slots_expected=%s\n' \
+    "$blacklist" "$expected" >> "$output/systemui-preflight.log"
+
+if [[ -z "$previous" ]]; then
+    guest settings --user 0 put secure icon_blacklist "$expected"
+fi
+demo_wifi hide > "$output/systemui-network-hide.log"
+wait_wifi_view G "$output/systemui-wifi-hidden-first.log"
+screenshot systemui-wifi-hidden-first
+sleep 1
+wait_wifi_view G "$output/systemui-wifi-hidden-repeat.log"
+screenshot systemui-wifi-hidden-repeat
+
+wifi_after=$(guest settings get global wifi_on | tr -d '\r')
+applied=$(guest settings --user 0 get secure icon_blacklist | tr -d '\r')
+printf 'wifi_radio_after=%s\nhide_slots_applied=%s\n' "$wifi_after" "$applied" >> "$output/systemui-preflight.log"
+[[ "$wifi_after" == "$wifi_before" && "$applied" == "$expected" ]]
+guest 'dumpsys -T 1500 window displays | grep -m1 "InsetsSource.*type=statusBars"' \
+    > "$output/systemui-preflight-insets.log"
+grep -Fq 'type=statusBars frame=[0,0][1080,128] visible=true' "$output/systemui-preflight-insets.log"
+
+# Check only the status-bar scanlines here. Save and fingerprint each full original PNG.
+python3 - "$output" "$calibrated_bar" <<'PY' 2>&1 | tee -a "$output/systemui-preflight.log"
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+from PIL import Image
+
+folder = Path(sys.argv[1])
+calibrated_bar = sys.argv[2]
+names = ["systemui-wifi-hidden-first", "systemui-wifi-hidden-repeat"]
+stride = 1080 * 3
+frames = []
+for name in names:
+    path = folder / (name + ".png")
+    with Image.open(path) as image:
+        if image.format != "PNG" or image.size != (1080, 2400):
+            raise SystemExit(f"Unexpected original display PNG: {name}")
+        rows = image.convert("RGB").tobytes()[:128 * stride]
+    frames.append(rows)
+    print(f"{name} full_sha256={sha256(path.read_bytes()).hexdigest()} bar_sha256={sha256(rows).hexdigest()}")
+first, repeat = frames[-2:]
+if first != repeat:
+    raise SystemExit("Original status-bar scanlines differ between the two hidden samples")
+if sha256(first).hexdigest() != calibrated_bar:
+    raise SystemExit("Original hidden status-bar scanlines differ from the accepted calibration")
+PY
+printf 'systemui_preflight_passed=true\n' >> "$output/systemui-preflight.log"

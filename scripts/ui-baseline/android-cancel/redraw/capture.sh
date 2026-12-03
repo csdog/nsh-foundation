@@ -68,6 +68,19 @@ check_device() {
 }
 check_device
 
+prepare_stock_display() {
+    [[ "$probe" == drawer-cancel-standalone-probe && "$ref" == refs/heads/main ]] || return 0
+    bash "$here/stock-display.sh" "$device" "$output"
+    local evidence="$output/systemui-initial" previous=""
+    if [[ "${1:-}" == warm ]]; then
+        evidence="$output/systemui-warm-retry"
+        previous="$output/first-attempt/systemui-initial"
+    fi
+    mkdir "$evidence"
+    bash "$here/systemui-preflight.sh" "$device" "$evidence" "$previous"
+}
+prepare_stock_display
+
 work=$(mktemp -d "$RUNNER_TEMP/nsh-drawer-redraw.XXXXXX")
 cp nsh.json "$work/nsh.json"
 cp "$trace" "$work/input-trace.textproto"
@@ -178,6 +191,7 @@ check_owner
     second_boot=$(cat "$output/redraw-guest-boot.txt")
     [[ "$second_boot" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ &&
         "$second_boot" != "$(cat "$output/first-attempt/redraw-guest-boot.txt")" ]]
+    prepare_stock_display warm
     # The diagnostic injector is signed with a fresh key on every capture.
     # A warm emulator restart keeps user data and the first installed APK.
     injector=com.nshfoundation.baseline.inputprobe

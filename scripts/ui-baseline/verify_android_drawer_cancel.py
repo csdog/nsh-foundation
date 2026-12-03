@@ -1,7 +1,7 @@
 """Verify a completed Android Drawer cancellation diagnostic ZIP offline."""
 
 import argparse
-from contextlib import closing, nullcontext
+from contextlib import ExitStack, closing, nullcontext
 from dataclasses import asdict
 from fractions import Fraction
 from hashlib import sha256
@@ -514,16 +514,68 @@ def verify_contents(archive, source, *, standalone=False):
     return report
 
 
+def verify_repeat(first, repeat, source):
+    need(re.fullmatch(r"[a-f0-9]{40}", source), "An exact source SHA is required")
+    runs = []
+    with ExitStack() as opened:
+        for path in (first, repeat):
+            with Path(path).open("rb") as stream:
+                size = stream.seek(0, 2)
+                need(0 < size <= MAX_ARCHIVE_BYTES, "Drawer archive exceeds its compressed byte limit")
+                stream.seek(0)
+                original = stream.read(size + 1)
+            need(len(original) == size, "Drawer archive length changed while reading")
+            digest = sha256(original).hexdigest()
+            need(not runs or runs[0]["archive_sha256"] != digest, "Repeat must be a distinct capture archive")
+            archive = opened.enter_context(ZipFile(BytesIO(original)))
+            receipt = verify_contents(archive, source, standalone=True)
+            need(receipt["status"] == "verified", f"Strict standalone verification failed: {receipt['session']}")
+            runs.append({"archive": Path(path).name, "archive_sha256": digest, "receipt": receipt,
+                         "zip": archive, "members": archive_members(archive)})
+        a, b = (run["receipt"] for run in runs)
+        need(a["session"] != b["session"], "Repeat must be a distinct native Drawer session")
+        need(a["controlled_geometry"] == b["controlled_geometry"], "Drawer repeat changed the original geometry")
+
+        comparisons = {}
+        identical = True
+        for trial in TRIALS:
+            comparisons[trial] = images = {}
+            for name in ("before.png", "held-display.png", "settled.png"):
+                originals, hashes = [], []
+                for run in runs:
+                    receipt = run["receipt"]
+                    path = f"drawer-cancel-probe/{receipt['session']}/{trial}/{name}"
+                    raw = read_member(run["zip"], run["members"], path)
+                    digest = sha256(raw).hexdigest()
+                    need(digest == receipt["trials"][trial]["sha256"][name], "Repeat original changed after verification")
+                    originals.append(raw)
+                    hashes.append(digest)
+                match = originals[0] == originals[1]
+                images[name] = {"byte_identical": match, "sha256": hashes}
+                identical &= match
+
+    return {"status": "verified" if identical else "unverified", "source": source,
+            "runs": [{"archive": run["archive"], "archive_sha256": run["archive_sha256"],
+                      "session": run["receipt"]["session"]} for run in runs],
+            "controlled_geometry": a["controlled_geometry"], "trials": comparisons}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--source", required=True)
     parser.add_argument("--standalone", action="store_true",
                         help="Require the standalone fixture and original settled-window receipts for all trials")
+    parser.add_argument("--repeat", type=Path, help="Compare the nine full original PNGs with a second strict archive")
     args = parser.parse_args()
+    if args.repeat and not args.standalone:
+        parser.error("--repeat requires --standalone")
     try:
-        report = verify_archive(args.archive, args.source, standalone=args.standalone)
-    except (*INVALID, BadZipFile, ElementTree.ParseError) as error:
+        if args.repeat:
+            report = verify_repeat(args.archive, args.repeat, args.source)
+        else:
+            report = verify_archive(args.archive, args.source, standalone=args.standalone)
+    except (*INVALID, BadZipFile, DeflateError, EOFError, ElementTree.ParseError) as error:
         print(json.dumps({"status": "invalid", "reason": str(error)}, indent=2))
         return 1
     print(json.dumps(report, indent=2))
