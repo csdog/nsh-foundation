@@ -7,9 +7,10 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import native_motion
+import wgc_sheet_close
 
 
 class StopBeforeCapture(Exception):
@@ -90,6 +91,47 @@ class StandaloneSheetMotion(unittest.TestCase):
                              ["sheet-mobile-motion", "sheet-close-mobile-motion"])
             self.assertIsNone(capture.call_args.kwargs["junit"])
             self.assertFalse(output.exists())
+
+    def test_windows_adapter_keeps_owned_client_and_repeat_protocol(self):
+        source = "a" * 40
+        with TemporaryDirectory() as folder:
+            for isolated in (False, True):
+                output = Path(folder) / str(isolated)
+                display = MagicMock()
+                display.__enter__.return_value = {"dpi": 96, "monitor": [0, 0, 1440, 900],
+                                                  "mode": [1440, 900, 32, 64]}
+                with (
+                    patch.object(wgc_sheet_close, "held_desktop", return_value=display),
+                    patch.object(wgc_sheet_close, "clear_acknowledgements"),
+                    patch.object(wgc_sheet_close, "pack_streams"),
+                    patch.object(wgc_sheet_close.subprocess, "run"),
+                    patch.object(wgc_sheet_close, "capture_trial", side_effect=StopBeforeCapture) as trial,
+                    patch.object(wgc_sheet_close, "capture_native") as capture,
+                    patch.object(wgc_sheet_close, "revision", return_value=source),
+                    self.assertRaises(StopBeforeCapture),
+                ):
+                    wgc_sheet_close.capture_closing_checkpoint(
+                        "probe", output, "test window", 25, repeat=True, standalone_sheet=isolated,
+                    )
+                result = output / "standalone-sheet" if isolated else output
+                captures = capture.call_args.args[1]
+                prefix = "sheet-standalone" if isolated else "sheet"
+                expected = {"sheet-close-first": f"{prefix}-desktop-wgc-probe-800",
+                            "sheet-close-repeat": f"{prefix}-desktop-wgc-probe-800-repeat"}
+                self.assertEqual({case.name: case.state for case, *_ in captures}, expected)
+                self.assertEqual([frame for *_, frame in captures],
+                                 [result / attempt / "sheet-close/settled.png" for attempt in ("first", "repeat")])
+                self.assertEqual(capture.call_args.kwargs["window_size"], {"width": 1028, "height": 749})
+                self.assertTrue(capture.call_args.kwargs["motion"])
+                self.assertEqual(trial.call_args.args[4], 800)
+                plan = result / "capture-plan.json"
+                if isolated:
+                    self.assertEqual(json.loads(plan.read_text(encoding="utf-8")), {
+                        "source": source, "fixture": "sheet-motion", "platform": "windows", "theme": "light",
+                        "client_size": [1028, 749], "cases": expected,
+                    })
+                else:
+                    self.assertFalse(plan.exists())
 
 
 if __name__ == "__main__":

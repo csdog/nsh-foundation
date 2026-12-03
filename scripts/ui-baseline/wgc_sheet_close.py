@@ -163,8 +163,10 @@ def pack_streams(folder):
             source.unlink()
 
 
-def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=False):
+def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=False, standalone_sheet=False):
     """Capture the raw close, with two fresh windows in one build when requested."""
+    if standalone_sheet:
+        output /= "standalone-sheet"
     output.mkdir(parents=True, exist_ok=True)
     trials = [("first", 800, output / "first" / "sheet-close"),
               ("repeat", "800-repeat", output / "repeat" / "sheet-close")] if repeat else [
@@ -173,11 +175,16 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
         subprocess.run([str(probe), "--check"], check=True, timeout=15, stdout=log, stderr=subprocess.STDOUT)
     route = next(route for route in cases() if route.name == "sheet")
     captures = []
+    fixture_prefix = "sheet-standalone" if standalone_sheet else "sheet"
     for label, close_wait, folder in trials:
         folder.mkdir(parents=True)
         clear_acknowledgements(close_wait)
-        fixture = replace(route, name=f"sheet-close-{label}", state=f"sheet-desktop-wgc-probe-{close_wait}")
+        fixture = replace(route, name=f"sheet-close-{label}", state=f"{fixture_prefix}-desktop-wgc-probe-{close_wait}")
         captures.append((fixture, "desktop", "light", folder / "settled.png"))
+    if standalone_sheet:
+        plan = {"source": revision(ROOT), "fixture": "sheet-motion", "platform": "windows", "theme": "light",
+                "client_size": CLIENT_SIZE, "cases": {fixture.name: fixture.state for fixture, *_ in captures}}
+        (output / "capture-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
 
     results = []
     windows = set()
@@ -229,6 +236,8 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
         "# Windows Sheet close · original WGC checkpoints", "", f"Source: `{revision(ROOT)}`", "",
         "The opening action establishes the expanded starting state. This report assesses the closing animation.", "",
     ]
+    if standalone_sheet:
+        lines.extend(["[Standalone Sheet capture plan](capture-plan.json)", ""])
     for label, folder, rows in results:
         rel = folder.relative_to(output).as_posix()
         lines.extend([f"## {label}", "", "| Stage | Native endpoint | Original WGC client | Frame metadata | Pixel difference |",
@@ -239,6 +248,9 @@ def capture_closing_checkpoint(probe, output, title, native_deadline, *, repeat=
         lines.extend(["", f"- [Closing checkpoint]({rel}/closing.png)",
                       f"- [Original BGRA]({rel}/closing-frames.bgra.gz) · [Original PTS]({rel}/closing-pts.csv)",
                       f"- [Native checkpoint observations]({rel}/wgc-boundaries.csv)", ""])
+        if standalone_sheet:
+            lines.extend([f"- [Original opening BGRA]({rel}/opening-frames.bgra.gz) · "
+                          f"[Original opening PTS]({rel}/opening-pts.csv)", ""])
     write(output / "report.md", lines)
 
 
@@ -247,12 +259,14 @@ def main():
     parser.add_argument("--probe", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion/windows")
     parser.add_argument("--repeat", action="store_true")
+    parser.add_argument("--standalone-sheet", action="store_true",
+                        help="record the independent Sheet fixture in an isolated Windows report folder")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("This verifier requires a Windows desktop session")
     title = json.loads((ROOT / "nsh.json").read_text(encoding="utf-8"))["window"]["title"]
     capture_closing_checkpoint(args.probe.resolve(strict=True), args.output.resolve(), title, 3120,
-                               repeat=args.repeat)
+                               repeat=args.repeat, standalone_sheet=args.standalone_sheet)
 
 
 if __name__ == "__main__":
