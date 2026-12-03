@@ -6,19 +6,22 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
-const [output, fixturePath] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const submenu = args.at(-1) === "--submenu"
+if (submenu) args.pop()
+const [output, fixturePath] = args
 if (output === "--help") {
-  console.log("Usage: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs OUTPUT [VISUAL_FIXTURES_JSON]")
+  console.log("Usage: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs OUTPUT [VISUAL_FIXTURES_JSON] [--submenu]")
   console.log("Install Chromium with playwright-core 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
-  console.log("Set NSH_SHADCN_LOCKFILE to reuse the package-lock.json from a previous capture.")
+  console.log("Set NSH_SHADCN_LOCKFILE to reuse the package-lock.json from a previous capture. --submenu requires the published lock.")
   process.exit(0)
 }
-if (!output || process.argv.length > 4) throw new Error("Pass an output directory and optionally a visual fixture configuration")
+if (!output || args.length > 2) throw new Error("Pass an output directory and optionally a visual fixture configuration")
 
-const fixtureKey = "dropdown-menu-default-open"
+const fixtureKey = submenu ? "dropdown-menu-submenu-child-open" : "dropdown-menu-default-open"
 const fixtureFile = fixturePath ?? new URL("./visual-fixtures.json", import.meta.url)
 const fixtureBytes = await readFile(fixtureFile)
-const { canvas: viewport, themes, shadcn } = JSON.parse(fixtureBytes)[fixtureKey]
+const { canvas: viewport, themes, shadcn } = JSON.parse(fixtureBytes)["dropdown-menu-default-open"]
 if (shadcn.revision !== "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
     || shadcn.path !== "/examples/base/dropdown-menu-demo"
     || viewport.width !== 384 || viewport.height !== 480 || themes.join(",") !== "light,dark") {
@@ -28,7 +31,7 @@ if (shadcn.revision !== "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
 const destination = resolve(output, "shadcn", "dropdown-menu")
 const origin = `https://raw.githubusercontent.com/shadcn-ui/ui/${shadcn.revision}`
 const sources = {
-  "demo.tsx": "apps/v4/examples/base/dropdown-menu-demo.tsx",
+  "demo.tsx": submenu ? "apps/v4/examples/base/dropdown-menu-submenu.tsx" : "apps/v4/examples/base/dropdown-menu-demo.tsx",
   "ui/button.tsx": "apps/v4/registry/bases/base/ui/button.tsx",
   "ui/dropdown-menu.tsx": "apps/v4/registry/bases/base/ui/dropdown-menu.tsx",
   "icon-placeholder.tsx": "apps/v4/app/(app)/(create)/components/icon-placeholder.tsx",
@@ -45,8 +48,66 @@ const dependencies = {
   geist: "1.9.2", esbuild: "0.25.12", "playwright-core": "1.62.0",
 }
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
+const publishedLock = process.env.NSH_SHADCN_LOCKFILE
+const lockedPackages = publishedLock ? await readFile(publishedLock) : undefined
+if (submenu && (!lockedPackages || hash(lockedPackages) !== "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000")) {
+  throw new Error("The submenu reference requires the published Base Nova package lock")
+}
+const exampleExport = submenu ? "DropdownMenuSubmenu" : "DropdownMenuDemo"
+const anchorPosition = submenu ? { x: 48, y: 224 } : { x: 24, y: 24 }
+const rootPosition = submenu ? `position:absolute;left:${anchorPosition.x}px;top:${anchorPosition.y}px` : "margin:24px"
 const work = await mkdtemp(join(tmpdir(), "nsh-shadcn-dropdown-"))
 const run = (command, args) => execFileSync(command, args, { cwd: work, stdio: "inherit", timeout: 120_000 })
+
+async function captureSubmenu(page, trigger, anchor) {
+  const menu = page.getByRole("menu", { exact: true })
+  const team = page.getByRole("menuitem", { name: "Team", exact: true })
+  const invite = page.getByRole("menuitem", { name: "Invite users", exact: true })
+  const email = page.getByRole("menuitem", { name: "Email", exact: true })
+  const parent = menu.filter({ has: invite })
+  const child = menu.filter({ has: email })
+  const waitFocused = (item) => item.and(page.locator(":focus")).waitFor({ state: "visible" })
+
+  await page.keyboard.press("Tab")
+  await waitFocused(trigger)
+  await page.keyboard.press("ArrowDown")
+  await waitFocused(team)
+  await page.keyboard.press("ArrowDown")
+  await waitFocused(invite)
+  await page.keyboard.press("ArrowRight")
+  await waitFocused(email)
+
+  const within = (box, container) => box && box.width > 0 && box.height > 0
+    && box.x >= container.x && box.y >= container.y
+    && box.x + box.width <= container.x + container.width
+    && box.y + box.height <= container.y + container.height
+  const canvas = { x: 0, y: 0, ...viewport }
+  async function completeMenu(panel, rows) {
+    const bounds = await panel.boundingBox()
+    const contentFits = await panel.evaluate((element) => element.scrollHeight <= element.clientHeight + 1
+      && element.scrollWidth <= element.clientWidth + 1)
+    if (!within(bounds, canvas) || !contentFits) throw new Error("The entire shadcn menu must fit the reference canvas")
+    for (const name of rows) {
+      const item = panel.getByRole("menuitem", { name, exact: typeof name === "string" })
+      await item.waitFor({ state: "visible" })
+      if (!within(await item.boundingBox(), bounds)) throw new Error(`Clipped shadcn menu item: ${name}`)
+    }
+    return bounds
+  }
+  const parentPanel = await completeMenu(parent, ["Team", "Invite users", /^New Team(?:\s|$)/])
+  const childPanel = await completeMenu(child, ["Email", "Message", "More options", "Advanced..."])
+  const inviteAnchor = await invite.boundingBox()
+  if (await menu.count() !== 2 || !inviteAnchor || childPanel.x < inviteAnchor.x + inviteAnchor.width - 1
+    || parentPanel.y < anchor.y + anchor.height) {
+    throw new Error("Expected the parent menu below Open and the submenu alongside it")
+  }
+  await waitFocused(email)
+  const png = await page.screenshot({ animations: "disabled", caret: "hide" })
+  await page.keyboard.press("ArrowLeft")
+  await child.waitFor({ state: "hidden" })
+  await waitFocused(invite)
+  return { png, measurements: { trigger: anchor, parentPanel, childPanel, capturedFocus: "Email", restoredFocus: "Invite users" } }
+}
 
 try {
   const sourceSha256 = {}
@@ -64,9 +125,8 @@ try {
   }
 
   await writeFile(join(work, "package.json"), JSON.stringify({ name: "nsh-shadcn-dropdown-reference", private: true, dependencies }))
-  const publishedLock = process.env.NSH_SHADCN_LOCKFILE
-  if (publishedLock) await writeFile(join(work, "package-lock.json"), await readFile(publishedLock))
-  run("npm", [publishedLock ? "ci" : "install", "--cache", join(work, "npm-cache"), "--no-audit", "--no-fund"])
+  if (lockedPackages) await writeFile(join(work, "package-lock.json"), lockedPackages)
+  run("npm", [lockedPackages ? "ci" : "install", "--cache", join(work, "npm-cache"), "--no-audit", "--no-fund"])
 
   const globals = await readFile(join(work, "globals.css"), "utf8")
   if (!globals.includes('@import "shadcn/tailwind.css";')) throw new Error("Unexpected pinned Tailwind import")
@@ -75,8 +135,8 @@ try {
   ))
   await writeFile(join(work, "main.tsx"), `
     import { createRoot } from "react-dom/client"
-    import { DropdownMenuDemo } from "./demo"
-    createRoot(document.getElementById("root")!).render(<DropdownMenuDemo />)
+    import { ${exampleExport} } from "./demo"
+    createRoot(document.getElementById("root")!).render(<${exampleExport} />)
   `)
   // Keep the upstream selector. The standalone wrapper fixes the same preset
   // without Next.js routing and uses the actual version-pinned Lucide SVGs.
@@ -119,7 +179,7 @@ try {
       <style>
         @font-face{font-family:Geist;src:url(data:font/woff2;base64,${geist.toString("base64")}) format("woff2");font-weight:100 900}
         body{--font-sans:Geist,sans-serif;--font-heading:Geist,sans-serif;font-family:var(--font-sans);background:var(--background);color:var(--foreground)}
-        #root{margin:24px;display:flex;align-items:flex-start;justify-content:flex-start}
+        #root{${rootPosition};display:flex;align-items:flex-start;justify-content:flex-start}
       </style></head><body><main id="root"></main></body></html>`
       await page.setContent(html)
       await page.addStyleTag({ content: css })
@@ -135,7 +195,16 @@ try {
       })
       if (!fonts) throw new Error("The pinned Geist font did not load")
       const anchor = await trigger.boundingBox()
-      if (!anchor || anchor.x !== 24 || anchor.y !== 24) throw new Error(`Unexpected ${theme} trigger position`)
+      if (!anchor || anchor.x !== anchorPosition.x || anchor.y !== anchorPosition.y) {
+        throw new Error(`Unexpected ${theme} trigger position`)
+      }
+      if (submenu) {
+        const capture = await captureSubmenu(page, trigger, anchor)
+        images[`${fixtureKey}-${theme}.png`] = capture.png
+        measurements[theme] = capture.measurements
+        await page.close()
+        continue
+      }
       images[`dropdown-menu-default-initial-${theme}.png`] = await page.screenshot({ animations: "disabled", caret: "hide" })
 
       await trigger.click()
@@ -157,13 +226,21 @@ try {
       measurements[theme] = { trigger: anchor, openPanel: panel }
       await page.close()
     }
+    if (submenu && (Object.keys(images).length !== themes.length
+      || new Set(Object.values(images).map(hash)).size !== themes.length)) {
+      throw new Error("Expected a distinct full submenu PNG for each theme")
+    }
     for (const [name, bytes] of Object.entries(images)) {
+      if (submenu && bytes.subarray(0, 16).toString("hex") !== "89504e470d0a1a0a0000000d49484452") {
+        throw new Error(`Invalid PNG signature or header for ${name}`)
+      }
       if (bytes.readUInt32BE(16) !== viewport.width || bytes.readUInt32BE(20) !== viewport.height) {
         throw new Error(`Unexpected PNG dimensions for ${name}`)
       }
       await writeFile(join(destination, name), bytes)
     }
     const lock = await readFile(join(work, "package-lock.json"))
+    if (submenu && !lock.equals(lockedPackages)) throw new Error("The submenu package lock changed during capture")
     await writeFile(join(destination, "package-lock.json"), lock)
     await writeFile(join(destination, "provenance.json"), JSON.stringify({
       fixture: fixtureKey, fixtureSha256: hash(fixtureBytes), sourceRevision: shadcn.revision,
