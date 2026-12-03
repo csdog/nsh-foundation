@@ -32,6 +32,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      android_resizable_touch_probe:
+        description: Run the pinned Android Resizable touch diagnostic on its dedicated branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -128,6 +132,7 @@ jobs:
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+      && !(github.event_name == 'workflow_dispatch' && inputs.android_resizable_touch_probe)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
@@ -193,6 +198,22 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
+
+  android-resizable-touch-diagnostic:
+    if: github.event_name == 'workflow_dispatch' && inputs.android_resizable_touch_probe
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/capture-ui-baselines.yml
+    with:
+      source_sha: 1e9752fdf8b2c67eff26b5d22aafbe911c1d68d2
+      baseline_revision: 1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b
+      platform: android
+      mode: review
+      case: resizable-handle-dragged
+      device: emulator-5554
+      artifact_name: android-resizable-touch-diagnostic
+      android_resizable_touch_probe: true
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
