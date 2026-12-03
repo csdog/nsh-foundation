@@ -53,7 +53,7 @@ for (const [index, fixture] of cases.entries()) {
     const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
     const formState = basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
-      "switch-focus", "switch-disabled"].includes(fixture.state);
+      "switch-focus", "switch-disabled", "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
       || accordionFixture
       || overlayScenario !== undefined;
@@ -681,6 +681,76 @@ for (const [index, fixture] of cases.entries()) {
         for (const selector of selectors) assertVisible(selector);
         await app.screenshot(fixture.output);
       };
+      if (fixture.state === "collapsible-open") {
+        const trigger = `${root} >> role:button[Toggle details]`;
+        const details = ["100 Market St, San Francisco", "2x Studio Headphones"]
+          .map((text) => `${root} >> text:${text}`);
+        await app.waitFor(trigger);
+        const assertExpanded = async (expanded: boolean) => {
+          await app.waitUntil(() => app.accessibility(trigger)?.expanded === expanded);
+          for (const detail of details) {
+            if (expanded) await app.waitFor(detail);
+            else await app.waitFor(detail, { state: "gone" });
+          }
+        };
+        await assertExpanded(false);
+        await app.press(trigger);
+        await assertExpanded(true);
+        await screenshot(trigger, ...details);
+        await assertExpanded(true);
+        await app.press(trigger);
+        await assertExpanded(false);
+        return;
+      }
+      if (fixture.state === "toggle-group-bold") {
+        const group = `${root} >> id:toggle-group`;
+        const items = ["Toggle bold", "Toggle italic", "Toggle strikethrough"]
+          .map((label) => `${group} >> role:button[${label}]`);
+        await app.waitFor(group);
+        expect(app.accessibility(group)?.role).toBe("toolbar");
+        for (const item of items) await app.waitFor(item);
+        const assertBold = async (pressed: boolean) => {
+          for (const [index, item] of items.entries()) {
+            const expected = pressed && index === 0 ? "true" : "false";
+            await app.waitUntil(() => app.accessibility(item)?.pressed === expected);
+          }
+        };
+        await assertBold(false);
+        await app.press(items[0]);
+        await assertBold(true);
+        await screenshot(group, ...items);
+        await assertBold(true);
+        await app.press(items[0]);
+        await assertBold(false);
+        return;
+      }
+      if (fixture.state === "progress-label") {
+        const progress = `${root} >> role:progressbar[Upload progress]`;
+        const track = `${root} >> id:progress-track`;
+        const indicator = `${track} >> id:progress-indicator`;
+        await app.waitFor(progress);
+        await app.waitFor(indicator);
+        expect(app.accessibility(progress)?.value).toBe("56%");
+        const rail = assertVisible(track);
+        const fill = app.layout(indicator);
+        // Reduced motion sets the layout width. Ordinary animation scales a full-width view.
+        const rounding = fixture.platform === "android" && fill?.clipped
+          && (hasF32IntersectionRounding(fill.x, fill.width) || hasF32IntersectionRounding(fill.y, fill.height));
+        if (!fill || fill.hidden || (fill.clipped && !rounding) || fill.width <= 0 || fill.height <= 0
+          || ![fill.x, fill.y, fill.width, fill.height].every(Number.isFinite)
+          || fill.x < rail.x || fill.y < rail.y
+          || fill.x - rail.x > 0.5 || fill.y - rail.y > 0.5
+          || Math.fround(fill.x + fill.width) > Math.fround(rail.x + rail.width)
+          || Math.fround(fill.y + fill.height) > Math.fround(rail.y + rail.height)
+          || Math.abs(fill.height - rail.height) > 0.5
+          || Math.abs(fill.width - rail.width * 0.56) > 0.5) {
+          throw new Error(`Expected the reduced-motion Progress fill at 56%: ${JSON.stringify({ rail, fill })}`);
+        }
+        console.log(`Standalone Progress geometry ${JSON.stringify({ theme: fixture.theme, viewport, rail, fill })}`);
+        await screenshot(progress, track);
+        expect(app.accessibility(progress)?.value).toBe("56%");
+        return;
+      }
       if (mobileInputFocusRing) {
         const control = `${root} >> label:Text`;
         const focusRoot = `${root}-focused`;

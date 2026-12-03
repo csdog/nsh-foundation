@@ -719,6 +719,7 @@ NATIVE_STANDALONE_STATES = {
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
     "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
+    "collapsible-open", "toggle-group-bold", "progress-label",
 }
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
 NATIVE_STANDALONE_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
