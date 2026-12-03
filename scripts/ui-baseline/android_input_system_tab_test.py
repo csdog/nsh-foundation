@@ -10,10 +10,72 @@ from unittest.mock import Mock, patch
 
 from android_input_focus import focused_editor
 from android_input_focus_test import INPUT_DUMP, activity_dump
-from android_input_system_tab import AndroidInputSystemTab, KEY, managed_launch_arguments
+from android_input_system_tab import AndroidInputSystemTab, KEY, focused_launcher_anr, managed_launch_arguments
+
+
+# Window token/title/IDs and structure from 47056071411, with unrelated rows omitted.
+LAUNCHER_ANR = """INPUT MANAGER (dumpsys input)
+Input Dispatcher State:
+  FocusedDisplayId: 0
+  FocusedWindows:
+    displayId=0, name='d49fc5b Application Not Responding: com.google.android.apps.nexuslauncher'
+  Display: 0
+    Windows:
+      7: name=d49fc5b Application Not Responding: com.google.android.apps.nexuslauncher, id=121, displayId=0, inputConfig=0x0, alpha=1, ownerPid=565, ownerUid=1000, dispatchingTimeout=5000ms
+"""
 
 
 class SystemTabTest(unittest.TestCase):
+    def test_prebuild_requires_exact_live_system_owned_launcher_alert(self):
+        match = ("d49fc5b Application Not Responding: com.google.android.apps.nexuslauncher", "121", "565")
+        self.assertEqual(focused_launcher_anr(LAUNCHER_ANR), match)
+        for unrelated in (
+            LAUNCHER_ANR.replace("ownerUid=1000", "ownerUid=10209"),
+            LAUNCHER_ANR.replace("apps.nexuslauncher", "apps.other"),
+            LAUNCHER_ANR.replace("FocusedDisplayId: 0", "FocusedDisplayId: 1"),
+            LAUNCHER_ANR + LAUNCHER_ANR.splitlines(keepends=True)[-1],
+            INPUT_DUMP + "\nInput Dispatcher State at time of last ANR:\n" + LAUNCHER_ANR,
+        ):
+            with self.subTest(unrelated=unrelated):
+                self.assertIsNone(focused_launcher_anr(unrelated))
+
+    def test_prebuild_confirmed_launcher_alert_keeps_receipt_without_starting_build_or_tab(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            probe = AndroidInputSystemTab(root, root)
+            def adb(stem, *args, **kwargs):
+                path = root / stem
+                path.write_text({"launch-sdk": "35", "launch-uid": "2000", "prebuild-display": "image fixture"}[stem])
+                return path
+
+            with (patch.object(probe, "owner", return_value=("1", "2", "boot")),
+                  patch.object(probe, "input_dump", side_effect=[LAUNCHER_ANR, LAUNCHER_ANR]),
+                  patch.object(probe, "adb", side_effect=adb) as commands,
+                  patch("android_input_system_tab.verify_original", return_value="original-png-hash"),
+                  patch("android_input_system_tab.subprocess.Popen") as popen):
+                with self.assertRaisesRegex(ValueError, "focused Pixel Launcher ANR before the native build"):
+                    probe.run(["mock-host"], {}, None)
+            popen.assert_not_called()
+            self.assertEqual([call.args[0] for call in commands.call_args_list],
+                             ["launch-sdk", "launch-uid", "prebuild-display"])
+            receipt = json.loads((root / "diagnostic.json").read_text())
+            self.assertFalse(receipt["tab_attempted"])
+            self.assertEqual(receipt["prebuild_launcher_anr"]["status"], "blocked")
+            self.assertEqual(receipt["prebuild_launcher_anr"]["display_sha256"], "original-png-hash")
+
+    def test_prebuild_does_not_reject_a_single_unconfirmed_launcher_alert(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            probe = AndroidInputSystemTab(root, root)
+            outcome = {}
+            owner = ("1", "2", "boot")
+            with (patch.object(probe, "owner", return_value=owner),
+                  patch.object(probe, "input_dump", side_effect=[LAUNCHER_ANR, INPUT_DUMP]),
+                  patch.object(probe, "adb", return_value=root / "raw"),
+                  patch("android_input_system_tab.verify_original", return_value="original-png-hash")):
+                probe.launcher_preflight(owner, outcome)
+            self.assertEqual(outcome["prebuild_launcher_anr"]["status"], "changed")
+
     def test_managed_qemu_argv_binds_unique_avd_and_port(self):
         valid = b"\0".join((b"/sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64",
                             b"-avd", b"nsh-baseline", b"-port", b"5554", b""))
@@ -63,6 +125,7 @@ class SystemTabTest(unittest.TestCase):
 
             with (patch.object(probe, "adb", side_effect=adb),
                   patch.object(probe, "owner", return_value=("1", "2", "owned-boot")),
+                  patch.object(probe, "input_dump", return_value=INPUT_DUMP),
                   patch.object(probe, "wait_ready", return_value="neutral"),
                   patch.object(probe, "sample", side_effect=[(before, "before"), (after, "after")]),
                   patch("android_input_system_tab.subprocess.Popen", return_value=runner),

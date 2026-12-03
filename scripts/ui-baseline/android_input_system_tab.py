@@ -13,11 +13,34 @@ import time
 
 from PIL import Image
 
+from android_drawer_input_trace import current_dispatcher_state
 from android_input_focus import focused_editor, require_same_editor
 from android_input_snapshot import MANAGED, read_complete_input_dump
 
 
 KEY = ("shell", "-T", "input", "keyboard", "-d", "0", "keyevent", "KEYCODE_TAB")
+
+
+def focused_launcher_anr(input_dump):
+    """Identify only a live system-owned Pixel Launcher ANR on display zero."""
+    dispatch = current_dispatcher_state(input_dump)
+    if re.findall(r"(?m)^  FocusedDisplayId: (\d+)$", dispatch) != ["0"]:
+        return None
+    focus = re.findall(r"(?m)^  FocusedWindows:[^\n]*\n((?:    [^\n]+\n)*)", dispatch)
+    if len(focus) != 1:
+        return None
+    match = re.fullmatch(
+        r"    displayId=0, name='([a-f0-9]+ Application Not Responding: com\.google\.android\.apps\.nexuslauncher)'\n",
+        focus[0],
+    )
+    if not match:
+        return None
+    name = match[1]
+    rows = re.findall(rf"(?m)^ +\d+: name={re.escape(name)}, id=([1-9]\d*), displayId=0, "
+                      r"[^\n]*?ownerPid=([1-9]\d*), ownerUid=(\d+),", dispatch)
+    if len(rows) == 1 and rows[0][2] == "1000":
+        return name, *rows[0][:2]
+    return None
 
 
 def managed_launch_arguments(cmdline: bytes):
@@ -92,6 +115,29 @@ class AndroidInputSystemTab:
         raw = self.adb(f"{phase}-input", "shell", "-T", "dumpsys", "-T", "1200", "input", deadline=deadline)
         return read_complete_input_dump(raw)
 
+    def launcher_preflight(self, owner, outcome):
+        deadline = time.monotonic() + 8
+        try:
+            alert = focused_launcher_anr(self.input_dump("prebuild", deadline))
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            # This extra prebuild check only rejects a positive obstruction.
+            # The existing owned window and editor check still runs before any Tab.
+            outcome["prebuild_launcher_anr"] = {"status": "unverified", "error": str(error)}
+            return
+        if alert is None:
+            outcome["prebuild_launcher_anr"] = {"status": "not_observed"}
+            return
+        observation = {"status": "seen", "window": alert}
+        outcome["prebuild_launcher_anr"] = observation
+        display = self.adb("prebuild-display", "exec-out", "screencap", "-p", deadline=deadline, extension="png")
+        observation["display_sha256"] = verify_original(display)
+        confirmed = focused_launcher_anr(self.input_dump("prebuild-confirmed", deadline))
+        self.require_owner(owner, "prebuild-end", deadline)
+        if alert == confirmed:
+            observation["status"] = "blocked"
+            raise ValueError("The owned emulator has a focused Pixel Launcher ANR before the native build")
+        observation["status"] = "changed"
+
     def sample(self, phase, owner, deadline):
         self.require_owner(owner, f"{phase}-begin", deadline)
         windows = self.input_dump(phase, deadline)
@@ -138,9 +184,11 @@ class AndroidInputSystemTab:
                    "native_and_selector_focus_observed": False, "visual_baseline": "unverified",
                    "baseline_eligible": False}
         started = False
-        runner = subprocess.Popen(command, cwd=self.root, env=environment, stdout=diagnostics,
-                                  stderr=subprocess.STDOUT, start_new_session=True)
+        runner = None
         try:
+            self.launcher_preflight(owner, outcome)
+            runner = subprocess.Popen(command, cwd=self.root, env=environment, stdout=diagnostics,
+                                      stderr=subprocess.STDOUT, start_new_session=True)
             outcome["app_neutral_sha256"] = self.wait_ready(runner)
             deadline = time.monotonic() + 50
             before, outcome["before_display_sha256"] = self.sample("before", owner, deadline)
@@ -165,7 +213,7 @@ class AndroidInputSystemTab:
             outcome["native_and_selector_focus_observed"] = True
         except Exception as error:
             outcome["error"] = str(error)
-            if runner.poll() is None and not self.ack.exists():
+            if runner is not None and runner.poll() is None and not self.ack.exists():
                 self.acknowledge("unverified")
                 try:
                     runner.wait(timeout=8)
@@ -173,7 +221,7 @@ class AndroidInputSystemTab:
                     pass
             raise
         finally:
-            if runner.poll() is None:
+            if runner is not None and runner.poll() is None:
                 try:
                     os.killpg(runner.pid, signal.SIGKILL)
                 except ProcessLookupError:
