@@ -129,6 +129,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r scripts/ui-baseline/requirements.txt
+      - name: Install FFmpeg for raw Android replay
+        if: inputs.android_sheet_close_proof
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Compare animation checkpoints
         env:
           MODE: ${{ needs.plan.outputs.mode }}
