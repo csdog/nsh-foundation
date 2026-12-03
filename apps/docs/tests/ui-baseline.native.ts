@@ -39,6 +39,20 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
     "role:button[Page 3]", "role:button[Go to next page]"],
   "skeleton-person-static": [0, 1, 2].map((index) => `id:skeleton-placeholder >> nth=${index}`),
   ...interactiveComponentDetails,
+  "attachment-upload-cancelled": ["text:selected-file.pdf", "text:Ready to upload", "text:market-research.pdf",
+    "text:Processing document", "text:financial-model.xlsx", "text:Upload failed · File exceeds 25 MB",
+    "role:button[Retry upload]", "text:uploaded-report.pdf", "text:Uploaded · 1.8 MB"],
+  "bubble-opposite-alignment": [
+    "text:This bubble is aligned to the start. This is the default alignment.",
+    "text:This bubble is aligned to the end. Use this for user messages.",
+  ],
+  "marker-variants": ["text:A default marker for inline notes.", "text:A separator marker",
+    "text:A border marker for row boundaries."],
+  "message-header-footer": ["id:message-header >> text:Olivia", "text:I already checked the logs.",
+    "text:Send the report to the team. Ping @shadcn if you need help.",
+    "id:message-footer >> text:Read", "id:message-footer >> text:Yesterday"],
+  "trace-disclosure-open": ["id:trace-trigger", "id:trace-disclosure >> text:$ node --version",
+    "id:trace-disclosure >> text:v24.18.0"],
 };
 
 async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>>, state: string, root: string) {
@@ -236,6 +250,24 @@ for (const [index, fixture] of cases.entries()) {
       await app.waitFor(root);
       if (Object.hasOwn(interactiveComponentDetails, fixture.state)) {
         await interactWithComponentDetails(app, fixture.state, root);
+      } else if (fixture.state === "attachment-upload-cancelled") {
+        const uploading = `${root} >> text:design-system.zip`;
+        const cancel = `${root} >> role:button[Cancel upload]`;
+        await app.waitFor(uploading);
+        await app.waitFor(`${root} >> text:Uploading · 64%`);
+        await app.waitFor(cancel);
+        await app.press(cancel);
+        await app.waitFor(uploading, { state: "gone" });
+        await app.waitFor(cancel, { state: "gone" });
+      } else if (fixture.state === "trace-disclosure-open") {
+        const trigger = `${root} >> id:trace-trigger`;
+        const disclosure = `${root} >> id:trace-disclosure`;
+        await app.waitFor(trigger);
+        await app.waitUntil(() => app.accessibility(trigger)?.expanded === false);
+        expect(app.shows(`${disclosure} >> text:v24.18.0`)).toBe(false);
+        await app.press(trigger);
+        await app.waitUntil(() => app.accessibility(trigger)?.expanded === true);
+        await app.waitFor(disclosure);
       }
       if (!fixture.mobile) await app.hover(`${root} >> id:visual-details-pointer-corner`);
       const selectors = detailTargets.map((target) => `${root} >> ${target}`);
@@ -292,6 +324,30 @@ for (const [index, fixture] of cases.entries()) {
             throw new Error(`Expected complete Skeleton placeholder ${index + 1}: ${JSON.stringify(bounds)}`);
           }
         }
+      }
+      if (fixture.state === "attachment-upload-cancelled") {
+        expect(app.shows(`${root} >> text:Uploading · 64%`)).toBe(false);
+        expect(app.enabled(`${root} >> role:button[Retry upload]`)).toBe(true);
+      } else if (fixture.state === "bubble-opposite-alignment") {
+        const [start, end] = visibleBounds;
+        expect(start.x < end.x).toBe(true);
+        expect(start.x + start.width < end.x + end.width).toBe(true);
+        expect(start.y + start.height <= end.y + 0.5).toBe(true);
+      } else if (fixture.state === "marker-variants") {
+        const [inline, separator, border] = visibleBounds;
+        expect(inline.y + inline.height <= separator.y + 0.5).toBe(true);
+        expect(separator.y + separator.height <= border.y + 0.5).toBe(true);
+      } else if (fixture.state === "message-header-footer") {
+        const [header, received, sent, read, time] = visibleBounds;
+        expect(header.y + header.height <= received.y + 0.5).toBe(true);
+        expect(received.y + received.height <= sent.y + 0.5).toBe(true);
+        expect(sent.y + sent.height <= read.y + 0.5).toBe(true);
+        expect(Math.abs(read.y - time.y) <= 0.5 && read.x + read.width <= time.x + 0.5).toBe(true);
+      } else if (fixture.state === "trace-disclosure-open") {
+        const [trigger, command, version] = visibleBounds;
+        expect(trigger.y + trigger.height <= command.y + 0.5).toBe(true);
+        expect(command.y + command.height <= version.y + 0.5).toBe(true);
+        expect(app.accessibility(selectors[0])?.expanded).toBe(true);
       }
       if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
       await app.screenshot(fixture.output);
