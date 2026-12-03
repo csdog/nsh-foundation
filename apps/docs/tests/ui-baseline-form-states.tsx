@@ -12,6 +12,7 @@ function FormStates() {
   const observeFocus = !linuxInput && (basicInput || invalidTextarea || state === "input-keyboard-focus-ring"
     || state === "select-placeholder" || state === "switch-focus" || state === "checkbox-unchecked");
   const iosSearch = state === "input-group-search-submitted" && host.params.iosSearch === "true";
+  const iosCombobox = state === "combobox-filtered" && host.params.iosCombobox === "true";
   const focused = signal(false);
   const parked = signal(false);
   const searchDismissRequests = signal(0);
@@ -51,6 +52,7 @@ function FormStates() {
     <View
       class="flex-1 items-center justify-center bg-background p-4 text-foreground"
       testID={`form-states-${colorScheme()}${observeFocus && focused() ? "-focused" : ""}`}
+      accessibilityLabel={iosCombobox ? JSON.stringify(keyboardFrame()) : undefined}
       onFocusIn={observeFocus ? () => focused.set(true) : undefined}
       onFocusOut={observeFocus ? () => focused.set(false) : undefined}
     >

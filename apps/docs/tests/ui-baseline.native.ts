@@ -81,6 +81,7 @@ for (const [index, fixture] of cases.entries()) {
     const searchInputState = ["input-group-search-submitted", "input-otp-controlled-edited",
       "combobox-filtered", "command-filtered"].includes(fixture.state);
     const iosSearch = fixture.platform === "ios" && fixture.state === "input-group-search-submitted";
+    const iosCombobox = fixture.platform === "ios" && fixture.state === "combobox-filtered";
     const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
@@ -124,6 +125,7 @@ for (const [index, fixture] of cases.entries()) {
         host: { params: { theme: fixture.theme, ...(formState || detailTargets ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
+          ...(iosCombobox ? { iosCombobox: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
@@ -1231,7 +1233,7 @@ for (const [index, fixture] of cases.entries()) {
         }
         await screenshot(input, list, result);
         assertFiltered();
-        if (fixture.platform === "ios") {
+        if (iosCombobox) {
           const scene = app.layout(root);
           if (!scene || scene.hidden || scene.clipped
             || ![scene.x, scene.y, scene.width, scene.height].every(Number.isFinite)
@@ -1252,7 +1254,27 @@ for (const [index, fixture] of cases.entries()) {
             x: option.x + option.width / 2 - anchor.x,
             y: option.y + option.height / 2 - anchor.y,
           };
-          await app.press(input, { position });
+          const recordTap = (stage: "before" | "after" | "press-error") => {
+            try {
+              const keyboardFrame = app.accessibility(root)?.label;
+              console.log(`iOS Combobox tap ${JSON.stringify({
+                stage, case: fixture.name, position, keyboardFrame: keyboardFrame ? JSON.parse(keyboardFrame) : null,
+                viewport: app.layout(root), input: app.layout(input), list: app.layout(list), option: app.layout(result),
+                value: app.value(input), expanded: app.accessibility(input)?.expanded,
+                noItems: app.shows("text:No items found."),
+              })}`);
+            } catch (error) {
+              console.warn(`iOS Combobox tap ${stage} receipt unavailable: ${String(error)}`);
+            }
+          };
+          recordTap("before");
+          try {
+            await app.press(input, { position });
+          } catch (error) {
+            recordTap("press-error");
+            throw error;
+          }
+          recordTap("after");
         } else if (fixture.mobile) {
           await app.press(result);
         } else {

@@ -323,6 +323,16 @@ jobs:
           BASELINE_DEVICE: ${{ inputs.device }}
         run: |
           args=("$BASELINE_MODE" --platform "$BASELINE_PLATFORM" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
+          if [[ "$GITHUB_REF" == refs/heads/baseline-p5-ios-search-combo-probe ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+               "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF" &&
+               "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+               "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" &&
+               "$BASELINE_PLATFORM" == ios && "$BASELINE_MODE" == review &&
+               "$BASELINE_CASE" == input-group-search-submitted,combobox-filtered && -z "$BASELINE_COMPONENT" &&
+               "$BASELINE_DEVICE" == "iPhone 16 Pro Max" && "$BASELINE_SHA" == c86b39250412363bf413f710c208d21d159e7fd6 ]]
+            export NSH_IOS_COMBO_DIAGNOSTIC_TRACE=1
+          fi
           if [[ "$BASELINE_PLATFORM" == android && "$BASELINE_MODE" == verify && "$BASELINE_CASE" == slider-touch-dragged ]]; then
             [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" ]]
             owner="$(bash scripts/ui-baseline/boot-android.sh --owner)"

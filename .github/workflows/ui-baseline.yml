@@ -139,6 +139,18 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the iOS Search and Combobox diagnostic dispatch
+        if: github.ref == 'refs/heads/baseline-p5-ios-search-combo-probe'
+        shell: bash
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+             "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF" &&
+             "$SOURCE_SHA" == "$GITHUB_SHA" && "$PLATFORM" == ios && "$MODE" == review &&
+             "$CASE" == input-group-search-submitted,combobox-filtered && -z "$COMPONENT" &&
+             "$DEVICE" == "iPhone 16 Pro Max" && "$BASELINE_REVISION" == c86b39250412363bf413f710c208d21d159e7fd6 ]] || {
+            echo '::error::This diagnostic branch requires the exact iOS Search and Combobox review.'
+            exit 1
+          }
       - name: Validate the Android Drawer diagnostic dispatch before planning
         shell: bash
         run: |

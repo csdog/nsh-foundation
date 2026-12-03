@@ -454,7 +454,11 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         command += ["--device", device]
     if junit is not None:
         command += ["--junit", str(junit)]
-    if trace_android_mount_states:
+    trace_ios_combobox = (
+        platform == "ios" and not motion and os.environ.get("NSH_IOS_COMBO_DIAGNOSTIC_TRACE") == "1"
+        and any(fixture["state"] == "combobox-filtered" for fixture in fixtures)
+    )
+    if trace_android_mount_states or trace_ios_combobox:
         command.append("--trace")
     environment = os.environ.copy()
     if platform == "linux":
