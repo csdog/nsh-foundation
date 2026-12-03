@@ -68,6 +68,9 @@ jobs:
         run: python scripts/ui-baseline/animation.py plan
 
   capture:
+    permissions:
+      contents: read
+      actions: read
     needs: plan
     if: needs.plan.outputs.count != '0'
     strategy:
