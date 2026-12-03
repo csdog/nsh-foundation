@@ -20,12 +20,22 @@ guest() {
 wait_wifi_view() {
     local state="$1" file="$2" views
     for attempt in {1..8}; do
-        if guest dumpsys -T 1600 activity service com.android.systemui/.SystemUIService StatusBarIconControllerImpl > "$file"; then
-            views=$(grep -F "ModernStatusBarWifiView(slot='wifi'," "$file" || true)
-            if [[ "$views" != *$'\n'* ]] &&
-               grep -Eq "isCollecting=true.*viewString=com\.android\.systemui\.[^{}]+\{[0-9a-f]+ $state" <<< "$views"; then
-                return 0
-            fi
+        # The controller dumps every loggable icon manager. An inactive manager
+        # can retain a Wi-Fi view even when the one collecting state is hidden.
+        if guest dumpsys -T 1600 activity service com.android.systemui/.SystemUIService StatusBarIconControllerImpl > "$file" &&
+           views=$(awk -v slot="ModernStatusBarWifiView(slot='wifi'," '
+               index($0, slot) {
+                   if ($0 ~ /, isCollecting=true,/) {
+                       active = $0
+                       count++
+                   } else if ($0 !~ /, isCollecting=false,/) {
+                       malformed = 1
+                   }
+               }
+               END { if (malformed || count != 1) exit 1; print active }
+           ' "$file") &&
+           grep -Eq "viewString=com\.android\.systemui\.[^{}]+\{[0-9a-f]+ $state\." <<< "$views"; then
+            return 0
         fi
         sleep 1
     done
