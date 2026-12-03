@@ -790,6 +790,7 @@ def require_collapsible_title_foreground(frame, log, theme, *, trace_regions=Non
 
 
 NATIVE_STANDALONE_STATES = {
+    "alert-destructive", "badge-variants", "breadcrumb-basic", "card-small", "kbd-demo", "separator-demo",
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
     "textarea-disabled", "textarea-invalid", "toggle-pressed",
