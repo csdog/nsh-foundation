@@ -61,6 +61,16 @@ prepare_host_inputs() {
     https://static.crates.io/crates/nsh-platform-ios/nsh-platform-ios-0.7.0.crate -o "$archive"
 }
 
+direct=()
+if [[ "$case_name" == carousel-foreground-pan-diagnostic && "${NSH_IOS_FOREGROUND_DIRECT:-0}" == 1 ]]; then
+  # Build before starting CoreSimulator. Every simulator receipt is obtained live after compilation.
+  cli_archive="$build/nsh-cli-0.7.0.crate"
+  curl --proto '=https' --fail --location --silent --show-error --max-time 45 \
+    https://static.crates.io/crates/nsh-cli/nsh-cli-0.7.0.crate -o "$cli_archive"
+  python3 -B "$scope/prepare_cli.py" --archive "$cli_archive" --directory "$build" --output "$output"
+  direct=(--direct-cli-receipt "$output/direct-cli-build.json")
+fi
+
 if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
   # Use the stock job's first CoreSimulator query before selecting a device.
   capture_startup simulator-warmup 120 xcrun simctl list devices booted available
@@ -100,14 +110,8 @@ read -r device state <<< "$device_state"
 if [[ "$state" != Booted ]]; then simctl 45 boot "$device"; fi
 if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
   simctl 180 bootstatus "$device" -b | tee "$output/simulator-boot.log"
-  direct=()
   if [[ "${NSH_IOS_FOREGROUND_DIRECT:-0}" == 1 ]]; then
     python3 -B "$scope/owned_simulator.py" --output "$output" --capture-home
-    cli_archive="$build/nsh-cli-0.7.0.crate"
-    curl --proto '=https' --fail --location --silent --show-error --max-time 45 \
-      https://static.crates.io/crates/nsh-cli/nsh-cli-0.7.0.crate -o "$cli_archive"
-    python3 -B "$scope/prepare_cli.py" --archive "$cli_archive" --directory "$build" --output "$output"
-    direct=(--direct-cli-receipt "$output/direct-cli-build.json")
   else
     capture_startup simulator-owned-home 30 xcrun simctl getenv "$device" HOME >/dev/null
     python3 -B "$scope/owned_simulator.py" --output "$output"

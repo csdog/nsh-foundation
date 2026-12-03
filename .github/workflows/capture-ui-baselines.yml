@@ -38,7 +38,17 @@ jobs:
   baseline:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
-    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion' && (inputs.case == 'carousel-home-diagnostic' || inputs.case == 'carousel-foreground-pan-diagnostic') && 80) || 45 }}
+    timeout-minutes: >-
+      ${{ inputs.platform == 'windows' && 75
+          || (github.ref == 'refs/heads/baseline-ios-carousel-direct-cli' && github.event_name == 'workflow_dispatch'
+              && inputs.platform == 'ios' && inputs.mode == 'motion' && inputs.case == 'carousel-foreground-pan-diagnostic'
+              && inputs.device == 'iPhone 16 Pro Max' && inputs.source_sha == github.sha
+              && inputs.component == '' && github.event.inputs.component == ''
+              && github.event.inputs.case == 'carousel-foreground-pan-diagnostic'
+              && inputs.baseline_revision == 'c86b39250412363bf413f710c208d21d159e7fd6' && 100)
+          || (inputs.platform == 'ios' && inputs.mode == 'motion'
+              && (inputs.case == 'carousel-home-diagnostic' || inputs.case == 'carousel-foreground-pan-diagnostic') && 80)
+          || 45 }}
     steps:
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
