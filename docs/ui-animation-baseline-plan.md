@@ -6,14 +6,16 @@
 
 下表统计基准仓库提交 `c86b392` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态、32 张独立 Web 表单原图、12 张独立 Web 浮层原图、12 张四端 Switch 原图、16 张四端 Checkbox 原图、20 张四端 Dialog 与 Dropdown Menu 子菜单原图、16 张四端 Select 原图、两张 iOS Input 原图，以及 62 张四组件原生原图，以及四端 Textarea 和 Toggle 与 Android Slider 合批的 26 张原图。shadcn 对照包括两个 Dropdown Menu 状态各两主题、十张表单参考和 14 张四组件参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/c86b39250412363bf413f710c208d21d159e7fd6/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/c86b39250412363bf413f710c208d21d159e7fd6/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
 
-| 平台 | 静态矩阵 | 独立夹具 | 动画帧 | 已发布的动画场景 |
-| --- | ---: | ---: | ---: | --- |
-| Web | 340 | 46 | 35 | Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
-| Linux | 64 | 56 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
-| Windows | 64 | 56 | 16 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附、Sheet 关闭 |
-| Android | 56 | 48 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
-| iOS | 56 | 50 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
-| 合计 | 580 | 256 | 115 | |
+| 平台 | 已入库静态原图 | 动画帧 | 已发布的动画场景 |
+| --- | ---: | ---: | --- |
+| Web | 340 | 35 | Web Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
+| Linux | 126 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
+| Windows | 126 | 16 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附、Sheet 关闭 |
+| Android | 102 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式、Sheet 入场 |
+| iOS | 104 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
+| 合计 | 798 | 115 | |
+
+统计固定到基准 `a2d044b`。静态原图来自五个平台的组件目录，动画帧来自 `animations/` 的平台与用例目录。 [发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/a2d044b727a6fb53113f2413b06ef009e6984506/Index.md)
 
 另有 24 张 Web 独立 Dropdown Menu 普通开关动画原图，使用可选夹具入口复验。 [独立动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md)
 
@@ -21,7 +23,7 @@
 - **动画比对**在合并前已通过 Web、Android、iOS 的 Actions 检查。Linux 的固定版本验证通过。Windows 的独立 Actions 采集在最终比对器中重放通过，旧比对器的失败记录保留。 [合并前检查](https://github.com/csdog/nsh-foundation/actions/runs/46625290241) · [Linux 复验](https://github.com/csdog/nsh-foundation/actions/runs/46606413036) · [Windows 采集与复验说明](https://github.com/csdog/nsh-foundation-baselines/pull/3)
 - **五端联合复验**已通过。Web、Linux、Windows、Android 和 iOS 的采集与比对全部成功，运行固定在源码 `028bdcd` 和基准 `eed2acf`。 [五端 Actions](https://github.com/csdog/nsh-foundation/actions/runs/46654027811)
 
-本批已发布 Dialog、Dropdown Menu、Checkbox、Input、Select 的 60 张原生截图，以及 Android 和 iOS 的九张嵌套 Carousel 帧。四端静态和双端动画均通过发布后复验。 [源码 PR #4](https://github.com/csdog/nsh-foundation/pull/4) · [基准 PR #5](https://github.com/csdog/nsh-foundation-baselines/pull/5)
+最新入库的十组件批次通过 Web 静态、五端动画和 Linux、Windows、Android 的发布后复验。iOS 发布后复验正在采集。下一批已审核 60 张原生截图与 16 组 shadcn 原图和复拍，iOS 的组件细节和搜索采集仍在进行。 [源码 PR #26](https://github.com/csdog/nsh-foundation/pull/26) · [基准 PR #20](https://github.com/csdog/nsh-foundation-baselines/pull/20) · [iOS 发布后复验](https://github.com/csdog/nsh-foundation/actions/runs/47162090314)
 
 ### 独立组件夹具试点
 
