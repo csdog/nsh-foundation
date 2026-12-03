@@ -9,13 +9,13 @@
 | 平台 | 已入库静态原图 | 动画帧 | 已发布的动画场景 |
 | --- | ---: | ---: | --- |
 | Web | 340 | 35 | Web Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
-| Linux | 146 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
-| Windows | 146 | 16 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附、Sheet 关闭 |
-| Android | 120 | 32 | Drawer 滑动关闭、取消、正常抬手与按住无移动，Carousel 切页、末张外滑和嵌套，Switch 两种模式，Sheet 入场 |
-| iOS | 118 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
-| 合计 | 870 | 124 | |
+| Linux | 204 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
+| Windows | 200 | 16 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附、Sheet 关闭 |
+| Android | 178 | 32 | Drawer 滑动关闭、取消、正常抬手与按住无移动，Carousel 切页、末张外滑和嵌套，Switch 两种模式，Sheet 入场 |
+| iOS | 166 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
+| 合计 | 1,088 | 124 | |
 
-统计固定到基准 `ad34fba`。静态原图来自五个平台的组件目录，动画帧来自 `animations/` 的平台与用例目录。 [发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/ad34fbad57823456df309870635c6360df2ce4d5/Index.md)
+统计固定到基准 `1ecd7a6`。静态原图来自五个平台的组件目录，动画帧来自 `animations/` 的平台与用例目录。另有 284 张 PNG 位于 `fixtures/`，总计 1,496 张。 [发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b/Index.md)
 
 另有 24 张 Web 独立 Dropdown Menu 普通开关动画原图，使用可选夹具入口复验。 [独立动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md)
 
@@ -28,6 +28,8 @@
 已核对五个平台目录，以及动画和独立夹具目录。当前基准的 1,496 张 PNG 都位于对应组件、动画用例或夹具目录。五个平台顶层没有直接存放的 PNG。 [分组索引](https://github.com/csdog/nsh-foundation-baselines/blob/1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b/Index.md)
 
 源码 PR #28 与基准 PR #23 已合入。四个原生平台新增 218 张深浅色原图，另有 44 张 Base Nova 对照图。每张原生候选图均经两次原生 JUnit 与逐字节复拍核验。发布后按本次新增范围定向复验。 [源码 PR #28](https://github.com/csdog/nsh-foundation/pull/28) · [基准 PR #23](https://github.com/csdog/nsh-foundation-baselines/pull/23)
+
+发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Linux、Windows、Android 和 iOS 按本批新增场景定向复验。Windows 正式比对完成后，同一 Runner 另作字形诊断。 [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
 
 | 平台 | 清单用例 | 已入库 | 后续双拍已通过 | 未完成 |
 | --- | ---: | ---: | ---: | ---: |
