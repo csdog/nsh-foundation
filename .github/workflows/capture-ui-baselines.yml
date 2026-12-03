@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
       - name: Validate the Android Drawer diagnostic dispatch
-        if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
+        if: contains(fromJSON('["drawer-cancel-redraw-probe","drawer-cancel-standalone-probe","drawer-cancel-stock-display-preflight"]'), inputs.case)
         shell: bash
         env:
           DISPATCH_CASE: ${{ github.event.inputs.case }}
@@ -53,7 +53,7 @@ jobs:
         run: |
           case "$CAPTURE_CASE" in
             drawer-cancel-redraw-probe) ref=refs/heads/baseline-android-drawer-redraw-probe ;;
-            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-stock-display ;;
+            drawer-cancel-standalone-probe|drawer-cancel-stock-display-preflight) ref=refs/heads/baseline-android-drawer-stock-display ;;
             *) exit 1 ;;
           esac
           if [[ "$CAPTURE_CASE" == drawer-cancel-standalone-probe && "$GITHUB_REF" == refs/heads/main ]]; then
@@ -99,14 +99,14 @@ jobs:
           [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || exit 1
           echo "BASELINE_SHA=$pin" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
-        if: inputs.mode != 'visual-fixture'
+        if: inputs.mode != 'visual-fixture' && inputs.case != 'drawer-cancel-stock-display-preflight'
         with:
           repository: csdog/nsh-foundation-baselines
           ref: ${{ env.BASELINE_SHA }}
           path: baselines
           persist-credentials: false
       - name: Check out the pinned public shadcn references
-        if: inputs.mode != 'visual-fixture'
+        if: inputs.mode != 'visual-fixture' && inputs.case != 'drawer-cancel-stock-display-preflight'
         shell: bash
         working-directory: baselines
         run: git submodule update --init --depth 1
@@ -116,7 +116,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
       - name: Install the pinned Native Shell distribution
-        if: inputs.platform != 'windows'
+        if: inputs.platform != 'windows' && inputs.case != 'drawer-cancel-stock-display-preflight'
         shell: bash
         run: |
           release="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
@@ -201,11 +201,17 @@ jobs:
       - name: Boot the Android baseline emulator
         if: inputs.platform == 'android'
         shell: bash
+        env:
+          ANDROID_CASE: ${{ inputs.case }}
         run: |
           image='system-images;android-35;google_apis;x86_64'
           ndk='27.3.13750724'
-          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.1' "ndk;$ndk" emulator "$image"
-          rustup target add x86_64-linux-android
+          if [[ "$ANDROID_CASE" == drawer-cancel-stock-display-preflight ]]; then
+            sdkmanager --install emulator "$image"
+          else
+            sdkmanager --install 'platforms;android-35' 'build-tools;35.0.1' "ndk;$ndk" emulator "$image"
+            rustup target add x86_64-linux-android
+          fi
           sudo chmod a+rw /dev/kvm
           export ANDROID_AVD_HOME="$RUNNER_TEMP/nsh-avd"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -328,12 +334,14 @@ jobs:
               python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
               ;;
             android)
-              if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+              if [[ "$MOTION_CASE" != drawer-cancel-stock-display-preflight ]] &&
+                 { ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; }; then
                 sudo apt-get -o Acquire::Retries=3 update
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
-              if [[ "$MOTION_CASE" == drawer-cancel-redraw-probe || "$MOTION_CASE" == drawer-cancel-standalone-probe ]]; then
+              if [[ "$MOTION_CASE" == drawer-cancel-redraw-probe || "$MOTION_CASE" == drawer-cancel-standalone-probe ||
+                    "$MOTION_CASE" == drawer-cancel-stock-display-preflight ]]; then
                 probe_output=target/ui-motion/android
                 mkdir -p "$probe_output"
                 (

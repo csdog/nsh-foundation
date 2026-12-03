@@ -13,6 +13,9 @@ case "$probe" in
         ref=refs/heads/baseline-android-drawer-stock-display
         fixture=--android-drawer-cancel-standalone
         ;;
+    drawer-cancel-stock-display-preflight)
+        ref=refs/heads/baseline-android-drawer-stock-display
+        ;;
     *) exit 1 ;;
 esac
 if [[ "$probe" == drawer-cancel-standalone-probe && "${GITHUB_REF:-}" == refs/heads/main ]]; then
@@ -73,6 +76,9 @@ prepare_stock_display() {
     fi
 }
 prepare_stock_display
+if [[ "$probe" == drawer-cancel-stock-display-preflight ]]; then
+    exec bash "$here/systemui-preflight.sh" "$device" "$output"
+fi
 
 work=$(mktemp -d "$RUNNER_TEMP/nsh-drawer-redraw.XXXXXX")
 cp nsh.json "$work/nsh.json"

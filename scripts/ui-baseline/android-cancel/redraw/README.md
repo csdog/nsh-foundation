@@ -44,3 +44,18 @@ For review and publication, run `python3 scripts/ui-baseline/verify_android_draw
 This requires the standalone fixture marker and each trial's original settled
 window dump, hash receipt, and recorder receipt alongside the existing input
 and video checks. Verify two independent captures before publishing.
+
+## Stock Pixel 6 SystemUI preflight
+
+Dispatch `ui-baseline.yml` on `baseline-android-drawer-stock-display` with
+`platform=android`, `mode=motion`, and `case=drawer-cancel-stock-display-preflight`.
+The workflow boots the same stock Android 35 emulator without building or
+launching the Native Shell fixture. It waits for a visible Wi-Fi icon as a
+control, then uses the demo network command and the SystemUI icon hide list
+to hide the icon while retaining the current radio state and the 128 px
+status-bar inset. It saves three full original PNGs and their checksums,
+requires an observed change in the right icon group, and verifies that the
+two hidden status-bar samples have identical pixels.
+
+A successful preflight verifies the SystemUI setup. Drawer baseline review
+still requires two independent captures of the actual fixture.
