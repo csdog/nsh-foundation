@@ -14,10 +14,6 @@ adb_device=(adb -s "$device")
 guest() {
     timeout 8 "${adb_device[@]}" shell "$@"
 }
-demo_wifi() {
-    guest am broadcast -a com.android.systemui.demo -e command network -e airplane hide \
-        -e wifi "$1" -e level 4 -e mobile hide
-}
 wait_wifi_view() {
     local state="$1" file="$2" views
     for attempt in {1..8}; do
@@ -35,6 +31,23 @@ wait_wifi_view() {
 }
 screenshot() {
     timeout 8 "${adb_device[@]}" exec-out screencap -p > "$output/$1.png"
+}
+monotonic_ns() {
+    python3 -c 'import time; print(time.monotonic_ns())'
+}
+record_status_bar_context() {
+    # Adjacent readbacks are diagnostic. They are not a presented-frame witness.
+    guest dumpsys -T 1600 activity service com.android.systemui/.SystemUIService \
+        StatusBarInsetsProvider DeviceBasedSatelliteInputLog ||
+        printf 'status_bar_context_dump_exit=%s\n' "$?"
+    local resource package
+    for resource in android:dimen/rounded_corner_content_padding \
+        com.android.systemui:dimen/rounded_corner_content_padding \
+        com.android.systemui:dimen/ongoing_appops_dot_min_padding; do
+        package=${resource%%:*}
+        guest cmd overlay lookup --user 0 --verbose "$package" "$resource" ||
+            printf 'status_bar_resource_lookup_exit=%s resource=%s\n' "$?" "$resource"
+    done
 }
 
 wifi_before=$(guest settings get global wifi_on | tr -d '\r')
@@ -81,12 +94,23 @@ printf 'hide_slots_before=%s\nhide_slots_expected=%s\n' \
 if [[ -z "$previous" ]]; then
     guest settings --user 0 put secure icon_blacklist "$expected"
 fi
-demo_wifi hide > "$output/systemui-network-hide.log"
+# Hide only the icon through the secure slot list. A demo network "hide" makes
+# the Wi-Fi model inactive and can make the satellite icon appear asynchronously.
+guest am broadcast -a com.android.systemui.demo -e command network -e airplane hide \
+    -e wifi show -e level 4 -e mobile hide > "$output/systemui-network-show.log"
+grep -Fq 'Broadcast completed: result=0' "$output/systemui-network-show.log"
 wait_wifi_view G "$output/systemui-wifi-hidden-first.log"
+first_capture_ns=$(monotonic_ns)
 screenshot systemui-wifi-hidden-first
-sleep 1
+record_status_bar_context > "$output/systemui-wifi-hidden-first-context.log" 2>&1
+sleep 10
 wait_wifi_view G "$output/systemui-wifi-hidden-repeat.log"
+repeat_capture_ns=$(monotonic_ns)
 screenshot systemui-wifi-hidden-repeat
+record_status_bar_context > "$output/systemui-wifi-hidden-repeat-context.log" 2>&1
+capture_spacing_ns=$((repeat_capture_ns - first_capture_ns))
+printf 'hidden_capture_spacing_ns=%s\n' "$capture_spacing_ns" >> "$output/systemui-preflight.log"
+(( capture_spacing_ns >= 10000000000 ))
 
 wifi_after=$(guest settings get global wifi_on | tr -d '\r')
 applied=$(guest settings --user 0 get secure icon_blacklist | tr -d '\r')
