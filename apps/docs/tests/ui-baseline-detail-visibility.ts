@@ -13,6 +13,7 @@ const androidDetailClipPaths: Readonly<Record<string, readonly string[]>> = {
   "direction-arabic-rtl": ["id:card-rtl"],
   "code-block-line-numbers": ["id:code-block-horizontal-viewport"],
   "data-table-page-two": ["id:data-table-clip", "id:data-table-viewport"],
+  "message-scroller-opening-start": ["id:message-scroller-opening-card"],
 };
 
 const invoiceTable = /^role:table\[Invoices\] >> (role:row >> nth=[01]) >> (text:.+)$/;
@@ -54,7 +55,11 @@ export function androidDetailIsInsideClips(app: DetailApp, root: string, state: 
   if (state === "data-table-page-two" && !invoice) return false;
   // A table's decorative edges can meet the rounded container. Prove its
   // structural table and row rectangles, then check the actual painted leaf.
-  const ancestors = invoice ? [...path, "role:table[Invoices]", invoice[1]] : path;
+  const scrollerPrefix = "id:message-scroller-viewport >> ";
+  const scrollerRow = state === "message-scroller-opening-start" && target.startsWith(scrollerPrefix);
+  const ancestors = invoice ? [...path, "role:table[Invoices]", invoice[1]]
+    : scrollerRow ? [...path, "id:message-scroller-viewport"] : path;
+  const leaf = invoice ? invoice[2] : scrollerRow ? target.slice(scrollerPrefix.length) : target;
   let scope = root;
   let container = viewport;
   const clips: Record<string, DetailBounds> = {};
@@ -67,7 +72,7 @@ export function androidDetailIsInsideClips(app: DetailApp, root: string, state: 
     clips[id] = clip;
     container = clip;
   }
-  const scoped = app.layout(`${scope} >> ${invoice ? invoice[2] : target}`);
+  const scoped = app.layout(`${scope} >> ${leaf}`);
   if (!scoped || scoped.clipped !== bounds.clipped || !containsDetailBounds(container, scoped)
     || scoped.x !== bounds.x || scoped.y !== bounds.y
     || scoped.width !== bounds.width || scoped.height !== bounds.height) return false;
@@ -78,6 +83,10 @@ export function androidDetailIsInsideClips(app: DetailApp, root: string, state: 
   if (chart && !withinRoundedDetail(scoped, chart, 24)) return false;
   const table = clips["id:data-table-clip"];
   if (table && !withinRoundedDetail(scoped, table, 10, 1)) return false;
+  const scroller = clips["id:message-scroller-opening-card"];
+  if (scroller && (!withinRoundedDetail(scoped, scroller, 24, 1)
+    || (scoped.clipped && !hasF32IntersectionRounding(scoped.x, scoped.width)
+      && !hasF32IntersectionRounding(scoped.y, scoped.height)))) return false;
   console.log(`Android detail clip proof ${JSON.stringify({ root, target, bounds, clips })}`);
   return true;
 }

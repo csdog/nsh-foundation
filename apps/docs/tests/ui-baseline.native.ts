@@ -125,19 +125,25 @@ async function interactWithComponentDetails(
       return;
     }
     case "message-scroller-opening-start": {
-      const viewport = `${root} >> id:message-scroller-viewport`;
-      const first = `${viewport} >> text:We're seeing activation dip after workspace creation. Can you help me find the likely step?`;
-      const last = `${viewport} >> text:What's the risk if we delay the invite prompt?`;
+      const viewportId = "id:message-scroller-viewport";
+      const viewport = `${root} >> ${viewportId}`;
+      const first = "text:We're seeing activation dip after workspace creation. Can you help me find the likely step?";
+      const last = "text:What's the risk if we delay the invite prompt?";
       const start = `${root} >> role:button[start]`;
       const lastAnchor = `${root} >> role:button[last-anchor]`;
-      const fullyVisible = (selector: string) => {
-        const row = app.layout(selector);
+      const rowLayout = (name: string) => app.layout(`${viewport} >> ${name}`);
+      const fullyVisible = (name: string) => {
+        const row = rowLayout(name);
         const port = app.layout(viewport);
-        return Boolean(row && port && !row.hidden && !row.clipped && row.width > 0 && row.height > 0
-          && row.y >= port.y - 0.5 && row.y + row.height <= port.y + port.height + 0.5);
+        if (!row || !port || row.hidden || row.width <= 0 || row.height <= 0
+          || row.y < port.y - 0.5 || row.y + row.height > port.y + port.height + 0.5) return false;
+        if (!androidMessageScroller) return !row.clipped;
+        const scene = app.layout(root);
+        return Boolean(scene && !scene.hidden && !scene.clipped
+          && androidDetailIsInsideClips(app, root, state, `${viewportId} >> ${name}`, scene, row));
       };
-      const outsideViewport = (selector: string) => {
-        const row = app.layout(selector);
+      const outsideViewport = (name: string) => {
+        const row = rowLayout(name);
         const port = app.layout(viewport);
         return Boolean(row && port && row.height > 0
           && (row.y + row.height <= port.y + 0.5 || row.y >= port.y + port.height - 0.5));
@@ -151,7 +157,7 @@ async function interactWithComponentDetails(
           await app.waitUntil(predicate, { timeout: 3000 });
         } catch (error) {
           throw new Error(`Android Message Scroller ${phase}: ${error}. ${JSON.stringify({
-            viewport: app.layout(viewport), first: app.layout(first), last: app.layout(last),
+            viewport: app.layout(viewport), first: rowLayout(first), last: rowLayout(last),
             startPressed: app.accessibility(start)?.pressed, lastAnchorPressed: app.accessibility(lastAnchor)?.pressed,
           })}`);
         }
@@ -308,6 +314,7 @@ for (const [index, fixture] of cases.entries()) {
         host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
+          ...(androidMessageScroller ? { androidMessageScroller: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
