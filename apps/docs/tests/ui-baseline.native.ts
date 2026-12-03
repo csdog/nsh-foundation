@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
-import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
+import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, measureAndroidResizable, measureAndroidSidebarSheet, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 
 const formCanvas = { width: 384, height: 480 };
 // The actual Sidebar demo needs width >= 768 for its desktop rail and a 500-point frame.
@@ -250,6 +250,7 @@ for (const [index, fixture] of cases.entries()) {
     const sidebarRail = fixture.state === "sidebar-icon-rail-collapsed";
     const sidebarSheet = fixture.state === "sidebar-mobile-sheet-open";
     const responsiveDetails = navigationMenu || resizable || sidebarRail || sidebarSheet;
+    const androidResizable = fixture.platform === "android" && resizable;
     const desktopCanvas = sidebarRail ? sidebarRailCanvas : formCanvas;
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
@@ -315,6 +316,7 @@ for (const [index, fixture] of cases.entries()) {
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
           ...(androidMessageScroller ? { androidMessageScroller: "true" } : {}),
+          ...(androidResizable ? { androidResizable: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
@@ -377,8 +379,9 @@ for (const [index, fixture] of cases.entries()) {
         const second = `${group} >> id:resizable-panel >> nth=1`;
         await app.waitFor(divider);
         expect(app.accessibility(divider)?.value).toBe("25%");
-        const left = inside(first);
-        const right = inside(second);
+        const initial = androidResizable ? measureAndroidResizable(app, root, viewport) : null;
+        const left = initial?.left ?? inside(first);
+        const right = initial?.right ?? inside(second);
         const dx = 56;
         await app.drag(divider, { x: dx });
         await app.waitUntil(() => {
@@ -387,12 +390,18 @@ for (const [index, fixture] of cases.entries()) {
         });
         if (!fixture.mobile) await app.hover(pointerCorner);
         await app.wait(settleMs);
-        expect(Math.abs(inside(first).width - left.width - dx) <= 2).toBe(true);
-        expect(Math.abs(inside(second).width - right.width + dx) <= 2).toBe(true);
+        const dragged = initial ? measureAndroidResizable(app, root, viewport) : null;
+        expect(Math.abs((dragged?.left ?? inside(first)).width - left.width - dx) <= 2).toBe(true);
+        expect(Math.abs((dragged?.right ?? inside(second)).width - right.width + dx) <= 2).toBe(true);
         expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
-        inside(divider);
-        inside(`${first} >> text:Sidebar`, inside(first));
-        inside(`${second} >> text:Content`, inside(second));
+        if (initial && dragged) {
+          expect(Math.abs(dragged.grip.x - initial.grip.x - dx) <= 2).toBe(true);
+          console.log(`Android Resizable verified geometry ${JSON.stringify({ case: fixture.name, initial, dragged })}`);
+        } else {
+          inside(divider);
+          inside(`${first} >> text:Sidebar`, inside(first));
+          inside(`${second} >> text:Content`, inside(second));
+        }
       } else {
         const trigger = `${root} >> role:button[Toggle Sidebar]`;
         await app.waitFor(trigger);
@@ -418,10 +427,16 @@ for (const [index, fixture] of cases.entries()) {
           await app.press(trigger);
           await app.waitFor(history);
           await app.wait(settleMs);
-          const panel = inside(`${sidebar} >> id:sheet-panel`);
-          expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
-          expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
-          inside(history, panel);
+          if (fixture.platform === "android") {
+            expect(app.accessibility(trigger)?.expanded).toBe(true);
+            const modal = measureAndroidSidebarSheet(app, sidebar, viewport);
+            console.log(`Android Sidebar verified geometry ${JSON.stringify({ case: fixture.name, modal })}`);
+          } else {
+            const panel = inside(`${sidebar} >> id:sheet-panel`);
+            expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
+            expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
+            inside(history, panel);
+          }
         }
       }
       await app.screenshot(fixture.output);

@@ -90,3 +90,75 @@ export function androidDetailIsInsideClips(app: DetailApp, root: string, state: 
   console.log(`Android detail clip proof ${JSON.stringify({ root, target, bounds, clips })}`);
   return true;
 }
+
+type ResponsiveApp = Pick<Awaited<ReturnType<typeof open>>, "layout" | "shows">;
+
+export function measureAndroidResizable(app: ResponsiveApp, root: string, viewport: DetailBounds) {
+  const inside = (selector: string, container: DetailBounds) => {
+    const bounds = app.layout(selector);
+    if (!bounds || !containsDetailBounds(container, bounds)
+      || (bounds.clipped && !hasF32IntersectionRounding(bounds.x, bounds.width)
+        && !hasF32IntersectionRounding(bounds.y, bounds.height))) {
+      throw new Error(`Android Resizable bounds outside their measured parent: ${JSON.stringify({ selector, bounds, container })}`);
+    }
+    return bounds;
+  };
+  const frameSelector = `${root} >> id:baseline-resizable-frame`;
+  const groupSelector = `${frameSelector} >> id:resizable-group`;
+  const leftSelector = `${groupSelector} >> id:resizable-panel >> nth=0`;
+  const rightSelector = `${groupSelector} >> id:resizable-panel >> nth=1`;
+  const dividerSelector = `${groupSelector} >> role:adjustable[Resize sidebar and content]`;
+  const frame = inside(frameSelector, viewport);
+  const group = inside(groupSelector, frame);
+  const left = inside(leftSelector, group);
+  const right = inside(rightSelector, group);
+  const divider = inside(dividerSelector, group);
+  const gripSelector = `${dividerSelector} >> id:resizable-grip`;
+  const grip = inside(gripSelector, divider);
+  // The structural panels span the inner frame's curved corners. The
+  // actual painted content must fit inside the rounded, 1pt-bordered clip.
+  const leaves = [
+    [gripSelector, grip],
+    [`${leftSelector} >> text:Sidebar`, inside(`${leftSelector} >> text:Sidebar`, left)],
+    [`${rightSelector} >> text:Content`, inside(`${rightSelector} >> text:Content`, right)],
+  ] as const;
+  if (leaves.some(([selector, bounds]) => !app.shows(selector) || !withinRoundedDetail(bounds, frame, 8, 1))) {
+    throw new Error(`Android Resizable content clipped by the rounded frame: ${JSON.stringify({ frame, leaves })}`);
+  }
+  return { left, right, grip };
+}
+
+export function measureAndroidSidebarSheet(app: ResponsiveApp, dialogSelector: string, viewport: DetailBounds) {
+  const insideModal = (selector: string, container: DetailBounds) => {
+    const bounds = app.layout(selector);
+    // Native Android ModalHost places this subtree in its own dialog window.
+    // layout().clipped also intersects the unrelated invoking preview frame.
+    // shows() uses the modal boundary, and the nested boxes below prove that
+    // the panel and the landmarks fit in their real dialog/scroll viewport.
+    if (!bounds || !containsDetailBounds(container, bounds) || !app.shows(selector)) {
+      throw new Error(`Android Sidebar content outside its native window: ${JSON.stringify({ selector, bounds, container })}`);
+    }
+    return bounds;
+  };
+  const panelSelector = `${dialogSelector} >> id:sheet-panel`;
+  const surfaceSelector = `${panelSelector} >> id:sidebar-panel`;
+  const scrollSelector = `${surfaceSelector} >> id:sidebar-content`;
+  const dialog = insideModal(dialogSelector, viewport);
+  const panel = insideModal(panelSelector, dialog);
+  const surface = insideModal(surfaceSelector, panel);
+  const scroll = insideModal(scrollSelector, surface);
+  const history = insideModal(`${scrollSelector} >> role:button[History]`, scroll);
+  const header = insideModal(`${surfaceSelector} >> id:sidebar-team-switcher`, surface);
+  const footer = insideModal(`${surfaceSelector} >> role:button[shadcn]`, surface);
+  if (dialog.x !== viewport.x || dialog.y !== viewport.y || dialog.width !== viewport.width
+    || dialog.height >= viewport.height || panel.x !== dialog.x || panel.y !== dialog.y
+    || panel.height !== dialog.height || panel.width !== Math.min(288, dialog.width)
+    || surface.x !== panel.x || surface.y !== panel.y
+    || surface.width !== panel.width || surface.height !== panel.height
+    || detailRect(header).bottom > scroll.y || detailRect(scroll).bottom > footer.y) {
+    throw new Error(`Android Sidebar panel does not fill its measured dialog and show both landmarks: ${JSON.stringify({
+      viewport, dialog, panel, surface, header, scroll, history, footer,
+    })}`);
+  }
+  return { dialog, panel, surface, scroll, history, header, footer };
+}
