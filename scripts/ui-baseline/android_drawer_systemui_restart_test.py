@@ -49,6 +49,49 @@ class DispatchTest(unittest.TestCase):
                         CANARY.authorize(CANARY.DEVICE, environment)
 
 
+class AvdMetadataTest(unittest.TestCase):
+    DEVICE = b"hw.device.name=pixel_6"
+    IMAGE = b"image.sysdir.1=system-images/android-35/google_apis/x86_64/"
+
+    def test_sdk_and_emulator_written_ini(self):
+        for separator in (b"=", b" = "):
+            fields = (self.DEVICE, self.IMAGE, b"abi.type=x86_64", b"tag.id=google_apis")
+            config = b"\n".join(line.replace(b"=", separator) for line in fields)
+            records = []
+            CANARY.avd_provenance(config, records.append)
+            self.assertIn(repr(config.splitlines()[0]), records[0])
+            self.assertIn(repr(config.splitlines()[1]), records[1])
+
+    def test_action_log_escapes_workflow_delimiters(self):
+        records = []
+        with self.assertRaises(ValueError):
+            CANARY.avd_provenance(self.DEVICE + b"\nimage.sysdir.1 = ::warning::##[error]", records.append)
+        self.assertIn(r"\x3a\x3awarning\x3a\x3a\x23\x23[error]", records[1])
+        self.assertNotIn(":", records[1])
+        self.assertNotIn("#", records[1])
+
+    def test_no_relaxed_profile_path_or_duplicates(self):
+        for config in (self.DEVICE + b"\n" + self.DEVICE + b"\n" + self.IMAGE,
+                       self.DEVICE + b"\n" + self.IMAGE + b"\n" + self.IMAGE,
+                       self.DEVICE + b"a\n" + self.IMAGE,
+                       self.DEVICE + b"\n" + self.IMAGE.replace(b"android-35", b"android-36"),
+                       self.DEVICE + b"\n" + self.IMAGE.replace(b"google_apis", b"google_apis_playstore"),
+                       self.DEVICE + b"\n" + self.IMAGE.replace(b"x86_64", b"arm64-v8a"),
+                       self.DEVICE + b"\n" + self.IMAGE.replace(b"=system", b"=/system"),
+                       self.DEVICE + b"\n" + self.IMAGE.replace(b"=system", b"=../system"),
+                       self.DEVICE + b"\n" + self.IMAGE.replace(b"=", b"\t=\t"),
+                       self.DEVICE + b"\n" + self.IMAGE + b" ",
+                       self.DEVICE + b"\n" + self.IMAGE + b"\nimage.sysdir.2 = /unexpected",
+                       self.DEVICE + b"\n" + self.IMAGE + b"\nabi.type = arm64-v8a",
+                       self.DEVICE + b"\n" + self.IMAGE + b"\ntag.id = google_apis_playstore",
+                       self.DEVICE):
+            records = []
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                CANARY.avd_provenance(config, records.append)
+            # The selected fields, including any missing or conflicting rows, are retained.
+            self.assertEqual(len(records), len(CANARY.AVD_PROPERTIES))
+
+
 class RestartTest(unittest.TestCase):
     def diagnostic(self):
         diagnostic = Mock(spec=CANARY.Diagnostic)

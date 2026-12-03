@@ -28,6 +28,7 @@ CACHE = re.compile(rb"(?m)^[ \t]*CacheKey\(rotation=0, displaySize=Rect\(0, 0 - 
 SATELLITE = re.compile(rb"Updating carrier text\. shouldActuallyShow=(true|false) connectionState=")
 BOOT = re.compile(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 DIR = Path(__file__).resolve().parent
+AVD_PROPERTIES = (b"hw.device.name", b"image.sysdir.1", b"image.sysdir.2", b"abi.type", b"tag.id")
 
 
 def require(condition, reason):
@@ -39,6 +40,38 @@ def setting(receipt, name):
     values = re.findall(rf"(?m)^{re.escape(name)}=(.*)$", receipt)
     require(len(values) == 1, f"Missing or ambiguous preflight field: {name}")
     return values[0]
+
+
+def avd_provenance(data, record):
+    selected = {key: [] for key in AVD_PROPERTIES}
+    for line in data.splitlines():
+        key, separator, _ = line.partition(b"=")
+        key = key.strip(b" \t")
+        if separator and key in selected:
+            selected[key].append(line)
+
+    for key, lines in selected.items():
+        # Preserve the spelling around '=' without exposing the remaining AVD config.
+        raw = repr([line[:256] for line in lines[:3]]).replace(":", r"\x3a").replace("#", r"\x23")
+        record(f"AVD property {key.decode()} count={len(lines)} raw={raw}")
+
+    expected = {
+        b"hw.device.name": b"pixel_6",
+        b"image.sysdir.1": b"system-images/android-35/google_apis/x86_64/",
+    }
+    def matches(key, value):
+        # avdmanager emits 'key=value'; emulator first-boot writes 'key = value'.
+        lines = selected[key]
+        return len(lines) == 1 and lines[0] in (key + b"=" + value, key + b" = " + value)
+
+    for key, value in expected.items():
+        require(matches(key, value),
+                f"Dedicated AVD has unexpected {key.decode()} for the Pixel 6 Google API 35 image")
+
+    corroboration = {b"image.sysdir.2": b"", b"abi.type": b"x86_64", b"tag.id": b"google_apis"}
+    for key, value in corroboration.items():
+        require(not selected[key] or matches(key, value),
+                f"Dedicated AVD has conflicting {key.decode()} for the Pixel 6 Google API 35 image")
 
 
 def process_start(data):
@@ -187,9 +220,11 @@ class Diagnostic:
         require(Path(os.environ["ANDROID_AVD_HOME"]).resolve(strict=True) == avd_home
                 and not avd_home.is_symlink(), "Unexpected mutable AVD directory")
         config = (avd_home / "nsh-baseline.avd" / "config.ini").read_bytes()
-        require(b"hw.device.name=pixel_6" in config.splitlines()
-                and b"image.sysdir.1=system-images/android-35/google_apis/x86_64/" in config.splitlines(),
-                "Dedicated AVD does not use the requested Pixel 6 Google API 35 image")
+        avd_provenance(config, self.record_avd_property)
+
+    def record_avd_property(self, message):
+        self.record(message)
+        print(message, flush=True)
 
     def process(self, allow_absent=False):
         pid = self.shell("pidof", PACKAGE, allow_absent=allow_absent)
