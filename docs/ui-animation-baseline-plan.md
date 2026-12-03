@@ -1,10 +1,10 @@
 # UI 与动画基准对齐计划
 
-更新于 2026-12-02。覆盖 Linux、Windows、Android、iOS，以及 Web 的桌面和手机视口。对照 Compose Foundation 的用例定义、采集证据和验收流程。各平台使用自己的已审核基准，跨平台核对逻辑尺寸、布局、状态、输入行为和动画过程。 [Compose Foundation 验收 SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md)
+更新于 2026-12-03。覆盖 Linux、Windows、Android、iOS，以及 Web 的桌面和手机视口。对照 Compose Foundation 的用例定义、采集证据和验收流程。各平台使用自己的已审核基准，跨平台核对逻辑尺寸、布局、状态、输入行为和动画过程。 [Compose Foundation 验收 SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md)
 
 ## 当前进度
 
-下表统计基准仓库提交 `215a426` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态、32 张独立 Web 表单原图和 12 张独立 Web 浮层原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
+下表统计基准仓库提交 `215a426` 中已发布的 NSH 原图。独立夹具包含五端 Dropdown Menu、四端 Button 按住态、32 张独立 Web 表单原图和 12 张独立 Web 浮层原图。shadcn 对照包括两张 Dropdown Menu 和六张表单参考。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/215a426/Index.md) · [Button 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/b36cf70/fixtures/button/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/4cf1c70/animations/Index.md) · [Dropdown Menu 夹具](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md) · [表单夹具](https://github.com/csdog/nsh-foundation-baselines/blob/c3ff037/fixtures/form-states/Index.md)
 
 | 平台 | 静态矩阵 | 独立夹具 | 动画帧 | 已发布的动画场景 |
 | --- | ---: | ---: | ---: | --- |
@@ -627,6 +627,6 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | Web 浮层发布后复验 | 使用已合并源码和基准再次双拍。24 张完整 PNG 与已发布的 12 张基准逐字节一致。实际浏览器为 Chromium 151.0.7922.34，原始归档 SHA-256 已复核 | `d28c2e9` / `215a426` | [发布后原档](https://github.com/csdog/nsh-foundation/actions/runs/46999856732/artifacts/15670245770) |
 | 2026-12-03 | P4 Native Shell 0.8.0 复核 | 发布源码仍由测试命令推进应用的定时器和 RAF。GTK 仍使用 GDK 帧时间，Win32 仍使用单调实时。新 attach 入口可以驱动已经打开的窗口，原生帧时钟保持原有实现。保留当前 0.7.0 依赖和实录门槛，本次只复核发布源码 | `9a8afff` | [测试说明](https://github.com/longbridge/nsh/blob/9a8afffa70042b74600217e0862ae7e364635e61/website/docs/testing-and-trace.md#L649-L677) · [Linux 帧时钟](https://github.com/longbridge/nsh/blob/9a8afffa70042b74600217e0862ae7e364635e61/crates/nsh-platform-linux/src/surface.rs#L760-L777) · [Windows 采帧](https://github.com/longbridge/nsh/blob/9a8afffa70042b74600217e0862ae7e364635e61/crates/nsh-platform-windows/src/surface.rs#L1430-L1459) |
 | 2026-12-03 | Android Drawer 固定屏幕两轮复核 | 双轮三项原生用例和完整窗口验收通过。起点与稳定端点的六对完整 PNG 逐字节一致。移动两组各有三至四张原始 MP4 帧位于已证明时窗。三张按住的整屏 PNG 差异仅在 128 像素状态栏内，主要为 Wi-Fi 图标，保留两轮原图，按住视觉基准待验收 | `3dd3f47` / `75de1d7` | [首轮原档](https://github.com/csdog/nsh-foundation/actions/runs/46996792464/artifacts/15668851623) · [复拍原档](https://github.com/csdog/nsh-foundation/actions/runs/46999804632/artifacts/15670481645) |
-| 2026-12-03 | Switch 源码门禁 Android 专项 | Android 首轮七个实际用例均通过。已有 Sheet 入场缺少中间帧，保留失败原档。专项复验使用完全相同的冻结合并候选、基准和门槛。四端独立 Switch 状态原图及两轮输入证据已通过复核，等待源码合并 | `b294644`、`a0b50a4` / `c3ff037` | [首轮 Android 原档](https://github.com/csdog/nsh-foundation/actions/runs/46998963783/artifacts/15671035910) · [Android 原门槛复验](https://github.com/csdog/nsh-foundation/actions/runs/47002538029) |
+| 2026-12-03 | Switch 源码门禁 Android 专项 | Android 首轮七个实际用例均通过。已有 Sheet 入场缺少中间帧，保留失败原档。专项复验使用完全相同的冻结合并候选、基准和门槛。四端独立 Switch 状态原图及两轮输入证据已通过复核，等待源码合并 | `b294644`、`a0b50a4` / `c3ff037` | [首轮 Android 原档](https://github.com/csdog/nsh-foundation/actions/runs/46998963783/artifacts/15671035910) · [Android 动画原门槛复验](https://github.com/csdog/nsh-foundation/actions/runs/47003031225) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
