@@ -1,0 +1,26 @@
+import { colorScheme, host, mount, setColorScheme, View } from "nsh";
+import { GalleryVariant, KbdExample, SeparatorExample } from "nsh-foundation/native";
+
+const examples = {
+  "alert-destructive": () => <GalleryVariant variant="variant_alert_destructive" />,
+  "badge-variants": () => <GalleryVariant variant="variant_badge_variants" />,
+  "breadcrumb-basic": () => <GalleryVariant variant="variant_breadcrumb_basic" />,
+  "card-small": () => <GalleryVariant variant="variant_card_small" />,
+  "kbd-demo": () => <KbdExample />,
+  "separator-demo": () => <SeparatorExample />,
+};
+
+const state = host.params.state as keyof typeof examples;
+const theme = host.params.theme;
+if (!Object.hasOwn(examples, state) || (theme !== "light" && theme !== "dark")) {
+  throw new Error("Select a known component fixture and an explicit light or dark theme");
+}
+const Example = examples[state];
+setColorScheme(theme);
+mount(() => (
+  <View class="flex-1 items-center justify-center bg-background p-4 text-foreground"
+    testID={`visual-details-${state}-${colorScheme()}`}>
+    <View class="absolute left-4 top-4 h-4 w-4" testID="visual-details-pointer-corner" />
+    <Example />
+  </View>
+));

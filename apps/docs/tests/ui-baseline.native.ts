@@ -4,6 +4,20 @@ import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from 
 const formCanvas = { width: 384, height: 480 };
 const intersectionEpsilon = 0.001;
 
+const componentDetails: Readonly<Record<string, readonly string[]>> = {
+  "alert-destructive": ["text:Payment failed",
+    "text:Your payment could not be processed. Please check your payment method and try again."],
+  "badge-variants": ["text:Default", "text:Secondary", "text:Destructive", "text:Outline", "text:Ghost"],
+  "breadcrumb-basic": ["text:Home", "text:Components", "text:Breadcrumb"],
+  "card-small": ["id:card-small", "text:Scheduled reports", "text:Weekly snapshots. No more manual exports.",
+    "text:Choose a schedule (daily, or weekly).", "text:Send to channels or specific teammates.",
+    "text:Include charts, tables, and key metrics.", "role:button[Set up scheduled reports]",
+    "role:button[See what's new]"],
+  "kbd-demo": ["text:⌘", "text:⇧", "text:⌥", "text:⌃", "text:Ctrl", "text:+", "text:B"],
+  "separator-demo": ["text:shadcn/ui", "text:The Foundation for your Design System", "id:separator-horizontal",
+    "text:A set of beautifully designed components that you can customize, extend, and build on."],
+};
+
 function hasF32IntersectionRounding(origin: number, size: number) {
   const reconstructed = Math.fround(Math.fround(origin + size) - origin);
   return reconstructed !== size && Math.abs(reconstructed - size) <= intersectionEpsilon;
@@ -48,6 +62,7 @@ for (const [index, fixture] of cases.entries()) {
     const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
       : standaloneTooltip ? "tooltip" : standaloneAlertDialog ? "alert-dialog"
       : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : newOverlay;
+    const detailTargets = componentDetails[fixture.state];
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
@@ -71,12 +86,13 @@ for (const [index, fixture] of cases.entries()) {
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
       "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
-      || accordionFixture
+      || accordionFixture || detailTargets !== undefined
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : accordionFixture ? "../apps/docs/tests/ui-visual-accordion.tsx"
+      : detailTargets ? "../apps/docs/tests/ui-visual-component-details.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
@@ -92,20 +108,48 @@ for (const [index, fixture] of cases.entries()) {
       console.log(`Android Combobox trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
     }
     const app = await open(entry, {
-      ...((formState || overlayScenario || accordionFixture) && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario || accordionFixture || detailTargets) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
         || nestedCarouselMotion || drawerCancel)
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
-        host: { params: { theme: fixture.theme, ...(formState ? { state: fixture.state } : {}),
+        host: { params: { theme: fixture.theme, ...(formState || detailTargets ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
+    if (detailTargets) {
+      const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
+      await app.waitFor(root);
+      if (!fixture.mobile) await app.hover(`${root} >> id:visual-details-pointer-corner`);
+      const selectors = detailTargets.map((target) => `${root} >> ${target}`);
+      for (const selector of selectors) await app.waitFor(selector);
+      await app.wait(settleMs);
+
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)
+        || (!fixture.mobile && (Math.abs(viewport.width - formCanvas.width) > 0.5
+          || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
+        throw new Error(`Invalid component fixture viewport: ${JSON.stringify(viewport)}`);
+      }
+      for (const selector of selectors) {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
+          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
+          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
+          throw new Error(`Expected ${selector} fully visible in the component fixture: ${JSON.stringify({ bounds, viewport })}`);
+        }
+      }
+      await app.screenshot(fixture.output);
+      return;
+    }
     if (accordionFixture) {
       const root = `id:accordion-fixture-viewport-${fixture.theme}`;
       const subject = `${root} >> id:accordion-fixture`;
