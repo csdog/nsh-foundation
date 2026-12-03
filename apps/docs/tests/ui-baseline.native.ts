@@ -28,6 +28,50 @@ const drawerArchiveStatus = (name: string) => fetch(`asset:/.nsh/ui-motion-archi
 
 for (const [index, fixture] of cases.entries()) {
   test(fixture.name, async () => {
+    if (fixture.state === "sheet-diagnostic-ordinary") {
+      if (fixture.platform !== "android" || !fixture.motion || fixture.theme !== "light") {
+        throw new Error("Expected the isolated Android ordinary Sheet diagnostic");
+      }
+      const app = await open("../apps/docs/tests/ui-baseline-sheet-ordinary.tsx", {
+        ...windowSize, reducedMotion: false, locale: "en-US",
+      });
+      const frame = (name: string) => app.screenshot(fixture.output.replace(/settled\.png$/, `${name}.png`));
+      const status = async (expected: string, milliseconds: number) => {
+        const uri = `asset:/.nsh/ui-motion-recorder-${fixture.name}.txt`;
+        const deadline = Date.now() + milliseconds;
+        while (Date.now() < deadline) {
+          const value = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+          if (value === expected) return;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error(`Android ordinary Sheet recorder did not reach ${expected}`);
+      };
+      const trigger = "id:sheet-diagnostic-trigger";
+      await app.waitFor(trigger);
+      const viewport = app.layout("id:sheet-diagnostic-viewport");
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0) {
+        throw new Error("Android ordinary Sheet viewport is unavailable");
+      }
+      for (const name of ["cadence", "marker"]) {
+        const bounds = app.layout(`id:sheet-diagnostic-${name}`);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0) {
+          throw new Error(`Android ordinary Sheet ${name} is unavailable`);
+        }
+        const geometry = [bounds.x, bounds.y, bounds.width, bounds.height, viewport.width, viewport.height];
+        await frame(`${name}_${geometry.map((point) => Math.round(1000 * point)).join("_")}`);
+      }
+      await frame("ready");
+      await status("transport-ready", 18000);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await frame("before");
+      await app.press(trigger);
+      await app.waitFor("text:Cycle completed after panel layout");
+      await app.waitFor("id:sheet-panel", { state: "gone" });
+      await app.waitFor("role:dialog[Edit profile]", { state: "gone" });
+      await frame("settled");
+      await status("recording-archived", 38000);
+      return;
+    }
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
     const mobileSheetClose = fixture.state === "sheet-close-mobile-motion";

@@ -40,7 +40,7 @@ jobs:
   baseline:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
-    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
+    timeout-minutes: ${{ (inputs.platform == 'windows' || (inputs.platform == 'android' && inputs.mode == 'motion' && inputs.case == 'sheet-diagnostic-ordinary')) && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
@@ -370,13 +370,14 @@ jobs:
           python scripts/ui-baseline/run.py "${args[@]}"
       - name: Capture motion evidence
         if: inputs.mode == 'motion'
-        timeout-minutes: ${{ inputs.platform == 'ios' && 60 || inputs.platform == 'windows' && 75 || 45 }}
+        timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' || (inputs.platform == 'android' && inputs.case == 'sheet-diagnostic-ordinary')) && 60 || 45 }}
         shell: bash
         working-directory: source
         env:
           BASELINE_PLATFORM: ${{ inputs.platform }}
           MOTION_CASE: ${{ inputs.case }}
           MOTION_REQUEST_MODE: ${{ github.event.inputs.mode }}
+          MOTION_REQUEST_CASE: ${{ github.event.inputs.case }}
           MOTION_REQUEST_BASELINE: ${{ github.event.inputs.baseline_revision }}
           MOTION_RESOLVED_BASELINE: ${{ inputs.baseline_revision }}
           MOTION_DEVICE: ${{ inputs.device }}
@@ -417,6 +418,17 @@ jobs:
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
+              if [[ "$MOTION_CASE" == sheet-diagnostic-ordinary ]]; then
+                if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                      "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/ui-baseline.yml@$GITHUB_REF" ||
+                      "$MOTION_REQUEST_MODE" != motion || "$MOTION_REQUEST_CASE" != sheet-diagnostic-ordinary ||
+                      -n "$MOTION_DEVICE" || "$MOTION_SOURCE" != "$GITHUB_SHA" || "$MOTION_REQUEST_BASELINE" != "$BASELINE_SHA" ]]; then
+                  echo '::error::The ordinary Android Sheet diagnostic requires the exact managed dispatch.'
+                  exit 1
+                fi
+                exec python -B scripts/ui-baseline/android_sheet_ordinary.py \
+                  --source "$MOTION_SOURCE" --baseline "$BASELINE_SHA" --output target/ui-motion/android
+              fi
               if [[ -n "$ANDROID_SHEET_CLOSE_TRIAL" ]]; then
                 if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
                       "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/animation-baselines.yml@$GITHUB_REF" ||

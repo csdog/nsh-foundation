@@ -139,6 +139,16 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the ordinary Android Sheet diagnostic dispatch
+        if: inputs.case == 'sheet-diagnostic-ordinary'
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$CASE" != sheet-diagnostic-ordinary ||
+                "$PLATFORM" != android || "$MODE" != motion || -n "$DEVICE" || -n "$COMPONENT" ||
+                "$SOURCE_SHA" != "$GITHUB_SHA" || ! "$BASELINE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Use the exact ordinary Android Sheet motion case with a full approved revision.'
+            exit 1
+          fi
       - name: Validate the Android Drawer diagnostic dispatch before planning
         shell: bash
         run: |
