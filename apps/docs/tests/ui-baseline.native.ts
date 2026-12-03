@@ -43,8 +43,10 @@ for (const [index, fixture] of cases.entries()) {
     const showInputFocus = fixture.state === "input-focused";
     const basicInput = fixture.state === "input-empty" || showInputFocus;
     const linuxBasicInput = fixture.platform === "linux" && basicInput;
-    const formState = basicInput || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
-      "select-focused", "select-touch-open", "select-placeholder", "switch-focus", "switch-disabled"].includes(fixture.state);
+    const mobileInputFocusRing = fixture.state === "input-keyboard-focus-ring";
+    const formState = basicInput || mobileInputFocusRing || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
+      "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
+      "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
@@ -511,6 +513,42 @@ for (const [index, fixture] of cases.entries()) {
         for (const selector of selectors) assertVisible(selector);
         await app.screenshot(fixture.output);
       };
+      if (mobileInputFocusRing) {
+        const control = `${root} >> label:Text`;
+        const focusRoot = `${root}-focused`;
+        const focused = `${focusRoot} >> label:Text`;
+        await app.waitFor(control);
+        await app.wait(settleMs);
+        if (app.layout(focusRoot)) throw new Error("Expected the mobile Input to start without focus");
+        expect(app.value(control)).toBe("");
+        const initial = assertVisible(control);
+        const geometry = [viewport.x, viewport.y, initial.x - viewport.x, initial.y - viewport.y,
+          initial.width, initial.height, viewport.width, viewport.height];
+        const dimensions = geometry.map((point) => point.toFixed(4)).join("_");
+        await app.screenshot(fixture.output.replace(/\.png$/, `-neutral_${dimensions}.png`));
+        await app.keyboard.press("tab");
+        await app.waitFor(focused);
+        await app.wait(settleMs);
+        const current = assertVisible(focused);
+        const currentViewport = assertVisible(focusRoot);
+        for (const key of ["x", "y", "width", "height"] as const) {
+          if (Math.abs(initial[key] - current[key]) > 0.5 || Math.abs(viewport[key] - currentViewport[key]) > 0.5) {
+            throw new Error("Expected the same mobile Input and viewport geometry after Tab");
+          }
+        }
+        console.log(`Standalone mobile Input geometry ${JSON.stringify({
+          theme: fixture.theme, viewport, initial, focusedViewport: currentViewport, focused: current,
+        })}`);
+        expect(app.value(focused)).toBe("");
+        await app.screenshot(fixture.output);
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        expect(app.value(focused)).toBe("");
+        await app.screenshot(fixture.output.replace(/\.png$/, "-held.png"));
+        await app.keyboard.press("7");
+        await app.waitUntil(() => app.value(focused) === "7");
+        await app.screenshot(fixture.output.replace(/\.png$/, "-typed.png"));
+        return;
+      }
       if (basicInput) {
         const control = `${root} >> label:Text`;
         const neutral = linuxBasicInput ? linuxNeutral : control;
@@ -699,13 +737,40 @@ for (const [index, fixture] of cases.entries()) {
         await screenshot(email, help);
         return;
       }
-      const trigger = `${root} >> role:combobox[Fruit]`;
+      const disabledSelect = fixture.state === "select-disabled";
+      const trigger = `${root} >> role:combobox[${disabledSelect ? "Disabled fruit" : "Fruit"}]`;
       const list = "role:listbox";
       const apple = `${list} >> role:option[Apple]`;
       const banana = `${list} >> role:option[Banana]`;
       await app.waitFor(trigger);
       expect(app.accessibility(trigger)?.value).toBe("Select a fruit");
       expect(app.accessibility(trigger)?.expanded).toBe(false);
+      if (disabledSelect) {
+        expect(app.enabled(trigger)).toBe(false);
+        expect(app.accessibility(trigger)?.disabled).toBe(true);
+        await expect(app.press(trigger)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+        // A stationary drag supplies pointer input without the press helper's disabled precheck.
+        await app.drag(trigger, { x: 0, y: 0 });
+        await app.waitFor(list, { state: "gone" });
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        expect(app.accessibility(trigger)?.value).toBe("Select a fruit");
+        await screenshot(trigger);
+        return;
+      }
+      if (fixture.state === "select-invalid") {
+        const feedback = `${root} >> text:Please select a fruit.`;
+        await app.waitFor(feedback);
+        expect(app.enabled(trigger)).toBe(true);
+        await screenshot(trigger, feedback);
+        await app.press(trigger);
+        await app.waitFor(banana);
+        expect(app.accessibility(trigger)?.expanded).toBe(true);
+        await app.press(banana);
+        await app.waitFor(list, { state: "gone" });
+        expect(app.accessibility(trigger)?.expanded).toBe(false);
+        expect(app.accessibility(trigger)?.value).toBe("Banana");
+        return;
+      }
       if (fixture.state === "select-focused") {
         await app.keyboard.press("tab");
         expect(app.accessibility(trigger)?.expanded).toBe(false);

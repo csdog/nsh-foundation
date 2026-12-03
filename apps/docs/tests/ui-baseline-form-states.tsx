@@ -5,7 +5,7 @@ function FormStates() {
   const state = host.params.state;
   const basicInput = state === "input-empty" || state === "input-focused";
   const linuxInput = basicInput && host.params.linuxInput === "true";
-  const observeFocus = !linuxInput && (basicInput || state === "select-placeholder" || state === "switch-focus"
+  const observeFocus = !linuxInput && (basicInput || state === "input-keyboard-focus-ring" || state === "select-placeholder" || state === "switch-focus"
     || state === "checkbox-unchecked");
   const focused = signal(false);
   const parked = signal(false);
@@ -13,9 +13,12 @@ function FormStates() {
     : state === "checkbox-unchecked" ? <CheckboxExample />
     : state === "checkbox-disabled" ? <GalleryVariant variant="variant_checkbox_disabled" />
     : state === "input-disabled" ? <GalleryVariant variant="variant_input_disabled" />
+    : state === "input-keyboard-focus-ring" ? <GalleryVariant variant="baseline_input_mobile_focus" />
     : basicInput ? <GalleryVariant variant="variant_input_basic" />
     : state === "switch-focus" ? <GalleryVariant variant="variant_switch_switch_demo" />
     : state === "switch-disabled" ? <GalleryVariant variant="variant_switch_disabled" />
+    : state === "select-disabled" ? <GalleryVariant variant="variant_select_disabled" />
+    : state === "select-invalid" ? <GalleryVariant variant="variant_select_invalid" />
     : state === "select-focused" || state === "select-touch-open" || state === "select-placeholder" ? <SelectExample />
     : undefined;
   if (!example) throw new Error(`Unknown form fixture state: ${String(state)}`);

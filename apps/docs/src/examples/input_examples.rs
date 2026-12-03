@@ -64,6 +64,10 @@ pub fn basic() -> impl IntoElement {
     narrow(entry("Text", "Enter text"))
 }
 
+pub(crate) fn mobile_focus_baseline() -> impl IntoElement {
+    narrow(entry("Text", "Enter text").caret(false))
+}
+
 pub fn field() -> impl IntoElement {
     narrow(labeled(
         FieldLabel::new("Username"),

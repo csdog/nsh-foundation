@@ -21,6 +21,7 @@ import subprocess
 import tarfile
 from threading import Thread
 import traceback
+from xml.etree import ElementTree
 
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
@@ -643,7 +644,81 @@ def require_input_caret(raw, theme, paths, *, platform=None):
             raise ValueError("No narrow painted Input caret in the focused original")
 
 
-def evaluate(output, captures, references, mode, platform):
+def require_mobile_input_focus_ring(raw, paths, *, platform):
+    neutrals = list(raw.parent.glob(f"{raw.stem}-neutral_*.png"))
+    if len(neutrals) != 1:
+        raise ValueError("Expected one original neutral mobile Input frame with measured bounds")
+    neutral, = neutrals
+    held = raw.with_name(f"{raw.stem}-held.png")
+    typed = raw.with_name(f"{raw.stem}-typed.png")
+    paths.update({f"{raw.parent.name}-neutral": neutral, f"{raw.parent.name}-held": held,
+                  f"{raw.parent.name}-typed": typed})
+    geometry = neutral.stem.removeprefix(f"{raw.stem}-neutral_").split("_")
+    if len(geometry) != 8 or any(not re.fullmatch(r"-?\d+\.\d{4}", value) for value in geometry):
+        raise ValueError("Mobile Input focus proof has no valid measured geometry")
+    origin_x, origin_y, x, y, w, h, viewport_w, viewport_h = map(float, geometry)
+    if abs(origin_x) > 0.01 or abs(origin_y) > 0.01:
+        raise ValueError("Expected the mobile fixture viewport to start at the app window origin")
+    if min(w, h, viewport_w, viewport_h) <= 0 or x + w > viewport_w or y + h > viewport_h:
+        raise ValueError("Mobile Input focus proof is outside the measured viewport")
+
+    with Image.open(neutral) as reference, Image.open(raw) as focus, Image.open(held) as delayed, Image.open(typed) as confirm:
+        if any(image.format != "PNG" or image.size != focus.size for image in (reference, focus, delayed, confirm)):
+            raise ValueError("Expected native mobile Input originals with one geometry")
+        if focus.convert("RGBA").tobytes() != delayed.convert("RGBA").tobytes():
+            raise ValueError("The raw mobile Input focus image changed while held")
+        sx, sy = focus.width / viewport_w, focus.height / viewport_h
+        if abs(sx - sy) > 0.02 or (platform == "ios" and abs(sx - round(sx)) > 0.02):
+            raise ValueError("The measured mobile viewport does not match the original PNG")
+        left, top, right, bottom = round(x * sx), round(y * sy), round((x + w) * sx), round((y + h) * sy)
+        band = max(1, round(4 * sx))
+        if not (band <= left < right <= focus.width - band and band <= top < bottom <= focus.height - band):
+            raise ValueError("Measured Input focus ring does not fit inside the original PNG")
+
+        delta = ImageChops.difference(reference.convert("RGB"), focus.convert("RGB"))
+        extent = delta.getbbox()
+        inner_x, inner_y = round(8 * sx), round(6 * sy)
+        inner = (left + inner_x, top + inner_y, right - inner_x, bottom - inner_y)
+        if inner[0] >= inner[2] or inner[1] >= inner[3]:
+            raise ValueError("Measured mobile Input has no content area")
+        if (not extent or extent[0] < left - band or extent[1] < top - band
+                or extent[2] > right + band or extent[3] > bottom + band
+                or delta.crop(inner).getbbox()):
+            raise ValueError("Expected mobile focus to change the Input outline without moving content or painting a caret")
+        x0, x1 = left + (right - left) // 4, right - (right - left) // 4
+        y0, y1 = top + (bottom - top) // 4, bottom - (bottom - top) // 4
+        sides = ((x0, top - band, x1, top), (x0, bottom, x1, bottom + band),
+                 (left - band, y0, left, y1), (right, y0, right + band, y1))
+        luma = ImageChops.difference(reference.convert("L"), focus.convert("L"))
+        for side in sides:
+            strip = luma.crop(side)
+            if sum(strip.histogram()[9:]) < max(strip.width, strip.height):
+                raise ValueError("No visible focus ring along all four sides of the mobile Input")
+        typed_extent = ImageChops.difference(focus.convert("RGB"), confirm.convert("RGB")).getbbox()
+        if (not typed_extent or typed_extent[0] < inner[0] or typed_extent[1] < inner[1]
+                or typed_extent[2] > inner[2] or typed_extent[3] > inner[3]):
+            raise ValueError("Expected typed content to appear only inside the focused mobile Input")
+    return {"focus_outline": True, "empty_insertion_caret_visible": False, "typed_content_visible": True}
+
+
+def passing_select_invalid_cases(receipt, captures):
+    expected = {path.stem for case, _, _, path in captures if case.state == "select-invalid"}
+    if not expected:
+        return set()
+    try:
+        tests = ElementTree.parse(receipt).findall(".//testcase")
+    except (OSError, ElementTree.ParseError):
+        return set()
+    result = set()
+    for name in expected:
+        matches = [test for test in tests if test.get("name") == name]
+        if (len(matches) == 1 and not len(matches[0])
+                and matches[0].get("classname", "").replace("\\", "/") == ".nsh/ui-baseline-native.test.ts"):
+            result.add(name)
+    return result
+
+
+def evaluate(output, captures, references, mode, platform, *, native_select_passes=None):
     rows = []
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
@@ -655,6 +730,11 @@ def evaluate(output, captures, references, mode, platform):
             if (output / upstream).is_file():
                 paths.update(shadcn=output / upstream, source=output / source)
         try:
+            if case.state == "select-invalid" and platform != "web":
+                required_phases = ("actual", "repeat") if mode in ("review", "record") else ("actual",)
+                for phase in required_phases:
+                    if actual.stem not in (native_select_passes or {}).get(phase, ()):
+                        raise ValueError(f"Missing passing native Select interaction receipt for {phase}")
             for kind in ("actual", "expected", "repeat", "shadcn"):
                 path = paths.get(kind)
                 if path and path.is_file():
@@ -664,6 +744,10 @@ def evaluate(output, captures, references, mode, platform):
                 focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
                 if mode in ("review", "record"):
                     focus_evidence["repeat"] = require_input_caret(repeat, theme, paths, platform=platform)
+            if case.state == "input-keyboard-focus-ring":
+                focus_evidence["actual"] = require_mobile_input_focus_ring(actual, paths, platform=platform)
+                if mode in ("review", "record"):
+                    focus_evidence["repeat"] = require_mobile_input_focus_ring(repeat, paths, platform=platform)
             if not actual.is_file():
                 status, detail = "failed", "缺少本次截图"
             elif mode in ("review", "record") and not repeat.is_file():
@@ -690,7 +774,7 @@ def evaluate(output, captures, references, mode, platform):
             "name": actual.stem, "case": f"{case.component}/{case.variant}/{case.screenshot_state}", "profile": profile, "platform": platform,
             "theme": theme, "status": status, "detail": detail,
             "files": {kind: path.relative_to(output).as_posix() for kind, path in paths.items() if path.is_file()},
-            **({"focus_evidence": focus_evidence} if windows_focus else {}),
+            **({"focus_evidence": focus_evidence} if windows_focus or case.state == "input-keyboard-focus-ring" else {}),
         })
     return rows
 
@@ -780,7 +864,13 @@ def main():
     if args.mode in ("review", "record"):
         passes.append(("repeat", [(case, profile, theme, output / "repeat" / path.name)
                                   for case, profile, theme, path in captures]))
+    native_select_passes = {}
     for phase, capture_pass in passes:
+        select_receipt = None
+        if args.platform != "web" and any(case.state == "select-invalid" for case, _, _, _ in capture_pass):
+            select_receipt = output / f"native-select-{phase}.xml"
+            select_receipt.unlink(missing_ok=True)
+        junit = select_receipt.as_posix() if select_receipt is not None else None
         try:
             if args.platform == "web":
                 renderer = asyncio.run(capture_web(args.site.resolve(), capture_pass, output))
@@ -792,20 +882,23 @@ def main():
                     if args.platform == "windows" and focused:
                         regular = [item for item in capture_pass if item[0].state != "input-focused"]
                         if regular:
-                            capture_native(args.platform, regular, args.device, diagnostics=diagnostics)
+                            capture_native(args.platform, regular, args.device, diagnostics=diagnostics, junit=junit)
                         with steady_windows_caret() as previous:
                             diagnostics.write(f"Windows Input caret blink disabled (previous setting {previous})\n")
                             diagnostics.flush()
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
-                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics)
+                        capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
             issues.append(f"采集异常 · {phase} · {error}")
             if not any(path.is_file() for _, _, _, path in capture_pass):
                 break
-    rows = evaluate(output, captures, references, args.mode, args.platform)
+        finally:
+            if select_receipt is not None:
+                native_select_passes[phase] = passing_select_invalid_cases(select_receipt, capture_pass)
+    rows = evaluate(output, captures, references, args.mode, args.platform, native_select_passes=native_select_passes)
     if args.mode == "verify" and not args.case and not args.component and args.platform == "web":
         names = {path.name for _, _, _, path in captures}
         files = baseline_files(args, baseline_commit)
