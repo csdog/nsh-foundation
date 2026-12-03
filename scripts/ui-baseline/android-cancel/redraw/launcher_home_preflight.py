@@ -1,4 +1,4 @@
-"""Compare the right-hand SystemUI icons with demo Wi-Fi hidden and active."""
+"""Check for a Launcher MENU effect on the status bar with the right edge held stable."""
 
 import argparse
 from hashlib import sha256
@@ -9,18 +9,23 @@ import subprocess
 import time
 from xml.etree import ElementTree
 
-from PIL import Image
+from PIL import Image, ImageChops
 
-from launcher_home import DEVICE, Launcher, SIZE, WORKFLOW, launcher_has_popup, require
+from launcher_home import BOUNDS, DEVICE, LAUNCHER, MENU_ITEMS, Launcher, SIZE, WORKFLOW, launcher_has_popup, require
 
 
 REF = "refs/heads/baseline-android-drawer-launcher-home-preflight"
 PIN = "a933aaaefcc510b9ee745490034602bd27aee368312d50b3f9b7ee0f6de30b9c"
-# Right half of the unmodified bar from workflow 47035047632, artifact 15685434216, a197fd93….
-RIGHT_WITH_SATELLITE = "43458d9845e10ccfd889055c19fea34459d6ad5df378d8ff02cf0e186966ba6e"
+MAIN_LEFT_SHIFT = "8987ec4e0dce28f4e7e123007bd2dc8664d2a519579c4bcc1759c476ecd8c96b"
+APPROVED_RIGHT = "7444a22ec54dacb7a867cc30a7abc424987d5176027e46a258a868f17f3c9fa2"
 INSET = b"type=statusBars frame=[0,0][1080,128] visible=true"
 SERVICE = ("shell", "dumpsys", "-T", "2500", "activity", "service", "com.android.systemui/.SystemUIService")
-SATELLITE_TABLE = "DeviceBasedSatelliteTableLog"
+SYSTEMUI_ID = re.compile(rb"(?m)^SERVICE com\.android\.systemui/\.SystemUIService (\w+) pid=(\d+) user=0\r?$")
+SATELLITE_BUFFER = "DeviceBasedSatelliteInputLog"
+SATELLITE_EVENT = re.compile(
+    rb"(?m)^[ \t]*\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} I DeviceBasedSatelliteViewModel: "
+    rb"Updating carrier text\. shouldActuallyShow=(true|false) connectionState=\w+\r?$"
+)
 
 
 def bar_fingerprints(path):
@@ -32,27 +37,54 @@ def bar_fingerprints(path):
     return sha256(rows).hexdigest(), sha256(right).hexdigest()
 
 
-def satellite_visibility(dump):
-    start = b"SystemUI StateChangeTableSection START: " + SATELLITE_TABLE.encode()
-    end = b"SystemUI StateChangeTableSection END: " + SATELLITE_TABLE.encode()
-    require(dump.count(start) == dump.count(end) == 1, "Missing or ambiguous satellite model table")
-    _, _, section = dump.partition(start)
-    table, found_end, _ = section.partition(end)
-    require(found_end, "Satellite model table did not close after its start marker")
-    # An initial default alone does not attest a real visibility transition.
-    values = re.findall(rb"^[^|\r\n]+\|vm\.visible\|(true|false)\r?$", table, re.MULTILINE)
-    require(values, "Satellite model table did not record a visibility transition")
-    return values[-1] == b"true"
+def satellite_hidden(dump):
+    header = b"BUFFER " + SATELLITE_BUFFER.encode() + b":"
+    require(dump.count(header) == 1, "Missing or ambiguous Google satellite buffer")
+    satellite, boundary, _ = dump.partition(header)[2].partition(b"\n    WifiTableLog:")
+    require(boundary, "Missing Wi-Fi table after the Google satellite buffer")
+    states = SATELLITE_EVENT.findall(satellite)
+    return bool(states and states[-1] == b"false")
 
 
-class WifiProbe(Launcher):
-    def bare(self, focused):
-        hierarchy = self.adb(
+class PopupProbe(Launcher):
+    def hierarchy(self):
+        xml = self.adb(
             "shell", "-T", "set -e; f=$(mktemp /data/local/tmp/nsh-drawer-launcher.XXXXXXXX); "
             "trap 'rm -f -- \"$f\"' EXIT; uiautomator dump \"$f\" >&2; cat \"$f\"", timeout=14,
         )
-        require(not launcher_has_popup(hierarchy) and self.focus() == focused and self.boot() == self.started,
-                "The original bare Launcher focus or boot changed")
+        if not launcher_has_popup(xml):
+            return {}
+        bounds = {}
+        for node in ElementTree.fromstring(xml).iter("node"):
+            if node.get("package") != LAUNCHER or not (rect := BOUNDS.fullmatch(node.get("bounds", ""))):
+                continue
+            x, y, right, bottom = map(int, rect.groups())
+            if not (0 <= x < right <= SIZE[0] and 0 <= y < bottom <= SIZE[1]):
+                continue
+            for item in MENU_ITEMS & {node.get("text"), node.get("content-desc")}:
+                require(item not in bounds, f"Menu item has ambiguous live bounds: {item}")
+                bounds[item] = (x, y, right, bottom)
+        require(bounds.keys() == MENU_ITEMS, "Menu item bounds did not cover all three named options")
+        return bounds
+
+    def check_state(self, focused, *, popup):
+        bounds = self.hierarchy()
+        require(bool(bounds) == popup and self.focus() == focused and self.boot() == self.started,
+                "The expected Launcher hierarchy, window focus or emulator boot changed")
+        return bounds
+
+    def hide_demo_wifi_icon(self):
+        key = ("shell", "settings", "--user", "0")
+        hidden = self.adb(*key, "get", "secure", "icon_blacklist").strip()
+        if hidden == b"null":
+            defaults = self.adb("shell", "cmd", "overlay", "lookup", "--user", "0", "com.android.systemui",
+                                "com.android.systemui:array/config_statusBarIconsToExclude")
+            hidden = b",".join(defaults.splitlines())
+        require(re.fullmatch(rb"(?:[a-z0-9_]+(?:,[a-z0-9_]+)*)?", hidden), "Invalid SystemUI hidden icon slots")
+        if b"wifi" not in hidden.split(b","):
+            hidden = b",".join(filter(None, (hidden, b"wifi")))
+            self.adb(*key, "put", "secure", "icon_blacklist", hidden.decode("ascii"))
+        return hidden
 
     def settings_receipt(self):
         demo = self.adb(*SERVICE, "DemoModeController")
@@ -83,8 +115,7 @@ class WifiProbe(Launcher):
                 # Launcher.adb retains unsuccessful commands and partial output in the receipt.
                 continue
 
-    def observe(self, name, focused):
-        self.bare(focused)
+    def capture(self, name):
         started = time.monotonic_ns()
         path = self.output / f"{name}.png"
         raw = self.adb("exec-out", "screencap", "-p", record=False)
@@ -97,49 +128,68 @@ class WifiProbe(Launcher):
             self.adb(*SERVICE, "StatusBarInsetsProvider")
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             pass
-        dump = self.adb(*SERVICE, SATELLITE_TABLE, "DeviceBasedSatelliteInputLog", "WifiTableLog")
-        if name == "demo-wifi-hide":
-            self.record_status_bar_resources()
-        self.bare(focused)
-        return started, bar, right, dump
+        dump = self.adb(*SERVICE, SATELLITE_BUFFER, "WifiTableLog")
+        identity = SYSTEMUI_ID.findall(dump)
+        require(len(identity) == 1, "Missing or ambiguous SystemUI process identity")
+        return started, path, bar, right, satellite_hidden(dump), identity[0]
+
+    def observe(self, name, focused, hidden, *, popup, spacing):
+        bounds = self.check_state(focused, popup=popup)
+        first = self.capture(f"{name}-first")
+        require(self.check_state(focused, popup=popup) == bounds, "Launcher changed after the first screenshot")
+        time.sleep(spacing)
+        repeat = self.capture(f"{name}-repeat")
+        require(self.check_state(focused, popup=popup) == bounds, "Launcher changed after the repeated screenshot")
+        require(self.settings_receipt() == hidden, "Secure icon slots changed during this phase")
+        with self.receipt.open("a") as log:
+            print(f"{name} capture_spacing_ns={repeat[0] - first[0]} menu_bounds={bounds!r}", file=log)
+        require(repeat[0] - first[0] >= spacing * 1_000_000_000, "Original sample spacing is too short")
+        return bounds, (first, repeat)
+
+
+def popup_painted(control, popup, bounds):
+    with Image.open(control) as bare_image, Image.open(popup) as menu_image:
+        delta = ImageChops.difference(bare_image.convert("RGB"), menu_image.convert("RGB"))
+    return bounds.keys() == MENU_ITEMS and all(delta.crop(rect).getbbox() for rect in bounds.values())
+
+
+def stable_bars(samples):
+    require(all(sample[3] == APPROVED_RIGHT and sample[4] for sample in samples),
+            "The approved right side or hidden satellite state did not stay stable")
+    bar = samples[0][2]
+    require(samples[1][2] == bar, "The original status-bar pair did not stabilize")
+    return bar
 
 
 def run(output):
     initial = Launcher(output / "launcher-initial")
     initial.normalize()
     focus = initial.ready()
-    # Reuse the existing no-app visible Wi-Fi positive control and subsequent demo hide.
-    subprocess.run(["bash", str(Path(__file__).with_name("systemui-preflight.sh")), DEVICE, str(output)],
-                   check=True, timeout=45)
-    probe = WifiProbe(output / "wifi-state-control")
-    require(probe.started == initial.started, "Emulator rebooted during the no-app preflight")
-    hidden_slots = probe.settings_receipt()
-    # Allow Android 15's 10-second out-of-service hysteresis in the first condition.
-    time.sleep(11)
-    _, _, hidden_right, hidden_model = probe.observe("demo-wifi-hide", focus)
-    require(probe.settings_receipt() == hidden_slots, "Demo hide changed secure icon slots")
-
-    probe.adb("shell", "am", "broadcast", "-a", "com.android.systemui.demo",
-              "-e", "command", "network", "-e", "airplane", "hide",
-              "-e", "wifi", "show", "-e", "level", "4", "-e", "mobile", "hide")
+    probe = PopupProbe(output / "launcher-popup-control")
+    require(probe.started == initial.started, "Emulator rebooted after Launcher normalization")
+    probe.check_state(focus, popup=False)
+    # stock-display.sh already entered demo mode with wifi show. Hide just the icon
+    # through Tuner, keeping the demo Wi-Fi model Active for the entire A–B–A.
+    hidden = probe.hide_demo_wifi_icon()
+    probe.record_status_bar_resources()
     time.sleep(2)
-    first, first_bar, _, first_model = probe.observe("demo-wifi-show-first", focus)
-    require(probe.settings_receipt() == hidden_slots, "Demo show changed secure icon slots")
-    time.sleep(10)
-    second, second_bar, _, second_model = probe.observe("demo-wifi-show-repeat", focus)
-    require(probe.settings_receipt() == hidden_slots, "Repeated demo show changed secure icon slots")
-    require(probe.focus() == focus and probe.boot() == initial.started,
-            "The original Launcher focus or boot changed after the right-side controls")
-    with probe.receipt.open("a") as log:
-        print(f"show_capture_spacing_ns={second - first}", file=log)
-    require(second - first >= 10_000_000_000, "Active demo captures were taken less than 10s apart")
-    require(hidden_right == RIGHT_WITH_SATELLITE, "Demo hide did not reproduce the original right-hand icons")
-    require(first_bar == second_bar == PIN, "Demo show did not reproduce both full approved system bars")
-    require(satellite_visibility(hidden_model)
-            and not satellite_visibility(first_model)
-            and not satellite_visibility(second_model),
-            "Satellite visibility did not follow the hide/show contrast")
-    print("launcher_demo_wifi_right_side_preflight_passed=true", flush=True)
+    _, control = probe.observe("bare-before-menu", focus, hidden, popup=False, spacing=10)
+    require(stable_bars(control) == PIN, "The initial bare Launcher missed the full approved status bar")
+
+    probe.adb("shell", "input", "keyevent", "KEYCODE_MENU")
+    bounds, menu = probe.observe("menu-open", focus, hidden, popup=True, spacing=1)
+    probe.adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    _, restored = probe.observe("bare-after-home", focus, hidden, popup=False, spacing=1)
+
+    require(all(sample[5] == control[0][5] for sample in control + menu + restored),
+            "SystemUI restarted before the final Launcher control")
+    require(stable_bars(restored) == PIN, "HOME did not restore the full approved status bar")
+    require(all(popup_painted(bare[1], shown[1], bounds) for bare, shown in zip(control, menu)),
+            "The options hierarchy did not paint all three menu regions in both originals")
+    menu_hash = stable_bars(menu)
+    require(menu_hash in (MAIN_LEFT_SHIFT, PIN), "The menu produced an unrecognized full status bar")
+    result = "reproduced_main_left_shift" if menu_hash == MAIN_LEFT_SHIFT else "no_left_shift_in_this_runtime"
+    print(f"launcher_menu_left_side_result={result}", flush=True)
 
 
 def main():
@@ -150,7 +200,7 @@ def main():
     require(args.device == DEVICE and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
             and os.environ.get("MOTION_CASE") == "drawer-cancel-stock-display-preflight"
             and os.environ.get("GITHUB_REF") == REF and os.environ.get("GITHUB_WORKFLOW_REF") == f"{WORKFLOW}@{REF}",
-            "Launcher demo Wi-Fi probe requires its exact owned no-app workflow dispatch")
+            "Launcher popup probe requires its exact owned no-app workflow dispatch")
     run(args.output)
 
 
