@@ -402,7 +402,7 @@ def steady_windows_caret():
         set_blink(previous)
 
 
-def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None):
+def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None, system_tab=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -414,6 +414,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             "motion": motion,
             "page": case.component, "label": case.label,
             "ready": case.ready, "state": case.state, "preview": case.preview,
+            **({"inputSystemTab": system_tab.nonce} if system_tab is not None else {}),
         }
         for case, _, theme, path in captures
     ]
@@ -441,8 +442,11 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             FONTCONFIG_FILE=str(HERE / "fonts.conf"),
             XDG_CONFIG_HOME=str(HERE / "linux-config"),
         )
-    subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
-                   stderr=subprocess.STDOUT if diagnostics is not None else None)
+    if system_tab is not None:
+        system_tab.run(command, environment, diagnostics)
+    else:
+        subprocess.run(command, cwd=ROOT, env=environment, check=True, stdout=diagnostics,
+                       stderr=subprocess.STDOUT if diagnostics is not None else None)
 
 
 def compare(reference, actual, destination, *, exact=False):
@@ -781,7 +785,7 @@ def evaluate(output, captures, references, mode, platform, *, native_select_pass
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("capture", "review", "record", "verify", "list"))
+    parser.add_argument("mode", choices=("capture", "review", "record", "verify", "list", "android-input-focus-diagnostic"))
     parser.add_argument("--platform", choices=PLATFORMS, default="web")
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
@@ -792,6 +796,22 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
+    if args.mode == "android-input-focus-diagnostic":
+        from android_input_system_tab import AndroidInputSystemTab, MANAGED
+
+        if (args.platform != "android" or args.device != MANAGED[-1]
+                or any((args.case, args.component, args.baselines, args.baseline_revision, args.shadcn_references))):
+            parser.error("The Android Input focus diagnostic requires only the managed Android device and an optional output")
+        output = args.output.resolve() / "android-input-focus-diagnostic"
+        output.mkdir(parents=True)
+        case = next(case for case in cases() if case.name == "input")
+        case = replace(case, name="input-keyboard-focus-ring", state="input-keyboard-focus-ring", variant="basic")
+        print(f"Android Input diagnostic: {output}", flush=True)
+        with (output / "capture.log").open("x", encoding="utf-8") as log:
+            capture_native("android", [(case, "phone", "light", output / "input.png")], args.device,
+                           diagnostics=log, junit=output / "native-test.xml",
+                           system_tab=AndroidInputSystemTab(ROOT, output))
+        return 0
     if args.device and args.platform not in ("android", "ios"):
         parser.error("--device applies to Android and iOS")
     if args.baseline_revision and (not args.baselines or not re.fullmatch(r"[0-9a-fA-F]{40}", args.baseline_revision)):

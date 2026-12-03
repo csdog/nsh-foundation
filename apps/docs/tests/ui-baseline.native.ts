@@ -13,6 +13,7 @@ const drawerArchiveStatus = (name: string) => fetch(`asset:/.nsh/ui-motion-archi
   { cache: "no-store" }).then((response) => response.text()).catch(() => "");
 
 for (const [index, fixture] of cases.entries()) {
+  const systemTab = "inputSystemTab" in fixture ? fixture.inputSystemTab : undefined;
   test(fixture.name, async () => {
     const mobileSwitchMotion = fixture.state === "switch-mobile-motion"
       || fixture.state === "switch-mobile-reduced-motion";
@@ -525,8 +526,29 @@ for (const [index, fixture] of cases.entries()) {
         const geometry = [viewport.x, viewport.y, initial.x - viewport.x, initial.y - viewport.y,
           initial.width, initial.height, viewport.width, viewport.height];
         const dimensions = geometry.map((point) => point.toFixed(4)).join("_");
+        const recordSelectors = (phase: string) => console.log(`Android system Tab ${phase} ${JSON.stringify({
+          unscopedInput: app.layout("label:Text") ?? null,
+          focusedRoot: app.layout(focusRoot) ?? null,
+          scopedInput: app.layout(focused) ?? null,
+        })}`);
+        if (systemTab) recordSelectors("before");
         await app.screenshot(fixture.output.replace(/\.png$/, `-neutral_${dimensions}.png`));
-        await app.keyboard.press("tab");
+        if (systemTab) {
+          const uri = `asset:/.nsh/ui-input-system-tab-${systemTab}.txt`;
+          const deadline = Date.now() + 60_000;
+          let receipt = "";
+          while (!receipt && Date.now() < deadline) {
+            const status = await fetch(uri, { cache: "no-store" })
+              .then((response) => response.ok ? response.text() : "").catch(() => "");
+            if (status === "sampled" || status === "unverified") receipt = status;
+            if (!receipt) await new Promise((resolve) => setTimeout(resolve, 200));
+          }
+          recordSelectors("after");
+          await app.screenshot(fixture.output.replace(/\.png$/, "-post-tab.png"));
+          if (receipt !== "sampled") throw new Error("Android system Tab witness was unavailable");
+        } else {
+          await app.keyboard.press("tab");
+        }
         await app.waitFor(focused);
         await app.wait(settleMs);
         const current = assertVisible(focused);
@@ -544,6 +566,7 @@ for (const [index, fixture] of cases.entries()) {
         await new Promise((resolve) => setTimeout(resolve, 1200));
         expect(app.value(focused)).toBe("");
         await app.screenshot(fixture.output.replace(/\.png$/, "-held.png"));
+        if (systemTab) return;
         await app.keyboard.press("7");
         await app.waitUntil(() => app.value(focused) === "7");
         await app.screenshot(fixture.output.replace(/\.png$/, "-typed.png"));
@@ -1299,6 +1322,6 @@ for (const [index, fixture] of cases.entries()) {
     await app.wait(settleMs);
     await app.screenshot(fixture.output);
     if (fixture.motion && !fixture.mobile) await app.wait(350);
-  }, fixture.motion ? (fixture.platform === "ios" ? 120000 : 90000)
+  }, systemTab ? 90_000 : fixture.motion ? (fixture.platform === "ios" ? 120000 : 90000)
     : fixture.platform === "ios" || fixture.state.includes("swipe") ? 60000 : 30000);
 }

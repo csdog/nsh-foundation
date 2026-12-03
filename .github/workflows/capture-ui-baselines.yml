@@ -40,6 +40,33 @@ jobs:
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
+      - name: Validate the Android Input diagnostic dispatch
+        if: inputs.case == 'input-keyboard-focus-system-tab-diagnostic' || github.ref == 'refs/heads/baseline-android-input-focus-diagnostic'
+        shell: bash
+        env:
+          DISPATCH_CASE: ${{ github.event.inputs.case }}
+          CAPTURE_CASE: ${{ inputs.case }}
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_COMPONENT: ${{ inputs.component }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          ref=refs/heads/baseline-android-input-focus-diagnostic
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                "$DISPATCH_CASE" != input-keyboard-focus-system-tab-diagnostic || "$CAPTURE_CASE" != "$DISPATCH_CASE" ||
+                "$CAPTURE_PLATFORM" != android || "$CAPTURE_MODE" != capture ||
+                "$CAPTURE_SOURCE" != "$GITHUB_SHA" || -n "$CAPTURE_COMPONENT" ||
+                (-n "$CAPTURE_DEVICE" && "$CAPTURE_DEVICE" != emulator-5554) ]]; then
+            echo '::error::The Android Input diagnostic requires its exact branch and managed Android capture dispatch.'
+            exit 1
+          fi
+          evidence="$RUNNER_TEMP/nsh-input-focus"
+          mkdir "$evidence"
+          printf 'source=%s\nworkflow=%s\nrun=%s\nattempt=%s\nrunner=%s/%s\nimage=%s/%s\n' \
+            "$CAPTURE_SOURCE" "$GITHUB_WORKFLOW_REF" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-}" "${ImageVersion:-}" > "$evidence/dispatch.log"
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
         shell: bash
@@ -294,8 +321,28 @@ jobs:
           else
             "${command[@]}"
           fi
+      - name: Observe Android Input focus after one system Tab
+        if: inputs.case == 'input-keyboard-focus-system-tab-diagnostic'
+        shell: bash
+        working-directory: source
+        run: |
+          evidence="$RUNNER_TEMP/nsh-input-focus"
+          {
+            checkout=$(git rev-parse HEAD)
+            printf 'checkout=%s\n' "$checkout"
+            [[ "$checkout" == "$GITHUB_SHA" ]]
+            uname -a
+            nsh --version
+            timeout 5 adb version
+            timeout 5 "$ANDROID_HOME/emulator/emulator" -version
+            timeout 5 adb -s emulator-5554 shell -T getprop ro.build.fingerprint
+            timeout 5 adb -s emulator-5554 shell -T wm size
+            timeout 5 adb -s emulator-5554 shell -T wm density
+          } > "$evidence/environment.log" 2>&1
+          python -B scripts/ui-baseline/run.py android-input-focus-diagnostic \
+            --platform android --device emulator-5554 --output "$evidence"
       - name: Capture and compare screenshots
-        if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
+        if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture' && inputs.case != 'input-keyboard-focus-system-tab-diagnostic'
         shell: bash
         working-directory: source
         env:
@@ -488,7 +535,16 @@ jobs:
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify') }}
+        if: ${{ !cancelled() && inputs.case == 'input-keyboard-focus-system-tab-diagnostic' && github.ref == 'refs/heads/baseline-android-input-focus-diagnostic' }}
+        with:
+          name: input-keyboard-focus-system-tab-diagnostic
+          path: |
+            ${{ runner.temp }}/nsh-input-focus/
+            ${{ runner.temp }}/nsh-emulator.log
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.case != 'input-keyboard-focus-system-tab-diagnostic' && (failure() || inputs.mode != 'verify') }}
         with:
           name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/

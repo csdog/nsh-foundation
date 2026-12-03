@@ -129,6 +129,18 @@ jobs:
       source: ${{ steps.plan.outputs.source }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the Android Input diagnostic dispatch before planning
+        if: inputs.case == 'input-keyboard-focus-system-tab-diagnostic' || github.ref == 'refs/heads/baseline-android-input-focus-diagnostic'
+        shell: bash
+        run: |
+          ref=refs/heads/baseline-android-input-focus-diagnostic
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                "$CASE" != input-keyboard-focus-system-tab-diagnostic || "$MODE" != capture || "$PLATFORM" != android ||
+                -n "$COMPONENT" || (-n "$DEVICE" && "$DEVICE" != emulator-5554) ]]; then
+            echo '::error::The Android Input diagnostic requires its exact branch and managed Android capture dispatch.'
+            exit 1
+          fi
       - name: Validate the Android Drawer diagnostic dispatch before planning
         shell: bash
         run: |

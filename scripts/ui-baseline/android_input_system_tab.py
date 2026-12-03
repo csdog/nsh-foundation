@@ -1,0 +1,184 @@
+"""Collect an isolated diagnostic for one Android system-dispatched Tab."""
+
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+import json
+import os
+import re
+from secrets import token_hex
+import signal
+import subprocess
+import time
+
+from PIL import Image
+
+from android_input_focus import focused_editor, require_same_editor
+from android_input_snapshot import MANAGED, read_complete_input_dump
+
+
+KEY = ("shell", "-T", "input", "keyboard", "-d", "0", "keyevent", "KEYCODE_TAB")
+
+
+def managed_launch_arguments(cmdline: bytes):
+    # The emulator launcher replaces argv[0] when it execs QEMU, keeping the options.
+    if not cmdline.endswith(b"\0"):
+        return False
+    argv = cmdline.split(b"\0")[1:-1]
+    if any(arg == b"-ports" or arg.startswith((b"@", b"-ports=", b"-port=", b"-avd=")) for arg in argv):
+        return False
+    for flag, value in ((b"-avd", b"nsh-baseline"), (b"-port", b"5554")):
+        if argv.count(flag) != 1:
+            return False
+        start = argv.index(flag) + 1
+        if argv[start:start + 1] != [value]:
+            return False
+    return True
+
+
+def verify_original(path):
+    with Image.open(path) as image:
+        if image.format != "PNG" or image.size != (1080, 2400):
+            raise ValueError("Expected an original Android 1080×2400 PNG")
+        image.verify()
+    return sha256(path.read_bytes()).hexdigest()
+
+
+class AndroidInputSystemTab:
+    def __init__(self, root, output):
+        self.root = root
+        self.output = output
+        self.nonce = token_hex(16)
+        self.ack = root / ".nsh" / f"ui-input-system-tab-{self.nonce}.txt"
+
+    def adb(self, stem, *command, deadline, extension="log"):
+        stdout = self.output / f"{stem}.{extension}"
+        with stdout.open("xb") as raw, (self.output / f"{stem}.stderr").open("xb") as errors:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Android focus observation exceeded its deadline")
+            started = time.monotonic_ns()
+            result = subprocess.run([*MANAGED, *command], stdout=raw, stderr=errors, timeout=min(6, remaining))
+            (self.output / f"{stem}.status").write_text(
+                f"start_ns={started}\nfinish_ns={time.monotonic_ns()}\nexit={result.returncode}\n", encoding="ascii")
+            result.check_returncode()
+        return stdout
+
+    def owner(self, phase, deadline):
+        launch = Path(os.environ["RUNNER_TEMP"]) / "nsh-emulator.pid"
+        identity = launch.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"[1-9][0-9]* [0-9]+", identity):
+            raise ValueError("Missing managed emulator PID/start receipt")
+        pid, started = identity.split()
+        proc = Path("/proc") / pid
+        fields = (proc / "stat").read_text().rpartition(") ")[2].split()
+        if (len(fields) < 20 or fields[0] == "Z" or fields[19] != started
+                or not (proc / "comm").read_text().startswith(("emulator", "qemu-system-"))):
+            raise ValueError("Managed emulator process identity changed")
+        if not managed_launch_arguments((proc / "cmdline").read_bytes()):
+            raise ValueError("Managed emulator does not own the expected AVD and console port")
+        avd = self.adb(f"{phase}-avd", "emu", "avd", "name", deadline=deadline).read_text().strip()
+        boot = self.adb(f"{phase}-boot", "shell", "-T", "cat", "/proc/sys/kernel/random/boot_id",
+                        deadline=deadline).read_text().strip()
+        if avd != "nsh-baseline\nOK" or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", boot):
+            raise ValueError("Missing managed Android AVD and boot identity")
+        return pid, started, boot
+
+    def require_owner(self, owner, phase, deadline):
+        if self.owner(phase, deadline) != owner:
+            raise ValueError("Managed Android emulator or boot changed")
+
+    def input_dump(self, phase, deadline):
+        raw = self.adb(f"{phase}-input", "shell", "-T", "dumpsys", "-T", "1200", "input", deadline=deadline)
+        return read_complete_input_dump(raw)
+
+    def sample(self, phase, owner, deadline):
+        self.require_owner(owner, f"{phase}-begin", deadline)
+        windows = self.input_dump(phase, deadline)
+        activity = self.adb(f"{phase}-activity", "shell", "-T", "dumpsys", "-T", "2000", "activity", "top",
+                            deadline=deadline).read_text()
+        display = self.adb(f"{phase}-display", "exec-out", "screencap", "-p", deadline=deadline, extension="png")
+        receipt = focused_editor(windows, activity)
+        self.require_owner(owner, f"{phase}-end", deadline)
+        # Bracket the Activity sample with window identities. The editor
+        # state is an observation from that one Activity dump.
+        require_same_editor(receipt, focused_editor(self.input_dump(f"{phase}-end", deadline), activity))
+        return receipt, verify_original(display)
+
+    def wait_ready(self, runner):
+        deadline = time.monotonic() + 1200
+        while runner.poll() is None and time.monotonic() < deadline:
+            neutral = list(self.output.glob("input-neutral_*.png"))
+            if len(neutral) > 1:
+                raise ValueError("Multiple Android Input neutral files appeared before Tab")
+            if neutral:
+                try:
+                    return verify_original(neutral[0])
+                except (OSError, SyntaxError):
+                    pass  # The native test may still be writing the file.
+            time.sleep(0.1)
+        raise RuntimeError("Native Android Input test did not reach its neutral screenshot")
+
+    def acknowledge(self, status):
+        staged = self.ack.with_suffix(".pending")
+        with staged.open("x", encoding="ascii") as marker:
+            marker.write(status)
+        staged.replace(self.ack)
+
+    def run(self, command, environment, diagnostics):
+        deadline = time.monotonic() + 25
+        owner = self.owner("launch", deadline)
+        shell = self.adb("launch-sdk", "shell", "-T", "getprop", "ro.build.version.sdk", deadline=deadline)
+        uid = self.adb("launch-uid", "shell", "-T", "id", "-u", deadline=deadline)
+        if shell.read_text().strip() != "35" or uid.read_text().strip() != "2000":
+            raise ValueError("The diagnostic requires the owned API 35 guest with ordinary shell ADB")
+        outcome = {"device": MANAGED[-1], "avd": "nsh-baseline", "console_port": 5554,
+                   "host_pid": owner[0], "host_start": owner[1],
+                   "boot": owner[2], "nonce": self.nonce,
+                   "native_and_selector_focus_observed": False, "visual_baseline": "unverified",
+                   "baseline_eligible": False}
+        started = False
+        runner = subprocess.Popen(command, cwd=self.root, env=environment, stdout=diagnostics,
+                                  stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            outcome["app_neutral_sha256"] = self.wait_ready(runner)
+            deadline = time.monotonic() + 50
+            before, outcome["before_display_sha256"] = self.sample("before", owner, deadline)
+            outcome["before"] = asdict(before)
+            if before.focused or runner.poll() is not None:
+                raise ValueError("The editor was not neutral in the running test before Tab")
+            started = True
+            self.adb("tab", *KEY, deadline=deadline)
+            # Android's shell command discards InputManager's injection result.
+            outcome["tab_shell_exit"] = 0
+            after, outcome["after_display_sha256"] = self.sample("after", owner, deadline)
+            outcome["after"] = asdict(after)
+            require_same_editor(before, after)
+            self.acknowledge("sampled")
+            status = runner.wait(timeout=15)
+            outcome["native_test_exit"] = status
+            outcome["app_post_tab_sha256"] = verify_original(self.output / "input-post-tab.png")
+            outcome["app_after_sha256"] = verify_original(self.output / "input.png")
+            outcome["app_held_sha256"] = verify_original(self.output / "input-held.png")
+            if status or not after.focused:
+                raise ValueError("Native Android editor focus or NSH selector/geometry checks failed")
+            outcome["native_and_selector_focus_observed"] = True
+        except Exception as error:
+            outcome["error"] = str(error)
+            if runner.poll() is None and not self.ack.exists():
+                self.acknowledge("unverified")
+                try:
+                    runner.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    pass
+            raise
+        finally:
+            if runner.poll() is None:
+                try:
+                    os.killpg(runner.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                runner.wait(timeout=5)
+            self.ack.unlink(missing_ok=True)
+            outcome["tab_attempted"] = started
+            (self.output / "diagnostic.json").write_text(json.dumps(outcome, indent=2) + "\n", encoding="utf-8")
