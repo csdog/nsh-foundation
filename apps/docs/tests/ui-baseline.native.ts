@@ -39,9 +39,15 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneAlertDialog = fixture.state === "alert-dialog-standalone-open";
     const standaloneContextMenu = fixture.state === "context-menu-standalone-open";
     const standaloneHoverCard = fixture.state === "hover-card-standalone-open";
+    const standaloneSheet = fixture.state === "sheet-no-close-button-open";
+    const standaloneScroll = fixture.state === "scroll-area-keyboard-scrolled";
+    const standaloneMenubar = fixture.state === "menubar-keyboard-open";
+    const standaloneToast = fixture.state === "toast-visible";
+    const newOverlay = standaloneSheet ? "sheet-no-close-button" : standaloneScroll ? "scroll-area"
+      : standaloneMenubar ? "menubar" : standaloneToast ? "toast" : undefined;
     const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu"
       : standaloneTooltip ? "tooltip" : standaloneAlertDialog ? "alert-dialog"
-      : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : undefined;
+      : standaloneContextMenu ? "context-menu" : standaloneHoverCard ? "hover-card" : newOverlay;
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
@@ -581,7 +587,7 @@ for (const [index, fixture] of cases.entries()) {
       await app.waitFor(dialog, { state: "gone" });
       return;
     }
-    if (standaloneAlertDialog || standaloneContextMenu || standaloneHoverCard) {
+    if (standaloneAlertDialog || standaloneContextMenu || standaloneHoverCard || newOverlay) {
       const root = `id:visual-overlay-${overlayScenario}-${fixture.theme}`;
       await app.waitFor(root);
       const viewport = app.layout(root);
@@ -610,6 +616,129 @@ for (const [index, fixture] of cases.entries()) {
         }
         return bounds;
       };
+
+      const keyboardFocused = `${root} >> id:standalone-control-focused`;
+      const focusWithTab = async () => {
+        const parked = `${root} >> id:standalone-parking-focused`;
+        if (app.shows(keyboardFocused)) {
+          await app.keyboard.press("shift+tab");
+          await app.waitFor(parked);
+        } else if (!app.shows(parked)) {
+          await app.keyboard.press("tab");
+          await app.waitFor(parked);
+        }
+        await app.keyboard.press("tab");
+        await app.waitFor(keyboardFocused);
+      };
+
+      if (standaloneSheet) {
+        const trigger = `${root} >> role:button[Open Sheet]`;
+        const panel = "id:sheet-panel";
+        const overlay = "id:sheet-overlay";
+        const title = `${panel} >> text:No Close Button`;
+        const description = `${panel} >> text:This sheet doesn't have a close button in the top-right corner. Click outside to close.`;
+        await app.waitFor(trigger);
+        expect(app.shows(panel)).toBe(false);
+        await app.press(trigger);
+        await app.waitFor(title);
+        await app.wait(settleMs);
+        const surface = inside(panel);
+        const backdrop = inside(overlay);
+        inside(title, surface);
+        inside(description, surface);
+        expect(app.shows("id:sheet-corner-close")).toBe(false);
+        // Find a point on the uncovered part of the real backdrop.
+        const gap = surface.x - backdrop.x;
+        if (gap <= 0 || gap >= backdrop.width) {
+          throw new Error(`No backdrop remains to the left of the Sheet: ${JSON.stringify({ surface, backdrop })}`);
+        }
+        await app.screenshot(fixture.output);
+        await app.press(overlay, { position: { x: gap / 2, y: backdrop.height / 2 } });
+        await app.waitFor(panel, { state: "gone" });
+        await app.waitFor(overlay, { state: "gone" });
+        await app.waitFor(trigger);
+        return;
+      }
+
+      if (standaloneScroll) {
+        const scroll = `${root} >> id:scroll-area-viewport`;
+        const first = `${scroll} >> text:v1.2.0-beta.50`;
+        const last = `${scroll} >> text:v1.2.0-beta.1`;
+        const fullyVisible = (selector: string) => {
+          const row = app.layout(selector);
+          const port = app.layout(scroll);
+          return Boolean(row && port && !row.hidden && !row.clipped && row.width > 0 && row.height > 0
+            && row.y >= port.y - 0.5 && row.y + row.height <= port.y + port.height + 0.5);
+        };
+        await app.waitFor(scroll);
+        await focusWithTab();
+        inside(first, inside(scroll));
+        expect(fullyVisible(last)).toBe(false);
+        await app.keyboard.press("end");
+        await app.waitUntil(() => fullyVisible(last) && !fullyVisible(first));
+        await app.wait(settleMs);
+        inside(last, inside(scroll));
+        expect(fullyVisible(first)).toBe(false);
+        expect(app.shows(keyboardFocused)).toBe(true);
+        await app.screenshot(fixture.output);
+        await app.keyboard.press("home");
+        await app.waitUntil(() => fullyVisible(first) && !fullyVisible(last));
+        inside(first, inside(scroll));
+        return;
+      }
+
+      if (standaloneMenubar) {
+        const bar = `${root} >> role:menubar[Application menu]`;
+        const file = `${bar} >> role:menuitem[File]`;
+        const menu = "role:menu";
+        const first = `${menu} >> role:menuitem[New Tab]`;
+        const disabled = `${menu} >> role:menuitem[New Incognito Window]`;
+        const print = `${menu} >> role:menuitem[Print...]`;
+        const result = `${root} >> text:Selected in this preview: Print...`;
+        await app.waitFor(file);
+        await focusWithTab();
+        expect(app.shows(menu)).toBe(false);
+        await app.keyboard.press("down");
+        await app.waitFor(first);
+        await app.wait(settleMs);
+        inside(file, inside(bar));
+        const popup = inside(menu);
+        for (const item of [first, `${menu} >> role:menuitem[New Window]`, disabled,
+          `${menu} >> role:menuitem[Share]`, print]) inside(item, popup);
+        expect(app.enabled(disabled)).toBe(false);
+        await app.screenshot(fixture.output);
+        await app.keyboard.press("escape");
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(keyboardFocused);
+        expect(app.shows(result)).toBe(false);
+        await app.keyboard.press("down");
+        await app.waitFor(print);
+        await app.press(print);
+        await app.waitFor(menu, { state: "gone" });
+        await app.waitFor(result);
+        return;
+      }
+
+      if (standaloneToast) {
+        const trigger = `${root} >> role:button[Show Toast]`;
+        const card = "id:toast-card";
+        const title = `${card} >> text:Event created`;
+        const description = `${card} >> text:Sunday, December 3 at 9:00 AM`;
+        const undo = `${card} >> role:button[Undo]`;
+        const close = `${card} >> role:button[Close toast]`;
+        await app.waitFor(trigger);
+        expect(app.shows(card)).toBe(false);
+        await app.press(trigger);
+        // The standalone app uses reduced motion and an explicit clock.
+        // Bound arrival and dismissal below the demo's five-second timeout.
+        await app.waitFor(title, { timeout: 1000 });
+        const toast = inside(card);
+        for (const item of [title, description, undo, close]) inside(item, toast);
+        await app.screenshot(fixture.output);
+        await app.press(undo);
+        await app.waitFor(card, { state: "gone", timeout: 1000 });
+        return;
+      }
 
       if (standaloneAlertDialog) {
         const trigger = `${root} >> role:button[Show Dialog]`;
