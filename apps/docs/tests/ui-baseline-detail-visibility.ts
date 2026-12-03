@@ -16,14 +16,17 @@ const detailClipPaths: Readonly<Record<string, readonly string[]>> = {
 };
 
 const iosRoundoffTargets: Readonly<Record<string, readonly string[]>> = {
-  "table-footer-initial": ["text:Method", "text:INV001"],
+  "table-footer-initial": ["text:Method", "text:INV001", "text:INV002"],
   "chart-mobile-series": ["label:Daily page views"],
   "direction-arabic-rtl": ["text:تسجيل الدخول إلى حسابك", "id:card-rtl-sign-up"],
-  "message-scroller-opening-start": ["role:button[start]"],
+  "message-scroller-opening-start": ["role:button[start]", "role:button[end]"],
 };
 
 const messageScrollerCard = "id:message-scroller-opening-card";
-const firstInvoiceCell = "id:table >> id:table-body >> role:row >> nth=0 >> role:cell >> nth=0";
+const iosInvoiceRows: Readonly<Record<string, number>> = {
+  "text:INV001": 0,
+  "text:INV002": 1,
+};
 
 const invoiceTable = /^role:table\[Invoices\] >> (role:row >> nth=[01]) >> (text:.+)$/;
 
@@ -77,11 +80,11 @@ function detailIsInsideClips(app: DetailApp, root: string, state: string, target
   if (state === "data-table-page-two" && !invoice) return false;
   // A table's decorative edges can meet the rounded container. Prove its
   // structural table and row rectangles, then check the actual painted leaf.
-  const iosFirstInvoice = platform === "iOS" && state === "table-footer-initial" && target === "text:INV001";
-  // This table is wider than the viewport by design. Measure the first
-  // visible body cell through its real row instead of requiring the whole table to fit.
+  const iosInvoiceRow = platform === "iOS" && state === "table-footer-initial" ? iosInvoiceRows[target] : undefined;
+  // This table is wider than its viewport. Check each visible invoice in its own cell.
   const ancestors = invoice ? [...path, "role:table[Invoices]", invoice[1]]
-    : iosFirstInvoice ? [...path, firstInvoiceCell] : path;
+    : iosInvoiceRow === undefined ? path
+    : [...path, `id:table >> id:table-body >> role:row >> nth=${iosInvoiceRow} >> role:cell >> nth=0`];
   let scope = root;
   let container = viewport;
   const clips: Record<string, DetailBounds> = {};
