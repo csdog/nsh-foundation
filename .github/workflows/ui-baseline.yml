@@ -93,6 +93,23 @@ jobs:
             echo '::error::Windows Sheet phase capture requires an exact manual held Sheet dispatch on the diagnostic branch.'
             exit 1
           fi
+      - name: Validate the passive Windows Sheet close dispatch
+        if: inputs.device == 'sheet-passive-close'
+        shell: bash
+        env:
+          STREAM: ${{ inputs.sheet_desktop_stream }}
+          HELD: ${{ inputs.sheet_held_desktop }}
+          RENDERER: ${{ inputs.sheet_renderer_timing }}
+          SCHEDULER: ${{ inputs.sheet_scheduler }}
+        run: |
+          ref=refs/heads/baseline-windows-sheet-passive-close
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                "$MODE" != motion || "$PLATFORM" != windows || "$CASE" != sheet || -n "$COMPONENT" ||
+                "$STREAM" != true || "$HELD" != true || "$RENDERER" != true || "$SCHEDULER" != true ]]; then
+            echo '::error::The passive Windows Sheet close requires the exact manual held scheduler dispatch.'
+            exit 1
+          fi
       - name: Validate the Windows Sheet stream diagnostic inputs
         if: github.event_name == 'workflow_dispatch' && (inputs.sheet_desktop_stream || inputs.sheet_held_desktop || inputs.sheet_renderer_timing || inputs.sheet_scheduler)
         shell: bash

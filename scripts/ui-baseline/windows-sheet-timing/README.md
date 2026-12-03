@@ -140,6 +140,30 @@ receipt after the 800 ms open hold and at least 60 ms between Down and Up.
 The receipt does not establish DXGI wake delivery, frame phase, or independent
 desktop-output coverage. The capture and comparison rules are unchanged.
 
+For a single passive close with independent desktop and scheduler evidence,
+manually dispatch `ui-baseline.yml` on the
+`baseline-windows-sheet-passive-close` diagnostic branch. Set
+`platform=windows`, `mode=motion`, `case=sheet`, `device=sheet-passive-close`,
+and enable all four Sheet diagnostic booleans from the one-cycle scheduler
+command above. Leave `component` empty. Set `baseline_revision` to the approved
+revision under investigation.
+
+The equivalent local renderer command adds `--sheet-press-receipt
+--sheet-scheduler --require-sheet-display-mode --owned-native-deadline 3120`.
+The existing display holder must yield 1440×900, 32 bpp, 64 Hz at 96 DPI
+before the app is built. It restores the original mode on exit. The normal
+800 ms close delay and native pointer release are unchanged.
+
+The uploaded motion report retains the real Down, Up and Press QPC, WGC
+pixels and timestamps, six original Desktop Duplication regions and their
+polls, PresentMon submissions, and the named WPR ETL. Read
+`sheet/renderer-timing/report.json` for the window binding and sidecar
+status, including when a later visual check fails. The Desktop Duplication
+observer still uses synchronous readback. Check original accumulated-frame
+counts and ETL loss before attributing a gap. The six regions provide
+diagnostic evidence. Full-client comparisons still use the WGC pixels and
+the existing 0.5% limit.
+
 Add `--owned-native-deadline SECONDS` to bound the entire native test command,
 including its cold build, on the held desktop. It assigns a waiting trampoline
 to a kill-on-close Windows Job before allowing it to launch Native Shell.

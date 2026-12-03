@@ -52,6 +52,29 @@ jobs:
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || 45 }}
     steps:
+      - name: Validate the passive Windows Sheet capture scope
+        if: inputs.device == 'sheet-passive-close'
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          MODE: ${{ inputs.mode }}
+          PLATFORM: ${{ inputs.platform }}
+          CASE: ${{ inputs.case }}
+          COMPONENT: ${{ inputs.component }}
+          STREAM: ${{ inputs.sheet_desktop_stream }}
+          HELD: ${{ inputs.sheet_held_desktop }}
+          RENDERER: ${{ inputs.sheet_renderer_timing }}
+          SCHEDULER: ${{ inputs.sheet_scheduler }}
+        run: |
+          ref=refs/heads/baseline-windows-sheet-passive-close
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                "$SOURCE_SHA" != "$GITHUB_SHA" ||
+                "$MODE" != motion || "$PLATFORM" != windows || "$CASE" != sheet || -n "$COMPONENT" ||
+                "$STREAM" != true || "$HELD" != true || "$RENDERER" != true || "$SCHEDULER" != true ]]; then
+            echo '::error::The passive Windows Sheet close requires the exact manual held scheduler capture.'
+            exit 1
+          fi
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
         shell: bash
@@ -311,6 +334,8 @@ jobs:
                 fi
                 if [[ "$MOTION_DEVICE" == sheet-phase-close ]]; then
                   echo 'WGC Sheet phase diagnostic: one 800 ms close input hold.'
+                elif [[ "$MOTION_DEVICE" == sheet-passive-close ]]; then
+                  echo 'WGC Sheet passive diagnostic: one stock 800 ms close with input and scheduler receipts.'
                 elif [[ "$SHEET_SCHEDULER" == true ]]; then
                   echo 'WGC Sheet scheduling diagnostic: one 800 ms close input hold.'
                 else
@@ -328,6 +353,9 @@ jobs:
                   timing=(python -B scripts/ui-baseline/windows-sheet-timing/run.py --archive "$archive"
                     --foundation-revision "$revision" --probe target/wgc-sheet-probe/wgc-sheet-probe.exe
                     --presentmon "$presentmon" --desktop-duplication-stream "$executable" "${scheduler[@]}")
+                  if [[ "$MOTION_DEVICE" == sheet-passive-close ]]; then
+                    exec "${timing[@]}" --sheet-press-receipt --require-sheet-display-mode --owned-native-deadline 3120
+                  fi
                   if [[ "$MOTION_DEVICE" != sheet-phase-close ]]; then
                     exec "${timing[@]}"
                   fi

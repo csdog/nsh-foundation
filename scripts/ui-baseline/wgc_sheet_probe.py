@@ -496,6 +496,8 @@ def main():
                          help="Collect bounded desktop-output ROI in the first fixed Windows Sheet trial")
     parser.add_argument("--held-desktop", action="store_true",
                         help="Temporarily hold a 96 DPI desktop large enough for the existing Sheet client")
+    parser.add_argument("--require-sheet-display-mode", action="store_true",
+                        help="Require the held desktop to match the 1440×900, 32 bpp, 64 Hz Sheet capture")
     parser.add_argument("--sheet-scheduler", action="store_true",
                         help="Collect named WPR scheduling evidence over one 800 ms held-desktop cycle")
     parser.add_argument("--owned-native-deadline", type=int, metavar="SECONDS",
@@ -511,6 +513,8 @@ def main():
         parser.error("--owned-native-deadline requires --held-desktop and a positive deadline")
     if args.sheet_scheduler and not args.held_desktop:
         parser.error("--sheet-scheduler requires --held-desktop")
+    if args.require_sheet_display_mode and not args.held_desktop:
+        parser.error("--require-sheet-display-mode requires --held-desktop")
     if args.held_desktop and args.desktop_duplication_stream is None:
         parser.error("--held-desktop requires the fixed --desktop-duplication-stream diagnostic")
     if args.desktop_duplication_smoke is not None and args.presentmon is None:
@@ -539,6 +543,8 @@ def main():
             raise RuntimeError("Windows scheduling prerequisites are unverified. See scheduler-preflight/scheduler.json.")
     if args.held_desktop:
         with held_desktop(probe, folder) as display:
+            if args.require_sheet_display_mode and display["mode"][:4] != [1440, 900, 32, 64]:
+                raise ValueError("The passive Sheet capture requires held 1440×900, 32 bpp, 64 Hz at 96 DPI")
             capture_close_trials(probe, folder, title, args.presentmon,
                                  desktop_stream=args.desktop_duplication_stream, held_display=display,
                                  scheduler=args.sheet_scheduler, native_deadline=args.owned_native_deadline,

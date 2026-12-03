@@ -235,6 +235,8 @@ def main():
     parser.add_argument("--sheet-scheduler", action="store_true")
     parser.add_argument("--sheet-press-receipt", action="store_true",
                         help="Observe native Sheet close input on the held window without scheduling it")
+    parser.add_argument("--require-sheet-display-mode", action="store_true",
+                        help="Require the original 1440×900, 64 Hz display mode for passive close evidence")
     parser.add_argument("--sheet-press-ownership", action="store_true",
                         help="Require the captured close pointer to own its queued release")
     parser.add_argument("--sheet-phase-close", action="store_true",
@@ -247,6 +249,8 @@ def main():
     if args.sheet_phase_close and args.sheet_scheduler:
         parser.error("--sheet-phase-close uses its own single held trial")
     own_press = args.sheet_press_ownership or args.sheet_phase_close
+    if args.require_sheet_display_mode and (not args.sheet_press_receipt or not args.sheet_scheduler or own_press):
+        parser.error("The exact display mode requires a passive close receipt and scheduler trace")
     if own_press and not args.check and (args.owned_native_deadline or 0) <= 0:
         parser.error("The owned Sheet press requires --owned-native-deadline")
     with TemporaryDirectory(prefix="nsh-sheet-renderer-") as private:
@@ -283,6 +287,8 @@ def main():
                    "--motion", "--held-desktop"]
         if args.sheet_scheduler:
             command.append("--sheet-scheduler")
+        if args.require_sheet_display_mode:
+            command.append("--require-sheet-display-mode")
         if args.sheet_phase_close:
             command.append("--sheet-phase-close")
         if args.owned_native_deadline is not None:
@@ -311,6 +317,19 @@ def main():
                 state["scheduler"] = bind_scheduler(artifacts, attempt, state["trials"]["800ms"])
             except (OSError, ValueError, KeyError) as error:
                 state["scheduler"] = {"status": "unverified", "reason": str(error)}
+        if args.require_sheet_display_mode:
+            desktop_report = attempt / "desktop-duplication-stream.json"
+            try:
+                desktop = json.loads(desktop_report.read_text(encoding="utf-8"))
+                trial = state["trials"]["800ms"]
+                if desktop["status"] != "endpoint-matched-raw-roi" or not desktop["brackets_wgc_settle_receipt"]:
+                    raise ValueError(f"Desktop Duplication observer status: {desktop['status']}")
+                if any(desktop["observer"][key] != trial[key] for key in ("pid", "hwnd", "qpc_hz")):
+                    raise ValueError("Desktop Duplication and the native close receipt disagree on window or timebase")
+                state["desktop_output"] = {"status": desktop["status"],
+                                           "report": desktop_report.relative_to(folder).as_posix()}
+            except (OSError, ValueError, KeyError) as error:
+                state["desktop_output"] = {"status": "unverified", "reason": str(error)}
         state["capture_exit"] = result.returncode
         if args.sheet_phase_close:
             state["phase_close"] = {"status": "unverified", "reason": "Independent raw display matching required",
@@ -325,7 +344,11 @@ def main():
                 print(f"Unsealed Windows Sheet phase evidence: {error}", file=sys.stderr)
                 return result.returncode or 1
             return result.returncode or 2
-        return result.returncode or int("resolved_renderer" not in state or any(
+        passive_incomplete = args.require_sheet_display_mode and (
+            state["desktop_output"]["status"] != "endpoint-matched-raw-roi"
+            or state["scheduler"]["status"] != "etl-retained-pending-offline-verification"
+        )
+        return result.returncode or int(passive_incomplete or "resolved_renderer" not in state or any(
             row["status"] != "same-window-timing" for row in state["trials"].values()))
 
 
