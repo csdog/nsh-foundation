@@ -25,18 +25,18 @@
 
 上一批十组件已通过四个原生平台的发布后复验。本批 Search、Input OTP、Combobox、Command 与六个组件详情的 72 张原生原图和 16 组 shadcn 对照已入库。源码合并前通过 Web 静态和四端动画比对，Windows Drawer 已用同一合并候选、同一基准和原比较器定向复验通过。Web、Linux、Windows、Android 和 iOS 均已通过发布后复验，所有复验固定到同一源码和基准。后续托管原档已补 iOS Search 提交和 Command 点选，仍待 Combobox 筛选后的原生点选复验。 [源码 PR #27](https://github.com/csdog/nsh-foundation/pull/27) · [基准 PR #21](https://github.com/csdog/nsh-foundation-baselines/pull/21) · [Windows Drawer 复验](https://github.com/csdog/nsh-foundation/actions/runs/47177476507)
 
-已核对五个平台目录，以及动画和独立夹具目录。当前基准的 1,234 张 PNG 都位于对应组件、动画用例或夹具目录。此前对 `988961c` 的全量审计覆盖 266 页 Markdown、2,052 个内部链接和 402 个外部引用。本次新增的三个 Android Drawer 用例索引和九张原图也已核对。 [分组索引](https://github.com/csdog/nsh-foundation-baselines/blob/ad34fbad57823456df309870635c6360df2ce4d5/Index.md)
+已核对五个平台目录，以及动画和独立夹具目录。当前基准的 1,496 张 PNG 都位于对应组件、动画用例或夹具目录。五个平台顶层没有直接存放的 PNG。 [分组索引](https://github.com/csdog/nsh-foundation-baselines/blob/1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b/Index.md)
 
-P5 已发布的组件原图覆盖 Web 66 个组件，Linux 和 Windows 各 37 个，Android 31 个，iOS 29 个。按拟合入源码 `b8081e2` 的原生用例清单，基准 PR #23 含 218 张深浅色原图，每张均经两次原生 JUnit 与逐字节复拍核验。下表的已发布用例取自 `ad34fba` 的分组原图，候选图在源码与资产合入后进行定向复验。 [已入库基准](https://github.com/csdog/nsh-foundation-baselines/blob/ad34fbad57823456df309870635c6360df2ce4d5/Index.md) · [四端资产批次](https://github.com/csdog/nsh-foundation-baselines/pull/23)
+源码 PR #28 与基准 PR #23 已合入。四个原生平台新增 218 张深浅色原图，另有 44 张 Base Nova 对照图。每张原生候选图均经两次原生 JUnit 与逐字节复拍核验。发布后按本次新增范围定向复验。 [源码 PR #28](https://github.com/csdog/nsh-foundation/pull/28) · [基准 PR #23](https://github.com/csdog/nsh-foundation-baselines/pull/23)
 
-| 平台 | 清单用例 | 已发布 | PR #23 待合入 | 后续双拍已通过 | 未完成 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Linux | 91 | 62 | 29 | 0 | 0 |
-| Windows | 91 | 62 | 27 | 0 | 2 |
-| Android | 81 | 47 | 29 | 4 | 1 |
-| iOS | 82 | 46 | 24 | 9 | 3 |
+| 平台 | 清单用例 | 已入库 | 后续双拍已通过 | 未完成 |
+| --- | ---: | ---: | ---: | ---: |
+| Linux | 91 | 91 | 0 | 0 |
+| Windows | 91 | 89 | 0 | 2 |
+| Android | 81 | 76 | 4 | 1 |
+| iOS | 82 | 70 | 9 | 3 |
 
-Windows 两项浅色字形仍超出逐字节门槛。Android 的 Trace、Message Scroller、Scroll Area、Sidebar 已通过深浅色双拍，Resizable 深色仍待复拍。iOS 已取得九个场景深浅色双拍通过的 18 张完整原图。Table、Message Scroller 和 Combobox 正在定向复验。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，随基准 PR #23 待合入。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
+Windows 两项浅色字形仍超出逐字节门槛。Android 的 Trace、Message Scroller、Scroll Area、Sidebar 已通过深浅色双拍，Resizable 深色仍待复拍。iOS 已取得九个场景深浅色双拍通过的 18 张完整原图。Table、Message Scroller 和 Combobox 正在定向复验。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，已随基准 PR #23 入库。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478)
 
 ### 独立组件夹具试点
 
@@ -952,3 +952,4 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | Android Resizable 拖动定向复验 | 两轮深色均在原生拖动返回后的宽度等待超时。新的定向作业保留实际 56pt 输入与原门槛，记录拖前、拖后采样值和超时时的界面。超时原图单独归诊断。 | `36ab5ce` / `ad34fba` | [Resizable 定向复拍](https://github.com/csdog/nsh-foundation/actions/runs/47212610188) |
 | 2026-12-03 | iOS 七项复验新增四项通过 | Direction、Resizable、Scroll Area、Sidebar 深浅色均通过两轮原生检查。八张完整原图与复拍、候选逐字节一致，已分组暂存。Table 的 INV002、Message Scroller 的 End 仍有浮点裁剪回执，Combobox 列表与软键盘重叠。 | `e06583d` / `ad34fba` | [原档](https://github.com/csdog/nsh-foundation/actions/runs/47210683335/artifacts/15780390193) |
 | 2026-12-03 | iOS 三项定向复验 | Table 和 Message Scroller 保留实际裁剪边界检查，仅补已观测元素。Combobox 加入键盘全高定位与弹层最大可用高度，保留 8pt 间距和原生点按门禁。三项共用一次托管作业。 | `faaaed1` / `ad34fba` | [iOS 三项复验](https://github.com/csdog/nsh-foundation/actions/runs/47218892797) |
+| 2026-12-03 | P5 第一批合入与发布后复验 | 合入的源码树与审查树一致。基准 PR #23 新增 218 张原生截图和 44 张上游对照图。Web、Linux、Windows、iOS 的动画矩阵通过。Android Drawer、Carousel 和 Switch 精确复验通过。Sheet 入场仍只有一次中间画面变化，差异 29.899%，继续列为 P2 待验收。此次合入不改 Sheet 动画图或门槛。 | `ed6a37a` / `1ecd7a6` | [Android 动画原档](https://github.com/csdog/nsh-foundation/actions/runs/47214750960) · [Linux 静态](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Android 静态](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS 静态](https://github.com/csdog/nsh-foundation/actions/runs/47219982184) |
