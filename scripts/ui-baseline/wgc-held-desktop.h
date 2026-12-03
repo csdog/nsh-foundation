@@ -69,32 +69,34 @@ void enter_held_display(const std::filesystem::path& snapshot) {
         file.close();
         if (!file) throw std::runtime_error("Could not persist the display state before setup");
     }
-    // Use an enumerated native mode and preserve refresh, pixel format, rotation and origin.
+    // Use the exact capture mode without changing the refresh or pixel format.
+    const auto is_sheet_mode = [](const DEVMODEW& mode) {
+        return mode.dmPelsWidth == 1440 && mode.dmPelsHeight == 900
+            && mode.dmBitsPerPel == 32 && mode.dmDisplayFrequency == 64;
+    };
     auto selected = current.mode;
-    if (selected.dmPelsWidth < 1280 || selected.dmPelsHeight < 900) {
-        DWORD best_area = 0;
+    if (!is_sheet_mode(selected)) {
         for (DWORD index = 0; index < 512; ++index) {
             DEVMODEW mode{};
             mode.dmSize = sizeof(mode);
             if (!EnumDisplaySettingsExW(current.monitor.szDevice, index, &mode, 0)) break;
-            if (mode.dmPelsWidth < 1280 || mode.dmPelsWidth > 1600
-                || mode.dmPelsHeight < 900 || mode.dmPelsHeight > 1080
+            if (!is_sheet_mode(mode)
                 || mode.dmDriverExtra != 0 || mode.dmBitsPerPel != current.mode.dmBitsPerPel
                 || mode.dmDisplayFrequency != current.mode.dmDisplayFrequency
                 || mode.dmDisplayOrientation != current.mode.dmDisplayOrientation
                 || mode.dmDisplayFlags != current.mode.dmDisplayFlags
                 || mode.dmPosition.x != current.mode.dmPosition.x || mode.dmPosition.y != current.mode.dmPosition.y) continue;
-            const DWORD area = mode.dmPelsWidth * mode.dmPelsHeight;
-            if (best_area && area >= best_area) continue;
             const auto rc = ChangeDisplaySettingsExW(current.monitor.szDevice, &mode, nullptr, CDS_TEST, nullptr);
             std::cout << "{\"stage\":\"test\",\"size\":[" << mode.dmPelsWidth << ',' << mode.dmPelsHeight
                       << "],\"result\":" << rc << "}\n" << std::flush;
             if (rc == DISP_CHANGE_SUCCESSFUL) {
                 selected = mode;
-                best_area = area;
+                break;
             }
         }
-        if (!best_area) throw std::runtime_error("No bounded same-refresh larger display mode passed CDS_TEST");
+        if (!is_sheet_mode(selected)) {
+            throw std::runtime_error("No supported 1440x900, 32 bpp, 64 Hz display mode passed CDS_TEST");
+        }
         const auto rc = ChangeDisplaySettingsExW(current.monitor.szDevice, &selected, nullptr, 0, nullptr);
         std::cout << "{\"stage\":\"change\",\"result\":" << rc << "}\n" << std::flush;
         if (rc != DISP_CHANGE_SUCCESSFUL) throw std::runtime_error("Temporary display mode change failed");
