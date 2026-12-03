@@ -4,6 +4,7 @@ set -euo pipefail
 
 device=${1:?Expected the managed emulator serial}
 probe=${2:-drawer-cancel-redraw-probe}
+density_ref=refs/heads/baseline-android-drawer-density-preflight
 case "$probe" in
     drawer-cancel-redraw-probe)
         ref=refs/heads/baseline-android-drawer-redraw-probe
@@ -15,8 +16,9 @@ case "$probe" in
         ;;
     *) exit 1 ;;
 esac
-if [[ "$probe" == drawer-cancel-standalone-probe && "${GITHUB_REF:-}" == refs/heads/main ]]; then
-    ref=refs/heads/main
+if [[ "$probe" == drawer-cancel-standalone-probe &&
+      ( "${GITHUB_REF:-}" == refs/heads/main || "${GITHUB_REF:-}" == "$density_ref" ) ]]; then
+    ref="$GITHUB_REF"
 fi
 if [[ "$device" != emulator-5554 || "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ||
       "${GITHUB_REF:-}" != "$ref" ||
@@ -69,7 +71,8 @@ check_device() {
 check_device
 
 prepare_stock_display() {
-    [[ "$probe" == drawer-cancel-standalone-probe && "$ref" == refs/heads/main ]] || return 0
+    [[ "$probe" == drawer-cancel-standalone-probe &&
+       ( "$ref" == refs/heads/main || "$ref" == "$density_ref" ) ]] || return 0
     bash "$here/stock-display.sh" "$device" "$output"
     local evidence="$output/systemui-initial" previous=""
     if [[ "${1:-}" == warm ]]; then
@@ -80,6 +83,9 @@ prepare_stock_display() {
     bash "$here/systemui-preflight.sh" "$device" "$evidence" "$previous"
 }
 prepare_stock_display
+if [[ "$ref" == "$density_ref" ]]; then
+    exit
+fi
 
 work=$(mktemp -d "$RUNNER_TEMP/nsh-drawer-redraw.XXXXXX")
 cp nsh.json "$work/nsh.json"

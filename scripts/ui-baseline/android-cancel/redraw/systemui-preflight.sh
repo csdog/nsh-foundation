@@ -6,9 +6,12 @@ device=${1:?Expected the managed emulator serial}
 output=${2:?Expected the diagnostic artifact directory}
 previous=${3:-}
 calibrated_bar=a933aaaefcc510b9ee745490034602bd27aee368312d50b3f9b7ee0f6de30b9c
+ref=${GITHUB_REF:-}
+density_ref=refs/heads/baseline-android-drawer-density-preflight
 [[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
-   "${GITHUB_REF:-}" == refs/heads/main &&
-   "${GITHUB_WORKFLOW_REF:-}" == csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/main ]]
+   ( "$ref" == refs/heads/main || ( "$ref" == "$density_ref" &&
+     "${MOTION_CASE:-}" == drawer-cancel-standalone-probe ) ) &&
+   "${GITHUB_WORKFLOW_REF:-}" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]
 
 adb_device=(adb -s "$device")
 guest() {
@@ -99,6 +102,10 @@ fi
 guest am broadcast -a com.android.systemui.demo -e command network -e airplane hide \
     -e wifi show -e level 4 -e mobile hide > "$output/systemui-network-show.log"
 grep -Fq 'Broadcast completed: result=0' "$output/systemui-network-show.log"
+if [[ "$ref" == "$density_ref" ]]; then
+    [[ -z "$previous" ]]
+    guest cat /proc/sys/kernel/random/boot_id > "$output/density-original-boot.log"
+fi
 wait_wifi_view G "$output/systemui-wifi-hidden-first.log"
 first_capture_ns=$(monotonic_ns)
 screenshot systemui-wifi-hidden-first
@@ -119,6 +126,10 @@ printf 'wifi_radio_after=%s\nhide_slots_applied=%s\n' "$wifi_after" "$applied" >
 guest 'dumpsys -T 1500 window displays | grep -m1 "InsetsSource.*type=statusBars"' \
     > "$output/systemui-preflight-insets.log"
 grep -Fq 'type=statusBars frame=[0,0][1080,128] visible=true' "$output/systemui-preflight-insets.log"
+
+if [[ "$ref" == "$density_ref" ]]; then
+    exec python3 -B "$(dirname "$0")/density-preflight.py" "$device" "$output"
+fi
 
 # Check only the status-bar scanlines here. Save and fingerprint each full original PNG.
 python3 - "$output" "$calibrated_bar" <<'PY' 2>&1 | tee -a "$output/systemui-preflight.log"

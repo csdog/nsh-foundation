@@ -3,9 +3,12 @@ set -euo pipefail
 
 device="$1"
 output="$2"
+ref=${GITHUB_REF:-}
+density_ref=refs/heads/baseline-android-drawer-density-preflight
 [[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
-   "${GITHUB_REF:-}" == refs/heads/main &&
-   "${GITHUB_WORKFLOW_REF:-}" == csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/main ]]
+   ( "$ref" == refs/heads/main || ( "$ref" == "$density_ref" &&
+     "${MOTION_CASE:-}" == drawer-cancel-standalone-probe ) ) &&
+   "${GITHUB_WORKFLOW_REF:-}" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]
 adb_device=(adb -s "$device")
 profile=com.android.internal.emulation.pixel_6
 
