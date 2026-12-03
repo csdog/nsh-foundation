@@ -318,18 +318,20 @@ for (const [index, fixture] of cases.entries()) {
           throw new Error(`Expected ${selector} fully inside the Dialog viewport: ${JSON.stringify({ bounds, viewport })}`);
         }
       };
+      expect(app.shows(dialog)).toBe(false);
       await app.press(trigger);
       await app.waitFor(name);
       await app.waitFor(username);
       expect(app.value(name)).toBe("Pedro Duarte");
       expect(app.value(username)).toBe("@peduarte");
       if (dialogFocusRestored) {
-        await app.waitFor(`${dialog} >> id:dialog-corner-close`);
-        await app.keyboard.press("shift+tab");
-        await app.keyboard.press("enter");
+        await app.keyboard.press("escape");
         await app.waitFor(dialog, { state: "gone" });
         await app.waitFor(trigger);
         await app.wait(settleMs);
+        if (app.texts().some((text) => text.startsWith("Save changes · "))) {
+          throw new Error("Closing the Dialog with Escape must not save the profile");
+        }
         assertVisible(trigger);
         await app.screenshot(fixture.output);
         // Enter without another Tab proves the trigger recovered keyboard focus.
