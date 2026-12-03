@@ -643,5 +643,9 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | Android Sheet 无应用 ADB 预检 | 同样的四核 API 35 模拟器以 shell UID 2000 成功分流 stdout/stderr。直接和限时读取分别得到 67469 和 66310 字节完整快照。原命令成功创建客体文件并完成服务写入。拉取返回 1，紧接的启动 ID 读取报告设备离线。原档保留，故障时序无法确定拉取是否导致掉线 | `4ad7c86` | [无应用原始命令、退出码与输出](https://github.com/csdog/nsh-foundation/actions/runs/47007689007/artifacts/15672103381) |
 | 2026-12-03 | Android Drawer 校准实拍原档 | 系统栏两次原图逐字节一致，状态栏匹配校准。应用构建和安装完成。首个用例在发送触摸前的窗口文件拉取失败，录屏连接另有明确离线消息，后续手势被档案检查阻止。此次未取得可验收的操作原图 | `a116f4f` / `75de1d7` | [预检、录屏退出日志及原始测试回执](https://github.com/csdog/nsh-foundation/actions/runs/47005314549/artifacts/15671963033) |
 | 2026-12-03 | iOS 呈现层诊断首次启动 | `simctl list` 在构建宿主及获取任何原生图像前超时。保留作业日志，使用同一源码、基准和工作流重试一次，仅等待实际呈现层采样 | `60c45bf` / `75de1d7` | [启动与独立重试](https://github.com/csdog/nsh-foundation/actions/runs/47006728465) |
+| 2026-12-03 | Android Sheet 无应用 ADB 对照完成 | 同一次受管启动中，shell 流和 ADB Sync 读取同一客体文件，各得 64450 字节且 SHA-256 一致。两个直接读取控制也成功，完整记录及所有权清理通过。带应用的历史故障早于创建文件，继续保留当前恢复路径 | `bcc008c` | [同文件 A/B 原始回执](https://github.com/csdog/nsh-foundation/actions/runs/47008454547/artifacts/15671644275) |
+| 2026-12-03 | Android Drawer 原样离线形态复核 | 复现首组输入前文件拉取无内容失败，要求相同私有文件租约、归档路径、测试和独立录屏离线回执。仍须匹配同一启动、完整客体日志和原有 emulator 归属才允许一次恢复。真实原档及旧版 4096 字节原档重放，26 项测试通过。已提交一次定向验证 | `7bda155` / `75de1d7` | [恢复条件与独立夹具复拍](https://github.com/csdog/nsh-foundation/actions/runs/47008899095) |
+| 2026-12-03 | Linux Checkbox 托管验收 | 两次实际测试各四项均通过。四张独立 384×480 客户区 PNG 的首拍、复拍和候选逐字节一致，另外三个原生平台待结果 | `6a671b6` / `215a426` | [完整托管原档](https://github.com/csdog/nsh-foundation/actions/runs/47006032327/artifacts/15672872547) |
+| 2026-12-03 | Switch Linux 发布后复验 | 已合并源码与新基准逐张核对。Linux 两轮各四张完整 PNG 与已发布原图逐字节一致，归档 SHA-256 已复核 | `5694d56` / `9b49bf2` | [Linux 发布后原档](https://github.com/csdog/nsh-foundation/actions/runs/47006632189/artifacts/15672433404) |
 
 [静态采集与报告说明](../apps/docs/tests/baselines/README.md) · [动画采集与验收 SOP](animation-baseline-sop.md)
