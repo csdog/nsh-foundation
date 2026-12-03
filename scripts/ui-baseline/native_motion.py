@@ -488,7 +488,7 @@ def record_ios(device, folder, capture, raw, recording_end):
         raise UnusableRecording("iOS recorder did not produce a usable video")
 
 
-def record(platform, device, folder, capture):
+def record(platform, device, folder, capture, *, timeline=None):
     raw = folder / ("gesture.mov" if platform == "ios" else "gesture.mp4")
     raw.unlink(missing_ok=True)
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
@@ -502,6 +502,8 @@ def record(platform, device, folder, capture):
         display = subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=5)
         (folder / "display.png").write_bytes(display)
         require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
+        if timeline is not None:
+            timeline.start()
         start = time.time()
         recorder = subprocess.Popen(
             [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
@@ -818,9 +820,16 @@ def main():
                        help="capture the unpublished managed Android Drawer cancellation diagnostic")
     scope.add_argument("--android-drawer-cancel-standalone", action="store_true",
                        help="capture the same physical Drawer trials with only the demo mounted")
+    parser.add_argument("--android-sheet-close-timeline", action="store_true",
+                        help="retain original Android Sheet close clock and FrameTimeline receipts")
     parser.add_argument("--output", type=Path, default=ROOT / "target/ui-motion")
     args = parser.parse_args()
     output = args.output.resolve() / args.platform
+    if args.android_sheet_close_timeline and (
+        args.platform != "android" or args.case != ["sheet-close"] or args.device != "emulator-5554"
+    ):
+        parser.error("--android-sheet-close-timeline requires the managed Android sheet-close case")
+
     if args.android_drawer_cancel or args.android_drawer_cancel_standalone:
         if args.platform != "android" or args.device != "emulator-5554":
             flag = "--android-drawer-cancel-standalone" if args.android_drawer_cancel_standalone else "--android-drawer-cancel"
@@ -846,6 +855,12 @@ def main():
         if case == "carousel-nested":
             (folder / "nested-outer-motion.csv").unlink(missing_ok=True)
             (folder / "nested-ios-release.csv").unlink(missing_ok=True)
+
+    timeline = None
+    if args.android_sheet_close_timeline:
+        from android_sheet_close_timeline import FrameTimelineCapture, frame_timeline_support
+
+        timeline = FrameTimelineCapture(args.device, output / "sheet-close", frame_timeline_support(args.device))
 
     # Capture each case independently within the same Native Shell test run.
     ios = args.platform == "ios"
@@ -886,7 +901,7 @@ def main():
             for component in ready:
                 pending.remove(component)
                 try:
-                    raw, start = record(args.platform, args.device, output / component, runner)
+                    raw, start = record(args.platform, args.device, output / component, runner, timeline=timeline)
                     recorded.append((component, raw, start))
                 except UnusableRecording as error:
                     unusable.append(f"{component}: {error}")
@@ -922,6 +937,9 @@ def main():
         elif runner.poll() is None:
             runner.terminate()
             runner.wait(timeout=30)
+        if timeline is not None:
+            timeline.finish(recorded[0][1] if recorded else None)
+            failures.extend(f"Android Sheet close diagnostics: {error}" for error in timeline.issues)
 
     report = [f"# Native motion · {args.platform}", "", f"Device: {args.device}",
               f"Source: `{revision(ROOT)}`", "", "| Case | Video | Frames | Input phases | Distinct changes | Measurements |",

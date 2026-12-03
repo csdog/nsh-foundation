@@ -29,6 +29,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      android_sheet_close_proof:
+        description: Collect independent owned Android Sheet close evidence in a pinned review
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,7 +69,16 @@ jobs:
           PLATFORM: ${{ inputs.platform || 'all' }}
           COMPONENT: ${{ inputs.component }}
           BASELINE_REVISION: ${{ inputs.baseline_revision }}
-        run: python scripts/ui-baseline/animation.py plan
+          ANDROID_SHEET_CLOSE_PROOF: ${{ inputs.android_sheet_close_proof }}
+        shell: bash
+        run: |
+          if [[ "$ANDROID_SHEET_CLOSE_PROOF" == true ]] &&
+             [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$MODE" != review || "$PLATFORM" != android ||
+                "$COMPONENT" != sheet-close || ! "$BASELINE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Android Sheet close proof requires a pinned Android sheet-close review.'
+            exit 1
+          fi
+          python scripts/ui-baseline/animation.py plan
 
   capture:
     needs: plan
@@ -81,6 +94,7 @@ jobs:
       mode: motion
       case: ${{ matrix.selection }}
       artifact_name: ${{ format('{0}-motion-report-{1}', matrix.tag, matrix.capture) }}
+      android_sheet_close_trial: ${{ inputs.android_sheet_close_proof && matrix.capture || '' }}
 
   compare:
     needs: [plan, capture]
@@ -120,14 +134,29 @@ jobs:
           MODE: ${{ needs.plan.outputs.mode }}
           PLATFORM: ${{ matrix.platform }}
           COMPONENT: ${{ matrix.selection }}
+          ANDROID_SHEET_CLOSE_PROOF: ${{ inputs.android_sheet_close_proof }}
+          SOURCE_SHA: ${{ needs.plan.outputs.source }}
+          BASELINE_SHA: ${{ needs.plan.outputs.baseline }}
+        shell: bash
         run: |
+          if [[ "$ANDROID_SHEET_CLOSE_PROOF" == true ]]; then
+            trace="$RUNNER_TEMP/trace_processor_shell"
+            curl --fail --silent --show-error --location --retry 2 --max-time 45 \
+              https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v59.1/linux-amd64/trace_processor_shell \
+              --output "$trace"
+            printf '%s  %s\n' 2434129a3af4dc9e2034a476f7b76447b490975213e301769310d3bd0d5d6458 "$trace" | sha256sum -c -
+            chmod +x "$trace"
+            exec python -B scripts/ui-baseline/android_sheet_close_proof.py verify \
+              --first first --repeat repeat --output comparison --trace-processor "$trace" \
+              --source "$SOURCE_SHA" --baseline "$BASELINE_SHA" --run "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+          fi
           reference="baseline/animations/$PLATFORM"
           candidate=first
           if [[ "$MODE" != verify ]]; then reference=first; candidate=repeat; fi
           python scripts/ui-baseline/animation.py compare --platform "$PLATFORM" --component "$COMPONENT" \
             --reference "$reference" --candidate "$candidate" --output comparison
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ failure() || (!cancelled() && inputs.android_sheet_close_proof) }}
         with:
           name: ${{ format('{0}-animation-diffs', matrix.tag) }}
           path: comparison
