@@ -101,6 +101,8 @@ macro_rules! gallery_variants {
         fn render(id: &str) -> Option<fn() -> AnyElement> {
             match id {
                 "baseline_calendar_booked" => Some(|| baseline_calendar_booked().into_element()),
+                "baseline_chart_mobile_series" => Some(|| chart_examples::interactive_card()
+                    .surface().test_id("chart-interactive-card").into_element()),
                 "baseline_data_table_pagination" => Some(|| baseline_data_table_pagination().into_element()),
                 "baseline_scroll_area_touch" => Some(|| baseline_scroll_area_touch().into_element()),
                 "baseline_carousel_nested" => Some(|| carousel_examples::nested_baseline().into_element()),

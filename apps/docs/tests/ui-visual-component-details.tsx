@@ -1,6 +1,6 @@
 import { colorScheme, host, mount, setColorScheme, View } from "nsh";
 import {
-  AspectRatioExample, Avatar, ButtonGroupExample, ChartExample, DirectionExample, EmptyExample,
+  AspectRatioExample, Avatar, ButtonGroupExample, DirectionExample, EmptyExample,
   GalleryVariant, ItemExample, KbdExample, LabelExample, NativeSelectExample, NavigationMenuExample,
   PaginationExample, SeparatorExample, SidebarExample, SkeletonExample, SpinnerExample,
 } from "nsh-foundation/native";
@@ -23,7 +23,7 @@ const examples = {
   "native-select-status-placeholder": () => <NativeSelectExample />,
   "pagination-page-two": () => <PaginationExample />,
   "skeleton-person-static": () => <SkeletonExample />,
-  "chart-mobile-series": () => <ChartExample />,
+  "chart-mobile-series": () => <GalleryVariant variant="baseline_chart_mobile_series" />,
   "direction-arabic-rtl": () => <DirectionExample />,
   "message-scroller-opening-start": () => <GalleryVariant variant="variant_message_scroller_opening_saved_threads" />,
   "questionnaire-multiple-selected": () => <GalleryVariant variant="variant_questionnaire_multiple_selection" />,
