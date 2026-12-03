@@ -828,6 +828,7 @@ NATIVE_STANDALONE_STATES = {
     "scroll-area-touch-scrolled", "context-menu-touch-open", "menubar-touch-open", "hover-card-touch-open",
 }
 ANDROID_SLIDER_DRAG = "slider-touch-dragged"
+ANDROID_RESIZABLE_DRAG = "resizable-handle-dragged"
 ANDROID_TRACE_OPEN = "trace-disclosure-open"
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
 NATIVE_STANDALONE_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
@@ -1145,11 +1146,13 @@ def main():
     probe = None
     if (args.platform == "android" and args.mode in ("review", "verify")
             and os.environ.get("NSH_MANAGED_ANDROID_RESIZABLE") == "1"
-            and any(case.name == "resizable-handle-dragged" for case in selected)):
+            and any(case.name == ANDROID_RESIZABLE_DRAG for case in selected)):
         from android_resizable_probe import ResizableProbe
 
         if args.device not in (None, "emulator-5554"):
             parser.error("Managed Android Resizable requires emulator-5554")
+        if args.mode == "verify" and not args.baseline_revision:
+            parser.error("Managed Android Resizable verification requires an explicit approved baseline SHA")
         args.device = "emulator-5554"
         probe = ResizableProbe(ROOT, output)
     for name in ("actual", "repeat", "expected", "diff", "candidate", "shadcn"):
@@ -1196,6 +1199,12 @@ def main():
     trace_android_combobox = args.mode in ("capture", "review", "verify") and (
         approved_combobox or explicit_combobox
     )
+    if probe and args.mode == "verify":
+        resizable_frames = [raw for case, _, _, raw in captures if case.name == ANDROID_RESIZABLE_DRAG]
+        if {raw.name for raw in resizable_frames} != {
+            f"{ANDROID_RESIZABLE_DRAG}-phone-{theme}.png" for theme in ("light", "dark")
+        } or any(not (output / "expected" / raw.name).is_file() for raw in resizable_frames):
+            parser.error("Both approved Android Resizable PNGs are required before verification")
     if args.android_slider_probe and any(not (output / "expected" / path.name).is_file() for _, _, _, path in captures):
         parser.error("Both approved Android Slider drag PNGs are required before verification")
     references, upstream = snapshot_shadcn(args, captures, output, baseline_commit)
