@@ -1747,8 +1747,6 @@ for (const [index, fixture] of cases.entries()) {
           })}`);
           return;
         }
-        await screenshot(input, list, result);
-        assertFiltered();
         const assertSelected = async () => {
           await app.waitFor(list, { state: "gone" });
           await app.waitUntil(() => app.accessibility(input)?.expanded === false);
@@ -1769,6 +1767,8 @@ for (const [index, fixture] of cases.entries()) {
             })}`);
           };
           try {
+            await app.wait(settleMs);
+            assertFiltered();
             const scene = app.layout(root);
             if (!scene || scene.hidden || scene.clipped
               || ![scene.x, scene.y, scene.width, scene.height].every(Number.isFinite)
@@ -1787,6 +1787,15 @@ for (const [index, fixture] of cases.entries()) {
               || title.x + title.width > option.x + option.width || title.y + title.height > option.y + option.height) {
               throw new Error(`iOS Combobox option or text is not fully contained: ${JSON.stringify({ anchor, option, title, menu, scene })}`);
             }
+            const environment = JSON.parse(app.accessibility(root)?.label ?? "null");
+            const keyboardHeight = environment?.keyboardFrame?.height;
+            const keyboardTop = scene.y + scene.height - keyboardHeight;
+            if (!Number.isFinite(keyboardHeight) || keyboardHeight <= 0 || keyboardHeight >= scene.height
+              || menu.y + menu.height > keyboardTop - 8) {
+              throw new Error(`iOS Combobox list overlaps the software keyboard: ${JSON.stringify({ menu, keyboardHeight, keyboardTop })}`);
+            }
+            await app.screenshot(fixture.output);
+            assertFiltered();
             expect(app.accessibility(input)?.value ?? null).toBe(null);
             recordTap("before");
             // The native driver uses the displayed text's UIKit bounds within its pressable row.
@@ -1807,6 +1816,8 @@ for (const [index, fixture] of cases.entries()) {
           }
           return;
         }
+        await screenshot(input, list, result);
+        assertFiltered();
         if (fixture.mobile) await app.press(result);
         else await app.keyboard.press("enter");
         await assertSelected();

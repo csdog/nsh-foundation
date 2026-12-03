@@ -68,7 +68,9 @@ function FormStates() {
   if (!example) throw new Error(`Unknown form fixture state: ${String(state)}`);
   return (
     <View
-      class="flex-1 items-center justify-center bg-background p-4 text-foreground"
+      class={iosCombobox
+        ? "flex-1 items-center justify-start bg-background px-4 pt-32 pb-4 text-foreground"
+        : "flex-1 items-center justify-center bg-background p-4 text-foreground"}
       testID={`form-states-${colorScheme()}${observeFocus && focused() ? "-focused" : ""}`}
       accessibilityLabel={iosCombobox ? JSON.stringify({ keyboardFrame: keyboardFrame(), safeArea: safeArea() }) : undefined}
       onFocusIn={observeFocus ? () => focused.set(true) : undefined}
