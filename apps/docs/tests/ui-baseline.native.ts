@@ -1183,15 +1183,113 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitFor(scroll);
         await app.waitFor(first);
         const port = inside(scroll);
-        inside(`${first} >> text:v1.2.0-beta.7`, inside(first, port));
+        const topText = `${first} >> text:v1.2.0-beta.7`;
+        const bottomText = `${last} >> text:v1.2.0-beta.1`;
+        inside(topText, inside(first, port));
         expect(atEdge(first, "top")).toBe(true);
         expect(atEdge(last, "bottom")).toBe(false);
+        if (fixture.platform === "ios") {
+          // Read UIScrollView directly through its fixture observer. The mounted
+          // test layout can retain initial coordinates after a real finger drag.
+          const observer = `${scroll} >> id:scroll-area-touch-observer`;
+          const readMetrics = () => {
+            const value = app.accessibility(observer)?.value;
+            if (!value) return undefined;
+            const values = JSON.parse(value);
+            if (!Array.isArray(values) || values.length !== 3 || !values.every(Number.isFinite)) {
+              throw new Error(`Invalid iOS Scroll Area native metrics: ${value}`);
+            }
+            const [offset, height, content] = values;
+            return { offset, height, content };
+          };
+          await app.waitUntil(() => {
+            const measured = readMetrics();
+            return !!measured && measured.height > 0 && measured.content > measured.height;
+          }, { timeout: 5000 });
+          const started = readMetrics();
+          if (!started || Math.abs(started.offset) > 1 || Math.abs(started.height - port.height) > 1) {
+            throw new Error(`iOS Scroll Area did not start at the native viewport top: ${JSON.stringify(started)}`);
+          }
+          const getGeometry = (selector: string) => {
+            const row = app.layout(selector);
+            if (!row || row.hidden || row.width <= 0 || row.height <= 0
+              || ![row.x, row.y, row.width, row.height].every(Number.isFinite)) {
+              throw new Error(`Invalid iOS Scroll Area layout for ${selector}: ${JSON.stringify(row)}`);
+            }
+            return row;
+          };
+          const top = getGeometry(first);
+          const topLabel = getGeometry(topText);
+          const bottom = getGeometry(last);
+          const bottomLabel = getGeometry(bottomText);
+          if (Math.abs(bottom.y + bottom.height - port.y + 12 - started.content) > 1) {
+            throw new Error("iOS Scroll Area native content does not match the mounted tag layout");
+          }
+          type Rect = Pick<Region, "x" | "y" | "width" | "height">;
+          const project = ({ x, y, width, height }: Rect, offset: number) =>
+            ({ x, y: y + started.offset - offset, width, height });
+          const contains = (outer: Rect, inner: Rect) =>
+            inner.x >= outer.x && inner.y >= outer.y
+              && Math.fround(inner.x + inner.width) <= Math.fround(outer.x + outer.width)
+              && Math.fround(inner.y + inner.height) <= Math.fround(outer.y + outer.height);
+          const dragToEdge = async (source: string, anchor: Rect, start: number, expected: number,
+            edge: "top" | "bottom") => {
+            const toTop = edge === "top";
+            const row = project(anchor, start);
+            const startY = row.y + row.height / 2;
+            const endY = port.y + (toTop ? port.height - 16 : 16);
+            const travel = endY - startY;
+            if (!contains(port, row) || (toTop ? travel : -travel) <= Math.abs(expected - start)) {
+              throw new Error(`iOS Scroll Area ${edge} touch path is too short: ${JSON.stringify({ startY, endY, start, expected })}`);
+            }
+            await app.drag(source, { y: travel });
+            await app.wait(settleMs);
+            const reached = readMetrics();
+            if (!reached || Math.abs(reached.offset - expected) > 1 || Math.abs(reached.offset - start) <= 1
+              || Math.abs(reached.height - started.height) > 1 || Math.abs(reached.content - started.content) > 1) {
+              throw new Error(`iOS Scroll Area did not reach the native ${edge} by touch: ${JSON.stringify({ start, expected, reached, travel })}`);
+            }
+            const endpoint = project(toTop ? top : bottom, reached.offset);
+            const label = project(toTop ? topLabel : bottomLabel, reached.offset);
+            const other = project(toTop ? bottom : top, reached.offset);
+            const inset = toTop ? endpoint.y - port.y : port.y + port.height - endpoint.y - endpoint.height;
+            if (!contains(port, endpoint) || !contains(endpoint, label) || contains(port, other) || Math.abs(inset - 12) > 1) {
+              throw new Error(`iOS Scroll Area ${edge} tag did not reach the native viewport edge: ${JSON.stringify({ endpoint, label, other, inset })}`);
+            }
+            console.log(`iOS Scroll Area ${edge} reached ${JSON.stringify({ reached, travel, endpoint, label, inset })}`);
+            return reached.offset;
+          };
+          const downSource = `${scroll} >> id:scroll-area-tag-3`;
+          const upSource = `${scroll} >> id:scroll-area-tag-5`;
+          const downAnchor = getGeometry(downSource);
+          const upAnchor = getGeometry(upSource);
+          const maxOffset = started.content - started.height;
+          const offset = await dragToEdge(downSource, downAnchor, started.offset, maxOffset, "bottom");
+          const frame = new Uint8Array(await app.screenshot(fixture.output));
+          const header = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+          if (header.byteLength < 24 || header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a
+            || header.getUint32(12) !== 0x49484452) {
+            throw new Error("Expected the original iOS Scroll Area PNG");
+          }
+          const pixelWidth = header.getUint32(16);
+          const pixelHeight = header.getUint32(20);
+          const scaleX = pixelWidth / viewport.width;
+          const scaleY = pixelHeight / viewport.height;
+          if (viewport.x !== 0 || viewport.y !== 0 || scaleX <= 0 || scaleY <= 0 || Math.abs(scaleX - scaleY) > 0.02) {
+            throw new Error(`iOS Scroll Area PNG does not match the full native viewport: ${JSON.stringify({ viewport, pixelWidth, pixelHeight })}`);
+          }
+          console.log(`iOS Scroll Area bottom original ${JSON.stringify({
+            output: fixture.output, viewport, scroll: port, offset, pixelWidth, pixelHeight, scaleX, scaleY,
+          })}`);
+          await dragToEdge(upSource, upAnchor, offset, 0, "top");
+          return;
+        }
         // The drag starts in the viewport center and ends inside it.
         const travel = Math.floor(port.height / 2) - 16;
         await app.drag(scroll, { y: -travel });
         await app.waitUntil(() => atEdge(last, "bottom"));
         await app.wait(settleMs);
-        inside(`${last} >> text:v1.2.0-beta.1`, inside(last, inside(scroll)));
+        inside(bottomText, inside(last, inside(scroll)));
         expect(atEdge(last, "bottom")).toBe(true);
         expect(atEdge(first, "top")).toBe(false);
         await app.screenshot(fixture.output);
