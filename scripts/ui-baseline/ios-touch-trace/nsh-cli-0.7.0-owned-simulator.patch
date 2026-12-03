@@ -1,0 +1,37 @@
+--- a/src/test_ios.rs
++++ b/src/test_ios.rs
+@@ -37,7 +37,16 @@
+     let host = crate::runtime::test_host(crate::runtime::Platform::IphoneSimulator)?;
+     // Behind the app the user types in: the touches and keys go to the
+     // app in the simulator directly.
+-    let udid = crate::run::simulator(device, crate::run::SimulatorWindow::Behind)?;
++    let owned = option_env!("NSH_BUILD_FOREGROUND_DIRECT").filter(|flag| *flag == "1")
++        .and_then(|_| std::env::var_os("NSH_FOREGROUND_SIMULATOR_UDID"));
++    let udid = match owned {
++        Some(value) => {
++            let udid = value.to_str().ok_or_else(|| anyhow::anyhow!("Invalid owned simulator ID"))?;
++            anyhow::ensure!(device == Some(udid), "Owned simulator ID differs from --device");
++            crate::run::owned_test_simulator(udid)?
++        }
++        None => crate::run::simulator(device, crate::run::SimulatorWindow::Behind)?,
++    };
+     // The host runs every app the tests open: no one app's strings.
+     let app = crate::run::package_ios(
+         &work.join("ios"),
+--- a/src/run.rs
++++ b/src/run.rs
+@@ -1402,4 +1402,14 @@
+     }
+     show_simulators(window);
+     Ok(device.udid.clone())
++}
++
++/// The harness has already established ownership on an exact, booted simulator.
++pub(crate) fn owned_test_simulator(udid: &str) -> anyhow::Result<String> {
++    anyhow::ensure!(udid.len() == 36 && udid.bytes().enumerate().all(|(index, byte)| {
++        if matches!(index, 8 | 13 | 18 | 23) { byte == b'-' } else { byte.is_ascii_hexdigit() }
++    }), "Invalid owned simulator UUID");
++    simctl(&["bootstatus", udid, "-b"])?;
++    show_simulators(SimulatorWindow::Behind);
++    Ok(udid.to_owned())
+ }

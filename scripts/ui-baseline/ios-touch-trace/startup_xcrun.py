@@ -35,8 +35,8 @@ def operation(args, udid, bundle):
     return None
 
 
-def run_owned(command, seconds):
-    child = subprocess.Popen(command, start_new_session=True)
+def run_owned(command, seconds, **kwargs):
+    child = subprocess.Popen(command, start_new_session=True, **kwargs)
     try:
         return child.wait(timeout=seconds), False
     except subprocess.TimeoutExpired:
@@ -85,6 +85,24 @@ def retryable(receipts, udid, trial):
                 and end["monotonic_s"] - begin["monotonic_s"] >= limit)
     except (KeyError, TypeError, ValueError):
         return False
+
+
+def verify_direct_bootstatus(receipts, udid):
+    """Require the private selector's real bootstatus before any install or launch."""
+    with receipts.open("rb") as stream:
+        raw = stream.read(8193)
+    if len(raw) > 8192 or not raw.endswith(b"\n"):
+        raise ValueError("Private selector did not retain complete startup receipts")
+    rows = [json.loads(line) for line in raw.splitlines()]
+    if len(rows) < 2:
+        raise ValueError("Private selector did not record bootstatus")
+    before, after = rows[:2]
+    if (any(row["udid"] != udid or row["operation"] != "bootstatus" for row in (before, after))
+            or before["outcome"] != "started" or before["timeout_s"] != LIMITS["bootstatus"]
+            or after["outcome"] != "finished" or after["exit"] != 0
+            or not before["monotonic_s"] < after["monotonic_s"]
+            or any(row["operation"] in ("boot", "list", "bootstatus") for row in rows[2:])):
+        raise ValueError("Private selector did not finish one exact bootstatus before launch")
 
 
 def paired_launches(receipts, udid):

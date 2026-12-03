@@ -20,12 +20,17 @@ from nsh_ios_home_auto import PendingEvidence, publish_file
 from nsh_ios_home_evidence import read_file, scene_prefix
 from nsh_ios_home_harness import FIRST_GEOMETRY_LIMIT, Harness, check_junit, complete_png
 from nsh_ios_home_xcode import booted_ios, destination
+from owned_simulator import prove_live_uuid
+from prepare_cli import verified_environment
 from prepare_host import FOREGROUND_PATCH_SHA, binary_digest
 from presentation_witness import MAX_BYTES as PRESENTATION_MAX_BYTES, verify_presentation
-from startup_xcrun import CANCEL_ARM, FOREGROUND_ENV, PAIR_TRIALS, paired_launches, retryable
+from startup_xcrun import (
+    CANCEL_ARM, FOREGROUND_ENV, PAIR_TRIALS, paired_launches, retryable, verify_direct_bootstatus,
+)
 
 LIFT, MODE = PAIR_TRIALS
 LAUNCH_PERMIT = "cancel-launch-permit"
+DIRECT_UUID_ENV = "NSH_FOREGROUND_SIMULATOR_UDID"
 STARTUP_RECEIPTS = "simulator-startup.jsonl"
 SIZE = (192, 96)
 MAX_FRAMES = 360
@@ -186,7 +191,7 @@ def verify_host(harness, expected=None):
     return receipt
 
 
-def open_native_pair(harness, shim, *, warm=False):
+def open_native_pair(harness, shim, *, warm=False, direct_receipt=None):
     driver = harness.config({"run_id": uuid4().hex, "marker_name": ""}, PAIR_TRIALS)
     env = dict(os.environ, PATH=f"{shim}{os.pathsep}{os.environ['PATH']}",
                NSH_IOS_STARTUP_UDID=harness.udid,
@@ -194,6 +199,12 @@ def open_native_pair(harness, shim, *, warm=False):
                NSH_IOS_STARTUP_RECEIPTS=str(harness.output / STARTUP_RECEIPTS),
                NSH_IOS_CANCEL_ARM=str(harness.output / LAUNCH_PERMIT))
     env.pop(FOREGROUND_ENV, None)
+    env.pop(DIRECT_UUID_ENV, None)
+    if direct_receipt is not None:
+        cli_bin, runtime = verified_environment(direct_receipt)
+        env[DIRECT_UUID_ENV] = prove_live_uuid(direct_receipt.parent, harness.udid)
+        env["PATH"] = os.pathsep.join(map(str, (shim, cli_bin, os.environ["PATH"])))
+        env["NSH_RUNTIME"] = str(runtime)
     options = {"startup_limit": STARTUP_LIMIT} if warm else {}
     deadline = harness.start_native(driver, env=env, **options)
     return harness.trials[LIFT], deadline
@@ -252,6 +263,7 @@ def main():
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--udid", required=True)
+    parser.add_argument("--direct-cli-receipt", type=Path)
     args = parser.parse_args()
     project, output = args.project.resolve(), args.output.resolve()
     output.mkdir()
@@ -261,18 +273,24 @@ def main():
     private = TemporaryDirectory(prefix="nsh-ios-startup-")
     try:
         destination(args.udid)
-        require(booted_ios(args.udid, timeout=20) and os.environ.get(FOREGROUND_ENV) == "1"
+        direct_receipt = args.direct_cli_receipt
+        require((direct_receipt is not None or booted_ios(args.udid, timeout=20))
+                and os.environ.get(FOREGROUND_ENV) == "1"
                 and os.environ.get("SIMCTL_CHILD_NSH_IOS_TOUCH_TRACE_DIR") == "temp",
                 "Use the verified foreground-pan staging mode and a booted exact simulator UDID")
         (project / ".nsh").mkdir(exist_ok=True)
         shim = Path(private.name)
         (shim / "xcrun").symlink_to(Path(__file__).resolve().with_name("startup_xcrun.py"))
-        lift, deadline = open_native_pair(harness, shim)
+        if direct_receipt is not None:
+            require(direct_receipt == output.parent / "direct-cli-build.json",
+                    "The private CLI receipt must belong to the same diagnostic")
+            report["simulator_selection"] = "owned-direct-uuid"
+        lift, deadline = open_native_pair(harness, shim, direct_receipt=direct_receipt)
         original_host = verify_host(harness)
         try:
             harness.ready_recorder(lift, min(STARTUP_LIMIT, deadline - time.monotonic()))
         except ValueError as error:
-            if not retryable(output / STARTUP_RECEIPTS, args.udid, lift):
+            if direct_receipt is not None or not retryable(output / STARTUP_RECEIPTS, args.udid, lift):
                 raise
             report["first_startup_failure"] = str(error)
             report["first_cleanup_errors"] = harness.cleanup()
@@ -286,6 +304,8 @@ def main():
             lift, deadline = open_native_pair(harness, shim, warm=True)
             harness.ready_recorder(lift, min(STARTUP_LIMIT, deadline - time.monotonic()))
         verify_host(harness, original_host)
+        if direct_receipt is not None:
+            verify_direct_bootstatus(output / STARTUP_RECEIPTS, args.udid)
         report["host_binary_sha256"] = original_host["host_binary_sha256"]
         report["attempt"] = "first" if harness.output == output else "warm-retry"
         report["ordinary_lift"] = archive_ordinary_lift(harness, lift, original_host)

@@ -57,6 +57,35 @@ def verify(rows, touch=None):
 
 
 class ForegroundPanWitness(unittest.TestCase):
+    def test_direct_launcher_uses_live_uuid_private_cli_and_stock_runtime(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            harness = SimpleNamespace(udid="owned", output=root, project=root,
+                                      trials={witness.LIFT: "lift"}, config=Mock(), start_native=Mock(return_value=9))
+            receipt = root / "direct-cli-build.json"
+            with (patch.dict(witness.os.environ, {"PATH": "/stock/bin", witness.DIRECT_UUID_ENV: "foreign"}),
+                  patch.object(witness, "verified_environment", return_value=(root / "bin", root / "runtime")),
+                  patch.object(witness, "prove_live_uuid", return_value="owned") as probe):
+                self.assertEqual(witness.open_native_pair(harness, root / "shim", direct_receipt=receipt), ("lift", 9))
+                probe.assert_called_once_with(root, "owned")
+                env = harness.start_native.call_args.kwargs["env"]
+                self.assertEqual(env[witness.DIRECT_UUID_ENV], "owned")
+                self.assertEqual(env["PATH"], f"{root}/shim:{root}/bin:/stock/bin")
+                self.assertEqual(env["NSH_RUNTIME"], str(root / "runtime"))
+                witness.open_native_pair(harness, root / "shim")
+                self.assertNotIn(witness.DIRECT_UUID_ENV, harness.start_native.call_args.kwargs["env"])
+                probe.assert_called_once()
+
+    def test_failed_live_uuid_never_launches_private_cli(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            harness = SimpleNamespace(udid="owned", output=root, project=root, config=Mock(), start_native=Mock())
+            with (patch.object(witness, "verified_environment", return_value=(root / "bin", root / "runtime")),
+                  patch.object(witness, "prove_live_uuid", side_effect=ValueError("lost simulator"))):
+                with self.assertRaisesRegex(ValueError, "lost simulator"):
+                    witness.open_native_pair(harness, root / "shim", direct_receipt=root / "direct-cli-build.json")
+                harness.start_native.assert_not_called()
+
     def test_cancel_launch_permit_follows_verified_lift_archive(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

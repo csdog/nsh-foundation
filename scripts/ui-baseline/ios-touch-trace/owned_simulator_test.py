@@ -5,8 +5,9 @@ from pathlib import Path
 import plistlib
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from owned_simulator import DEVICE_SET_PARTS, device_properties, selected_device, verify
+from owned_simulator import DEVICE_SET_PARTS, device_properties, prove_live_uuid, selected_device, verify
 
 
 class OwnedSimulator(unittest.TestCase):
@@ -68,6 +69,36 @@ class OwnedSimulator(unittest.TestCase):
         self.write_receipt("simulator-nsh-inventory", command, b"", result=124, timed_out=True)
         with self.assertRaisesRegex(ValueError, "did not succeed"):
             verify(self.output, self.host_home, nsh_inventory=True)
+
+    def test_direct_cli_requires_fresh_matching_home_and_retains_initial_bytes(self):
+        initial = self.output / "simulator-owned-home.stdout"
+        with patch("owned_simulator.Path.home", return_value=self.host_home), patch("owned_simulator.run_owned") as run:
+            def success(command, limit, *, stdout, stderr):
+                self.assertEqual(command, ["/usr/bin/xcrun", "simctl", "getenv", self.udid, "HOME"])
+                self.assertEqual(limit, 30)
+                stdout.write(self.home.encode())
+                return 0, False
+
+            run.side_effect = success
+            self.assertEqual(prove_live_uuid(self.output, self.udid), self.udid)
+            run.assert_called_once()
+            self.assertEqual(initial.read_bytes(), self.home.encode())
+            self.assertEqual((self.output / "simulator-direct-home.plist").read_bytes(), self.plist.read_bytes())
+            with self.assertRaises(FileExistsError):
+                prove_live_uuid(self.output, self.udid)
+            run.assert_called_once()
+
+    def test_direct_cli_rejects_foreign_and_timed_out_live_home(self):
+        with patch("owned_simulator.Path.home", return_value=self.host_home), patch(
+            "owned_simulator.run_owned", return_value=(124, True)
+        ) as run:
+            with self.assertRaisesRegex(ValueError, "another simulator"):
+                prove_live_uuid(self.output, "11111111-1111-1111-1111-111111111111")
+            run.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "did not succeed"):
+                prove_live_uuid(self.output, self.udid)
+            self.assertEqual((self.output / "simulator-direct-home.stdout").read_bytes(), b"")
+            self.assertFalse((self.output / "simulator-direct-home.plist").exists())
 
     def test_uuid_request_is_bound_to_the_real_inventory_name(self):
         self.record("simulator-selection.json", dict(self.selected, device=self.udid))

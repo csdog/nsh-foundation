@@ -7,7 +7,10 @@ import plistlib
 import re
 import stat
 import sys
+import time
 from xml.parsers.expat import ExpatError
+
+from startup_xcrun import REAL_XCRUN, run_owned
 
 
 UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -21,9 +24,9 @@ def expect(condition, reason):
         raise ValueError(reason)
 
 
-def receipt(output, stage, command):
+def receipt(output, stage, command, *, real_xcrun=False):
     data = json.loads((output / f"{stage}.json").read_bytes())
-    expect(data["command"] == ["xcrun", "simctl", *command]
+    expect(data["command"] == [REAL_XCRUN if real_xcrun else "xcrun", "simctl", *command]
            and type(data["exit"]) is int and data["exit"] == 0 and data["timed_out"] is False,
            f"{stage} did not succeed for the exact command")
     return (output / f"{stage}.stdout").read_bytes()
@@ -59,7 +62,7 @@ def device_properties(canonical_home, udid):
     return data
 
 
-def verify(output, host_home, *, nsh_inventory=False):
+def verify(output, host_home, *, nsh_inventory=False, home_stage="simulator-owned-home"):
     selected = json.loads((output / "simulator-selection.json").read_bytes())
     udid = selected["udid"]
     expect(UUID.fullmatch(udid) and selected["initial_state"] == "Shutdown",
@@ -77,17 +80,19 @@ def verify(output, host_home, *, nsh_inventory=False):
     expect(boot.startswith(header + "\n") and boot.rstrip().endswith("\tFinished")
            and "isTerminal=YES" in boot, "Exact simulator bootstatus did not report terminal Finished")
 
-    home = receipt(output, "simulator-owned-home", ["getenv", udid, "HOME"])
+    home = receipt(output, home_stage, ["getenv", udid, "HOME"], real_xcrun=home_stage != "simulator-owned-home")
     canonical_home = host_home.resolve(strict=True)
     # macOS can expose the trusted host home through /var as well as /private/var.
     homes = {str(anchor.joinpath(*DEVICE_SET_PARTS, udid, "data"))
              for anchor in (host_home, canonical_home)}
     expect(initial["dataPath"] in homes, "The Shutdown inventory belongs to another device set")
     expect(home in {(path + "\n").encode() for path in homes}
-           and not (output / "simulator-owned-home.stderr").read_bytes(),
+           and not (output / f"{home_stage}.stderr").read_bytes(),
            "Direct simulator HOME does not identify the original device data directory")
     raw = device_properties(canonical_home, udid)
-    (output / "simulator-owned-device.plist").write_bytes(raw)
+    plist_name = ("simulator-owned-device.plist" if home_stage == "simulator-owned-home"
+                  else f"{home_stage}.plist")
+    (output / plist_name).write_bytes(raw)
     properties = plistlib.loads(raw)
     expect(properties["UDID"] == udid and properties["name"] == selected["device"]
            and properties["runtime"] == selected["runtime"]
@@ -99,6 +104,24 @@ def verify(output, host_home, *, nsh_inventory=False):
         expect(booted["name"] == name, "The exact simulator name changed before NSH startup")
         expect(booted["dataPath"] in homes, "The Booted inventory belongs to another device set")
     return selected
+
+
+def prove_live_uuid(output: Path, expected: str) -> str:
+    """Recheck the admitted booted device immediately before the private CLI launch."""
+    stage = "simulator-direct-home"
+    expect(UUID.fullmatch(expected), "Invalid explicit device UUID for direct selection")
+    selected = json.loads((output / "simulator-selection.json").read_bytes())
+    expect(selected["udid"] == expected, "The foreground witness requested another simulator")
+    command = [REAL_XCRUN, "simctl", "getenv", expected, "HOME"]
+    started = time.monotonic()
+    with (output / f"{stage}.stdout").open("xb") as stdout, (output / f"{stage}.stderr").open("xb") as stderr:
+        status, timed_out = run_owned(command, 30, stdout=stdout, stderr=stderr)
+    (output / f"{stage}.json").write_text(json.dumps({
+        "command": command, "elapsed_seconds": round(time.monotonic() - started, 3),
+        "timeout_seconds": 30, "timed_out": timed_out, "exit": status,
+    }) + "\n")
+    proof = verify(output, Path.home(), home_stage=stage)
+    return proof["udid"]
 
 
 def main():

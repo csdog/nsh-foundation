@@ -51,6 +51,19 @@ class SimulatorStartupShim(unittest.TestCase):
         for args in unrelated:
             self.assertIsNone(startup.operation(args, UDID, self.bundle))
 
+    def test_direct_bootstatus_precedes_install_without_inventory(self):
+        boot = ("bootstatus", "finished", 0)
+        install = ("install", "finished", 0)
+        self.receipts([boot, install])
+        startup.verify_direct_bootstatus(self.trace, UDID)
+        with self.assertRaisesRegex(ValueError, "one exact bootstatus"):
+            startup.verify_direct_bootstatus(self.trace, FOREIGN)
+        for events in ([("list", "finished", 0), boot, install], [install, boot],
+                       [("bootstatus", "timed-out", 124), install], [boot, boot, install]):
+            self.receipts(events)
+            with self.subTest(events=events), self.assertRaisesRegex(ValueError, "one exact bootstatus"):
+                startup.verify_direct_bootstatus(self.trace, UDID)
+
     def test_unrelated_xcrun_execs_original_unmodified(self):
         args = ["--sdk", "iphonesimulator", "--find", "swiftc"]
         with (patch.object(sys, "argv", ["xcrun", *args]),

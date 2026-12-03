@@ -102,15 +102,24 @@ if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
   simctl 180 bootstatus "$device" -b | tee "$output/simulator-boot.log"
   capture_startup simulator-owned-home 30 xcrun simctl getenv "$device" HOME >/dev/null
   python3 -B "$scope/owned_simulator.py" --output "$output"
-  # Preflight the exact inventory request made by the pinned NSH test CLI.
-  capture_startup simulator-nsh-inventory 75 xcrun simctl list devices available --json >/dev/null
-  python3 -B "$scope/owned_simulator.py" --output "$output" --nsh-inventory
+  direct=()
+  if [[ "${NSH_IOS_FOREGROUND_DIRECT:-0}" == 1 ]]; then
+    cli_archive="$build/nsh-cli-0.7.0.crate"
+    curl --proto '=https' --fail --location --silent --show-error --max-time 45 \
+      https://static.crates.io/crates/nsh-cli/nsh-cli-0.7.0.crate -o "$cli_archive"
+    python3 -B "$scope/prepare_cli.py" --archive "$cli_archive" --directory "$build" --output "$output"
+    direct=(--direct-cli-receipt "$output/direct-cli-build.json")
+  else
+    # Preflight the exact inventory request made by the pinned stock CLI.
+    capture_startup simulator-nsh-inventory 75 xcrun simctl list devices available --json >/dev/null
+    python3 -B "$scope/owned_simulator.py" --output "$output" --nsh-inventory
+  fi
   prepare_host_inputs
   repo=$(pwd -P)
   python3 -B "$scope/prepare_host.py" --archive "$archive" --foreground-pan --check
   exec python3 -B "$scope/prepare_host.py" --archive "$archive" --project "$repo" --foreground-pan -- \
     python3 -B "$repo/$scope/foreground_pan_witness.py" --project "$repo" --udid "$device" \
-    --output "$output/carousel-foreground-pan-diagnostic"
+    --output "$output/carousel-foreground-pan-diagnostic" "${direct[@]}"
 fi
 simctl 180 bootstatus "$device" -b
 python3 -B "$scope/nsh_ios_home_xcode.py" \

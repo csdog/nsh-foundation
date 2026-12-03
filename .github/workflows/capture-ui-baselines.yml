@@ -63,6 +63,35 @@ jobs:
           ref: ${{ inputs.source_sha }}
           path: source
           persist-credentials: false
+      - name: Authorize owned iOS Carousel diagnostic CLI
+        if: github.ref == 'refs/heads/baseline-ios-carousel-direct-cli'
+        shell: bash
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          BASELINE_PLATFORM: ${{ inputs.platform }}
+          BASELINE_MODE: ${{ inputs.mode }}
+          MOTION_CASE: ${{ inputs.case }}
+          MOTION_DEVICE: ${{ inputs.device }}
+          COMPONENT: ${{ inputs.component }}
+          REQUESTED_COMPONENT: ${{ github.event.inputs.component }}
+          REQUESTED_CASE: ${{ github.event.inputs.case }}
+          BASELINE_REVISION: ${{ inputs.baseline_revision }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                "$GITHUB_REF" != refs/heads/baseline-ios-carousel-direct-cli ||
+                "$SOURCE_SHA" != "$GITHUB_SHA" ||
+                "$(git rev-parse HEAD)" != "$SOURCE_SHA" ||
+                "$BASELINE_PLATFORM" != ios || "$BASELINE_MODE" != motion ||
+                "$MOTION_CASE" != carousel-foreground-pan-diagnostic ||
+                "$REQUESTED_CASE" != "$MOTION_CASE" ||
+                "$MOTION_DEVICE" != "iPhone 16 Pro Max" ||
+                -n "$COMPONENT" || -n "$REQUESTED_COMPONENT" ||
+                "$BASELINE_REVISION" != c86b39250412363bf413f710c208d21d159e7fd6 ]]; then
+            echo '::error::The owned iOS CLI is restricted to one pinned Carousel diagnostic dispatch.'
+            exit 1
+          fi
+          echo "NSH_IOS_FOREGROUND_DIRECT=1" >> "$GITHUB_ENV"
       - name: Resolve the approved baseline revision
         shell: bash
         env:
