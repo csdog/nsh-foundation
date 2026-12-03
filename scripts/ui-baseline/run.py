@@ -780,6 +780,7 @@ NATIVE_STANDALONE_STATES = {
     "alert-dialog-standalone-open", "context-menu-standalone-open", "hover-card-standalone-open",
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
     "collapsible-open", "toggle-group-bold", "progress-label",
+    "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered", "command-filtered",
 }
 ANDROID_SLIDER_DRAG = "slider-touch-dragged"
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}

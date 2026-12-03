@@ -57,7 +57,9 @@ for (const [index, fixture] of cases.entries()) {
     const linuxTextarea = fixture.platform === "linux" && invalidTextarea;
     const radioGroup = fixture.state === "radio-group-compact" || fixture.state === "radio-group-disabled";
     const sliderState = ["slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled"].includes(fixture.state);
-    const formState = basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
+    const searchInputState = ["input-group-search-submitted", "input-otp-controlled-edited",
+      "combobox-filtered", "command-filtered"].includes(fixture.state);
+    const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
       "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
@@ -840,21 +842,111 @@ for (const [index, fixture] of cases.entries()) {
         || Math.abs(viewport.height - formCanvas.height) > 0.5)) {
         throw new Error(`Expected a 384×480 form fixture client area: ${JSON.stringify(viewport)}`);
       }
-      const assertVisible = (selector: string) => {
+      const assertVisible = (selector: string, captureViewport = viewport) => {
         const bounds = app.layout(selector);
         if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
-          || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
-          || bounds.x + bounds.width > viewport.x + viewport.width + 0.5
-          || bounds.y + bounds.height > viewport.y + viewport.height + 0.5) {
-          throw new Error(`Expected ${selector} fully inside the form fixture: ${JSON.stringify({ bounds, viewport })}`);
+          || bounds.x < captureViewport.x - 0.5 || bounds.y < captureViewport.y - 0.5
+          || bounds.x + bounds.width > captureViewport.x + captureViewport.width + 0.5
+          || bounds.y + bounds.height > captureViewport.y + captureViewport.height + 0.5) {
+          throw new Error(`Expected ${selector} fully inside the form fixture: ${JSON.stringify({ bounds, viewport: captureViewport })}`);
         }
         return bounds;
       };
       const screenshot = async (...selectors: string[]) => {
         await app.wait(settleMs);
-        for (const selector of selectors) assertVisible(selector);
+        // Opening the mobile keyboard can move or resize the form viewport.
+        const captureViewport = searchInputState ? app.layout(root) : viewport;
+        if (!captureViewport || captureViewport.hidden || captureViewport.clipped
+          || captureViewport.width <= 0 || captureViewport.height <= 0) {
+          throw new Error(`Cannot locate the form fixture viewport at capture: ${JSON.stringify(captureViewport)}`);
+        }
+        for (const selector of selectors) assertVisible(selector, captureViewport);
         await app.screenshot(fixture.output);
       };
+      if (fixture.state === "input-group-search-submitted") {
+        const input = `${root} >> label:Search`;
+        const button = `${root} >> role:button[Search]`;
+        const result = `${root} >> text:Search preview · 4189`;
+        await app.waitFor(button);
+        expect(app.value(input)).toBe("");
+        await app.type(input, "4189");
+        await app.waitUntil(() => app.value(input) === "4189");
+        expect(app.shows(result)).toBe(false);
+        if (fixture.mobile) await app.press(button);
+        else await app.submit(input);
+        await app.waitFor(result);
+        await screenshot(`${root} >> text:4189`, button, result);
+        expect(app.value(input)).toBe("4189");
+        expect(app.shows(result)).toBe(true);
+        return;
+      }
+      if (fixture.state === "input-otp-controlled-edited") {
+        const group = `${root} >> id:input-otp`;
+        const input = `${group} >> label:Controlled verification code`;
+        const entered = `${root} >> text:You entered: 1234`;
+        const edited = `${root} >> text:You entered: 123`;
+        await app.waitFor(input);
+        expect(app.value(input)).toBe("");
+        await app.type(input, "1234");
+        await app.waitUntil(() => app.value(input) === "1234");
+        await app.waitFor(entered);
+        await app.keyboard.press("backspace");
+        await app.waitUntil(() => app.value(input) === "123");
+        await app.waitFor(entered, { state: "gone" });
+        await app.waitFor(edited);
+        await screenshot(group, edited);
+        expect(app.value(input)).toBe("123");
+        expect(app.shows(edited)).toBe(true);
+        return;
+      }
+      if (fixture.state === "combobox-filtered") {
+        const input = `${root} >> role:combobox[Framework]`;
+        const list = "role:listbox";
+        const result = `${list} >> role:option[Nuxt.js]`;
+        await app.waitFor(input);
+        expect(app.value(input)).toBe("");
+        // The initial capital is the same on desktop and the mobile text keyboards.
+        await app.type(input, "Nu");
+        await app.waitUntil(() => app.accessibility(input)?.expanded === true);
+        await app.waitFor(result);
+        const assertFiltered = () => {
+          expect(app.value(input)).toBe("Nu");
+          expect(app.count(`${list} >> role:option`)).toBe(1);
+          expect(app.enabled(result)).toBe(true);
+        };
+        assertFiltered();
+        await screenshot(input, list, result);
+        assertFiltered();
+        if (fixture.mobile) await app.press(result);
+        else await app.keyboard.press("enter");
+        await app.waitFor(list, { state: "gone" });
+        await app.waitUntil(() => app.accessibility(input)?.expanded === false);
+        await app.waitUntil(() => app.value(input) === "Nuxt.js");
+        return;
+      }
+      if (fixture.state === "command-filtered") {
+        const input = `${root} >> label:Command search`;
+        const list = `${root} >> role:listbox`;
+        const disabled = `${list} >> role:option[Calculator]`;
+        const result = `${list} >> role:option[Search Emoji]`;
+        const selected = `${root} >> text:Selected: emoji`;
+        await app.waitFor(disabled);
+        expect(app.enabled(disabled)).toBe(false);
+        expect(app.shows(selected)).toBe(false);
+        await app.type(input, "smile");
+        await app.waitFor(result);
+        const assertFiltered = () => {
+          expect(app.value(input)).toBe("smile");
+          expect(app.count(`${list} >> role:option`)).toBe(1);
+          expect(app.enabled(result)).toBe(true);
+        };
+        assertFiltered();
+        await screenshot(input, list, result);
+        assertFiltered();
+        await app.keyboard.press("enter");
+        await app.waitFor(selected);
+        return;
+      }
       if (fixture.state === "collapsible-open") {
         const trigger = `${root} >> role:button[Toggle details]`;
         const details = ["100 Market St, San Francisco", "2x Studio Headphones"]
