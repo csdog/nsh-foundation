@@ -35,6 +35,8 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneDialog = fixture.state === "dialog-standalone-open" || dialogFocusRestored;
     const standaloneSubmenu = fixture.state === "dropdown-menu-standalone-submenu";
     const overlayScenario = standaloneDialog ? "dialog" : standaloneSubmenu ? "dropdown-submenu" : undefined;
+    const accordionFixture = fixture.state === "accordion-standalone-expanded"
+      || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
     const linuxInput = fixture.platform === "linux" && inputValidation;
     const iosInput = fixture.platform === "ios" && inputValidation;
@@ -48,16 +50,18 @@ for (const [index, fixture] of cases.entries()) {
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled"].includes(fixture.state);
     const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
+      || accordionFixture
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
+      : accordionFixture ? "../apps/docs/tests/ui-visual-accordion.tsx"
       : formState ? "../apps/docs/tests/ui-baseline-form-states.tsx"
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
     const app = await open(entry, {
-      ...((formState || overlayScenario) && !fixture.mobile ? formCanvas : windowSize),
+      ...((formState || overlayScenario || accordionFixture) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
       ...(fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
@@ -69,6 +73,86 @@ for (const [index, fixture] of cases.entries()) {
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
     });
+    if (accordionFixture) {
+      const root = `id:accordion-fixture-viewport-${fixture.theme}`;
+      const subject = `${root} >> id:accordion-fixture`;
+      const labels = ["Can I access my account history?", "Premium feature information", "How do I update my email address?"];
+      const triggers = labels.map((label) => `${subject} >> role:button[${label}]`);
+      const panels = labels.map((label) => `${subject} >> role:region[${label}]`);
+      const [first, disabled, last] = triggers;
+      await app.waitFor(root);
+      for (const trigger of triggers) await app.waitFor(trigger);
+      const assertState = async (openIndex: number | null) => {
+        for (const [index, trigger] of triggers.entries()) {
+          const expanded = index === openIndex;
+          await app.waitUntil(() => app.accessibility(trigger)?.expanded === expanded);
+          expect(app.enabled(trigger)).toBe(index !== 1);
+          expect(app.accessibility(trigger)?.disabled === true).toBe(index === 1);
+          if (expanded) await app.waitFor(panels[index]);
+          else await app.waitFor(panels[index], { state: "gone" });
+        }
+      };
+
+      await assertState(null);
+      if (fixture.mobile) await app.press(first);
+      else {
+        await app.keyboard.press("tab");
+        await app.keyboard.press("enter");
+      }
+      await assertState(0);
+
+      let openIndex: number | null = 0;
+      if (fixture.state !== "accordion-standalone-expanded") {
+        if (fixture.mobile) await app.press(last);
+        else {
+          // Enter opens the last row only if ArrowDown skipped the disabled middle row.
+          await app.keyboard.press("down");
+          await app.keyboard.press("enter");
+        }
+        await assertState(2);
+        openIndex = 2;
+        if (fixture.state === "accordion-standalone-collapsed") {
+          if (fixture.mobile) await app.press(last);
+          else await app.keyboard.press("enter");
+          openIndex = null;
+        } else {
+          await expect(app.press(disabled)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+          // A stationary drag sends native pointer input past the disabled precheck.
+          await app.drag(disabled, { x: 0, y: 0 });
+        }
+      }
+
+      await assertState(openIndex);
+      await app.wait(settleMs);
+      const viewport = app.layout(root);
+      if (!viewport || viewport.hidden || viewport.clipped || viewport.width <= 0 || viewport.height <= 0
+        || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)
+        || (!fixture.mobile && (Math.abs(viewport.width - formCanvas.width) > 0.5
+          || Math.abs(viewport.height - formCanvas.height) > 0.5))) {
+        throw new Error(`Invalid Accordion client viewport: ${JSON.stringify(viewport)}`);
+      }
+      const inside = (selector: string, outer: typeof viewport) => {
+        const bounds = app.layout(selector);
+        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+          || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+          || bounds.x < outer.x - 0.5 || bounds.y < outer.y - 0.5
+          || bounds.x + bounds.width > outer.x + outer.width + 0.5
+          || bounds.y + bounds.height > outer.y + outer.height + 0.5) {
+          throw new Error(`Accordion fixture region ${selector} is outside its container: ${JSON.stringify(bounds)}`);
+        }
+        return bounds;
+      };
+      const group = inside(subject, viewport);
+      const controls = triggers.map((trigger) => inside(trigger, group));
+      const panel = openIndex === null ? null : inside(panels[openIndex], group);
+      await app.screenshot(fixture.output);
+      await assertState(openIndex);
+      console.log(`Standalone Accordion geometry ${JSON.stringify({
+        theme: fixture.theme, state: fixture.state, viewport, group, controls, panel,
+        input: fixture.mobile ? "touch" : fixture.state === "accordion-standalone-disabled" ? "keyboard,pointer" : "keyboard",
+      })}`);
+      return;
+    }
     const frame = async (phase: string) => {
       await app.screenshot(fixture.output.replace(/settled\.png$/, `${phase}.png`));
     };
