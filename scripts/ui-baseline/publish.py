@@ -25,6 +25,13 @@ def plan():
     mode, source = os.environ["MODE"], os.environ["SOURCE_SHA"]
     platform, component = os.environ["PLATFORM"], os.environ["COMPONENT"]
     requested, matrix, expected = {}, [], {}
+    if os.environ.get("CASE", "").strip() == "slider-interior-android-probe":
+        if (os.environ["CASE"] != "slider-interior-android-probe"
+                or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
+                or os.environ["GITHUB_REF"] != "refs/heads/baseline-android-slider-interior-proof"
+                or source != os.environ["GITHUB_SHA"]
+                or (mode, platform, os.environ["DEVICE"], component) != ("visual-fixture", "android", "emulator-5554", "")):
+            raise SystemExit("Android Slider diagnostic requires its exact managed workflow dispatch")
     if os.environ.get("CASE", "").strip() in WEB_INTERACTION_FIXTURES and mode != "visual-fixture":
         raise SystemExit("Web interaction fixtures require visual-fixture mode")
     if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
@@ -48,6 +55,7 @@ def plan():
         platforms_by_fixture["button-default-held"] = ("linux", "ios")
         platforms_by_fixture["button-default-held-windows-clean"] = ("windows",)
         platforms_by_fixture["button-default-held-android-clean"] = ("android",)
+        platforms_by_fixture["slider-interior-android-probe"] = ("android",)
         platforms_by_fixture["dropdown-menu-default-motion"] = ("web",)
         platforms_by_fixture.update(dict.fromkeys(WEB_INTERACTION_FIXTURES, ("web",)))
         if case not in platforms_by_fixture or component:

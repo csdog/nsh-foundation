@@ -67,6 +67,22 @@ jobs:
             echo '::error::The Android Drawer probe requires its exact diagnostic branch and managed motion dispatch.'
             exit 1
           fi
+      - name: Validate the Android Slider diagnostic dispatch
+        if: inputs.case == 'slider-interior-android-probe'
+        shell: bash
+        env:
+          DISPATCH_CASE: ${{ github.event.inputs.case }}
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+             "$GITHUB_REF" == refs/heads/baseline-android-slider-interior-proof &&
+             "$GITHUB_WORKFLOW_REF" == csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF &&
+             "$DISPATCH_CASE" == slider-interior-android-probe && "$CAPTURE_PLATFORM" == android &&
+             "$CAPTURE_MODE" == visual-fixture && "$CAPTURE_DEVICE" == emulator-5554 &&
+             "$CAPTURE_SOURCE" == "$GITHUB_SHA" ]]
       - name: Set up the Linux renderer
         if: inputs.platform == 'linux'
         shell: bash
@@ -229,6 +245,8 @@ jobs:
       - name: Boot the Android baseline emulator
         if: inputs.platform == 'android'
         shell: bash
+        env:
+          CAPTURE_CASE: ${{ inputs.case }}
         run: |
           image='system-images;android-35;google_apis;x86_64'
           ndk='27.3.13750724'
@@ -240,6 +258,12 @@ jobs:
           avdmanager create avd --force --name nsh-baseline --package "$image" --device pixel_6 <<< no
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx nsh-baseline
           bash source/scripts/ui-baseline/boot-android.sh
+          if [[ "$CAPTURE_CASE" == slider-interior-android-probe ]]; then
+            bash source/scripts/ui-baseline/boot-android.sh --owner
+            boot_id="$(timeout 8 adb -s emulator-5554 shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')"
+            [[ "$boot_id" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+            printf 'NSH_SLIDER_BOOT_ID=%s\n' "$boot_id" >> "$GITHUB_ENV"
+          fi
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
       - name: Prepare the iOS simulator toolchain
@@ -256,7 +280,20 @@ jobs:
           VISUAL_CASE: ${{ inputs.case }}
           VISUAL_DEVICE: ${{ inputs.device }}
         run: |
-          if [[ "$VISUAL_CASE" == button-default-held-android-clean ]]; then
+          if [[ "$VISUAL_CASE" == slider-interior-android-probe ]]; then
+            [[ "$VISUAL_PLATFORM" == android && "$VISUAL_DEVICE" == emulator-5554 && -n "$NSH_SLIDER_BOOT_ID" ]]
+            bash scripts/ui-baseline/boot-android.sh --owner
+            timeout 10 adb -s emulator-5554 root
+            timeout 25 adb -s emulator-5554 wait-for-device
+            probe="$RUNNER_TEMP/nsh-slider-interior-probe.apk"
+            bash scripts/ui-baseline/android-button-clean/build.sh "$probe"
+            export NSH_MANAGED_ANDROID_SLIDER=1
+            for pass in first repeat; do
+              python -B scripts/ui-baseline/native_slider_interior_android.py \
+                --probe "$probe" --boot-id "$NSH_SLIDER_BOOT_ID" --output "target/ui-visual-fixture/android/$pass"
+            done
+            exit 0
+          elif [[ "$VISUAL_CASE" == button-default-held-android-clean ]]; then
             device="${VISUAL_DEVICE:-emulator-5554}"
             [[ "$device" == emulator-5554 ]]
             timeout 10 adb -s "$device" root
