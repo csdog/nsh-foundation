@@ -47,10 +47,11 @@ class ManagedBoot:
     def __init__(self, adb, boot, owner, latch):
         self.adb, self.boot, self.owner, self.latch = adb, boot, owner, latch
 
-    def verify(self):
+    def verify(self, adb=None):
+        adb = adb or self.adb
         if launcher_owner() != self.owner or (
-            self.adb("shell", "id", "-u").strip(), self.adb("shell", "cat", BOOT).strip(),
-            self.adb("shell", "getprop", "ro.build.version.sdk").strip(),
+            adb("shell", "id", "-u").strip(), adb("shell", "cat", BOOT).strip(),
+            adb("shell", "getprop", "ro.build.version.sdk").strip(),
         ) != ("0", self.boot, "35"):
             raise Unverified("Managed Android launcher, rooted boot or API 35 changed")
 
@@ -127,9 +128,48 @@ def geometry(receipt, stage, nonce, theme, value):
 def owned_window(adb, boot, path):
     if adb("shell", "cat", BOOT).strip() != boot:
         raise Unverified("Managed emulator boot changed")
-    text = adb("shell", "dumpsys", "input")
+    try:
+        text = adb("shell", "dumpsys", "input")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        output = error.output or b""
+        raw = output if isinstance(output, bytes) else output.encode("utf-8")
+        path.with_suffix(".raw.log").write_bytes(raw)
+        path.write_text(raw.decode("utf-8", errors="replace"), encoding="utf-8")
+        atomic_json(path.with_suffix(".status.json"), {
+            "boot": boot, "operation": "dumpsys input",
+            "returncode": getattr(error, "returncode", None),
+            "timed_out": isinstance(error, subprocess.TimeoutExpired),
+            "window_verified": False,
+        })
+        raise
     path.write_text(text, encoding="utf-8")
     return focused_window(text)
+
+
+def precontact_window(adb, lease, child, request_path, request, log_path, nonce, theme, path):
+    try:
+        return owned_window(adb, lease.boot, path)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 255 or tuple(error.cmd[-2:]) != ("dumpsys", "input"):
+            raise
+
+    deadline = time.monotonic() + 2.0
+
+    def bounded_adb(*command, timeout=2):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise Unverified("Managed Android focus recheck exceeded its precontact deadline")
+        return adb(*command, timeout=min(timeout, remaining))
+
+    lease.verify(adb=bounded_adb)
+    if (child.poll() is not None or os.path.lexists(lease.latch)
+            or request_path.read_bytes() != request or contacts(log_path, nonce, theme)):
+        raise Unverified("Managed Slider request changed before its read-only focus recheck")
+    owner = owned_window(bounded_adb, lease.boot, path.with_name(path.stem + "-recheck.log"))
+    if (time.monotonic() >= deadline or child.poll() is not None or os.path.lexists(lease.latch)
+            or request_path.read_bytes() != request or contacts(log_path, nonce, theme)):
+        raise Unverified("Managed Slider request ended before contact authorization")
+    return owner
 
 
 def records(lines, prefix, delimiter, *, complete=False):
@@ -280,11 +320,13 @@ def capture_contact(adb, output, child, log_path, lease, theme, nonce, *, ready_
     def artifact(suffix):
         return output / f"{prefix}{suffix}"
 
-    wait_for_request(artifact("-request.json"), child, ready_seconds)
-    initial = geometry(json.loads(artifact("-request.json").read_bytes()), "request", nonce, theme, 75)
+    request_path = artifact("-request.json")
+    wait_for_request(request_path, child, ready_seconds)
+    request = request_path.read_bytes()
+    initial = geometry(json.loads(request), "request", nonce, theme, 75)
     png(artifact("-before.png"))
     lease.verify()
-    owner = owned_window(adb, boot, artifact("-focus-before.log"))
+    owner = precontact_window(adb, lease, child, request_path, request, log_path, nonce, theme, artifact("-focus-before.log"))
     marker = f"slider-interior-{nonce}.release"
     remote = f"/data/user/0/{PACKAGE}/files/{marker}"
     command = ["adb", "-s", "emulator-5554", "shell", "am", "instrument", "-w", "-r", "-e", "scenario",
@@ -376,8 +418,9 @@ def main():
         parser.error("Expected an owned managed emulator boot and the locally built Slider-enabled probe")
 
     def adb(*command, timeout=2):
-        return subprocess.check_output(["adb", "-s", "emulator-5554", *command], text=True,
-                                       stderr=subprocess.STDOUT, timeout=timeout)
+        response = subprocess.check_output(["adb", "-s", "emulator-5554", *command],
+                                           stderr=subprocess.STDOUT, timeout=timeout)
+        return response.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
     with managed_boot(adb, args.boot_id) as lease:
         return capture(args, adb, lease)
