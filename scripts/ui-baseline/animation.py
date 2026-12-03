@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image, ImageChops, ImageFilter
 from index import PLATFORMS, write
 from publish import BASELINE_REMOTE, LABEL, SHA
+from windows_held_desktop import CLIENT_SIZE
 
 WEB_CASES = {
     "drawer-normal": ("before", "opening-first", "opening-middle", "reversing", "closed", "settled-open"),
@@ -64,7 +65,11 @@ TOLERANCE = {
 }
 
 
-WINDOWS_SHEET_CLOSE = {"sheet-close": ("open", "closing", "settled")}
+WINDOWS_SHEET_CHECKPOINTS = {
+    "sheet-close": ("open", "closing", "settled"),
+    "sheet-open": ("before", "opening", "open"),
+}
+WINDOWS_SHEET_OPEN_REF = "refs/heads/baseline-windows-sheet-open-verify"
 
 
 def selected_cases(cases, selectors):
@@ -89,7 +94,18 @@ def component_list(value, supported):
 def plan():
     mode = os.environ["MODE"]
     scope = os.environ["PLATFORM"]
-    component = ",".join(item.strip() for item in os.environ["COMPONENT"].split(","))
+    raw_component = os.environ["COMPONENT"]
+    component = ",".join(item.strip() for item in raw_component.split(","))
+    ref = os.environ.get("GITHUB_REF")
+    explicit_windows_open = "sheet-open" in component.split(",")
+    if explicit_windows_open or ref == WINDOWS_SHEET_OPEN_REF:
+        if (scope != "windows" or raw_component != "sheet-open" or mode != "verify"
+                or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+                or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+                or ref not in ("refs/heads/main", WINDOWS_SHEET_OPEN_REF)
+                or os.environ.get("GITHUB_WORKFLOW_REF") != f"csdog/nsh-foundation/.github/workflows/animation-baselines.yml@{ref}"
+                or not SHA.fullmatch(os.environ["BASELINE_REVISION"])):
+            raise SystemExit("Windows Sheet open requires its exact hosted verification dispatch and a full baseline SHA")
     explicit_windows_close = scope == "windows" and "sheet-close" in component.split(",")
     if explicit_windows_close and (component != "sheet-close" or mode != "verify"
                                    or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
@@ -116,7 +132,7 @@ def plan():
         requested.update((platform, component) for platform in CASES if scope in ("all", platform))
     entries = []
     for platform, name in sorted(requested):
-        if selection(platform, name) or (platform == "windows" and explicit_windows_close):
+        if selection(platform, name) or (platform == "windows" and (explicit_windows_close or explicit_windows_open)):
             tag = f"{platform}-{name}" if name else platform
             entries.append(dict(platform=platform, component=name, tag=tag))
     if not entries and os.environ["GITHUB_EVENT_NAME"] != "pull_request_target":
@@ -293,7 +309,8 @@ def match_windows_drawer_sample(reference, selected, open_frame):
 
 
 def compare(platform, component, reference, candidate, output):
-    cases = (WINDOWS_SHEET_CLOSE if platform == "windows" and component == "sheet-close"
+    standalone_sheet = platform == "windows" and component in WINDOWS_SHEET_CHECKPOINTS
+    cases = ({component: WINDOWS_SHEET_CHECKPOINTS[component]} if standalone_sheet
              else selection(platform, component))
     if not cases:
         raise SystemExit(f"No animation cases match {component!r} on {platform}")
@@ -303,6 +320,9 @@ def compare(platform, component, reference, candidate, output):
     for case, phases in cases.items():
         for phase in phases:
             threshold, tolerance = TOLERANCE[platform]
+            exact_endpoint = case == "sheet-open" and phase != "opening"
+            if exact_endpoint:
+                threshold, tolerance = 0, 0.0
             if platform in ("linux", "windows") and case == "drawer" and phase in ("opening", "closing"):
                 # A one-frame offset shifts the panel edge and changes the full-window dimming.
                 threshold, tolerance = 22, 0.06
@@ -326,7 +346,7 @@ def compare(platform, component, reference, candidate, output):
                 b = match_sheet_sample(left, b)
             with Image.open(b) as right:
                 right = right.convert("RGB")
-            if left.size != right.size:
+            if left.size != right.size or (case == "sheet-open" and left.size != CLIENT_SIZE):
                 rows.append(f"| {case} | {phase} | 尺寸不同 |")
                 failed += 1
                 continue
@@ -359,7 +379,11 @@ def compare(platform, component, reference, candidate, output):
                 review.thumbnail((1800, 900))
                 review.save(diff)
                 differences.append(review)
-                result = f"[{'面板或遮罩超出中间帧容差' if pose_missing else result}]({rel.as_posix()})"
+                if pose_missing:
+                    result = "面板或遮罩超出中间帧容差"
+                elif exact_endpoint:
+                    result = "端点原始像素不一致"
+                result = f"[{result}]({rel.as_posix()})"
             rows.append(f"| {case} | {phase} | {result} |")
     if differences:
         preview = differences[0]

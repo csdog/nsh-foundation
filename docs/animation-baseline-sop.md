@@ -66,6 +66,9 @@ Windows 若在相邻采样中分别观察到遮罩和面板变化，且间隔跨
    Sheet 在各平台入库后才纳入默认矩阵。首次采集使用 `mode=review`、`component=sheet`。
    Android、iOS 的 `sheet-close` 独立入库。可用 `component=sheet-close` 单独审核，
    或用 `component=sheet,sheet-close` 在同一轮采集中审核两段动画。
+   Windows 入场专项使用 `platform=windows`、`mode=verify`、`component=sheet-open` 和完整 `baseline_revision`。
+   它使用同一受管窗口的完整 WGC 客户区和真实触发，要求两个端点逐像素一致，再按既有 0.5% 门槛
+   比对采集时选出的入场帧。归档保留原始开关流和选帧时钟回执。该专项独立于默认矩阵和 `sheet-close`。
 2. 有意更新动画时，运行 `mode=review`，可选 `platform` 和 `component`。
    每个平台分别采集 first、repeat 两轮。核对两份报告、检查点及原生录屏。
    缺帧、尺寸不一致和超阈值都会使检查失败。失败附件包含并排差异图与差异帧 GIF。

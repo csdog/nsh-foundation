@@ -24,7 +24,7 @@ on:
         options: [all, web, linux, windows, android, ios]
         default: all
       component:
-        description: Optional component slug (drawer, switch, carousel, sheet)
+        description: Component slug (Windows sheet-open and sheet-close require an explicit verify dispatch)
         type: string
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)

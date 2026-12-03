@@ -205,6 +205,7 @@ def select_sheet_middle(frames, times, destination, platform):
     samples.mkdir(parents=True, exist_ok=True)
     for _, i in candidates[1:4]:
         frames[i].save(samples / f"{i}.png")
+    return candidates[0][1]
 
 
 def select_middle(frames, times, destination, box, platform):
@@ -217,9 +218,8 @@ def select_middle(frames, times, destination, box, platform):
                     loop=0)
     if len(frames) < 3:
         raise RuntimeError(f"No visible animation in {destination}")
-    if destination.parent.name == "sheet" or (platform == "windows" and destination.parent.name == "sheet-close"):
-        select_sheet_middle(frames, times, destination, platform)
-        return
+    if destination.parent.name == "sheet" or (platform == "windows" and destination.parent.name in ("sheet-open", "sheet-close")):
+        return select_sheet_middle(frames, times, destination, platform)
     if box:
         cropped = [frame.crop(box).convert("L") for frame in frames]
     else:

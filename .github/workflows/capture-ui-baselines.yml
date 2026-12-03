@@ -107,6 +107,34 @@ jobs:
           ref: ${{ inputs.source_sha }}
           path: source
           persist-credentials: false
+      - name: Validate the standalone Windows Sheet opening dispatch
+        if: inputs.case == 'sheet-open' || github.ref == 'refs/heads/baseline-windows-sheet-open-verify'
+        shell: bash
+        working-directory: source
+        env:
+          REQUEST_MODE: ${{ github.event.inputs.mode }}
+          REQUEST_PLATFORM: ${{ github.event.inputs.platform }}
+          REQUEST_COMPONENT: ${{ github.event.inputs.component }}
+          REQUEST_BASELINE: ${{ github.event.inputs.baseline_revision }}
+          CAPTURE_CASE: ${{ inputs.case }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_COMPONENT: ${{ inputs.component }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_BASELINE: ${{ inputs.baseline_revision }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          if [[ "$RUNNER_ENVIRONMENT" != github-hosted || "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                ("$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != refs/heads/baseline-windows-sheet-open-verify) ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/animation-baselines.yml@$GITHUB_REF" ||
+                "$REQUEST_MODE" != verify || "$REQUEST_PLATFORM" != windows || "$REQUEST_COMPONENT" != sheet-open ||
+                "$CAPTURE_CASE" != sheet-open || "$CAPTURE_MODE" != motion || "$CAPTURE_PLATFORM" != windows ||
+                -n "$CAPTURE_COMPONENT" || -n "$CAPTURE_DEVICE" ||
+                ! "$REQUEST_BASELINE" =~ ^[a-f0-9]{40}$ || "$REQUEST_BASELINE" != "$CAPTURE_BASELINE" ||
+                "$CAPTURE_SOURCE" != "$GITHUB_SHA" || "$(git rev-parse HEAD)" != "$CAPTURE_SOURCE" ]]; then
+            echo '::error::Windows Sheet open requires its exact hosted verification dispatch and a pinned baseline.'
+            exit 1
+          fi
       - name: Resolve the approved baseline revision
         shell: bash
         env:
@@ -391,6 +419,10 @@ jobs:
               ;;
             windows)
               export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
+              if [[ "$MOTION_CASE" == sheet-open ]]; then
+                pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
+                exec python -B scripts/ui-baseline/wgc_sheet_close.py --opening --probe target/wgc-sheet-probe/wgc-sheet-probe.exe
+              fi
               if [[ "$MOTION_CASE" == sheet-close ]]; then
                 if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
                       ("$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != refs/heads/baseline-windows-sheet-close-verify) ||
