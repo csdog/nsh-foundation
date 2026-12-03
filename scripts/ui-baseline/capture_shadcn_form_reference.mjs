@@ -10,22 +10,31 @@ import { pathToFileURL } from "node:url"
 // capture independent so adding form states never invalidates that provenance.
 const [output, selection, ...extra] = process.argv.slice(2)
 if (output === "--help") {
-  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5]")
+  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components]")
   console.log("Install Chromium with playwright-core 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
-  console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with --select or --native-p5).")
-  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5}.")
+  console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with a fixture selection).")
+  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components}.")
   process.exit(0)
 }
-if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5"].includes(selection))) {
+if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components"].includes(selection))) {
   throw new Error("Pass one output directory and optionally --select or --native-p5")
 }
 const selectOnly = selection === "--select"
 const nativeP5 = selection === "--native-p5"
+const nativeComponents = selection === "--native-components"
+const verifiedRepeats = selectOnly || nativeP5 || nativeComponents
 
 const revision = "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
 const viewport = { width: 384, height: 480 }
 const themes = ["light", "dark"]
-const formCases = nativeP5 ? {
+const formCases = nativeComponents ? {
+  "collapsible-open": { demo: "CollapsibleDemo", example: "collapsible-demo", width: 350, variant: "default", state: "open", defaultExport: true },
+  "toggle-group-bold": { demo: "ToggleGroupDemo", example: "toggle-group-demo", width: 320, variant: "default", state: "bold", centered: true },
+  "progress-label": { demo: "ProgressWithLabel", example: "progress-label", width: 352, variant: "label", state: "initial" },
+  "alert-dialog-standalone-open": { demo: "AlertDialogDemo", example: "alert-dialog-demo", width: 320, variant: "default", state: "open", defaultExport: true, centered: true },
+  "context-menu-standalone-open": { demo: "ContextMenuDemo", example: "context-menu-demo", width: 320, variant: "default", state: "open", top: true, centered: true },
+  "hover-card-standalone-open": { demo: "HoverCardDemo", example: "hover-card-demo", width: 320, variant: "default", state: "open", defaultExport: true, centered: true },
+} : nativeP5 ? {
   "radio-group-compact": { demo: "RadioGroupDemo", example: "radio-group-demo", width: 224, variant: "default", state: "compact", centered: true },
   "radio-group-disabled": { demo: "RadioGroupDisabled", example: "radio-group-disabled", width: 224, variant: "disabled", state: "initial", centered: true },
   "slider-keyboard-value-changed": { demo: "SliderDemo", example: "slider-demo", width: 320, variant: "default", state: "keyboard-value-changed" },
@@ -48,8 +57,9 @@ const sources = {
   ...Object.fromEntries(Object.values(formCases).map(({ example }) => [
     `${example}.tsx`, `apps/v4/examples/base/${example}.tsx`,
   ])),
-  ...Object.fromEntries((nativeP5
-    ? ["accordion", "button", "field", "label", "radio-group", "separator", "slider", "tooltip"]
+  ...Object.fromEntries((nativeComponents
+    ? ["alert-dialog", "avatar", "button", "collapsible", "context-menu", "hover-card", "progress", "toggle", "toggle-group"]
+    : nativeP5 ? ["accordion", "button", "field", "label", "radio-group", "separator", "slider", "tooltip"]
     : ["checkbox", "field", "input", "label", "select", "separator"]).map((name) => [
     `ui/${name}.tsx`, uiSource(name),
   ])),
@@ -69,7 +79,7 @@ const dependencies = {
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex")
 const publishedLock = process.env.NSH_SHADCN_LOCKFILE
 const lockBytes = publishedLock ? await readFile(publishedLock) : undefined
-if ((selectOnly || nativeP5) && (!lockBytes || hash(lockBytes) !== "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000")) {
+if (verifiedRepeats && (!lockBytes || hash(lockBytes) !== "72226e8d51b97e69f9ace05eefbf31dc24fec94104b02274ab911b4c985bd000")) {
   throw new Error(`The ${selection} reference requires the exact published lockfile`)
 }
 const work = await mkdtemp(join(tmpdir(), "nsh-shadcn-forms-"))
@@ -77,6 +87,174 @@ const run = (command, args) => execFileSync(command, args, { cwd: work, stdio: "
 
 // Use real keyboard or pointer input to establish each state before capture.
 // Record both PNG hashes so the report can validate the repeat alongside case, theme and canvas.
+async function prepareNativeComponents(page, name, insideCanvas) {
+  const visibleBounds = async (locator, container) => {
+    await locator.waitFor({ state: "visible" })
+    const bounds = await locator.boundingBox()
+    if (!insideCanvas(bounds) || (container && (bounds.x < container.x - 0.5 || bounds.y < container.y - 0.5
+        || bounds.x + bounds.width > container.x + container.width + 0.5
+        || bounds.y + bounds.height > container.y + container.height + 0.5))) {
+      throw new Error(`Incomplete ${name} subject: ${locator} ${JSON.stringify({ bounds, container })}`)
+    }
+    return bounds
+  }
+  const button = (label) => page.getByRole("button", { name: label, exact: true })
+  const slot = (item) => page.locator(`[data-slot="${item}"]`)
+  const settlePopup = async (popup) => {
+    await popup.waitFor({ state: "visible" })
+    await popup.evaluate(async (element) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const animations = element.getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+      await Promise.allSettled(animations.map((animation) => animation.finished))
+    })
+  }
+
+  switch (name) {
+    case "collapsible-open": {
+      const trigger = button("Toggle details")
+      const details = slot("collapsible-content")
+      const requireExpanded = async (open) => {
+        if (await trigger.getAttribute("aria-expanded") !== String(open)) {
+          throw new Error(`Expected the collapsible trigger to be ${open ? "expanded" : "collapsed"}`)
+        }
+      }
+      await visibleBounds(trigger)
+      await requireExpanded(false)
+      await details.waitFor({ state: "hidden" })
+      await trigger.click()
+      await details.waitFor({ state: "visible" })
+      await requireExpanded(true)
+      const bounds = await visibleBounds(details)
+      for (const text of ["Shipping address", "100 Market St, San Francisco", "Items", "2x Studio Headphones"]) {
+        await visibleBounds(details.getByText(text, { exact: true }), bounds)
+      }
+      return { bounds, verification: { input: "click", expanded: true }, afterCapture: async () => {
+        await trigger.click()
+        await details.waitFor({ state: "hidden" })
+        await requireExpanded(false)
+        return { expanded: false }
+      } }
+    }
+    case "toggle-group-bold": {
+      const controls = ["Toggle bold", "Toggle italic", "Toggle strikethrough"].map(button)
+      const group = slot("toggle-group")
+      const bounds = await visibleBounds(group)
+      for (const target of controls) await visibleBounds(target, bounds)
+      const checkPressed = async (bold) => {
+        const pressed = await Promise.all(controls.map((target) => target.getAttribute("aria-pressed")))
+        if (pressed.join(",") !== `${bold},false,false`) {
+          throw new Error(`Unexpected Toggle Group pressed states: ${pressed}`)
+        }
+        return pressed
+      }
+      await checkPressed(false)
+      await controls[0].click()
+      const pressed = await checkPressed(true)
+      return { bounds, verification: { input: "click", pressed }, afterCapture: async () => {
+        await controls[0].click()
+        return { pressed: await checkPressed(false) }
+      } }
+    }
+    case "progress-label": {
+      const progress = page.getByRole("progressbar", { name: "Upload progress", exact: true })
+      const bounds = await visibleBounds(progress)
+      await visibleBounds(slot("progress-label"), bounds)
+      await visibleBounds(slot("progress-value"), bounds)
+      const measure = async () => {
+        const track = await visibleBounds(slot("progress-track"), bounds)
+        const fill = await visibleBounds(slot("progress-indicator"), track)
+        const value = await progress.getAttribute("aria-valuenow")
+        const text = (await slot("progress-value").innerText()).trim()
+        if (value !== "56" || text !== "56%" || Math.abs(fill.width / track.width - 0.56) > 0.01) {
+          throw new Error(`Unexpected progress value or fill: ${value}, ${text}, ${fill.width}/${track.width}`)
+        }
+        return { value, text, fillWidth: fill.width, trackWidth: track.width }
+      }
+      return { bounds, verification: await measure(), afterCapture: measure }
+    }
+    case "alert-dialog-standalone-open": {
+      const trigger = button("Show Dialog")
+      const dialog = page.getByRole("alertdialog", { name: "Are you absolutely sure?", exact: true })
+      await visibleBounds(trigger)
+      await dialog.waitFor({ state: "hidden" })
+      await trigger.click()
+      await settlePopup(dialog)
+      const bounds = await visibleBounds(dialog)
+      await visibleBounds(slot("alert-dialog-title"), bounds)
+      await visibleBounds(slot("alert-dialog-description"), bounds)
+      await visibleBounds(dialog.getByRole("button", { name: "Cancel", exact: true }), bounds)
+      await visibleBounds(dialog.getByRole("button", { name: "Continue", exact: true }), bounds)
+      await visibleBounds(slot("alert-dialog-overlay"))
+      return { bounds, verification: { input: "click", modal: true }, afterCapture: async () => {
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+        await dialog.waitFor({ state: "hidden" })
+        return { dismissedBy: "Cancel" }
+      } }
+    }
+    case "context-menu-standalone-open": {
+      const trigger = slot("context-menu-trigger")
+      const menu = page.getByRole("menu")
+      const triggerBounds = await visibleBounds(trigger)
+      await menu.waitFor({ state: "hidden" })
+      await trigger.click({ button: "right" })
+      await settlePopup(menu)
+      const bounds = await visibleBounds(menu)
+      const item = (name) => menu.getByRole("menuitem", { name })
+      const checkbox = (name) => menu.getByRole("menuitemcheckbox", { name, exact: true })
+      const radio = (name) => menu.getByRole("menuitemradio", { name, exact: true })
+      const forward = item(/^Forward\b/)
+      const bookmarks = checkbox("Show Bookmarks")
+      const fullURLs = checkbox("Show Full URLs")
+      const pedro = radio("Pedro Duarte")
+      const colm = radio("Colm Tuite")
+      for (const locator of [
+        item(/^Back\b/), forward, item(/^Reload\b/), item("More Tools"),
+        bookmarks, fullURLs, menu.getByText("People", { exact: true }), pedro, colm,
+      ]) {
+        await visibleBounds(locator, bounds)
+      }
+      if (!await forward.isDisabled() || await bookmarks.getAttribute("aria-checked") !== "true"
+          || await fullURLs.getAttribute("aria-checked") !== "false" || await pedro.getAttribute("aria-checked") !== "true"
+          || await colm.getAttribute("aria-checked") !== "false") {
+        throw new Error("Unexpected default Context Menu item state")
+      }
+      return { bounds, verification: { input: "right-click", triggerBounds, forwardDisabled: true, lastItem: "Colm Tuite" },
+        afterCapture: async () => {
+          await page.keyboard.press("Escape")
+          await menu.waitFor({ state: "hidden" })
+          return { dismissedBy: "Escape" }
+        } }
+    }
+    case "hover-card-standalone-open": {
+      const trigger = button("Hover Here")
+      const card = slot("hover-card-content")
+      await visibleBounds(trigger)
+      await card.waitFor({ state: "hidden" })
+      await trigger.hover()
+      await settlePopup(card)
+      const bounds = await visibleBounds(card)
+      for (const text of ["@nextjs", "The React Framework – created and maintained by @vercel.", "Joined December 2021"]) {
+        await visibleBounds(card.getByText(text, { exact: true }), bounds)
+      }
+      if (await trigger.evaluate((element) => element === document.activeElement)) {
+        throw new Error("The Hover Card opened with keyboard focus")
+      }
+      return { bounds, verification: { input: "hover", focused: false }, afterCapture: async () => {
+        await card.hover()
+        // Observe the card after the upstream trigger’s 100 ms close delay.
+        await page.waitForTimeout(150)
+        await visibleBounds(card)
+        await page.mouse.move(1, 1)
+        await card.waitFor({ state: "hidden" })
+        return { pointerDismissal: true }
+      } }
+    }
+    default:
+      throw new Error(`Unexpected native-components reference: ${name}`)
+  }
+}
+
 async function prepareNativeP5(page, name, insideCanvas) {
   const visibleBounds = async (locator) => {
     await locator.waitFor({ state: "visible" })
@@ -267,7 +445,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             <head><meta charset="utf-8"><style>
               @font-face{font-family:Geist;src:url(data:font/woff2;base64,${geist.toString("base64")}) format("woff2");font-weight:100 900}
               body{--font-sans:Geist,sans-serif;--font-heading:Geist,sans-serif;font-family:var(--font-sans);background:var(--background);color:var(--foreground)}
-              #canvas{box-sizing:border-box;width:100vw;height:100vh;padding:16px;display:grid;place-items:center}
+              #canvas{box-sizing:border-box;width:100vw;height:100vh;padding:16px;display:grid;place-items:${fixture.top ? "start center" : "center"}}
               #root{width:100%;max-width:${fixture.width}px${fixture.centered ? ";display:grid;place-items:center" : ""}}
             </style></head><body data-fixture="${name}"><div id="canvas"><main id="root"></main></div></body></html>`)
           await page.addStyleTag({ content: css })
@@ -282,7 +460,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             }
             return bytes
           }
-          if (nativeP5) {
+          if (nativeP5 || nativeComponents) {
             page.setDefaultTimeout(10_000)
             const font = await page.evaluate(async () => {
               const faces = await document.fonts.load("14px Geist")
@@ -290,12 +468,14 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
               return faces.length
             })
             if (!font) throw new Error("The pinned Geist font did not load")
-            const { bounds, verification, afterCapture } = await prepareNativeP5(page, name, insideCanvas)
+            const prepare = nativeComponents ? prepareNativeComponents : prepareNativeP5
+            const { bounds, verification, afterCapture } = await prepare(page, name, insideCanvas)
             const wrapper = await page.locator("#root").boundingBox()
             if (!insideCanvas(wrapper) || wrapper.width !== fixture.width
                 || Math.abs(wrapper.x + wrapper.width / 2 - viewport.width / 2) > 0.5
-                || Math.abs(wrapper.y + wrapper.height / 2 - viewport.height / 2) > 0.5) {
-              throw new Error(`Expected complete centered ${name} fixture: ${JSON.stringify(wrapper)}`)
+                || (fixture.top ? Math.abs(wrapper.y - 16) > 0.5
+                  : Math.abs(wrapper.y + wrapper.height / 2 - viewport.height / 2) > 0.5)) {
+              throw new Error(`Expected complete ${name} fixture: ${JSON.stringify(wrapper)}`)
             }
             const bytes = await screenshot()
             verification.afterCapture = await afterCapture()
@@ -417,19 +597,19 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
       const image = `${name}-${theme}.png`
       await writeFile(join(destination, image), first.bytes)
       const repeatMatches = first.bytes.equals(repeat.bytes)
-      const repeatImage = repeatMatches && !selectOnly && !nativeP5 ? image : `${name}-${theme}-repeat.png`
+      const repeatImage = repeatMatches && !verifiedRepeats ? image : `${name}-${theme}-repeat.png`
       if (repeatImage !== image) await writeFile(join(destination, repeatImage), repeat.bytes)
       captures.push({ case: name, theme, variant: fixture.variant, state: fixture.state,
         example: `https://github.com/shadcn-ui/ui/blob/${revision}/apps/v4/examples/base/${fixture.example}.tsx`,
         image, sha256: first.sha256, repeatImage, repeatSha256: repeat.sha256, repeatMatches,
         bounds: first.bounds, wrapper: first.wrapper, repeatBounds: repeat.bounds, repeatWrapper: repeat.wrapper,
-        ...((selectOnly || nativeP5) && { verification: [first.verification, repeat.verification] }) })
+        ...(verifiedRepeats && { verification: [first.verification, repeat.verification] }) })
     }
   }
   const lock = await readFile(join(work, "package-lock.json"))
   await writeFile(join(destination, "package-lock.json"), lock)
   await writeFile(join(destination, "provenance.json"), JSON.stringify({
-    ...((selectOnly || nativeP5) && { schemaVersion: 1, fixtureGroup: selection.slice(2) }),
+    ...(verifiedRepeats && { schemaVersion: 1, fixtureGroup: selection.slice(2) }),
     sourceRevision: revision, sourceSha256, browser: browser.version(), node: process.version,
     style: "base-nova", iconLibrary: "lucide", viewport, deviceScaleFactor: 1, locale: "en-US",
     reducedMotion: "reduce", comparison: "upstream visual reference",
