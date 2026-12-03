@@ -66,8 +66,8 @@ TOLERANCE = {
 
 
 WINDOWS_SHEET_CHECKPOINTS = {
-    "sheet-close": ("open", "closing", "settled"),
     "sheet-open": ("before", "opening", "open"),
+    "sheet-close": ("open", "closing", "settled"),
 }
 WINDOWS_SHEET_OPEN_REF = "refs/heads/baseline-windows-sheet-open-verify"
 
@@ -404,6 +404,8 @@ def index(root, provenance=""):
             "| 平台 | 用例 | 检查点 |", "| --- | --- | --- |"]
     pages = []
     for platform, cases in CASES.items():
+        if platform == "windows":
+            cases = {**cases, **WINDOWS_SHEET_CHECKPOINTS}
         for case, phases in cases.items():
             folder = path / platform / case
             if not all((folder / f"{phase}.png").is_file() for phase in phases):
