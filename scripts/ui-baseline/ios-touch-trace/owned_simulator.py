@@ -1,0 +1,117 @@
+"""Verify this job's selected simulator before building the iOS diagnostic host."""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import stat
+import sys
+from xml.parsers.expat import ExpatError
+
+
+UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+MAX_PLIST = 64 * 1024
+DEVICE_SET_PARTS = ("Library", "Developer", "CoreSimulator", "Devices")
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def expect(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def receipt(output, stage, command):
+    data = json.loads((output / f"{stage}.json").read_bytes())
+    expect(data["command"] == ["xcrun", "simctl", *command]
+           and type(data["exit"]) is int and data["exit"] == 0 and data["timed_out"] is False,
+           f"{stage} did not succeed for the exact command")
+    return (output / f"{stage}.stdout").read_bytes()
+
+
+def selected_device(data, selected, state):
+    devices = json.loads(data)["devices"]
+    matches = [(runtime, dev) for runtime, entries in devices.items() for dev in entries
+               if dev["udid"].casefold() == selected["udid"].casefold()]
+    expect(len(matches) == 1, "Simulator identity is missing or duplicated")
+    runtime, dev = matches[0]
+    expect(runtime == selected["runtime"] and dev["state"] == state and dev["isAvailable"] is True,
+           f"The exact simulator is not available in the expected {state} state and runtime")
+    return dev
+
+
+def device_properties(canonical_home, udid):
+    directory = os.open(canonical_home, DIRECTORY)
+    try:
+        for component in (*DEVICE_SET_PARTS, udid):
+            child = os.open(component, DIRECTORY, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        home = os.stat("data", dir_fd=directory, follow_symlinks=False)
+        expect(stat.S_ISDIR(home.st_mode), "The exact simulator data path is not a real directory")
+        fd = os.open("device.plist", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+        with os.fdopen(fd, "rb") as file:
+            expect(stat.S_ISREG(os.fstat(file.fileno()).st_mode), "device.plist is not a regular file")
+            data = file.read(MAX_PLIST + 1)
+    finally:
+        os.close(directory)
+    expect(0 < len(data) <= MAX_PLIST, "device.plist is bounded and nonempty")
+    return data
+
+
+def verify(output, host_home, *, nsh_inventory=False):
+    selected = json.loads((output / "simulator-selection.json").read_bytes())
+    udid = selected["udid"]
+    expect(UUID.fullmatch(udid) and selected["initial_state"] == "Shutdown",
+           "Expected an identified simulator the job selected in Shutdown")
+    initial = selected_device(
+        receipt(output, "simulator-list", ["list", "-j", "devices", "available"]), selected, "Shutdown")
+    name, requested = initial["name"], selected["device"]
+    expect(isinstance(name, str) and bool(name)
+           and (requested == name or requested == udid),
+           "The requested simulator does not match the Shutdown inventory name or UUID")
+    selected = dict(selected, device=name)
+    receipt(output, "simulator-boot", ["boot", udid])
+    boot = receipt(output, "simulator-bootstatus", ["bootstatus", udid, "-b"]).decode()
+    header = f'Monitoring boot status for {selected["device"]} ({udid}).'
+    expect(boot.startswith(header + "\n") and boot.rstrip().endswith("\tFinished")
+           and "isTerminal=YES" in boot, "Exact simulator bootstatus did not report terminal Finished")
+
+    home = receipt(output, "simulator-owned-home", ["getenv", udid, "HOME"])
+    canonical_home = host_home.resolve(strict=True)
+    # macOS can expose the trusted host home through /var as well as /private/var.
+    homes = {str(anchor.joinpath(*DEVICE_SET_PARTS, udid, "data"))
+             for anchor in (host_home, canonical_home)}
+    expect(initial["dataPath"] in homes, "The Shutdown inventory belongs to another device set")
+    expect(home in {(path + "\n").encode() for path in homes}
+           and not (output / "simulator-owned-home.stderr").read_bytes(),
+           "Direct simulator HOME does not identify the original device data directory")
+    raw = device_properties(canonical_home, udid)
+    (output / "simulator-owned-device.plist").write_bytes(raw)
+    properties = plistlib.loads(raw)
+    expect(properties["UDID"] == udid and properties["name"] == selected["device"]
+           and properties["runtime"] == selected["runtime"]
+           and type(properties["state"]) is int and properties["state"] == 3,
+           "The original device.plist does not attest the expected Booted simulator")
+    if nsh_inventory:
+        data = receipt(output, "simulator-nsh-inventory", ["list", "devices", "available", "--json"])
+        booted = selected_device(data, selected, "Booted")
+        expect(booted["name"] == name, "The exact simulator name changed before NSH startup")
+        expect(booted["dataPath"] in homes, "The Booted inventory belongs to another device set")
+    return selected
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--nsh-inventory", action="store_true", help="Also verify the exact NSH prebuild query")
+    args = parser.parse_args()
+    output = args.output
+    try:
+        verify(output, Path.home(), nsh_inventory=args.nsh_inventory)
+    except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException, ExpatError) as error:
+        sys.exit(f"iOS simulator readiness: {error}")
+
+
+if __name__ == "__main__":
+    main()

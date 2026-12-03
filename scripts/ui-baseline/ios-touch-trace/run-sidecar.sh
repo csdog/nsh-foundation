@@ -100,15 +100,11 @@ read -r device state <<< "$device_state"
 if [[ "$state" != Booted ]]; then simctl 45 boot "$device"; fi
 if [[ "$case_name" == carousel-foreground-pan-diagnostic ]]; then
   simctl 180 bootstatus "$device" -b | tee "$output/simulator-boot.log"
-  capture_startup simulator-owned-boot 90 xcrun simctl list -j devices booted available | python3 -c '
-import json, pathlib, sys
-selected = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
-devices = json.load(sys.stdin)["devices"]
-matches = [(runtime, d) for runtime, entries in devices.items() for d in entries if d["udid"] == selected["udid"]]
-if (len(matches) != 1 or matches[0][0] != selected["runtime"]
-        or not matches[0][1]["isAvailable"] or matches[0][1]["state"] != "Booted"):
-    sys.exit("The selected simulator did not become available and Booted")
-' "$output/simulator-selection.json"
+  capture_startup simulator-owned-home 30 xcrun simctl getenv "$device" HOME >/dev/null
+  python3 -B "$scope/owned_simulator.py" --output "$output"
+  # Preflight the exact inventory request made by the pinned NSH test CLI.
+  capture_startup simulator-nsh-inventory 75 xcrun simctl list devices available --json >/dev/null
+  python3 -B "$scope/owned_simulator.py" --output "$output" --nsh-inventory
   prepare_host_inputs
   repo=$(pwd -P)
   python3 -B "$scope/prepare_host.py" --archive "$archive" --foreground-pan --check
