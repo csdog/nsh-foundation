@@ -31,7 +31,7 @@
 
 Sites v113 已发布，构建固定使用 GitHub 主线 `ed6a37a`。 [线上站点](https://nsh-foundation.r8smtvbm6v.chatgpt.site) · [发布包](https://github.com/csdog/nsh-foundation/actions/runs/47220015561)
 
-发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Web 静态检查与 Linux 本批 29 个场景复验已通过。Windows 本批 27 个场景的 54 张图全部通过正式比对，其中 53 张逐字节一致，Questionnaire 浅色有 7 个像素差异，仍在原门槛内。同一 Runner 的独立诊断中，Chart 三张原图一致，Trace 同窗复拍一致，重开后仍有差异。Android 模拟器在测试中失联，已得到的 7 张原图与基准逐字节一致，剩余 26 个场景正在同一 Runner 中定向复验。iOS 首轮未分配到 Runner，已按原提交重排。 [Android 重试](https://github.com/csdog/nsh-foundation/actions/runs/47224621361) [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
+发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Web 静态检查与 Linux 本批 29 个场景复验已通过。Windows 本批 27 个场景的 54 张图全部通过正式比对，其中 53 张逐字节一致，Questionnaire 浅色有 7 个像素差异，仍在原门槛内。同一 Runner 的独立诊断中，Chart 三张原图一致，Trace 同窗复拍一致，重开后仍有差异。Android 首轮因连接中断采到 7 张图，补跑的 26 个场景中 52 张图全部通过原生断言，并与基准逐字节一致。两轮覆盖本批全部 58 张不同的原图。iOS 首轮未分配到 Runner，已按原提交重排。 [Android 重试](https://github.com/csdog/nsh-foundation/actions/runs/47224621361) [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
 
 | 平台 | 清单用例 | 已入库 | 后续双拍已通过 | 未完成 |
 | --- | ---: | ---: | ---: | ---: |
