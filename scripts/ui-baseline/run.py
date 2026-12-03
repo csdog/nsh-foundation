@@ -410,11 +410,21 @@ def steady_windows_caret():
         set_blink(previous)
 
 
+def android_trace_diagnostic_frame(frame):
+    return frame.parent.parent / "trace-diagnostics" / frame.parent.name / f"{frame.stem}-visibility-unverified.png"
+
+
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None, trace_android_combobox=False):
+                   window_size=None, command_runner=None, trace_android_combobox=False, diagnose_android_trace=False):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
+    states = {case.state for case, _, _, _ in captures}
+    if diagnose_android_trace:
+        if platform != "android" or motion or states != {"trace-disclosure-open"}:
+            raise ValueError("Android Trace diagnostics require the standalone static Trace fixture")
+        for _, _, _, path in captures:
+            android_trace_diagnostic_frame(path).parent.mkdir(parents=True, exist_ok=True)
     fixtures = [
         {
             "name": f"{case.name}-{theme}-motion" if motion else path.stem,
@@ -423,18 +433,20 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             "motion": motion,
             "page": case.component, "label": case.label,
             "ready": case.ready, "state": case.state, "preview": case.preview,
+            "traceDiagnostic": android_trace_diagnostic_frame(path).as_posix() if diagnose_android_trace else None,
         }
         for case, _, theme, path in captures
     ]
     trace_android_mount_states = []
     if platform == "android" and not motion:
-        selected_fixture_states = {fixture["state"] for fixture in fixtures}
-        if "collapsible-open" in selected_fixture_states:
+        if "collapsible-open" in states:
             trace_android_mount_states.append("collapsible-open")
-        if "card-small" in selected_fixture_states:
+        if "card-small" in states:
             trace_android_mount_states.append("card-small")
-        if trace_android_combobox and "combobox-filtered" in selected_fixture_states:
+        if trace_android_combobox and "combobox-filtered" in states:
             trace_android_mount_states.append("combobox-filtered")
+        if diagnose_android_trace:
+            trace_android_mount_states.append("trace-disclosure-open")
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
         window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
@@ -951,6 +963,8 @@ def main():
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
+    parser.add_argument("--diagnose-android-trace", action="store_true",
+                        help="Trace the standalone Android disclosure with unverified original frames")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -958,6 +972,10 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
+    if args.diagnose_android_trace and (args.mode, args.platform, args.case, args.component) != (
+        "review", "android", ["trace-disclosure-open"], None
+    ):
+        parser.error("--diagnose-android-trace requires review --platform android --case trace-disclosure-open")
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
         (args.mode, args.platform, args.device, args.case, args.component)
@@ -1036,7 +1054,10 @@ def main():
                            "themes": themes, "required": case.required} for case in selected], indent=2))
         return 0
     output = args.output.resolve() / args.platform
-    for name in ("actual", "repeat", "expected", "diff", "candidate", "shadcn"):
+    folders = ("actual", "repeat", "expected", "diff", "candidate", "shadcn")
+    if args.diagnose_android_trace:
+        folders += ("trace-diagnostics",)
+    for name in folders:
         folder = output / name
         if folder.exists():
             shutil.rmtree(folder)
@@ -1098,12 +1119,14 @@ def main():
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
                         capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
-                                       trace_android_combobox=trace_android_combobox)
+                                       trace_android_combobox=trace_android_combobox,
+                                       diagnose_android_trace=args.diagnose_android_trace)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
             issues.append(f"采集异常 · {phase} · {error}")
-            if not any(path.is_file() for _, _, _, path in capture_pass):
+            if not any(path.is_file() or (args.diagnose_android_trace and android_trace_diagnostic_frame(path).is_file())
+                       for _, _, _, path in capture_pass):
                 break
         finally:
             if interaction_receipt is not None:
