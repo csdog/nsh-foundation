@@ -18,6 +18,8 @@ import platform as host
 import re
 import shutil
 import subprocess
+import sys
+from tempfile import mkdtemp
 import tarfile
 from threading import Thread
 import traceback
@@ -714,8 +716,32 @@ NATIVE_STANDALONE_STATES = {
     "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
 }
+ANDROID_SLIDER_DRAG = "slider-touch-dragged"
 NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
 NATIVE_STANDALONE_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
+
+
+def verify_android_slider_contact(probe, boot, captures, output, diagnostics):
+    # The probe writes its receipt only after both native interactions and original PNGs pass.
+    evidence = Path(mkdtemp(prefix="managed-slider-", dir=output))
+    command = [sys.executable, "-B", str(HERE / "native_slider_interior_android.py"),
+               "--probe", str(probe), "--boot-id", boot, "--output", str(evidence)]
+    subprocess.run(command, cwd=ROOT, check=True, stdout=diagnostics, stderr=subprocess.STDOUT)
+    receipts = list(evidence.glob("slider-interior-*/measurements.json"))
+    if len(receipts) != 1:
+        raise ValueError("Missing unique Android Slider contact proof")
+    receipt = receipts[0]
+    result = json.loads(receipt.read_bytes())
+    names = {theme: path.name for _, _, theme, path in captures}
+    pictures = {row["theme"]: row["image"] for row in result["captures"]}
+    if (result["status"] != "diagnostic" or len(result["captures"]) != len(names) or pictures != names
+            or any(row["boot"] != boot for row in result["captures"])):
+        raise ValueError("Android Slider contact proof does not match the requested cases and boot")
+    if not all((receipt.parent / name).is_file() for name in names.values()):
+        raise ValueError("Missing original Android Slider contact PNG")
+    for _, _, _, path in captures:
+        shutil.copyfile(receipt.parent / path.name, path)
+    return {path.stem for _, _, _, path in captures}
 
 
 def passing_native_interaction_cases(receipt, captures):
@@ -806,6 +832,7 @@ def main():
     parser.add_argument("--platform", choices=PLATFORMS, default="web")
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
+    parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -813,6 +840,15 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
+    slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
+    if args.android_slider_probe is not None and (
+        (args.mode, args.platform, args.device, args.case, args.component)
+        != ("verify", "android", "emulator-5554", [ANDROID_SLIDER_DRAG], None)
+        or not args.baselines or not args.baseline_revision or not args.android_slider_probe.is_file()
+        or os.environ.get("NSH_MANAGED_ANDROID_SLIDER") != "1"
+        or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", slider_boot)
+    ):
+        parser.error("Android Slider requires an exact managed verification and approved baseline revision")
     if args.device and args.platform not in ("android", "ios"):
         parser.error("--device applies to Android and iOS")
     if args.baseline_revision and (not args.baselines or not re.fullmatch(r"[0-9a-fA-F]{40}", args.baseline_revision)):
@@ -866,6 +902,14 @@ def main():
             case.name in NATIVE_STANDALONE_STATES and has_baseline(case))]
     if args.component:
         selected = [case for case in selected if case.component == args.component]
+    if args.platform == "android":
+        # The managed touch proof has its own explicit invocation even after its PNGs are approved.
+        if not args.case:
+            selected = [case for case in selected if case.name != ANDROID_SLIDER_DRAG]
+        elif args.mode == "verify" and not args.android_slider_probe and any(
+            case.name == ANDROID_SLIDER_DRAG for case in selected
+        ):
+            parser.error("Verify Android Slider drag through its exact managed workflow dispatch")
     if not selected and (args.mode != "list" or not args.component):
         parser.error("No cases match the selection")
     if args.mode == "list":
@@ -886,6 +930,8 @@ def main():
         for case in selected for profile in profiles for theme in themes
     ]
     baseline, consumed = snapshot_baselines(args, captures, output, baseline_commit)
+    if args.android_slider_probe and any(not (output / "expected" / path.name).is_file() for _, _, _, path in captures):
+        parser.error("Both approved Android Slider drag PNGs are required before verification")
     references, upstream = snapshot_shadcn(args, captures, output, baseline_commit)
     renderer = f"{host.system()} {host.release()} · {args.device or 'default device'}"
     issues = []
@@ -897,7 +943,7 @@ def main():
     for phase, capture_pass in passes:
         interaction_receipt = None
         interaction_states = {case.state for case, _, _, _ in capture_pass} & NATIVE_INTERACTION_STATES
-        if args.platform != "web" and interaction_states:
+        if args.platform != "web" and interaction_states and not args.android_slider_probe:
             scope = "select" if interaction_states == {"select-invalid"} else "interactions"
             interaction_receipt = output / f"native-{scope}-{phase}.xml"
             interaction_receipt.unlink(missing_ok=True)
@@ -910,7 +956,10 @@ def main():
                     diagnostics.write(f"[{phase} native test]\n")
                     diagnostics.flush()
                     focused = [item for item in capture_pass if item[0].state == "input-focused"]
-                    if args.platform == "windows" and focused:
+                    if args.android_slider_probe:
+                        native_interaction_passes[phase] = verify_android_slider_contact(
+                            args.android_slider_probe.resolve(), slider_boot, capture_pass, output, diagnostics)
+                    elif args.platform == "windows" and focused:
                         regular = [item for item in capture_pass if item[0].state != "input-focused"]
                         if regular:
                             capture_native(args.platform, regular, args.device, diagnostics=diagnostics, junit=junit)
