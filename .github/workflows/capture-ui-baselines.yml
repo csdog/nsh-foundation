@@ -42,6 +42,43 @@ jobs:
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
+      - name: Validate the isolated Android Sheet close capture before emulator setup
+        if: inputs.android_sheet_close_trial || github.ref == 'refs/heads/baseline-android-sheet-standalone-close-proof'
+        shell: bash
+        env:
+          HOST: ${{ runner.environment }}
+          DISPATCH_PROOF: ${{ github.event.inputs.android_sheet_close_proof }}
+          DISPATCH_MODE: ${{ github.event.inputs.mode }}
+          DISPATCH_PLATFORM: ${{ github.event.inputs.platform }}
+          DISPATCH_COMPONENT: ${{ github.event.inputs.component }}
+          DISPATCH_BASELINE: ${{ github.event.inputs.baseline_revision }}
+          CAPTURE_TRIAL: ${{ inputs.android_sheet_close_trial }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_CASE: ${{ inputs.case }}
+          CAPTURE_SOURCE: ${{ inputs.source_sha }}
+          CAPTURE_BASELINE: ${{ inputs.baseline_revision }}
+          CAPTURE_COMPONENT: ${{ inputs.component }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_SUFFIX: ${{ inputs.artifact_suffix }}
+          CAPTURE_ARTIFACT: ${{ inputs.artifact_name }}
+        run: |
+          ref=refs/heads/baseline-android-sheet-standalone-close-proof
+          pin=988961c9224558d163f5e4a64fbbd5c1973c2beb
+          if [[ "$GITHUB_REPOSITORY" != csdog/nsh-foundation || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_EVENT_NAME" != workflow_dispatch || "$HOST" != github-hosted ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/animation-baselines.yml@$ref" ||
+                "$GITHUB_WORKFLOW_SHA" != "$GITHUB_SHA" || ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$DISPATCH_PROOF" != true || "$DISPATCH_MODE" != review ||
+                "$DISPATCH_PLATFORM" != android || "$DISPATCH_COMPONENT" != sheet-close ||
+                "$DISPATCH_BASELINE" != "$pin" || "$CAPTURE_BASELINE" != "$pin" ||
+                "$CAPTURE_MODE" != motion || "$CAPTURE_PLATFORM" != android || "$CAPTURE_CASE" != sheet-close ||
+                "$CAPTURE_SOURCE" != "$GITHUB_SHA" || -n "$CAPTURE_COMPONENT" || -n "$CAPTURE_DEVICE" ||
+                -n "$CAPTURE_SUFFIX" || ! "$CAPTURE_TRIAL" =~ ^(first|repeat)$ ||
+                "$CAPTURE_ARTIFACT" != "android-sheet-close-motion-report-$CAPTURE_TRIAL" ]]; then
+            echo '::error::The isolated Android Sheet close capture requires the exact hosted review.'
+            exit 1
+          fi
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
         shell: bash
@@ -124,6 +161,12 @@ jobs:
           ref: ${{ env.BASELINE_SHA }}
           path: baselines
           persist-credentials: false
+      - name: Verify the isolated Sheet source and approved baseline checkouts
+        if: inputs.android_sheet_close_trial
+        shell: bash
+        run: |
+          [[ "$(git -C source rev-parse HEAD)" == "$GITHUB_SHA" &&
+             "$(git -C baselines rev-parse HEAD)" == "$BASELINE_SHA" ]]
       - name: Check out the pinned public shadcn references
         if: inputs.mode != 'visual-fixture'
         shell: bash
@@ -418,13 +461,6 @@ jobs:
               fi
               device="${MOTION_DEVICE:-emulator-5554}"
               if [[ -n "$ANDROID_SHEET_CLOSE_TRIAL" ]]; then
-                if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
-                      "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/animation-baselines.yml@$GITHUB_REF" ||
-                      "$MOTION_REQUEST_MODE" != review || "$MOTION_CASE" != sheet-close || -n "$MOTION_DEVICE" ||
-                      "$MOTION_SOURCE" != "$GITHUB_SHA" || "$MOTION_REQUEST_BASELINE" != "$BASELINE_SHA" ]]; then
-                  echo '::error::Android Sheet close proof requires the exact managed dispatch and baseline pin.'
-                  exit 1
-                fi
                 exec python -B scripts/ui-baseline/android_sheet_close_proof.py capture \
                   --source "$MOTION_SOURCE" --baseline "$BASELINE_SHA" \
                   --trial "$ANDROID_SHEET_CLOSE_TRIAL" --run "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" \
@@ -557,7 +593,14 @@ jobs:
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
+        if: ${{ !cancelled() && inputs.android_sheet_close_trial != '' }}
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: source/target/ui-motion/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.android_sheet_close_trial == '' && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
         with:
           name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/

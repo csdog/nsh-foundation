@@ -1,4 +1,4 @@
-"""Capture and verify paired ordinary Android Sheet closes on managed runners."""
+"""Capture and verify paired isolated Android Sheet closes on managed runners."""
 
 import argparse
 import csv
@@ -15,15 +15,16 @@ from PIL import Image
 
 from android_sheet_close_timeline import CLOCK, LOG, TRACE, write_screenrecord_clock
 from animation import SHA, compare, sheet_pose
-from native_motion import comparable, frames, passing_motion_junit, sheet_checkpoints
+from native_motion import STANDALONE_SHEET_CASES, comparable, frames, passing_motion_junit, sheet_checkpoints
 from run import ROOT, revision
 
 
 DEVICE = "emulator-5554"
 RECEIPT = "sheet-close-proof.json"
 SHEET = "sheet-close"
+GROUP = Path("standalone-sheet/android")
 FILES = (
-    "native-test.xml", "report.md",
+    "capture-plan.json", "native-test.xml", "report.md",
     *(f"{SHEET}/{name}" for name in (
         "gesture.mp4", "ready.png", "display.png", "before.png", "closing.png", "settled.png",
         "frame-times.csv", "gesture-events.csv", "sheet-timing.csv", "host-pid.txt", TRACE, CLOCK, LOG,
@@ -65,13 +66,13 @@ def device_identity():
 def capture(output, source, baseline, trial, run):
     if revision(ROOT) != source or revision(ROOT.parent / "baselines") != baseline:
         raise ValueError("Source checkout or approved baseline differs from the dispatch pin")
-    folder = output / "android"
+    folder = output / GROUP
     folder.mkdir(parents=True, exist_ok=False)
     before = device_identity()
     result = subprocess.run([
         sys.executable, "-B", str(Path(__file__).with_name("native_motion.py")),
         "--platform", "android", "--device", DEVICE, "--case", SHEET,
-        "--android-sheet-close-timeline", "--output", str(output),
+        "--standalone-sheet", "--android-sheet-close-timeline", "--output", str(output),
     ], cwd=ROOT, check=False)
     receipt = {"source": source, "baseline": baseline, "trial": trial, "run": run, "before": before,
                "exit_code": result.returncode, "files": capture_files(folder)}
@@ -113,7 +114,7 @@ def recorded_pose(folder, output):
     if (changes[SHEET] < 2 or rest is None or closed_edge is not None or edge is None
             or not 0.05 <= progress <= 0.25 or not rest + 2 <= edge < width // 2
             or not shade + 5 <= panel < solid):
-        raise ValueError("The ordinary checkpoint lacks the expected early moving and fading panel")
+        raise ValueError("The checkpoint lacks the expected early moving and fading panel")
     output.write_bytes(timing)
     return selected, stable, rows["closing"]["presentation_seconds"], count, progress
 
@@ -157,7 +158,8 @@ ORDER BY value;
     return matched
 
 
-def verify_trial(root, trial, source, baseline, run, processor, report):
+def verify_trial(artifact, trial, source, baseline, run, processor, report):
+    root = artifact / GROUP
     receipt = json.loads((root / RECEIPT).read_text())
     if tuple(receipt[k] for k in ("trial", "source", "baseline", "run", "exit_code")) != (
         trial, source, baseline, run, 0
@@ -170,6 +172,10 @@ def verify_trial(root, trial, source, baseline, run, processor, report):
         raise ValueError(f"{trial}: guest boot or emulator launcher provenance is incomplete")
     if set(receipt["files"]) != set(FILES) or receipt["files"] != capture_files(root):
         raise ValueError(f"{trial}: original files are missing or fail their capture hash")
+    plan = {"source": source, "fixture": "sheet-motion", "platform": "android", "device": DEVICE,
+            "theme": "light", "cases": {SHEET: STANDALONE_SHEET_CASES[SHEET][1]}}
+    if json.loads((root / "capture-plan.json").read_text()) != plan:
+        raise ValueError(f"{trial}: original capture did not use the isolated Android Sheet fixture")
     if not passing_motion_junit(root / "native-test.xml", [SHEET]):
         raise ValueError(f"{trial}: expected exactly one passing native Android Sheet close")
     capture_folder = root / SHEET
@@ -181,10 +187,10 @@ def verify_trial(root, trial, source, baseline, run, processor, report):
         selected, stable, pts, count, progress = recorded_pose(staged, report / f"{trial}-timing.csv")
         for name in ("frame-times.csv", "sheet-timing.csv"):
             if (staged / name).read_bytes() != (capture_folder / name).read_bytes():
-                raise ValueError(f"{trial}: {name} differs from the ordinary raw replay")
+                raise ValueError(f"{trial}: {name} differs from the raw replay")
         with Image.open(staged / "closing.png") as replay, Image.open(capture_folder / "closing.png") as checkpoint:
             if replay.size != checkpoint.size or replay.convert("RGB").tobytes() != checkpoint.convert("RGB").tobytes():
-                raise ValueError(f"{trial}: closing checkpoint pixels differ from the ordinary raw replay")
+                raise ValueError(f"{trial}: closing checkpoint pixels differ from the raw replay")
         clock_file = report / f"{trial}-clock.csv"
         time_base, clock = write_screenrecord_clock(staged / "gesture.mp4", clock_file)
         if clock_file.read_bytes() != (capture_folder / CLOCK).read_bytes():
@@ -200,6 +206,7 @@ def verify_trial(root, trial, source, baseline, run, processor, report):
     host_pid = int((capture_folder / "host-pid.txt").read_text())
     presents = target_presents(processor, capture_folder / TRACE, start, end, guard, host_pid)
     proof = {"trial": trial, "source": source, "baseline": baseline, "device": before,
+             "fixture": plan["fixture"],
              "selected": selected, "stable": stable, "original_pts": pts, "decoded_frames": count,
              "backdrop_progress": progress, "clock_interval_ns": [start, end], "presents": presents}
     (report / f"{trial}-proof.json").write_text(json.dumps(proof, indent=2) + "\n")
@@ -213,6 +220,7 @@ def verify_pair(first, repeat, output, source, baseline, run, processor):
     if (a["device"]["boot_id"] == b["device"]["boot_id"]
             or a["device"]["fingerprint"] != b["device"]["fingerprint"]):
         raise ValueError("Pair requires separate guest boots and the same Android image")
+    first, repeat = first / GROUP, repeat / GROUP
     for phase in ("before", "settled"):
         if (first / SHEET / f"{phase}.png").read_bytes() != (repeat / SHEET / f"{phase}.png").read_bytes():
             raise ValueError(f"The original {phase} endpoints differ between these captures")

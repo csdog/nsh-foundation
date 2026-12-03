@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import android_sheet_close_proof
 import native_motion
 
 
@@ -81,6 +82,50 @@ class StandaloneSheetMotion(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "isolated Android or iOS Sheet motion capture plan"):
                         native_motion.capture_worker("--capture-sheet-standalone", platform, "phone", root, cases)
             capture.assert_not_called()
+
+    def test_owned_android_capture_passes_standalone_and_timeline_together(self):
+        proof = android_sheet_close_proof
+        source, baseline = "a" * 40, "b" * 40
+        identity = {"launcher": "12 34", "boot_id": "12345678-1234-1234-1234-123456789012",
+                    "sdk": "35", "fingerprint": "same-android-image"}
+        with (TemporaryDirectory() as folder, patch.object(proof, "revision", side_effect=[source, baseline]),
+              patch.object(proof, "device_identity", return_value=identity),
+              patch.object(proof.subprocess, "run") as child):
+            output = Path(folder)
+            child.return_value.returncode = 0
+            self.assertEqual(proof.capture(output, source, baseline, "first", "123:1"), 0)
+            command = child.call_args.args[0]
+            self.assertEqual(command[3:], ["--platform", "android", "--device", proof.DEVICE, "--case", "sheet-close",
+                                          "--standalone-sheet", "--android-sheet-close-timeline", "--output", folder])
+            grouped = output / "standalone-sheet/android"
+            receipt = json.loads((grouped / proof.RECEIPT).read_text())
+            self.assertEqual(receipt["before"], receipt["after"])
+            self.assertFalse((output / "android").exists())
+            with self.assertRaisesRegex(ValueError, "original files are missing"):
+                proof.verify_trial(output, "first", source, baseline, "123:1", None, output)
+
+    def test_owned_android_verify_rejects_a_rehashed_legacy_fixture(self):
+        proof = android_sheet_close_proof
+        source, baseline = "a" * 40, "b" * 40
+        identity = {"launcher": "12 34", "boot_id": "12345678-1234-1234-1234-123456789012",
+                    "sdk": "35", "fingerprint": "same-android-image"}
+        with TemporaryDirectory() as folder, patch.object(proof, "recorded_pose") as replay:
+            output = Path(folder)
+            grouped = output / "standalone-sheet/android"
+            (grouped / "sheet-close").mkdir(parents=True)
+            for name in proof.FILES:
+                (grouped / name).write_text("stub original")
+            (grouped / "capture-plan.json").write_text(json.dumps({
+                "source": source, "fixture": "sheet-motion", "platform": "android", "device": proof.DEVICE,
+                "theme": "light", "cases": {"sheet-close": "sheet-close-mobile-motion"},
+            }))
+            (grouped / proof.RECEIPT).write_text(json.dumps({
+                "source": source, "baseline": baseline, "trial": "first", "run": "123:1", "exit_code": 0,
+                "before": identity, "after": identity, "files": proof.capture_files(grouped),
+            }))
+            with self.assertRaisesRegex(ValueError, "did not use the isolated Android Sheet fixture"):
+                proof.verify_trial(output, "first", source, baseline, "123:1", None, output)
+            replay.assert_not_called()
 
     def test_legacy_worker_keeps_its_fixture_and_ios_receipt_behavior(self):
         with TemporaryDirectory() as folder, patch.object(native_motion, "capture_native") as capture:

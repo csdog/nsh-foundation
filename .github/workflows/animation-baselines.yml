@@ -30,7 +30,7 @@ on:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
       android_sheet_close_proof:
-        description: Collect independent owned Android Sheet close evidence in a pinned review
+        description: Review paired isolated Android Sheet close captures on the dedicated branch
         type: boolean
         default: false
 
@@ -53,6 +53,28 @@ jobs:
       cases: ${{ steps.plan.outputs.cases }}
       mode: ${{ steps.plan.outputs.mode }}
     steps:
+      - name: Validate the isolated Android Sheet close review
+        if: inputs.android_sheet_close_proof || github.ref == 'refs/heads/baseline-android-sheet-standalone-close-proof'
+        shell: bash
+        env:
+          PROOF: ${{ inputs.android_sheet_close_proof }}
+          HOST: ${{ runner.environment }}
+          MODE: ${{ inputs.mode }}
+          PLATFORM: ${{ inputs.platform }}
+          COMPONENT: ${{ inputs.component }}
+          BASELINE: ${{ inputs.baseline_revision }}
+        run: |
+          ref=refs/heads/baseline-android-sheet-standalone-close-proof
+          pin=988961c9224558d163f5e4a64fbbd5c1973c2beb
+          if [[ "$GITHUB_REPOSITORY" != csdog/nsh-foundation || "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_EVENT_NAME" != workflow_dispatch || "$HOST" != github-hosted ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/animation-baselines.yml@$ref" ||
+                "$GITHUB_WORKFLOW_SHA" != "$GITHUB_SHA" || ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$PROOF" != true || "$MODE" != review || "$PLATFORM" != android ||
+                "$COMPONENT" != sheet-close || "$BASELINE" != "$pin" ]]; then
+            echo '::error::Use the designated hosted isolated Android Sheet close review with the approved baseline revision.'
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
@@ -69,16 +91,8 @@ jobs:
           PLATFORM: ${{ inputs.platform || 'all' }}
           COMPONENT: ${{ inputs.component }}
           BASELINE_REVISION: ${{ inputs.baseline_revision }}
-          ANDROID_SHEET_CLOSE_PROOF: ${{ inputs.android_sheet_close_proof }}
         shell: bash
-        run: |
-          if [[ "$ANDROID_SHEET_CLOSE_PROOF" == true ]] &&
-             [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$MODE" != review || "$PLATFORM" != android ||
-                "$COMPONENT" != sheet-close || ! "$BASELINE_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
-            echo '::error::Android Sheet close proof requires a pinned Android sheet-close review.'
-            exit 1
-          fi
-          python scripts/ui-baseline/animation.py plan
+        run: python scripts/ui-baseline/animation.py plan
 
   capture:
     needs: plan
@@ -142,9 +156,11 @@ jobs:
           ANDROID_SHEET_CLOSE_PROOF: ${{ inputs.android_sheet_close_proof }}
           SOURCE_SHA: ${{ needs.plan.outputs.source }}
           BASELINE_SHA: ${{ needs.plan.outputs.baseline }}
+          CAPTURE_RESULT: ${{ needs.capture.result }}
         shell: bash
         run: |
           if [[ "$ANDROID_SHEET_CLOSE_PROOF" == true ]]; then
+            [[ "$CAPTURE_RESULT" == success ]]
             trace="$RUNNER_TEMP/trace_processor_shell"
             curl --fail --silent --show-error --location --retry 2 --max-time 45 \
               https://commondatastorage.googleapis.com/perfetto-luci-artifacts/v59.1/linux-amd64/trace_processor_shell \
