@@ -6,6 +6,7 @@ from pathlib import Path
 import plistlib
 import re
 import stat
+from subprocess import TimeoutExpired
 import sys
 import time
 from xml.parsers.expat import ExpatError
@@ -124,16 +125,21 @@ def capture_home_probe(output, stage, udid, limit):
     """Record the exact owned getenv command and report a full-length deadline expiry."""
     command = [REAL_XCRUN, "simctl", "getenv", udid, "HOME"]
     started = time.monotonic()
+    cleanup_timed_out = False
     with (output / f"{stage}.stdout").open("xb") as stdout, (output / f"{stage}.stderr").open("xb") as stderr:
         try:
             status, timed_out = run_owned(command, limit, stdout=stdout, stderr=stderr)
+        except TimeoutExpired:
+            # run_owned only lets this escape when the killed process group cannot be reaped.
+            status, timed_out, cleanup_timed_out = None, True, True
         except OSError as error:
             stderr.write(f"{error}\n".encode())
             status, timed_out = 1, False
     elapsed = time.monotonic() - started
     with (output / f"{stage}.json").open("x") as evidence:
         json.dump({"command": command, "elapsed_seconds": round(elapsed, 3),
-                   "timeout_seconds": limit, "timed_out": timed_out, "exit": status}, evidence)
+                   "timeout_seconds": limit, "timed_out": timed_out,
+                   "cleanup_timed_out": cleanup_timed_out, "exit": status}, evidence)
         evidence.write("\n")
     return status == 124 and timed_out is True and elapsed >= limit
 

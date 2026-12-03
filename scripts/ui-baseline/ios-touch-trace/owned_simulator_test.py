@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -137,9 +138,9 @@ class OwnedSimulator(unittest.TestCase):
         first = json.loads((self.output / f"{PRIMARY_HOME}.json").read_bytes())
         second = json.loads((self.output / f"{REPROBE_HOME}.json").read_bytes())
         self.assertEqual(first, {"command": command, "elapsed_seconds": HOME_TIMEOUT, "timeout_seconds": HOME_TIMEOUT,
-                                 "timed_out": True, "exit": 124})
+                                 "timed_out": True, "cleanup_timed_out": False, "exit": 124})
         self.assertEqual(second, {"command": command, "elapsed_seconds": 7, "timeout_seconds": HOME_REPROBE_TIMEOUT,
-                                  "timed_out": False, "exit": 0})
+                                  "timed_out": False, "cleanup_timed_out": False, "exit": 0})
         first_stdout = self.output / f"{PRIMARY_HOME}.stdout"
         self.assertEqual(first_stdout.read_bytes(), b"")
         self.assertEqual((self.output / f"{PRIMARY_HOME}.stderr").read_bytes(), b"")
@@ -173,6 +174,21 @@ class OwnedSimulator(unittest.TestCase):
                         capture_owned_home(output, self.host_home)
                 run.assert_called_once()
                 self.assertFalse((output / f"{REPROBE_HOME}.json").exists())
+
+    def test_owned_home_does_not_reprobe_after_uncertain_cleanup(self):
+        command = ["/usr/bin/xcrun", "simctl", "getenv", self.udid, "HOME"]
+        with (patch("owned_simulator.time.monotonic", side_effect=(0, HOME_TIMEOUT + 5)),
+              patch("owned_simulator.run_owned", side_effect=TimeoutExpired(command, 5)) as run):
+            with self.assertRaisesRegex(ValueError, f"{PRIMARY_HOME} did not succeed"):
+                capture_owned_home(self.output, self.host_home)
+        run.assert_called_once()
+        first = json.loads((self.output / f"{PRIMARY_HOME}.json").read_bytes())
+        self.assertEqual(first, {"command": command, "elapsed_seconds": HOME_TIMEOUT + 5,
+                                 "timeout_seconds": HOME_TIMEOUT, "timed_out": True,
+                                 "cleanup_timed_out": True, "exit": None})
+        self.assertEqual((self.output / f"{PRIMARY_HOME}.stdout").read_bytes(), b"")
+        self.assertEqual((self.output / f"{PRIMARY_HOME}.stderr").read_bytes(), b"")
+        self.assertFalse((self.output / f"{REPROBE_HOME}.json").exists())
 
     def test_owned_home_requires_terminal_boot_and_current_plist_for_reprobe(self):
         command = ["bootstatus", self.udid, "-b"]
