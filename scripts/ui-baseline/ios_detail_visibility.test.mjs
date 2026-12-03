@@ -13,14 +13,8 @@ function rect(x, y, width, height, clipped = false) {
 const viewport = rect(0, 0, 440, 956);
 const root = "id:fixture";
 
-// Leaf boxes come from iOS failure receipts. The new RTL clip also comes from the native log.
+// Replay iOS failure receipts, including all three Message Scroller controls.
 for (const { state, target, clip, size, accepted, rejected, exact } of [
-  {
-    state: "table-footer-initial", target: "text:Method", clip: "id:table-viewport",
-    size: rect(224, 376, 50.66666793823242, 20, true),
-    accepted: rect(16, 350, 408, 300), rejected: rect(16, 350, 248, 300),
-    exact: rect(224, 376, 50, 20, true),
-  },
   {
     state: "chart-mobile-series", target: "label:Daily page views", clip: "id:chart-interactive-card",
     size: rect(28, 437.6666564941406, 384, 224, true),
@@ -42,14 +36,20 @@ for (const { state, target, clip, size, accepted, rejected, exact } of [
   {
     state: "message-scroller-opening-start", target: "role:button[start]", clip: "id:message-scroller-opening-card",
     size: rect(41, 657, 57.33333206176758, 28, true),
-    accepted: rect(28, 270, 384, 432), rejected: rect(40, 270, 372, 415),
+    accepted: rect(28, 258, 384, 440), rejected: rect(40, 258, 372, 415),
     exact: rect(41, 657, 57, 28, true),
   },
   {
     state: "message-scroller-opening-start", target: "role:button[end]", clip: "id:message-scroller-opening-card",
     size: rect(106.33333587646484, 657, 51, 28, true),
-    accepted: rect(28, 270, 384, 432), rejected: rect(40, 270, 372, 415),
+    accepted: rect(28, 258, 384, 440), rejected: rect(40, 258, 372, 415),
     exact: rect(106, 657, 51, 28, true),
+  },
+  {
+    state: "message-scroller-opening-start", target: "role:button[last-anchor]", clip: "id:message-scroller-opening-card",
+    size: rect(165.3333282470703, 657, 102.33333587646484, 28, true),
+    accepted: rect(28, 258, 384, 440), rejected: rect(28, 258, 240, 428),
+    exact: rect(165, 657, 102, 28, true),
   },
 ]) {
   test(`iOS ${state} / ${target} requires f32 roundoff and a contained, matching leaf`, () => {
@@ -72,39 +72,77 @@ for (const { state, target, clip, size, accepted, rejected, exact } of [
   });
 }
 
-for (const [row, invoice, y, width] of [
-  [0, "text:INV001", 415, 48.33333206176758],
-  [1, "text:INV002", 452, 50.33333206176758],
+// The invoice and Method leaves replay native measurements. The remaining
+// leaves use representative widths so their real selector paths are covered.
+for (const { target, section, row, role, column, x, y, width, cellX, cellY, cellWidth } of [
+  { target: "text:Invoice", section: "header", row: 0, role: "columnheader", column: 0,
+    x: 24, y: 376, width: 47.333333, cellX: 16, cellY: 366, cellWidth: 100 },
+  { target: "text:Status", section: "header", row: 0, role: "columnheader", column: 1,
+    x: 124, y: 376, width: 43.333333, cellX: 116, cellY: 366, cellWidth: 100 },
+  { target: "text:Method", section: "header", row: 0, role: "columnheader", column: 2,
+    x: 224, y: 376, width: 50.66666793823242, cellX: 216, cellY: 366, cellWidth: 152 },
+  { target: "text:INV001", section: "body", row: 0, role: "cell", column: 0,
+    x: 24, y: 415, width: 48.33333206176758, cellX: 16, cellY: 407, cellWidth: 100 },
+  { target: "text:INV002", section: "body", row: 1, role: "cell", column: 0,
+    x: 24, y: 452, width: 50.33333206176758, cellX: 16, cellY: 444, cellWidth: 100 },
+  { target: "text:INV003", section: "body", row: 2, role: "cell", column: 0,
+    x: 24, y: 489, width: 50.33333206176758, cellX: 16, cellY: 481, cellWidth: 100 },
+  { target: "id:table-footer >> text:Total", section: "footer", row: 0, role: "cell", column: 0,
+    x: 24, y: 527, width: 31.333334, cellX: 16, cellY: 519, cellWidth: 352 },
 ]) {
-  test(`iOS Table ${invoice} must belong to its measured body cell within the scroll viewport`, () => {
+  test(`iOS Table ${target} must belong to its own measured cell within the scroll viewport`, () => {
     const scroll = `${root} >> id:table-viewport`;
-    const cell = `${scroll} >> id:table >> id:table-body >> role:row >> nth=${row} >> role:cell >> nth=0`;
-    const exactLeaf = rect(24, y, width, 20, true);
+    const cell = `${scroll} >> id:table >> id:table-${section} >> role:row >> nth=${row} >> role:${role} >> nth=${column}`;
+    const leaf = `${cell} >> ${section === "footer" ? "text:Total" : target}`;
+    const measured = rect(x, y, width, 20, true);
+    const cellBounds = rect(cellX, cellY, cellWidth, section === "header" ? 40 : 36);
     const boxes = {
       [scroll]: rect(16, 366, 408, 224),
-      [cell]: rect(16, y - 10, 100, 40),
-      [`${cell} >> ${invoice}`]: exactLeaf,
-      [`${scroll} >> ${invoice}`]: exactLeaf,
+      [cell]: cellBounds,
+      [leaf]: measured,
     };
     const app = { layout: (selector) => boxes[selector] };
-    const proven = () => iosDetailHasProvenRoundoff(app, root, "table-footer-initial", invoice, viewport, exactLeaf);
+    const proven = () => iosDetailHasProvenRoundoff(app, root, "table-footer-initial", target, viewport, measured);
     assert.equal(proven(), true);
-    boxes[cell] = rect(16, y - 10, 40, 40);
+    boxes[cell] = rect(cellX, cellY, 16, cellBounds.height);
     assert.equal(proven(), false);
     delete boxes[cell];
     assert.equal(proven(), false);
-    boxes[cell] = rect(16, y - 10, 100, 40);
-    delete boxes[`${cell} >> ${invoice}`];
+    boxes[cell] = { ...cellBounds, width: 420 };
+    assert.equal(proven(), false);
+    boxes[cell] = cellBounds;
+    boxes[leaf] = { ...measured, y: measured.y + 1 };
+    assert.equal(proven(), false);
+    delete boxes[leaf];
     assert.equal(proven(), false);
   });
 }
 
+test("iOS Table caption must match the text in the caption group and fit its scroll viewport", () => {
+  const scroll = `${root} >> id:table-viewport`;
+  const target = "text:A list of your recent invoices.";
+  const caption = `${scroll} >> id:table >> id:table-caption >> ${target}`;
+  const measured = rect(105, 560, 181.333333, 20, true);
+  const boxes = { [scroll]: rect(16, 366, 408, 224), [caption]: measured };
+  const app = { layout: (selector) => boxes[selector] };
+  const proven = () => iosDetailHasProvenRoundoff(app, root, "table-footer-initial", target, viewport, measured);
+  assert.equal(proven(), true);
+  boxes[scroll] = rect(16, 366, 260, 224);
+  assert.equal(proven(), false);
+  boxes[scroll] = rect(16, 366, 408, 224);
+  delete boxes[caption];
+  boxes[`${scroll} >> ${target}`] = measured;
+  assert.equal(proven(), false);
+});
+
 test("neighboring iOS leaves and Android-only states cannot request the proof", () => {
   const unexpectedLayout = { layout: () => assert.fail("out-of-scope ancestor lookup") };
   const box = rect(224, 376, 50.66666793823242, 20, true);
-  assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "table-footer-initial", "text:Status", viewport, box), false);
+  assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "table-footer-initial", "text:Amount", viewport, box), false);
   assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "data-table-page-two", "text:Method", viewport, box), false);
-  assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "table-footer-initial", "text:INV003", viewport, box), false);
+  assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "table-footer-initial", "text:INV004", viewport, box), false);
   assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "message-scroller-opening-start",
-    "role:button[last-anchor]", viewport, box), false);
+    "role:button[Send]", viewport, box), false);
+  assert.equal(iosDetailHasProvenRoundoff(unexpectedLayout, root, "message-scroller-opening-start",
+    "id:message-scroller-viewport", viewport, box), false);
 });

@@ -15,18 +15,37 @@ const detailClipPaths: Readonly<Record<string, readonly string[]>> = {
   "data-table-page-two": ["id:data-table-clip", "id:data-table-viewport"],
 };
 
+const tableHeaderCell = (column: number) =>
+  `id:table >> id:table-header >> role:row >> nth=0 >> role:columnheader >> nth=${column}`;
+const tableInvoiceCell = (row: number) =>
+  `id:table >> id:table-body >> role:row >> nth=${row} >> role:cell >> nth=0`;
+
+// The table scrolls horizontally. The viewport clips the caption, while
+// visible cells must also contain their own text. The Amount column is offscreen.
+const iosTableFooterProofs: Readonly<Record<string, { cell?: string; leaf?: string }>> = {
+  "text:Invoice": { cell: tableHeaderCell(0) },
+  "text:Status": { cell: tableHeaderCell(1) },
+  "text:Method": { cell: tableHeaderCell(2) },
+  "text:INV001": { cell: tableInvoiceCell(0) },
+  "text:INV002": { cell: tableInvoiceCell(1) },
+  "text:INV003": { cell: tableInvoiceCell(2) },
+  "id:table-footer >> text:Total": {
+    cell: "id:table >> id:table-footer >> role:row >> nth=0 >> role:cell >> nth=0",
+    leaf: "text:Total",
+  },
+  "text:A list of your recent invoices.": {
+    leaf: "id:table >> id:table-caption >> text:A list of your recent invoices.",
+  },
+};
+
 const iosRoundoffTargets: Readonly<Record<string, readonly string[]>> = {
-  "table-footer-initial": ["text:Method", "text:INV001", "text:INV002"],
+  "table-footer-initial": Object.keys(iosTableFooterProofs),
   "chart-mobile-series": ["label:Daily page views"],
   "direction-arabic-rtl": ["text:تسجيل الدخول إلى حسابك", "id:card-rtl-sign-up"],
-  "message-scroller-opening-start": ["role:button[start]", "role:button[end]"],
+  "message-scroller-opening-start": ["role:button[start]", "role:button[end]", "role:button[last-anchor]"],
 };
 
 const messageScrollerCard = "id:message-scroller-opening-card";
-const iosInvoiceRows: Readonly<Record<string, number>> = {
-  "text:INV001": 0,
-  "text:INV002": 1,
-};
 
 const invoiceTable = /^role:table\[Invoices\] >> (role:row >> nth=[01]) >> (text:.+)$/;
 
@@ -80,11 +99,10 @@ function detailIsInsideClips(app: DetailApp, root: string, state: string, target
   if (state === "data-table-page-two" && !invoice) return false;
   // A table's decorative edges can meet the rounded container. Prove its
   // structural table and row rectangles, then check the actual painted leaf.
-  const iosInvoiceRow = platform === "iOS" && state === "table-footer-initial" ? iosInvoiceRows[target] : undefined;
-  // This table is wider than its viewport. Check each visible invoice in its own cell.
+  const iosTableProof = platform === "iOS" && state === "table-footer-initial"
+    ? iosTableFooterProofs[target] : undefined;
   const ancestors = invoice ? [...path, "role:table[Invoices]", invoice[1]]
-    : iosInvoiceRow === undefined ? path
-    : [...path, `id:table >> id:table-body >> role:row >> nth=${iosInvoiceRow} >> role:cell >> nth=0`];
+    : iosTableProof?.cell ? [...path, iosTableProof.cell] : path;
   let scope = root;
   let container = viewport;
   const clips: Record<string, DetailBounds> = {};
@@ -97,7 +115,7 @@ function detailIsInsideClips(app: DetailApp, root: string, state: string, target
     clips[id] = clip;
     container = clip;
   }
-  const scoped = app.layout(`${scope} >> ${invoice ? invoice[2] : target}`);
+  const scoped = app.layout(`${scope} >> ${invoice?.[2] ?? iosTableProof?.leaf ?? target}`);
   if (!scoped || scoped.clipped !== bounds.clipped || !containsDetailBounds(container, scoped)
     || scoped.x !== bounds.x || scoped.y !== bounds.y
     || scoped.width !== bounds.width || scoped.height !== bounds.height) return false;
