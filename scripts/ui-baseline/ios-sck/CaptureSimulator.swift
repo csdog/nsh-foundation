@@ -1,0 +1,338 @@
+import CoreGraphics
+import CoreMedia
+import CoreVideo
+import CryptoKit
+import Darwin
+import Foundation
+import ScreenCaptureKit
+
+struct CaptureError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw CaptureError(message: message) }
+}
+
+let simulatorBundle = "com.apple.iphonesimulator"
+let deviceName = "iPhone 16 Pro Max"
+let sampleLimit = 120
+let byteLimit = 512 * 1024 * 1024
+
+struct Request {
+    let udid: String
+    let runtime: String
+    let windowID: UInt32
+    let pid: Int32
+    let title: String
+    let run: String
+    let output: URL
+
+    init(_ args: [String]) throws {
+        let usage = "CaptureSimulator UUID RUNTIME WINDOW_ID SIMULATOR_PID EXACT_TITLE NONCE OUTPUT_DIR"
+        try require(args.count == 7, usage)
+        guard let uuid = UUID(uuidString: args[0]),
+              let wid = UInt32(args[2]), wid > 0, let pid = Int32(args[3]), pid > 0 else {
+            throw CaptureError(message: usage)
+        }
+        try require(args[1].range(of: #"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]+(-[0-9]+)+$"#,
+                                 options: .regularExpression) != nil, "Specify the exact iOS runtime")
+        try require(!args[4].isEmpty && args[5].range(of: #"^[0-9a-f]{8}$"#,
+                    options: .regularExpression) != nil, "Specify the exact window title and eight-digit nonce")
+        self.udid = uuid.uuidString
+        self.runtime = args[1]
+        self.windowID = wid
+        self.pid = pid
+        self.title = args[4]
+        self.run = args[5]
+        self.output = URL(fileURLWithPath: args[6], isDirectory: true).standardizedFileURL
+    }
+}
+
+func digest(_ bytes: Data) -> String {
+    SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+}
+
+func box(_ rect: CGRect) -> [Double] {
+    [rect.origin.x, rect.origin.y, rect.width, rect.height].map { Double($0) }
+}
+
+@discardableResult
+func simctl(_ args: [String], _ label: String, _ output: URL) throws -> Data {
+    let stdout = output.appendingPathComponent(label + ".stdout")
+    let stderr = output.appendingPathComponent(label + ".stderr")
+    try Data().write(to: stdout, options: .withoutOverwriting)
+    try Data().write(to: stderr, options: .withoutOverwriting)
+    let out = try FileHandle(forWritingTo: stdout)
+    let err = try FileHandle(forWritingTo: stderr)
+    defer { try? out.close(); try? err.close() }
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    child.arguments = ["simctl"] + args
+    child.standardOutput = out
+    child.standardError = err
+    let exited = DispatchSemaphore(value: 0)
+    child.terminationHandler = { _ in exited.signal() }
+    try child.run()
+    let expired = exited.wait(timeout: .now() + 8) == .timedOut
+    if expired {
+        if child.isRunning { child.terminate() }
+        if exited.wait(timeout: .now() + 1) == .timedOut && child.isRunning {
+            Darwin.kill(child.processIdentifier, SIGKILL)
+        }
+        throw CaptureError(message: "The owned simulator command exceeded its deadline: " + label)
+    }
+    try require(child.terminationStatus == 0, "Owned simulator command failed: " + label)
+    return try Data(contentsOf: stdout)
+}
+
+func proveSimulator(_ request: Request, stage: String) throws -> String {
+    let inventory = try simctl(["list", "-j", "devices", "booted"], stage + "-inventory", request.output)
+    guard let json = try JSONSerialization.jsonObject(with: inventory) as? [String: Any],
+          let devices = json["devices"] as? [String: [[String: Any]]] else {
+        throw CaptureError(message: "Invalid CoreSimulator inventory")
+    }
+    let matching = devices.flatMap { runtime, entries in
+        entries.filter { $0["udid"] as? String == request.udid }.map { (runtime, $0) }
+    }
+    try require(matching.count == 1, "Expected one exact simulator UUID")
+    let (runtime, device) = matching[0]
+    let hostHome = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
+    let owned = hostHome.appendingPathComponent("Library/Developer/CoreSimulator/Devices")
+        .appendingPathComponent(request.udid).appendingPathComponent("data")
+    let home = try simctl(["getenv", request.udid, "HOME"], stage + "-home", request.output)
+    let guestHome = String(decoding: home, as: UTF8.self).trimmingCharacters(in: .newlines)
+    let listedHome = device["dataPath"] as? String
+    try require(runtime == request.runtime && device["name"] as? String == deviceName
+                && device["state"] as? String == "Booted" && device["isAvailable"] as? Bool == true
+                && guestHome == owned.path && listedHome == owned.path
+                && owned.resolvingSymlinksInPath().path == owned.path,
+                "The selected UUID is not the expected booted Simulator in this account")
+    return guestHome
+}
+
+func findWindow(_ request: Request) async throws -> SCWindow {
+    let inventory = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+    let matches = inventory.windows.filter {
+        $0.windowID == request.windowID && $0.owningApplication?.processID == request.pid
+            && $0.owningApplication?.bundleIdentifier == simulatorBundle && $0.title == request.title
+    }
+    try require(matches.count == 1, "No unique on-screen Simulator window matches the explicit identity")
+    return matches[0]
+}
+
+final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    let queue = DispatchQueue(label: "simulator-window-original-frames")
+    private let pixels: FileHandle
+    private let rows: FileHandle
+    private let expectedWidth: Int
+    private let expectedHeight: Int
+    private var index = 0
+    private var copiedSamples = 0
+    private var copiedBytes = 0
+    private var failure: String?
+
+    init(output: URL, width: Int, height: Int) throws {
+        let pixelPath = output.appendingPathComponent("frames.bgra")
+        let rowPath = output.appendingPathComponent("frames.jsonl")
+        try Data().write(to: pixelPath, options: .withoutOverwriting)
+        try Data().write(to: rowPath, options: .withoutOverwriting)
+        self.pixels = try FileHandle(forWritingTo: pixelPath)
+        self.rows = try FileHandle(forWritingTo: rowPath)
+        self.expectedWidth = width
+        self.expectedHeight = height
+        super.init()
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, failure == nil else { return }
+        do {
+            try require(index < sampleLimit, "Callback budget exhausted")
+            index += 1
+            let arrival = mach_absolute_time()
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+            guard let array = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+                    as? [[SCStreamFrameInfo: Any]], let attachment = array.first,
+                  let status = attachment[.status] as? Int, let frameStatus = SCFrameStatus(rawValue: status) else {
+                throw CaptureError(message: "A screen sample has no original frame status")
+            }
+            var row: [String: Any] = [
+                "index": index, "status": status, "complete": frameStatus == .complete, "host_ticks": String(arrival),
+                "pts_value": String(pts.value), "pts_timescale": pts.timescale,
+                "pts_flags": pts.flags.rawValue, "pts_epoch": String(pts.epoch),
+            ]
+            if let display = attachment[.displayTime] as? NSNumber {
+                row["display_ticks"] = display.stringValue
+            }
+            if frameStatus == .complete {
+                guard CMSampleBufferIsValid(sample), pts.isNumeric, pts.timescale > 0,
+                      let display = row["display_ticks"] as? String, let ticks = UInt64(display), ticks > 0,
+                      let rect = attachment[.contentRect] as? CGRect,
+                      let scale = attachment[.scaleFactor] as? NSNumber,
+                      let contentScale = attachment[.contentScale] as? NSNumber,
+                      let image = CMSampleBufferGetImageBuffer(sample) else {
+                    throw CaptureError(message: "A complete frame is missing its original clock or geometry")
+                }
+                let width = CVPixelBufferGetWidth(image)
+                let height = CVPixelBufferGetHeight(image)
+                let stride = CVPixelBufferGetBytesPerRow(image)
+                try require(width == expectedWidth && height == expectedHeight && stride >= width * 4
+                            && CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA
+                            && !CVPixelBufferIsPlanar(image), "The source buffer changed extent or was not packed BGRA")
+                let count = width * height * 4
+                try require(count <= byteLimit - copiedBytes, "Original pixel archive reached its byte limit")
+                try require(CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess,
+                            "Could not lock original BGRA pixels")
+                defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+                guard let address = CVPixelBufferGetBaseAddress(image) else {
+                    throw CaptureError(message: "Complete frame has no readable source pixels")
+                }
+                var data = Data(capacity: count)
+                for y in 0..<height {
+                    data.append(address.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self), count: width * 4)
+                }
+                row["geometry"] = ["content_rect": box(rect), "content_scale": contentScale.doubleValue,
+                                   "scale_factor": scale.doubleValue, "width": width, "height": height,
+                                   "source_stride": stride, "packed_stride": width * 4]
+                row["raw_offset"] = copiedBytes
+                row["raw_length"] = data.count
+                row["raw_sha256"] = digest(data)
+                try pixels.write(contentsOf: data)
+                copiedBytes += count
+                copiedSamples += 1
+            }
+            row["callback_finished_ticks"] = String(mach_absolute_time())
+            var line = try JSONSerialization.data(withJSONObject: row, options: .sortedKeys)
+            line.append(10)
+            try rows.write(contentsOf: line)
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        queue.async { self.failure = self.failure ?? error.localizedDescription }
+    }
+
+    func completeCapture() throws -> [String: Any] {
+        // stopCapture has returned and the stream output has been removed. Drain its serial callback queue.
+        return try queue.sync {
+            try pixels.close()
+            try rows.close()
+            return ["callbacks": index, "complete_frames": copiedSamples, "raw_bytes": copiedBytes,
+                    "observer_error": failure.map { $0 as Any } ?? NSNull()]
+        }
+    }
+}
+
+@main
+struct CaptureSimulator {
+    static func main() async {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--preflight-only"]) {
+            if CGPreflightScreenCaptureAccess() {
+                print("granted")
+                exit(0)
+            }
+            print("denied")
+            exit(3)
+        }
+        do { try await capture(Request(Array(CommandLine.arguments.dropFirst()))) }
+        catch {
+            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+            exit(1)
+        }
+    }
+
+    static func capture(_ request: Request) async throws {
+        try require(CGPreflightScreenCaptureAccess(), "Screen Recording permission is not already available")
+        try require(!FileManager.default.fileExists(atPath: request.output.path), "Select a fresh archive path")
+        try FileManager.default.createDirectory(at: request.output, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        let home = try proveSimulator(request, stage: "before")
+        let window = try await findWindow(request)
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let scale = CGFloat(filter.pointPixelScale)
+        let extent = filter.contentRect
+        let scaledWidth = extent.width * scale
+        let scaledHeight = extent.height * scale
+        try require((1...4096).contains(scaledWidth) && (1...4096).contains(scaledHeight)
+                    && scaledWidth == scaledWidth.rounded() && scaledHeight == scaledHeight.rounded(),
+                    "The window's native pixel extent is not a bounded integer rectangle")
+        let width = Int(scaledWidth)
+        let height = Int(scaledHeight)
+        let anchor = request.output.appendingPathComponent("guest-anchor.png")
+        try simctl(["io", request.udid, "screenshot", anchor.path], "guest-anchor", request.output)
+        let anchorBytes = try Data(contentsOf: anchor)
+        try require(anchorBytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]), "Missing original guest PNG")
+
+        var timebase = mach_timebase_info_data_t()
+        try require(mach_timebase_info(&timebase) == KERN_SUCCESS && timebase.numer > 0 && timebase.denom > 0,
+                    "Cannot establish the host Mach clock scale")
+        let config = SCStreamConfiguration()
+        config.width = width
+        config.height = height
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.minimumFrameInterval = .zero
+        config.queueDepth = 3
+        config.showsCursor = false
+        config.capturesAudio = false
+        let recorder = try OriginalFrames(output: request.output, width: width, height: height)
+        let stream = SCStream(filter: filter, configuration: config, delegate: recorder)
+        try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: recorder.queue)
+        var runError: String?
+        var began = false
+        let started = mach_absolute_time()
+        do {
+            try await stream.startCapture()
+            began = true
+            FileHandle.standardOutput.write(Data("READY — start the already visible calibration now.\n".utf8))
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+            try await stream.stopCapture()
+            began = false
+        } catch {
+            runError = error.localizedDescription
+            if began { try? await stream.stopCapture() }
+        }
+        let stopped = mach_absolute_time()
+        do { try stream.removeStreamOutput(recorder, type: .screen) }
+        catch { runError = runError ?? error.localizedDescription }
+        let summary = try recorder.completeCapture()
+        do {
+            let final = try await findWindow(request)
+            let finalFilter = SCContentFilter(desktopIndependentWindow: final)
+            let finalHome = try proveSimulator(request, stage: "after")
+            try require(final.frame == window.frame && finalFilter.contentRect == extent
+                        && finalFilter.pointPixelScale == filter.pointPixelScale && finalHome == home,
+                        "Simulator window geometry or guest ownership changed during capture")
+        } catch { runError = runError ?? error.localizedDescription }
+        var manifest = summary
+        manifest["schema"] = 1
+        manifest["run"] = request.run
+        manifest["udid"] = request.udid
+        manifest["runtime"] = request.runtime
+        manifest["window_id"] = request.windowID
+        manifest["owner_pid"] = request.pid
+        manifest["owner_bundle"] = simulatorBundle
+        manifest["title"] = request.title
+        manifest["guest_home"] = home
+        manifest["guest_anchor_sha256"] = digest(anchorBytes)
+        manifest["window_frame_points"] = box(window.frame)
+        manifest["filter_content_rect_points"] = box(extent)
+        manifest["point_pixel_scale"] = Double(scale)
+        manifest["width"] = width
+        manifest["height"] = height
+        manifest["mach_timebase_numer"] = timebase.numer
+        manifest["mach_timebase_denom"] = timebase.denom
+        manifest["capture_started_ticks"] = String(started)
+        manifest["capture_stopped_ticks"] = String(stopped)
+        manifest["limit_callbacks"] = sampleLimit
+        manifest["limit_bytes"] = byteLimit
+        manifest["capture_error"] = runError.map { $0 as Any } ?? NSNull()
+        let finished = runError == nil && (summary["observer_error"] is NSNull)
+        manifest["status"] = finished ? "finished" : "unverified"
+        let json = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+        try json.write(to: request.output.appendingPathComponent("capture.json"), options: .withoutOverwriting)
+        try require(finished, "Capture incomplete; see capture.json")
+    }
+}

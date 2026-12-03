@@ -41,9 +41,57 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  ios-sck-permission-preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && github.repository == 'csdog/nsh-foundation'
+      && github.ref == 'refs/heads/diagnostic-ios-sck-permission-preflight'
+      && inputs.case == 'ios-sck-permission-preflight'
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: Validate the exact capability-only dispatch
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          MODE: ${{ inputs.mode }}
+          CASE: ${{ inputs.case }}
+          COMPONENT: ${{ inputs.component }}
+          DEVICE: ${{ inputs.device }}
+          BASELINE_REVISION: ${{ inputs.baseline_revision }}
+        run: |
+          ref=refs/heads/diagnostic-ios-sck-permission-preflight
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REPOSITORY" != csdog/nsh-foundation ||
+                "$GITHUB_REF" != "$ref" ||
+                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
+                "$PLATFORM" != ios || "$MODE" != review || "$CASE" != ios-sck-permission-preflight ||
+                -n "$COMPONENT" || -n "$DEVICE" || -n "$BASELINE_REVISION" ]]; then
+            echo '::error::This probe accepts only its exact iOS review dispatch with no overrides.'
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compile the recorder and check its existing permission
+        id: sck-probe
+        shell: bash
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          python3 -B scripts/ui-baseline/ios-sck/preflight.py "$RUNNER_TEMP/ios-sck-preflight" "$GITHUB_SHA"
+      - name: Preserve capability receipt and build log
+        if: always() && (steps.sck-probe.outcome == 'success' || steps.sck-probe.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-sck-permission-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-sck-preflight/
+          if-no-files-found: error
+          retention-days: 7
+
   shadcn-form-reference:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      && github.ref != 'refs/heads/diagnostic-ios-sck-permission-preflight'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -89,7 +137,10 @@ jobs:
           retention-days: 7
 
   shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      && github.ref != 'refs/heads/diagnostic-ios-sck-permission-preflight'
+      && inputs.case == 'shadcn-submenu-reference'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -120,6 +171,8 @@ jobs:
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+      && !(github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/diagnostic-ios-sck-permission-preflight'
+      || inputs.case == 'ios-sck-permission-preflight'))
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference'))
     runs-on: ubuntu-24.04
