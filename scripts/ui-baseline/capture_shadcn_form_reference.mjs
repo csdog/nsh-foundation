@@ -10,26 +10,34 @@ import { pathToFileURL } from "node:url"
 // capture independent so adding form states never invalidates that provenance.
 const [output, selection, ...extra] = process.argv.slice(2)
 if (output === "--help") {
-  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components|--native-surfaces|--native-search]")
+  console.log("Usage: node scripts/ui-baseline/capture_shadcn_form_reference.mjs OUTPUT [--select|--native-p5|--native-components|--native-surfaces|--native-search|--native-details]")
   console.log("Install Chromium with playwright-core 1.62.0 first, or set PLAYWRIGHT_EXECUTABLE_PATH.")
   console.log("Set NSH_SHADCN_LOCKFILE to reuse the published reference lockfile (required with a fixture selection).")
-  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components,native-surfaces,native-search}.")
+  console.log("Pair references with report.py OUTPUT --shadcn-fixtures REFERENCE/shadcn/{forms,select,native-p5,native-components,native-surfaces,native-search,native-details}.")
   process.exit(0)
 }
-if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components", "--native-surfaces", "--native-search"].includes(selection))) {
-  throw new Error("Pass one output directory and optionally --select, --native-p5, --native-components, --native-surfaces, or --native-search")
+if (!output || extra.length || (selection !== undefined && !["--select", "--native-p5", "--native-components", "--native-surfaces", "--native-search", "--native-details"].includes(selection))) {
+  throw new Error("Pass one output directory and optionally --select, --native-p5, --native-components, --native-surfaces, --native-search, or --native-details")
 }
 const selectOnly = selection === "--select"
 const nativeP5 = selection === "--native-p5"
 const nativeComponents = selection === "--native-components"
 const nativeSurfaces = selection === "--native-surfaces"
 const nativeSearch = selection === "--native-search"
-const verifiedRepeats = selectOnly || nativeP5 || nativeComponents || nativeSurfaces || nativeSearch
+const nativeDetails = selection === "--native-details"
+const verifiedRepeats = selectOnly || nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails
 
 const revision = "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4"
 const viewport = { width: 384, height: 480 }
 const themes = ["light", "dark"]
-const formCases = nativeSurfaces ? {
+const formCases = nativeDetails ? {
+  "alert-destructive": { demo: "AlertDestructive", example: "alert-destructive", width: 352, variant: "destructive", state: "initial", defaultExport: true },
+  "badge-variants": { demo: "BadgeVariants", example: "badge-variants", width: 352, variant: "variants", state: "initial", centered: true },
+  "breadcrumb-basic": { demo: "BreadcrumbBasic", example: "breadcrumb-basic", width: 352, variant: "basic", state: "initial", centered: true },
+  "card-small": { demo: "CardSmall", example: "card-small", width: 320, variant: "small", state: "initial" },
+  "kbd-demo": { demo: "KbdDemo", example: "kbd-demo", width: 352, variant: "default", state: "initial", defaultExport: true, centered: true },
+  "separator-demo": { demo: "SeparatorDemo", example: "separator-demo", width: 352, variant: "default", state: "initial", defaultExport: true },
+} : nativeSurfaces ? {
   "sheet-no-close-button-open": { demo: "SheetNoCloseButton", example: "sheet-no-close-button", width: 320, variant: "no-close-button", state: "open", defaultExport: true, centered: true },
   "scroll-area-keyboard-scrolled": { demo: "ScrollAreaDemo", example: "scroll-area-demo", width: 192, variant: "default", state: "keyboard-scrolled", centered: true },
   "menubar-keyboard-open": { demo: "MenubarDemo", example: "menubar-demo", width: 320, variant: "default", state: "keyboard-open", defaultExport: true, top: true, centered: true },
@@ -67,7 +75,9 @@ const sources = {
   ...Object.fromEntries(Object.values(formCases).map(({ example }) => [
     `${example}.tsx`, `apps/v4/examples/base/${example}.tsx`,
   ])),
-  ...Object.fromEntries((nativeSurfaces
+  ...Object.fromEntries((nativeDetails
+    ? ["alert", "badge", "breadcrumb", "button", "card", "kbd", "separator"]
+    : nativeSurfaces
     ? ["button", "dropdown-menu", "menubar", "scroll-area", "separator", "sheet", "toast"]
     : nativeSearch ? ["button", "combobox", "input", "input-group", "input-otp", "textarea"]
     : nativeComponents ? ["alert-dialog", "avatar", "button", "collapsible", "context-menu", "hover-card", "progress", "toggle", "toggle-group"]
@@ -686,6 +696,86 @@ async function prepareNativeSurfaces(page, name, insideCanvas) {
   throw new Error(`Unknown native surface reference: ${name}`)
 }
 
+async function prepareNativeDetails(page, name, theme, insideCanvas) {
+  const root = page.locator("#root")
+  const slot = (name) => root.locator(`[data-slot="${name}"]`)
+  const text = (value) => root.getByText(value, { exact: true })
+  const requirements = {
+    "alert-destructive": [
+      root.getByRole("alert").and(root.locator(".cn-alert-variant-destructive")),
+      text("Payment failed"),
+      text("Your payment could not be processed. Please check your payment method and try again."),
+      root.locator('[data-slot="alert"] svg.lucide-circle-alert'),
+    ],
+    "badge-variants": ["Default", "Secondary", "Destructive", "Outline", "Ghost"].map((label) =>
+      slot("badge").and(root.locator(`[data-variant="${label.toLowerCase()}"]`)).and(text(label))),
+    "breadcrumb-basic": [
+      slot("breadcrumb"), root.getByRole("link", { name: "Home", exact: true }),
+      root.getByRole("link", { name: "Components", exact: true }),
+      root.locator('[data-slot="breadcrumb-page"][aria-current="page"]').and(text("Breadcrumb")),
+      slot("breadcrumb-separator").nth(0).locator("svg.lucide-chevron-right"),
+      slot("breadcrumb-separator").nth(1).locator("svg.lucide-chevron-right"),
+    ],
+    "card-small": [
+      root.locator('[data-slot="card"][data-size="sm"]'), text("Scheduled reports"),
+      text("Weekly snapshots. No more manual exports."),
+      text("Choose a schedule (daily, or weekly)."), text("Send to channels or specific teammates."),
+      text("Include charts, tables, and key metrics."),
+      root.getByRole("button", { name: "Set up scheduled reports", exact: true }),
+      root.getByRole("button", { name: "See what's new", exact: true }),
+      ...[0, 1, 2].map((index) => slot("card-content").locator("svg.lucide-chevron-right").nth(index)),
+    ],
+    "kbd-demo": [
+      ...["⌘", "⇧", "⌥", "⌃"].map((key) => slot("kbd-group").nth(0).locator('kbd[data-slot="kbd"]').and(text(key))),
+      ...["Ctrl", "B"].map((key) => slot("kbd-group").nth(1).locator('kbd[data-slot="kbd"]').and(text(key))),
+      slot("kbd-group").nth(1).getByText("+", { exact: true }),
+    ],
+    "separator-demo": [
+      text("shadcn/ui"), text("The Foundation for your Design System"),
+      root.locator('[data-slot="separator"][data-orientation="horizontal"][aria-orientation="horizontal"]'),
+      text("A set of beautifully designed components that you can customize, extend, and build on."),
+    ],
+  }
+  await page.mouse.move(0, 0)
+  const measure = async () => {
+    const bounds = {}
+    for (const [index, locator] of requirements[name].entries()) {
+      await locator.waitFor({ state: "visible" })
+      const box = await locator.boundingBox()
+      const rendered = await locator.evaluate((node) => node.checkVisibility({
+        checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true,
+      }))
+      if (!rendered || !insideCanvas(box)) {
+        throw new Error(`Expected ${name} target ${index + 1} inside the full canvas: ${JSON.stringify(box)}`)
+      }
+      bounds[`target${index + 1}`] = box
+    }
+    const pageState = await page.evaluate(() => ({
+      classTheme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+      colorScheme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+      neutralFocus: document.activeElement === document.body,
+      scrollX, scrollY,
+    }))
+    if (pageState.classTheme !== theme || pageState.colorScheme !== theme || !pageState.neutralFocus
+        || pageState.scrollX !== 0 || pageState.scrollY !== 0) {
+      throw new Error(`Expected neutral ${theme} state for ${name}: ${JSON.stringify(pageState)}`)
+    }
+    return { bounds, pageState }
+  }
+  const { bounds, pageState } = await measure()
+  return {
+    bounds,
+    verification: { ...pageState, visibleTargets: Object.keys(bounds).length },
+    afterCapture: async () => {
+      const after = await measure()
+      if (JSON.stringify(after.bounds) !== JSON.stringify(bounds)) {
+        throw new Error(`Reference geometry changed during capture: ${name}`)
+      }
+      return "initial-state-retained"
+    },
+  }
+}
+
 async function captureForms(browser, { viewport, themes, geist, css, script, destination, sourceSha256 }) {
   const captures = []
   for (const [name, fixture] of Object.entries(formCases)) {
@@ -715,7 +805,7 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             }
             return bytes
           }
-          if (nativeP5 || nativeComponents || nativeSurfaces || nativeSearch) {
+          if (nativeP5 || nativeComponents || nativeSurfaces || nativeSearch || nativeDetails) {
             page.setDefaultTimeout(10_000)
             const font = await page.evaluate(async () => {
               const faces = await document.fonts.load("14px Geist")
@@ -725,7 +815,9 @@ async function captureForms(browser, { viewport, themes, geist, css, script, des
             if (!font) throw new Error("The pinned Geist font did not load")
             const prepare = nativeSurfaces ? prepareNativeSurfaces
               : nativeSearch ? prepareNativeSearch : nativeComponents ? prepareNativeComponents : prepareNativeP5
-            const { bounds, verification, afterCapture } = await prepare(page, name, insideCanvas)
+            const { bounds, verification, afterCapture } = nativeDetails
+              ? await prepareNativeDetails(page, name, theme, insideCanvas)
+              : await prepare(page, name, insideCanvas)
             const wrapper = await page.locator("#root").boundingBox()
             if (!insideCanvas(wrapper) || wrapper.width !== fixture.width
                 || Math.abs(wrapper.x + wrapper.width / 2 - viewport.width / 2) > 0.5
