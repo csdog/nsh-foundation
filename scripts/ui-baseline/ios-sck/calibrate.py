@@ -17,10 +17,8 @@ from uuid import UUID
 
 from PIL import Image, ImageChops
 
-from verify_calibration import grid_value, verify
+from verify_calibration import DEVICE_TYPE, RUNTIME, device_state, grid_value, terminal_boot, verify
 
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
-DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
 HERE = Path(__file__).resolve().parent
 GUEST_BUNDLE = "com.nshfoundation.sckcalibration"
 GUEST_RECEIPT = "guest-callbacks.json"
@@ -103,7 +101,7 @@ def parse_devices(raw):
     return [(runtime, row) for runtime, rows in devices.items() for row in rows]
 
 
-def owned_device(budget, folder, stage, udid, name, *, exclusive=True):
+def owned_device(budget, folder, stage, udid, name):
     all_devices = parse_devices(simctl(budget, folder, f"{stage}-devices", ["list", "-j", "devices"]))
     matches = [(runtime, row) for runtime, row in all_devices if row["udid"] == udid or row["name"] == name]
     require(len(matches) == 1, f"{stage}: expected exactly one device with owned UUID or name")
@@ -113,7 +111,7 @@ def owned_device(budget, folder, stage, udid, name, *, exclusive=True):
             and device["deviceTypeIdentifier"] == DEVICE_TYPE and device["isAvailable"] is True
             and Path(device["dataPath"]) == home and home.resolve() == home,
             f"{stage}: unproven Simulator ownership")
-    require(not exclusive or all(item["state"] == "Shutdown" for _, item in all_devices if item["udid"] != udid),
+    require(all(item["state"] == "Shutdown" for _, item in all_devices if item["udid"] != udid),
             f"{stage}: another Simulator is active")
     return device
 
@@ -158,7 +156,7 @@ def guest_documents(raw, device_home):
     return documents
 
 
-def read_guest_file(path, limit):
+def read_bounded_file(path, limit):
     try:
         handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -166,9 +164,9 @@ def read_guest_file(path, limit):
     with os.fdopen(handle, "rb") as stream:
         metadata = os.fstat(stream.fileno())
         require(stat.S_ISREG(metadata.st_mode) and 0 < metadata.st_size <= limit,
-                f"Unexpected native guest file {path.name}")
+                f"Unexpected bounded file {path.name}")
         data = stream.read(limit + 1)
-        require(len(data) == metadata.st_size, f"Native guest file changed while reading {path.name}")
+        require(len(data) == metadata.st_size, f"Bounded file changed while reading {path.name}")
         return data
 
 
@@ -289,7 +287,7 @@ def guides(folder, nonce):
 def capture(budget, folder, binary, udid, nonce, window, documents):
     original = folder / "original"
     nonce_bytes = nonce.encode("ascii")
-    budget.wait_for(lambda: read_guest_file(documents / "ready", len(nonce_bytes)) == nonce_bytes, 20,
+    budget.wait_for(lambda: read_bounded_file(documents / "ready", len(nonce_bytes)) == nonce_bytes, 20,
                     "Owned native guest did not show its fresh nonce")
     released = False
     args = [binary, "--managed-calibration", udid, RUNTIME, str(window["id"]), str(window["pid"]),
@@ -319,7 +317,7 @@ def capture(budget, folder, binary, udid, nonce, window, documents):
 
             def receipt_arrived():
                 nonlocal payload
-                payload = read_guest_file(documents / GUEST_RECEIPT, 16_384)
+                payload = read_bounded_file(documents / GUEST_RECEIPT, 16_384)
                 return payload is not None
 
             budget.wait_for(receipt_arrived, 2, "No original native guest frame callback receipt")
@@ -333,32 +331,31 @@ def capture(budget, folder, binary, udid, nonce, window, documents):
     return proof
 
 
-def cleanup_device(budget, folder, udid, name):
-    checked = 0
-    stopped_states = set()
+def local_device(udid, name, home):
+    require(home.name == "data" and home.parent.name == udid
+            and home.is_dir() and home.resolve(strict=True) == home, "Owned Simulator data path changed")
+    data = read_bounded_file(home.parent / "device.plist", 65_536)
+    require(data is not None, "Missing owned device.plist")
+    return device_state(data, udid, name, RUNTIME), data
 
-    def shutdown_complete():
-        nonlocal checked
-        checked += 1
-        state = owned_device(budget, folder, f"cleanup-{checked:02d}", udid, name, exclusive=False)["state"]
-        if state == "Shutdown":
-            return True
-        require(state in ("Booted", "Booting", "Shutting Down"), f"Unexpected owned Simulator state {state}")
-        if state in ("Booted", "Booting") and state not in stopped_states:
-            stopped_states.add(state)
-            try:
-                simctl(budget, folder, f"shutdown-{checked:02d}", ["shutdown", udid], 12)
-            except RuntimeError:
-                # simctl can race a transition; recheck only this proved UUID before any later action.
-                budget.check()
-        sleep(.25)
-        return False
-
-    budget.wait_for(shutdown_complete, 35, "Owned Simulator did not reach Shutdown")
+def cleanup_device(budget, folder, udid, name, home, shutdown_state):
+    state, original = local_device(udid, name, home)
+    (folder / "cleanup-before.plist").write_bytes(original)
+    if state != shutdown_state:
+        try:
+            simctl(budget, folder, "shutdown", ["shutdown", udid], 12)
+        except RuntimeError:
+            # A state transition can race the direct command. Never delete without rechecking.
+            budget.check()
+        budget.wait_for(lambda: local_device(udid, name, home)[0] == shutdown_state, 23,
+                        "Owned Simulator did not reach its proved Shutdown state")
+    state, original = local_device(udid, name, home)
+    require(state == shutdown_state, "Owned Simulator left Shutdown before deletion")
+    (folder / "cleanup-shutdown.plist").write_bytes(original)
     simctl(budget, folder, "delete", ["delete", udid], 12)
-    final = parse_devices(simctl(budget, folder, "deleted-devices", ["list", "-j", "devices"], 8))
-    require(all(row["udid"] != udid and row["name"] != name for _, row in final),
-            "Owned Simulator still exists after cleanup")
+    budget.wait_for(lambda: not os.path.lexists(home.parent), 8,
+                    "Owned Simulator path still exists after deletion")
+    write_json(folder / "cleanup-deleted.json", {"udid": udid, "removed_path": str(home.parent)})
 
 
 def calibrate(folder, binary, build, budget):
@@ -385,24 +382,35 @@ def calibrate(folder, binary, build, budget):
         require(created == udid and udid not in previous_ids, "Simulator creation did not return a unique new UUID")
         return udid
 
+    def admission(udid):
+        device = owned_device(budget, folder, "created", udid, name)
+        require(device["state"] == "Shutdown", "Newly created Simulator is already active")
+        home = Path(device["dataPath"])
+        shutdown_state, original = local_device(udid, name, home)
+        require(shutdown_state != 3, "The local Simulator state is already Booted")
+        (folder / "created-device.plist").write_bytes(original)
+        return home, shutdown_state
+
     try:
         udid = created_uuid(simctl(budget, folder, "create", ["create", name, DEVICE_TYPE, RUNTIME], 30))
     except (OSError, ValueError, RuntimeError) as error:
-        try:
-            uid = created_uuid((folder / "create.stdout").read_text())
-        except (OSError, ValueError, RuntimeError):
-            raise error
         budget.begin_cleanup()
         write_json(folder / "capture-failure.json", {"detail": str(error)})
-        cleanup_device(budget, folder, uid, name)
+        try:
+            udid = created_uuid((folder / "create.stdout").read_text())
+            home, shutdown_state = admission(udid)
+        except (OSError, ValueError, RuntimeError):
+            # Without the exact preboot identity, leave the ephemeral device to the runner.
+            raise error
+        cleanup_device(budget, folder, udid, name, home, shutdown_state)
         raise
     simulator = None
+    owned = None
     try:
-        require(owned_device(budget, folder, "created", udid, name)["state"] == "Shutdown",
-                "Newly created Simulator is already active")
-        simctl(budget, folder, "bootstatus", ["bootstatus", udid, "-b"], 140)
-        device = owned_device(budget, folder, "booted", udid, name)
-        require(device["state"] == "Booted", "Created Simulator is not Booted")
+        owned = admission(udid)
+        home, _ = owned
+        boot = simctl(budget, folder, "bootstatus", ["bootstatus", udid, "-b"], 140)
+        terminal_boot(boot, udid, name)
         initial = json.loads(command(budget, folder, "prelaunch-windows", [binary, "--simulator-windows"]))
         require(initial == {"applications": [], "windows": []}, "Another Simulator application appeared")
         budget.check()
@@ -410,7 +418,13 @@ def calibrate(folder, binary, build, budget):
             simulator = subprocess.Popen([executable, "-CurrentDeviceUDID", udid], stdout=out, stderr=err)
         window = wait_for_window(budget, folder, binary, app, name, simulator)
         write_json(folder / "owned-window.json", window)
-        documents = launch_guest(budget, folder, udid, Path(device["dataPath"]), guest, nonce)
+        # The first exact HOME lookup can still be cold after the terminal bootstatus.
+        reported_home = simctl(budget, folder, "booted-home", ["getenv", udid, "HOME"], 75)
+        require(reported_home == str(home) + "\n", "Booted Simulator HOME changed")
+        state, original = local_device(udid, name, home)
+        require(state == 3, "The direct Simulator device.plist is not Booted")
+        (folder / "booted-device.plist").write_bytes(original)
+        documents = launch_guest(budget, folder, udid, home, guest, nonce)
         proof = capture(budget, folder, binary, udid, nonce, window, documents)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         write_json(folder / "capture-failure.json", {"detail": str(error)})
@@ -422,7 +436,8 @@ def calibrate(folder, binary, build, budget):
                 # The direct child PID exists even when window identity could not be observed.
                 stop(simulator, group=False)
         finally:
-            cleanup_device(budget, folder, udid, name)
+            if owned is not None:
+                cleanup_device(budget, folder, udid, name, *owned)
     write_json(folder / "calibration-proof.json", proof)
     return len(proof["all_complete_frames"])
 

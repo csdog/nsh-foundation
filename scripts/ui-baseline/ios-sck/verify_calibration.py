@@ -6,13 +6,17 @@ from hashlib import sha256
 import json
 from math import isfinite
 from pathlib import Path
+import plistlib
 import re
+from xml.parsers.expat import ExpatError
 
 from PIL import Image
 
 
 BUNDLE = "com.apple.iphonesimulator"
 DEVICE = "iPhone 16 Pro Max"
+DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
 MAX_CALLBACKS = 120
 MAX_BYTES = 512 * 1024 * 1024
 MAX_GAP = Fraction(35, 1000)
@@ -51,6 +55,54 @@ def grid_value(read_pixel, grid, extent, nonce):
     return rows[5]
 
 
+def terminal_boot(transcript, udid, name):
+    lines = transcript.rstrip().splitlines()
+    require(len(lines) >= 3 and lines[0] == f"Monitoring boot status for {name} ({udid})."
+            and lines[-1].strip() == "Finished" and "isTerminal=YES" in lines[-2],
+            "Direct bootstatus did not finish for the owned Simulator")
+
+
+def device_state(data, udid, name, runtime):
+    require(0 < len(data) <= 65_536, "Invalid owned device.plist size")
+    try:
+        properties = plistlib.loads(data)
+    except (plistlib.InvalidFileException, ExpatError) as error:
+        raise ValueError("Unreadable owned device.plist") from error
+    require(isinstance(properties, dict) and properties.get("UDID") == udid and properties.get("name") == name
+            and properties.get("deviceType") == DEVICE_TYPE and properties.get("runtime") == runtime
+            and properties.get("isDeleted") is False and type(properties.get("state")) is int,
+            "The local device.plist no longer belongs to the owned Simulator")
+    return properties["state"]
+
+
+def verify_managed_identity(folder, manifest, udid, nonce):
+    root = folder.parent
+    title = f"NSH SCK Calibration {nonce}"
+    home = manifest["guest_home"]
+    require(manifest.get("title") == title and manifest["runtime"] == RUNTIME
+            and (root / "create.stdout").read_text() == udid + "\n",
+            "The managed capture is not bound to the created Simulator")
+    initial = json.loads((root / "created-devices.stdout").read_bytes())["devices"]
+    matches = [(runtime, device) for runtime, devices in initial.items() for device in devices
+               if device["udid"] == udid or device["name"] == title]
+    require(len(matches) == 1, "The created Simulator identity was missing or duplicated")
+    runtime, device = matches[0]
+    require(runtime == RUNTIME and device["udid"] == udid and device["name"] == title
+            and device["deviceTypeIdentifier"] == DEVICE_TYPE and device["dataPath"] == home
+            and device["state"] == "Shutdown" and device["isAvailable"] is True,
+            "The managed capture does not match the preboot device identity")
+    require(device_state((root / "created-device.plist").read_bytes(), udid, title, RUNTIME) != 3,
+            "The managed capture did not acquire a fresh device before booting")
+    terminal_boot((root / "bootstatus.stdout").read_text(), udid, title)
+    require((root / "booted-home.stdout").read_text() == home + "\n"
+            and device_state((root / "booted-device.plist").read_bytes(), udid, title, RUNTIME) == 3,
+            "The managed capture did not prove the Simulator Booted by direct UUID")
+    for stage in ("before", "after"):
+        require((folder / f"{stage}-home.stdout").read_text() == home + "\n"
+                and device_state((folder / f"{stage}-device.plist").read_bytes(), udid, title, RUNTIME) == 3,
+                "Direct Simulator ownership receipt changed")
+
+
 def verify_identity(folder, manifest, udid, window_id, owner_pid, nonce):
     require(manifest["schema"] == 1 and manifest["status"] == "finished"
             and manifest["observer_error"] is None and manifest["capture_error"] is None,
@@ -61,6 +113,10 @@ def verify_identity(folder, manifest, udid, window_id, owner_pid, nonce):
     named = manifest.get("title") == f"NSH SCK Calibration {nonce}"
     require(home.endswith(f"/Library/Developer/CoreSimulator/Devices/{udid}/data"),
             "The archived guest HOME belongs to a different device set")
+    if manifest.get("ownership") == "managed-direct":
+        verify_managed_identity(folder, manifest, udid, nonce)
+        return
+    require("ownership" not in manifest, "Unknown Simulator ownership proof")
     for stage in ("before", "after"):
         require((folder / f"{stage}-home.stdout").read_text() == home + "\n", "Guest HOME receipt changed")
         inventory = json.loads((folder / f"{stage}-inventory.stdout").read_bytes())["devices"]
@@ -70,8 +126,7 @@ def verify_identity(folder, manifest, udid, window_id, owner_pid, nonce):
         runtime, record = matches[0]
         require(runtime == manifest["runtime"] and record["state"] == "Booted" and record["isAvailable"] is True
                 and record["dataPath"] == home and record["name"] == (manifest["title"] if named else DEVICE)
-                and (not named or record.get("deviceTypeIdentifier")
-                     == "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"),
+                and (not named or record.get("deviceTypeIdentifier") == DEVICE_TYPE),
                 "Simulator ownership receipt changed")
 
 

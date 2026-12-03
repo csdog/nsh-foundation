@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+import plistlib
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -10,7 +11,7 @@ from PIL import Image, ImageDraw
 from threading import Event
 
 from calibrate import (canvas_grid, capture, cleanup_device, guest_documents, launch_guest, owned_device,
-                       read_guest_file, release_guest, DEVICE_TYPE, GUEST_BUNDLE, RUNTIME, RunBudget)
+                       read_bounded_file, release_guest, DEVICE_TYPE, GUEST_BUNDLE, RUNTIME, RunBudget)
 from preflight import inspect
 
 
@@ -40,18 +41,18 @@ class CalibrationWorkflow(unittest.TestCase):
     def test_native_guest_release_and_receipts_never_replace_or_follow_files(self):
         with tempfile.TemporaryDirectory() as directory:
             documents = Path(directory)
-            self.assertIsNone(read_guest_file(documents / "ready", 8))
+            self.assertIsNone(read_bounded_file(documents / "ready", 8))
             release_guest(documents, "123456ab")
-            self.assertEqual(read_guest_file(documents / "release", 8), b"123456ab")
+            self.assertEqual(read_bounded_file(documents / "release", 8), b"123456ab")
             with self.assertRaises(FileExistsError):
                 release_guest(documents, "another!")
-            self.assertEqual(read_guest_file(documents / "release", 8), b"123456ab")
+            self.assertEqual(read_bounded_file(documents / "release", 8), b"123456ab")
             self.assertFalse((documents / "host-release.pending").exists())
             (documents / "ready").symlink_to(documents / "release")
             with self.assertRaises(OSError):
-                read_guest_file(documents / "ready", 8)
-            with self.assertRaisesRegex(RuntimeError, "Unexpected native guest file"):
-                read_guest_file(documents / "release", 7)
+                read_bounded_file(documents / "ready", 8)
+            with self.assertRaisesRegex(RuntimeError, "Unexpected bounded file"):
+                read_bounded_file(documents / "release", 7)
 
     def test_bad_original_window_witness_never_releases_the_guest(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -120,23 +121,55 @@ class CalibrationWorkflow(unittest.TestCase):
             self.assertNotIn("calibration", proof)
             self.assertEqual(len(seen), 2)
 
-    def test_cleanup_rechecks_booting_device_even_after_cancel(self):
-        cancelled = Event()
-        budget = RunBudget(cancelled)
-        cancelled.set()
-        with self.assertRaisesRegex(RuntimeError, "cancelled"):
-            budget.check()
-        budget.begin_cleanup()
-        name = "NSH SCK Calibration 123456ab"
-        udid = "01234567-0123-0123-0123-0123456789AB"
-        devices = [{"state": "Booting"}, {"state": "Shutting Down"}, {"state": "Shutdown"}]
-        calls = []
-        with patch("calibrate.owned_device", side_effect=devices) as owned, (
-            patch("calibrate.simctl", side_effect=lambda _, __, ___, args, seconds: (calls.append(args) or '{"devices":{}}'))
-        ), patch("calibrate.sleep"):
-            cleanup_device(budget, Path("."), udid, name)
-        self.assertEqual(calls, [["shutdown", udid], ["delete", udid], ["list", "-j", "devices"]])
-        self.assertTrue(all(call.kwargs == {"exclusive": False} for call in owned.call_args_list))
+    def test_cleanup_only_shuts_down_and_deletes_the_proved_uuid_even_after_cancel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            cancelled = Event()
+            budget = RunBudget(cancelled)
+            cancelled.set()
+            with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                budget.check()
+            budget.begin_cleanup()
+            udid = "01234567-0123-0123-0123-0123456789AB"
+            name = "NSH SCK Calibration 123456ab"
+            device = folder / udid
+            home = device / "data"
+            home.mkdir(parents=True)
+
+            def state(value):
+                (device / "device.plist").write_bytes(plistlib.dumps(dict(UDID=udid, name=name, state=value,
+                    deviceType=DEVICE_TYPE, runtime=RUNTIME, isDeleted=False)))
+
+            state(3)
+            calls = []
+
+            def simctl(_, __, ___, args, seconds):
+                calls.append(args)
+                if args[0] == "shutdown":
+                    state(1)
+                    raise RuntimeError("The scoped shutdown can race a state transition")
+                home.rmdir()
+                (device / "device.plist").unlink()
+                device.rmdir()
+
+            with patch("calibrate.simctl", side_effect=simctl):
+                cleanup_device(budget, folder, udid, name, home, 1)
+            self.assertEqual(calls, [["shutdown", udid], ["delete", udid]])
+            self.assertEqual(plistlib.loads((folder / "cleanup-before.plist").read_bytes())["state"], 3)
+            self.assertEqual(plistlib.loads((folder / "cleanup-shutdown.plist").read_bytes())["state"], 1)
+            self.assertEqual(json.loads((folder / "cleanup-deleted.json").read_bytes())["udid"], udid)
+
+    def test_cleanup_refuses_to_mutate_a_substituted_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            home = folder / "owned" / "data"
+            home.mkdir(parents=True)
+            (home.parent / "device.plist").write_bytes(plistlib.dumps(dict(UDID="substituted", name="name",
+                state=3, deviceType=DEVICE_TYPE, runtime=RUNTIME, isDeleted=False)))
+            with patch("calibrate.simctl") as simctl:
+                with self.assertRaisesRegex(ValueError, "no longer belongs"):
+                    cleanup_device(RunBudget(Event()), folder, "owned", "name", home, 1)
+            simctl.assert_not_called()
 
     def test_gui_termination_uses_owned_child_handle(self):
         from calibrate import stop

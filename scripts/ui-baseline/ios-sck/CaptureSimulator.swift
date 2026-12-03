@@ -93,6 +93,35 @@ func simctl(_ args: [String], _ label: String, _ output: URL) throws -> Data {
 }
 
 func proveSimulator(_ request: Request, stage: String) throws -> String {
+    let hostHome = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
+    let deviceFolder = hostHome.appendingPathComponent("Library/Developer/CoreSimulator/Devices")
+        .appendingPathComponent(request.udid)
+    let owned = deviceFolder.appendingPathComponent("data")
+    let home = try simctl(["getenv", request.udid, "HOME"], stage + "-home", request.output)
+    let guestHome = String(decoding: home, as: UTF8.self).trimmingCharacters(in: .newlines)
+    try require(guestHome == owned.path && owned.resolvingSymlinksInPath().path == owned.path,
+                "The selected UUID has a different Simulator HOME")
+    if request.managed {
+        let path = deviceFolder.appendingPathComponent("device.plist")
+        let values = try path.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        try require(path.resolvingSymlinksInPath().path == path.path && values.isRegularFile == true
+                    && (1...65_536).contains(values.fileSize ?? 0), "Invalid owned device.plist path or size")
+        let data = try Data(contentsOf: path)
+        try require((1...65_536).contains(data.count), "Invalid owned device.plist size")
+        guard let properties = try PropertyListSerialization.propertyList(from: data, format: nil)
+                as? [String: Any] else {
+            throw CaptureError(message: "The owned device.plist is not a property dictionary")
+        }
+        try require(properties["UDID"] as? String == request.udid
+                    && properties["name"] as? String == managedPrefix + request.run
+                    && request.title == managedPrefix + request.run
+                    && properties["runtime"] as? String == request.runtime
+                    && properties["deviceType"] as? String == iphoneDeviceType
+                    && properties["state"] as? Int == 3 && properties["isDeleted"] as? Bool == false,
+                    "The local device.plist is not the expected booted Simulator")
+        try data.write(to: request.output.appendingPathComponent(stage + "-device.plist"), options: .withoutOverwriting)
+        return guestHome
+    }
     let inventory = try simctl(["list", "-j", "devices", "booted"], stage + "-inventory", request.output)
     guard let json = try JSONSerialization.jsonObject(with: inventory) as? [String: Any],
           let devices = json["devices"] as? [String: [[String: Any]]] else {
@@ -103,21 +132,9 @@ func proveSimulator(_ request: Request, stage: String) throws -> String {
     }
     try require(matching.count == 1, "Expected one exact simulator UUID")
     let (runtime, device) = matching[0]
-    let hostHome = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath()
-    let owned = hostHome.appendingPathComponent("Library/Developer/CoreSimulator/Devices")
-        .appendingPathComponent(request.udid).appendingPathComponent("data")
-    let home = try simctl(["getenv", request.udid, "HOME"], stage + "-home", request.output)
-    let guestHome = String(decoding: home, as: UTF8.self).trimmingCharacters(in: .newlines)
-    let listedHome = device["dataPath"] as? String
-    let expectedName = request.managed ? managedPrefix + request.run : deviceName
-    if request.managed {
-        try require(device["deviceTypeIdentifier"] as? String == iphoneDeviceType && request.title == expectedName,
-                    "Managed calibration window and device name do not match")
-    }
-    try require(runtime == request.runtime && device["name"] as? String == expectedName
+    try require(runtime == request.runtime && device["name"] as? String == deviceName
                 && device["state"] as? String == "Booted" && device["isAvailable"] as? Bool == true
-                && guestHome == owned.path && listedHome == owned.path
-                && owned.resolvingSymlinksInPath().path == owned.path,
+                && device["dataPath"] as? String == owned.path,
                 "The selected UUID is not the expected booted Simulator in this account")
     return guestHome
 }
@@ -347,6 +364,9 @@ struct CaptureSimulator {
         } catch { runError = runError ?? error.localizedDescription }
         var manifest = summary
         manifest["schema"] = 1
+        if request.managed {
+            manifest["ownership"] = "managed-direct"
+        }
         manifest["run"] = request.run
         manifest["udid"] = request.udid
         manifest["runtime"] = request.runtime
