@@ -1,6 +1,7 @@
 """Local contract checks for the Drawer capture archive handshake."""
 
 from pathlib import Path
+from runpy import run_path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -12,6 +13,33 @@ import android_cancel as probe
 
 
 class DrawerArchive(unittest.TestCase):
+    def test_buffered_window_retry_requires_exact_first_trial_and_guest_lease(self):
+        classifier = run_path(str(probe.PROBE / "redraw" / "retry.py"))
+        match = classifier["failed_buffered_window"]
+        lease = classifier["PREFIX"] + "YjJwSmjq"
+        target = ("/work/source/target/ui-motion/android/drawer-cancel-probe/"
+                  "run-ksr76p0j/drawer-cancel/windows-before.log.partial")
+
+        def pull(path=target, status=1):
+            command = ["adb", "-s", "emulator-5554", "pull", lease, path]
+            return classifier["INPUT_FAILURE"] + f"{subprocess.CalledProcessError(status, command)})"
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "run-ksr76p0j"
+            first = root / "drawer-cancel"
+            first.mkdir(parents=True)
+            cleanup = first / "windows-before-guest-cleanup.log"
+            command = ["adb", "-s", "emulator-5554", "shell", "-T", "rm", "-f", "--", lease]
+            cleanup.write_text(f"{subprocess.CalledProcessError(1, command)}\n")
+            self.assertTrue(match(root, first, [pull()]))
+            self.assertFalse(match(root, first, [pull(), pull()]))
+            self.assertFalse(match(root, first, [pull(status=255)]))
+            for path in (target.replace(root.name, "run-other"), target.replace(".partial", ""),
+                         target.replace("/work/", "/work/../"), target.replace("target/", "output/")):
+                self.assertFalse(match(root, first, [pull(path)]))
+            cleanup.write_text(f"{subprocess.CalledProcessError(1, command[:-1] + [lease + 'x'])}\n")
+            self.assertFalse(match(root, first, [pull()]))
+
     def test_oversized_companion_is_only_logged(self):
         for error in (Image.DecompressionBombError, Image.DecompressionBombWarning):
             with self.subTest(error=error), TemporaryDirectory() as directory:
