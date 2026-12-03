@@ -421,8 +421,13 @@ jobs:
 
           guest() { timeout 6 adb -s "$device" "$@" | tr -d '\r'; }
           snapshot() {
-            local owner boot
+            local owner boot listeners listener
             owner=$(bash scripts/ui-baseline/boot-android.sh --owner) || return 1
+            listeners=$(ss -H -ltnp '( sport = :5554 or sport = :5555 )') || return 1
+            [[ -n "$listeners" ]] || return 1
+            while IFS= read -r listener; do
+              [[ "$listener" == *"pid=${owner%% *},"* ]] || return 1
+            done <<< "$listeners"
             [[ $(guest get-state) == device && $(guest emu avd name) == $'nsh-baseline\nOK' &&
                $(guest shell getprop ro.build.version.sdk) == 35 && $(guest shell getprop sys.boot_completed) == 1 &&
                $(guest shell cmd package path android) == package:* ]] || return 1
@@ -502,6 +507,7 @@ jobs:
           managed=$(stable_snapshot)
           printf 'Original managed emulator: %s\n' "$managed"
           if python -B scripts/ui-baseline/run.py "${args[@]}" --output "$report/attempt-1"; then
+            [[ $(snapshot) == "$managed" ]]
             receipt attempt-1 pass
             exit 0
           fi
@@ -513,7 +519,51 @@ jobs:
             # The runner owns the original PID record. Restart only the existing managed AVD.
             IFS=' ' read -r pid start boot <<< "$managed"
             [[ $(cat "$RUNNER_TEMP/nsh-emulator.pid") == "$pid $start" ]]
-            bash scripts/ui-baseline/boot-android.sh --stop
+            python -B -E - "$pid" "$start" <<'PY'
+          import os
+          from pathlib import Path
+          import select
+          import signal
+          import sys
+
+          pid, start = map(int, sys.argv[1:])
+          try:
+              descriptor = os.pidfd_open(pid)
+          except ProcessLookupError:
+              sys.exit(0)
+          try:
+              process = Path(f"/proc/{pid}")
+              gone = select.poll()
+              gone.register(descriptor, select.POLLIN)
+              try:
+                  fields = (process / "stat").read_text().rsplit(") ", 1)[1].split()
+                  command = (process / "comm").read_text().strip()
+              except FileNotFoundError:
+                  sys.exit(0 if gone.poll(0) else "Owned emulator disappeared while verifying identity")
+              if int(fields[19]) != start or not command.startswith(("emulator", "qemu-system-")):
+                  sys.exit("Refusing to signal a process other than the original managed emulator")
+              for action, wait_ms in ((signal.SIGTERM, 20000), (signal.SIGKILL, 5000)):
+                  if gone.poll(0):
+                      break
+                  try:
+                      signal.pidfd_send_signal(descriptor, action)
+                  except ProcessLookupError:
+                      break
+                  if gone.poll(wait_ms):
+                      break
+              else:
+                  sys.exit("Original owned emulator did not exit")
+          finally:
+              os.close(descriptor)
+          PY
+            # Allow ADB to retire its old serial, then refuse to touch any replacement.
+            sleep 5
+            listeners=$(ss -H -ltn '( sport = :5554 or sport = :5555 )')
+            transports=$(timeout 6 adb devices)
+            if [[ -n "$listeners" ]] || grep -Eq '^emulator-5554[[:space:]]' <<< "$transports"; then
+              echo '::error::Cannot restart while another console or ADB transport occupies emulator-5554.'
+              exit 1
+            fi
             bash scripts/ui-baseline/boot-android.sh
             recovered=$(stable_snapshot)
             [[ "${recovered##* }" != "$boot" ]]
@@ -521,6 +571,7 @@ jobs:
           fi
           printf 'Retry managed emulator: %s\n' "$recovered"
           if python -B scripts/ui-baseline/run.py "${args[@]}" --output "$report/attempt-2"; then
+            [[ $(snapshot) == "$recovered" ]]
             receipt attempt-2 pass
           else
             collect_transport attempt-2
