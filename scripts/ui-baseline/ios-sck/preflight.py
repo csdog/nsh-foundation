@@ -29,7 +29,7 @@ def inspect(output, source_sha, calibrate=False):
         "source_sha": source_sha,
         "swift_source_sha256": sha256(source.read_bytes()).hexdigest(),
         "status": "error",
-        "recorded_frames": 0,
+        "preflight_recorded_frames": 0,
     }
     try:
         system, arch = platform.system(), platform.machine()
@@ -59,15 +59,14 @@ def inspect(output, source_sha, calibrate=False):
             if (result.returncode, result.stdout) == (0, "granted\n"):
                 receipt["status"] = "existing-permission-granted"
                 if calibrate:
-                    completed = run([sys.executable, "-B", str(source.with_name("calibrate.py")),
-                                     str(output / "calibration"), str(binary)], 305)
-                    (output / "calibration.log").write_text(completed.stdout + completed.stderr)
-                    receipt["calibration_exit"] = completed.returncode
+                    from calibrate import run_calibration
+
+                    receipt["calibration"] = run_calibration(output / "calibration", binary)
             elif (result.returncode, result.stdout) == (3, "denied\n"):
                 receipt["status"] = "existing-permission-denied"
             else:
                 raise RuntimeError("Recorder did not return an exact preflight result")
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+    except (ImportError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         receipt["error"] = error.__class__.__name__
         if isinstance(error, RuntimeError):
             receipt["detail"] = str(error)
@@ -75,7 +74,7 @@ def inspect(output, source_sha, calibrate=False):
     (output / "preflight.json").write_text(serialized)
     print(serialized, end="")
     return 1 if receipt["status"] == "error" or (
-        calibrate and (receipt["status"] != "existing-permission-granted" or receipt["calibration_exit"] != 0)
+        calibrate and receipt.get("calibration", {}).get("status") != "calibration-only"
     ) else 0
 
 

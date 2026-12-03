@@ -10,7 +10,9 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, ImageDraw
 
-from calibrate import calibration_page, canvas_grid, owned_device, RUNTIME, DEVICE_TYPE
+from threading import Event
+
+from calibrate import calibration_page, canvas_grid, cleanup_device, owned_device, RUNTIME, DEVICE_TYPE, RunBudget
 from preflight import inspect
 
 
@@ -56,12 +58,12 @@ class CalibrationWorkflow(unittest.TestCase):
                       isAvailable=True, state="Booted")
         other = dict(device, udid="another", name="another", state="Booted")
         with patch("calibrate.simctl", return_value=json.dumps({"devices": {RUNTIME: [device]}})):
-            self.assertEqual(owned_device(Path("."), "test", udid, name), device)
+            self.assertEqual(owned_device(RunBudget(Event()), Path("."), "test", udid, name), device)
         for records in ([device, other], [dict(device, deviceTypeIdentifier="other")],
                         [dict(device, dataPath="/tmp/wrong")], [dict(device, name="other")]):
             with patch("calibrate.simctl", return_value=json.dumps({"devices": {RUNTIME: records}})):
                 with self.assertRaises(RuntimeError):
-                    owned_device(Path("."), "test", udid, name)
+                    owned_device(RunBudget(Event()), Path("."), "test", udid, name)
 
     def test_denied_process_never_runs_calibration(self):
         from contextlib import redirect_stdout
@@ -85,7 +87,36 @@ class CalibrationWorkflow(unittest.TestCase):
             self.assertEqual(inspect(Path(directory), "c" * 40, calibrate=True), 1)
             proof = json.loads((Path(directory) / "preflight.json").read_text())
             self.assertEqual(proof["status"], "existing-permission-denied")
-            self.assertFalse(any(arg.endswith("calibrate.py") for cmd in seen for arg in cmd))
+            self.assertNotIn("calibration", proof)
+            self.assertEqual(len(seen), 2)
+
+    def test_cleanup_rechecks_booting_device_even_after_cancel(self):
+        cancelled = Event()
+        budget = RunBudget(cancelled)
+        cancelled.set()
+        with self.assertRaisesRegex(RuntimeError, "cancelled"):
+            budget.check()
+        budget.begin_cleanup()
+        name = "NSH SCK Calibration 123456ab"
+        udid = "01234567-0123-0123-0123-0123456789AB"
+        devices = [{"state": "Booting"}, {"state": "Shutting Down"}, {"state": "Shutdown"}]
+        calls = []
+        with patch("calibrate.owned_device", side_effect=devices) as owned, (
+            patch("calibrate.simctl", side_effect=lambda _, __, ___, args, seconds: (calls.append(args) or '{"devices":{}}'))
+        ), patch("calibrate.sleep"):
+            cleanup_device(budget, Path("."), udid, name)
+        self.assertEqual(calls, [["shutdown", udid], ["delete", udid], ["list", "-j", "devices"]])
+        self.assertTrue(all(call.kwargs == {"exclusive": False} for call in owned.call_args_list))
+
+    def test_gui_termination_uses_owned_child_handle(self):
+        from unittest.mock import Mock
+        from calibrate import stop
+        process = Mock()
+        process.poll.return_value = None
+        with patch("calibrate.os.killpg") as group_signal:
+            stop(process, group=False)
+        process.send_signal.assert_called_once()
+        group_signal.assert_not_called()
 
 
 if __name__ == "__main__":
