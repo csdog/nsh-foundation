@@ -43,6 +43,7 @@ pub fn Textarea(props: TextareaProps, cx: Scope<TextareaEvent>) -> impl IntoElem
         .accessibility_description(props.accessibility_description)
         .placeholder(props.placeholder)
         .disabled(props.disabled)
+        .readonly(props.disabled)
         .value(move || props.value.get().unwrap_or_else(|| draft.get()))
         .on_change(move |value: &str| {
             if props.value.get_untracked().is_none() {

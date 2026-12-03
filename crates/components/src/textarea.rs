@@ -12,6 +12,8 @@ use crate::{
 
 /// A multiline input that grows with its contents. Use Native Shell's input
 /// methods to set its accessible name, placeholder, value, and events.
+/// Use `.disabled(true).readonly(true)` to report the field as disabled and
+/// prevent native text editing.
 pub fn textarea() -> Input {
     invalid_textarea(false)
 }
