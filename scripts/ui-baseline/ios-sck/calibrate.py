@@ -17,7 +17,8 @@ from uuid import UUID
 
 from PIL import Image, ImageChops
 
-from verify_calibration import DEVICE_TYPE, RUNTIME, device_state, grid_value, terminal_boot, verify
+from verify_calibration import (DEVICE_TYPE, RUNTIME, SHUTDOWN, UUID_NAME, device_state, fresh_created_uuid,
+                                grid_value, terminal_boot, verify)
 
 HERE = Path(__file__).resolve().parent
 GUEST_BUNDLE = "com.nshfoundation.sckcalibration"
@@ -96,24 +97,13 @@ def simctl(budget, folder, label, arguments, seconds=10):
     return command(budget, folder, label, ["/usr/bin/xcrun", "simctl", *arguments], seconds)
 
 
-def parse_devices(raw):
-    devices = json.loads(raw)["devices"]
-    return [(runtime, row) for runtime, rows in devices.items() for row in rows]
-
-
-def owned_device(budget, folder, stage, udid, name):
-    all_devices = parse_devices(simctl(budget, folder, f"{stage}-devices", ["list", "-j", "devices"]))
-    matches = [(runtime, row) for runtime, row in all_devices if row["udid"] == udid or row["name"] == name]
-    require(len(matches) == 1, f"{stage}: expected exactly one device with owned UUID or name")
-    runtime, device = matches[0]
-    home = Path.home().resolve() / "Library/Developer/CoreSimulator/Devices" / udid / "data"
-    require(runtime == RUNTIME and device["udid"] == udid and device["name"] == name
-            and device["deviceTypeIdentifier"] == DEVICE_TYPE and device["isAvailable"] is True
-            and Path(device["dataPath"]) == home and home.resolve() == home,
-            f"{stage}: unproven Simulator ownership")
-    require(all(item["state"] == "Shutdown" for _, item in all_devices if item["udid"] != udid),
-            f"{stage}: another Simulator is active")
-    return device
+def snapshot_device_set(device_set):
+    require(device_set.resolve() == device_set, "The account's default Simulator device set is not canonical")
+    if not device_set.exists():
+        return []
+    require(device_set.is_dir(), "The Simulator device set is not a directory")
+    return sorted({sha256(path.name.upper().encode("ascii")).hexdigest()
+                   for path in device_set.iterdir() if UUID_NAME.fullmatch(path.name)})
 
 
 def build_guest(budget, folder, build):
@@ -363,41 +353,33 @@ def calibrate(folder, binary, build, budget):
     name = f"NSH SCK Calibration {nonce}"
     initial = json.loads(command(budget, folder, "before-windows", [binary, "--simulator-windows"]))
     require(initial == {"applications": [], "windows": []}, "Another Simulator application is already running")
-    runtimes = json.loads(simctl(budget, folder, "runtimes", ["list", "-j", "runtimes"]))["runtimes"]
-    matching = [row for row in runtimes if row["identifier"] == RUNTIME and row["isAvailable"] is True]
-    require(len(matching) == 1, "The exact iOS 26.2 runtime is unavailable")
-    existing = parse_devices(simctl(budget, folder, "initial-devices", ["list", "-j", "devices"]))
-    require(all(row["state"] == "Shutdown" and row["name"] != name for _, row in existing),
-            "Another device is active or owns the generated calibration name")
-    previous_ids = {row["udid"] for _, row in existing}
     developer = Path(command(budget, folder, "developer-dir", ["/usr/bin/xcode-select", "-p"]).strip()).resolve()
     app = (developer / "Applications/Simulator.app").resolve(strict=True)
     executable = app / "Contents/MacOS/Simulator"
     require(executable.is_file() and executable.resolve() == executable, "Unexpected Simulator executable")
     guest = build_guest(budget, folder, build)
 
-    def created_uuid(raw):
-        created = raw.strip()
-        udid = str(UUID(created)).upper()
-        require(created == udid and udid not in previous_ids, "Simulator creation did not return a unique new UUID")
-        return udid
+    device_set = Path.home().resolve(strict=True) / "Library/Developer/CoreSimulator/Devices"
+    command_args = ["create", name, DEVICE_TYPE, RUNTIME]
+    existing = snapshot_device_set(device_set)
+    write_json(folder / "device-set-before.json", {
+        "device_set": str(device_set), "existing_uuid_sha256": existing, "create": command_args,
+    })
 
     def admission(udid):
-        device = owned_device(budget, folder, "created", udid, name)
-        require(device["state"] == "Shutdown", "Newly created Simulator is already active")
-        home = Path(device["dataPath"])
+        home = device_set / udid / "data"
         shutdown_state, original = local_device(udid, name, home)
-        require(shutdown_state != 3, "The local Simulator state is already Booted")
+        require(shutdown_state == SHUTDOWN, "Newly created Simulator is not in Shutdown")
         (folder / "created-device.plist").write_bytes(original)
         return home, shutdown_state
 
     try:
-        udid = created_uuid(simctl(budget, folder, "create", ["create", name, DEVICE_TYPE, RUNTIME], 30))
+        udid = fresh_created_uuid(simctl(budget, folder, "create", command_args, 30), existing)
     except (OSError, ValueError, RuntimeError) as error:
         budget.begin_cleanup()
         write_json(folder / "capture-failure.json", {"detail": str(error)})
         try:
-            udid = created_uuid((folder / "create.stdout").read_text())
+            udid = fresh_created_uuid((folder / "create.stdout").read_text(), existing)
             home, shutdown_state = admission(udid)
         except (OSError, ValueError, RuntimeError):
             # Without the exact preboot identity, leave the ephemeral device to the runner.

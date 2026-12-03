@@ -1,3 +1,4 @@
+from hashlib import sha256
 import io
 import json
 from pathlib import Path
@@ -10,8 +11,10 @@ from PIL import Image, ImageDraw
 
 from threading import Event
 
-from calibrate import (canvas_grid, capture, cleanup_device, guest_documents, launch_guest, owned_device,
-                       read_bounded_file, release_guest, DEVICE_TYPE, GUEST_BUNDLE, RUNTIME, RunBudget)
+from calibrate import (calibrate, canvas_grid, capture, cleanup_device, guest_documents, launch_guest,
+                       read_bounded_file, release_guest, snapshot_device_set, DEVICE_TYPE, GUEST_BUNDLE,
+                       RUNTIME, RunBudget)
+from verify_calibration import fresh_created_uuid
 from preflight import inspect
 
 
@@ -82,19 +85,72 @@ class CalibrationWorkflow(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no opaque"):
             canvas_grid(image)
 
-    def test_only_owned_uuid_name_device_and_home(self):
-        udid, name = "01234567-0123-0123-0123-0123456789AB", "NSH SCK Calibration 123456ab"
-        data = Path.home().resolve() / "Library/Developer/CoreSimulator/Devices" / udid / "data"
-        device = dict(udid=udid, name=name, deviceTypeIdentifier=DEVICE_TYPE, dataPath=str(data),
-                      isAvailable=True, state="Booted")
-        other = dict(device, udid="another", name="another", state="Booted")
-        with patch("calibrate.simctl", return_value=json.dumps({"devices": {RUNTIME: [device]}})):
-            self.assertEqual(owned_device(RunBudget(Event()), Path("."), "test", udid, name), device)
-        for records in ([device, other], [dict(device, deviceTypeIdentifier="other")],
-                        [dict(device, dataPath="/tmp/wrong")], [dict(device, name="other")]):
-            with patch("calibrate.simctl", return_value=json.dumps({"devices": {RUNTIME: records}})):
-                with self.assertRaises(RuntimeError):
-                    owned_device(RunBudget(Event()), Path("."), "test", udid, name)
+    def test_prior_paths_refuse_existing_uuid_without_global_inventory(self):
+        udid = "01234567-0123-0123-0123-0123456789AB"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            device_set = root / "Devices"
+            self.assertEqual(snapshot_device_set(device_set), [])
+            device_set.mkdir()
+            (device_set / udid.lower()).mkdir()
+            (device_set / "device_set.plist").touch()
+            prior = snapshot_device_set(device_set)
+            self.assertEqual(prior, [sha256(udid.encode()).hexdigest()])
+            with self.assertRaisesRegex(ValueError, "unique new UUID"):
+                fresh_created_uuid(udid + "\n", prior)
+            with self.assertRaisesRegex(ValueError, "unique new UUID"):
+                fresh_created_uuid(udid.lower() + "\n", [])
+            alias = root / "alternative-device-set"
+            alias.symlink_to(device_set, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "not canonical"):
+                snapshot_device_set(alias)
+
+    def test_the_first_simulator_command_is_exact_create_and_cleanup_stays_scoped(self):
+        udid = "01234567-0123-0123-0123-0123456789AB"
+        title = "NSH SCK Calibration 123456ab"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            device_set = root / "Library/Developer/CoreSimulator/Devices"
+            keep = device_set / "AFBC4567-0123-0123-0123-0123456789AB"
+            keep.mkdir(parents=True)
+            device = device_set / udid
+            developer = root / "Developer"
+            executable = developer / "Applications/Simulator.app/Contents/MacOS/Simulator"
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            calls = []
+
+            def command(_, __, stage, ___):
+                return str(developer) if stage == "developer-dir" else '{"applications": [], "windows": []}'
+
+            def simctl(_, folder, stage, args, timeout):
+                calls.append((args, timeout))
+                if stage == "create":
+                    (device / "data").mkdir(parents=True)
+                    (device / "device.plist").write_bytes(plistlib.dumps(dict(UDID=udid, name=title,
+                        deviceType=DEVICE_TYPE, runtime=RUNTIME, isDeleted=False, state=1)))
+                    (folder / "create.stdout").write_text(udid + "\n")
+                    return udid + "\n"
+                if stage == "bootstatus":
+                    raise RuntimeError("simulated boot failure")
+                if stage == "delete":
+                    (device / "data").rmdir()
+                    (device / "device.plist").unlink()
+                    device.rmdir()
+                    return ""
+                self.fail(f"Unexpected simulator command: {args}")
+
+            with patch("calibrate.Path.home", return_value=root), patch("calibrate.command", side_effect=command), (
+                patch("calibrate.simctl", side_effect=simctl)
+            ), patch("calibrate.build_guest", return_value=root / "guest"), (
+                patch("calibrate.secrets.token_hex", return_value="123456ab")
+            ):
+                with self.assertRaisesRegex(RuntimeError, "simulated boot failure"):
+                    calibrate(root, "/recorder", root, RunBudget(Event()))
+            self.assertEqual(calls, [(["create", title, DEVICE_TYPE, RUNTIME], 30),
+                                     (["bootstatus", udid, "-b"], 140), (["delete", udid], 12)])
+            self.assertTrue(keep.is_dir())
+            self.assertFalse(device.exists())
 
     def test_denied_process_never_runs_calibration(self):
         from contextlib import redirect_stdout

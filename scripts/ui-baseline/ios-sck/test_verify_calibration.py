@@ -28,7 +28,7 @@ def ordinal(number, nonce=NONCE):
     return image
 
 
-def archive(path, ordinals=range(20), *, managed=False):
+def archive(path, ordinals=range(20), *, managed=None):
     ordinal(0).save(path / "guest-anchor.png")
     inventory = {"devices": {RUNTIME: [{"udid": UUID, "name": DEVICE, "state": "Booted",
                                        "dataPath": HOME, "isAvailable": True}]}}
@@ -57,11 +57,17 @@ def archive(path, ordinals=range(20), *, managed=False):
     }
     if managed:
         title = f"NSH SCK Calibration {NONCE}"
-        manifest.update(ownership="managed-direct", title=title)
+        manifest.update(ownership=managed, title=title)
         (path.parent / "create.stdout").write_text(UUID + "\n")
-        created = dict(udid=UUID, name=title, state="Shutdown", dataPath=HOME, isAvailable=True,
-                       deviceTypeIdentifier=DEVICE_TYPE)
-        (path.parent / "created-devices.stdout").write_text(json.dumps({"devices": {RUNTIME: [created]}}))
+        if managed == "managed-direct-local":
+            (path.parent / "device-set-before.json").write_text(json.dumps({
+                "create": ["create", title, DEVICE_TYPE, RUNTIME],
+                "device_set": str(Path(HOME).parent.parent), "existing_uuid_sha256": [],
+            }))
+        else:
+            created = dict(udid=UUID, name=title, state="Shutdown", dataPath=HOME, isAvailable=True,
+                           deviceTypeIdentifier=DEVICE_TYPE)
+            (path.parent / "created-devices.stdout").write_text(json.dumps({"devices": {RUNTIME: [created]}}))
         (path.parent / "bootstatus.stdout").write_text(
             f"Monitoring boot status for {title} ({UUID}).\n[time] Status=4294967295, isTerminal=YES.\n\tFinished\n")
         (path.parent / "booted-home.stdout").write_text(HOME + "\n")
@@ -93,7 +99,7 @@ class Calibration(unittest.TestCase):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "original"
             path.mkdir()
-            archive(path, managed=True)
+            archive(path, managed="managed-direct")
             proof = verify(path, GRID, GRID, UUID, 23, 17, NONCE)
             self.assertEqual(proof["status"], "calibration-only")
             boot = path.parent / "bootstatus.stdout"
@@ -110,6 +116,27 @@ class Calibration(unittest.TestCase):
             props = plistlib.loads(changed.read_bytes())
             changed.write_bytes(plistlib.dumps(dict(props, UDID="another")))
             with self.assertRaisesRegex(ValueError, "no longer belongs"):
+                verify(path, GRID, GRID, UUID, 23, 17, NONCE)
+
+    def test_managed_exact_create_cannot_promote_a_prior_or_non_shutdown_uuid(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "original"
+            path.mkdir()
+            archive(path, managed="managed-direct-local")
+            self.assertEqual(verify(path, GRID, GRID, UUID, 23, 17, NONCE)["status"], "calibration-only")
+            receipt = path.parent / "device-set-before.json"
+            creation = json.loads(receipt.read_text())
+            receipt.write_text(json.dumps(dict(creation, existing_uuid_sha256=[sha256(UUID.encode()).hexdigest()])))
+            with self.assertRaisesRegex(ValueError, "unique new UUID"):
+                verify(path, GRID, GRID, UUID, 23, 17, NONCE)
+            receipt.write_text(json.dumps(dict(creation, device_set="/different/Devices")))
+            with self.assertRaisesRegex(ValueError, "exact create operation"):
+                verify(path, GRID, GRID, UUID, 23, 17, NONCE)
+            receipt.write_text(json.dumps(creation))
+            created = path.parent / "created-device.plist"
+            props = plistlib.loads(created.read_bytes())
+            created.write_bytes(plistlib.dumps(dict(props, state=2)))
+            with self.assertRaisesRegex(ValueError, "not in Shutdown"):
                 verify(path, GRID, GRID, UUID, 23, 17, NONCE)
 
     def test_presentation_alias_and_buffer_tampering(self):

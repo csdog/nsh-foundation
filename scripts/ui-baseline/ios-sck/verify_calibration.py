@@ -17,6 +17,8 @@ BUNDLE = "com.apple.iphonesimulator"
 DEVICE = "iPhone 16 Pro Max"
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
+SHUTDOWN = 1
+UUID_NAME = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 MAX_CALLBACKS = 120
 MAX_BYTES = 512 * 1024 * 1024
 MAX_GAP = Fraction(35, 1000)
@@ -55,6 +57,14 @@ def grid_value(read_pixel, grid, extent, nonce):
     return rows[5]
 
 
+def fresh_created_uuid(raw, existing_hashes):
+    udid = raw.strip()
+    require(UUID_NAME.fullmatch(udid) is not None and udid == udid.upper()
+            and sha256(udid.encode("ascii")).hexdigest() not in existing_hashes,
+            "Simulator creation did not return a unique new UUID")
+    return udid
+
+
 def terminal_boot(transcript, udid, name):
     lines = transcript.rstrip().splitlines()
     require(len(lines) >= 3 and lines[0] == f"Monitoring boot status for {name} ({udid})."
@@ -82,17 +92,30 @@ def verify_managed_identity(folder, manifest, udid, nonce):
     require(manifest.get("title") == title and manifest["runtime"] == RUNTIME
             and (root / "create.stdout").read_text() == udid + "\n",
             "The managed capture is not bound to the created Simulator")
-    initial = json.loads((root / "created-devices.stdout").read_bytes())["devices"]
-    matches = [(runtime, device) for runtime, devices in initial.items() for device in devices
-               if device["udid"] == udid or device["name"] == title]
-    require(len(matches) == 1, "The created Simulator identity was missing or duplicated")
-    runtime, device = matches[0]
-    require(runtime == RUNTIME and device["udid"] == udid and device["name"] == title
-            and device["deviceTypeIdentifier"] == DEVICE_TYPE and device["dataPath"] == home
-            and device["state"] == "Shutdown" and device["isAvailable"] is True,
-            "The managed capture does not match the preboot device identity")
-    require(device_state((root / "created-device.plist").read_bytes(), udid, title, RUNTIME) != 3,
-            "The managed capture did not acquire a fresh device before booting")
+    if manifest["ownership"] == "managed-direct-local":
+        creation = json.loads((root / "device-set-before.json").read_bytes())
+        hashes = creation["existing_uuid_sha256"]
+        require(creation["create"] == ["create", title, DEVICE_TYPE, RUNTIME]
+                and creation["device_set"] == str(Path(home).parent.parent)
+                and isinstance(hashes, list) and all(isinstance(item, str) and re.fullmatch("[0-9a-f]{64}", item)
+                                                    for item in hashes)
+                and hashes == sorted(set(hashes))
+                and fresh_created_uuid((root / "create.stdout").read_text(), hashes) == udid,
+                "The managed capture does not match the exact create operation and prior device paths")
+        require(device_state((root / "created-device.plist").read_bytes(), udid, title, RUNTIME) == SHUTDOWN,
+                "The newly created Simulator was not in Shutdown")
+    else:
+        initial = json.loads((root / "created-devices.stdout").read_bytes())["devices"]
+        matches = [(runtime, device) for runtime, devices in initial.items() for device in devices
+                   if device["udid"] == udid or device["name"] == title]
+        require(len(matches) == 1, "The created Simulator identity was missing or duplicated")
+        runtime, device = matches[0]
+        require(runtime == RUNTIME and device["udid"] == udid and device["name"] == title
+                and device["deviceTypeIdentifier"] == DEVICE_TYPE and device["dataPath"] == home
+                and device["state"] == "Shutdown" and device["isAvailable"] is True,
+                "The managed capture does not match the preboot device identity")
+        require(device_state((root / "created-device.plist").read_bytes(), udid, title, RUNTIME) != 3,
+                "The managed capture did not acquire a fresh device before booting")
     terminal_boot((root / "bootstatus.stdout").read_text(), udid, title)
     require((root / "booted-home.stdout").read_text() == home + "\n"
             and device_state((root / "booted-device.plist").read_bytes(), udid, title, RUNTIME) == 3,
@@ -113,7 +136,7 @@ def verify_identity(folder, manifest, udid, window_id, owner_pid, nonce):
     named = manifest.get("title") == f"NSH SCK Calibration {nonce}"
     require(home.endswith(f"/Library/Developer/CoreSimulator/Devices/{udid}/data"),
             "The archived guest HOME belongs to a different device set")
-    if manifest.get("ownership") == "managed-direct":
+    if manifest.get("ownership") in ("managed-direct", "managed-direct-local"):
         verify_managed_identity(folder, manifest, udid, nonce)
         return
     require("ownership" not in manifest, "Unknown Simulator ownership proof")

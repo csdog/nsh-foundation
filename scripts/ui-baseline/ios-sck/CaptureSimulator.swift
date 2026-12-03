@@ -365,7 +365,7 @@ struct CaptureSimulator {
         var manifest = summary
         manifest["schema"] = 1
         if request.managed {
-            manifest["ownership"] = "managed-direct"
+            manifest["ownership"] = "managed-direct-local"
         }
         manifest["run"] = request.run
         manifest["udid"] = request.udid
