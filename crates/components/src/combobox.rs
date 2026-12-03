@@ -253,13 +253,18 @@ impl Combobox {
             // The native listbox occupies the full viewport, so its bottom
             // must clear the keyboard frame, including the bottom safe area.
             field = field.popup_style(|style| {
-                style.bottom(|| {
+                let lift = || {
                     let height = keyboard_height();
-                    Length::from(if height > Points::ZERO {
+                    if height > Points::ZERO {
                         height + px(8.0)
                     } else {
                         Points::ZERO
-                    })
+                    }
+                };
+                style.bottom(move || Length::from(lift())).max_h(move || {
+                    Length::from(
+                        (window().height - safe_area().top - lift()).clamp(Points::ZERO, px(288.0)),
+                    )
                 })
             });
         }
