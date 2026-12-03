@@ -8,6 +8,7 @@
 #include <winrt/base.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <cerrno>
 #include <cstdint>
@@ -16,6 +17,8 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -167,10 +170,12 @@ public:
         return static_cast<int>(items_.size()) - 1;
     }
 
-    void save(const std::filesystem::path& path) const {
+    void save(const std::filesystem::path& path, bool latest = false) const {
         std::ofstream file(path, std::ios::binary);
         file.exceptions(std::ios::badbit | std::ios::failbit);
-        for (const auto& item : items_) {
+        const auto first = latest && !items_.empty() ? items_.size() - 1 : 0;
+        for (std::size_t i = first; i < items_.size(); ++i) {
+            const auto& item = items_[i];
             file.write(reinterpret_cast<const char*>(item.data()), static_cast<std::streamsize>(item.size()));
         }
     }
@@ -183,7 +188,7 @@ void write_rect(std::ostream& output, const RECT& rect) {
     output << '[' << rect.left << ',' << rect.top << ',' << rect.right << ',' << rect.bottom << ']';
 }
 
-void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder) {
+void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool checkpoints) {
     if (!SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
         throw Failure{"per-monitor-DPI", E_FAIL};
     }
@@ -236,13 +241,41 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder) {
     const auto calibrated = folder / "calibrated";
     const auto deadline = qpc() + 16 * frequency.QuadPart;
     auto last_present = std::int64_t{};
+    int last_client_index = -1;
     bool calibration_done = false;
+    constexpr std::array<const char*, 3> phases{"before", "open", "settled"};
+    std::size_t next_phase = 0;
     try {
         for (int i = 0; i < 3500 && qpc() < deadline && !std::filesystem::exists(stop); ++i) {
             if (!same_geometry(target, target_geometry(hwnd, pid))) {
                 throw Failure{"client-geometry-changed", DXGI_ERROR_ACCESS_LOST};
             }
             calibration_done = calibration_done || std::filesystem::exists(calibrated);
+            if (checkpoints && calibration_done && last_client_index >= 0 && next_phase < phases.size()) {
+                const std::string phase = phases[next_phase];
+                if (std::filesystem::exists(folder / (phase + "-request"))) {
+                    const auto seen = qpc();
+                    polls.flush();
+                    if (next_phase == 0) calibration.save(folder / "control.bgra");
+                    client.save(folder / (phase + "-snapshot.bgra"), true);
+                    if (!same_geometry(target, target_geometry(hwnd, pid))) {
+                        throw Failure{"checkpoint-owner-changed", DXGI_ERROR_ACCESS_LOST};
+                    }
+                    const auto ready = folder / (phase + "-checkpoint.json");
+                    auto pending = ready;
+                    pending += ".partial";
+                    std::ofstream receipt(pending);
+                    receipt.exceptions(std::ios::badbit | std::ios::failbit);
+                    receipt << "{\"phase\":\"" << phase << "\",\"pid\":" << pid
+                            << ",\"hwnd\":" << reinterpret_cast<std::uintptr_t>(hwnd)
+                            << ",\"qpc_hz\":" << frequency.QuadPart << ",\"poll_count\":" << i
+                            << ",\"raw_index\":" << last_client_index << ",\"present_qpc\":" << last_present
+                            << ",\"request_seen_qpc\":" << seen << ",\"receipt_qpc\":" << qpc() << "}\n";
+                    receipt.close();
+                    std::filesystem::rename(pending, ready);
+                    ++next_phase;
+                }
+            }
             DXGI_OUTDUPL_FRAME_INFO metadata{};
             winrt::com_ptr<IDXGIResource> resource;
             const auto begin = qpc();
@@ -278,6 +311,7 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder) {
                         throw Failure{"client-geometry-changed", DXGI_ERROR_ACCESS_LOST};
                     }
                     last_present = presented;
+                    last_client_index = client_index;
                 }
             } catch (...) {
                 duplication->ReleaseFrame();
@@ -287,7 +321,8 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder) {
             polls << begin << ',' << acquired << ',' << qpc() << ',' << (client_index < 0 ? "pointer" : "desktop")
                   << ',' << presented << ',' << count << ',' << client_index << ',' << control_index << '\n';
         }
-        if (!std::filesystem::exists(stop) || !last_present || !calibration_done) {
+        if (!std::filesystem::exists(stop) || !last_present || !calibration_done
+            || (checkpoints && next_phase != phases.size())) {
             throw Failure{"incomplete-bounded-observer", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
         }
     } catch (...) {
@@ -302,11 +337,12 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder) {
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        if (argc != 4) throw Failure{"expected HWND PID OUTPUT", E_INVALIDARG};
+        const bool checkpoints = argc == 5 && std::wstring_view(argv[4]) == L"--checkpoints";
+        if (argc != 4 && !checkpoints) throw Failure{"expected HWND PID OUTPUT [--checkpoints]", E_INVALIDARG};
         const auto hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(
             number(argv[1], std::numeric_limits<std::uintptr_t>::max())));
         const auto pid = static_cast<DWORD>(number(argv[2], std::numeric_limits<DWORD>::max()));
-        observe(hwnd, pid, argv[3]);
+        observe(hwnd, pid, argv[3], checkpoints);
         std::cout << "{\"status\":\"desktop-stream\"}\n";
         return 0;
     } catch (const Failure& error) {

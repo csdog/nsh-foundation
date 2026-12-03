@@ -3,6 +3,7 @@
 import csv
 import gzip
 from hashlib import file_digest
+from itertools import islice
 import json
 from pathlib import Path
 import shutil
@@ -12,6 +13,7 @@ import time
 from PIL import Image, ImageChops
 
 from animation import TOLERANCE, sheet_pose
+from desktop_motion import select_middle
 
 
 SIZE = (1028, 749)
@@ -31,7 +33,7 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def verified_polls(path):
+def verified_polls(path, through=None):
     with path.open(newline="", encoding="ascii") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames != list(POLL_FIELDS):
@@ -40,7 +42,7 @@ def verified_polls(path):
         last_release = last_present = 0
         last_client_index = last_control_index = -1
         control_ended = False
-        for row in reader:
+        for row in islice(reader, through):
             if set(row) != set(POLL_FIELDS) or any(value is None for value in row.values()) or len(polls) == 3500:
                 raise ValueError("Invalid or oversized Desktop Duplication poll trace")
             row = {key: value if key == "kind" else int(value) for key, value in row.items()}
@@ -62,7 +64,9 @@ def verified_polls(path):
                 raise ValueError("Non-image poll contains a Desktop Duplication frame")
             polls.append(row)
             last_release = released
-        if last_client_index < 0 or last_control_index < 0 or not control_ended:
+        if (last_client_index < 0 or last_control_index < 0
+                or (through is None and not control_ended)
+                or (through is not None and len(polls) != through)):
             raise ValueError("Desktop capture or independent calibration is missing")
         return polls, last_client_index + 1, last_control_index + 1
 
@@ -84,7 +88,7 @@ def images(path, count, size):
             raise ValueError("Original frame stream has unreferenced trailing bytes")
 
 
-def validate_control(path, layout, rows, control_images, wgc_before):
+def validate_control(path, layout, rows, control_images, before):
     entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     if len(entries) != 19:
         raise ValueError("Expected sixteen independent DXGI calibration presents")
@@ -103,7 +107,7 @@ def validate_control(path, layout, rows, control_images, wgc_before):
         raise ValueError("Calibration patch is not disjoint from the captured app client")
     destroyed = shutdown["destroyed_qpc"]
     bounds = [(call["before_qpc"], call["after_qpc"]) for call in calls]
-    if (not rows[0]["begin_qpc"] < bounds[0][0] or not destroyed < wgc_before
+    if (not rows[0]["begin_qpc"] < bounds[0][0] or not destroyed < before
             or any(call["hresult"] != 0 for call in calls)
             or any(not 0 < a < b < destroyed for a, b in bounds)
             or any(b >= c for (_, b), (c, _) in zip(bounds, bounds[1:]))):
@@ -330,9 +334,9 @@ class OwnedDesktop:
         pid, hwnd = self.owner
         return [str(tool), *arguments, str(hwnd), str(pid)]
 
-    def start(self):
+    def start(self, *observer_args):
         with (self.folder / "observer.json").open("wb") as output, (self.folder / "observer.log").open("wb") as log:
-            self.process = subprocess.Popen([*self.command(self.executable), str(self.folder)],
+            self.process = subprocess.Popen([*self.command(self.executable), str(self.folder), *observer_args],
                                             stdin=subprocess.DEVNULL, stdout=output, stderr=log)
         ready = self.folder / "layout.json"
         deadline = time.monotonic() + 3
@@ -362,13 +366,16 @@ class OwnedDesktop:
         if code != 0:
             raise ValueError(f"Owned Desktop Duplication observer exited {code}")
 
+    def audit(self):
+        return audit_capture(self.parent, self.owner)
+
     def finish(self, capture_complete):
         try:
             self.stop()
             if capture_complete:
-                self.report.update(audit_capture(self.parent, self.owner))
+                self.report.update(self.audit())
                 self.report["status"] = "verified-independent-originals"
-        except (ValueError, KeyError, OSError, csv.Error, subprocess.SubprocessError) as error:
+        except (ValueError, KeyError, TypeError, OSError, csv.Error, subprocess.SubprocessError) as error:
             self.report["reason"] = str(error)
         finally:
             original = self.folder / "client.bgra"
@@ -381,3 +388,149 @@ class OwnedDesktop:
                 original.unlink()
             (self.folder / "report.json").write_text(json.dumps(self.report, indent=2) + "\n", encoding="utf-8")
         return self.report["status"] == "verified-independent-originals"
+
+
+class DesktopOnly(OwnedDesktop):
+    """A complete DD cycle with the original native screenshot at each barrier."""
+
+    def start(self):
+        super().start("--checkpoints")
+        self.layout = read_json(self.folder / "layout.json")
+        width, height = SIZE
+        x, y, right, bottom = self.layout["client"]
+        if (self.layout["monitor"] != [0, 0, 1440, 900]
+                or (right - x, bottom - y) != (width, height)
+                or self.layout["poll_timeout_ms"] != 5 or self.layout["qpc_hz"] <= 0):
+            raise ValueError("Unexpected owned desktop display calibration")
+        self.checkpoints = {}
+
+    def checkpoint(self, phase, marker_ns):
+        path = self.folder / f"{phase}-checkpoint.json"
+        (self.folder / f"{phase}-request").touch(exist_ok=False)
+        deadline = time.monotonic() + 3
+        while not path.is_file():
+            if self.process.poll() is not None or time.monotonic() >= deadline:
+                raise ValueError(f"Desktop observer did not produce its original {phase} checkpoint")
+            time.sleep(0.01)
+        receipt = read_json(path)
+        qpf = self.layout["qpc_hz"]
+        names = ("raw_index", "present_qpc", "request_seen_qpc", "receipt_qpc", "poll_count")
+        if ((receipt["phase"], receipt["pid"], receipt["hwnd"], receipt["qpc_hz"]) != (phase, *self.owner, qpf)
+                or any(type(receipt[name]) is not int for name in names)
+                or not 0 <= receipt["raw_index"] < 48 or not 0 < receipt["poll_count"] <= 3500
+                or not 0 < receipt["present_qpc"] <= receipt["request_seen_qpc"] <= receipt["receipt_qpc"]
+                or not marker_ns * qpf // 1_000_000_000 <= receipt["request_seen_qpc"]
+                    <= receipt["receipt_qpc"] <= time.perf_counter_ns() * qpf // 1_000_000_000):
+            raise ValueError(f"Invalid owner or source clock for the original {phase} checkpoint")
+
+        poll_path = self.folder / "polls.csv"
+        polls, _, controls = verified_polls(poll_path, receipt["poll_count"])
+        self.bind_poll(polls, receipt)
+        if phase == "before":
+            control_frames = list(images(self.folder / "control.bgra", controls, CONTROL_SIZE))
+            destroyed, calibration = validate_control(self.folder / "present-control.jsonl", self.layout, polls,
+                                                       control_frames, receipt["request_seen_qpc"])
+            if receipt["present_qpc"] < calibration[0]["qpc"]:
+                raise ValueError("Closed endpoint predates the verified hardware calibration")
+            self.report["calibration"] = {"destroyed_qpc": destroyed, "observed_colors": calibration}
+        elif receipt["present_qpc"] <= self.report["calibration"]["destroyed_qpc"]:
+            raise ValueError(f"The {phase} frame does not follow calibration")
+
+        raw = (self.folder / f"{phase}-snapshot.bgra").read_bytes()
+        if len(raw) != SIZE[0] * SIZE[1] * 4:
+            raise ValueError(f"Incomplete original desktop {phase} snapshot")
+        client = Image.frombytes("RGB", SIZE, raw, "raw", "BGRX")
+        with Image.open(self.parent / f"{phase}.png") as native:
+            changed = difference(client, native.convert("RGB"))
+        if changed > TOLERANCE["windows"][1]:
+            raise ValueError(f"Independently acquired full client differs at {phase} by {changed:.3%}")
+        client.save(self.parent / f"dd-{phase}.png")
+        self.checkpoints[phase] = {**receipt, "fraction_changed_vs_native": changed}
+        return self.owner, receipt["present_qpc"], changed
+
+    def bind_poll(self, polls, receipt):
+        row = next((poll for poll in reversed(polls) if poll["kind"] == "desktop"), None)
+        if (row is None or row["client_index"] != receipt["raw_index"] or row["present_qpc"] != receipt["present_qpc"]
+                or not polls[-1]["released_qpc"] <= receipt["request_seen_qpc"]):
+            raise ValueError("Desktop checkpoint does not pin the original current poll index and presentation QPC")
+        # The stable app may not re-present after the marker. Accept that
+        # sample only when acquisition stayed continuous until the request.
+        bracketing = [poll for poll in polls if poll["released_qpc"] >= row["released_qpc"]]
+        qpf = self.layout["qpc_hz"]
+        if (receipt["request_seen_qpc"] - polls[-1]["released_qpc"] > qpf // 200
+                or any(b["begin_qpc"] - a["released_qpc"] > qpf // 200
+                       for a, b in zip(bracketing, bracketing[1:]))
+                or any(poll["released_qpc"] - poll["begin_qpc"] > qpf // 50 for poll in bracketing[1:])):
+            raise ValueError("Independent polling was interrupted before this stable checkpoint")
+
+    def audit(self):
+        if read_json(self.folder / "observer.json") != {"status": "desktop-stream"}:
+            raise ValueError("Independent observer failed or returned incomplete original frames")
+        polls, count, _ = verified_polls(self.folder / "polls.csv")
+        originals = self.folder / "client.bgra"
+        frames = list(images(originals, count, SIZE))
+        stride = SIZE[0] * SIZE[1] * 4
+        with originals.open("rb") as raw:
+            for phase in PHASES:
+                endpoint = self.checkpoints[phase]
+                self.bind_poll(polls[:endpoint["poll_count"]], endpoint)
+                raw.seek(endpoint["raw_index"] * stride)
+                if raw.read(stride) != (self.folder / f"{phase}-snapshot.bgra").read_bytes():
+                    raise ValueError(f"{phase} checkpoint does not reproduce the original packed BGRA bytes")
+
+        with (self.parent / "dd-boundaries.csv").open(newline="", encoding="utf-8") as stream:
+            boundaries = list(csv.DictReader(stream))
+        if len(boundaries) != len(PHASES):
+            raise ValueError("Incomplete native acknowledgement receipts")
+        qpf = self.layout["qpc_hz"]
+        acknowledgements = {}
+        for phase, row in zip(PHASES, boundaries):
+            ack = int(row["acknowledgement_qpc_ns"]) * qpf // 1_000_000_000
+            observed = int(row["marker_observed_qpc_ns"]) * qpf // 1_000_000_000
+            receipt = self.checkpoints[phase]
+            if ((row["phase"], row["status"], int(row["owned_pid"]), int(row["owned_hwnd"]))
+                    != (phase, "captured", *self.owner) or not observed <= receipt["request_seen_qpc"]
+                    <= receipt["receipt_qpc"] <= ack):
+                raise ValueError("Desktop checkpoint does not bracket the native acknowledgement")
+            acknowledgements[phase] = ack
+
+        reports = {}
+        for phase, start, end in (("opening", "before", "open"), ("closing", "open", "settled")):
+            first, last = self.checkpoints[start], self.checkpoints[end]
+            ack = acknowledgements[start]
+            pending = [row for row in polls
+                       if row["released_qpc"] >= ack and row["begin_qpc"] <= last["request_seen_qpc"]]
+            seen = [row for row in pending if row["kind"] == "desktop"
+                    and ack < row["present_qpc"] <= last["present_qpc"]]
+            selected = {first["raw_index"]: first["present_qpc"]}
+            for row in seen:
+                selected.setdefault(row["client_index"], row["present_qpc"])
+            original_indices, qpc = list(selected), list(selected.values())
+            report = {
+                "ack_and_end_qpc": [ack, last["request_seen_qpc"]],
+                "original_indices": original_indices, "original_present_qpc": qpc,
+                "accumulated_frames_gt_one": [row for row in seen if row["accumulated_frames"] > 1],
+                "largest_poll_idle_ms": max((b["begin_qpc"] - a["released_qpc"]
+                                             for a, b in zip(pending, pending[1:])), default=0) * 1000 / qpf,
+                "largest_acquire_release_ms": max((row["released_qpc"] - row["begin_qpc"]
+                                                    for row in pending), default=0) * 1000 / qpf,
+            }
+            destination = self.parent / f"{phase}.png"
+            try:
+                if (not pending or not 0 < first["present_qpc"] <= ack < last["present_qpc"]
+                        or original_indices[-1] != last["raw_index"]):
+                    raise RuntimeError(f"Missing full-original boundaries in {phase}")
+                select_middle([frames[i] for i in original_indices],
+                              [(stamp - qpc[0]) / qpf for stamp in qpc], destination, None, "windows")
+                with Image.open(destination) as chosen:
+                    selected_image = chosen.convert("RGB")
+                matching = [i for i in original_indices[1:-1]
+                            if ImageChops.difference(frames[i], selected_image).getbbox() is None]
+                if not matching:
+                    raise RuntimeError("Selected motion checkpoint is not an original in this transition")
+                report["selected_raw_index"] = matching[0]
+                report["status"] = "qualified-physical-original"
+            except RuntimeError as error:
+                report.update(status="unverified", reason=str(error))
+            reports[phase] = report
+        return {"owner": list(self.owner), "qpc_hz": qpf, "endpoints": self.checkpoints, "phases": reports}

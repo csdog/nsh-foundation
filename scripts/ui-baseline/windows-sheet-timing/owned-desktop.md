@@ -10,3 +10,14 @@ The protected diagnostic branch runs the standalone Sheet twice in separate, fre
 - Use the two full-client streams and their source receipts for independent postprocessing. This report does not approve a baseline or relax any animation criterion.
 
 The managed branch `baseline-windows-sheet-standalone-dd-proof` permits only a manual `windows` `motion` dispatch for case `sheet` with approved baseline `1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b`. The hosted capture includes `dispatch.txt`, `capture-plan.json`, and the trials under `first/sheet-close` and `repeat/sheet-close`. Session, source, candidate pin, artifact SHA and both independent owners should be independently verified before interpreting a result.
+
+## Local Desktop Duplication only
+
+The two-collector capture shows the OS recording indicator in Desktop Duplication while Windows Graphics Capture is active. Use the standalone DD-only mode to exercise the same two native runs without opening a WGC capture session. The helper still provides the held display and disjoint hardware calibration. It leaves privacy settings and the indicator policy untouched.
+
+```powershell
+pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -OwnedDesktopStream
+python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe --owned-desktop-probe target/wgc-sheet-probe/wgc-sheet-desktop-stream.exe --repeat --standalone-sheet --owned-desktop-only --output target/ui-motion/windows-dd-only
+```
+
+For each original native screenshot the collector pins the current full-client raw index, LastPresentTime and QPC request receipt before releasing the pending native test barrier. The final audit verifies each checkpoint byte-for-byte against the archived BGRA stream. Both original intermediate poses and all stable endpoints must meet the original Windows 0.5% pair comparison. Missing poses or divergent pairs remain unverified with their raw poll and acquisition receipts. The comparison belongs to these two independent DD captures and cannot adjudicate missed frames in a simultaneous WGC session.
