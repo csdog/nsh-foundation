@@ -80,7 +80,9 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
   "typography-heading-two": ["id:typography-heading", "text:The People of the Kingdom"],
 };
 
-async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>>, state: string, root: string) {
+async function interactWithComponentDetails(
+  app: Awaited<ReturnType<typeof open>>, state: string, root: string, androidMessageScroller: boolean,
+) {
   switch (state) {
     case "chart-mobile-series": {
       const desktop = `${root} >> role:button[Desktop]`;
@@ -140,22 +142,38 @@ async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>
         return Boolean(row && port && row.height > 0
           && (row.y + row.height <= port.y + 0.5 || row.y >= port.y + port.height - 0.5));
       };
-      const goToStart = async () => {
+      const waitForPosition = async (phase: string, predicate: () => boolean) => {
+        if (!androidMessageScroller) {
+          await app.waitUntil(predicate);
+          return;
+        }
+        try {
+          await app.waitUntil(predicate, { timeout: 3000 });
+        } catch (error) {
+          throw new Error(`Android Message Scroller ${phase}: ${error}. ${JSON.stringify({
+            viewport: app.layout(viewport), first: app.layout(first), last: app.layout(last),
+            startPressed: app.accessibility(start)?.pressed, lastAnchorPressed: app.accessibility(lastAnchor)?.pressed,
+          })}`);
+        }
+      };
+      const goToStart = async (phase: string) => {
+        if (androidMessageScroller) console.log(`Android Message Scroller press: ${phase}`);
         await app.press(start);
-        await app.waitUntil(() => app.accessibility(start)?.pressed === "true"
+        await waitForPosition(phase, () => app.accessibility(start)?.pressed === "true"
           && app.accessibility(lastAnchor)?.pressed === "false"
           && fullyVisible(first) && outsideViewport(last));
       };
       await app.waitFor(viewport);
-      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true");
+      await waitForPosition("initial last-anchor control", () => app.accessibility(lastAnchor)?.pressed === "true");
 
       // Select a different mode first so last-anchor is a real state change.
-      await goToStart();
+      await goToStart("first Start selection");
+      if (androidMessageScroller) console.log("Android Message Scroller press: last-anchor selection");
       await app.press(lastAnchor);
-      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true"
+      await waitForPosition("last-anchor selection", () => app.accessibility(lastAnchor)?.pressed === "true"
         && app.accessibility(start)?.pressed === "false"
         && fullyVisible(last) && outsideViewport(first));
-      await goToStart();
+      await goToStart("final Start selection");
       return;
     }
     case "questionnaire-multiple-selected": {
@@ -210,6 +228,7 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneSheet = fixture.state === "sheet-no-close-button-open";
     const standaloneScroll = fixture.state === "scroll-area-keyboard-scrolled";
     const touchScroll = fixture.state === "scroll-area-touch-scrolled";
+    const androidMessageScroller = fixture.platform === "android" && fixture.state === "message-scroller-opening-start";
     const touchMenubar = fixture.state === "menubar-touch-open";
     const standaloneMenubar = fixture.state === "menubar-keyboard-open" || touchMenubar;
     const standaloneToast = fixture.state === "toast-visible";
@@ -282,8 +301,8 @@ for (const [index, fixture] of cases.entries()) {
         ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(touchScroll || (fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
-        || nestedCarouselMotion || drawerCancel))
+      ...(touchScroll || androidMessageScroller || (fixture.motion && (!fixture.mobile || mobileSwitchMotion
+        || mobileSheetMotion || carouselLastEdge || nestedCarouselMotion || drawerCancel))
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
@@ -410,7 +429,7 @@ for (const [index, fixture] of cases.entries()) {
       const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
       await app.waitFor(root);
       if (Object.hasOwn(interactiveComponentDetails, fixture.state)) {
-        await interactWithComponentDetails(app, fixture.state, root);
+        await interactWithComponentDetails(app, fixture.state, root, androidMessageScroller);
       } else if (fixture.state === "attachment-upload-cancelled") {
         const uploading = `${root} >> text:design-system.zip`;
         const cancel = `${root} >> role:button[Cancel upload]`;
@@ -1168,17 +1187,53 @@ for (const [index, fixture] of cases.entries()) {
         inside(`${first} >> text:v1.2.0-beta.7`, inside(first, port));
         expect(atEdge(first, "top")).toBe(true);
         expect(atEdge(last, "bottom")).toBe(false);
-        // The drag starts in the viewport center and ends inside it.
+        const dragToAndroidEdge = async (anchor: number, target: string, edge: "top" | "bottom") => {
+          const initialFirst = app.layout(first);
+          if (!initialFirst || initialFirst.hidden || !Number.isFinite(initialFirst.y)) {
+            throw new Error(`Missing Android Scroll Area initial first-tag layout: ${JSON.stringify(initialFirst)}`);
+          }
+          const initial = initialFirst.y - inside(scroll).y;
+          const direction = edge === "bottom" ? -1 : 1;
+          const source = `${scroll} >> id:scroll-area-tag-${anchor}`;
+          for (let attempt = 0; attempt < 2 && !atEdge(target, edge); attempt++) {
+            const viewport = inside(scroll);
+            const row = inside(source, viewport);
+            const end = viewport.y + (edge === "bottom" ? 16 : viewport.height - 16);
+            const travel = end - (row.y + row.height / 2);
+            if (direction * travel <= 0) {
+              throw new Error(`Invalid Android Scroll Area ${edge} drag: ${JSON.stringify({ row, viewport, travel })}`);
+            }
+            await app.drag(source, { y: travel });
+            await app.wait(settleMs);
+          }
+          const final = app.layout(first);
+          const viewport = inside(scroll);
+          if (!final || final.hidden || !Number.isFinite(final.y) || direction * (final.y - viewport.y - initial) <= 1
+            || !atEdge(target, edge)) {
+            throw new Error(`Android Scroll Area did not reach the ${edge} by touch: ${JSON.stringify({
+              initial, first: final, last: app.layout(last), viewport,
+            })}`);
+          }
+        };
+        // iOS uses the viewport center. Android starts at a visible tag away from the destination.
         const travel = Math.floor(port.height / 2) - 16;
-        await app.drag(scroll, { y: -travel });
-        await app.waitUntil(() => atEdge(last, "bottom"));
-        await app.wait(settleMs);
+        if (fixture.platform === "android") {
+          await dragToAndroidEdge(3, last, "bottom");
+        } else {
+          await app.drag(scroll, { y: -travel });
+          await app.waitUntil(() => atEdge(last, "bottom"));
+          await app.wait(settleMs);
+        }
         inside(`${last} >> text:v1.2.0-beta.1`, inside(last, inside(scroll)));
         expect(atEdge(last, "bottom")).toBe(true);
         expect(atEdge(first, "top")).toBe(false);
         await app.screenshot(fixture.output);
-        await app.drag(scroll, { y: travel });
-        await app.waitUntil(() => atEdge(first, "top"));
+        if (fixture.platform === "android") {
+          await dragToAndroidEdge(5, first, "top");
+        } else {
+          await app.drag(scroll, { y: travel });
+          await app.waitUntil(() => atEdge(first, "top"));
+        }
         inside(first, inside(scroll));
         return;
       }
