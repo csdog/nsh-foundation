@@ -14,7 +14,7 @@ case "$probe" in
         fixture=--android-drawer-cancel-standalone
         ;;
     drawer-cancel-stock-display-preflight)
-        ref=refs/heads/baseline-android-drawer-stock-display
+        ref=refs/heads/baseline-android-drawer-launcher-home-preflight
         ;;
     *) exit 1 ;;
 esac
@@ -71,13 +71,14 @@ check_device() {
 }
 check_device
 prepare_stock_display() {
-    if [[ "$GITHUB_REF" == refs/heads/baseline-android-drawer-stock-display ]]; then
+    if [[ "$GITHUB_REF" == refs/heads/baseline-android-drawer-stock-display || "$GITHUB_REF" == refs/heads/baseline-android-drawer-launcher-home-preflight ]]; then
         bash "$here/stock-display.sh" "$device" "$output"
     fi
 }
 prepare_stock_display
 if [[ "$probe" == drawer-cancel-stock-display-preflight ]]; then
-    exec bash "$here/systemui-preflight.sh" "$device" "$output"
+    python3 -B "$here/launcher_home_preflight.py" "$device" "$output" 2>&1 | tee "$output/launcher-home-causal.log"
+    exit
 fi
 
 work=$(mktemp -d "$RUNNER_TEMP/nsh-drawer-redraw.XXXXXX")

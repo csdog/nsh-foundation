@@ -4,7 +4,10 @@ set -euo pipefail
 device="$1"
 output="$2"
 [[ "$device" == emulator-5554 && "$GITHUB_EVENT_NAME" == workflow_dispatch &&
-   "$GITHUB_REF" == refs/heads/baseline-android-drawer-stock-display ]]
+   ( "$GITHUB_REF" == refs/heads/baseline-android-drawer-stock-display ||
+     ( "$GITHUB_REF" == refs/heads/baseline-android-drawer-launcher-home-preflight &&
+       "${MOTION_CASE:-}" == drawer-cancel-stock-display-preflight &&
+       "${GITHUB_WORKFLOW_REF:-}" == csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/baseline-android-drawer-launcher-home-preflight ) ) ]]
 adb_device=(adb -s "$device")
 profile=com.android.internal.emulation.pixel_6
 

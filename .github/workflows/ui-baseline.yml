@@ -95,9 +95,14 @@ jobs:
         shell: bash
         run: |
           probe="${CASE//[[:space:]]/}"
+          if [[ "$GITHUB_REF" == refs/heads/baseline-android-drawer-launcher-home-preflight && "$probe" != drawer-cancel-stock-display-preflight ]]; then
+            echo '::error::The Launcher preflight branch requires its exact no-app case.'
+            exit 1
+          fi
           case "$probe" in
             drawer-cancel-redraw-probe) ref=refs/heads/baseline-android-drawer-redraw-probe ;;
-            drawer-cancel-standalone-probe|drawer-cancel-stock-display-preflight) ref=refs/heads/baseline-android-drawer-stock-display ;;
+            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-stock-display ;;
+            drawer-cancel-stock-display-preflight) ref=refs/heads/baseline-android-drawer-launcher-home-preflight ;;
             *) exit 0 ;;
           esac
           if [[ "$probe" == drawer-cancel-standalone-probe && "$GITHUB_REF" == refs/heads/main ]]; then

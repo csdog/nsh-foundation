@@ -4,7 +4,7 @@ set -euo pipefail
 
 device=${1:?Expected the managed emulator serial}
 output=${2:?Expected the diagnostic artifact directory}
-ref=refs/heads/baseline-android-drawer-stock-display
+ref=refs/heads/baseline-android-drawer-launcher-home-preflight
 [[ "$device" == emulator-5554 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch &&
    "${GITHUB_REF:-}" == "$ref" &&
    "${GITHUB_WORKFLOW_REF:-}" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ]]
