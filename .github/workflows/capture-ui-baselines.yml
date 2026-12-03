@@ -323,6 +323,17 @@ jobs:
           BASELINE_DEVICE: ${{ inputs.device }}
         run: |
           args=("$BASELINE_MODE" --platform "$BASELINE_PLATFORM" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
+          if [[ "$GITHUB_REF" == refs/heads/baseline-android-collapsible-toggle-trace ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+               "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$GITHUB_REF" &&
+               "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+               "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" &&
+               "$BASELINE_PLATFORM" == android && "$BASELINE_MODE" == capture &&
+               "$BASELINE_CASE" == collapsible-open,toggle-group-bold && -z "$BASELINE_COMPONENT" &&
+               ( -z "$BASELINE_DEVICE" || "$BASELINE_DEVICE" == emulator-5554 ) &&
+               "$BASELINE_SHA" == c86b39250412363bf413f710c208d21d159e7fd6 ]]
+            args+=(--android-collapsible-toggle-trace)
+          fi
           if [[ "$BASELINE_PLATFORM" == android && "$BASELINE_MODE" == verify && "$BASELINE_CASE" == slider-touch-dragged ]]; then
             [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" ]]
             owner="$(bash scripts/ui-baseline/boot-android.sh --owner)"

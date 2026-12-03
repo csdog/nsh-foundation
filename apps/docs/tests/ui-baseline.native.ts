@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
+import { androidComponentTrace, cases, clockTime, settleMs, windowSize } from "./ui-baseline-cases";
 
 const formCanvas = { width: 384, height: 480 };
 const intersectionEpsilon = 0.001;
@@ -72,6 +72,9 @@ for (const [index, fixture] of cases.entries()) {
       : overlayScenario ? "../apps/docs/tests/ui-visual-overlays.tsx"
       : staticFixture || carouselLastEdge || nestedCarouselMotion || standaloneDrawer
         ? `../apps/docs/tests/ui-baseline-${fixture.state}.tsx` : "../App.tsx";
+    if (androidComponentTrace) {
+      console.log(`Android component trace start ${JSON.stringify({ case: fixture.name, output: fixture.output })}`);
+    }
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture) && !fixture.mobile ? formCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
@@ -193,6 +196,13 @@ for (const [index, fixture] of cases.entries()) {
     };
     const diagnosticFrame = async (name: string) => {
       const path = fixture.output.replace(/\.png$/, `-${name}.png`);
+      await app.screenshot(path).catch((error) => console.warn(String(error)));
+    };
+    const traceFailureFrame = async (phase: string) => {
+      if (!androidComponentTrace) return;
+      const path = fixture.output.replace(/\/actual\/([^/]+)\.png$/, `/diagnostic/$1-${phase}.png`);
+      if (path === fixture.output) return;
+      console.log(`Android component trace failure frame ${JSON.stringify({ case: fixture.name, phase, path })}`);
       await app.screenshot(path).catch((error) => console.warn(String(error)));
     };
     const beginGesture = async (before = "before") => {
@@ -881,15 +891,20 @@ for (const [index, fixture] of cases.entries()) {
         const titles = ["Shipping address", "Items"];
         const titleSelector = (title: string) => `${root} >> text:${title}`;
         await app.wait(settleMs);
-        const measuredViewport = assertVisible(root);
-        assertVisible(trigger);
-        const envelope = clippingEnvelope ? assertVisible(clippingEnvelope) : undefined;
-        for (const detail of details) assertVisible(detail, envelope);
-        const titleBounds = Object.fromEntries(titles.map((title) => [title, assertVisible(titleSelector(title))]));
-        console.log(`Standalone Collapsible title geometry ${JSON.stringify({
-          frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
-          viewport: measuredViewport, titles: titleBounds,
-        })}`);
+        try {
+          const measuredViewport = assertVisible(root);
+          assertVisible(trigger);
+          const envelope = clippingEnvelope ? assertVisible(clippingEnvelope) : undefined;
+          for (const detail of details) assertVisible(detail, envelope);
+          const titleBounds = Object.fromEntries(titles.map((title) => [title, assertVisible(titleSelector(title))]));
+          console.log(`Standalone Collapsible title geometry ${JSON.stringify({
+            frame: fixture.output.split("/").slice(-2).join("/"), theme: fixture.theme,
+            viewport: measuredViewport, titles: titleBounds,
+          })}`);
+        } catch (error) {
+          await traceFailureFrame("open-layout");
+          throw error;
+        }
         await app.screenshot(fixture.output);
         await assertExpanded(true);
         await app.press(trigger);
@@ -927,6 +942,7 @@ for (const [index, fixture] of cases.entries()) {
               await app.waitUntil(() => app.accessibility(item)?.pressed === expected);
             } catch (error) {
               toggleReceipt(phase, pressed, item);
+              if (phase === "before-screenshot") await traceFailureFrame("first-press");
               throw error;
             }
           }
