@@ -798,6 +798,8 @@ NATIVE_STANDALONE_STATES = {
     "chart-mobile-series", "direction-arabic-rtl", "message-scroller-opening-start", "questionnaire-multiple-selected",
     "attachment-upload-cancelled", "bubble-opposite-alignment", "marker-variants",
     "message-header-footer", "trace-disclosure-open",
+    "field-input-initial", "code-block-line-numbers", "data-table-page-two",
+    "calendar-booked-date", "date-picker-input-selected",
     "alert-destructive", "badge-variants", "breadcrumb-basic", "card-small", "kbd-demo", "separator-demo",
     "radio-group-compact", "radio-group-disabled",
     "slider-keyboard-value-changed", "slider-touch-dragged", "slider-disabled",
