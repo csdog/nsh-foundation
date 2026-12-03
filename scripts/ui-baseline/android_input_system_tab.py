@@ -7,6 +7,7 @@ import json
 import os
 import re
 from secrets import token_hex
+import shutil
 import signal
 import subprocess
 import time
@@ -19,28 +20,55 @@ from android_input_snapshot import MANAGED, read_complete_input_dump
 
 
 KEY = ("shell", "-T", "input", "keyboard", "-d", "0", "keyevent", "KEYCODE_TAB")
+LAUNCHER = "com.google.android.apps.nexuslauncher"
+
+
+def focused_display_zero(input_dump):
+    dispatch = current_dispatcher_state(input_dump)
+    if re.findall(r"(?m)^  FocusedDisplayId: (\d+)$", dispatch) != ["0"]:
+        return dispatch, None
+    focus = re.findall(r"(?m)^  FocusedWindows:[^\n]*\n((?:    [^\n]+\n)*)", dispatch)
+    if len(focus) != 1:
+        return dispatch, None
+    match = re.fullmatch(r"    displayId=0, name='([a-f0-9]+ [^'\n]+)'\n", focus[0])
+    return dispatch, match[1] if match else None
 
 
 def focused_launcher_anr(input_dump):
     """Identify only a live system-owned Pixel Launcher ANR on display zero."""
-    dispatch = current_dispatcher_state(input_dump)
-    if re.findall(r"(?m)^  FocusedDisplayId: (\d+)$", dispatch) != ["0"]:
+    dispatch, name = focused_display_zero(input_dump)
+    if not name or name.split(" ", 1)[1] != f"Application Not Responding: {LAUNCHER}":
         return None
-    focus = re.findall(r"(?m)^  FocusedWindows:[^\n]*\n((?:    [^\n]+\n)*)", dispatch)
-    if len(focus) != 1:
-        return None
-    match = re.fullmatch(
-        r"    displayId=0, name='([a-f0-9]+ Application Not Responding: com\.google\.android\.apps\.nexuslauncher)'\n",
-        focus[0],
-    )
-    if not match:
-        return None
-    name = match[1]
     rows = re.findall(rf"(?m)^ +\d+: name={re.escape(name)}, id=([1-9]\d*), displayId=0, "
                       r"[^\n]*?ownerPid=([1-9]\d*), ownerUid=(\d+),", dispatch)
     if len(rows) == 1 and rows[0][2] == "1000":
         return name, *rows[0][:2]
     return None
+
+
+def ready_launcher_window(input_dump):
+    """Require the stock full-screen Launcher to own focus after a new boot."""
+    dispatch, name = focused_display_zero(input_dump)
+    if not name or name.split(" ", 1)[1] != f"{LAUNCHER}/{LAUNCHER}.NexusLauncherActivity":
+        return None
+    apps = re.findall(r"(?m)^  FocusedApplications:\n((?:    [^\n]+\n)+)", dispatch)
+    activity = (re.fullmatch(rf"    displayId=0, name='(ActivityRecord\{{[0-9a-f]+ u0 "
+                             rf"{re.escape(LAUNCHER)}/\.NexusLauncherActivity t\d+\}})', dispatchingTimeout=\d+ms\n",
+                             apps[0]) if len(apps) == 1 else None)
+    if not activity:
+        return None
+    rows = re.findall(
+        rf"(?m)^ +\d+: name={re.escape(name)}, id=([1-9]\d*), displayId=0, inputConfig=([^,]+), "
+        rf"alpha=1, frame=\[0,0\]\[1080,2400\], globalScale=1, applicationInfo.name={re.escape(activity[1])}, "
+        r"applicationInfo.token=(0x[1-9a-f][0-9a-f]*), [^\n]*?ownerPid=([1-9]\d*), ownerUid=(\d+),",
+        dispatch,
+    )
+    if len(rows) != 1 or int(rows[0][4]) < 10000:
+        return None
+    ident, flags, _, pid, uid = rows[0]
+    if {"NOT_VISIBLE", "NOT_FOCUSABLE", "NO_INPUT_CHANNEL"} & set(flags.split(" | ")):
+        return None
+    return name, activity[1], ident, pid, uid
 
 
 def managed_launch_arguments(cmdline: bytes):
@@ -115,6 +143,47 @@ class AndroidInputSystemTab:
         raw = self.adb(f"{phase}-input", "shell", "-T", "dumpsys", "-T", "1200", "input", deadline=deadline)
         return read_complete_input_dump(raw)
 
+    def require_shell_guest(self, phase, deadline):
+        sdk = self.adb(f"{phase}-sdk", "shell", "-T", "getprop", "ro.build.version.sdk", deadline=deadline)
+        uid = self.adb(f"{phase}-uid", "shell", "-T", "id", "-u", deadline=deadline)
+        if sdk.read_text().strip() != "35" or uid.read_text().strip() != "2000":
+            raise ValueError("The diagnostic requires the owned API 35 guest with ordinary shell ADB")
+
+    def restart_before_build(self, owner, observation):
+        temporary = Path(os.environ["RUNNER_TEMP"])
+        if Path(os.environ["ANDROID_AVD_HOME"]) != temporary / "nsh-avd":
+            raise ValueError("Android Input restart requires the temporary AVD from the managed boot setup")
+        self.require_owner(owner, "prebuild-before-stop", time.monotonic() + 8)
+        observation["restart_attempted"] = True
+        script = self.root / "scripts/ui-baseline/boot-android.sh"
+        with (self.output / "prebuild-restart.log").open("x", encoding="utf-8") as log:
+            subprocess.run(["bash", str(script), "--stop"], cwd=self.root,
+                           stdout=log, stderr=subprocess.STDOUT, timeout=36, check=True)
+            prior = self.output / "prebuild-original-emulator.log"
+            shutil.copyfile(temporary / "nsh-emulator.log", prior)
+            observation["original_emulator_log_sha256"] = sha256(prior.read_bytes()).hexdigest()
+            subprocess.run(["bash", str(script)], cwd=self.root,
+                           stdout=log, stderr=subprocess.STDOUT, timeout=310, check=True)
+        deadline = time.monotonic() + 12
+        fresh = self.owner("restart", deadline)
+        if fresh[2] == owner[2] or fresh[:2] == owner[:2]:
+            raise ValueError("Managed restart did not prove a fresh emulator process and Android boot")
+        observation["fresh_guest"] = {"host_pid": fresh[0], "host_start": fresh[1], "boot": fresh[2]}
+        self.require_shell_guest("restart", deadline)
+        previous = None
+        for index in range(4):
+            snapshot = self.input_dump(f"restart-ready-{index}", deadline)
+            if focused_launcher_anr(snapshot):
+                raise ValueError("The fresh emulator also has a focused Pixel Launcher ANR")
+            window = ready_launcher_window(snapshot)
+            if window is not None and window == previous:
+                self.require_owner(fresh, "restart-end", deadline)
+                observation.update(status="restarted", focused_launcher=window)
+                return fresh
+            previous = window
+            time.sleep(0.5)
+        raise ValueError("The fresh emulator did not prove stable foreground Launcher focus")
+
     def launcher_preflight(self, owner, outcome):
         deadline = time.monotonic() + 8
         try:
@@ -123,20 +192,21 @@ class AndroidInputSystemTab:
             # This extra prebuild check only rejects a positive obstruction.
             # The existing owned window and editor check still runs before any Tab.
             outcome["prebuild_launcher_anr"] = {"status": "unverified", "error": str(error)}
-            return
+            return owner
         if alert is None:
             outcome["prebuild_launcher_anr"] = {"status": "not_observed"}
-            return
-        observation = {"status": "seen", "window": alert}
+            return owner
+        observation = {"status": "seen", "window": alert,
+                       "original_guest": {"host_pid": owner[0], "host_start": owner[1], "boot": owner[2]}}
         outcome["prebuild_launcher_anr"] = observation
         display = self.adb("prebuild-display", "exec-out", "screencap", "-p", deadline=deadline, extension="png")
         observation["display_sha256"] = verify_original(display)
         confirmed = focused_launcher_anr(self.input_dump("prebuild-confirmed", deadline))
         self.require_owner(owner, "prebuild-end", deadline)
         if alert == confirmed:
-            observation["status"] = "blocked"
-            raise ValueError("The owned emulator has a focused Pixel Launcher ANR before the native build")
+            return self.restart_before_build(owner, observation)
         observation["status"] = "changed"
+        return owner
 
     def sample(self, phase, owner, deadline):
         self.require_owner(owner, f"{phase}-begin", deadline)
@@ -174,10 +244,7 @@ class AndroidInputSystemTab:
     def run(self, command, environment, diagnostics):
         deadline = time.monotonic() + 25
         owner = self.owner("launch", deadline)
-        shell = self.adb("launch-sdk", "shell", "-T", "getprop", "ro.build.version.sdk", deadline=deadline)
-        uid = self.adb("launch-uid", "shell", "-T", "id", "-u", deadline=deadline)
-        if shell.read_text().strip() != "35" or uid.read_text().strip() != "2000":
-            raise ValueError("The diagnostic requires the owned API 35 guest with ordinary shell ADB")
+        self.require_shell_guest("launch", deadline)
         outcome = {"device": MANAGED[-1], "avd": "nsh-baseline", "console_port": 5554,
                    "host_pid": owner[0], "host_start": owner[1],
                    "boot": owner[2], "nonce": self.nonce,
@@ -186,7 +253,8 @@ class AndroidInputSystemTab:
         started = False
         runner = None
         try:
-            self.launcher_preflight(owner, outcome)
+            owner = self.launcher_preflight(owner, outcome)
+            outcome.update(host_pid=owner[0], host_start=owner[1], boot=owner[2])
             runner = subprocess.Popen(command, cwd=self.root, env=environment, stdout=diagnostics,
                                       stderr=subprocess.STDOUT, start_new_session=True)
             outcome["app_neutral_sha256"] = self.wait_ready(runner)

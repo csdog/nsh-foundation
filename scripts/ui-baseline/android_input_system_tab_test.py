@@ -10,7 +10,8 @@ from unittest.mock import Mock, patch
 
 from android_input_focus import focused_editor
 from android_input_focus_test import INPUT_DUMP, activity_dump
-from android_input_system_tab import AndroidInputSystemTab, KEY, focused_launcher_anr, managed_launch_arguments
+from android_input_system_tab import (AndroidInputSystemTab, KEY, focused_launcher_anr,
+                                      managed_launch_arguments, ready_launcher_window)
 
 
 # Window token/title/IDs and structure from 47056071411, with unrelated rows omitted.
@@ -25,7 +26,33 @@ Input Dispatcher State:
 """
 
 
+# Focused application and full-window row from 15672103381, unrelated rows omitted.
+READY_LAUNCHER = """INPUT MANAGER (dumpsys input)
+Input Dispatcher State:
+  FocusedDisplayId: 0
+  FocusedApplications:
+    displayId=0, name='ActivityRecord{91be7c1 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t7}', dispatchingTimeout=5000ms
+  FocusedWindows:
+    displayId=0, name='4ad7a4b com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity'
+  Display: 0
+    Windows:
+      8: name=4ad7a4b com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity, id=100, displayId=0, inputConfig=DUPLICATE_TOUCH_TO_WALLPAPER, alpha=1, frame=[0,0][1080,2400], globalScale=1, applicationInfo.name=ActivityRecord{91be7c1 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t7}, applicationInfo.token=0x7ec6163201b0, touchableRegion=[0,0][1080,2400], ownerPid=1350, ownerUid=10179, dispatchingTimeout=5000ms
+"""
+
+
 class SystemTabTest(unittest.TestCase):
+    def test_restarted_guest_requires_the_focused_fullscreen_launcher(self):
+        self.assertEqual(ready_launcher_window(READY_LAUNCHER)[2:], ("100", "1350", "10179"))
+        for unrelated in (
+            LAUNCHER_ANR,
+            READY_LAUNCHER.replace("ownerUid=10179", "ownerUid=1000"),
+            READY_LAUNCHER.replace("DUPLICATE_TOUCH_TO_WALLPAPER", "NOT_VISIBLE"),
+            READY_LAUNCHER.replace("frame=[0,0][1080,2400]", "frame=[0,0][1080,1920]"),
+            READY_LAUNCHER.replace("applicationInfo.name=ActivityRecord{91be7c1", "applicationInfo.name=ActivityRecord{deadbeef"),
+        ):
+            with self.subTest(unrelated=unrelated):
+                self.assertIsNone(ready_launcher_window(unrelated))
+
     def test_prebuild_requires_exact_live_system_owned_launcher_alert(self):
         match = ("d49fc5b Application Not Responding: com.google.android.apps.nexuslauncher", "121", "565")
         self.assertEqual(focused_launcher_anr(LAUNCHER_ANR), match)
@@ -39,7 +66,7 @@ class SystemTabTest(unittest.TestCase):
             with self.subTest(unrelated=unrelated):
                 self.assertIsNone(focused_launcher_anr(unrelated))
 
-    def test_prebuild_confirmed_launcher_alert_keeps_receipt_without_starting_build_or_tab(self):
+    def test_prebuild_confirmed_launcher_alert_stops_without_build_or_tab_when_restart_fails(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             probe = AndroidInputSystemTab(root, root)
@@ -52,15 +79,17 @@ class SystemTabTest(unittest.TestCase):
                   patch.object(probe, "input_dump", side_effect=[LAUNCHER_ANR, LAUNCHER_ANR]),
                   patch.object(probe, "adb", side_effect=adb) as commands,
                   patch("android_input_system_tab.verify_original", return_value="original-png-hash"),
+                  patch.object(probe, "restart_before_build", side_effect=ValueError("restart failed")) as restart,
                   patch("android_input_system_tab.subprocess.Popen") as popen):
-                with self.assertRaisesRegex(ValueError, "focused Pixel Launcher ANR before the native build"):
+                with self.assertRaisesRegex(ValueError, "restart failed"):
                     probe.run(["mock-host"], {}, None)
+            restart.assert_called_once()
             popen.assert_not_called()
             self.assertEqual([call.args[0] for call in commands.call_args_list],
                              ["launch-sdk", "launch-uid", "prebuild-display"])
             receipt = json.loads((root / "diagnostic.json").read_text())
             self.assertFalse(receipt["tab_attempted"])
-            self.assertEqual(receipt["prebuild_launcher_anr"]["status"], "blocked")
+            self.assertEqual(receipt["prebuild_launcher_anr"]["status"], "seen")
             self.assertEqual(receipt["prebuild_launcher_anr"]["display_sha256"], "original-png-hash")
 
     def test_prebuild_does_not_reject_a_single_unconfirmed_launcher_alert(self):
@@ -85,6 +114,44 @@ class SystemTabTest(unittest.TestCase):
                     valid + b"-ports\0" b"5556,5557\0", valid + b"@other\0", valid.rstrip(b"\0")):
             with self.subTest(raw=raw):
                 self.assertFalse(managed_launch_arguments(raw))
+
+    def test_restart_preserves_original_and_accepts_only_one_healthy_new_boot(self):
+        old = ("1", "2", "old-boot")
+        fresh = ("3", "4", "new-boot")
+        for identity, snapshots, error in (
+            (fresh, [READY_LAUNCHER, READY_LAUNCHER], None),
+            (("3", "4", "old-boot"), [], "fresh emulator"),
+            (fresh, [LAUNCHER_ANR], "also has a focused"),
+        ):
+            with self.subTest(identity=identity, error=error), TemporaryDirectory() as folder:
+                root = Path(folder)
+                output = root / "output"
+                output.mkdir()
+                log = root / "nsh-emulator.log"
+                log.write_text("original")
+                probe = AndroidInputSystemTab(root, output)
+                observation = {}
+                def boot(args, **kwargs):
+                    if len(args) == 2:
+                        log.write_text("new")
+
+                with (patch.dict("os.environ", RUNNER_TEMP=folder, ANDROID_AVD_HOME=str(root / "nsh-avd")),
+                      patch.object(probe, "require_owner") as owners,
+                      patch.object(probe, "owner", return_value=identity),
+                      patch.object(probe, "require_shell_guest"),
+                      patch.object(probe, "input_dump", side_effect=snapshots),
+                      patch("android_input_system_tab.time.sleep"),
+                      patch("android_input_system_tab.subprocess.run", side_effect=boot) as commands):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            probe.restart_before_build(old, observation)
+                    else:
+                        self.assertEqual(probe.restart_before_build(old, observation), fresh)
+                        self.assertEqual(observation["status"], "restarted")
+                self.assertEqual((output / "prebuild-original-emulator.log").read_text(), "original")
+                self.assertEqual(log.read_text(), "new")
+                self.assertEqual([call.args[0][2:] for call in commands.call_args_list], [["--stop"], []])
+                self.assertEqual(owners.call_args_list[0].args[:2], (old, "prebuild-before-stop"))
 
     def diagnostic(self, *, before_focused=False, after_focused=True, foreign_editor=False,
                    key_fails=False, status=0, missing_png=False):
