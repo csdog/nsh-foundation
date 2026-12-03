@@ -411,7 +411,7 @@ def steady_windows_caret():
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None, trace_android_combobox=False):
+                   window_size=None, command_runner=None, trace_android_combobox=False, resizable_probe=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -443,7 +443,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const windowSize = {json.dumps(window_size)};\n"
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
         f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
-        f"export const traceAndroidMountStates = {json.dumps(trace_android_mount_states)};\n",
+        f"export const traceAndroidMountStates = {json.dumps(trace_android_mount_states)};\n"
+        f"export const resizableProbe: {{ directory: string; id: string }} | null = {json.dumps(resizable_probe)};\n",
         encoding="utf-8",
     )
     entry = folder / "ui-baseline-native.test.ts"
@@ -951,6 +952,7 @@ def main():
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
+    parser.add_argument("--android-resizable-probe", type=Path, help="Local Android Resizable TouchProbe APK")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -958,6 +960,12 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
+    if args.android_resizable_probe is not None and (
+        (args.mode, args.platform, args.device, args.case, args.component)
+        != ("review", "android", "emulator-5554", ["resizable-handle-dragged"], None)
+        or not args.android_resizable_probe.is_file() or args.android_slider_probe is not None
+    ):
+        parser.error("Resizable TouchProbe requires an existing APK and exact Android emulator-5554 review case")
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
         (args.mode, args.platform, args.device, args.case, args.component)
@@ -1069,6 +1077,11 @@ def main():
         passes.append(("repeat", [(case, profile, theme, output / "repeat" / path.name)
                                   for case, profile, theme, path in captures]))
     native_interaction_passes = {}
+    probe = None
+    if args.android_resizable_probe is not None:
+        from android_resizable_probe import ResizableProbe
+
+        probe = ResizableProbe(ROOT, output, args.device, args.android_resizable_probe.resolve())
     for phase, capture_pass in passes:
         interaction_receipt = None
         interaction_states = {case.state for case, _, _, _ in capture_pass} & NATIVE_INTERACTION_STATES
@@ -1097,8 +1110,10 @@ def main():
                             diagnostics.flush()
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
+                        command_runner, resizable_probe = probe.prepare(phase, capture_pass) if probe else (None, None)
                         capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
-                                       trace_android_combobox=trace_android_combobox)
+                                       trace_android_combobox=trace_android_combobox, command_runner=command_runner,
+                                       resizable_probe=resizable_probe)
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")

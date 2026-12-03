@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
+import { cases, clockTime, resizableProbe, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
 import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, measureAndroidResizable, measureAndroidSidebarSheet, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 
 const formCanvas = { width: 384, height: 480 };
@@ -396,7 +396,28 @@ for (const [index, fixture] of cases.entries()) {
         }
         let dragReturned = false;
         try {
-          await app.drag(divider, { x: dx });
+          if (androidResizable && resizableProbe) {
+            const bounds = app.layout(divider);
+            if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0) {
+              throw new Error("Android Resizable TouchProbe requires a visible separator");
+            }
+            const geometry = [viewport.x, viewport.y, viewport.width, viewport.height,
+              bounds.x, bounds.y, bounds.width, bounds.height];
+            if (!geometry.every(Number.isFinite)) throw new Error("Invalid Resizable TouchProbe coordinates");
+            const marker = geometry.map((value) => Math.round(value * 1000)).join("_");
+            await app.screenshot(`${resizableProbe.directory}/${fixture.name}-${marker}.png`);
+            const uri = `asset:/.nsh/ui-resizable-${resizableProbe.id}-${fixture.name}.txt`;
+            let status = "";
+            const deadline = Date.now() + 30000;
+            while (Date.now() < deadline) {
+              status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+              if (status === "injected" || status === "unavailable") break;
+              await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+            if (status !== "injected") throw new Error("Android Resizable TouchProbe did not complete the same-pointer UP");
+          } else {
+            await app.drag(divider, { x: dx });
+          }
           dragReturned = true;
           await app.waitUntil(() => {
             const panel = app.layout(first);
