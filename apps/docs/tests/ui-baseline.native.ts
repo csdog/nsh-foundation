@@ -131,13 +131,28 @@ async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>
         return Boolean(row && port && !row.hidden && !row.clipped && row.width > 0 && row.height > 0
           && row.y >= port.y - 0.5 && row.y + row.height <= port.y + port.height + 0.5);
       };
+      const outsideViewport = (selector: string) => {
+        const row = app.layout(selector);
+        const port = app.layout(viewport);
+        return Boolean(row && port && row.height > 0
+          && (row.y + row.height <= port.y + 0.5 || row.y >= port.y + port.height - 0.5));
+      };
+      const goToStart = async () => {
+        await app.press(start);
+        await app.waitUntil(() => app.accessibility(start)?.pressed === "true"
+          && app.accessibility(lastAnchor)?.pressed === "false"
+          && fullyVisible(first) && outsideViewport(last));
+      };
       await app.waitFor(viewport);
-      await app.waitUntil(() => fullyVisible(last) && !fullyVisible(first));
-      expect(app.accessibility(lastAnchor)?.pressed).toBe("true");
-      await app.press(start);
-      await app.waitUntil(() => app.accessibility(start)?.pressed === "true"
-        && fullyVisible(first) && !fullyVisible(last));
-      expect(app.accessibility(lastAnchor)?.pressed).toBe("false");
+      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true");
+
+      // Select a different mode first so last-anchor is a real state change.
+      await goToStart();
+      await app.press(lastAnchor);
+      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true"
+        && app.accessibility(start)?.pressed === "false"
+        && fullyVisible(last) && outsideViewport(first));
+      await goToStart();
       return;
     }
     case "questionnaire-multiple-selected": {
