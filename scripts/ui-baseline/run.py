@@ -44,6 +44,8 @@ PLATFORMS = tuple(PLAN["platforms"])
 DESKTOP = (1280, 900)
 PHONE = (390, 844)
 FIXED_TIME = datetime(2026, 5, 12, 12, tzinfo=timezone.utc)
+WINDOWS_GLYPH_CASES = ("chart-mobile-series", "trace-disclosure-open")
+WINDOWS_PREBUILD_FILTER = "__nsh_windows_glyph_build_only_no_matching_fixture__"
 
 
 @dataclass(frozen=True)
@@ -411,7 +413,8 @@ def steady_windows_caret():
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None, trace_android_combobox=False):
+                   window_size=None, command_runner=None, trace_android_combobox=False,
+                   prebuild_windows_glyph_host=False):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
     mobile = platform in ("android", "ios")
@@ -452,10 +455,6 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
     command = [bash, "scripts/docs-web.sh", "test", entry.as_posix(), "--target", platform]
     if device:
         command += ["--device", device]
-    if junit is not None:
-        command += ["--junit", str(junit)]
-    if trace_android_mount_states:
-        command.append("--trace")
     environment = os.environ.copy()
     if platform == "linux":
         environment.update(
@@ -465,10 +464,36 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         )
     options = {"cwd": ROOT, "env": environment, "stdout": diagnostics,
                "stderr": subprocess.STDOUT if diagnostics is not None else None}
-    if command_runner is None:
-        subprocess.run(command, check=True, **options)
-    else:
-        command_runner(command, **options)
+    execute = command_runner if command_runner is not None else partial(subprocess.run, check=True)
+    if prebuild_windows_glyph_host:
+        fixture_scope = sorted((case.name, profile, theme) for case, profile, theme, _ in captures)
+        expected_scope = [(case, "desktop", theme) for case in WINDOWS_GLYPH_CASES for theme in ("dark", "light")]
+        if (platform != "windows" or motion or device is not None or junit is None
+                or fixture_scope != expected_scope
+                or any(WINDOWS_PREBUILD_FILTER in fixture["name"] for fixture in fixtures)):
+            raise ValueError("Windows glyph host prebuild requires the exact two-case static review harness")
+        originals = [path for _, _, _, path in captures]
+        if any(path.exists() for path in originals):
+            raise ValueError("Windows glyph host prebuild requires empty fixture output")
+        receipt = Path(junit).with_name("native-windows-prebuild.xml")
+        receipt.unlink(missing_ok=True)
+        if diagnostics is not None:
+            diagnostics.write("[Windows glyph host prebuild · no fixtures]\n")
+            diagnostics.flush()
+        harness = (config.read_bytes(), entry.read_bytes())
+        execute([*command, "--filter", WINDOWS_PREBUILD_FILTER, "--junit", str(receipt)], **options)
+        result = ElementTree.parse(receipt).getroot()
+        counters = dict.fromkeys(("tests", "failures", "errors", "skipped"), "0")
+        if (result.tag != "testsuites" or result.get("name") != "nsh test" or len(result)
+                or any(result.get(key) != value for key, value in counters.items())
+                or any(path.exists() for path in originals)
+                or harness != (config.read_bytes(), entry.read_bytes())):
+            raise ValueError("Windows glyph host prebuild did not prove zero fixtures with an unchanged harness")
+    if junit is not None:
+        command += ["--junit", str(junit)]
+    if trace_android_mount_states:
+        command.append("--trace")
+    execute(command, **options)
 
 
 def compare(reference, actual, destination, *, exact=False):
@@ -948,6 +973,8 @@ def main():
     parser.add_argument("--site", type=Path, default=ROOT / "dist/nsh-foundation")
     parser.add_argument("--device", help="Native Shell iOS simulator or Android serial")
     parser.add_argument("--android-slider-probe", type=Path, help="Managed Android Slider verification probe APK")
+    parser.add_argument("--prebuild-windows-glyph-host", action="store_true",
+                        help="Prebuild the Windows test host before the exact Chart and Trace review pair")
     parser.add_argument("--case", action="append", help="Case name or glob. Repeat to select more cases.")
     parser.add_argument("--component", help="Exact component slug in the platform's coverage plan")
     parser.add_argument("--baselines", type=Path, help="Checkout of csdog/nsh-foundation-baselines")
@@ -955,6 +982,12 @@ def main():
     parser.add_argument("--shadcn-references", type=Path, help="Checkout of csdog/shadcn-baselines for visual review")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Root for this run's platform report")
     args = parser.parse_args()
+    if args.prebuild_windows_glyph_host and (
+        (args.mode, args.platform, args.device, args.component) != ("review", "windows", None, None)
+        or tuple(sorted(args.case or ())) != WINDOWS_GLYPH_CASES
+        or host.system() != "Windows" or not args.baseline_revision
+    ):
+        parser.error("Windows glyph host prebuild requires a pinned Windows review of Chart and Trace only")
     slider_boot = os.environ.get("NSH_SLIDER_BOOT_ID", "")
     if args.android_slider_probe is not None and (
         (args.mode, args.platform, args.device, args.case, args.component)
@@ -1095,7 +1128,8 @@ def main():
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
                     else:
                         capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
-                                       trace_android_combobox=trace_android_combobox)
+                                       trace_android_combobox=trace_android_combobox,
+                                       prebuild_windows_glyph_host=args.prebuild_windows_glyph_host and phase == "actual")
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
