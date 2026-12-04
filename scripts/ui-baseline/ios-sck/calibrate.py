@@ -1,5 +1,6 @@
 """Exercise one original Simulator window capture using a native calibration guest."""
 
+from contextlib import suppress
 from hashlib import sha256
 import json
 import os
@@ -28,6 +29,7 @@ DRAW_CHANNEL = "draw-observation"
 # Leave headroom for optical replay and the unchanged final stock checks after
 # the two bounded post-capture calls. This cannot guarantee host scheduling.
 DRAW_MIN_REMAINING = 15
+DISPLAY_STILL_BUDGET = 8
 
 
 def require(condition, message):
@@ -408,24 +410,54 @@ def draw_observation(budget, folder, documents, directory_fd, udid, nonce, callb
     record_draw_outcome(folder, outcome)
 
 
-def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stock=False, draw_directory_fd=None):
+def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stock=False, draw_directory_fd=None,
+            display_inclusion=False):
     original = folder / "original"
+    require(not display_inclusion or warm_stock, "Display inclusion requires an admitted warm stock Simulator")
+    if display_inclusion:
+        require(not os.path.lexists(original) and not os.path.lexists(documents / "release"),
+                "Display inclusion requires a fresh original archive and guest release")
     nonce_bytes = nonce.encode("ascii")
     budget.wait_for(lambda: read_bounded_file(documents / "ready", len(nonce_bytes)) == nonce_bytes, 20,
                     "Owned native guest did not show its fresh nonce")
     released = False
     recorder_scope = "--warm-stock-calibration" if warm_stock else "--managed-calibration"
+    if display_inclusion:
+        recorder_scope = "--warm-stock-display-inclusion"
+    stderr = folder / "capture.stderr"
     args = [binary, recorder_scope, udid, RUNTIME, str(window["id"]), str(window["pid"]),
             window["title"], nonce, original]
-    with (folder / "capture.stdout").open("xb") as out, (folder / "capture.stderr").open("xb") as err:
+    with (folder / "capture.stdout").open("xb") as out, stderr.open("xb") as err:
         process = subprocess.Popen(args, stdout=out, stderr=err, start_new_session=True)
+        retain_originals = False
+        still_deadline = None
+        stills_matched = False
         try:
             limit = monotonic() + 35
             while monotonic() < limit and process.poll() is None:
                 budget.check()
+                if display_inclusion and not stills_matched:
+                    with stderr.open("rb") as transcript:
+                        stages = transcript.read(4097)
+                    require(len(stages) <= 4096, "Oversize display recorder stage transcript")
+                    if still_deadline is None and b"capture-stage display-admission-start\n" in stages:
+                        still_deadline = monotonic() + DISPLAY_STILL_BUDGET
+                    require(still_deadline is None or monotonic() < still_deadline,
+                            "Native display still admission exceeded its deadline")
+                    stills_matched = (still_deadline is not None
+                                      and b"capture-stage display-admission-matched\n" in stages)
+                    if not stills_matched:
+                        sleep(.015)
+                        continue
                 first = first_frame(original)
                 if first:
+                    if display_inclusion:
+                        from warm_stock import display_inclusion_receipt
+
+                        display_inclusion_receipt(original, window["frame"], first["raw_sha256"])
                     guest_grid, window_grid = guides(original, nonce)
+                    if display_inclusion:
+                        require(process.poll() is None, "Display recorder exited before the guest could start")
                     write_json(folder / "release.json", {
                         "nonce": nonce, "udid": udid, "window_id": window["id"],
                         "ready_frame_sha256": first["raw_sha256"], "guest_grid": guest_grid,
@@ -448,8 +480,20 @@ def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stoc
             budget.wait_for(receipt_arrived, 2, "No original native guest frame callback receipt")
             with (folder / GUEST_RECEIPT).open("xb") as receipt:
                 receipt.write(payload)
+            retain_originals = True
         finally:
-            stop(process)
+            try:
+                stop(process)
+            finally:
+                if display_inclusion and not retain_originals:
+                    with suppress(FileNotFoundError):
+                        directory = os.open(original, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
+                        try:
+                            for name in ("frames.bgra", "frames.jsonl"):
+                                with suppress(FileNotFoundError):
+                                    os.unlink(name, dir_fd=directory)
+                        finally:
+                            os.close(directory)
     if draw_directory_fd is not None:
         if budget.deadline - monotonic() >= DRAW_MIN_REMAINING:
             draw_observation(budget, folder, documents, draw_directory_fd, udid, nonce, payload)

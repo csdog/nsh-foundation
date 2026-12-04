@@ -34,8 +34,9 @@ struct Request {
     let output: URL
     let managed: Bool
     let warmStock: Bool
+    let displayInclusion: Bool
 
-    init(_ args: [String], managed: Bool = false, warmStock: Bool = false) throws {
+    init(_ args: [String], managed: Bool = false, warmStock: Bool = false, displayInclusion: Bool = false) throws {
         let usage = "CaptureSimulator UUID RUNTIME WINDOW_ID SIMULATOR_PID EXACT_TITLE NONCE OUTPUT_DIR"
         try require(args.count == 7, usage)
         guard let uuid = UUID(uuidString: args[0]),
@@ -54,6 +55,8 @@ struct Request {
         self.run = args[5]
         self.managed = managed || warmStock
         self.warmStock = warmStock
+        try require(!displayInclusion || warmStock, "Display inclusion requires a warm stock calibration")
+        self.displayInclusion = displayInclusion
         self.output = URL(fileURLWithPath: args[6], isDirectory: true).standardizedFileURL
     }
 }
@@ -144,14 +147,125 @@ func proveSimulator(_ request: Request, stage: String) throws -> String {
 }
 
 @MainActor
-func findWindow(_ request: Request) async throws -> SCWindow {
+func findWindow(_ request: Request) async throws -> (SCWindow, [SCDisplay]) {
     let inventory = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
     let matches = inventory.windows.filter {
         $0.windowID == request.windowID && $0.owningApplication?.processID == request.pid
             && $0.owningApplication?.bundleIdentifier == simulatorBundle && $0.title == request.title
     }
     try require(matches.count == 1, "No unique on-screen Simulator window matches the explicit identity")
-    return matches[0]
+    return (matches[0], request.displayInclusion ? inventory.displays : [])
+}
+
+func copyOriginalBGRA(_ image: CVPixelBuffer, width: Int, height: Int) throws -> Data {
+    let rowBytes = width * 4
+    let stride = CVPixelBufferGetBytesPerRow(image)
+    try require(CVPixelBufferGetWidth(image) == width && CVPixelBufferGetHeight(image) == height
+                && stride >= rowBytes && CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA
+                && !CVPixelBufferIsPlanar(image), "The source buffer changed extent or was not packed BGRA")
+    var copy = Data(count: rowBytes * height)
+    try require(CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess,
+                "Could not lock original BGRA pixels")
+    defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+    guard let source = CVPixelBufferGetBaseAddress(image) else {
+        throw CaptureError(message: "Complete frame has no readable source pixels")
+    }
+    try copy.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+        guard let target = bytes.baseAddress else {
+            throw CaptureError(message: "Missing owned frame storage")
+        }
+        for y in 0..<height {
+            target.advanced(by: y * rowBytes)
+                .copyMemory(from: source.advanced(by: y * stride), byteCount: rowBytes)
+        }
+    }
+    return copy
+}
+
+struct DisplayInclusion {
+    static let width = 300
+    static let height = 668
+    // The configuration's backgroundColor property does not own this reference.
+    private static let clear = CGColor(red: 0, green: 0, blue: 0, alpha: 0)
+
+    let id: CGDirectDisplayID
+    let bounds: CGRect
+    let source: CGRect
+    let reference: Data
+
+    @MainActor
+    static func mainDisplay(_ displays: [SCDisplay], source: CGRect) throws -> SCDisplay {
+        let main = CGMainDisplayID()
+        guard displays.count == 1, let display = displays.first, display.displayID == main else {
+            throw CaptureError(message: "Expected a single main display for the stock window")
+        }
+        let bounds = CGDisplayBounds(main)
+        try require(main != 0 && bounds == display.frame && bounds.origin == .zero
+                    && bounds.width == CGFloat(CGDisplayPixelsWide(main))
+                    && bounds.height == CGFloat(CGDisplayPixelsHigh(main))
+                    && box(source).allSatisfy({ $0.isFinite && $0.rounded() == $0 })
+                    && source.width == CGFloat(width) && source.height == CGFloat(height)
+                    && bounds.contains(source), "The whole window is not an integral native 1x display source")
+        return display
+    }
+
+    @MainActor
+    static func admit(_ window: SCWindow, _ displays: [SCDisplay], _ windowFilter: SCContentFilter,
+                      _ windowConfig: SCStreamConfiguration, _ output: URL) async throws
+        -> (DisplayInclusion, SCContentFilter, SCStreamConfiguration) {
+        let source = window.frame
+        let display = try mainDisplay(displays, source: source)
+        try require(windowFilter.contentRect == source && windowFilter.pointPixelScale == 1,
+                    "The independent window does not expose the whole 1x source")
+        let filter = SCContentFilter(display: display, including: [window])
+        filter.includeMenuBar = false
+        try require(filter.pointPixelScale == 1, "The display filter does not expose native 1x pixels")
+
+        let config = CaptureSimulator.configuration(width: width, height: height)
+        config.sourceRect = source // Display-local points, with the proved zero origin.
+        config.shouldBeOpaque = false
+        config.backgroundColor = clear
+        config.includeChildWindows = false
+        config.showMouseClicks = false
+
+        CaptureSimulator.captureStage("display-admission-start")
+        let independent = try await still(windowFilter, windowConfig)
+        let included = try await still(filter, config)
+        try require(independent == included, "Display source differs from the entire independent window BGRA")
+        let corners = [3, width * 4 - 1, (height - 1) * width * 4 + 3, independent.count - 1]
+        try require(corners.allSatisfy { independent[$0] == 0 },
+                    "The independent window has no transparent exterior")
+        let admission = DisplayInclusion(id: display.displayID, bounds: display.frame, source: source,
+                                         reference: independent)
+        let proof: [String: Any] = ["mode": "main-display-inclusion", "display_id": admission.id,
+                                    "display_bounds_points": box(admission.bounds), "source_rect_points": box(source),
+                                    "point_pixel_scale": 1, "independent_sha256": digest(independent),
+                                    "included_sha256": digest(included)]
+        try JSONSerialization.data(withJSONObject: proof, options: .sortedKeys)
+            .write(to: output.appendingPathComponent("display-inclusion-admission.json"), options: .withoutOverwriting)
+        CaptureSimulator.captureStage("display-admission-matched")
+        return (admission, filter, config)
+    }
+
+    @MainActor
+    private static func still(_ filter: SCContentFilter, _ config: SCStreamConfiguration) async throws -> Data {
+        let sample = try await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config)
+        guard CMSampleBufferIsValid(sample), let image = CMSampleBufferGetImageBuffer(sample) else {
+            throw CaptureError(message: "Display admission did not return an original BGRA sample")
+        }
+        return try copyOriginalBGRA(image, width: width, height: height)
+    }
+
+    func matchesAlpha(_ frame: Data) -> Bool {
+        frame.withUnsafeBytes { (actual: UnsafeRawBufferPointer) in
+            reference.withUnsafeBytes { (expected: UnsafeRawBufferPointer) in
+                for index in stride(from: 3, to: expected.count, by: 4) where actual[index] != expected[index] {
+                    return false
+                }
+                return true
+            }
+        }
+    }
 }
 
 final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
@@ -165,6 +279,7 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private let rows: FileHandle
     private let expectedWidth: Int
     private let expectedHeight: Int
+    private let display: DisplayInclusion?
     private var index = 0
     private var admittedBytes = 0
     private var archivedFrames = 0
@@ -172,7 +287,7 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var pending: [Sample] = []
     private var failure: String?
 
-    init(output: URL, width: Int, height: Int) throws {
+    init(output: URL, width: Int, height: Int, display: DisplayInclusion?) throws {
         let pixelPath = output.appendingPathComponent("frames.bgra")
         let rowPath = output.appendingPathComponent("frames.jsonl")
         try Data().write(to: pixelPath, options: .withoutOverwriting)
@@ -181,32 +296,13 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         self.rows = try FileHandle(forWritingTo: rowPath)
         self.expectedWidth = width
         self.expectedHeight = height
+        self.display = display
         super.init()
     }
 
     private func invalidAttachment(_ field: String, _ value: Any?) -> CaptureError {
         let typeName = value.map { String(reflecting: type(of: $0)) } ?? "missing"
         return CaptureError(message: "Invalid original frame attachment \(field) (type: \(typeName))")
-    }
-
-    private func copyPixels(_ image: CVPixelBuffer, rowBytes: Int, height: Int, stride: Int) throws -> Data {
-        var copy = Data(count: rowBytes * height)
-        try require(CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess,
-                    "Could not lock original BGRA pixels")
-        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
-        guard let source = CVPixelBufferGetBaseAddress(image) else {
-            throw CaptureError(message: "Complete frame has no readable source pixels")
-        }
-        try copy.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
-            guard let target = bytes.baseAddress else {
-                throw CaptureError(message: "Missing owned frame storage")
-            }
-            for y in 0..<height {
-                target.advanced(by: y * rowBytes)
-                    .copyMemory(from: source.advanced(by: y * stride), byteCount: rowBytes)
-            }
-        }
-        return copy
     }
 
     private func archivePending() throws {
@@ -278,12 +374,20 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                 let width = CVPixelBufferGetWidth(image)
                 let height = CVPixelBufferGetHeight(image)
                 let stride = CVPixelBufferGetBytesPerRow(image)
-                try require(width == expectedWidth && height == expectedHeight && stride >= width * 4
-                            && CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA
-                            && !CVPixelBufferIsPlanar(image), "The source buffer changed extent or was not packed BGRA")
-                let count = width * height * 4
+                let count = expectedWidth * expectedHeight * 4
                 try require(count <= byteLimit - admittedBytes, "Original pixel archive reached its byte limit")
-                frame = try copyPixels(image, rowBytes: width * 4, height: height, stride: stride)
+                let original = try copyOriginalBGRA(image, width: expectedWidth, height: expectedHeight)
+                if let display {
+                    let fullOutput = CGRect(origin: .zero, size: display.source.size)
+                    try require(rect == fullOutput && scale.doubleValue == 1 && contentScale.doubleValue == 1,
+                                "Original display frame does not retain the full native output geometry")
+                    if archivedFrames == 0 {
+                        try require(original == display.reference, "First display frame differs from the admitted BGRA stills")
+                    } else {
+                        try require(display.matchesAlpha(original), "Original display frame changed the admitted window alpha")
+                    }
+                }
+                frame = original
                 admittedBytes += count
                 row["geometry"] = ["content_rect": box(rect), "content_scale": contentScale.doubleValue,
                                    "scale_factor": scale.doubleValue, "width": width, "height": height,
@@ -369,6 +473,8 @@ struct CaptureSimulator {
             let args = Array(CommandLine.arguments.dropFirst())
             if args == ["--simulator-windows"] {
                 try await simulatorWindows()
+            } else if args.first == "--warm-stock-display-inclusion" {
+                try await capture(Request(Array(args.dropFirst()), warmStock: true, displayInclusion: true))
             } else if args.first == "--warm-stock-calibration" {
                 try await capture(Request(Array(args.dropFirst()), warmStock: true))
             } else if args.first == "--managed-calibration" {
@@ -388,6 +494,19 @@ struct CaptureSimulator {
     }
 
     @MainActor
+    static func configuration(width: Int, height: Int) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        config.width = width
+        config.height = height
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.minimumFrameInterval = .zero
+        config.queueDepth = 5
+        config.showsCursor = false
+        config.capturesAudio = false
+        return config
+    }
+
+    @MainActor
     static func capture(_ request: Request) async throws {
         try require(CGPreflightScreenCaptureAccess(), "Screen Recording permission is not already available")
         try require(!FileManager.default.fileExists(atPath: request.output.path), "Select a fresh archive path")
@@ -398,7 +517,7 @@ struct CaptureSimulator {
         // Permission preflight and window enumeration can succeed before this CLI initializes CoreGraphics.
         try require(CGMainDisplayID() != 0, "No main display for the existing window session")
         captureStage("window-lookup")
-        let window = try await findWindow(request)
+        let (window, displays) = try await findWindow(request)
         captureStage("window-filter")
         let filter = SCContentFilter(desktopIndependentWindow: window)
         captureStage("window-scale")
@@ -421,16 +540,15 @@ struct CaptureSimulator {
         var timebase = mach_timebase_info_data_t()
         try require(mach_timebase_info(&timebase) == KERN_SUCCESS && timebase.numer > 0 && timebase.denom > 0,
                     "Cannot establish the host Mach clock scale")
-        let config = SCStreamConfiguration()
-        config.width = width
-        config.height = height
-        config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.minimumFrameInterval = .zero
-        config.queueDepth = 5
-        config.showsCursor = false
-        config.capturesAudio = false
-        let recorder = try OriginalFrames(output: request.output, width: width, height: height)
-        let stream = SCStream(filter: filter, configuration: config, delegate: recorder)
+        let config = configuration(width: width, height: height)
+        let inclusion: (DisplayInclusion, SCContentFilter, SCStreamConfiguration)?
+        if request.displayInclusion {
+            inclusion = try await DisplayInclusion.admit(window, displays, filter, config, request.output)
+        } else {
+            inclusion = nil
+        }
+        let recorder = try OriginalFrames(output: request.output, width: width, height: height, display: inclusion?.0)
+        let stream = SCStream(filter: inclusion?.1 ?? filter, configuration: inclusion?.2 ?? config, delegate: recorder)
         try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: recorder.queue)
         var runError: String?
         var began = false
@@ -440,7 +558,9 @@ struct CaptureSimulator {
             try await stream.startCapture()
             began = true
             captureStage("stream-started")
-            FileHandle.standardOutput.write(Data("READY — start the already visible calibration now.\n".utf8))
+            if !request.displayInclusion {
+                FileHandle.standardOutput.write(Data("READY — start the already visible calibration now.\n".utf8))
+            }
             try await Task.sleep(nanoseconds: request.managed ? 1_700_000_000 : 5_000_000_000)
             try await stream.stopCapture()
             began = false
@@ -454,17 +574,25 @@ struct CaptureSimulator {
         let summary = recorder.completeCapture()
         do {
             captureStage("final-window")
-            let final = try await findWindow(request)
+            let (final, finalDisplays) = try await findWindow(request)
             let finalFilter = SCContentFilter(desktopIndependentWindow: final)
             let finalHome = try proveSimulator(request, stage: "after")
             try require(final.frame == window.frame && finalFilter.contentRect == extent
                         && finalFilter.pointPixelScale == filter.pointPixelScale && finalHome == home,
                         "Simulator window geometry or guest ownership changed during capture")
+            if let (admission, _, _) = inclusion {
+                let display = try DisplayInclusion.mainDisplay(finalDisplays, source: final.frame)
+                try require(display.displayID == admission.id && display.frame == admission.bounds,
+                            "The admitted main display changed during capture")
+            }
         } catch { runError = runError ?? error.localizedDescription }
         var manifest = summary
         manifest["schema"] = 1
         if request.managed {
             manifest["ownership"] = request.warmStock ? "warm-stock" : "managed-direct-local"
+        }
+        if request.displayInclusion {
+            manifest["capture_mode"] = "main-display-inclusion"
         }
         manifest["run"] = request.run
         manifest["udid"] = request.udid

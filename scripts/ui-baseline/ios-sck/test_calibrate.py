@@ -21,6 +21,63 @@ from preflight import inspect
 
 
 class CalibrationWorkflow(unittest.TestCase):
+    def test_display_stills_timeout_or_digest_mismatch_cannot_release_guest(self):
+        for bad in ("stalled", "digest", "recorder"):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                documents = folder / "Documents"
+                documents.mkdir()
+                (documents / "ready").write_text("123456ab")
+                original = folder / "original"
+                frame = [362, 29, 300, 668]
+                first = {"raw_sha256": "a" * 64}
+                admission = {
+                    "mode": "main-display-inclusion", "display_id": 1, "display_bounds_points": [0, 0, 1024, 768],
+                    "source_rect_points": frame, "point_pixel_scale": 1, "independent_sha256": "a" * 64,
+                    "included_sha256": "b" * 64 if bad == "digest" else first["raw_sha256"],
+                }
+
+                def start(args, *, stdout, stderr, start_new_session):
+                    self.assertEqual(args[1], "--warm-stock-display-inclusion")
+                    self.assertTrue(start_new_session)
+                    original.mkdir()
+                    for name in ("frames.bgra", "frames.jsonl"):
+                        (original / name).write_bytes(b"provisional original")
+                    (original / "display-inclusion-admission.json").write_text(json.dumps(admission))
+                    stderr.write(b"capture-stage display-admission-start\n")
+                    if bad != "stalled":
+                        stderr.write(b"capture-stage display-admission-matched\n")
+                    stderr.flush()
+                    return Mock(poll=Mock(return_value=None))
+
+                budget = Mock(wait_for_exit=Mock(return_value=1))
+                message = {"stalled": "still admission exceeded", "digest": "does not match the first",
+                           "recorder": "did not finish successfully"}[bad]
+                with patch("calibrate.subprocess.Popen", side_effect=start), patch("calibrate.stop"), (
+                    patch("calibrate.first_frame", return_value=first)
+                ), patch("calibrate.guides", return_value=((), ())), patch("calibrate.release_guest") as release, (
+                    patch("calibrate.monotonic", side_effect=iter((0, 1, 1, 1, 11, 11)))
+                ), self.assertRaisesRegex(RuntimeError, message):
+                    capture(budget, folder, "/capture", "udid", "123456ab", {"id": 1, "pid": 2, "title": "iPhone",
+                                                                          "frame": frame}, documents,
+                            warm_stock=True, display_inclusion=True)
+                self.assertEqual(release.call_count, int(bad == "recorder"))
+                self.assertFalse((original / "frames.bgra").exists())
+                self.assertFalse((original / "frames.jsonl").exists())
+
+    def test_display_never_touches_prior_originals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            original = folder / "original"
+            original.mkdir()
+            raw = original / "frames.bgra"
+            raw.write_bytes(b"prior original")
+            with patch("calibrate.subprocess.Popen") as spawn, self.assertRaisesRegex(RuntimeError, "fresh original"):
+                capture(Mock(), folder, "/recorder", "udid", "123456ab", {}, folder,
+                        warm_stock=True, display_inclusion=True)
+            spawn.assert_not_called()
+            self.assertEqual(raw.read_bytes(), b"prior original")
+
     def test_post_capture_draw_observation_binds_unchanged_callbacks_and_exact_pid(self):
         nonce = "123456ab"
         callback_original = b'{"original-guest-receipt":true}'

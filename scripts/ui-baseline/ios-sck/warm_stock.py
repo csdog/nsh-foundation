@@ -25,6 +25,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 NUMBER = re.compile(r"[1-9][0-9]*")
 EMPTY_GUI = {"applications": [], "windows": []}
 WARM_REF = "refs/heads/diagnostic-ios-sck-stock-warm"
+DISPLAY_INCLUSION = "main-display-inclusion"
 SELECTED = "workflow-device-selected"
 CANONICAL = "workflow-device-canonical"
 VERDICT = "workflow-canonical-verdict.json"
@@ -197,6 +198,21 @@ def warm_guest_callbacks(folder, nonce, supplied_path=None):
     return payload
 
 
+def display_inclusion_receipt(folder, window_frame, first_sha):
+    receipt = json.loads(original(folder, "display-inclusion-admission.json", 4096))
+    bounds, source = receipt["display_bounds_points"], receipt["source_rect_points"]
+    require(receipt["mode"] == DISPLAY_INCLUSION and type(receipt["display_id"]) is int and receipt["display_id"] > 0
+            and type(receipt["point_pixel_scale"]) is int and receipt["point_pixel_scale"] == 1
+            and len(bounds) == len(source) == 4
+            and all(type(v) in (int, float) and 0 <= v < 2**31 and v % 1 == 0 for v in bounds + source)
+            and bounds[:2] == [0, 0] and source == window_frame and source[2:] == [300, 668]
+            and all(0 <= offset and offset + size <= limit for offset, size, limit in
+                    zip(source[:2], source[2:], bounds[2:])),
+            "Archived display admission does not describe the whole native main-display window")
+    require(DIGEST.fullmatch(first_sha) and receipt["independent_sha256"] == receipt["included_sha256"] == first_sha,
+            "Archived display admission does not match the first original full BGRA frame")
+
+
 def verify_warm_capture(folder, manifest):
     root = folder.parent
     session = json.loads(original(root, "warm-stock-session.json"))
@@ -204,6 +220,8 @@ def verify_warm_capture(folder, manifest):
     udid, home = ready["uuid"], ready["home"]
     pre = session["window"]
     nonce = manifest["run"]
+    require(session.get("capture_mode") == manifest.get("capture_mode") in (None, DISPLAY_INCLUSION),
+            "The archived warm capture source does not match the admitted mode")
     require(session["uuid"] == manifest["udid"] == udid and manifest["runtime"] == RUNTIME
             and manifest["guest_home"] == home and manifest["title"] == DEVICE
             and manifest["window_id"] == pre["id"] and manifest["owner_pid"] == pre["pid"]
@@ -230,7 +248,7 @@ def verify_warm_capture(folder, manifest):
                 "The selected stock boot changed during the original capture")
 
 
-def adopt_stock(folder, binary, build, budget, primary, upload):
+def adopt_stock(folder, binary, build, budget, primary, upload, *, display_inclusion=False):
     info, files = primary_proof(primary, upload)
     saved = folder / "canonical"
     saved.mkdir()
@@ -257,7 +275,10 @@ def adopt_stock(folder, binary, build, budget, primary, upload):
     require(stock_window(budget, folder, binary, "stock-window-install", app) == window,
             "The visible stock Simulator window changed before installation")
     stock_boot(info, folder, "install")
-    write_json(folder / "warm-stock-session.json", {"upload": upload, "window": window, "uuid": udid, "bundle": bundle})
+    session = {"upload": upload, "window": window, "uuid": udid, "bundle": bundle}
+    if display_inclusion:
+        session["capture_mode"] = DISPLAY_INCLUSION
+    write_json(folder / "warm-stock-session.json", session)
     documents = None
     draw_directory_fd = None
     try:
@@ -266,7 +287,7 @@ def adopt_stock(folder, binary, build, budget, primary, upload):
         launch_guest(budget, folder, udid, home, guest, nonce, bundle=bundle, documents=documents,
                      observe_draws=draw_directory_fd is not None)
         proof = capture(budget, folder, binary, udid, nonce, window, documents,
-                        warm_stock=True, draw_directory_fd=draw_directory_fd)
+                        warm_stock=True, draw_directory_fd=draw_directory_fd, display_inclusion=display_inclusion)
         require(stock_window(budget, folder, binary, "stock-window-after", app) == window,
                 "The stock Simulator window changed after capture")
         stock_boot(info, folder, "after")
@@ -293,6 +314,7 @@ def main():
     parser.add_argument("--source", required=True)
     parser.add_argument("--baseline", required=True)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--main-display-inclusion", action="store_true")
     args = parser.parse_args()
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REPOSITORY") == "csdog/nsh-foundation"
             and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("GITHUB_REF") == WARM_REF,
@@ -313,7 +335,8 @@ def main():
     def runner(folder, binary):
         def procedure(folder, binary, build, budget):
             try:
-                return adopt_stock(folder, binary, build, budget, primary, upload)
+                return adopt_stock(folder, binary, build, budget, primary, upload,
+                                   display_inclusion=args.main_display_inclusion)
             except (KeyError, TypeError) as error:
                 raise RuntimeError(f"Incomplete warm Simulator evidence: {error}") from error
 

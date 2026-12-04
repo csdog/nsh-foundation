@@ -161,9 +161,12 @@ def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, g
     require(re.fullmatch("[0-9a-f]{8}", nonce), "An eight-digit lowercase nonce is required")
     manifest = json.loads((folder / "capture.json").read_bytes())
     guest_payload = None
+    display_mode = manifest.get("capture_mode") is not None
+    require(not display_mode or manifest.get("ownership") == "warm-stock", "Display source requires warm stock ownership")
     if manifest.get("ownership") == "warm-stock":
-        from warm_stock import warm_guest_callbacks
+        from warm_stock import DISPLAY_INCLUSION, display_inclusion_receipt, warm_guest_callbacks
 
+        require(not display_mode or manifest["capture_mode"] == DISPLAY_INCLUSION, "Unexpected warm capture source")
         guest_payload = warm_guest_callbacks(folder, nonce, guest_receipt)
     verify_identity(folder, manifest, udid, window_id, owner_pid, nonce)
     anchor = folder / "guest-anchor.png"
@@ -197,6 +200,7 @@ def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, g
     require(0 < len(rows) == manifest["callbacks"] <= MAX_CALLBACKS, "The callback transcript is incomplete")
 
     geometry = None
+    display_alpha = None
     decoded = []
     previous_arrival = start - 1
     previous_pts = None
@@ -231,6 +235,17 @@ def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, g
                     and raw.tell() + size <= MAX_BYTES, "The raw frame range is invalid")
             frame = raw.read(size)
             require(len(frame) == size and row["raw_sha256"] == sha256(frame).hexdigest(), "Raw frame pixels changed")
+            if display_mode:
+                require(rect == [0, 0, 300, 668] and current["content_scale"] == current["scale_factor"] == scale == 1
+                        and extent == (300, 668) and window_rect == manifest["window_frame_points"],
+                        "Original display geometry does not retain the whole native window")
+                alpha = frame[3::4]
+                if display_alpha is None:
+                    display_inclusion_receipt(folder, window_rect, row["raw_sha256"])
+                    require(all(alpha[index] == 0 for index in (0, width - 1, (height - 1) * width, len(alpha) - 1)),
+                            "The admitted window has no transparent exterior")
+                    display_alpha = alpha
+                require(alpha == display_alpha, "Original display frame changed the admitted window alpha")
 
             def rgb_at(x, y):
                 begin = (y * width + x) * 4
@@ -269,6 +284,8 @@ def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, g
         "all_complete_frames": [[ordinal, index, str(pts), str(display)] for ordinal, index, pts, display in decoded],
         "consecutive_interval": [best[0][0], best[-1][0]],
     }
+    if display_mode:
+        proof["capture_mode"] = manifest["capture_mode"]
     if guest_payload is None and guest_receipt is not None:
         guest_payload = guest_receipt.read_bytes()
     if guest_payload is not None:
