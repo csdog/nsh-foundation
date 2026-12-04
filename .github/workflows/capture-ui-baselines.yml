@@ -461,7 +461,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: csdog/nsh-foundation
-          ref: 9ee78bcc14b756f0d300a87823bfb9f4b6bbf008
+          ref: 8b4eddf99557d96874d0d7f3352fbe36e2309443
           path: ios-sck-diagnostic
           persist-credentials: false
       - name: Record a clean desktop before the diagnostic native fixture
@@ -471,8 +471,8 @@ jobs:
         timeout-minutes: 3
         shell: bash
         run: |
-          test "$(git -C ios-sck-diagnostic rev-parse HEAD)" = 9ee78bcc14b756f0d300a87823bfb9f4b6bbf008
-          test "$(git -C ios-sck-diagnostic rev-parse 'HEAD^{tree}')" = e78d54f0ed6f6bf33df623fa0152f56b34313558
+          test "$(git -C ios-sck-diagnostic rev-parse HEAD)" = 8b4eddf99557d96874d0d7f3352fbe36e2309443
+          test "$(git -C ios-sck-diagnostic rev-parse 'HEAD^{tree}')" = 42b099b3320b2f8d7c81053ff3b5c4343d081ca1
           selected=source/target/ui-baseline/ios/workflow-device-selected.json
           python -B -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["state"] == 1 else 1)' "$selected"
           scratch="$(mktemp -d "$RUNNER_TEMP/ios-sck-preflight.XXXXXX")"
@@ -887,8 +887,8 @@ jobs:
               printf '%s\n' '{"status":"unverified","detail":"Insufficient time remaining after the native fixture upload"}' > "$out/outcome.json"
               exit 0
             fi
-            test "$(git -C ios-sck-diagnostic rev-parse HEAD)" = 9ee78bcc14b756f0d300a87823bfb9f4b6bbf008
-            test "$(git -C ios-sck-diagnostic rev-parse 'HEAD^{tree}')" = e78d54f0ed6f6bf33df623fa0152f56b34313558
+            test "$(git -C ios-sck-diagnostic rev-parse HEAD)" = 8b4eddf99557d96874d0d7f3352fbe36e2309443
+            test "$(git -C ios-sck-diagnostic rev-parse 'HEAD^{tree}')" = 42b099b3320b2f8d7c81053ff3b5c4343d081ca1
             python -B ios-sck-diagnostic/scripts/ui-baseline/ios-sck/warm_stock.py \
               --canonical source/target/ui-baseline/ios --source "$SOURCE" --baseline "$APPROVED" \
               --artifact-id "$ARTIFACT_ID" --artifact-sha256 "${ARTIFACT_SHA#sha256:}" --output "$out/run" --main-display-inclusion
