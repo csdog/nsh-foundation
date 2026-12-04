@@ -8,6 +8,7 @@ import plistlib
 import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event
+from time import monotonic
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -15,7 +16,7 @@ from zipfile import ZipFile
 from PIL import Image, ImageDraw
 
 import native_capability as capability
-from native_tools import TIMELINE
+from native_tools import CLEANUP, TIMELINE
 from warm_stock import PRIMARY_FILES, adopt_stock, primary_input
 
 
@@ -65,7 +66,7 @@ def stage(folder):
     write(folder, "cli-version.stdout", b"nsh 0.7.0 (3f8ecd8)\n")
     write(folder, "native-invocation.json", {
         "cwd": "/private/tmp/probe/project", "runtime": "/private/tmp/probe/tools/runtime", "exit": 0,
-        "status": "finished", "tmpdir": "/private/tmp/probe/native-tmp",
+        "status": "finished", "tmpdir": "/private/tmp/probe/native-tmp", "deadline_s": 320,
         "argv": ["/private/tmp/probe/tools/bin/nsh", "test", "Probe.test.ts", "--target", "ios",
                  "--device", UUID, "--junit", "/proof/native.junit.xml"],
     })
@@ -78,6 +79,9 @@ def stage(folder):
         timeline.extend((dict(row, status="started", host_ns=index * 2),
                          dict(row, status="finished", host_ns=index * 2 + 1, exit=0)))
     write(folder, TIMELINE, ("\n".join(json.dumps(row) for row in timeline) + "\n").encode())
+    write(folder, CLEANUP, {"status": "group-signals-complete", "supervisor_exit": -15,
+                            "signals": [{"target": "group", "signal": "SIGTERM", "status": "sent"},
+                                        {"target": "group", "signal": "SIGKILL", "status": "sent"}]})
     with Image.new("RGB", (1320, 2868), "#193958") as screenshot:
         ImageDraw.Draw(screenshot).rectangle((360, 1254, 959, 1613), fill="#e42da4")
         screenshot.save(folder / "native.png")
@@ -124,22 +128,41 @@ class CapabilityTest(unittest.TestCase):
             primary_input(self.folder, UPLOAD)
 
     def test_native_timeout_keeps_only_the_scoped_early_receipts(self):
+        def timed_out(*_args, record_outcome, record_cleanup):
+            record_outcome(None, "timed-out")
+            record_cleanup({"status": "unverified"})
+            return None, "timed-out"
+
         with TemporaryDirectory() as path:
             root = Path(path)
             folder, work = root / "output", root / "project"
             folder.mkdir()
             work.mkdir()
             cli = root / "tools/bin/nsh"
-            with patch("native_capability.run_cli", return_value=(None, "timed-out")) as run:
-                with self.assertRaisesRegex(RuntimeError, "240-second process deadline"):
-                    capability.native_test(folder, work, cli, UUID, Path(XCODE))
+            budget = capability.RunBudget(Event(), acquisition=390)
+            with patch("native_capability.run_cli", side_effect=timed_out) as run:
+                with self.assertRaisesRegex(RuntimeError, "330-second process deadline"):
+                    capability.native_test(folder, work, cli, UUID, Path(XCODE), budget)
             args, cwd, env, timeout = run.call_args.args
-            self.assertEqual((args[0], cwd, timeout), (str(cli), work, 240))
+            self.assertEqual((args[0], cwd, timeout), (str(cli), work, 330))
             self.assertEqual(env["NSH_STOCK_OWNED_UUID"], UUID)
             self.assertEqual((env["TMPDIR"], env["NSH_STOCK_DEVELOPER_DIR"]), (str(root / "native-tmp"), XCODE))
-            self.assertEqual(set(item.name for item in folder.iterdir()), {TIMELINE, "native-invocation.json"})
+            self.assertEqual(set(item.name for item in folder.iterdir()), {TIMELINE, CLEANUP, "native-invocation.json"})
             invocation = json.loads((folder / "native-invocation.json").read_text())
             self.assertEqual((invocation["status"], invocation["exit"]), ("timed-out", None))
+
+    def test_native_budget_and_cleanup_fail_closed(self):
+        budget = capability.RunBudget(Event(), acquisition=390)
+        self.assertEqual(capability.native_timeout(budget), 330)
+        budget.deadline = monotonic() + 350.5
+        self.assertEqual(capability.native_timeout(budget), 315)
+        budget.deadline = monotonic() + 339
+        with self.assertRaisesRegex(RuntimeError, "Insufficient time"):
+            capability.native_timeout(budget)
+        write(self.folder, CLEANUP, {"status": "unverified", "supervisor_exit": -15, "signals": []})
+        seal(self.folder)
+        with self.assertRaisesRegex(RuntimeError, "process-group cleanup receipt"):
+            primary_input(self.folder, UPLOAD)
 
     def test_different_native_case_or_uuid_does_not_pass(self):
         write(self.folder, "native.junit.xml", JUNIT.replace(b"stock native simulator capability", b"passed generic test"))

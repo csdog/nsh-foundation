@@ -1,5 +1,6 @@
 """Exercise private stock tool receipts without executing macOS tools."""
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -134,6 +135,27 @@ class NativeToolsTest(unittest.TestCase):
         self.assertEqual({sig: signal.getsignal(sig) for sig in original_handlers}, original_handlers)
         sleep(1.6)
         self.assertFalse(escaped.exists())
+
+    def test_group_denial_does_not_mask_primary_timeout(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        receipts = []
+
+        def deny(_pid, _sig):
+            self.assertEqual(receipts, [("outcome", None, "timed-out")])
+            raise PermissionError(errno.EPERM, "denied")
+
+        with patch("native_tools.os.killpg", side_effect=deny):
+            result = run_cli([sys.executable, "-c", "import time; time.sleep(.25)"], folder, os.environ, .05,
+                             record_outcome=lambda code, status: receipts.append(("outcome", code, status)),
+                             record_cleanup=lambda receipt: receipts.append(("cleanup", receipt)))
+        self.assertEqual(result, (None, "timed-out"))
+        cleanup = receipts[1][1]
+        self.assertEqual(cleanup["status"], "unverified")
+        self.assertEqual(cleanup["supervisor_exit"], -signal.SIGTERM)
+        self.assertEqual(cleanup["signals"], [
+            {"target": "group", "signal": "SIGTERM", "status": "denied", "errno": errno.EPERM},
+            {"target": "supervisor", "signal": "SIGTERM", "status": "sent"},
+        ])
 
 
 if __name__ == "__main__":

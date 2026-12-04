@@ -15,6 +15,7 @@ from time import monotonic, monotonic_ns, sleep
 TOOLS = {"open": "/usr/bin/open", "codesign": "/usr/bin/codesign", "xcrun": "/usr/bin/xcrun"}
 HOST = "com.longbridge.nsh.host"
 TIMELINE = "native-tool-timeline.jsonl"
+CLEANUP = "native-process-cleanup.json"
 MAX_TIMELINE = 16_384
 DEV_SERVER = re.compile(r"ws://127\.0\.0\.1:([1-9][0-9]{0,4})/ws")
 DEADLINES = {
@@ -117,17 +118,48 @@ def run_tool(executable, tool, arguments, stage, timeline, timeout, *, env=None)
 
 def stop_owned_group(process):
     # Do not reap the private session leader until after signalling the whole group.
-    for sig in (signal.SIGTERM, signal.SIGKILL):
+    actions = []
+
+    def send(target, sig, request):
+        row = {"target": target, "signal": sig.name}
         try:
-            os.killpg(process.pid, sig)
+            request()
+            row["status"] = "sent"
         except ProcessLookupError:
+            row["status"] = "absent"
+        except OSError as error:
+            row.update(status="denied" if isinstance(error, PermissionError) else "failed", errno=error.errno)
+        actions.append(row)
+        return row["status"]
+
+    group_signals_complete = True
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        status = send("group", sig, lambda: os.killpg(process.pid, sig))
+        if status == "absent":
+            break
+        if status != "sent":
+            group_signals_complete = False
             break
         if sig == signal.SIGTERM:
             sleep(.25)
-    process.wait(timeout=2)
+    try:
+        process.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        group_signals_complete = False
+        # A group signalling error grants no authority over other PIDs.
+        # The Popen handle still identifies our direct supervisor child.
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            send("supervisor", sig, lambda: process.send_signal(sig))
+            try:
+                process.wait(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+    return {"status": "group-signals-complete" if group_signals_complete else "unverified",
+            "supervisor_exit": process.returncode, "signals": actions}
 
 
-def run_cli(argv, work, env, timeout):
+def run_cli(argv, work, env, timeout, *, record_outcome=None, record_cleanup=None):
     interrupted = False
 
     def defer_interrupt(_sig, _frame):
@@ -139,21 +171,32 @@ def run_cli(argv, work, env, timeout):
     previous = {sig: signal.signal(sig, defer_interrupt) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         command = [sys.executable, "-B", str(Path(__file__).resolve()), "--supervise", *argv]
-        with subprocess.Popen(command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, start_new_session=True) as process:
-            deadline = monotonic() + timeout
-            result = None, "timed-out"
+        process = subprocess.Popen(command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        deadline = monotonic() + timeout
+        result = None, "observation-failed"
+        try:
+            while not interrupted and (remaining := deadline - monotonic()) > 0:
+                readable, _, _ = select.select([process.stdout], [], [], min(.1, remaining))
+                if readable:
+                    receipt = process.stdout.readline(16)
+                    if not receipt.endswith(b"\n"):
+                        raise RuntimeError("Native stock test supervisor did not report an exit status")
+                    result = int(receipt), "finished"
+                    break
+            else:
+                result = None, "interrupted" if interrupted else "timed-out"
+        finally:
             try:
-                while not interrupted and (remaining := deadline - monotonic()) > 0:
-                    readable, _, _ = select.select([process.stdout], [], [], min(.1, remaining))
-                    if readable:
-                        receipt = process.stdout.readline(16)
-                        if not receipt.endswith(b"\n"):
-                            raise RuntimeError("Native stock test supervisor did not report an exit status")
-                        result = int(receipt), "finished"
-                        break
+                if record_outcome is not None:
+                    record_outcome(*result)
             finally:
-                stop_owned_group(process)
+                try:
+                    cleanup = stop_owned_group(process)
+                    if record_cleanup is not None:
+                        record_cleanup(cleanup)
+                finally:
+                    process.stdout.close()
         if interrupted:
             raise InterruptedError("Native stock test interrupted")
         return result

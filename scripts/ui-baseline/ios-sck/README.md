@@ -52,15 +52,20 @@ app, terminates its process as needed, and leaves that app installed until
 the runner is discarded. The later warm calibration manages only its separate
 nonce-owned guest. The producer uses the existing screen-recording grant.
 
-The earlier stock command timed out after reporting boot completion. Its log
-did not identify which remaining operation was running. The private test PATH
-now calls the actual macOS tools with bounded waits and records only the tool
-stage, monotonic time and outcome. It retains no command output or arguments
-from those tools. The stock host launch uses its loopback WebSocket and the
-test's private temporary directory. The test still has a 240-second total
-deadline. Its supervisor terminates the test's host-side process group before
-removing the private staging directory. CoreSimulator manages the guest app
-and Simulator GUI separately from this process group.
+An earlier stock command timed out after reporting boot completion. A later
+timeline reached stock host installation but did not record its exit before the
+overall deadline. The private test PATH calls the actual macOS tools with
+bounded waits and records only the tool stage, monotonic time and outcome. It
+retains no command output or arguments from those tools. The stock host launch
+uses its loopback WebSocket and the test's private temporary directory.
+
+After preflight, the test runs once with 305–330 seconds available and reserves
+35 seconds for the final proof inside the existing seven-minute workflow step.
+Individual tool limits remain fixed. The primary invocation result is saved
+before separate host process-group cleanup. If group signalling fails, only a
+bounded stop of the direct supervisor is attempted, and optical calibration
+stays unavailable. CoreSimulator manages the guest app and Simulator GUI
+separately from the host process group.
 
 ```sh
 python -B scripts/ui-baseline/ios-sck/native_capability.py \

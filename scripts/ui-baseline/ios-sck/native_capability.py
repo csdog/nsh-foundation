@@ -15,12 +15,13 @@ import sys
 import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event
+from time import monotonic
 from xml.etree import ElementTree
 
 from PIL import Image
 
 from calibrate import RunBudget, command, require, simctl, write_json
-from native_tools import MAX_TIMELINE, TIMELINE, TOOLS, run_cli, verify_timeline
+from native_tools import CLEANUP, MAX_TIMELINE, TIMELINE, TOOLS, run_cli, verify_timeline
 from verify_calibration import DEVICE, DEVICE_TYPE, RUNTIME, SHUTDOWN, UUID_NAME
 from warm_stock import BOOTED, DIGEST, EMPTY_GUI, NUMBER, SHA, boot_properties, original
 
@@ -41,10 +42,14 @@ IOS_MEMBER = "runtime/ios/iphonesimulator/nsh-ios-host"
 COMPONENT_MEMBER = "components/ios.json"
 CONTEXT = ("source", "workflow_sha", "run_id", "attempt", "job", "runner_name", "runner_environment")
 MIB = 1024 * 1024
+ACQUISITION_SECONDS = 390
+POST_NATIVE_RESERVE_SECONDS = 35
+MIN_NATIVE_SECONDS = 305
+MAX_NATIVE_SECONDS = 330
 ORIGINALS = dict.fromkeys((
     *FIXTURE, "assets.json", "ios-component.json", "before-device.plist", "after-device.plist",
     "before-windows.stdout", "after-windows.stdout", "named-booted.json", "guest-home.stdout",
-    "developer-dir.stdout", "cli-version.stdout", "native-invocation.json", "native.junit.xml",
+    "developer-dir.stdout", "cli-version.stdout", "native-invocation.json", "native.junit.xml", CLEANUP,
 ), 65_536) | {"native.png": 16 * MIB, TIMELINE: MAX_TIMELINE}
 RECEIPT = "native-capability.json"
 
@@ -126,7 +131,15 @@ def stock_devices():
     return records
 
 
-def native_test(folder, work, cli, udid, developer):
+def native_timeout(budget):
+    budget.check()
+    seconds = min(MAX_NATIVE_SECONDS, int(budget.deadline - monotonic() - POST_NATIVE_RESERVE_SECONDS))
+    require(seconds >= MIN_NATIVE_SECONDS, "Insufficient time for the bounded stock test and post-test proof")
+    return seconds
+
+
+def native_test(folder, work, cli, udid, developer, budget):
+    timeout = native_timeout(budget)
     argv = [str(cli), "test", "Probe.test.ts", "--target", "ios", "--device", udid, "--junit", str(folder / "native.junit.xml")]
     shim = work.parent / "native-tools"
     shim.mkdir(mode=0o700)
@@ -143,12 +156,17 @@ def native_test(folder, work, cli, udid, developer):
                      NSH_STOCK_DEVELOPER_DIR=str(developer),
                      NSH_STOCK_HOST_BUNDLE=str(work / ".nsh/test/ios/ios/NshDev.app"),
                      NSH_STOCK_TOOL_TIMELINE=str(timeline))
-    exit_code, status = run_cli(argv, work, child_env, 240)
-    write_json(folder / "native-invocation.json", {
-        "argv": argv, "cwd": str(work), "runtime": child_env["NSH_RUNTIME"], "tmpdir": str(temporary),
-        "exit": exit_code, "status": status,
-    })
-    require(status == "finished", "The stock NSH native probe exceeded its 240-second process deadline")
+    def record_outcome(exit_code, status):
+        write_json(folder / "native-invocation.json", {
+            "argv": argv, "cwd": str(work), "runtime": child_env["NSH_RUNTIME"], "tmpdir": str(temporary),
+            "exit": exit_code, "status": status, "deadline_s": timeout,
+        })
+
+    exit_code, status = run_cli(argv, work, child_env, timeout, record_outcome=record_outcome,
+                                record_cleanup=lambda receipt: write_json(folder / CLEANUP, receipt))
+    require(status == "finished", f"The stock NSH native probe exceeded its {timeout}-second process deadline")
+    require(json.loads(original(folder, CLEANUP))["status"] == "group-signals-complete",
+            "Stock NSH host-side process-group cleanup is unverified")
     require(exit_code == 0, "The stock NSH native probe did not pass")
     with (folder / "native.png").open("xb") as out:
         out.write(original(work, "native.png", ORIGINALS["native.png"]))
@@ -194,8 +212,13 @@ def prove_native(files, udid):
             and invocation["tmpdir"] == str(work.parent / "native-tmp")
             and report.is_absolute() and report.name == "native.junit.xml" and invocation["exit"] == 0
             and invocation["status"] == "finished"
+            and type(invocation["deadline_s"]) is int
+            and MIN_NATIVE_SECONDS <= invocation["deadline_s"] <= MAX_NATIVE_SECONDS
             and args[1:-1] == ["test", "Probe.test.ts", "--target", "ios", "--device", udid, "--junit"],
             "The original invocation does not identify the fixed native stock probe")
+    cleanup = json.loads(files[CLEANUP])
+    require(cleanup["status"] == "group-signals-complete" and type(cleanup["supervisor_exit"]) is int,
+            "The stock native process-group cleanup receipt is unverified")
     verify_timeline(files[TIMELINE])
     try:
         xml = ElementTree.fromstring(files["native.junit.xml"])
@@ -299,7 +322,7 @@ def prepare(output, work, budget, context, cli_archive, ios_archive):
     version = original(output, "cli-version.stdout").decode()
     require(re.fullmatch(r"nsh 0\.7\.0 \(3f8ecd8\)\n", version) is not None and host.is_file(),
             "Expected the exact stock NSH 0.7.0 native host")
-    native_test(output, project, cli, udid, developer)
+    native_test(output, project, cli, udid, developer, budget)
     devices = stock_devices()
     require(all(props.get("state") in (SHUTDOWN, BOOTED) for _, props, _ in devices),
             "A same-name stock Simulator did not have a settled final state")
@@ -332,7 +355,7 @@ def main():
     output = args.output.resolve(strict=True)
     try:
         with TemporaryDirectory(prefix="ios-stock-native-") as work:
-            prepare(output, Path(work).resolve(), RunBudget(Event(), acquisition=360), context,
+            prepare(output, Path(work).resolve(), RunBudget(Event(), acquisition=ACQUISITION_SECONDS), context,
                     args.cli_archive, args.ios_archive)
     except (ElementTree.ParseError, OSError, ValueError, RuntimeError, KeyError, TypeError,
             tarfile.TarError, subprocess.SubprocessError) as error:
