@@ -7,7 +7,7 @@ import stat
 import sys
 
 from installed_host import inspect_installed_host
-from pair_driver import Settings, run_pair
+from pair_driver import Settings, callback_stage, run_pair
 import preflight
 from trace_lease import TraceLease, issued
 
@@ -18,19 +18,44 @@ OWNER_SHA256 = "84f9c76d5f138369e490b8fc5677f4da3045aafa47de6394b5c5c55377ec3b66
 READY_NAME = re.compile(r"calibration-ready-[0-9a-f]{16}-[0-9a-f]{32}-[0-9]{1,4}-[0-9]{1,4}\.png")
 
 
+def absolute_root(value):
+    path = Path(value)
+    if not path.is_absolute() or ".." in path.parts or "\x00" in value:
+        raise ValueError("Invalid Android emulator discovery root")
+    return path
+
+
 def discovery(pid):
-    roots = [
-        Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")),
-        Path(os.environ["ANDROID_AVD_HOME"]),
-        HOME_CONTEXT / ".android",
-    ]
-    candidates = {
-        root / "avd" / "running" / f"pid_{pid}.ini" for root in roots if root.is_absolute()
-    }
-    found = sorted(path for path in candidates if path.exists())
-    if len(found) != 1:
+    if type(pid) is not int or pid < 1:
+        raise ValueError("Expected a positive leased emulator PID")
+    roots = [absolute_root(str(HOME_CONTEXT)) / ".android"]
+    for variable, suffix in (("ANDROID_EMULATOR_HOME", ()), ("ANDROID_SDK_HOME", (".android",)),
+                             ("ANDROID_AVD_HOME", ())):
+        if variable in os.environ:
+            roots.append(absolute_root(os.environ[variable]).joinpath(*suffix))
+    xdg = absolute_root(os.environ["XDG_RUNTIME_DIR"]) if "XDG_RUNTIME_DIR" in os.environ else None
+    use_xdg = xdg is not None and xdg.is_dir()
+    roots.append(xdg if use_xdg else Path("/run/user") / str(os.getuid()))
+    candidates = set()
+    matched_roots = 0
+    for root in roots:
+        try:
+            parent = (root / "avd/running").resolve(strict=True)
+        except FileNotFoundError:
+            continue
+        path = parent / f"pid_{pid}.ini"
+        try:
+            path.lstat()  # Count a dangling final symlink as an ambiguous or rejected candidate.
+        except FileNotFoundError:
+            continue
+        matched_roots += 1
+        candidates.add(path)
+    print(json.dumps({"event": "android-calibration-discovery", "runtime_root": "xdg" if use_xdg else "uid",
+                      "configured_roots": len(roots), "matching_roots": matched_roots,
+                      "candidate_count": len(candidates)}), file=sys.stderr)
+    if len(candidates) != 1:
         raise ValueError("Expected one existing protected discovery record for the owned emulator")
-    return found[0]
+    return candidates.pop()
 
 
 def archive_ready(work):
@@ -53,13 +78,18 @@ def archive_ready(work):
 
 
 def main():
-    module = Path(__file__).resolve().parent
-    work = Path(os.environ["NSH_ANDROID_CALIBRATION_WORK"])
-    proof = work / "provision"
-    sdk = Path(os.environ["ANDROID_HOME"])
-    record = issued(proof, os.environ)
-    pid = int(record["LAUNCHER_OWNER"].split()[0])
-    manifest = discovery(pid)
+    with callback_stage("callback-environment"):
+        module = Path(__file__).resolve().parent
+        work = Path(os.environ["NSH_ANDROID_CALIBRATION_WORK"])
+        proof = work / "provision"
+        sdk = Path(os.environ["ANDROID_HOME"])
+    with callback_stage("issued-lease"):
+        record = issued(proof, os.environ)
+        pid = int(record["LAUNCHER_OWNER"].split()[0])
+    with callback_stage("discovery-selection"):
+        manifest = discovery(pid)
+    with callback_stage("discovery-protection"):
+        preflight.manifest(manifest, pid)
 
     def installed_apk(lease):
         report = inspect_installed_host(lease)
@@ -82,20 +112,21 @@ def main():
             display_prepared = True
         return lease
 
-    settings = Settings(
-        root=work / "trials",
-        sdk=sdk,
-        cli=work / "cli/nsh/bin/nsh",
-        cli_sha256=CLI_SHA256,
-        apksigner=sdk / "build-tools/35.0.1/apksigner",
-        apksigner_sha256=SIGNER_SHA256,
-        owner_script=module.parent / "boot-android.sh",
-        owner_script_sha256=OWNER_SHA256,
-        discovery_manifest=manifest,
-        stock_proto=(sdk / "emulator/lib/emulator_controller.proto").resolve(strict=True),
-        official_android_archive=work / "android.tar.gz",
-        tagged_dex=module / "tagged-classes.dex",
-    )
+    with callback_stage("callback-settings"):
+        settings = Settings(
+            root=work / "trials",
+            sdk=sdk,
+            cli=work / "cli/nsh/bin/nsh",
+            cli_sha256=CLI_SHA256,
+            apksigner=sdk / "build-tools/35.0.1/apksigner",
+            apksigner_sha256=SIGNER_SHA256,
+            owner_script=module.parent / "boot-android.sh",
+            owner_script_sha256=OWNER_SHA256,
+            discovery_manifest=manifest,
+            stock_proto=(sdk / "emulator/lib/emulator_controller.proto").resolve(strict=True),
+            official_android_archive=work / "android.tar.gz",
+            tagged_dex=module / "tagged-classes.dex",
+        )
     try:
         run_pair(settings, preflight=preflight, installed_apk=installed_apk,
                  new_lease=new_lease)
@@ -106,6 +137,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Exception, SystemExit) as error:
-        # The diagnostic artifacts preserve structured status without ADB or gRPC credentials.
-        sys.exit(f"Android calibration remains incomplete ({type(error).__name__})")
+    except (Exception, SystemExit):
+        # Callback stage logs and trial receipts expose only fixed classifications.
+        sys.exit("Android calibration remains incomplete")

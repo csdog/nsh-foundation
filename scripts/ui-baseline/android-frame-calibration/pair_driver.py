@@ -1,4 +1,5 @@
 """Run the private Android calibration pair inside an admitted worker callback."""
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import os
@@ -37,6 +38,29 @@ FIXTURE_SHA256 = {
     "status.ts": "c7f3ed8d025c2cda2e0d3e5f43c7e68d91d08c8226d65b8dcba327962f4f194e",
 }
 MIB = 1024 * 1024
+CALLBACK_PHASES = frozenset({
+    "callback-environment", "issued-lease", "discovery-selection", "discovery-protection", "callback-settings",
+    "callback-scope", "callback-home", "trial-root", "sdk-binding", "reviewed-helpers", "cli-pin", "signer-pin",
+    "owner-script-pin", "proto-pin", "stock-descriptor", "staged-runtime-receipt", "stock-runtime-bytes",
+    "tagged-runtime-bytes", "stock-project-prepare", "tagged-project-prepare", "project-nonce-pair",
+})
+
+
+@contextmanager
+def callback_stage(phase):
+    if phase not in CALLBACK_PHASES:
+        raise ValueError("Unknown calibration callback phase")
+    event = {"event": "android-calibration-callback", "phase": phase}
+    print(json.dumps(dict(event, status="begin")), file=sys.stderr)
+    try:
+        yield
+    except (Exception, SystemExit) as error:
+        classification = next((kind for kind, cls in (("import", ImportError), ("filesystem", OSError),
+                                                      ("value", ValueError), ("exit", SystemExit))
+                               if isinstance(error, cls)), "other")
+        print(json.dumps(dict(event, status="failed", classification=classification)), file=sys.stderr)
+        raise
+    print(json.dumps(dict(event, status="passed")), file=sys.stderr)
 
 
 @dataclass(frozen=True)
@@ -247,40 +271,55 @@ def original_receipts(trial, owner, nonce, ready_path, attempt):
 
 def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.Popen, run=subprocess.run):
     """Run once under the provisioner's callback; its PID-aware cleanup remains the outer boundary."""
-    need(callable(new_lease) and callable(installed_apk), "A live lease and scoped installed-APK checker are required")
-    frozen = {key: os.environ.get(key) for key in CALLBACK_FIELDS}
-    need(all(frozen.values()), "Launch only from the exclusive owned Android callback")
-    home = Path(frozen["HOME"])
-    need(home == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True),
-         "The callback must keep the runner account's original HOME")
-    owned_directory(home)
-    owned_directory(settings.root)
-    rendezvous.require_private(settings.root)
-    need(settings.sdk.is_absolute()
-         and all(os.environ.get(key) == str(settings.sdk) for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"))
-         and settings.apksigner.is_relative_to(settings.sdk / "build-tools"),
-         "Expected the admitted SDK and its pinned Android build-tools")
-    for name, module in (("preflight", preflight), ("runtime", runtime), ("rendezvous", rendezvous), ("trace", trace_capture)):
-        check_source(module, SHAS[name])
-    checked_file(settings.cli, settings.cli_sha256, 256 * MIB)
-    checked_file(settings.apksigner, settings.apksigner_sha256, MIB)
-    checked_file(settings.owner_script, settings.owner_script_sha256, MIB)
-    checked_file(settings.stock_proto, rendezvous.STOCK_PROTO, MIB)
-    from aemu.proto.emulator_controller_pb2 import DESCRIPTOR
+    with callback_stage("callback-scope"):
+        need(callable(new_lease) and callable(installed_apk),
+             "A live lease and scoped installed-APK checker are required")
+        frozen = {key: os.environ.get(key) for key in CALLBACK_FIELDS}
+        need(all(frozen.values()), "Launch only from the exclusive owned Android callback")
+    with callback_stage("callback-home"):
+        home = Path(frozen["HOME"])
+        need(home == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True),
+             "The callback must keep the runner account's original HOME")
+        owned_directory(home)
+    with callback_stage("trial-root"):
+        owned_directory(settings.root)
+        rendezvous.require_private(settings.root)
+    with callback_stage("sdk-binding"):
+        need(settings.sdk.is_absolute()
+             and all(os.environ.get(key) == str(settings.sdk) for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"))
+             and settings.apksigner.is_relative_to(settings.sdk / "build-tools"),
+             "Expected the admitted SDK and its pinned Android build-tools")
+    with callback_stage("reviewed-helpers"):
+        for name, module in (("preflight", preflight), ("runtime", runtime), ("rendezvous", rendezvous), ("trace", trace_capture)):
+            check_source(module, SHAS[name])
+    with callback_stage("cli-pin"):
+        checked_file(settings.cli, settings.cli_sha256, 256 * MIB)
+    with callback_stage("signer-pin"):
+        checked_file(settings.apksigner, settings.apksigner_sha256, MIB)
+    with callback_stage("owner-script-pin"):
+        checked_file(settings.owner_script, settings.owner_script_sha256, MIB)
+    with callback_stage("proto-pin"):
+        checked_file(settings.stock_proto, rendezvous.STOCK_PROTO, MIB)
+    with callback_stage("stock-descriptor"):
+        from aemu.proto.emulator_controller_pb2 import DESCRIPTOR
 
-    rendezvous.verify_stock_proto(settings.stock_proto, DESCRIPTOR)
-    inputs = runtime.read_inputs(settings.official_android_archive, settings.tagged_dex)
-    stage = inputs.receipt()
-    need(read_json(settings.root / "stage.json") == stage, "Unexpected authenticated staged-runtime receipt")
+        rendezvous.verify_stock_proto(settings.stock_proto, DESCRIPTOR)
+    with callback_stage("staged-runtime-receipt"):
+        inputs = runtime.read_inputs(settings.official_android_archive, settings.tagged_dex)
+        stage = inputs.receipt()
+        need(read_json(settings.root / "stage.json") == stage, "Unexpected authenticated staged-runtime receipt")
     projects, nonces = {}, {}
     for variant in runtime.VARIANTS:
-        item = stage["trials"][variant]
-        for member, content in inputs.files(variant).items():
-            path = runtime.owned_path(settings.root, Path(item["runtime"]) / runtime.RUNTIME / member)
-            need(runtime.regular_bytes(path, len(content)) == content, "Staged runtime bytes changed before trial")
-        projects[variant] = settings.root / item["fresh_project"]
-        nonces[variant] = rendezvous.prepare(projects[variant])
-    need(len(set(nonces.values())) == 2, "Stock and tagged require distinct session nonces")
+        with callback_stage(f"{variant}-runtime-bytes"):
+            item = stage["trials"][variant]
+            for member, content in inputs.files(variant).items():
+                path = runtime.owned_path(settings.root, Path(item["runtime"]) / runtime.RUNTIME / member)
+                need(runtime.regular_bytes(path, len(content)) == content, "Staged runtime bytes changed before trial")
+        with callback_stage(f"{variant}-project-prepare"):
+            projects[variant] = settings.root / item["fresh_project"]
+            nonces[variant] = rendezvous.prepare(projects[variant])
+    with callback_stage("project-nonce-pair"):
+        need(len(set(nonces.values())) == 2, "Stock and tagged require distinct session nonces")
 
     owner = None
     installed = None

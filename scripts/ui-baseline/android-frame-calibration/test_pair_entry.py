@@ -5,6 +5,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, call, patch
+from contextlib import redirect_stderr
+from io import StringIO
 
 import pair_entry
 
@@ -20,6 +22,10 @@ class EntryTest(unittest.TestCase):
             original_proto = vendor_emulator / "lib/emulator_controller.proto"
             original_proto.write_bytes(b"offline fixture")
             (root / "sdk/emulator").symlink_to(vendor_emulator)
+            path = root / ".android/avd/running/pid_19.ini"
+            path.parent.mkdir(parents=True)
+            path.write_text("pid=19\ngrpc.token=never-display-this-test-secret\n")
+            path.chmod(0o600)
             leased = Mock(owner={"pid": 19, "boot": "pinned-boot"})
             apk_hash = "a" * 64
             absent = {"package": "com.longbridge.nsh.host", "apk": None, "status": "absent"}
@@ -27,7 +33,7 @@ class EntryTest(unittest.TestCase):
 
             def fake_pair(settings, preflight, installed_apk, new_lease):
                 self.assertEqual(settings.root, root / "trials")
-                self.assertEqual(settings.discovery_manifest, root / "pid_19.ini")
+                self.assertEqual(settings.discovery_manifest, path)
                 self.assertEqual(settings.stock_proto, original_proto)
                 self.assertEqual(settings.cli_sha256, pair_entry.CLI_SHA256)
                 self.assertIs(preflight, pair_entry.preflight)
@@ -42,15 +48,22 @@ class EntryTest(unittest.TestCase):
                     call.verify(leased.owner),
                 ])
 
-            with patch.dict(os.environ, {
+            logs = StringIO()
+            with redirect_stderr(logs), patch.dict(os.environ, {
                 "NSH_ANDROID_CALIBRATION_WORK": str(root), "ANDROID_HOME": str(root / "sdk"),
-            }), patch.object(pair_entry, "issued", return_value={"LAUNCHER_OWNER": "19 20"}), \
-                 patch.object(pair_entry, "discovery", return_value=root / "pid_19.ini"), \
+            }, clear=True), patch.object(pair_entry, "HOME_CONTEXT", root), \
+                 patch.object(pair_entry, "issued", return_value={"LAUNCHER_OWNER": "19 20"}), \
                  patch.object(pair_entry, "TraceLease", return_value=leased), \
                  patch.object(pair_entry, "inspect_installed_host", side_effect=[absent, present]), \
                  patch.object(pair_entry, "run_pair", side_effect=fake_pair):
                 pair_entry.main()
 
+            events = [json.loads(line) for line in logs.getvalue().splitlines()]
+            self.assertEqual([event["phase"] for event in events if event.get("status") == "passed"],
+                             ["callback-environment", "issued-lease", "discovery-selection",
+                              "discovery-protection", "callback-settings"])
+            self.assertNotIn(str(root), logs.getvalue())
+            self.assertNotIn("never-display-this-test-secret", logs.getvalue())
             output = (root / "evidence" / "installed-host.jsonl").read_text()
             self.assertEqual([json.loads(line) for line in output.splitlines()], [absent, present])
 
