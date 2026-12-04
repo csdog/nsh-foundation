@@ -13,8 +13,9 @@ import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 
-from calibrate import (GUEST_BUNDLE, GUEST_RECEIPT, build_guest, capture, command, install_guest, launch_guest,
-                       read_bounded_file, require, run_calibration, simctl, write_json)
+from calibrate import (GUEST_BUNDLE, GUEST_RECEIPT, build_guest, capture, close_draw_directory, command,
+                       install_guest, launch_guest, read_bounded_file, require, retain_draw_directory,
+                       run_calibration, simctl, write_json)
 from preflight import inspect
 from verify_calibration import DEVICE, DEVICE_TYPE, RUNTIME, SHUTDOWN, UUID_NAME, device_state
 
@@ -258,10 +259,14 @@ def adopt_stock(folder, binary, build, budget, primary, upload):
     stock_boot(info, folder, "install")
     write_json(folder / "warm-stock-session.json", {"upload": upload, "window": window, "uuid": udid, "bundle": bundle})
     documents = None
+    draw_directory_fd = None
     try:
         documents = install_guest(budget, folder, udid, home, guest, bundle)
-        launch_guest(budget, folder, udid, home, guest, nonce, bundle=bundle, documents=documents, observe_draws=True)
-        proof = capture(budget, folder, binary, udid, nonce, window, documents, warm_stock=True, observe_draws=True)
+        draw_directory_fd = retain_draw_directory(folder, documents)
+        launch_guest(budget, folder, udid, home, guest, nonce, bundle=bundle, documents=documents,
+                     observe_draws=draw_directory_fd is not None)
+        proof = capture(budget, folder, binary, udid, nonce, window, documents,
+                        warm_stock=True, draw_directory_fd=draw_directory_fd)
         require(stock_window(budget, folder, binary, "stock-window-after", app) == window,
                 "The stock Simulator window changed after capture")
         stock_boot(info, folder, "after")
@@ -270,6 +275,7 @@ def adopt_stock(folder, binary, build, budget, primary, upload):
         raise
     finally:
         budget.begin_cleanup()
+        close_draw_directory(draw_directory_fd)
         try:
             scoped_uninstall(budget, folder, info, bundle, documents, fingerprint)
         except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.TimeoutExpired) as error:

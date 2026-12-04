@@ -28,6 +28,8 @@ struct DrawReceipt: Codable {
     let callback_sha256: String
     let pid: Int32
     let bundle: String
+    let directory_device: Int32
+    let directory_inode: UInt64
     let draws: [DrawStamp]
     let mach_timebase_numer: UInt32
     let mach_timebase_denom: UInt32
@@ -46,6 +48,8 @@ final class CalibrationView: UIView {
     private var displayLink: CADisplayLink?
     private let observeDraws: Bool
     private var drawStamps: [DrawStamp] = []
+    private var drawWindow: ObjectIdentifier?
+    private var drawWindowInvalid = false
     private var callbackOriginal: Data?
     private var drawRequestWatch: DispatchSourceFileSystemObject?
 
@@ -75,26 +79,31 @@ final class CalibrationView: UIView {
 
     private func watchDrawRequest() {
         let directory = folder.appendingPathComponent("draw-observation", isDirectory: true)
-        let fd = open(directory.path, O_EVTONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { return }
         let watch = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
         watch.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.writeDrawReceipt(directory: directory) }
+            MainActor.assumeIsolated { self?.writeDrawReceipt(directoryFD: fd) }
         }
         watch.setCancelHandler { _ = close(fd) }
         drawRequestWatch = watch
         watch.resume()
     }
 
-    private func writeDrawReceipt(directory: URL) {
-        let requestFD = open(directory.appendingPathComponent("request").path,
-                             O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    private func writeDrawReceipt(directoryFD: Int32) {
+        let requestFD = openat(directoryFD, "request", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard requestFD >= 0 else { return }
-        drawRequestWatch?.cancel()
-        drawRequestWatch = nil
+        // The watch owns the directory descriptor until synchronous publication returns.
+        defer {
+            drawRequestWatch?.cancel()
+            drawRequestWatch = nil
+        }
         let source = FileHandle(fileDescriptor: requestFD, closeOnDealloc: true)
         var properties = stat()
-        guard let callbackOriginal, window != nil, let bundle = Bundle.main.bundleIdentifier,
+        var directory = stat()
+        guard let callbackOriginal, let window, !drawWindowInvalid, drawWindow == ObjectIdentifier(window),
+              let bundle = Bundle.main.bundleIdentifier,
+              fstat(directoryFD, &directory) == 0, directory.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
               fstat(requestFD, &properties) == 0, properties.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
               properties.st_size == 42 else { return }
         do {
@@ -113,13 +122,18 @@ final class CalibrationView: UIView {
             let bootUUID: String? = result == 0 && length == 37 && boot.last == 0 ? String(cString: boot) : nil
             let digest = { (bytes: Data) in SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
             let reply = DrawReceipt(run: nonce, request_sha256: digest(request), callback_sha256: digest(callbackOriginal),
-                                    pid: getpid(), bundle: bundle, draws: drawStamps,
+                                    pid: getpid(), bundle: bundle, directory_device: directory.st_dev,
+                                    directory_inode: directory.st_ino, draws: drawStamps,
                                     mach_timebase_numer: timebase.numer, mach_timebase_denom: timebase.denom,
                                     kernel_boot_uuid: bootUUID, kernel_boot_errno: bootError)
-            let pending = directory.appendingPathComponent("reply.pending")
-            try JSONEncoder().encode(reply).write(to: pending, options: .withoutOverwriting)
-            defer { try? FileManager.default.removeItem(at: pending) }
-            try FileManager.default.linkItem(at: pending, to: directory.appendingPathComponent("reply"))
+            let replyFD = openat(directoryFD, "reply.pending",
+                                 O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
+            guard replyFD >= 0 else { return }
+            defer { _ = unlinkat(directoryFD, "reply.pending", 0) }
+            let output = FileHandle(fileDescriptor: replyFD, closeOnDealloc: true)
+            try output.write(contentsOf: JSONEncoder().encode(reply))
+            try output.close()
+            guard linkat(directoryFD, "reply.pending", directoryFD, "reply", 0) == 0 else { return }
         } catch {
             NSLog("Calibration draw receipt unavailable: %@", error.localizedDescription)
         }
@@ -127,6 +141,10 @@ final class CalibrationView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if let drawWindow, window.map({ ObjectIdentifier($0) }) != drawWindow {
+            // An absent or replaced window permanently invalidates this optional receipt.
+            drawWindowInvalid = true
+        }
         guard window != nil else {
             displayLink?.invalidate()
             displayLink = nil
@@ -159,8 +177,16 @@ final class CalibrationView: UIView {
             }
         }
         // Record the first real draw of each existing counter, with no file writes here.
-        if observeDraws, drawStamps.count < 33, drawStamps.last?.ordinal != frameNumber {
-            drawStamps.append(DrawStamp(ordinal: frameNumber, mach_ticks: mach_absolute_time()))
+        if observeDraws, !drawWindowInvalid, let window {
+            let current = ObjectIdentifier(window)
+            if drawWindow == nil {
+                drawWindow = current
+            }
+            if drawWindow != current {
+                drawWindowInvalid = true
+            } else if drawStamps.count < 33, drawStamps.last?.ordinal != frameNumber {
+                drawStamps.append(DrawStamp(ordinal: frameNumber, mach_ticks: mach_absolute_time()))
+            }
         }
         if !ready, frameNumber == 0, window != nil {
             do {

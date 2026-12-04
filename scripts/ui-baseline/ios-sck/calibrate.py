@@ -25,6 +25,9 @@ HERE = Path(__file__).resolve().parent
 GUEST_BUNDLE = "com.nshfoundation.sckcalibration"
 GUEST_RECEIPT = "guest-callbacks.json"
 DRAW_CHANNEL = "draw-observation"
+# The optional post exchange and kernel comparison can each take two seconds.
+# Keep a further six seconds for the unchanged final stock window and boot checks.
+DRAW_MIN_REMAINING = 10
 
 
 def require(condition, message):
@@ -152,9 +155,9 @@ def guest_documents(raw, device_home):
     return documents
 
 
-def read_bounded_file(path, limit):
+def read_bounded_file(path, limit, *, dir_fd=None):
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
     except FileNotFoundError:
         return None
     with os.fdopen(handle, "rb") as stream:
@@ -189,14 +192,7 @@ def launch_guest(budget, folder, udid, device_home, app, nonce, *, bundle=GUEST_
         documents = install_guest(budget, folder, udid, device_home, app, bundle)
     arguments = ["launch", udid, bundle, "--calibration-nonce", nonce]
     if observe_draws:
-        try:
-            (documents / DRAW_CHANNEL).mkdir(mode=0o700)
-        except OSError as error:
-            write_json(folder / "draw-observation-outcome.json", {
-                "status": "unverified", "scope": "calibration-guest-only", "reason": str(error),
-            })
-        else:
-            arguments.append("--observe-calibration-draws")
+        arguments.append("--observe-calibration-draws")
     launched = simctl(budget, folder, "guest-launch", arguments, 20).strip()
     match = re.fullmatch(re.escape(bundle) + r": ([1-9][0-9]*)", launched)
     require(match is not None, "Native calibration launch did not return the owned bundle and PID")
@@ -295,15 +291,50 @@ def guides(folder, nonce):
     return guest_grid, ready_grid(image, nonce)
 
 
-def draw_observation(budget, folder, documents, udid, nonce, callback_original):
+def record_draw_outcome(folder, outcome):
+    try:
+        write_json(folder / "draw-observation-outcome.json", {"scope": "calibration-guest-only", **outcome})
+    except OSError as error:
+        print(f"Could not retain optional iOS draw outcome: {error}", file=sys.stderr)
+
+
+def close_draw_directory(fd):
+    if fd is not None:
+        try:
+            os.close(fd)
+        except OSError as error:
+            print(f"Could not close optional iOS draw directory: {error}", file=sys.stderr)
+
+
+def retain_draw_directory(folder, documents):
+    """Open each path component without symlinks, then keep the private channel open."""
+    parent = None
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        require(documents.is_absolute() and ".." not in documents.parts, "Draw directory path is not canonical")
+        parent = os.open(documents.anchor, flags)
+        for part in documents.parts[1:]:
+            child = os.open(part, flags, dir_fd=parent)
+            close_draw_directory(parent)
+            parent = child
+        os.mkdir(DRAW_CHANNEL, mode=0o700, dir_fd=parent)
+        return os.open(DRAW_CHANNEL, flags, dir_fd=parent)
+    except (OSError, RuntimeError) as error:
+        record_draw_outcome(folder, {"status": "unverified", "reason": str(error)})
+        return None
+    finally:
+        close_draw_directory(parent)
+
+
+def draw_observation(budget, folder, documents, directory_fd, udid, nonce, callback_original):
     """Request one guest receipt after the recorder has exited."""
     try:
         launch = json.loads(read_bounded_file(folder / "guest-launch.json", 4096))
-        directory = documents / DRAW_CHANNEL
+        directory = os.fstat(directory_fd)
         require(launch["documents"] == str(documents) and launch["nonce"] == nonce and launch["udid"] == udid
                 and type(launch["pid"]) is int and launch["pid"] > 0
-                and re.fullmatch(r"[0-9a-f]{8}", nonce) and directory.resolve(strict=True) == directory
-                and directory.is_dir() and not any(directory.iterdir()),
+                and re.fullmatch(r"[0-9a-f]{8}", nonce) and stat.S_ISDIR(directory.st_mode)
+                and not os.listdir(directory_fd),
                 "Draw observation is outside the original private guest session")
         require(read_bounded_file(folder / "guest-launch.stdout", 4096).decode().strip()
                 == f"{launch['bundle']}: {launch['pid']}", "Draw observation launch PID was not proved")
@@ -311,19 +342,20 @@ def draw_observation(budget, folder, documents, udid, nonce, callback_original):
         budget.check()
         with (folder / "draw-request.txt").open("xb") as original:
             original.write(request)
-        pending = documents / "draw-request.pending"
-        with pending.open("xb") as original:
-            original.write(request)
+        pending = "request.pending"
+        pending_fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
         try:
-            os.link(pending, directory / "request")
+            with os.fdopen(pending_fd, "wb") as original:
+                original.write(request)
+            os.link(pending, "request", src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False)
         finally:
-            pending.unlink()
+            os.unlink(pending, dir_fd=directory_fd)
 
         raw = None
 
         def received():
             nonlocal raw
-            raw = read_bounded_file(directory / "reply", 4096)
+            raw = read_bounded_file(Path("reply"), 4096, dir_fd=directory_fd)
             return raw is not None
 
         budget.wait_for(received, 2, "No post-capture draw acknowledgment arrived")
@@ -334,6 +366,9 @@ def draw_observation(budget, folder, documents, udid, nonce, callback_original):
                 and receipt["callback_sha256"] == sha256(callback_original).hexdigest()
                 and receipt["bundle"] == launch["bundle"] and type(receipt["pid"]) is int
                 and receipt["pid"] == launch["pid"], "Draw acknowledgment is not from the original calibration guest")
+        require(type(receipt["directory_device"]) is type(receipt["directory_inode"]) is int
+                and (receipt["directory_device"], receipt["directory_inode"]) == (directory.st_dev, directory.st_ino),
+                "Draw acknowledgment used a different private directory")
         rows = receipt["draws"]
         require(type(rows) is list and 1 <= len(rows) <= 33, "Original draw records were empty or oversize")
         ordinals = [row["ordinal"] for row in rows]
@@ -342,8 +377,7 @@ def draw_observation(budget, folder, documents, udid, nonce, callback_original):
                 and all(type(t) is int and 0 < t < 2**64 for t in ticks)
                 and all(a < b for seq in (ordinals, ticks) for a, b in zip(seq, seq[1:])),
                 "Original draw records are invalid or unordered")
-        outcome = {"status": "guest-draw-observed", "scope": "calibration-guest-only",
-                   "original_sha256": sha256(raw).hexdigest()}
+        outcome = {"status": "guest-draw-observed", "original_sha256": sha256(raw).hexdigest()}
         # This post-capture comparison is capability evidence, without a bound on live event ordering.
         clock = {"status": "unverified"}
         guest_boot = receipt.get("kernel_boot_uuid")
@@ -364,11 +398,11 @@ def draw_observation(budget, folder, documents, udid, nonce, callback_original):
             clock["reason"] = "The guest did not report an available Darwin boot UUID"
         outcome["clock_capability"] = clock
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
-        outcome = {"status": "unverified", "scope": "calibration-guest-only", "reason": str(error)}
-    write_json(folder / "draw-observation-outcome.json", outcome)
+        outcome = {"status": "unverified", "reason": str(error)}
+    record_draw_outcome(folder, outcome)
 
 
-def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stock=False, observe_draws=False):
+def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stock=False, draw_directory_fd=None):
     original = folder / "original"
     nonce_bytes = nonce.encode("ascii")
     budget.wait_for(lambda: read_bounded_file(documents / "ready", len(nonce_bytes)) == nonce_bytes, 20,
@@ -410,8 +444,11 @@ def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stoc
                 receipt.write(payload)
         finally:
             stop(process)
-    if observe_draws and not (folder / "draw-observation-outcome.json").exists():
-        draw_observation(budget, folder, documents, udid, nonce, payload)
+    if draw_directory_fd is not None:
+        if budget.deadline - monotonic() >= DRAW_MIN_REMAINING:
+            draw_observation(budget, folder, documents, draw_directory_fd, udid, nonce, payload)
+        else:
+            record_draw_outcome(folder, {"status": "unverified", "reason": "Reserved time for final stock checks"})
     proof = verify(original, guest_grid, window_grid, udid, window["id"], window["pid"], nonce,
                    folder / GUEST_RECEIPT)
     require(proof["status"] == "calibration-only", "Unexpected verifier result")

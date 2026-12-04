@@ -1,6 +1,8 @@
+from contextlib import redirect_stderr
 from hashlib import sha256
 import io
 import json
+import os
 from pathlib import Path
 import plistlib
 import tempfile
@@ -11,9 +13,9 @@ from PIL import Image, ImageDraw
 
 from threading import Event
 
-from calibrate import (calibrate, canvas_grid, capture, cleanup_device, draw_observation, guest_documents, launch_guest,
-                       read_bounded_file, release_guest, snapshot_device_set, DEVICE_TYPE, GUEST_BUNDLE,
-                       DRAW_CHANNEL, GUEST_RECEIPT, RUNTIME, RunBudget)
+from calibrate import (calibrate, canvas_grid, capture, cleanup_device, close_draw_directory, draw_observation,
+                       guest_documents, launch_guest, read_bounded_file, release_guest, retain_draw_directory,
+                       snapshot_device_set, DEVICE_TYPE, DRAW_CHANNEL, GUEST_BUNDLE, GUEST_RECEIPT, RUNTIME, RunBudget)
 from verify_calibration import fresh_created_uuid
 from preflight import inspect
 
@@ -22,12 +24,15 @@ class CalibrationWorkflow(unittest.TestCase):
     def test_post_capture_draw_observation_binds_unchanged_callbacks_and_exact_pid(self):
         nonce = "123456ab"
         callback_original = b'{"original-guest-receipt":true}'
-        for same_pid in (True, False):
-            with self.subTest(same_pid=same_pid), tempfile.TemporaryDirectory() as directory:
+        for mismatch in (None, "pid", "directory"):
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as directory:
                 folder = Path(directory).resolve()
                 documents = folder / "Documents"
                 channel = documents / DRAW_CHANNEL
-                channel.mkdir(parents=True)
+                documents.mkdir()
+                fd = retain_draw_directory(folder, documents)
+                self.assertIsNotNone(fd)
+                identity = os.fstat(fd)
                 (folder / "guest-launch.json").write_text(json.dumps(dict(
                     documents=str(documents), nonce=nonce, udid="device", bundle=GUEST_BUNDLE, pid=42,
                 )))
@@ -46,52 +51,111 @@ class CalibrationWorkflow(unittest.TestCase):
                     (channel / "reply").write_text(json.dumps(dict(
                         run=nonce, request_sha256=sha256(request).hexdigest(),
                         callback_sha256=sha256(callback_original).hexdigest(), bundle=GUEST_BUNDLE,
-                        pid=42 if same_pid else 847, draws=[dict(ordinal=0, mach_ticks=123),
-                                                          dict(ordinal=2, mach_ticks=456)],
+                        pid=847 if mismatch == "pid" else 42,
+                        draws=[dict(ordinal=0, mach_ticks=123), dict(ordinal=2, mach_ticks=456)],
+                        directory_device=identity.st_dev,
+                        directory_inode=identity.st_ino + (mismatch == "directory"),
                         kernel_boot_uuid=boot, mach_timebase_numer=125, mach_timebase_denom=3,
                     )))
                     self.assertTrue(condition())
 
-                with patch("calibrate.subprocess.check_output", return_value=boot+"\n") as sysctl:
-                    draw_observation(Mock(wait_for=wait_for), folder, documents, "device", nonce, callback_original)
+                try:
+                    with patch("calibrate.subprocess.check_output", return_value=boot+"\n") as sysctl:
+                        draw_observation(Mock(wait_for=wait_for), folder, documents, fd, "device", nonce, callback_original)
+                finally:
+                    close_draw_directory(fd)
                 outcome = json.loads((folder / "draw-observation-outcome.json").read_bytes())
                 self.assertEqual((folder / GUEST_RECEIPT).read_bytes(), callback_original)
+                self.assertTrue((folder / "guest-draw-observations.json").is_file(), outcome)
                 self.assertEqual((folder / "guest-draw-observations.json").read_bytes(), (channel / "reply").read_bytes())
-                if same_pid:
+                if mismatch is None:
                     self.assertEqual(outcome["status"], "guest-draw-observed")
                     self.assertEqual(outcome["clock_capability"]["status"], "post-capture-match")
                     sysctl.assert_called_once()
                 else:
                     self.assertEqual(outcome["status"], "unverified")
-                    self.assertIn("not from the original", outcome["reason"])
+                    self.assertIn("not from the original" if mismatch == "pid" else "different private directory",
+                                  outcome["reason"])
                     sysctl.assert_not_called()
 
-    def test_opt_in_draw_observation_follows_recorder_exit_even_when_cadence_fails(self):
+    def test_draw_channel_never_follows_replaced_directory(self):
         with tempfile.TemporaryDirectory() as directory:
-            folder = Path(directory)
+            folder = Path(directory).resolve()
             documents = folder / "Documents"
             documents.mkdir()
-            (documents / "ready").write_bytes(b"123456ab")
-            (documents / GUEST_RECEIPT).write_bytes(b"callback")
-            process = Mock()
-            process.poll.return_value = None
-            budget = Mock()
-            budget.wait_for.side_effect = lambda condition, *_: self.assertTrue(condition())
-            budget.wait_for_exit.return_value = 0
-            window = {"id": 27, "pid": 100, "title": "iPhone 16 Pro Max"}
+            channel = documents / DRAW_CHANNEL
+            original = folder / "original-channel"
+            outside = folder / "outside-channel"
+            outside.mkdir()
+            fd = retain_draw_directory(folder, documents)
+            self.assertIsNotNone(fd)
+            (folder / "guest-launch.json").write_text(json.dumps(dict(
+                documents=str(documents), nonce="123456ab", udid="device", bundle=GUEST_BUNDLE, pid=42,
+            )))
+            (folder / "guest-launch.stdout").write_text(f"{GUEST_BUNDLE}: 42\n")
+            channel.rename(original)
+            channel.symlink_to(outside, target_is_directory=True)
+            (outside / "reply").write_bytes(b"old and unrelated")
 
-            def observe(*_):
-                budget.wait_for_exit.assert_called_once_with(process, 35, "Managed recorder exceeded its deadline")
-                self.assertEqual((folder / GUEST_RECEIPT).read_bytes(), b"callback")
+            def wait_for(condition, _, message):
+                self.assertTrue((original / "request").is_file())
+                self.assertFalse((outside / "request").exists())
+                self.assertFalse(condition())
+                raise RuntimeError(message)
 
-            with patch("calibrate.subprocess.Popen", return_value=process), (
-                patch("calibrate.first_frame", return_value={"raw_sha256": "original"})
-            ), patch("calibrate.guides", return_value=((0, 0, 16, 6), (0, 0, 16, 6))), patch("calibrate.stop"), (
-                patch("calibrate.draw_observation", side_effect=observe)
-            ) as post, patch("calibrate.verify", side_effect=ValueError("Original stream lacks 16 consecutive numbered frames")):
-                with self.assertRaisesRegex(ValueError, "lacks 16 consecutive"):
-                    capture(budget, folder, "/binary", "device", "123456ab", window, documents, observe_draws=True)
-            post.assert_called_once()
+            try:
+                draw_observation(Mock(wait_for=wait_for), folder, documents, fd, "device", "123456ab", b"callback")
+            finally:
+                close_draw_directory(fd)
+            outcome = json.loads((folder / "draw-observation-outcome.json").read_bytes())
+            self.assertEqual(outcome["status"], "unverified")
+            self.assertEqual((outside / "reply").read_bytes(), b"old and unrelated")
+            self.assertFalse((folder / "guest-draw-observations.json").exists())
+
+    def test_draw_open_rejects_intermediate_symlink_and_optional_report_does_not_raise(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory).resolve()
+            real = folder / "real"
+            (real / "Documents").mkdir(parents=True)
+            alias = folder / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            with patch("calibrate.write_json", side_effect=OSError("report unavailable")), redirect_stderr(io.StringIO()):
+                self.assertIsNone(retain_draw_directory(folder, alias / "Documents"))
+            self.assertFalse((real / "Documents" / DRAW_CHANNEL).exists())
+
+    def test_opt_in_draw_observation_follows_recorder_exit_even_when_cadence_fails(self):
+        for remaining in (20, 3):
+            with self.subTest(remaining=remaining), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                documents = folder / "Documents"
+                documents.mkdir()
+                (documents / "ready").write_bytes(b"123456ab")
+                (documents / GUEST_RECEIPT).write_bytes(b"callback")
+                process = Mock()
+                process.poll.return_value = None
+                budget = Mock()
+                budget.deadline = 100 + remaining
+                budget.wait_for.side_effect = lambda condition, *_: self.assertTrue(condition())
+                budget.wait_for_exit.return_value = 0
+                window = {"id": 27, "pid": 100, "title": "iPhone 16 Pro Max"}
+
+                def observe(*_):
+                    budget.wait_for_exit.assert_called_once_with(process, 35, "Managed recorder exceeded its deadline")
+                    self.assertEqual((folder / GUEST_RECEIPT).read_bytes(), b"callback")
+
+                with patch("calibrate.subprocess.Popen", return_value=process), (
+                    patch("calibrate.first_frame", return_value={"raw_sha256": "original"})
+                ), patch("calibrate.monotonic", return_value=100), patch("calibrate.guides", return_value=((0, 0, 16, 6), (0, 0, 16, 6))), patch("calibrate.stop"), (
+                    patch("calibrate.draw_observation", side_effect=observe)
+                ) as post, patch("calibrate.verify", side_effect=ValueError("Original stream lacks 16 consecutive numbered frames")):
+                    with self.assertRaisesRegex(ValueError, "lacks 16 consecutive"):
+                        capture(budget, folder, "/binary", "device", "123456ab", window, documents, draw_directory_fd=41)
+                if remaining == 20:
+                    post.assert_called_once()
+                else:
+                    post.assert_not_called()
+                    outcome = json.loads((folder / "draw-observation-outcome.json").read_bytes())
+                    self.assertIn("Reserved time", outcome["reason"])
 
     def test_native_guest_uses_only_new_owned_bundle_container(self):
         udid = "01234567-0123-0123-0123-0123456789AB"
