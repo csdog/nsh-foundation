@@ -25,9 +25,9 @@ HERE = Path(__file__).resolve().parent
 GUEST_BUNDLE = "com.nshfoundation.sckcalibration"
 GUEST_RECEIPT = "guest-callbacks.json"
 DRAW_CHANNEL = "draw-observation"
-# The optional post exchange and kernel comparison can each take two seconds.
-# Keep a further six seconds for the unchanged final stock window and boot checks.
-DRAW_MIN_REMAINING = 10
+# Leave headroom for optical replay and the unchanged final stock checks after
+# the two bounded post-capture calls. This cannot guarantee host scheduling.
+DRAW_MIN_REMAINING = 15
 
 
 def require(condition, message):
@@ -309,6 +309,7 @@ def close_draw_directory(fd):
 def retain_draw_directory(folder, documents):
     """Open each path component without symlinks, then keep the private channel open."""
     parent = None
+    channel = None
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
         require(documents.is_absolute() and ".." not in documents.parts, "Draw directory path is not canonical")
@@ -318,8 +319,13 @@ def retain_draw_directory(folder, documents):
             close_draw_directory(parent)
             parent = child
         os.mkdir(DRAW_CHANNEL, mode=0o700, dir_fd=parent)
-        return os.open(DRAW_CHANNEL, flags, dir_fd=parent)
+        channel = os.open(DRAW_CHANNEL, flags, dir_fd=parent)
+        metadata = os.fstat(channel)
+        require(metadata.st_uid == os.geteuid() and stat.S_IMODE(metadata.st_mode) == 0o700,
+                "Draw channel is not private and owned by the runner account")
+        return channel
     except (OSError, RuntimeError) as error:
+        close_draw_directory(channel)
         record_draw_outcome(folder, {"status": "unverified", "reason": str(error)})
         return None
     finally:

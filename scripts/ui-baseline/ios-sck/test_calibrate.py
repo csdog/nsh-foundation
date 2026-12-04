@@ -123,8 +123,41 @@ class CalibrationWorkflow(unittest.TestCase):
                 self.assertIsNone(retain_draw_directory(folder, alias / "Documents"))
             self.assertFalse((real / "Documents" / DRAW_CHANNEL).exists())
 
+    def test_draw_open_closes_a_channel_with_a_nonprivate_mode_or_wrong_owner(self):
+        real_mkdir, real_open = os.mkdir, os.open
+        runner = os.geteuid()
+        for replacement_mode, owner in ((0o755, runner), (0o700, runner + 1)):
+            with self.subTest(mode=replacement_mode, owner=owner), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory).resolve()
+                documents = folder / "Documents"
+                documents.mkdir()
+                channel = []
+
+                def mkdir(name, mode, *, dir_fd=None):
+                    self.assertEqual(name, DRAW_CHANNEL)
+                    self.assertEqual(mode, 0o700)
+                    real_mkdir(name, mode, dir_fd=dir_fd)
+                    os.chmod(name, replacement_mode, dir_fd=dir_fd)
+
+                def open_file(path, flags, *args, **kwargs):
+                    fd = real_open(path, flags, *args, **kwargs)
+                    if path == DRAW_CHANNEL:
+                        channel.append(fd)
+                    return fd
+
+                with patch("calibrate.os.mkdir", side_effect=mkdir), patch("calibrate.os.open", side_effect=open_file), (
+                    patch("calibrate.os.geteuid", return_value=owner)
+                ):
+                    self.assertIsNone(retain_draw_directory(folder, documents))
+                self.assertEqual(len(channel), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(channel[0])
+                outcome = json.loads((folder / "draw-observation-outcome.json").read_bytes())
+                self.assertEqual(outcome["status"], "unverified")
+                self.assertIn("not private and owned", outcome["reason"])
+
     def test_opt_in_draw_observation_follows_recorder_exit_even_when_cadence_fails(self):
-        for remaining in (20, 3):
+        for remaining in (20, 12):
             with self.subTest(remaining=remaining), tempfile.TemporaryDirectory() as directory:
                 folder = Path(directory)
                 documents = folder / "Documents"
