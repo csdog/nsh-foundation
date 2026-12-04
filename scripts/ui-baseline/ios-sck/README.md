@@ -52,6 +52,14 @@ app, terminates its process as needed, and leaves that app installed until
 the runner is discarded. The later warm calibration manages only its separate
 nonce-owned guest. The producer uses the existing screen-recording grant.
 
+The earlier stock command timed out after reporting boot completion. Its log
+did not identify which remaining operation was running. The private test PATH
+now calls the actual macOS tools with bounded waits and records only the tool
+stage, monotonic time and outcome. It retains no command output or arguments
+from those tools. The test still has a 240-second total deadline and runs in a
+separate process group. Its supervisor terminates only that group before the
+private staging directory is removed.
+
 ```sh
 python -B scripts/ui-baseline/ios-sck/native_capability.py \
   --cli-archive "$NSH_ARM64_ARCHIVE" --ios-archive "$NSH_IOS_ARM64_ARCHIVE" \

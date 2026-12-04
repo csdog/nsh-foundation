@@ -15,6 +15,7 @@ from zipfile import ZipFile
 from PIL import Image, ImageDraw
 
 import native_capability as capability
+from native_tools import TIMELINE
 from warm_stock import PRIMARY_FILES, adopt_stock, primary_input
 
 
@@ -64,11 +65,19 @@ def stage(folder):
     write(folder, "cli-version.stdout", b"nsh 0.7.0 (3f8ecd8)\n")
     write(folder, "native-invocation.json", {
         "cwd": "/private/tmp/probe/project", "runtime": "/private/tmp/probe/tools/runtime", "exit": 0,
+        "status": "finished",
         "argv": ["/private/tmp/probe/tools/bin/nsh", "test", "Probe.test.ts", "--target", "ios",
                  "--device", UUID, "--junit", "/proof/native.junit.xml"],
     })
     write(folder, "native.junit.xml", JUNIT)
-    write(folder, "native.log", b"synthetic harness log with authentic fixture source\n")
+    stages = (("xcrun", "device-list"), ("xcrun", "device-boot"), ("xcrun", "device-bootstatus"),
+              ("codesign", "host-sign"), ("xcrun", "host-install"), ("xcrun", "host-launch"))
+    timeline = []
+    for index, (tool, name) in enumerate(stages, start=1):
+        row = {"tool": tool, "stage": name}
+        timeline.extend((dict(row, status="started", host_ns=index * 2),
+                         dict(row, status="finished", host_ns=index * 2 + 1, exit=0)))
+    write(folder, TIMELINE, ("\n".join(json.dumps(row) for row in timeline) + "\n").encode())
     with Image.new("RGB", (1320, 2868), "#193958") as screenshot:
         ImageDraw.Draw(screenshot).rectangle((360, 1254, 959, 1613), fill="#e42da4")
         screenshot.save(folder / "native.png")
@@ -113,6 +122,23 @@ class CapabilityTest(unittest.TestCase):
         seal(self.folder)
         with self.assertRaisesRegex(RuntimeError, "fixture file"):
             primary_input(self.folder, UPLOAD)
+
+    def test_native_timeout_keeps_only_the_scoped_early_receipts(self):
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            folder, work = root / "output", root / "project"
+            folder.mkdir()
+            work.mkdir()
+            cli = root / "tools/bin/nsh"
+            with patch("native_capability.run_cli", return_value=(None, "timed-out")) as run:
+                with self.assertRaisesRegex(RuntimeError, "240-second process deadline"):
+                    capability.native_test(folder, work, cli, UUID)
+            args, cwd, env, timeout = run.call_args.args
+            self.assertEqual((args[0], cwd, timeout), (str(cli), work, 240))
+            self.assertEqual(env["NSH_STOCK_OWNED_UUID"], UUID)
+            self.assertEqual(set(item.name for item in folder.iterdir()), {TIMELINE, "native-invocation.json"})
+            invocation = json.loads((folder / "native-invocation.json").read_text())
+            self.assertEqual((invocation["status"], invocation["exit"]), ("timed-out", None))
 
     def test_different_native_case_or_uuid_does_not_pass(self):
         write(self.folder, "native.junit.xml", JUNIT.replace(b"stock native simulator capability", b"passed generic test"))

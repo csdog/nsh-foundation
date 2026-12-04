@@ -20,6 +20,7 @@ from xml.etree import ElementTree
 from PIL import Image
 
 from calibrate import RunBudget, command, require, simctl, write_json
+from native_tools import MAX_TIMELINE, TIMELINE, TOOLS, run_cli, verify_timeline
 from verify_calibration import DEVICE, DEVICE_TYPE, RUNTIME, SHUTDOWN, UUID_NAME
 from warm_stock import BOOTED, DIGEST, EMPTY_GUI, NUMBER, SHA, boot_properties, original
 
@@ -44,7 +45,7 @@ ORIGINALS = dict.fromkeys((
     *FIXTURE, "assets.json", "ios-component.json", "before-device.plist", "after-device.plist",
     "before-windows.stdout", "after-windows.stdout", "named-booted.json", "guest-home.stdout",
     "developer-dir.stdout", "cli-version.stdout", "native-invocation.json", "native.junit.xml",
-), 65_536) | {"native.png": 16 * MIB, "native.log": 2 * MIB}
+), 65_536) | {"native.png": 16 * MIB, TIMELINE: MAX_TIMELINE}
 RECEIPT = "native-capability.json"
 
 
@@ -127,14 +128,24 @@ def stock_devices():
 
 def native_test(folder, work, cli, udid):
     argv = [str(cli), "test", "Probe.test.ts", "--target", "ios", "--device", udid, "--junit", str(folder / "native.junit.xml")]
-    child_env = dict(os.environ, NSH_RUNTIME=str(cli.parent.parent / "runtime"))
-    with (folder / "native.log").open("xb") as log:
-        native = subprocess.run(argv, cwd=work, env=child_env, stdin=subprocess.DEVNULL,
-                                stdout=log, stderr=subprocess.STDOUT, timeout=240)
+    shim = work.parent / "native-tools"
+    shim.mkdir(mode=0o700)
+    for name in TOOLS:
+        (shim / name).symlink_to(HERE / "native_tools.py")
+    timeline = folder / TIMELINE
+    timeline.touch(exist_ok=False)
+    child_env = dict(os.environ, NSH_RUNTIME=str(cli.parent.parent / "runtime"),
+                     PATH=str(shim) + os.pathsep + os.environ["PATH"],
+                     NSH_STOCK_REAL_PATH=os.environ["PATH"],
+                     NSH_STOCK_OWNED_UUID=udid,
+                     NSH_STOCK_HOST_BUNDLE=str(work / ".nsh/test/ios/ios/NshDev.app"),
+                     NSH_STOCK_TOOL_TIMELINE=str(timeline))
+    exit_code, status = run_cli(argv, work, child_env, 240)
     write_json(folder / "native-invocation.json", {
-        "argv": argv, "cwd": str(work), "runtime": child_env["NSH_RUNTIME"], "exit": native.returncode,
+        "argv": argv, "cwd": str(work), "runtime": child_env["NSH_RUNTIME"], "exit": exit_code, "status": status,
     })
-    require(native.returncode == 0, "The stock NSH native probe did not pass")
+    require(status == "finished", "The stock NSH native probe exceeded its 240-second process deadline")
+    require(exit_code == 0, "The stock NSH native probe did not pass")
     with (folder / "native.png").open("xb") as out:
         out.write(original(work, "native.png", ORIGINALS["native.png"]))
 
@@ -177,8 +188,10 @@ def prove_native(files, udid):
     require(cli.is_absolute() and cli.parts[-3:] == ("tools", "bin", "nsh") and work == cli.parents[2] / "project"
             and invocation["runtime"] == str(cli.parent.parent / "runtime")
             and report.is_absolute() and report.name == "native.junit.xml" and invocation["exit"] == 0
+            and invocation["status"] == "finished"
             and args[1:-1] == ["test", "Probe.test.ts", "--target", "ios", "--device", udid, "--junit"],
             "The original invocation does not identify the fixed native stock probe")
+    verify_timeline(files[TIMELINE])
     try:
         xml = ElementTree.fromstring(files["native.junit.xml"])
     except ElementTree.ParseError as error:
