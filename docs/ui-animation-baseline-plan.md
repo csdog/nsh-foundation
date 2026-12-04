@@ -10,12 +10,12 @@
 | --- | ---: | ---: | --- |
 | Web | 340 | 35 | Web Drawer、Switch 和 Sheet 的普通与减少动态效果，Carousel 拖动与吸附，Sheet 中断 |
 | Linux | 204 | 18 | Drawer、Switch、Carousel、Sheet 开关 |
-| Windows | 200 | 16 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附、Sheet 关闭 |
-| Android | 178 | 32 | Drawer 滑动关闭、取消、正常抬手与按住无移动，Carousel 切页、末张外滑和嵌套，Switch 两种模式，Sheet 入场 |
-| iOS | 166 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
-| 合计 | 1,088 | 124 | |
+| Windows | 204 | 16 | Drawer 开关、Switch 双向切换、Carousel 鼠标拖动与吸附、Sheet 关闭 |
+| Android | 188 | 32 | Drawer 滑动关闭、取消、正常抬手与按住无移动，Carousel 切页、末张外滑和嵌套，Switch 两种模式，Sheet 入场 |
+| iOS | 190 | 23 | Drawer 滑动关闭、Carousel 切页、末张外滑和嵌套、Switch 两种模式 |
+| 合计 | 1,126 | 124 | |
 
-统计固定到基准 `1ecd7a6`。静态原图来自五个平台的组件目录，动画帧来自 `animations/` 的平台与用例目录。另有 284 张 PNG 位于 `fixtures/`，总计 1,496 张。 [发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b/Index.md)
+统计固定到基准 `f8ae856`。静态原图来自五个平台的组件目录，动画帧来自 `animations/` 的平台与用例目录。另有 284 张 PNG 位于 `fixtures/`，总计 1,534 张。 [发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/f8ae856f9215bd02ba9e4115f83e674db2ccdb0b/Index.md)
 
 另有 24 张 Web 独立 Dropdown Menu 普通开关动画原图，使用可选夹具入口复验。 [独立动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/75de1d7/fixtures/dropdown-menu/Index.md)
 
@@ -25,7 +25,7 @@
 
 上一批十组件已通过四个原生平台的发布后复验。本批 Search、Input OTP、Combobox、Command 与六个组件详情的 72 张原生原图和 16 组 shadcn 对照已入库。源码合并前通过 Web 静态和四端动画比对，Windows Drawer 已用同一合并候选、同一基准和原比较器定向复验通过。Web、Linux、Windows、Android 和 iOS 均已通过发布后复验，所有复验固定到同一源码和基准。后续托管原档已补 iOS Search 提交和 Command 点选，仍待 Combobox 筛选后的原生点选复验。 [源码 PR #27](https://github.com/csdog/nsh-foundation/pull/27) · [基准 PR #21](https://github.com/csdog/nsh-foundation-baselines/pull/21) · [Windows Drawer 复验](https://github.com/csdog/nsh-foundation/actions/runs/47177476507)
 
-已核对五个平台目录，以及动画和独立夹具目录。当前基准的 1,496 张 PNG 都位于对应组件、动画用例或夹具目录。五个平台顶层没有直接存放的 PNG。组件索引齐全，发布树中的本地图片链接全部可解析。 [分组索引](https://github.com/csdog/nsh-foundation-baselines/blob/1ecd7a6e4a2a4b2ef1b7800ffbd16982b368ea0b/Index.md)
+已核对五个平台目录，以及动画和独立夹具目录。发布树的 1,534 张 PNG 均已分组。五个平台顶层没有直接存放的 PNG，每张静态图及对应组件都能从平台索引找到。397 个索引中的本地链接全部可解析。 [发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/f8ae856f9215bd02ba9e4115f83e674db2ccdb0b/Index.md)
 
 源码 PR #28 与基准 PR #23 已合入。四个原生平台新增 218 张深浅色原图，另有 44 张 Base Nova 对照图。每张原生候选图均经两次原生 JUnit 与逐字节复拍核验。发布后按本次新增范围定向复验。 [源码 PR #28](https://github.com/csdog/nsh-foundation/pull/28) · [基准 PR #23](https://github.com/csdog/nsh-foundation-baselines/pull/23)
 
@@ -33,16 +33,20 @@ Sites v113 已发布，构建固定使用 GitHub 主线 `ed6a37a`。 [线上站�
 
 发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Web 静态检查与 Linux 本批 29 个场景复验已通过。Windows 本批 27 个场景的 54 张图全部通过正式比对，其中 53 张逐字节一致，Questionnaire 浅色有 7 个像素差异，仍在原门槛内。同一 Runner 的独立诊断中，Chart 三张原图一致，Trace 同窗复拍一致，重开后仍有差异。Android 首轮因连接中断采到 7 张图，补跑的 26 个场景中 52 张图全部通过原生断言，并与基准逐字节一致。两轮覆盖本批全部 58 张不同的原图。iOS 首轮未分配到 Runner，按原提交重排后 24 个场景、48 张图全部通过。基准 PR #23 的本批新增范围已通过五端发布后复验。 [Android 重试](https://github.com/csdog/nsh-foundation/actions/runs/47224621361) [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
 
-| 平台 | 清单用例 | 已入库 | 后续双拍已通过 | 未完成 |
+| 平台 | 清单用例 | 已入库 | 待发布后复验 | 未入库 |
 | --- | ---: | ---: | ---: | ---: |
 | Linux | 91 | 91 | 0 | 0 |
-| Windows | 91 | 89 | 2 | 0 |
-| Android | 81 | 76 | 5 | 0 |
-| iOS | 82 | 70 | 12 | 0 |
+| Windows | 91 | 91 | 2 | 0 |
+| Android | 81 | 81 | 5 | 0 |
+| iOS | 82 | 82 | 12 | 0 |
 
-Windows Chart 和 Trace 的四张完整首拍原图已在同一源码和基准的两个独立作业中逐字节匹配。原常规双拍仍保留 Chart 42 个、Trace 6 个浅色跨阶段差异。 [Windows 首拍复验](https://github.com/csdog/nsh-foundation/actions/runs/47233068386)Android 的 Trace、Message Scroller、Scroll Area、Sidebar 和 Resizable 均已通过深浅色双拍。Resizable 两轮共四次实际触摸，分隔条位移约 56dp，终点停留 475–482ms 后抬手。两张候选原图仍待入库及正式复验。 [Resizable 实拍](https://github.com/csdog/nsh-foundation/actions/runs/47221213612)iOS 十二个后续场景已通过深浅色双拍，共 24 张完整原图。最新的 Table、Message Scroller 和 Combobox 两轮原生断言各通过 6/6。Combobox 实际筛选和点选成功，弹层在键盘上方。两轮均从原始截图中保留光标完整显示的一帧。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，已随基准 PR #23 入库。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478) · [iOS 三项复验](https://github.com/csdog/nsh-foundation/actions/runs/47218892797) · [iOS 三项合批](https://github.com/csdog/nsh-foundation/actions/runs/47224704088)
+Windows Chart 和 Trace 的四张完整首拍原图已在同一源码和基准的两个独立作业中逐字节匹配。原常规双拍仍保留 Chart 42 个、Trace 6 个浅色跨阶段差异。 [Windows 首拍复验](https://github.com/csdog/nsh-foundation/actions/runs/47233068386)
 
-源码 PR #29 与基准 PR #24 已创建，合批覆盖 Windows、Android 和 iOS 的 19 个场景与 38 张原图。源码 Web 静态检查已通过。Web、Linux、Windows 的原始动画用同一比较器通过 35、18、13 个检查点。Android 首轮丢失 ADB，重启后原生测试 7/7 通过，但系统无响应弹窗遮挡实际画面，缺少三个动画中间帧。已启动同提交的 Android 定向重跑。iOS 动画已通过 23 个检查点。合批 Web、Linux、Windows 和 iOS 的正式比对结束，Android 定向重跑仍在运行。归档依次入库后按固定提交复验。 [五端动画检查](https://github.com/csdog/nsh-foundation/actions/runs/47237383685) · [Android 定向重跑](https://github.com/csdog/nsh-foundation/actions/runs/47242176285) [源码 PR](https://github.com/csdog/nsh-foundation/pull/29) · [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/24)
+Android 的 Trace、Message Scroller、Scroll Area、Sidebar 和 Resizable 均已通过深浅色双拍。Resizable 两轮共四次实际触摸，分隔条位移约 56dp，终点停留 475–482ms 后抬手。两张候选原图仍待入库及正式复验。 [Resizable 实拍](https://github.com/csdog/nsh-foundation/actions/runs/47221213612)iOS 十二个后续场景已通过深浅色双拍，共 24 张完整原图。最新的 Table、Message Scroller 和 Combobox 两轮原生断言各通过 6/6。Combobox 实际筛选和点选成功，弹层在键盘上方。两轮均从原始截图中保留光标完整显示的一帧。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，已随基准 PR #23 入库。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478) · [iOS 三项复验](https://github.com/csdog/nsh-foundation/actions/runs/47218892797) · [iOS 三项合批](https://github.com/csdog/nsh-foundation/actions/runs/47224704088)
+
+源码 PR #29 与基准 PR #24 已合并，源码为 `973e89a`，基准为 `f8ae856`。本批发布 Windows、Android 和 iOS 的 19 个场景与 38 张原图。Web 静态和 Web、Linux、Windows、iOS 四端动画检查通过。Android 同提交重跑通过 7/7 原生用例和 23 个发布检查点，Sheet 开启帧差异 0.562%，两个端点均为 0.000%。Sheet 原实录有 183.022 毫秒间隔，追加录制原生检查通过，但只取得一个不同的中间姿态，采集作业仍为失败。保留原始报告，P2 连续过程继续待验。 [源码 PR](https://github.com/csdog/nsh-foundation/pull/29) · [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/24) · [五端动画](https://github.com/csdog/nsh-foundation/actions/runs/47237383685) · [Android 重跑](https://github.com/csdog/nsh-foundation/actions/runs/47242176285)
+
+发布后只复验本批新增范围。Windows 复验 4 张，Android 10 张，iOS 24 张。Windows 和 iOS 的作业先完成静态比对并上传原始证据，再视实际 Runner 条件复用同一作业做独立的 Windows Sheet 时序或 iOS 录屏校准。Web 主线静态检查和新版 Sites 构建同时进行。 [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47247203554) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47247165476) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47247204051) · [Web](https://github.com/csdog/nsh-foundation/actions/runs/47247014324) · [Sites 构建](https://github.com/csdog/nsh-foundation/actions/runs/47247054127)
 
 ### 独立组件夹具试点
 
@@ -962,3 +966,4 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-03 | Windows Sheet 同窗双路实录 | 两个测试进程各通过原生断言，WGC 与 Desktop Duplication 同时保留原始完整客户区和 QPC。六组端点差异均为左右与底边两像素宽的 5,044 个像素，条纹随 WGC 会话出现。两种采集在两轮均缺少合格入场中间帧，首轮入场的 Desktop Duplication 轮询连续且无帧积压。两轮关闭帧全画面差异为 WGC 63.4685%、Desktop Duplication 63.1057%，均超过 0.5%。仍待验收，原图保持完整。 | `7068ece` / `1ecd7a6` | [双采原始归档](https://github.com/csdog/nsh-foundation/actions/runs/47222729226/artifacts/15783414991) |
 | 2026-12-04 | Windows Sheet 单路 DD 实录 | 两个独立窗口的原生 JUnit 共 2/2，六张完整客户区端点与原生截图完全一致。入场只有复拍捕获了有效中间帧。首拍的背景和面板变化仍相隔 63ms。两轮关闭中间帧差异 64.2597%，高于 0.5% 门槛。 | `1ffc896` / `1ecd7a6` | [单路原始归档](https://github.com/csdog/nsh-foundation/actions/runs/47230141564/artifacts/15787353763) |
 | 2026-12-04 | iOS 三项完整原图通过 | Table 和 Message Scroller 在原生裁剪祖先中验证可见的内容和控件。Combobox 保留软件键盘及真实点选，用同一光标状态的完整原始 PNG 复拍。两次原生测试各通过 6/6，六张原图与复拍及候选逐字节一致，已按组件暂存。 | `926ea19` / `1ecd7a6` | [三项合批原档](https://github.com/csdog/nsh-foundation/actions/runs/47224704088/artifacts/15788514496) |
+| 2026-12-04 | P5 剩余 19 个原生用例已入库 | 合入 38 张完整原图。五个平台和动画、夹具目录共 1,534 张 PNG，索引链接全部检查通过。Android 源码精确复验原生 7/7 和发布检查点 23/23 通过，Sheet 密集录制失败保留在 P2。三端发布后静态复验与新版 Sites 构建已启动。 | `973e89a` / `f8ae856` | [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/24) · [Android 动画](https://github.com/csdog/nsh-foundation/actions/runs/47242176285) · [发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/f8ae856f9215bd02ba9e4115f83e674db2ccdb0b/Index.md) |
