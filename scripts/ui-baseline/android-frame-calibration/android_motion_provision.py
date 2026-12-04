@@ -1,6 +1,7 @@
 """Provision one stock Android guest without sending input, then run one command."""
 import argparse
 from contextlib import ExitStack, contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import select
 import shutil
 import signal
 import subprocess
+import sys
 import time
 
 from android_launcher_prebuild import managed_launch_arguments
@@ -43,13 +45,45 @@ def start_ticks(pid, *, live=True):
     return fields[19]
 
 
-def properties(path, *, owned=True):
+CONFIG_KEYS = frozenset({
+    "abi.type", "avd.id", "avd.ini.encoding", "avd.name", "hw.cpu.arch", "hw.device.hash2", "hw.device.name",
+    "hw.gpu.enabled", "hw.gpu.mode", "image.sysdir.1", "path", "path.rel", "target", "Pkg.BuildId", "Pkg.Desc",
+    "Pkg.Path", "Pkg.Revision", "Pkg.UserSrc",
+})
+PROPERTY_LINE = re.compile(rb"([A-Za-z0-9_.-]+)[ \t\f]*=[ \t\f]*([^\r]*)")
+
+
+def config_evidence(descriptor, **details):
+    print(json.dumps({"event": "android-preboot-config", "descriptor": descriptor, **details}), file=sys.stderr)
+
+
+def properties(path, descriptor, *, owned=True):
     if path.is_symlink() or (owned and path.stat().st_uid != os.getuid()):
         raise ValueError("Unexpected owner or symlink in Android configuration")
-    fields = re.findall(r"(?m)^([^#=\n]+)=([^\n]*)$", path.read_text())
-    if len(dict(fields)) != len(fields):
-        raise ValueError("Ambiguous duplicate Android AVD configuration")
-    return dict(fields)
+    raw = path.read_bytes()
+    config_evidence(descriptor, sha256=sha256(raw).hexdigest(), bytes=len(raw))
+    fields = {}
+    for number, line in enumerate(raw.split(b"\n"), 1):
+        line = line.removesuffix(b"\r").lstrip(b" \t\f")
+        if not line or line.startswith((b"#", b"!")):
+            continue
+        match = PROPERTY_LINE.fullmatch(line)
+        # These SDK and AVD descriptors use literal single-line assignments.
+        # Reject other syntax so an alternate key spelling cannot bypass the gate.
+        if match is None or b"\\" in match[2] or b"\x00" in match[2]:
+            config_evidence(descriptor, line=number, reason="unsupported assignment")
+            raise ValueError("Unsupported Android configuration assignment")
+        key, value = match[1].decode("ascii"), match[2].decode("utf-8")
+        if key in fields:
+            first_line, prior_value = fields[key]
+            equal = value == prior_value
+            config_evidence(descriptor, repeated_key=key if key in CONFIG_KEYS else "<unlisted>",
+                            first_line=first_line, repeated_line=number, same_value=equal)
+            if not equal:
+                raise ValueError("Ambiguous duplicate Android AVD configuration")
+        else:
+            fields[key] = (number, value)
+    return {key: value for key, (_, value) in fields.items()}
 
 
 def verify_config(sdk, avd_home):
@@ -57,21 +91,22 @@ def verify_config(sdk, avd_home):
         raise ValueError("The runner does not provide accessible KVM")
     if avd_home.is_symlink() or avd_home.stat().st_uid != os.getuid() or avd_home.stat().st_mode & 0o077:
         raise ValueError("Use a fresh, private Android AVD directory")
-    ini = properties(avd_home / f"{AVD}.ini")
+    ini = properties(avd_home / f"{AVD}.ini", f"{AVD}.ini")
     avd_dir = avd_home / f"{AVD}.avd"
     if (ini.get("path") != str(avd_dir) or avd_dir.is_symlink() or avd_dir.stat().st_uid != os.getuid()
             or (avd_dir / "config.ini").is_symlink() or (avd_home / f"{AVD}.ini").is_symlink()
             or any(avd_dir.glob("*.lock")) or any(avd_dir.glob("userdata-qemu*")) or (avd_dir / "snapshots").exists()):
         raise ValueError("The exact stock AVD must be fresh and owned by this runner")
-    config = properties(avd_dir / "config.ini")
+    config = properties(avd_dir / "config.ini", f"{AVD}.avd/config.ini")
     expected = {"image.sysdir.1": IMAGE, "abi.type": "x86_64", "hw.device.name": "pixel_6"}
     if any(config.get(key) != value for key, value in expected.items()) or not (sdk / IMAGE).is_dir():
         raise ValueError("The AVD is not the expected stock API 35 Google APIs x86_64 Pixel 6")
-    revision = properties(sdk / "emulator/source.properties", owned=False).get("Pkg.Revision")
+    revision = properties(sdk / "emulator/source.properties", "emulator/source.properties", owned=False).get("Pkg.Revision")
     if revision not in ("37.3.10", "37.3.10.0"):
         raise ValueError("The installed emulator revision differs from the original capture")
     for package, expected in (("build-tools/35.0.1", "35.0.1"), ("ndk/27.3.13750724", "27.3.13750724")):
-        if properties(sdk / package / "source.properties", owned=False).get("Pkg.Revision") != expected:
+        descriptor = f"{package}/source.properties"
+        if properties(sdk / descriptor, descriptor, owned=False).get("Pkg.Revision") != expected:
             raise ValueError(f"Unexpected revision of Android SDK package {package}")
 
 
