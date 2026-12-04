@@ -142,6 +142,7 @@ func proveSimulator(_ request: Request, stage: String) throws -> String {
     return guestHome
 }
 
+@MainActor
 func findWindow(_ request: Request) async throws -> SCWindow {
     let inventory = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
     let matches = inventory.windows.filter {
@@ -305,15 +306,27 @@ struct CaptureSimulator {
         }
     }
 
+    static func captureStage(_ stage: String) {
+        FileHandle.standardError.write(Data(("capture-stage " + stage + "\n").utf8))
+    }
+
+    @MainActor
     static func capture(_ request: Request) async throws {
         try require(CGPreflightScreenCaptureAccess(), "Screen Recording permission is not already available")
         try require(!FileManager.default.fileExists(atPath: request.output.path), "Select a fresh archive path")
         try FileManager.default.createDirectory(at: request.output, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         let home = try proveSimulator(request, stage: "before")
+        captureStage("coregraphics-display")
+        // Permission preflight and window enumeration can succeed before this CLI initializes CoreGraphics.
+        try require(CGMainDisplayID() != 0, "No main display for the existing window session")
+        captureStage("window-lookup")
         let window = try await findWindow(request)
+        captureStage("window-filter")
         let filter = SCContentFilter(desktopIndependentWindow: window)
+        captureStage("window-scale")
         let scale = CGFloat(filter.pointPixelScale)
+        captureStage("window-extent")
         let extent = filter.contentRect
         let scaledWidth = extent.width * scale
         let scaledHeight = extent.height * scale
@@ -323,6 +336,7 @@ struct CaptureSimulator {
         let width = Int(scaledWidth)
         let height = Int(scaledHeight)
         let anchor = request.output.appendingPathComponent("guest-anchor.png")
+        captureStage("guest-anchor")
         try simctl(["io", request.udid, "screenshot", anchor.path], "guest-anchor", request.output)
         let anchorBytes = try Data(contentsOf: anchor)
         try require(anchorBytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]), "Missing original guest PNG")
@@ -345,8 +359,10 @@ struct CaptureSimulator {
         var began = false
         let started = mach_absolute_time()
         do {
+            captureStage("stream-start")
             try await stream.startCapture()
             began = true
+            captureStage("stream-started")
             FileHandle.standardOutput.write(Data("READY — start the already visible calibration now.\n".utf8))
             try await Task.sleep(nanoseconds: request.managed ? 1_700_000_000 : 5_000_000_000)
             try await stream.stopCapture()
@@ -360,6 +376,7 @@ struct CaptureSimulator {
         catch { runError = runError ?? error.localizedDescription }
         let summary = try recorder.completeCapture()
         do {
+            captureStage("final-window")
             let final = try await findWindow(request)
             let finalFilter = SCContentFilter(desktopIndependentWindow: final)
             let finalHome = try proveSimulator(request, stage: "after")
