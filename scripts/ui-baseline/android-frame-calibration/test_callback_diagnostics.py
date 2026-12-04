@@ -35,7 +35,8 @@ class DiscoveryTests(TestCase):
         return path
 
     def discover(self, **env):
-        with patch.dict(os.environ, env, clear=True), patch.object(pair_entry, "HOME_CONTEXT", self.base / "home"):
+        with (patch.dict(os.environ, env, clear=True), patch.object(pair_entry, "HOME_CONTEXT", self.base / "home"),
+              patch.object(pair_entry, "UID_RUNTIME_BASE", self.base / "run/user")):
             with pair_driver.callback_stage("discovery-selection"):
                 selected = pair_entry.discovery(PID)
             with pair_driver.callback_stage("discovery-protection"):
@@ -52,8 +53,9 @@ class DiscoveryTests(TestCase):
         alias.symlink_to(sdk_home / ".android")
         self.assertEqual(self.discover(ANDROID_SDK_HOME=str(sdk_home), ANDROID_AVD_HOME=str(alias)), manifest)
         inventory = self.events()[1]
-        self.assertEqual(inventory, {"event": "android-calibration-discovery", "runtime_root": "uid",
-                                     "configured_roots": 4, "matching_roots": 2, "candidate_count": 1})
+        self.assertEqual(inventory, {"event": "android-calibration-discovery", "uid_runtime_available": False,
+                                     "scope_matches": {"uid-runtime": 0, "account-home": 0, "avd-home": 1,
+                                                       "sdk-home": 0, "sdk-home-legacy": 1}, "candidate_count": 1})
         self.assertNotIn(SECRET, self.logs.getvalue())
         self.assertNotIn(str(self.base), self.logs.getvalue())
 
@@ -63,10 +65,40 @@ class DiscoveryTests(TestCase):
         self.candidate(self.base / "home/.android")
         with self.assertRaises(ValueError):
             self.discover(XDG_RUNTIME_DIR=str(xdg))
-        self.assertEqual(self.events()[1]["runtime_root"], "xdg")
+        self.assertEqual(self.events()[1]["scope_matches"], {"uid-runtime": 0, "account-home": 1, "xdg-runtime": 1})
         self.assertEqual(self.events()[1]["candidate_count"], 2)
         self.assertEqual(self.events()[-1], {"event": "android-calibration-callback", "phase": "discovery-selection",
                                              "status": "failed", "classification": "value"})
+
+    def test_live_shaped_empty_xdg_does_not_suppress_the_stock_uid_manifest(self):
+        xdg = self.base / "xdg"
+        xdg.mkdir()
+        uid = self.base / "run/user" / str(os.getuid())
+        manifest = self.candidate(uid, f"pid={PID}\ngrpc.token={SECRET}\n")
+        self.assertEqual(self.discover(XDG_RUNTIME_DIR=str(xdg), ANDROID_AVD_HOME=str(self.base / "avd")), manifest)
+        self.assertEqual(self.events()[1], {"event": "android-calibration-discovery", "uid_runtime_available": True,
+                                           "scope_matches": {"uid-runtime": 1, "account-home": 0,
+                                                             "xdg-runtime": 0, "avd-home": 0}, "candidate_count": 1})
+        self.candidate(xdg, f"pid={PID + 1}\ngrpc.token={SECRET}\n")
+        with self.assertRaisesRegex(ValueError, "Expected one"):
+            self.discover(XDG_RUNTIME_DIR=str(xdg))
+        self.assertEqual(self.events()[-2]["candidate_count"], 2)
+        self.assertNotIn(SECRET, self.logs.getvalue())
+
+    def test_stock_user_directory_fallbacks_when_uid_root_is_absent(self):
+        for name, scope in (("ANDROID_PREFS_ROOT", "prefs-root"), ("ANDROID_SDK_HOME", "sdk-home")):
+            for suffix in ("", ".android"):
+                root = self.base / scope
+                with self.subTest(scope=scope, suffix=suffix):
+                    candidate = self.candidate(root / suffix, f"pid={PID}\n")
+                    self.assertEqual(self.discover(**{name: str(root)}), candidate)
+                    event = self.events()[-4]
+                    self.assertFalse(event["uid_runtime_available"])
+                    self.assertEqual(event["scope_matches"][scope + ("-legacy" if suffix else "")], 1)
+                    candidate.unlink()
+        home = self.candidate(self.base / "home/.android", f"pid={PID}\n")
+        self.assertEqual(self.discover(), home)
+        self.assertFalse(self.events()[-4]["uid_runtime_available"])
 
     def test_relative_unsafe_or_missing_roots_fail_with_sanitized_stages(self):
         for value in (SECRET, str(self.base / ".." / SECRET)):
@@ -76,7 +108,7 @@ class DiscoveryTests(TestCase):
             pair_entry.absolute_root(str(self.base / ("\0" + SECRET)))
         with self.assertRaises(ValueError):
             self.discover(XDG_RUNTIME_DIR=str(self.base / "missing"))
-        self.assertEqual(self.events()[-2]["runtime_root"], "uid")
+        self.assertEqual(self.events()[-2]["scope_matches"]["uid-runtime"], 0)
         self.assertEqual(self.events()[-2]["candidate_count"], 0)
         self.assertNotIn(SECRET, self.logs.getvalue())
 

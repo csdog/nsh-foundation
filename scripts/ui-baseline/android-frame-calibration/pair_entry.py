@@ -12,6 +12,7 @@ import preflight
 from trace_lease import TraceLease, issued
 
 HOME_CONTEXT = Path.home()
+UID_RUNTIME_BASE = Path("/run/user")
 CLI_SHA256 = "b61339bfc96e6dd2e6c8a684e2dc3f0af619a100a79e9622fe17e9435df89975"
 SIGNER_SHA256 = "b47549e373b895ce6ca620d0c7887e674d9615ffa837a86ac601dcfd04adb0f0"
 OWNER_SHA256 = "84f9c76d5f138369e490b8fc5677f4da3045aafa47de6394b5c5c55377ec3b66"
@@ -28,31 +29,33 @@ def absolute_root(value):
 def discovery(pid):
     if type(pid) is not int or pid < 1:
         raise ValueError("Expected a positive leased emulator PID")
-    roots = [absolute_root(str(HOME_CONTEXT)) / ".android"]
-    for variable, suffix in (("ANDROID_EMULATOR_HOME", ()), ("ANDROID_SDK_HOME", (".android",)),
-                             ("ANDROID_AVD_HOME", ())):
-        if variable in os.environ:
-            roots.append(absolute_root(os.environ[variable]).joinpath(*suffix))
-    xdg = absolute_root(os.environ["XDG_RUNTIME_DIR"]) if "XDG_RUNTIME_DIR" in os.environ else None
-    use_xdg = xdg is not None and xdg.is_dir()
-    roots.append(xdg if use_xdg else Path("/run/user") / str(os.getuid()))
+    # The 37.3.10 Linux writer uses this UID directory or ConfigDirs' user directory.
+    # XDG is a public discovery-client convention and never suppresses the stock UID scope.
+    uid_runtime = UID_RUNTIME_BASE / str(os.getuid())
+    roots = {"uid-runtime": uid_runtime, "account-home": absolute_root(str(HOME_CONTEXT)) / ".android"}
+    for variable, scope in (("XDG_RUNTIME_DIR", "xdg-runtime"), ("ANDROID_EMULATOR_HOME", "emulator-home"),
+                            ("ANDROID_AVD_HOME", "avd-home")):
+        if value := os.environ.get(variable):
+            roots[scope] = absolute_root(value)
+    # For prefs and SDK home the emulator may use the configured root itself or its legacy .android child.
+    for variable, scope in (("ANDROID_PREFS_ROOT", "prefs-root"), ("ANDROID_SDK_HOME", "sdk-home")):
+        if value := os.environ.get(variable):
+            root = absolute_root(value)
+            roots[scope] = root
+            roots[f"{scope}-legacy"] = root / ".android"
     candidates = set()
-    matched_roots = 0
-    for root in roots:
+    matches = dict.fromkeys(roots, 0)
+    for scope, root in roots.items():
         try:
             parent = (root / "avd/running").resolve(strict=True)
-        except FileNotFoundError:
-            continue
-        path = parent / f"pid_{pid}.ini"
-        try:
+            path = parent / f"pid_{pid}.ini"
             path.lstat()  # Count a dangling final symlink as an ambiguous or rejected candidate.
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
-        matched_roots += 1
+        matches[scope] = 1
         candidates.add(path)
-    print(json.dumps({"event": "android-calibration-discovery", "runtime_root": "xdg" if use_xdg else "uid",
-                      "configured_roots": len(roots), "matching_roots": matched_roots,
-                      "candidate_count": len(candidates)}), file=sys.stderr)
+    print(json.dumps({"event": "android-calibration-discovery", "uid_runtime_available": uid_runtime.is_dir(),
+                      "scope_matches": matches, "candidate_count": len(candidates)}), file=sys.stderr)
     if len(candidates) != 1:
         raise ValueError("Expected one existing protected discovery record for the owned emulator")
     return candidates.pop()
