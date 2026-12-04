@@ -196,7 +196,7 @@ jobs:
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
 
-  ios-sck-canonical:
+  ios-sck-native-fixture:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic-ios-sck-stock-warm'
     uses: ./.github/workflows/capture-ui-baselines.yml
     with:
