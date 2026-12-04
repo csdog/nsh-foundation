@@ -126,23 +126,27 @@ def stock_devices():
     return records
 
 
-def native_test(folder, work, cli, udid):
+def native_test(folder, work, cli, udid, developer):
     argv = [str(cli), "test", "Probe.test.ts", "--target", "ios", "--device", udid, "--junit", str(folder / "native.junit.xml")]
     shim = work.parent / "native-tools"
     shim.mkdir(mode=0o700)
+    temporary = work.parent / "native-tmp"
+    temporary.mkdir(mode=0o700)
     for name in TOOLS:
         (shim / name).symlink_to(HERE / "native_tools.py")
     timeline = folder / TIMELINE
     timeline.touch(exist_ok=False)
-    child_env = dict(os.environ, NSH_RUNTIME=str(cli.parent.parent / "runtime"),
+    child_env = dict(os.environ, NSH_RUNTIME=str(cli.parent.parent / "runtime"), TMPDIR=str(temporary),
                      PATH=str(shim) + os.pathsep + os.environ["PATH"],
                      NSH_STOCK_REAL_PATH=os.environ["PATH"],
                      NSH_STOCK_OWNED_UUID=udid,
+                     NSH_STOCK_DEVELOPER_DIR=str(developer),
                      NSH_STOCK_HOST_BUNDLE=str(work / ".nsh/test/ios/ios/NshDev.app"),
                      NSH_STOCK_TOOL_TIMELINE=str(timeline))
     exit_code, status = run_cli(argv, work, child_env, 240)
     write_json(folder / "native-invocation.json", {
-        "argv": argv, "cwd": str(work), "runtime": child_env["NSH_RUNTIME"], "exit": exit_code, "status": status,
+        "argv": argv, "cwd": str(work), "runtime": child_env["NSH_RUNTIME"], "tmpdir": str(temporary),
+        "exit": exit_code, "status": status,
     })
     require(status == "finished", "The stock NSH native probe exceeded its 240-second process deadline")
     require(exit_code == 0, "The stock NSH native probe did not pass")
@@ -187,6 +191,7 @@ def prove_native(files, udid):
     cli, work, report = Path(args[0]), Path(invocation["cwd"]), Path(args[-1])
     require(cli.is_absolute() and cli.parts[-3:] == ("tools", "bin", "nsh") and work == cli.parents[2] / "project"
             and invocation["runtime"] == str(cli.parent.parent / "runtime")
+            and invocation["tmpdir"] == str(work.parent / "native-tmp")
             and report.is_absolute() and report.name == "native.junit.xml" and invocation["exit"] == 0
             and invocation["status"] == "finished"
             and args[1:-1] == ["test", "Probe.test.ts", "--target", "ios", "--device", udid, "--junit"],
@@ -275,7 +280,10 @@ def prepare(output, work, budget, context, cli_archive, ios_archive):
         "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "CryptoKit",
         "-framework", "ScreenCaptureKit",
     ], 90)
-    command(budget, output, "developer-dir", ["/usr/bin/xcode-select", "-p"], 8)
+    developer_raw = command(budget, output, "developer-dir", ["/usr/bin/xcode-select", "-p"], 8)
+    developer = Path(developer_raw.removesuffix("\n"))
+    require(developer.is_absolute() and ".." not in developer.parts and developer_raw == str(developer) + "\n",
+            "Unexpected active Xcode developer directory")
     devices = stock_devices()
     selected = [(item, props, raw) for item, props, raw in devices
                 if props.get("runtime") == RUNTIME and props.get("deviceType") == DEVICE_TYPE]
@@ -291,7 +299,7 @@ def prepare(output, work, budget, context, cli_archive, ios_archive):
     version = original(output, "cli-version.stdout").decode()
     require(re.fullmatch(r"nsh 0\.7\.0 \(3f8ecd8\)\n", version) is not None and host.is_file(),
             "Expected the exact stock NSH 0.7.0 native host")
-    native_test(output, project, cli, udid)
+    native_test(output, project, cli, udid, developer)
     devices = stock_devices()
     require(all(props.get("state") in (SHUTDOWN, BOOTED) for _, props, _ in devices),
             "A same-name stock Simulator did not have a settled final state")

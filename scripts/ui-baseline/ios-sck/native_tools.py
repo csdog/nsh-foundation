@@ -4,17 +4,19 @@
 import json
 import os
 from pathlib import Path
+import re
 import select
 import signal
 import subprocess
 import sys
-from time import monotonic_ns, sleep
+from time import monotonic, monotonic_ns, sleep
 
 
 TOOLS = {"open": "/usr/bin/open", "codesign": "/usr/bin/codesign", "xcrun": "/usr/bin/xcrun"}
 HOST = "com.longbridge.nsh.host"
 TIMELINE = "native-tool-timeline.jsonl"
 MAX_TIMELINE = 16_384
+DEV_SERVER = re.compile(r"ws://127\.0\.0\.1:([1-9][0-9]{0,4})/ws")
 DEADLINES = {
     "device-list": 25,
     "device-boot": 30,
@@ -27,13 +29,10 @@ DEADLINES = {
 }
 
 
-def stage_for(tool, arguments, udid, bundle):
+def stage_for(tool, arguments, udid, bundle, developer, temporary, cli_pid):
     if tool == "open":
-        if arguments == ["-g", "-b", "com.apple.iphonesimulator"] or (
-            len(arguments) == 2 and arguments[0] == "-g"
-            and Path(arguments[1]).is_absolute()
-            and Path(arguments[1]).parts[-3:] == ("..", "Applications", "DeviceHub.app")
-        ):
+        hub = developer / "../Applications/DeviceHub.app"
+        if arguments in (["-g", "-b", "com.apple.iphonesimulator"], ["-g", str(hub)]):
             return "simulator-open"
     elif tool == "codesign":
         if arguments == ["--force", "--sign", "-", "--timestamp=none", str(bundle)]:
@@ -50,7 +49,11 @@ def stage_for(tool, arguments, udid, bundle):
         if (len(arguments) == 9
                 and arguments[:6] == ["simctl", "launch", "--terminate-running-process", udid, HOST, "--dev-server"]
                 and arguments[7] == "--data-dir"):
-            return "host-launch"
+            server = DEV_SERVER.fullmatch(arguments[6])
+            data = temporary / f"nsh-test-{cli_pid}-0"
+            if (server and int(server[1]) <= 65535 and arguments[8] == str(data)
+                    and data.is_dir() and data.resolve(strict=True) == data):
+                return "host-launch"
         if arguments == ["simctl", "terminate", udid, HOST]:
             return "host-terminate"
     return None
@@ -125,27 +128,38 @@ def stop_owned_group(process):
 
 
 def run_cli(argv, work, env, timeout):
-    def interrupt(_sig, _frame):
-        raise InterruptedError("Native stock test interrupted")
+    interrupted = False
 
-    previous = signal.signal(signal.SIGTERM, interrupt)
+    def defer_interrupt(_sig, _frame):
+        nonlocal interrupted
+        interrupted = True
+
+    # The parent records signals instead of raising during spawn or teardown.
+    # Leave the child's inherited signal mask unchanged.
+    previous = {sig: signal.signal(sig, defer_interrupt) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         command = [sys.executable, "-B", str(Path(__file__).resolve()), "--supervise", *argv]
         with subprocess.Popen(command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, start_new_session=True) as process:
+            deadline = monotonic() + timeout
+            result = None, "timed-out"
             try:
-                readable, _, _ = select.select([process.stdout], [], [], timeout)
-                if not readable:
-                    return None, "timed-out"
-                receipt = process.stdout.readline(16)
-                if not receipt.endswith(b"\n"):
-                    raise RuntimeError("Native stock test supervisor did not report an exit status")
-                return int(receipt), "finished"
+                while not interrupted and (remaining := deadline - monotonic()) > 0:
+                    readable, _, _ = select.select([process.stdout], [], [], min(.1, remaining))
+                    if readable:
+                        receipt = process.stdout.readline(16)
+                        if not receipt.endswith(b"\n"):
+                            raise RuntimeError("Native stock test supervisor did not report an exit status")
+                        result = int(receipt), "finished"
+                        break
             finally:
-                signal.signal(signal.SIGTERM, signal.SIG_IGN)
                 stop_owned_group(process)
+        if interrupted:
+            raise InterruptedError("Native stock test interrupted")
+        return result
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 def main():
@@ -158,7 +172,8 @@ def main():
         # Keep the private session leader allocated even if a tool left children.
         signal.pause()
         return 0
-    stage = stage_for(tool, arguments, os.environ["NSH_STOCK_OWNED_UUID"], Path(os.environ["NSH_STOCK_HOST_BUNDLE"]))
+    stage = stage_for(tool, arguments, os.environ["NSH_STOCK_OWNED_UUID"], Path(os.environ["NSH_STOCK_HOST_BUNDLE"]),
+                      Path(os.environ["NSH_STOCK_DEVELOPER_DIR"]), Path(os.environ["TMPDIR"]), os.getppid())
     timeline = os.environ["NSH_STOCK_TOOL_TIMELINE"]
     if stage is None:
         append(timeline, tool, "unexpected-command", "rejected")

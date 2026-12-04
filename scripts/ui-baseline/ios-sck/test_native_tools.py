@@ -3,39 +3,72 @@
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import sleep
 import unittest
+from unittest.mock import patch
 
 from native_tools import run_cli, run_tool, stage_for, verify_timeline
 
 
 UUID = "FD02B600-5405-4EAA-A0CC-D4380BE71419"
 BUNDLE = Path("/private/tmp/project/.nsh/test/ios/ios/NshDev.app")
+DEVELOPER = Path("/Applications/Xcode_16.4.app/Contents/Developer")
+CHILD = (
+    "import pathlib, subprocess, sys, time\n"
+    "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3]])\n"
+    "while not pathlib.Path(sys.argv[2]).exists(): time.sleep(.005)\n"
+    "if sys.argv[4] == 'wait': time.sleep(30)\n"
+)
+DESCENDANT = (
+    "import pathlib, signal, sys, time;"
+    "signal.signal(signal.SIGTERM, lambda *_: pathlib.Path(sys.argv[1] + '.term').touch());"
+    "pathlib.Path(sys.argv[1]).touch(); time.sleep(1.6); pathlib.Path(sys.argv[2]).touch()"
+)
 
 
 class NativeToolsTest(unittest.TestCase):
     def test_exact_stock_tool_scope(self):
+        temporary = Path(self.enterContext(TemporaryDirectory())).resolve()
+        data = temporary / "nsh-test-92-0"
+        data.mkdir()
+        launch = ["simctl", "launch", "--terminate-running-process", UUID, "com.longbridge.nsh.host",
+                  "--dev-server", "ws://127.0.0.1:9135/ws", "--data-dir", str(data)]
+
+        def stage(tool, arguments):
+            return stage_for(tool, arguments, UUID, BUNDLE, DEVELOPER, temporary, 92)
+
         commands = (
             ("open", ["-g", "-b", "com.apple.iphonesimulator"], "simulator-open"),
+            ("open", ["-g", str(DEVELOPER / "../Applications/DeviceHub.app")], "simulator-open"),
             ("codesign", ["--force", "--sign", "-", "--timestamp=none", str(BUNDLE)], "host-sign"),
             ("xcrun", ["simctl", "list", "devices", "available", "--json"], "device-list"),
             ("xcrun", ["simctl", "boot", UUID], "device-boot"),
             ("xcrun", ["simctl", "bootstatus", UUID, "-b"], "device-bootstatus"),
             ("xcrun", ["simctl", "install", UUID, str(BUNDLE)], "host-install"),
-            ("xcrun", ["simctl", "launch", "--terminate-running-process", UUID, "com.longbridge.nsh.host",
-                       "--dev-server", "localhost", "--data-dir", "/private/tmp/guest"], "host-launch"),
+            ("xcrun", launch, "host-launch"),
             ("xcrun", ["simctl", "terminate", UUID, "com.longbridge.nsh.host"], "host-terminate"),
         )
-        for tool, arguments, stage in commands:
-            with self.subTest(stage=stage):
-                self.assertEqual(stage_for(tool, arguments, UUID, BUNDLE), stage)
+        for tool, arguments, expected in commands:
+            with self.subTest(stage=expected):
+                self.assertEqual(stage(tool, arguments), expected)
         for arguments in (["simctl", "install", "booted", str(BUNDLE)],
                           ["simctl", "install", UUID, "/tmp/unrelated.app"],
                           ["simctl", "terminate", UUID, "unrelated.host"],
                           ["simctl", "shutdown", UUID]):
-            self.assertIsNone(stage_for("xcrun", arguments, UUID, BUNDLE))
+            self.assertIsNone(stage("xcrun", arguments))
+        self.assertIsNone(stage("open", ["-g", "/tmp/Developer/../Applications/DeviceHub.app"]))
+        for server in ("ws://127.0.0.2:9135/ws", "ws://127.0.0.1:65536/ws", "ws://127.0.0.1:9135/other",
+                       "ws://localhost:9135/ws", "ws://127.0.0.1:9135/ws?hidden=1"):
+            self.assertIsNone(stage("xcrun", [*launch[:6], server, *launch[7:]]))
+        self.assertIsNone(stage("xcrun", [*launch[:-1], "/tmp/nsh-test-92-0"]))
+        self.assertIsNone(stage("xcrun", [*launch[:-1], str(temporary / "nsh-test-91-0")]))
+        data.rmdir()
+        data.symlink_to(temporary, target_is_directory=True)
+        self.assertIsNone(stage("xcrun", launch))
 
     def test_tool_receipts_exclude_args_and_distinguish_actual_exit_and_timeout(self):
         folder = Path(self.enterContext(TemporaryDirectory()))
@@ -56,25 +89,51 @@ class NativeToolsTest(unittest.TestCase):
 
     def test_supervision_reaps_owned_group_with_exit_or_timeout(self):
         folder = Path(self.enterContext(TemporaryDirectory()))
-        descendant = (
-            "import pathlib, signal, sys, time;"
-            "signal.signal(signal.SIGTERM, signal.SIG_IGN);"
-            "pathlib.Path(sys.argv[1]).touch(); time.sleep(1.6); pathlib.Path(sys.argv[2]).touch()"
-        )
-        # The direct command only needs to keep the opted-in group alive for the timeout branch.
-        child = (
-            "import pathlib, subprocess, sys, time\n"
-            "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3]])\n"
-            "while not pathlib.Path(sys.argv[2]).exists(): time.sleep(.005)\n"
-            "if sys.argv[4] == 'wait': time.sleep(30)\n"
-        )
         for mode, timeout, expected in (("finish", 2, (0, "finished")), ("wait", .6, (None, "timed-out"))):
             ready, escaped = folder / (mode + "-ready"), folder / (mode + "-escaped")
-            self.assertEqual(run_cli([sys.executable, "-c", child, descendant, str(ready), str(escaped), mode],
+            self.assertEqual(run_cli([sys.executable, "-c", CHILD, DESCENDANT, str(ready), str(escaped), mode],
                                      folder, os.environ, timeout), expected)
             self.assertTrue(ready.is_file())
         sleep(1.6)
         self.assertFalse(any(folder.glob("*-escaped")))
+
+    def test_parent_defers_term_during_spawn_and_int_during_escalation(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        ready, escaped = folder / "ready", folder / "escaped"
+        real_spawn, real_killpg = subprocess.Popen, os.killpg
+        signals = []
+
+        def spawn_and_interrupt(*args, **kwargs):
+            process = real_spawn(*args, **kwargs)
+            for _ in range(100):
+                if ready.is_file():
+                    break
+                sleep(.01)
+            signal.raise_signal(signal.SIGTERM)
+            return process
+
+        def send_to_group(pid, sig):
+            signals.append((pid, sig))
+            real_killpg(pid, sig)
+
+        def interrupt_in_grace(seconds):
+            signal.raise_signal(signal.SIGINT)
+            sleep(seconds)
+
+        original_handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        with patch("native_tools.subprocess.Popen", side_effect=spawn_and_interrupt), \
+             patch("native_tools.os.killpg", side_effect=send_to_group), \
+             patch("native_tools.sleep", side_effect=interrupt_in_grace):
+            with self.assertRaisesRegex(InterruptedError, "Native stock test interrupted"):
+                run_cli([sys.executable, "-c", CHILD, DESCENDANT, str(ready), str(escaped), "wait"],
+                        folder, os.environ, 2)
+        self.assertTrue(ready.is_file())
+        self.assertTrue((folder / "ready.term").is_file())
+        self.assertEqual([sig for _, sig in signals], [signal.SIGTERM, signal.SIGKILL])
+        self.assertEqual(len({pid for pid, _ in signals}), 1)
+        self.assertEqual({sig: signal.getsignal(sig) for sig in original_handlers}, original_handlers)
+        sleep(1.6)
+        self.assertFalse(escaped.exists())
 
 
 if __name__ == "__main__":

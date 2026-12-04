@@ -56,9 +56,11 @@ The earlier stock command timed out after reporting boot completion. Its log
 did not identify which remaining operation was running. The private test PATH
 now calls the actual macOS tools with bounded waits and records only the tool
 stage, monotonic time and outcome. It retains no command output or arguments
-from those tools. The test still has a 240-second total deadline and runs in a
-separate process group. Its supervisor terminates only that group before the
-private staging directory is removed.
+from those tools. The stock host launch uses its loopback WebSocket and the
+test's private temporary directory. The test still has a 240-second total
+deadline. Its supervisor terminates the test's host-side process group before
+removing the private staging directory. CoreSimulator manages the guest app
+and Simulator GUI separately from this process group.
 
 ```sh
 python -B scripts/ui-baseline/ios-sck/native_capability.py \

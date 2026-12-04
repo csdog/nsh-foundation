@@ -65,7 +65,7 @@ def stage(folder):
     write(folder, "cli-version.stdout", b"nsh 0.7.0 (3f8ecd8)\n")
     write(folder, "native-invocation.json", {
         "cwd": "/private/tmp/probe/project", "runtime": "/private/tmp/probe/tools/runtime", "exit": 0,
-        "status": "finished",
+        "status": "finished", "tmpdir": "/private/tmp/probe/native-tmp",
         "argv": ["/private/tmp/probe/tools/bin/nsh", "test", "Probe.test.ts", "--target", "ios",
                  "--device", UUID, "--junit", "/proof/native.junit.xml"],
     })
@@ -132,10 +132,11 @@ class CapabilityTest(unittest.TestCase):
             cli = root / "tools/bin/nsh"
             with patch("native_capability.run_cli", return_value=(None, "timed-out")) as run:
                 with self.assertRaisesRegex(RuntimeError, "240-second process deadline"):
-                    capability.native_test(folder, work, cli, UUID)
+                    capability.native_test(folder, work, cli, UUID, Path(XCODE))
             args, cwd, env, timeout = run.call_args.args
             self.assertEqual((args[0], cwd, timeout), (str(cli), work, 240))
             self.assertEqual(env["NSH_STOCK_OWNED_UUID"], UUID)
+            self.assertEqual((env["TMPDIR"], env["NSH_STOCK_DEVELOPER_DIR"]), (str(root / "native-tmp"), XCODE))
             self.assertEqual(set(item.name for item in folder.iterdir()), {TIMELINE, "native-invocation.json"})
             invocation = json.loads((folder / "native-invocation.json").read_text())
             self.assertEqual((invocation["status"], invocation["exit"]), ("timed-out", None))
