@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { nonce } from "./calibration-session";
-import { acceptStatus } from "./status";
+import { classifyStatus } from "./status";
 
 test("frame calibration real input", async () => {
   if (!/^[0-9a-f]{16}$/.test(nonce) || nonce === "0000000000000000") throw new Error("Invalid session nonce");
@@ -30,14 +30,16 @@ test("frame calibration real input", async () => {
       .then((reply) => reply.ok ? reply.text() : "").catch(() => "");
     if (status) {
       const launchWall = Date.now();
-      if (!acceptStatus(status, nonce, attempt, launchWall)) throw new Error("Stale or invalid capture acknowledgement");
+      const acknowledgement = classifyStatus(status, nonce, attempt, launchWall);
+      if (acknowledgement !== "ready") throw new Error(`Invalid capture acknowledgement (${acknowledgement})`);
       // The observer measures raw frame coverage. The native step may settle after the stream ends.
       await app.longPress("id:frame-cadence-event");
       await app.waitFor("text:Input marked");
       console.log("Frame calibration host dispatch " + JSON.stringify({ nonce, attempt, launchWall }));
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // This polls a local host asset sequentially. Leave time for a late first frame within the 250 ms guard.
+    await new Promise((resolve) => setTimeout(resolve, 2));
   }
   throw new Error("No first raw host frame acknowledgement");
 });
