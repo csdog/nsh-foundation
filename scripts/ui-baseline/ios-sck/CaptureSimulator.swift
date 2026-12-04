@@ -218,6 +218,8 @@ struct DisplayInclusion {
         try require(windowFilter.contentRect == source && windowFilter.pointPixelScale == 1,
                     "The independent window does not expose the whole 1x source")
         let filter = SCContentFilter(display: display, including: [window])
+        try require(windowFilter.style == .window && filter.style == .display,
+                    "Native display admission requires distinct window and display filter styles")
         filter.includeMenuBar = false
         try require(filter.pointPixelScale == 1, "The display filter does not expose native 1x pixels")
 
