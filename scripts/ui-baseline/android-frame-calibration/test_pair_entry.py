@@ -1,0 +1,68 @@
+"""Exercise the integration between reviewed Android capability helpers."""
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, call, patch
+
+import pair_entry
+
+
+class EntryTest(unittest.TestCase):
+    def test_wrapper_records_original_installed_member_receipts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "evidence").mkdir()
+            leased = Mock(owner={"pid": 19, "boot": "pinned-boot"})
+            apk_hash = "a" * 64
+            absent = {"package": "com.longbridge.nsh.host", "apk": None, "status": "absent"}
+            present = {"package": "com.longbridge.nsh.host", "apk": {"sha256": apk_hash}, "status": "present"}
+
+            def fake_pair(settings, preflight, installed_apk, new_lease):
+                self.assertEqual(settings.root, root / "trials")
+                self.assertEqual(settings.discovery_manifest, root / "pid_19.ini")
+                self.assertEqual(settings.cli_sha256, pair_entry.CLI_SHA256)
+                self.assertIs(preflight, pair_entry.preflight)
+                same_lease = new_lease("a" * 16)
+                self.assertIs(same_lease, leased)
+                self.assertIsNone(installed_apk(same_lease))
+                self.assertEqual(installed_apk(same_lease), apk_hash)
+                self.assertIs(new_lease("b" * 16), leased)
+                self.assertEqual([entry for entry in leased.mock_calls if entry[0] in ("verify", "_on_guest")], [
+                    call.verify(leased.owner),
+                    call._on_guest(("shell", "-T", "input", "keyevent", "82"), 5),
+                    call.verify(leased.owner),
+                ])
+
+            with patch.dict(os.environ, {
+                "NSH_ANDROID_CALIBRATION_WORK": str(root), "ANDROID_HOME": str(root / "sdk"),
+            }), patch.object(pair_entry, "issued", return_value={"LAUNCHER_OWNER": "19 20"}), \
+                 patch.object(pair_entry, "discovery", return_value=root / "pid_19.ini"), \
+                 patch.object(pair_entry, "TraceLease", return_value=leased), \
+                 patch.object(pair_entry, "inspect_installed_host", side_effect=[absent, present]), \
+                 patch.object(pair_entry, "run_pair", side_effect=fake_pair):
+                pair_entry.main()
+
+            output = (root / "evidence" / "installed-host.jsonl").read_text()
+            self.assertEqual([json.loads(line) for line in output.splitlines()], [absent, present])
+
+    def test_ready_archive_keeps_exact_bytes_and_excludes_link(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "evidence").mkdir()
+            name = f"calibration-ready-{'a' * 16}-{'b' * 32}-10-20.png"
+            stock = root / "trials/stock/project/.nsh"
+            tagged = root / "trials/tagged/project/.nsh"
+            stock.mkdir(parents=True)
+            tagged.mkdir(parents=True)
+            raw = b"\x89PNG\r\n\x1a\n" + bytes.fromhex("0000000049454e44ae426082")
+            (stock / name).write_bytes(raw)
+            (tagged / name).symlink_to(stock / name)
+            pair_entry.archive_ready(root)
+            self.assertEqual((root / "evidence" / f"stock-{name}").read_bytes(), raw)
+            self.assertFalse((root / "evidence" / f"tagged-{name}").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,247 +1,70 @@
-name: NSH UI baseline
+name: Android standalone frame calibration
 
 on:
-  pull_request:
-    branches: [main]
-  pull_request_target:
-    branches: [main]
-    types: [closed]
-  push:
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      platform:
-        description: Capture platform
-        type: choice
-        options: [web, linux, windows, android, ios, all]
-        default: web
-      mode:
-        description: Verify, capture, record motion, review or publish a component, or capture a visual fixture
-        type: choice
-        options: [verify, review, capture, motion, component-review, publish, visual-fixture]
-        default: verify
-      case:
-        description: Case names or globs for static captures, or an exact motion case
-        type: string
-      device:
-        description: Device name or serial
-        type: string
-      component:
-        description: Exact component slug for component-review and publish
-        type: string
-      baseline_revision:
-        description: Approved baseline commit SHA (defaults to baseline main)
-        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: ui-baseline-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  shadcn-form-reference:
+  calibrate:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
-      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference')
+      github.repository == 'csdog/nsh-foundation'
+      && github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/diagnostic-android-frame-cadence-pair'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install the pinned Chromium shell
-        run: npx --yes playwright-core@1.62.0 install --with-deps --only-shell chromium
-      - name: Capture the upstream form states
-        shell: bash
-        env:
-          REFERENCE_CASE: ${{ inputs.case }}
-        run: |
-          lock="$RUNNER_TEMP/shadcn-form-package-lock.json"
-          curl --fail --location --retry 2 --max-time 40 --output "$lock" \
-            https://raw.githubusercontent.com/csdog/nsh-foundation-baselines/53afeaeea6c15aa9f9c68f91bdf31cf80458bbbf/fixtures/dropdown-menu/default-open/shadcn/package-lock.json
-          [[ "$(git hash-object "$lock")" == 7edeffc79960397171a5d578ade2f4e767677f71 ]]
-          args=("$RUNNER_TEMP/$REFERENCE_CASE")
-          if [[ "$REFERENCE_CASE" == shadcn-select-reference ]]; then
-            args+=(--select)
-          elif [[ "$REFERENCE_CASE" == shadcn-native-p5-reference ]]; then
-            args+=(--native-p5)
-          elif [[ "$REFERENCE_CASE" == shadcn-native-components-reference ]]; then
-            args+=(--native-components)
-          elif [[ "$REFERENCE_CASE" == shadcn-native-surfaces-reference ]]; then
-            args+=(--native-surfaces)
-          elif [[ "$REFERENCE_CASE" == shadcn-native-search-reference ]]; then
-            args+=(--native-search)
-          elif [[ "$REFERENCE_CASE" == shadcn-native-details-reference ]]; then
-            args+=(--native-details)
-          elif [[ "$REFERENCE_CASE" == shadcn-native-layout-reference ]]; then
-            args+=(--native-layout)
-          elif [[ "$REFERENCE_CASE" == shadcn-native-content-reference ||
-                  "$REFERENCE_CASE" == shadcn-native-content-layout-reference ]]; then
-            args+=(--native-content)
-          fi
-          export NSH_SHADCN_LOCKFILE="$lock"
-          node scripts/ui-baseline/capture_shadcn_form_reference.mjs "${args[@]}"
-          if [[ "$REFERENCE_CASE" == shadcn-native-content-layout-reference ]]; then
-            node scripts/ui-baseline/capture_shadcn_form_reference.mjs "${args[0]}" --native-layout
-          fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ inputs.case }}
-          path: ${{ runner.temp }}/${{ inputs.case }}/
-          if-no-files-found: error
-          retention-days: 7
-
-  shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install the pinned Chromium shell
-        run: npx --yes playwright-core@1.62.0 install --with-deps --only-shell chromium
-      - name: Capture the upstream open submenu
+      - name: Admit the exact diagnostic branch
         shell: bash
         run: |
-          lock="$RUNNER_TEMP/shadcn-submenu-package-lock.json"
-          curl --fail --location --retry 2 --max-time 40 --output "$lock" \
-            https://raw.githubusercontent.com/csdog/nsh-foundation-baselines/53afeaeea6c15aa9f9c68f91bdf31cf80458bbbf/fixtures/dropdown-menu/default-open/shadcn/package-lock.json
-          [[ "$(git hash-object "$lock")" == 7edeffc79960397171a5d578ade2f4e767677f71 ]]
-          NSH_SHADCN_LOCKFILE="$lock" node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs \
-            "$RUNNER_TEMP/shadcn-submenu-reference" --submenu
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shadcn-submenu-reference
-          path: ${{ runner.temp }}/shadcn-submenu-reference/
-          if-no-files-found: error
-          retention-days: 7
-
-  plan:
-    if: >-
-      (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
-      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
-      && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
-    runs-on: ubuntu-24.04
-    env:
-      SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
-      MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.mode || 'verify' }}
-      PLATFORM: ${{ inputs.platform || 'web' }}
-      COMPONENT: ${{ inputs.component }}
-      CASE: ${{ inputs.case }}
-      DEVICE: ${{ inputs.device }}
-      BASELINE_REVISION: ${{ inputs.baseline_revision }}
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      count: ${{ steps.plan.outputs.count }}
-      expected: ${{ steps.plan.outputs.expected }}
-      revision: ${{ steps.plan.outputs.revision }}
-      source: ${{ steps.plan.outputs.source }}
-      mode: ${{ steps.plan.outputs.mode }}
-    steps:
-      - name: Validate the Android Drawer diagnostic dispatch before planning
-        shell: bash
-        run: |
-          probe="${CASE//[[:space:]]/}"
-          case "$probe" in
-            drawer-cancel-redraw-probe) ref=refs/heads/baseline-android-drawer-redraw-probe ;;
-            drawer-cancel-standalone-probe) ref=refs/heads/baseline-android-drawer-standalone ;;
-            *) exit 0 ;;
-          esac
-          if [[ "$probe" == drawer-cancel-standalone-probe && "$GITHUB_REF" == refs/heads/main ]]; then
-            ref=refs/heads/main
-          fi
-          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != "$ref" ||
-                "$GITHUB_WORKFLOW_REF" != "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" ||
-                "$CASE" != "$probe" || "$MODE" != motion || "$PLATFORM" != android ||
-                -n "$COMPONENT" || (-n "$DEVICE" && "$DEVICE" != emulator-5554) ]]; then
-            echo '::error::The Android Drawer probe requires its exact diagnostic branch and managed motion dispatch.'
-            exit 1
-          fi
+          [[ "$GITHUB_WORKFLOW_REF" == 'csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/diagnostic-android-frame-cadence-pair' ]]
+          [[ "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux ]]
+          echo "NSH_ANDROID_CALIBRATION_WORK=$RUNNER_TEMP/nsh-android-frame-calibration" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.SOURCE_SHA }}
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r scripts/ui-baseline/requirements.txt
-      - id: plan
-        run: python scripts/ui-baseline/publish.py plan
-
-  capture:
-    needs: plan
-    if: needs.plan.outputs.count != '0'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    uses: ./.github/workflows/capture-ui-baselines.yml
-    with:
-      source_sha: ${{ needs.plan.outputs.source }}
-      baseline_revision: ${{ needs.plan.outputs.revision }}
-      platform: ${{ matrix.platform }}
-      mode: ${{ matrix.mode }}
-      case: ${{ matrix.case }}
-      component: ${{ matrix.component }}
-      device: ${{ matrix.device }}
-      artifact_suffix: ${{ matrix.suffix }}
-
-  prepare-publication:
-    if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
-    needs: [plan, capture]
-    runs-on: ubuntu-24.04
-    env:
-      EXPECTED: ${{ needs.plan.outputs.expected }}
-      REVISION: ${{ needs.plan.outputs.revision }}
-      SOURCE_SHA: ${{ needs.plan.outputs.source }}
-    steps:
-      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          ref: ${{ needs.plan.outputs.source }}
-          persist-credentials: false
-          path: source
-      - uses: actions/checkout@v4
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
         with:
-          repository: csdog/nsh-foundation-baselines
-          ref: main
-          fetch-depth: 0
-          persist-credentials: false
-          path: baselines
-          submodules: true
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: '*-ui-report-*'
-          path: ${{ runner.temp }}/baseline-reports
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
-      - name: Validate and stage the approved candidates
-        env:
-          REPORTS: ${{ runner.temp }}/baseline-reports
-        working-directory: baselines
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Authenticate the stock runtime, tagged DEX and tools
+        shell: bash
+        run: bash scripts/ui-baseline/android-frame-calibration/prepare-runner.sh
+      - name: Run one stock and one tagged control on the same disposable boot
+        shell: bash
         run: |
-          python ../source/scripts/ui-baseline/publish.py publish
-          git diff --cached --binary > "${{ runner.temp }}/baseline.patch"
+          module="$GITHUB_WORKSPACE/scripts/ui-baseline/android-frame-calibration"
+          work="$NSH_ANDROID_CALIBRATION_WORK"
+          (
+            cd "$module"
+            sha256sum -c support.sha256
+          )
+          env -u LD_LIBRARY_PATH PYTHONPATH="$work/python/modules:$work/python/bindings:$module/.." \
+            /usr/bin/python3 -sB "$module/android_motion_provision.py" \
+            --sdk "$ANDROID_HOME" --avd-home "$work/avd" --proof "$work/provision" -- \
+            /usr/bin/python3 -sB "$module/pair_entry.py"
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
-          name: baseline-publication-patch
-          path: ${{ runner.temp }}/baseline.patch
-          if-no-files-found: error
-
-  publish:
-    needs: [plan, prepare-publication]
-    uses: ./.github/workflows/publish-ui-baseline-patch.yml
-    with:
-      source_sha: ${{ needs.plan.outputs.source }}
-      title: Publish NSH UI baselines
-    secrets:
-      baseline_token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+          name: android-frame-calibration-${{ github.run_attempt }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/evidence/
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/pair-receipt.json
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/invocation.json
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/native.xml
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/apk-members.json
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/trial-receipt.json
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/rgb/
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/trace/

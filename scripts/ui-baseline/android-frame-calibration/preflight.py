@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Check one owned Android Emulator controller without changing the runner."""
+import argparse
+from hashlib import sha256
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+
+SERIAL = "emulator-5554"
+WIDTH, HEIGHT = 1080, 2400
+FRAME_BYTES = WIDTH * HEIGHT * 3
+MAX_FRAMES = 48
+
+
+class Unavailable(Exception):
+    pass
+
+
+def run(*argv):
+    return subprocess.check_output(argv, stderr=subprocess.DEVNULL, text=True, timeout=6).strip()
+
+
+def identity(launcher, lease=None):
+    owned = run("bash", str(launcher), "--owner")
+    if not re.fullmatch(r"[1-9][0-9]* [0-9]+", owned):
+        raise Unavailable("managed launcher ownership could not be verified")
+    pid, started = map(int, owned.split())
+    if Path(f"/proc/{pid}").stat().st_uid != os.getuid():
+        raise Unavailable("managed controller is owned by a different user")
+    if lease is not None and getattr(lease, "serial", None) != SERIAL:
+        raise Unavailable("Expected the exact managed emulator ADB lease")
+
+    def guest(*argv):
+        if lease is None:
+            return run("adb", "-s", SERIAL, *argv)
+        result = lease.run(argv, timeout=6, input=None)
+        result.check_returncode()
+        return result.stdout.decode().strip()
+
+    if guest("emu", "avd", "name").splitlines() != ["nsh-baseline", "OK"]:
+        raise Unavailable("unexpected AVD")
+    values = guest("shell", "cat /proc/sys/kernel/random/boot_id; getprop ro.build.version.sdk; "
+                   "getprop sys.boot_completed; getprop ro.build.fingerprint").splitlines()
+    if (len(values) != 4 or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", values[0])
+            or values[1:3] != ["35", "1"] or not values[3]):
+        raise Unavailable("expected a booted managed API 35 guest")
+    owner = {"pid": pid, "launcher_start_ticks": started, "boot": values[0], "fingerprint": values[3]}
+    if lease is not None:
+        lease.verify(owner)
+    return owner
+
+
+def parse_manifest(text):
+    pairs = {}
+    for line in text.splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            if key.strip() in pairs:
+                raise Unavailable("ambiguous emulator discovery record")
+            pairs[key.strip()] = value.strip()
+    return pairs
+
+
+def manifest(path, pid):
+    parent = path.parent.resolve(strict=True)
+    if path.name != f"pid_{pid}.ini" or parent.parts[-2:] != ("avd", "running"):
+        raise Unavailable("expected the exact managed PID's avd/running discovery record")
+    with os.fdopen(os.open(parent / path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),
+                   "r", encoding="utf-8") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > 8192
+                or info.st_mode & 0o022):
+            raise Unavailable("discovery record is not a protected current-user file")
+        if info.st_mode & 0o044 and not any(
+            ancestor.stat().st_uid == os.getuid() and ancestor.stat().st_mode & 0o077 == 0
+            for ancestor in (parent, *parent.parents)
+        ):
+            raise Unavailable("discovery record may disclose protected credentials")
+        result = parse_manifest(stream.read(8193))
+    if result.get("pid") != str(pid):
+        raise Unavailable("discovery record does not identify the managed PID")
+    return result
+
+
+def loopback_listeners(pid, port):
+    proc = Path(f"/proc/{pid}")
+    links = (entry.readlink().name for entry in (proc / "fd").iterdir())
+    owned = {name[8:-1] for name in links if re.fullmatch(r"socket:\[\d+\]", name)}
+    found = []
+    for table in ("tcp", "tcp6"):
+        for line in (proc / "net" / table).read_text().splitlines()[1:]:
+            columns = line.split()
+            address, number = columns[1].split(":")
+            if columns[3] != "0A" or int(number, 16) != port:
+                continue
+            raw = bytes.fromhex(address)
+            # Linux renders each 32-bit word in native byte order.
+            raw = b"".join(int.from_bytes(raw[i:i + 4], "big").to_bytes(4, sys.byteorder)
+                           for i in range(0, len(raw), 4))
+            addr = ipaddress.ip_address(raw)
+            if not addr.is_loopback or columns[9] not in owned:
+                raise Unavailable("controller port is not exclusively owned and loopback")
+            found.append(f"[{addr}]:{port}" if addr.version == 6 else f"{addr}:{port}")
+    if len(found) != 1:
+        raise Unavailable("expected one owned TCP loopback controller listener")
+    return found[0]
+
+
+def endpoint(config, pid):
+    if config.get("grpc.server_cert") or config.get("grpc.ca_root") or config.get("grpc.address"):
+        raise Unavailable("explicit address or TLS needs the runner's existing verifying client")
+    if not re.fullmatch(r"[!-~]{32,256}", config.get("grpc.token", "")):
+        raise Unavailable("existing protected stock token unavailable; no auth changes attempted")
+    port = config.get("grpc.port", "")
+    if not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+        raise Unavailable("no stock controller port in the owned discovery record")
+    return loopback_listeners(pid, int(port))
+
+
+def capture(target, token, session=None, stock_proto=None, trace=None):
+    try:
+        import grpc
+        from aemu.proto.emulator_controller_pb2 import DESCRIPTOR, ImageFormat
+        from aemu.proto.emulator_controller_pb2_grpc import EmulatorControllerStub
+    except ImportError:
+        raise Unavailable("runner has no existing grpcio and stock aemu-grpc bindings") from None
+    if session is not None:
+        from rendezvous import verify_stock_proto
+        verify_stock_proto(stock_proto, DESCRIPTOR)
+    credentials = grpc.composite_channel_credentials(
+        grpc.local_channel_credentials(grpc.LocalConnectionType.LOCAL_TCP),
+        grpc.access_token_call_credentials(token),
+    )
+    images = []
+    with grpc.secure_channel(target, credentials, options=[
+        ("grpc.max_receive_message_length", FRAME_BYTES + 65536), ("grpc.enable_http_proxy", 0),
+    ]) as channel:
+        try:
+            grpc.channel_ready_future(channel).result(timeout=2)
+            stub = EmulatorControllerStub(channel)
+            if session is not None:
+                session.coordinate(session.wait_ready)
+                if trace is not None:
+                    session.coordinate(trace.start, session.attempt)
+                session.coordinate(session.begin)
+                if trace is not None:
+                    session.coordinate(trace.bind_stream, session.started)
+            # One bounded RPC, no input, no restart, no stream retries.
+            stream = stub.streamScreenshot(ImageFormat(format=ImageFormat.RGB888, display=0), timeout=1.2)
+            try:
+                for image in stream:
+                    received = time.monotonic_ns()
+                    if (image.format.width, image.format.height, image.format.format, len(image.image)) != (
+                        WIDTH, HEIGHT, ImageFormat.RGB888, FRAME_BYTES
+                    ) or image.timestampUs <= 0:
+                        raise Unavailable("controller did not supply the exact full-sized RGB display")
+                    images.append((image.seq, image.timestampUs, received, image.image))
+                    if session is not None:
+                        if image.format.display != 0 or image.format.transport.channel != 0:
+                            raise ValueError("Expected the primary inline RGB capture")
+                        session.coordinate(session.frame, *images[-1])
+                    if len(images) == MAX_FRAMES:
+                        break
+            except grpc.RpcError as error:
+                if error.code() != grpc.StatusCode.DEADLINE_EXCEEDED:
+                    raise
+            finally:
+                stream.cancel()
+        except grpc.FutureTimeoutError:
+            raise Unavailable("protected local controller channel did not become ready") from None
+        except grpc.RpcError:
+            raise Unavailable("authenticated controller rejected or lost the screenshot stream") from None
+    if not images:
+        raise Unavailable("protected stream returned no original frames")
+    return images
+
+
+def write_originals(path, owner, target, images):
+    path.mkdir(mode=0o700, exist_ok=False)
+    samples = []
+    for index, (sequence, stamp, receipt, pixels) in enumerate(images):
+        name = f"{index:03d}.rgb"
+        (path / name).write_bytes(pixels)
+        samples.append({"file": name, "sha256": sha256(pixels).hexdigest(), "seq": sequence,
+                        "host_before_copy_unix_us": stamp, "host_received_monotonic_ns": receipt})
+    sequence_steps = [b["seq"] - a["seq"] for a, b in zip(samples, samples[1:])]
+    (path / "receipt.json").write_text(json.dumps({
+        "owner": owner, "endpoint": target, "width": WIDTH, "height": HEIGHT,
+        "format": "RGB888", "physical_timeline": "unverified",
+        "missing_reported_sequences": sum(max(0, count - 1) for count in sequence_steps),
+        "repeated_or_reversed_sequences": sum(count <= 0 for count in sequence_steps),
+        "samples": samples,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+def main(*, trace_lease=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--owner-script", required=True, type=Path)
+    parser.add_argument("--manifest", required=True, type=Path)
+    parser.add_argument("--authorized-capture-output", type=Path, help="record short RGB capability sample")
+    parser.add_argument("--calibration-project", type=Path)
+    parser.add_argument("--calibration-nonce")
+    parser.add_argument("--stock-proto", type=Path)
+    parser.add_argument("--trace-output", type=Path)
+    args = parser.parse_args()
+    session = None
+    trace = None
+    rendezvous_requested = any((args.calibration_project, args.calibration_nonce, args.stock_proto, args.trace_output))
+    if rendezvous_requested and not all((
+        args.calibration_project, args.calibration_nonce, args.stock_proto, args.authorized_capture_output
+    )):
+        parser.error("Calibrating requires private project, nonce, stock proto and authorized original output")
+    if args.trace_output is not None and (
+        trace_lease is None or args.trace_output.resolve() == args.authorized_capture_output.resolve()
+        or args.trace_output.parent.resolve() != args.authorized_capture_output.parent.resolve()
+    ):
+        parser.error("Trace capture requires a caller-owned ADB lease and a distinct sibling output directory")
+    lease = trace_lease if args.trace_output is not None else None
+    try:
+        if lease is None and not shutil.which("adb"):
+            raise Unavailable("adb is unavailable in this environment")
+        owner = identity(args.owner_script, lease)
+        config = manifest(args.manifest, owner["pid"])
+        target = endpoint(config, owner["pid"])
+        if args.authorized_capture_output is None:
+            print(json.dumps({"owner": owner, "endpoint": target, "capture": "not requested"}))
+            return
+        if args.authorized_capture_output.exists():
+            raise Unavailable("use a new private capture directory")
+        if shutil.disk_usage(args.authorized_capture_output.parent).free < FRAME_BYTES * MAX_FRAMES * 2:
+            raise Unavailable("insufficient scratch space for bounded originals")
+        if rendezvous_requested:
+            from rendezvous import Rendezvous
+            session = Rendezvous(args.calibration_project, args.calibration_nonce)
+        if args.trace_output is not None:
+            from trace_capture import TraceCapture
+            trace = TraceCapture(args.trace_output, lease, owner, args.calibration_nonce)
+        images = capture(target, config["grpc.token"], session, args.stock_proto, trace)
+        current = identity(args.owner_script, lease)
+        current_config = manifest(args.manifest, owner["pid"])
+        if (current != owner or endpoint(current_config, owner["pid"]) != target
+                or current_config["grpc.token"] != config["grpc.token"]):
+            raise Unavailable("owned launcher, boot or controller changed during sampling")
+        write_originals(args.authorized_capture_output, owner, target, images)
+        rendezvous_ok = session is None or session.finish(args.authorized_capture_output)
+        trace_ok = trace is None or trace.finish()
+        if not rendezvous_ok or not trace_ok:
+            raise Unavailable("incomplete calibration; validated originals and separate receipts retained")
+        print(f"Retained {len(images)} initial host RGB originals. Physical cadence remains unverified.")
+    except Unavailable as error:
+        parser.exit(2, f"Unverified: {error}\n")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        # RPC metadata and the discovery manifest can contain protected credentials.
+        parser.exit(2, "Unverified: existing owned runner metadata is unavailable or invalid\n")
+    finally:
+        if trace is not None and not trace.finished:
+            trace.finish()
+
+
+if __name__ == "__main__":
+    main()

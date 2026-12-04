@@ -1,0 +1,373 @@
+"""Run the private Android calibration pair inside an admitted worker callback."""
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+from shutil import disk_usage
+import signal
+import stat
+import subprocess
+import sys
+from time import monotonic, sleep
+from xml.etree import ElementTree
+
+import calibration_runtime as runtime
+import rendezvous
+import trace_capture
+
+
+SERIAL = "emulator-5554"
+CALLBACK_FIELDS = ("HOME", "LAUNCHER_OWNER", "ADB_SERVER_OWNER", "BOOT_ID", "TRANSPORT_ID", "RUNNER_TEMP")
+SHAS = {
+    "preflight": "0bb9f9f6320625c38cc865d14ca35abd26664a4fe1cb3c86efbf1278ca7a5c3d",
+    "runtime": "3c185aa38d511c181957b0246abc9621a7dc7ad10a819be969564da74175ec0e",
+    "rendezvous": "628bf440f324f5b4e9976fbd3508fbf965f4902e3d016d7b82f58f034d4a2d95",
+    "trace": "4a777a692c8b61e79fc963903626d9faa3fa5aadc053fa2907f422329244b8a0",
+}
+SHA256 = re.compile(r"[a-f0-9]{64}")
+FILE = "calibration.test.ts"
+CASE = "frame calibration real input"
+SESSION = "calibration-session.ts"
+FIXTURE_SHA256 = {
+    "FrameCadence.tsx": "2843c82462db52488ade27a8eeaf3af3a67e5562742d507925aa5cb25d9f4052",
+    FILE: "e5b0907cb7b40ff6be84d6c3e8cd01a46c62de6c66cbf6441651967b9a765d32",
+    "nsh.json": "16520dd5c420c28d4f95d591d45c7a745893ba4064b3f34d5f9cd3e6c62760d4",
+    "status.ts": "c7f3ed8d025c2cda2e0d3e5f43c7e68d91d08c8226d65b8dcba327962f4f194e",
+}
+MIB = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Settings:
+    root: Path
+    sdk: Path
+    cli: Path
+    cli_sha256: str
+    apksigner: Path
+    apksigner_sha256: str
+    owner_script: Path
+    owner_script_sha256: str
+    discovery_manifest: Path
+    stock_proto: Path
+    official_android_archive: Path
+    tagged_dex: Path
+
+
+def need(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def check_source(module, digest):
+    need(runtime.digest(runtime.regular_bytes(Path(module.__file__), MIB)) == digest,
+         "Expected the exact reviewed Android calibration helper")
+
+
+def checked_file(path, digest, limit):
+    need(path.is_absolute() and path.resolve(strict=True) == path
+         and SHA256.fullmatch(digest) and runtime.digest(runtime.regular_bytes(path, limit)) == digest,
+         f"Unexpected pinned file: {path.name}")
+
+
+def read_json(path):
+    return json.loads(runtime.regular_bytes(path, MIB))
+
+
+def verify_prepared_project(project, nonce):
+    rendezvous.require_private(project)
+    state = project / ".nsh"
+    rendezvous.require_private(state)
+    need({entry.name for entry in project.iterdir()} == {*FIXTURE_SHA256, SESSION, ".nsh"}
+         and not any(state.iterdir()), "Unexpected file or state in the prepared calibration project")
+    for name, digest in FIXTURE_SHA256.items():
+        need(runtime.digest(runtime.regular_bytes(project / name, MIB)) == digest,
+             f"Prepared fixture differs from the approved original: {name}")
+    session = runtime.regular_bytes(project / SESSION, 128)
+    need(re.fullmatch(r"[a-f0-9]{16}", nonce) and nonce != "0" * 16
+         and session == f'export const nonce = "{nonce}";\n'.encode(),
+         "Prepared calibration session does not contain the exact generated nonce")
+    return runtime.digest(session)
+
+
+def original_ready(project, nonce, child):
+    namespace = project / ".nsh"
+    pattern = re.compile(rf"calibration-ready-{nonce}-([a-f0-9]{{32}})-[0-9]{{1,4}}-[0-9]{{1,4}}\.png")
+    deadline = monotonic() + 120
+    while monotonic() < deadline:
+        need(child.poll() is None, "Native test exited before the observer could see its ready file")
+        files = list(namespace.glob(f"calibration-ready-{nonce}-*.png"))
+        need(len(files) <= 1, "Multiple native ready files for the selected trial")
+        if files:
+            path, = files
+            match = pattern.fullmatch(path.name)
+            need(match is not None, "Unexpected native ready filename")
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+                info = os.fstat(source.fileno())
+                need(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                     and 0 <= info.st_size <= 32 * MIB, "Unexpected native ready file")
+                if info.st_size >= 12:
+                    source.seek(-12, os.SEEK_END)
+                    if source.read(12) == b"\x00\x00\x00\x00IEND\xaeB`\x82":
+                        return path, match[1]
+        sleep(0.02)
+    raise TimeoutError("The native ready file did not arrive before the startup deadline")
+
+
+class ObserverTimeout(RuntimeError):
+    pass
+
+
+def observe(preflight, lease, argv):
+    def expired(*_):
+        raise ObserverTimeout("The Android observer exceeded its callback deadline")
+
+    need(signal.getitimer(signal.ITIMER_REAL) == (0, 0), "The callback already has an active observer timer")
+    previous = signal.signal(signal.SIGALRM, expired)
+    previous_argv = sys.argv
+    try:
+        sys.argv = argv
+        signal.setitimer(signal.ITIMER_REAL, 80)
+        preflight.main(trace_lease=lease)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+        sys.argv = previous_argv
+
+
+def stop_child(child):
+    if child.poll() is not None:
+        return
+    child.terminate()
+    try:
+        child.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait(timeout=3)
+
+
+def junit_sha(path):
+    raw = runtime.regular_bytes(path, MIB)
+    root = ElementTree.fromstring(raw)
+    need(root.tag == "testsuites" and len(root) == 1 and root[0].tag == "testsuite"
+         and root[0].get("name") == FILE and len(root[0]) == 1, "Expected one native calibration test suite")
+    suite, = root
+    test, = suite
+    need(test.tag == "testcase" and test.get("classname") == FILE and test.get("name") == CASE
+         and len(test) == 0
+         and all(root.get(key) == suite.get(key) == value
+                 for key, value in {"tests": "1", "errors": "0", "failures": "0", "skipped": "0"}.items()),
+         "The native real-input JUnit did not pass")
+    return runtime.digest(raw)
+
+
+def owned_directory(path):
+    info = path.lstat()
+    need(path.is_absolute() and path.resolve(strict=True) == path and stat.S_ISDIR(info.st_mode)
+         and info.st_uid == os.getuid() and not info.st_mode & 0o022, "Expected a canonical owned runner directory")
+    return info
+
+
+def keystore_fingerprint(home):
+    directory = home / ".android"
+    directory_info = owned_directory(directory)
+    key = directory / "debug.keystore"
+    with os.fdopen(os.open(key, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
+        info = os.fstat(file.fileno())
+        need(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022
+             and (not info.st_mode & 0o077 or not directory_info.st_mode & 0o077)
+             and 0 < info.st_size <= MIB, "Expected the runner's private debug keystore")
+        contents = file.read(MIB + 1)
+        need(len(contents) == info.st_size, "Debug keystore changed during verification")
+    return (info.st_dev, info.st_ino, runtime.digest(contents))
+
+
+def signing_receipt(settings, apk, env, run):
+    signed = run([str(settings.apksigner), "verify", "--print-certs", str(apk)],
+                 capture_output=True, check=True, timeout=10, env=env)
+    matches = re.findall(rb"^Signer #(\d+) certificate SHA-256 digest: ([a-fA-F0-9]{64})\r?$",
+                         signed.stdout, re.MULTILINE)
+    need(len(matches) == 1 and matches[0][0] == b"1", "Expected one verified APK signer")
+    return matches[0][1].decode().lower()
+
+
+def original_receipts(trial, owner, nonce, ready_path, attempt):
+    rgb, trace = trial / "rgb", trial / "trace"
+    raw = read_json(rgb / "receipt.json")
+    rv = read_json(rgb / "rendezvous.json")
+    cap = read_json(trace / "capability.json")
+    started = read_json(trace / "ready.json")
+    finished = read_json(trace / "trace-receipt.json")
+    need(raw["owner"] == cap["owner"] == owner and raw["physical_timeline"] == "unverified"
+         and cap["guest"] == {"shell_uid": "2000", "boot": owner["boot"], "api": "35", "build_type": "userdebug"}
+         and (raw["format"], raw["width"], raw["height"]) == ("RGB888", rendezvous.WIDTH, rendezvous.HEIGHT)
+         and rv["status"] == "observed" and rv["failure"] is None and finished["status"] == "trace observed"
+         and rv["physical_presentation_verified"] is False and finished["physical_presentation_verified"] is False
+         and all((item["nonce"], item["attempt"]) == (nonce, attempt) for item in (rv, cap, started, finished)),
+         "RGB and Perfetto do not prove the same successful native calibration rendezvous")
+    ready = runtime.regular_bytes(ready_path, 32 * MIB)
+    need((rv["ready_png"], rv["ready_png_sha256"]) == (ready_path.name, runtime.digest(ready)),
+         "Native ready PNG no longer matches its original receipt")
+    samples = raw["samples"]
+    need(0 < len(samples) <= 48, "Unexpected number of original RGB frames")
+    publication = rv["publication"]
+    first = publication["first_received_monotonic_ns"]
+    start = publication["stream_started_monotonic_ns"]
+    published = publication["published_monotonic_ns"]
+    need(start == finished["raw_stream_started_monotonic_ns"]
+         and first == samples[0]["host_received_monotonic_ns"]
+         and started["start_command_monotonic_ns"] <= started["background_return_monotonic_ns"] <= start
+         and start + rendezvous.STREAM_NS <= started["start_command_monotonic_ns"] + trace_capture.DURATION_MS * 1_000_000
+         and 0 <= first - start <= published - start <= rendezvous.FIRST_BUDGET_NS
+         and publication["stream_started_wall_ms"] <= publication["first_received_wall_ms"]
+         <= publication["published_wall_ms"] <= publication["launch_by_wall_ms"]
+         == publication["stream_started_wall_ms"] + rendezvous.FIRST_BUDGET_NS // 1_000_000
+         and 0 < rv["first_yellow_index"] < len(samples)
+         and rv["observed_postmark_us"] >= 100_000 and rv["observed_postmark_receive_ns"] >= 100_000_000,
+         "Missing the measured first-frame handoff or postmark coverage")
+    for index, frame in enumerate(samples):
+        name = f"{index:03d}.rgb"
+        need(frame["file"] == name and start <= frame["host_received_monotonic_ns"] <= start + rendezvous.STREAM_NS,
+             "Unexpected original RGB frame identity or receive clock")
+        data = runtime.regular_bytes(rgb / name, rendezvous.FRAME_BYTES)
+        need(len(data) == rendezvous.FRAME_BYTES and runtime.digest(data) == frame["sha256"],
+             "Original RGB frame changed")
+    need(started["capability_sha256"] == runtime.digest(runtime.regular_bytes(trace / "capability.json", MIB))
+         and cap["config_sha256"] == runtime.digest(trace_capture.CONFIG)
+         and runtime.regular_bytes(trace / "perfetto-config.pbtxt", MIB) == trace_capture.CONFIG,
+         "The original Perfetto configuration or capability receipt changed")
+    saved = runtime.regular_bytes(trace / "calibration.pftrace", trace_capture.MAX_TRACE_BYTES)
+    counts = trace_capture.packet_inventory(saved)
+    need(finished["trace_bytes"] == len(saved) and finished["trace_sha256"] == runtime.digest(saved)
+         and finished["packet_counts"] == counts and all(counts.values()), "Unexpected original Perfetto bytes")
+    runtime.write_new(trial / "native-ready.png", ready)
+    return {"rgb_frames": len(samples), "trace_sha256": finished["trace_sha256"], "native_ready_sha256": runtime.digest(ready)}
+
+
+def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.Popen, run=subprocess.run):
+    """Run once under the provisioner's callback; its PID-aware cleanup remains the outer boundary."""
+    need(callable(new_lease) and callable(installed_apk), "A live lease and scoped installed-APK checker are required")
+    frozen = {key: os.environ.get(key) for key in CALLBACK_FIELDS}
+    need(all(frozen.values()), "Launch only from the exclusive owned Android callback")
+    home = Path(frozen["HOME"])
+    need(home == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True),
+         "The callback must keep the runner account's original HOME")
+    owned_directory(home)
+    owned_directory(settings.root)
+    rendezvous.require_private(settings.root)
+    need(settings.sdk.is_absolute()
+         and all(os.environ.get(key) == str(settings.sdk) for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"))
+         and settings.apksigner.is_relative_to(settings.sdk / "build-tools"),
+         "Expected the admitted SDK and its pinned Android build-tools")
+    for name, module in (("preflight", preflight), ("runtime", runtime), ("rendezvous", rendezvous), ("trace", trace_capture)):
+        check_source(module, SHAS[name])
+    checked_file(settings.cli, settings.cli_sha256, 256 * MIB)
+    checked_file(settings.apksigner, settings.apksigner_sha256, MIB)
+    checked_file(settings.owner_script, settings.owner_script_sha256, MIB)
+    checked_file(settings.stock_proto, rendezvous.STOCK_PROTO, MIB)
+    from aemu.proto.emulator_controller_pb2 import DESCRIPTOR
+
+    rendezvous.verify_stock_proto(settings.stock_proto, DESCRIPTOR)
+    inputs = runtime.read_inputs(settings.official_android_archive, settings.tagged_dex)
+    stage = inputs.receipt()
+    need(read_json(settings.root / "stage.json") == stage, "Unexpected authenticated staged-runtime receipt")
+    projects, nonces = {}, {}
+    for variant in runtime.VARIANTS:
+        item = stage["trials"][variant]
+        for member, content in inputs.files(variant).items():
+            path = runtime.owned_path(settings.root, Path(item["runtime"]) / runtime.RUNTIME / member)
+            need(runtime.regular_bytes(path, len(content)) == content, "Staged runtime bytes changed before trial")
+        projects[variant] = settings.root / item["fresh_project"]
+        nonces[variant] = rendezvous.prepare(projects[variant])
+    need(len(set(nonces.values())) == 2, "Stock and tagged require distinct session nonces")
+
+    owner = None
+    installed = None
+    prior_signer = None
+    trial_records = {}
+    for variant in runtime.VARIANTS:
+        trial = settings.root / variant
+        project, nonce = projects[variant], nonces[variant]
+        phase = "admission"
+        try:
+            need({key: os.environ.get(key) for key in CALLBACK_FIELDS} == frozen, "The exclusive callback identity changed")
+            lease = new_lease(nonce)
+            current = lease.owner
+            need(lease.serial == SERIAL and current["boot"] == frozen["BOOT_ID"] and (owner is None or current == owner),
+                 "The Android lease changed between trials")
+            owner = current
+            lease.verify(owner)
+            need(installed_apk(lease) == installed, "The expected stock absence or verified first APK no longer holds")
+            if prior_signer is not None:
+                need(keystore_fingerprint(home) == prior_signer[0],
+                     "The runner's debug keystore changed before the tagged trial")
+            need(preflight.identity(settings.owner_script, lease) == owner, "Observer did not resolve the admitted owner")
+            manifest = preflight.manifest(settings.discovery_manifest, owner["pid"])
+            preflight.endpoint(manifest, owner["pid"])
+            need(disk_usage(trial).free >= 2 * 48 * rendezvous.FRAME_BYTES,
+                 "The trial requires raw capture headroom")
+            cache = trial / "cache"
+            cache.mkdir(mode=0o700)
+            env = dict(os.environ)
+            env.pop("NSH_FRAME_CALIBRATION_NONCE", None)
+            env.update(ADB_SERVER_SOCKET="tcp:127.0.0.1:5037",
+                       NSH_RUNTIME=str(trial / "runtime"), NSH_CACHE=str(cache))
+            if variant == "tagged":
+                env["NSH_FRAME_CALIBRATION_NONCE"] = nonce
+            args = [str(settings.cli), "test", FILE, "--target", "android", "--device", SERIAL,
+                    "--junit", str(trial / "native.xml")]
+            phase = "fixture"
+            session_hash = verify_prepared_project(project, nonce)
+            runtime.write_receipt(trial / "invocation.json", {
+                "variant": variant, "argv": args, "cwd": str(project), "nonce": nonce,
+                "fixture_sha256": FIXTURE_SHA256, "generated_session_sha256": session_hash,
+                "environment": {key: env[key] for key in (
+                    "HOME", "ANDROID_HOME", "ADB_SERVER_SOCKET", "NSH_RUNTIME", "NSH_CACHE",
+                    "NSH_FRAME_CALIBRATION_NONCE") if key in env},
+            })
+            phase = "native-start"
+            log = trial / "host.log"
+            with os.fdopen(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as output:
+                child = spawn(args, cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+                try:
+                    phase = "native-ready"
+                    ready, attempt = original_ready(project, nonce, child)
+                    phase = "observer"
+                    observe(preflight, lease, [
+                        "preflight.py", "--owner-script", str(settings.owner_script), "--manifest", str(settings.discovery_manifest),
+                        "--calibration-project", str(project), "--calibration-nonce", nonce,
+                        "--stock-proto", str(settings.stock_proto), "--authorized-capture-output", str(trial / "rgb"),
+                        "--trace-output", str(trial / "trace"),
+                    ])
+                    phase = "native-exit"
+                    need(child.wait(timeout=30) == 0, "The native calibration test failed")
+                finally:
+                    stop_child(child)
+            phase = "verify-trial"
+            lease.verify(owner)
+            native = junit_sha(trial / "native.xml")
+            apk = runtime.verify(settings.root, variant, inputs)
+            runtime.write_receipt(trial / "apk-members.json", apk)
+            signer = (keystore_fingerprint(home), signing_receipt(settings, settings.root / apk["apk"], env, run))
+            need(prior_signer is None or prior_signer == signer, "The paired APK signer or private debug keystore changed")
+            prior_signer = signer
+            installed = installed_apk(lease)
+            need(isinstance(installed, str) and SHA256.fullmatch(installed) and installed == apk["apk_sha256"],
+                 "The device APK does not match the verified native trial build")
+            observations = original_receipts(trial, owner, nonce, ready, attempt)
+            trial_records[variant] = {
+                "status": "observed", "variant": variant, "nonce": nonce, "attempt": attempt,
+                "owner": owner, "native_junit_sha256": native, "apk_sha256": installed,
+                "signer_certificate_sha256": signer[1], **observations, "physical_presentation_verified": False,
+            }
+            runtime.write_receipt(trial / "trial-receipt.json", trial_records[variant])
+        except (Exception, SystemExit) as error:
+            runtime.write_receipt(trial / "trial-receipt.json", {
+                "status": "incomplete", "variant": variant, "phase": phase, "error_kind": type(error).__name__,
+                "physical_presentation_verified": False,
+            })
+            raise
+    result = {"status": "paired-calibration-observed", "trials": trial_records, "physical_presentation_verified": False}
+    runtime.write_receipt(settings.root / "pair-receipt.json", result)
+    return result

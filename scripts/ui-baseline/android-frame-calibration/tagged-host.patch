@@ -1,0 +1,205 @@
+diff --git a/crates/nsh-platform-android/java/com/longbridge/nsh/CalibrationTag.java b/crates/nsh-platform-android/java/com/longbridge/nsh/CalibrationTag.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..0bd3d06257c2522c67c9e58bb72c38ae520ea250
+--- /dev/null
++++ b/crates/nsh-platform-android/java/com/longbridge/nsh/CalibrationTag.java
+@@ -0,0 +1,54 @@
++package com.longbridge.nsh;
++
++import java.nio.ByteBuffer;
++
++/** Calibration-only pixel format. These bytes do not describe a presented frame without trace evidence. */
++final class CalibrationTag {
++    static final int COLUMNS = 16;
++    static final int ROWS = 11;
++    static final int SIZE = COLUMNS * ROWS / 8;
++    private static final int MAGIC = 0xCA71;
++
++    private static final String LOOPBACK = "ws://127.0.0.1:";
++
++    static boolean isStockTestSession(String dataDir, String url) {
++        if (dataDir == null || !dataDir.matches("app-(0|[1-9][0-9]{0,19})")
++                || url == null || !url.startsWith(LOOPBACK) || !url.endsWith("/ws")) return false;
++        try {
++            Long.parseUnsignedLong(dataDir.substring(4));
++            String port = url.substring(LOOPBACK.length(), url.length() - 3);
++            return port.matches("[1-9][0-9]{0,4}") && Integer.parseInt(port) <= 65535;
++        } catch (NumberFormatException invalid) {
++            return false;
++        }
++    }
++
++    static long parseNonce(String nonce) {
++        return nonce != null && nonce.matches("[0-9a-f]{16}") ? Long.parseUnsignedLong(nonce, 16) : 0;
++    }
++
++    static String formatNonce(long nonce) {
++        return String.format(java.util.Locale.ROOT, "%016x", nonce);
++    }
++
++    static void encode(byte[] bytes, long nonce, long vsyncId, int drawSerial) {
++        if (bytes.length != SIZE || nonce == 0 || vsyncId <= 0 || drawSerial <= 0 || drawSerial > 0xffff) {
++            throw new IllegalArgumentException("Invalid calibration marker");
++        }
++        ByteBuffer.wrap(bytes).putShort((short) MAGIC).putLong(nonce).putLong(vsyncId)
++                .putShort((short) drawSerial).putShort((short) checksum(bytes));
++    }
++
++    private static int checksum(byte[] bytes) {
++        int crc = 0xffff;
++        for (int i = 0; i < bytes.length - 2; i++) {
++            crc ^= (bytes[i] & 0xff) << 8;
++            for (int bit = 0; bit < 8; bit++) {
++                crc = ((crc << 1) ^ ((crc & 0x8000) != 0 ? 0x1021 : 0)) & 0xffff;
++            }
++        }
++        return crc;
++    }
++
++    private CalibrationTag() {}
++}
+diff --git a/crates/nsh-platform-android/java/com/longbridge/nsh/CanvasBox.java b/crates/nsh-platform-android/java/com/longbridge/nsh/CanvasBox.java
+index b78149294df071980b5aa8e59d3893b10af97d6d..c0c877744fbdb14c84eea1f20b7001e827355c6a 100644
+--- a/crates/nsh-platform-android/java/com/longbridge/nsh/CanvasBox.java
++++ b/crates/nsh-platform-android/java/com/longbridge/nsh/CanvasBox.java
+@@ -59,0 +60,3 @@ final class CanvasBox extends Box {
++        if (canvas.isHardwareAccelerated() && mounter.isFrameCalibrationCanvas(id)) {
++            mounter.host.drawFrameCalibrationTag(canvas, w, h, density);
++        }
+diff --git a/crates/nsh-platform-android/java/com/longbridge/nsh/DevActivity.java b/crates/nsh-platform-android/java/com/longbridge/nsh/DevActivity.java
+index 26fc6659eafcd8589120d67916a81404857968e9..4ee3158f5689b9c8c2eb7d3ddaa3526e0847cf83 100644
+--- a/crates/nsh-platform-android/java/com/longbridge/nsh/DevActivity.java
++++ b/crates/nsh-platform-android/java/com/longbridge/nsh/DevActivity.java
+@@ -46,0 +47 @@ public final class DevActivity extends Activity {
++            view.disableFrameCalibration();
+@@ -57,0 +59 @@ public final class DevActivity extends Activity {
++        String url = getIntent().getStringExtra("url");
+@@ -62,0 +65,7 @@ public final class DevActivity extends Activity {
++            String nonce = getIntent().getStringExtra("nsh.env.NSH_FRAME_CALIBRATION_NONCE");
++            // Scope check on this private test APK only. Intent extras do not authenticate a caller.
++            if (nonce != null && Build.VERSION.SDK_INT == 35 && state == null && last == null
++                    && !getIntent().hasExtra("package") && !getIntent().hasExtra("root")
++                    && CalibrationTag.isStockTestSession(data, url)) {
++                view.enableFrameCalibration(nonce);
++            }
+@@ -90 +98,0 @@ public final class DevActivity extends Activity {
+-        String url = getIntent().getStringExtra("url");
+@@ -120,0 +129 @@ public final class DevActivity extends Activity {
++            view.disableFrameCalibration();
+@@ -141,0 +151 @@ public final class DevActivity extends Activity {
++            view.disableFrameCalibration();
+@@ -154 +164,4 @@ public final class DevActivity extends Activity {
+-        if (view != null) view.mounter().applySystemBars();
++        if (view != null) {
++            view.disableFrameCalibration();
++            view.mounter().applySystemBars();
++        }
+diff --git a/crates/nsh-platform-android/java/com/longbridge/nsh/Mounter.java b/crates/nsh-platform-android/java/com/longbridge/nsh/Mounter.java
+index 84e4f7e6974a13e359a6a84b379865a9a8e1042f..7c6e60f726f9d09e3635606cc21b9912a2b8e33e 100644
+--- a/crates/nsh-platform-android/java/com/longbridge/nsh/Mounter.java
++++ b/crates/nsh-platform-android/java/com/longbridge/nsh/Mounter.java
+@@ -1965,0 +1966,6 @@ final class Mounter {
++    boolean isFrameCalibrationCanvas(int id) {
++        if (!host.frameCalibrationEnabled()) return false;
++        A11y node = a11y.get(id);
++        return node != null && "frame-cadence-calibration".equals(node.testId);
++    }
++
+diff --git a/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java b/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
+index f806f62e5e3f76a216ce6fd0a3c28e20e0b701cb..e0791d5d8d32dd91f4d75b53e9b50e69905e25a6 100644
+--- a/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
++++ b/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
+@@ -736,0 +737 @@ public class NshView extends FrameLayout {
++        disableFrameCalibration();
+@@ -1309,0 +1311,82 @@ public class NshView extends FrameLayout {
++    private Runnable calibrationFrameRequest;
++    private long calibrationNonce, calibrationVsync;
++    private String calibrationTraceNonce;
++    private int calibrationDrawSerial;
++    private byte[] calibrationTag;
++    private android.graphics.Paint calibrationPaint;
++
++    void enableFrameCalibration(String nonce) {
++        long parsed = CalibrationTag.parseNonce(nonce);
++        if (parsed != 0 && Build.VERSION.SDK_INT == 35) {
++            calibrationNonce = parsed;
++            calibrationTraceNonce = CalibrationTag.formatNonce(parsed);
++            calibrationTag = new byte[CalibrationTag.SIZE];
++            calibrationPaint = new android.graphics.Paint();
++            calibrationPaint.setAntiAlias(false);
++            calibrationFrameRequest = new CalibrationVsync(this);
++        }
++    }
++
++    void disableFrameCalibration() {
++        if (calibrationFrameRequest == null) return;
++        calibrationFrameRequest = null;
++        calibrationNonce = calibrationVsync = 0;
++        calibrationTraceNonce = null;
++        calibrationTag = null;
++        calibrationPaint = null;
++    }
++
++    // Kept apart from the usual callback so older APIs never load VsyncCallback.
++    private static final class CalibrationVsync implements Runnable, Choreographer.VsyncCallback {
++        private final NshView host;
++
++        CalibrationVsync(NshView host) {
++            this.host = host;
++        }
++
++        @Override
++        public void run() {
++            Choreographer.getInstance().postVsyncCallback(this);
++        }
++
++        @Override
++        public void onVsync(Choreographer.FrameData data) {
++            if (host.handle != 0 && host.calibrationFrameRequest == this) {
++                host.calibrationVsync = data.getPreferredFrameTimeline().getVsyncId();
++            }
++            host.jsFrame.doFrame(data.getFrameTimeNanos());
++        }
++    }
++
++    boolean frameCalibrationEnabled() {
++        return calibrationFrameRequest != null;
++    }
++
++    void drawFrameCalibrationTag(android.graphics.Canvas canvas, int width, int height, float density) {
++        if (handle == 0 || !frameCalibrationEnabled() || calibrationVsync <= 0 || calibrationDrawSerial == 0xffff) return;
++        final int tagWidth = Math.round(4 * CalibrationTag.COLUMNS * density);
++        final int tagBottom = Math.round((20 + 4 * CalibrationTag.ROWS) * density);
++        if (4 * density < 4 || tagWidth > width || tagBottom > height) return;
++        final int serial = ++calibrationDrawSerial;
++        CalibrationTag.encode(calibrationTag, calibrationNonce, calibrationVsync, serial);
++        android.os.Trace.beginSection("NSH.C:" + calibrationTraceNonce
++                + ":" + calibrationVsync + ":" + serial);
++        try {
++            // Round each edge, not each cell width. Fractional densities must fit the view.
++            calibrationPaint.setColor(Color.BLACK);
++            canvas.drawRect(0, Math.round(20 * density), tagWidth, tagBottom, calibrationPaint);
++            calibrationPaint.setColor(Color.WHITE);
++            for (int row = 0; row < CalibrationTag.ROWS; row++) {
++                for (int column = 0; column < CalibrationTag.COLUMNS; column++) {
++                    int bit = row * CalibrationTag.COLUMNS + column;
++                    if ((calibrationTag[bit / 8] & (0x80 >>> (bit % 8))) == 0) continue;
++                    canvas.drawRect(Math.round(column * 4 * density), Math.round((20 + row * 4) * density),
++                            Math.round((column + 1) * 4 * density), Math.round((24 + row * 4) * density),
++                            calibrationPaint);
++                }
++            }
++        } finally {
++            android.os.Trace.endSection();
++        }
++    }
++
+@@ -1345 +1428,7 @@ public class NshView extends FrameLayout {
+-        main.post(() -> Choreographer.getInstance().postFrameCallback(jsFrame));
++        main.post(() -> {
++            if (calibrationFrameRequest != null) {
++                calibrationFrameRequest.run();
++            } else {
++                Choreographer.getInstance().postFrameCallback(jsFrame);
++            }
++        });
