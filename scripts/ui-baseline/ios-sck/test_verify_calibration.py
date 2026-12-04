@@ -6,6 +6,7 @@ from pathlib import Path
 import plistlib
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -87,6 +88,58 @@ def write_rows(path, rows):
 
 
 class Calibration(unittest.TestCase):
+    def test_display_rejects_hidden_rgb_even_when_the_raw_hash_is_updated(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp)
+            rows = archive(path)
+            width, height = 300, 668
+            raw_path = path / "frames.bgra"
+            window_grid = (1, 1, *GRID[2:])
+            with raw_path.open("wb") as raw:
+                for number, row in enumerate(rows):
+                    image = Image.new("RGBA", (width, height))
+                    image.putpixel((1, 0), (20, 10, 5, 128))
+                    image.paste(ordinal(number).convert("RGBA"), window_grid[:2])
+                    frame = image.tobytes("raw", "BGRA")
+                    row.update(raw_offset=raw.tell(), raw_length=len(frame), raw_sha256=sha256(frame).hexdigest())
+                    row["geometry"].update(width=width, height=height, source_stride=4 * width,
+                                           packed_stride=4 * width, content_rect=[0, 0, width, height])
+                    raw.write(frame)
+            write_rows(path, rows)
+            manifest_path = path / "capture.json"
+            manifest = json.loads(manifest_path.read_bytes())
+            rect = [362, 29, width, height]
+            manifest_path.write_text(json.dumps(dict(
+                manifest, ownership="warm-stock", capture_mode="main-display-inclusion", width=width, height=height,
+                window_frame_points=rect, filter_content_rect_points=rect, raw_bytes=raw_path.stat().st_size,
+            )))
+            (path / "display-inclusion-admission.json").write_text(json.dumps({
+                "mode": "main-display-inclusion", "display_id": 1, "display_bounds_points": [0, 0, 1024, 768],
+                "source_rect_points": rect, "point_pixel_scale": 1,
+                "independent_sha256": rows[0]["raw_sha256"], "included_sha256": rows[0]["raw_sha256"],
+            }))
+            callbacks = json.dumps({"run": NONCE, "frameCount": 32, "callbacks": [
+                {"frame": i, "callback_ms": i * 20, "observed_ms": i * 20} for i in range(1, 33)
+            ]}).encode()
+            args = (path, GRID, window_grid, UUID, 23, 17, NONCE)
+            with patch("warm_stock.verify_warm_capture"), patch("warm_stock.warm_guest_callbacks", return_value=callbacks):
+                self.assertEqual(verify(*args)["consecutive_interval"], [1, 19])
+                offset, length = rows[1]["raw_offset"], rows[1]["raw_length"]
+                with raw_path.open("r+b") as raw:
+                    raw.seek(offset)
+                    original = raw.read(length)
+                    for color_offset in (0, 4):
+                        with self.subTest(color_offset=color_offset):
+                            changed = bytearray(original)
+                            changed[color_offset] ^= 1
+                            raw.seek(offset)
+                            raw.write(changed)
+                            raw.flush()
+                            rows[1]["raw_sha256"] = sha256(changed).hexdigest()
+                            write_rows(path, rows)
+                            with self.assertRaisesRegex(ValueError, "changed the admitted nonopaque BGRA pixels"):
+                                verify(*args)
+
     def test_pixels_and_clocks(self):
         with TemporaryDirectory() as temp:
             path = Path(temp)

@@ -258,11 +258,15 @@ struct DisplayInclusion {
         return try copyOriginalBGRA(image, width: width, height: height)
     }
 
-    func matchesAlpha(_ frame: Data) -> Bool {
+    func matchesWindowExterior(_ frame: Data) -> Bool {
         frame.withUnsafeBytes { (actual: UnsafeRawBufferPointer) in
             reference.withUnsafeBytes { (expected: UnsafeRawBufferPointer) in
-                for index in stride(from: 3, to: expected.count, by: 4) where actual[index] != expected[index] {
-                    return false
+                for offset in stride(from: 0, to: expected.count, by: 4) {
+                    let alpha = expected[offset + 3]
+                    if actual[offset + 3] != alpha { return false }
+                    if alpha < 255 && (actual[offset] != expected[offset]
+                                       || actual[offset + 1] != expected[offset + 1]
+                                       || actual[offset + 2] != expected[offset + 2]) { return false }
                 }
                 return true
             }
@@ -316,7 +320,8 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             if let frame = sample.pixels {
                 // The first complete frame already passed full byte parity before bootstrap.
                 if archivedFrames > 0, let display {
-                    try require(display.matchesAlpha(frame), "Original display frame changed the admitted window alpha")
+                    try require(display.matchesWindowExterior(frame),
+                                "Original display frame changed the admitted window exterior")
                 }
                 row["raw_offset"] = archivedBytes
                 row["raw_length"] = frame.count

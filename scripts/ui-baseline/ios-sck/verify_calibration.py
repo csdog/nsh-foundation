@@ -201,6 +201,7 @@ def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, g
 
     geometry = None
     display_alpha = None
+    display_exterior = ()
     decoded = []
     previous_arrival = start - 1
     previous_pts = None
@@ -245,7 +246,11 @@ def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, g
                     require(all(alpha[index] == 0 for index in (0, width - 1, (height - 1) * width, len(alpha) - 1)),
                             "The admitted window has no transparent exterior")
                     display_alpha = alpha
+                    display_exterior = tuple((offset, frame[offset:offset + 3]) for offset, opacity in
+                                             zip(range(0, len(frame), 4), alpha) if opacity < 255)
                 require(alpha == display_alpha, "Original display frame changed the admitted window alpha")
+                require(all(frame[offset:offset + 3] == rgb for offset, rgb in display_exterior),
+                        "Original display frame changed the admitted nonopaque BGRA pixels")
 
             def rgb_at(x, y):
                 begin = (y * width + x) * 4
