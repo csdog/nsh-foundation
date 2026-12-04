@@ -17,6 +17,11 @@ SERIAL = "emulator-5554"
 WIDTH, HEIGHT = 1080, 2400
 FRAME_BYTES = WIDTH * HEIGHT * 3
 MAX_FRAMES = 48
+STOCK_DISCOVERY_IDENTITY = {
+    "port.serial": "5554",
+    "port.adb": "5555",
+    "avd.id": "nsh-baseline",
+}
 
 
 class Unavailable(Exception):
@@ -68,7 +73,7 @@ def parse_manifest(text):
     return pairs
 
 
-def manifest(path, pid):
+def manifest(path, pid, *, stock=False):
     parent = path.parent.resolve(strict=True)
     if path.name != f"pid_{pid}.ini" or parent.parts[-2:] != ("avd", "running"):
         raise Unavailable("expected the exact managed PID's avd/running discovery record")
@@ -84,7 +89,13 @@ def manifest(path, pid):
         ):
             raise Unavailable("discovery record may disclose protected credentials")
         result = parse_manifest(stream.read(8193))
-    if result.get("pid") != str(pid):
+    if stock:
+        # Stock EmulatorAdvertisement writes the owner PID into the filename.
+        # The official client derives it there, outside the advertised properties.
+        if (("pid" in result and result["pid"] != str(pid))
+                or any(result.get(key) != value for key, value in STOCK_DISCOVERY_IDENTITY.items())):
+            raise Unavailable("stock discovery record does not identify the leased emulator")
+    elif result.get("pid") != str(pid):
         raise Unavailable("discovery record does not identify the managed PID")
     return result
 
@@ -227,7 +238,7 @@ def main(*, trace_lease=None):
         if lease is None and not shutil.which("adb"):
             raise Unavailable("adb is unavailable in this environment")
         owner = identity(args.owner_script, lease)
-        config = manifest(args.manifest, owner["pid"])
+        config = manifest(args.manifest, owner["pid"], stock=lease is not None)
         target = endpoint(config, owner["pid"])
         if args.authorized_capture_output is None:
             print(json.dumps({"owner": owner, "endpoint": target, "capture": "not requested"}))
@@ -244,7 +255,7 @@ def main(*, trace_lease=None):
             trace = TraceCapture(args.trace_output, lease, owner, args.calibration_nonce)
         images = capture(target, config["grpc.token"], session, args.stock_proto, trace)
         current = identity(args.owner_script, lease)
-        current_config = manifest(args.manifest, owner["pid"])
+        current_config = manifest(args.manifest, owner["pid"], stock=lease is not None)
         if (current != owner or endpoint(current_config, owner["pid"]) != target
                 or current_config["grpc.token"] != config["grpc.token"]):
             raise Unavailable("owned launcher, boot or controller changed during sampling")

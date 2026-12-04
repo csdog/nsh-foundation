@@ -22,7 +22,7 @@ import trace_capture
 SERIAL = "emulator-5554"
 CALLBACK_FIELDS = ("HOME", "LAUNCHER_OWNER", "ADB_SERVER_OWNER", "BOOT_ID", "TRANSPORT_ID", "RUNNER_TEMP")
 SHAS = {
-    "preflight": "0bb9f9f6320625c38cc865d14ca35abd26664a4fe1cb3c86efbf1278ca7a5c3d",
+    "preflight": "c2e81d42dbaba3ccbb508c3a18afcd268920843a6ddf212a3049974cb0cf219b",
     "runtime": "3c185aa38d511c181957b0246abc9621a7dc7ad10a819be969564da74175ec0e",
     "rendezvous": "628bf440f324f5b4e9976fbd3508fbf965f4902e3d016d7b82f58f034d4a2d95",
     "trace": "4a777a692c8b61e79fc963903626d9faa3fa5aadc053fa2907f422329244b8a0",
@@ -342,7 +342,7 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
                 need(keystore_fingerprint(home) == prior_signer[0],
                      "The runner's debug keystore changed before the tagged trial")
             need(preflight.identity(settings.owner_script, lease) == owner, "Observer did not resolve the admitted owner")
-            manifest = preflight.manifest(settings.discovery_manifest, owner["pid"])
+            manifest = preflight.manifest(settings.discovery_manifest, owner["pid"], stock=True)
             preflight.endpoint(manifest, owner["pid"])
             need(disk_usage(trial).free >= 2 * 48 * rendezvous.FRAME_BYTES,
                  "The trial requires raw capture headroom")

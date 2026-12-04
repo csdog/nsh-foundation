@@ -92,7 +92,7 @@ def main():
     with callback_stage("discovery-selection"):
         manifest = discovery(pid)
     with callback_stage("discovery-protection"):
-        preflight.manifest(manifest, pid)
+        preflight.manifest(manifest, pid, stock=True)
 
     def installed_apk(lease):
         report = inspect_installed_host(lease)

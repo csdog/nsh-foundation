@@ -1,9 +1,15 @@
 --- a/preflight.py
 +++ b/preflight.py
-@@ -30 +30 @@
+@@ -19,0 +20,5 @@
++STOCK_DISCOVERY_IDENTITY = {
++    "port.serial": "5554",
++    "port.adb": "5555",
++    "avd.id": "nsh-baseline",
++}
+@@ -30 +35 @@
 -def identity(launcher):
 +def identity(launcher, lease=None):
-@@ -37 +37,11 @@
+@@ -37 +42,11 @@
 -    if run("adb", "-s", SERIAL, "emu", "avd", "name").splitlines() != ["nsh-baseline", "OK"]:
 +    if lease is not None and getattr(lease, "serial", None) != SERIAL:
 +        raise Unavailable("Expected the exact managed emulator ADB lease")
@@ -16,29 +22,41 @@
 +        return result.stdout.decode().strip()
 +
 +    if guest("emu", "avd", "name").splitlines() != ["nsh-baseline", "OK"]:
-@@ -39,3 +49,2 @@
+@@ -39,3 +54,2 @@
 -    values = run("adb", "-s", SERIAL, "shell",
 -                 "cat /proc/sys/kernel/random/boot_id; getprop ro.build.version.sdk; "
 -                 "getprop sys.boot_completed; getprop ro.build.fingerprint").splitlines()
 +    values = guest("shell", "cat /proc/sys/kernel/random/boot_id; getprop ro.build.version.sdk; "
 +                   "getprop sys.boot_completed; getprop ro.build.fingerprint").splitlines()
-@@ -45 +54,4 @@
+@@ -45 +59,4 @@
 -    return {"pid": pid, "launcher_start_ticks": started, "boot": values[0], "fingerprint": values[3]}
 +    owner = {"pid": pid, "launcher_start_ticks": started, "boot": values[0], "fingerprint": values[3]}
 +    if lease is not None:
 +        lease.verify(owner)
 +    return owner
-@@ -115 +127 @@
+@@ -59 +76 @@
+-def manifest(path, pid):
++def manifest(path, pid, *, stock=False):
+@@ -75 +92,7 @@
+-    if result.get("pid") != str(pid):
++    if stock:
++        # Stock EmulatorAdvertisement writes the owner PID into the filename.
++        # The official client derives it there, outside the advertised properties.
++        if (("pid" in result and result["pid"] != str(pid))
++                or any(result.get(key) != value for key, value in STOCK_DISCOVERY_IDENTITY.items())):
++            raise Unavailable("stock discovery record does not identify the leased emulator")
++    elif result.get("pid") != str(pid):
+@@ -115 +138 @@
 -def capture(target, token):
 +def capture(target, token, session=None, stock_proto=None, trace=None):
-@@ -118 +130 @@
+@@ -118 +141 @@
 -        from aemu.proto.emulator_controller_pb2 import ImageFormat
 +        from aemu.proto.emulator_controller_pb2 import DESCRIPTOR, ImageFormat
-@@ -121,0 +134,3 @@
+@@ -121,0 +145,3 @@
 +    if session is not None:
 +        from rendezvous import verify_stock_proto
 +        verify_stock_proto(stock_proto, DESCRIPTOR)
-@@ -132,0 +148,7 @@
+@@ -132,0 +159,7 @@
 +            if session is not None:
 +                session.coordinate(session.wait_ready)
 +                if trace is not None:
@@ -46,20 +64,20 @@
 +                session.coordinate(session.begin)
 +                if trace is not None:
 +                    session.coordinate(trace.bind_stream, session.started)
-@@ -142,0 +165,4 @@
+@@ -142,0 +176,4 @@
 +                    if session is not None:
 +                        if image.format.display != 0 or image.format.transport.channel != 0:
 +                            raise ValueError("Expected the primary inline RGB capture")
 +                        session.coordinate(session.frame, *images[-1])
-@@ -177 +203 @@
+@@ -177 +214 @@
 -def main():
 +def main(*, trace_lease=None):
-@@ -181,0 +208,4 @@
+@@ -181,0 +219,4 @@
 +    parser.add_argument("--calibration-project", type=Path)
 +    parser.add_argument("--calibration-nonce")
 +    parser.add_argument("--stock-proto", type=Path)
 +    parser.add_argument("--trace-output", type=Path)
-@@ -182,0 +213,13 @@
+@@ -182,0 +224,13 @@
 +    session = None
 +    trace = None
 +    rendezvous_requested = any((args.calibration_project, args.calibration_nonce, args.stock_proto, args.trace_output))
@@ -73,15 +91,18 @@
 +    ):
 +        parser.error("Trace capture requires a caller-owned ADB lease and a distinct sibling output directory")
 +    lease = trace_lease if args.trace_output is not None else None
-@@ -184 +227 @@
+@@ -184 +238 @@
 -        if not shutil.which("adb"):
 +        if lease is None and not shutil.which("adb"):
-@@ -186 +229 @@
+@@ -186,2 +240,2 @@
 -        owner = identity(args.owner_script)
+-        config = manifest(args.manifest, owner["pid"])
 +        owner = identity(args.owner_script, lease)
-@@ -196,2 +239,8 @@
++        config = manifest(args.manifest, owner["pid"], stock=lease is not None)
+@@ -196,3 +250,9 @@
 -        images = capture(target, config["grpc.token"])
 -        current = identity(args.owner_script)
+-        current_config = manifest(args.manifest, owner["pid"])
 +        if rendezvous_requested:
 +            from rendezvous import Rendezvous
 +            session = Rendezvous(args.calibration_project, args.calibration_nonce)
@@ -90,12 +111,13 @@
 +            trace = TraceCapture(args.trace_output, lease, owner, args.calibration_nonce)
 +        images = capture(target, config["grpc.token"], session, args.stock_proto, trace)
 +        current = identity(args.owner_script, lease)
-@@ -202,0 +252,4 @@
++        current_config = manifest(args.manifest, owner["pid"], stock=lease is not None)
+@@ -202,0 +263,4 @@
 +        rendezvous_ok = session is None or session.finish(args.authorized_capture_output)
 +        trace_ok = trace is None or trace.finish()
 +        if not rendezvous_ok or not trace_ok:
 +            raise Unavailable("incomplete calibration; validated originals and separate receipts retained")
-@@ -208,0 +262,3 @@
+@@ -208,0 +273,3 @@
 +    finally:
 +        if trace is not None and not trace.finished:
 +            trace.finish()

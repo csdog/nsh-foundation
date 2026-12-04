@@ -24,7 +24,8 @@ class EntryTest(unittest.TestCase):
             (root / "sdk/emulator").symlink_to(vendor_emulator)
             path = root / ".android/avd/running/pid_19.ini"
             path.parent.mkdir(parents=True)
-            path.write_text("pid=19\ngrpc.token=never-display-this-test-secret\n")
+            path.write_text("avd.id=nsh-baseline\nport.adb=5555\nport.serial=5554\n"
+                            "grpc.token=never-display-this-test-secret\n")
             path.chmod(0o600)
             leased = Mock(owner={"pid": 19, "boot": "pinned-boot"})
             apk_hash = "a" * 64
