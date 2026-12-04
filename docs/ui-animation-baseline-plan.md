@@ -36,11 +36,13 @@ Sites v113 已发布，构建固定使用 GitHub 主线 `ed6a37a`。 [线上站�
 | 平台 | 清单用例 | 已入库 | 后续双拍已通过 | 未完成 |
 | --- | ---: | ---: | ---: | ---: |
 | Linux | 91 | 91 | 0 | 0 |
-| Windows | 91 | 89 | 0 | 2 |
+| Windows | 91 | 89 | 2 | 0 |
 | Android | 81 | 76 | 5 | 0 |
 | iOS | 82 | 70 | 12 | 0 |
 
-Windows Chart 和 Trace 的浅色常规双拍仍有固定差异，正在用同一源码和基准做独立首拍。 [Windows 首拍复验](https://github.com/csdog/nsh-foundation/actions/runs/47233068386)Android 的 Trace、Message Scroller、Scroll Area、Sidebar 和 Resizable 均已通过深浅色双拍。Resizable 两轮共四次实际触摸，分隔条位移约 56dp，终点停留 475–482ms 后抬手。两张候选原图仍待入库及正式复验。 [Resizable 实拍](https://github.com/csdog/nsh-foundation/actions/runs/47221213612)iOS 十二个后续场景已通过深浅色双拍，共 24 张完整原图。最新的 Table、Message Scroller 和 Combobox 两轮原生断言各通过 6/6。Combobox 实际筛选和点选成功，弹层在键盘上方。两轮均从原始截图中保留光标完整显示的一帧。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，已随基准 PR #23 入库。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478) · [iOS 三项复验](https://github.com/csdog/nsh-foundation/actions/runs/47218892797) · [iOS 三项合批](https://github.com/csdog/nsh-foundation/actions/runs/47224704088)
+Windows Chart 和 Trace 的四张完整首拍原图已在同一源码和基准的两个独立作业中逐字节匹配。原常规双拍仍保留 Chart 42 个、Trace 6 个浅色跨阶段差异。 [Windows 首拍复验](https://github.com/csdog/nsh-foundation/actions/runs/47233068386)Android 的 Trace、Message Scroller、Scroll Area、Sidebar 和 Resizable 均已通过深浅色双拍。Resizable 两轮共四次实际触摸，分隔条位移约 56dp，终点停留 475–482ms 后抬手。两张候选原图仍待入库及正式复验。 [Resizable 实拍](https://github.com/csdog/nsh-foundation/actions/runs/47221213612)iOS 十二个后续场景已通过深浅色双拍，共 24 张完整原图。最新的 Table、Message Scroller 和 Combobox 两轮原生断言各通过 6/6。Combobox 实际筛选和点选成功，弹层在键盘上方。两轮均从原始截图中保留光标完整显示的一帧。11 个明确要求同画布比对的 Base Nova 场景已有 22 组深浅主题原图与独立复拍，已随基准 PR #23 入库。Tooltip 保持悬停与键盘焦点覆盖，直接触摸会关闭提示。 [Windows 复验](https://github.com/csdog/nsh-foundation/actions/runs/47200662008) · [Android 四项原档](https://github.com/csdog/nsh-foundation/actions/runs/47202330993/artifacts/15774228538) · [iOS 复验](https://github.com/csdog/nsh-foundation/actions/runs/47202656478) · [iOS 三项复验](https://github.com/csdog/nsh-foundation/actions/runs/47218892797) · [iOS 三项合批](https://github.com/csdog/nsh-foundation/actions/runs/47224704088)
+
+源码 PR #29 与基准 PR #24 已创建，合批覆盖 Windows、Android 和 iOS 的 19 个场景与 38 张原图。源码正在运行 Web 静态和五端动画检查。归档依次入库后按固定提交复验。 [源码 PR](https://github.com/csdog/nsh-foundation/pull/29) · [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/24)
 
 ### 独立组件夹具试点
 
