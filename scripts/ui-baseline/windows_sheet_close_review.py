@@ -44,7 +44,8 @@ def record(folder):
         "image": os.environ["ImageOS"],
         "image_version": os.environ["ImageVersion"],
         "nsh": subprocess.check_output(["nsh", "--version"], text=True, timeout=10).strip(),
-        "rust": subprocess.check_output(["rustc", "-Vv"], text=True, timeout=10).strip(),
+        # On a fresh hosted runner rustup can synchronize the repository toolchain here.
+        "rust": subprocess.check_output(["rustc", "-Vv"], text=True, timeout=120).strip(),
     }
     with (folder / "review-identity.json").open("x", encoding="utf-8") as output:
         json.dump(identity, output, indent=2)

@@ -9,14 +9,14 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
 from PIL import Image
 
 from animation import compare, plan
-from windows_sheet_close_review import run_identity, verify_pair
+from windows_sheet_close_review import record, run_identity, verify_pair
 from wgc_sheet_close import main as capture
 
 
@@ -60,6 +60,20 @@ class RoutingTests(unittest.TestCase):
                "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
         with patch.dict(os.environ, env), self.assertRaisesRegex(ValueError, "fixed published baseline"):
             run_identity()
+
+    def test_record_waits_for_bounded_exact_repository_rust_identity(self):
+        version = "rustc 1.99.0 (test)\ncommit-hash: full-test-compiler-id\n"
+        env = {"REVIEW_SOURCE": SOURCE, "REVIEW_BASELINE": BASELINE, "GITHUB_RUN_ID": "1",
+               "GITHUB_RUN_ATTEMPT": "1", "REVIEW_SLOT": "first", "REVIEW_RUNNER": "runner",
+               "RUNNER_ENVIRONMENT": "github-hosted", "ImageOS": "windows-2025", "ImageVersion": "image"}
+        with (TemporaryDirectory() as scratch, patch.dict(os.environ, env, clear=True),
+              patch("windows_sheet_close_review.subprocess.check_output",
+                    side_effect=["nsh 0.7.0 (3f8ecd8)\n", version]) as command):
+            folder = Path(scratch)
+            record(folder)
+            self.assertEqual(json.loads((folder / "review-identity.json").read_bytes())["rust"], version.strip())
+        self.assertEqual(command.call_args_list, [call(["nsh", "--version"], text=True, timeout=10),
+                                                 call(["rustc", "-Vv"], text=True, timeout=120)])
 
     def test_review_needs_one_explicit_case_approved_ref_and_pinned_baseline(self):
         for settings in ({"COMPONENT": "sheet,sheet-close"}, {"GITHUB_EVENT_NAME": "pull_request"},
