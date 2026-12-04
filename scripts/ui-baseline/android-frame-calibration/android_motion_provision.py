@@ -9,11 +9,11 @@ import re
 import select
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
 
-from android_launcher_prebuild import managed_launch_arguments
 from android_motion_admission import (
     ADB_HOST, ADB_OVERRIDES, BOOT_PATH, LISTENERS, canonical_boot, owned_listeners, require_adb_process,
     require_transport,
@@ -24,14 +24,41 @@ AVD = "nsh-baseline"
 IMAGE = "system-images/android-35/google_apis/x86_64/"
 VBMETA = "b3271ba499104f4631ae3723913d5c12574e01715fce5b82d60beed097ead264"
 EMULATOR_VERSION = "Android emulator version 37.3.10.0 (build_id 16970787)"
-STOCK_FLAGS = ("-avd", AVD, "-port", "5554", "-no-window", "-no-audio", "-no-snapshot",
-               "-no-boot-anim", "-gpu", "swiftshader_indirect")
+# The stock launcher translates even singular -port into internal
+# -android-ports, which suppresses the default protected controller.
+# Admit the auto-selected console/ADB pair separately via owned listeners.
+STOCK_FLAGS = ("-avd", AVD, "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim",
+               "-gpu", "swiftshader_indirect")
+STOCK_HEADLESS = Path("qemu/linux-x86_64/qemu-system-x86_64-headless")
+LOG_HINT_BYTES = 256 * 1024
 PROPERTIES_COMMAND = "id -u && getprop ro.build.version.sdk && getprop sys.boot_completed"
 READY_COMMAND = (
     f"{PROPERTIES_COMMAND} && "
     f"cat {BOOT_PATH} && getprop ro.product.cpu.abi && getprop ro.boot.vbmeta.digest && "
     "wm size && wm density && cmd package path android"
 )
+
+
+def stock_launch_arguments(cmdline):
+    executable, *args = cmdline.split(b"\0")
+    return bool(executable) and args == [*map(os.fsencode, STOCK_FLAGS), b""]
+
+
+def controller_log_hints(path):
+    # Read only the beginning of the already-owned startup log. The hints
+    # cannot identify a controller, and the private log is never serialized.
+    report = {"event": "android-controller-startup", "readable": False,
+              "grpc_start_logged": False, "advertisement_logged": False}
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return report
+            prefix = source.read(LOG_HINT_BYTES)
+    except OSError:
+        return report
+    return dict(report, readable=True, grpc_start_logged=b"Started GRPC server at " in prefix,
+                advertisement_logged=b"Advertising in: " in prefix)
 
 
 def process_fields(pid):
@@ -303,10 +330,11 @@ class Worker:
     def emulator_process(self, emulator):
         process = (Path("/proc") / emulator.pid)
         arguments = (process / "cmdline").read_bytes()
+        stock_binary = (self.sdk / "emulator").resolve(strict=True) / STOCK_HEADLESS
         if (start_ticks(int(emulator.pid)) != emulator.start or process.stat().st_uid != os.getuid()
-                or not managed_launch_arguments(arguments)
-                or any(arg.encode() not in arguments.split(b"\0") for arg in STOCK_FLAGS)):
-            raise ValueError("The owned emulator PID, start time, UID or stock launch arguments changed")
+                or (process / "exe").resolve(strict=True) != stock_binary
+                or not stock_launch_arguments(arguments)):
+            raise ValueError("The owned emulator PID, start time, UID, binary or stock launch arguments changed")
 
     def renderer(self):
         log = (self.proof / "emulator.log").read_text()
@@ -348,6 +376,7 @@ class Worker:
                     self.emulator_process(emulator)
                     if owned_listeners(self.run(LISTENERS, "ready-listeners"), expected) != expected.keys():
                         raise ValueError("An owned port disappeared after guest readiness")
+                    print(json.dumps(controller_log_hints(self.proof / "emulator.log")), file=sys.stderr)
                     return boot, transport
             time.sleep(2)
         raise TimeoutError("The owned stock guest did not finish booting")

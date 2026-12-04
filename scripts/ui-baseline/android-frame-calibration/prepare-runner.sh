@@ -69,6 +69,9 @@ mv -- "$sdk/build-tools/android-15" "$sdk/build-tools/35.0.1"
 unzip -q "$work/platform-tools.zip" -d "$sdk"
 check_digest "$sdk/platforms/android-35/android.jar" 4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b
 check_digest "$sdk/platform-tools/adb" 7c8042370cb04ad0f6ead179174d8cc52f119ffbcafdefe6db9a4db49b731f95
+headless="$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless"
+check_digest "$sdk/emulator/emulator" 5c48296df39c35bad694a361312e3c9915e47d4061eed475b061c98625599173
+check_digest "$headless" b7b911bbecea4303624eab82de262550f4d29d389f5f7411de3f586ce0f2f596
 apksigner="$sdk/build-tools/35.0.1/apksigner"
 apksigner_jar="$sdk/build-tools/35.0.1/lib/apksigner.jar"
 
@@ -86,7 +89,8 @@ cp -- "$work/trials/stage.json" "$work/python/bindings-proof.json" "$work/eviden
 (
     cd "$sdk"
     sha256sum platform-tools/adb build-tools/35.0.1/apksigner build-tools/35.0.1/lib/apksigner.jar \
-        platforms/android-35/android.jar emulator/lib/emulator_controller.proto
+        platforms/android-35/android.jar emulator/lib/emulator_controller.proto \
+        emulator/emulator emulator/qemu/linux-x86_64/qemu-system-x86_64-headless
 ) > "$work/evidence/selected-sdk.sha256"
 
 # The isolated provisioner refuses an inherited dynamic-loader or ADB override.

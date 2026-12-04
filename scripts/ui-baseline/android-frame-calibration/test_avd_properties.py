@@ -9,13 +9,59 @@ from unittest.mock import patch
 import json
 import os
 
-from android_motion_provision import AVD, IMAGE, properties, verify_config
+from android_motion_provision import (
+    AVD, IMAGE, LOG_HINT_BYTES, STOCK_FLAGS, controller_log_hints, properties, stock_launch_arguments, verify_config,
+)
 
 # android-15/source.properties from the official Google build-tools 35.0.1
 # Linux ZIP, archive SHA-1 e009a9b188cfeb1d2b4c318ab5cb4f1ddc368861.
 OFFICIAL_BUILD_TOOLS = b"Pkg.UserSrc=false\nPkg.UserSrc=false\nPkg.Revision=35.0.1\n#Pkg.Revision=35.0.0 rc4\n"
 OFFICIAL_NDK = (b"Pkg.Desc = Android NDK\nPkg.Revision = 27.3.13750724\n"
                 b"Pkg.BaseRevision = 27.3.13750724\nPkg.ReleaseName = r27d\n")
+
+
+class StockLaunchTests(TestCase):
+    def test_only_the_unmodified_auto_port_arguments_pass(self):
+        expected = [
+            b"-avd", b"nsh-baseline", b"-no-window", b"-no-audio", b"-no-snapshot",
+            b"-no-boot-anim", b"-gpu", b"swiftshader_indirect",
+        ]
+        self.assertEqual(list(map(os.fsencode, STOCK_FLAGS)), expected)
+        program = b"/verified-sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless"
+
+        def cmdline(arguments):
+            return b"\0".join((program, *arguments, b""))
+
+        self.assertTrue(stock_launch_arguments(cmdline(expected)))
+        for extra in (
+            (b"-port", b"5554"), (b"-ports", b"5554,5555"), (b"-grpc", b"8554"),
+            (b"-grpc-use-token",), (b"-qemu", b"-android-ports", b"5554,5555"),
+            (b"-no-snapshot",),
+        ):
+            with self.subTest(extra=extra):
+                self.assertFalse(stock_launch_arguments(cmdline([*expected, *extra])))
+        self.assertFalse(stock_launch_arguments(cmdline(expected[:-1])))
+        self.assertFalse(stock_launch_arguments(cmdline(expected).rstrip(b"\0")))
+        self.assertFalse(stock_launch_arguments(b""))
+
+
+    def test_startup_hints_expose_only_fixed_booleans(self):
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch) / "emulator.log"
+            path.write_bytes(b"Started GRPC server at example-private-address\n"
+                             b"Advertising in: /example/private/credential-path\n")
+            path.chmod(0o600)
+            self.assertEqual(controller_log_hints(path), {
+                "event": "android-controller-startup", "readable": True,
+                "grpc_start_logged": True, "advertisement_logged": True,
+            })
+            path.write_bytes(b" " * LOG_HINT_BYTES + b"Advertising in: /out-of-bound")
+            self.assertFalse(controller_log_hints(path)["advertisement_logged"])
+            path.chmod(0o644)
+            self.assertFalse(controller_log_hints(path)["readable"])
+            path.unlink()
+            path.symlink_to(path.with_name("unowned-log"))
+            self.assertFalse(controller_log_hints(path)["readable"])
 
 
 class ConfigTests(TestCase):
