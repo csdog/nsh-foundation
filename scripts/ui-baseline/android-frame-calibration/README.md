@@ -102,19 +102,21 @@ without changing or storing derived images.
 
 Readiness and the gRPC channel wait occur before the 1.2-second stream.
 The test may call the unchanged native long press only by stream
-start +250 ms. That same deadline applies to the observer's measured
-post-link wall and monotonic clocks. The ready file contains a
-pre-link stamp, so the test uses its own host wall clock to reject
-late reads. The separate receipt records the actual post-link stamps
-or a failure. The test's call stamp does not establish device DOWN.
+start +350 ms. Python writes that budget into the generated session
+module used by the TypeScript test. The same deadline applies to the
+observer's measured post-link wall and monotonic clocks. The ready file
+contains a pre-link stamp, so the test uses its own host wall clock to
+reject late reads. The separate receipt records the actual post-link
+stamps or a failure. The test's call stamp does not establish device DOWN.
 
 The stock emulator stream can first wait 125 ms for an event before
-forcing its first framebuffer read. The 250 ms handoff leaves time
-for that wait, RGB transfer, and host polling within the 1.2-second
-RPC. The stock hold is 500 ms plus the agent's 100 ms extension.
-Together those budgets and 100 ms of expected postmark context take
-950 ms. Device dispatch and actual optical coverage remain to be
-measured. The test's post-gesture settling may finish after the RPC.
+forcing its first framebuffer read. The 350 ms handoff budgets that wait,
+RGB transfer, and host polling within the 1.2-second RPC. The stock agent
+holds for a nominal 500 ms plus its 100 ms extension. Reserving that
+entire hold and 100 ms of postmark context after the 350 ms handoff
+leaves 150 ms for scheduling, device dispatch, rendering, and sampling.
+Actual frame delivery within that margin still has to be measured. The
+test's post-gesture settling may finish after the RPC.
 
 The observer requires white-to-yellow input and at least 100 ms of
 subsequent yellow in the original host pre-copy and receive stamps.

@@ -16,10 +16,15 @@ from PIL import Image
 
 WIDTH, HEIGHT = 1080, 2400
 FRAME_BYTES = WIDTH * HEIGHT * 3
-FIRST_BUDGET_NS = 250_000_000
+FIRST_BUDGET_MS = 350
+FIRST_BUDGET_NS = FIRST_BUDGET_MS * 1_000_000
 STREAM_NS = 1_200_000_000
 STOCK_PROTO = "9a4b0f704b0d4cdda652f89fbd50bb3d54da3d46ec8efe6e8b2a2a135ef10e69"
 HEX16 = re.compile(r"[0-9a-f]{16}")
+
+
+def session_source(nonce):
+    return f'export const nonce = "{nonce}";\nexport const firstFrameBudgetMs = {FIRST_BUDGET_MS};\n'
 
 
 def prepare(destination):
@@ -30,7 +35,7 @@ def prepare(destination):
     nonce = secrets.token_hex(8)
     if not int(nonce, 16):
         raise ValueError("Cannot use the zero session nonce")
-    (destination / "calibration-session.ts").write_text(f'export const nonce = "{nonce}";\n')
+    (destination / "calibration-session.ts").write_text(session_source(nonce))
     return nonce
 
 
@@ -106,7 +111,7 @@ class Rendezvous:
         require_private(self.assets)
         if not HEX16.fullmatch(self.nonce) or not int(self.nonce, 16) or (
             project / "calibration-session.ts"
-        ).read_text() != f'export const nonce = "{self.nonce}";\n':
+        ).read_text() != session_source(self.nonce):
             raise ValueError("Expected the prepared nonce-scoped project")
 
     def wait_ready(self):
@@ -183,7 +188,7 @@ class Rendezvous:
         if received_ns - self.started > FIRST_BUDGET_NS:
             raise ValueError("First full RGB response was too late")
         path = self.assets / f"ui-motion-recorder-calibration-{self.nonce}-{self.attempt}.txt"
-        launch_by = self.started_wall + FIRST_BUDGET_NS // 1_000_000
+        launch_by = self.started_wall + FIRST_BUDGET_MS
         with tempfile.NamedTemporaryFile(dir=self.assets) as staged:
             pre_link_wall = time.time_ns() // 1_000_000
             if not self.started_wall <= received_wall <= pre_link_wall <= launch_by:

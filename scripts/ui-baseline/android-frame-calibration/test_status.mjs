@@ -4,22 +4,26 @@ import { classifyStatus } from "./control/status.ts";
 const nonce = "0192aabbccddeeff";
 const attempt = "ab".repeat(16);
 const epoch = 1780000000000;
-const ready = (received = 35, committed = 37, launchBy = 250) =>
+const firstFrameBudgetMs = 350;
+const ready = (received = 35, committed = 37, launchBy = firstFrameBudgetMs) =>
   `ready ${nonce} ${attempt} ${epoch} ${epoch + received} ${epoch + committed} ${epoch + launchBy}\n`;
-assert.equal(classifyStatus(ready(), nonce, attempt, epoch + 70), "ready");
-assert.equal(classifyStatus(ready(), nonce, attempt, epoch + 250), "ready");
-assert.equal(classifyStatus(ready(), nonce, attempt, epoch + 251), "late");
-// The observer prepared at +202 ms, but its atomic link returned at +260 ms.
-assert.equal(classifyStatus(ready(200, 202), nonce, attempt, epoch + 260), "late");
-assert.equal(classifyStatus(ready(237, 240), nonce, attempt, epoch + 242), "ready");
-assert.equal(classifyStatus(ready(237, 240), nonce, attempt, epoch + 259), "late");
-assert.equal(classifyStatus(ready(), nonce, attempt, epoch + 20), "early");
-assert.equal(classifyStatus(ready(), nonce, attempt, Number.NaN), "early");
-assert.equal(classifyStatus(ready(251, 252), nonce, attempt, epoch + 252), "late");
-assert.equal(classifyStatus(ready(-1), nonce, attempt, epoch + 70), "clock-order");
-assert.equal(classifyStatus(ready(40, 39), nonce, attempt, epoch + 70), "clock-order");
-assert.equal(classifyStatus(ready(35, 37, 251), nonce, attempt, epoch + 70), "clock-order");
-assert.equal(classifyStatus(ready().replace("ready", "started"), nonce, attempt, epoch + 70), "format");
-assert.equal(classifyStatus(ready().trimEnd(), nonce, attempt, epoch + 70), "format");
-assert.equal(classifyStatus(ready(), "1192aabbccddeeff", attempt, epoch + 70), "identity");
-assert.equal(classifyStatus(ready(), nonce, "ac".repeat(16), epoch + 70), "identity");
+const classify = (body, elapsed, session = nonce, invocation = attempt) =>
+  classifyStatus(body, session, invocation, epoch + elapsed, firstFrameBudgetMs);
+
+assert.equal(classify(ready(), 70), "ready");
+assert.equal(classify(ready(284, 287), 289), "ready");
+assert.equal(classify(ready(349, 350), 350), "ready");
+assert.equal(classify(ready(349, 350), 351), "late");
+// The ready file carries a pre-link stamp. A later host read still fails the deadline.
+assert.equal(classify(ready(200, 202), 355), "late");
+assert.equal(classify(ready(), 20), "early");
+assert.equal(classify(ready(), Number.NaN), "early");
+assert.equal(classify(ready(351, 352), 352), "late");
+assert.equal(classify(ready(-1), 70), "clock-order");
+assert.equal(classify(ready(40, 39), 70), "clock-order");
+assert.equal(classify(ready(35, 37, 250), 70), "clock-order");
+assert.equal(classify(ready(35, 37, 351), 70), "clock-order");
+assert.equal(classify(ready().replace("ready", "started"), 70), "format");
+assert.equal(classify(ready().trimEnd(), 70), "format");
+assert.equal(classify(ready(), 70, "1192aabbccddeeff", attempt), "identity");
+assert.equal(classify(ready(), 70, nonce, "ac".repeat(16)), "identity");

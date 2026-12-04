@@ -24,7 +24,7 @@ CALLBACK_FIELDS = ("HOME", "LAUNCHER_OWNER", "ADB_SERVER_OWNER", "BOOT_ID", "TRA
 SHAS = {
     "preflight": "dc5978b38e695a1b2985efc384bd705b734e142ce888861b37c57558cbd1e065",
     "runtime": "3c185aa38d511c181957b0246abc9621a7dc7ad10a819be969564da74175ec0e",
-    "rendezvous": "628bf440f324f5b4e9976fbd3508fbf965f4902e3d016d7b82f58f034d4a2d95",
+    "rendezvous": "9605f5cfd592f434b82a1f8a69b10273b650f3147a938e4c244f20fb852888a1",
     "trace": "4a777a692c8b61e79fc963903626d9faa3fa5aadc053fa2907f422329244b8a0",
 }
 SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -33,9 +33,9 @@ CASE = "frame calibration real input"
 SESSION = "calibration-session.ts"
 FIXTURE_SHA256 = {
     "FrameCadence.tsx": "2843c82462db52488ade27a8eeaf3af3a67e5562742d507925aa5cb25d9f4052",
-    FILE: "f64d97b9d8a67b5ee63ffb337b5859ea9e4bc3bfe6854273470b771a8eb70958",
+    FILE: "93f10b3314c2bc944d4c7731550314548662ab1fc8cb21c8b84311a5834dcf1e",
     "nsh.json": "53a3a14dbfe40452b413bd6ee20f8a4d2a42f9d8b768aa4cd386f0ed72d9278e",
-    "status.ts": "d057141c85d9c7240704015913aba832a98ed6ac953ff4ed58c1e27b78914053",
+    "status.ts": "08181901c4816b4312d5e6932a7bb103ba8817244b47cf1d9c5c09d5003153cb",
 }
 MIB = 1024 * 1024
 STARTUP_UNLOCK_COMMAND = ("shell", "-T", "input", "keyevent", "82")
@@ -118,8 +118,8 @@ def verify_prepared_project(project, nonce):
              f"Prepared fixture differs from the approved original: {name}")
     session = runtime.regular_bytes(project / SESSION, 128)
     need(re.fullmatch(r"[a-f0-9]{16}", nonce) and nonce != "0" * 16
-         and session == f'export const nonce = "{nonce}";\n'.encode(),
-         "Prepared calibration session does not contain the exact generated nonce")
+         and session == rendezvous.session_source(nonce).encode(),
+         "Prepared calibration session does not match the generated nonce and timing budget")
     return runtime.digest(session)
 
 
@@ -290,7 +290,7 @@ def original_receipts(trial, owner, nonce, ready_path, attempt):
          and 0 <= first - start <= published - start <= rendezvous.FIRST_BUDGET_NS
          and publication["stream_started_wall_ms"] <= publication["first_received_wall_ms"]
          <= publication["published_wall_ms"] <= publication["launch_by_wall_ms"]
-         == publication["stream_started_wall_ms"] + rendezvous.FIRST_BUDGET_NS // 1_000_000
+         == publication["stream_started_wall_ms"] + rendezvous.FIRST_BUDGET_MS
          and 0 < rv["first_yellow_index"] < len(samples)
          and rv["observed_postmark_us"] >= 100_000 and rv["observed_postmark_receive_ns"] >= 100_000_000,
          "Missing the measured first-frame handoff or postmark coverage")

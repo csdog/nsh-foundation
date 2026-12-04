@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from rendezvous import HEIGHT, WIDTH, Rendezvous, prepare
+from rendezvous import FIRST_BUDGET_MS, HEIGHT, WIDTH, Rendezvous, prepare
 
 
 START_WALL = 1_780_000_000_123
@@ -54,7 +54,7 @@ class RendezvousTest(unittest.TestCase):
             self.assertFalse(status.exists())
             self.frame(session, 35, 0, original("white").tobytes())
             self.assertEqual(status.read_text(), f"ready {nonce} {ATTEMPT} {START_WALL} "
-                             f"{START_WALL + 35} {START_WALL + 35} {START_WALL + 250}\n")
+                             f"{START_WALL + 35} {START_WALL + 35} {START_WALL + FIRST_BUDGET_MS}\n")
             with self.assertRaises(FileExistsError):
                 session.wait_ready()
             with self.assertRaises(ValueError):
@@ -79,12 +79,26 @@ class RendezvousTest(unittest.TestCase):
                 (30, data[:-1], None),
                 (30, data, 0),
                 (30, data, (START_WALL-5)*1000),
-                (260, data, None),
+                (FIRST_BUDGET_MS + 1, data, None),
                 (30, original("black").tobytes(), None),
             ):
                 with self.subTest(ms=ms, stamp=stamp), self.assertRaises(ValueError):
                     self.frame(session, ms, 0, pixels, stamp)
             self.assertFalse(list((project / ".nsh").glob("ui-motion-recorder-*.txt")))
+
+    def test_first_frame_at_budget_is_accepted_and_shared_with_test_module(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            project, nonce, session = self.ready(scratch)
+            self.begin(session)
+            self.frame(session, FIRST_BUDGET_MS, 0, original("white").tobytes())
+            status = project / ".nsh" / f"ui-motion-recorder-calibration-{nonce}-{ATTEMPT}.txt"
+            self.assertTrue(status.read_text().endswith(f" {START_WALL + FIRST_BUDGET_MS}\n"))
+            source = project / "calibration-session.ts"
+            encoded = source.read_text()
+            expected = f"export const firstFrameBudgetMs = {FIRST_BUDGET_MS};"
+            self.assertIn(expected, encoded)
+            source.write_text(encoded.replace(expected, f"export const firstFrameBudgetMs = {FIRST_BUDGET_MS + 1};"))
+            self.assertEqual(Rendezvous(project, nonce).failure["stage"], "check_project")
 
     def test_post_link_clock_marks_late_publication_as_failure(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -92,21 +106,23 @@ class RendezvousTest(unittest.TestCase):
             self.begin(session)
             data = original("white").tobytes()
             arrival_ns = START_NS + 200_000_000
-            with patch("rendezvous.time.monotonic_ns", side_effect=[arrival_ns, START_NS + 260_000_000]), patch(
+            late_ms = FIRST_BUDGET_MS + 1
+            late_ns = START_NS + late_ms * 1_000_000
+            with patch("rendezvous.time.monotonic_ns", side_effect=[arrival_ns, late_ns]), patch(
                 "rendezvous.time.time_ns", side_effect=[
                     (START_WALL + 200) * 1_000_000, (START_WALL + 202) * 1_000_000,
-                    (START_WALL + 260) * 1_000_000,
+                    (START_WALL + late_ms) * 1_000_000,
                 ],
             ):
                 session.coordinate(session.frame, 0, (START_WALL + 199) * 1000, arrival_ns, data)
             status = project / ".nsh" / f"ui-motion-recorder-calibration-{nonce}-{ATTEMPT}.txt"
-            self.assertTrue(status.read_text().endswith(f" {START_WALL + 250}\n"))
+            self.assertTrue(status.read_text().endswith(f" {START_WALL + FIRST_BUDGET_MS}\n"))
             self.assertEqual(session.failure["stage"], "frame")
             output = Path(scratch) / "output"
             output.mkdir()
             self.assertFalse(session.finish(output))
             report = json.loads((output / "rendezvous.json").read_text())
             self.assertEqual(report["status"], "failed")
-            self.assertEqual(report["publication"]["published_wall_ms"], START_WALL + 260)
-            self.assertEqual(report["publication"]["published_monotonic_ns"], START_NS + 260_000_000)
+            self.assertEqual(report["publication"]["published_wall_ms"], START_WALL + late_ms)
+            self.assertEqual(report["publication"]["published_monotonic_ns"], late_ns)
             self.assertFalse(report["physical_presentation_verified"])
