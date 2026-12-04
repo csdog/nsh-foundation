@@ -113,7 +113,7 @@ def snapshot_device_set(device_set):
                    for path in device_set.iterdir() if UUID_NAME.fullmatch(path.name)})
 
 
-def build_guest(budget, folder, build, bundle=GUEST_BUNDLE):
+def build_guest(budget, folder, build, bundle=GUEST_BUNDLE, *, swift_seconds=35):
     app = build / "CalibrationGuest.app"
     app.mkdir()
     source = HERE / "CalibrationGuest.swift"
@@ -131,7 +131,7 @@ def build_guest(budget, folder, build, bundle=GUEST_BUNDLE):
     require(Path(sdk).is_absolute() and Path(sdk).is_dir(), "The selected iOS Simulator SDK is missing")
     target = f"{arch}-apple-ios18.0-simulator"
     command(budget, folder, "guest-build", [*xcrun, "swiftc", "-swift-version", "5", "-parse-as-library",
-            "-O", "-target", target, "-sdk", sdk, source, "-o", executable], 35)
+            "-O", "-target", target, "-sdk", sdk, source, "-o", executable], swift_seconds)
     command(budget, folder, "guest-sign", ["/usr/bin/codesign", "--force", "--sign", "-", app])
     write_json(folder / "guest-build.json", {
         "bundle": bundle, "target": target, "sdk": sdk,

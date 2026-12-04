@@ -126,6 +126,31 @@ class WarmStock(unittest.TestCase):
                     adopt_stock(output, "/binary", root, RunBudget(Event()), canonical, UPLOAD)
             install.assert_not_called()
 
+    def test_only_display_inclusion_extends_guest_build(self):
+        for display_inclusion, timing in ((False, {}), (True, {"swift_seconds": 75})):
+            with self.subTest(display_inclusion=display_inclusion), TemporaryDirectory() as directory:
+                root = Path(directory)
+                canonical, output = root / "primary", root / "output"
+                canonical.mkdir()
+                output.mkdir()
+                primary(canonical)
+                developer = root / "Developer"
+                (developer / "Applications/Simulator.app").mkdir(parents=True)
+                budget = RunBudget(Event())
+                with (
+                    patch("warm_stock.stock_boot", return_value=Path(HOME)),
+                    patch("warm_stock.command", return_value=str(developer)),
+                    patch("warm_stock.stock_window", return_value=WINDOW),
+                    patch("warm_stock.simctl", return_value=HOME + "\n"),
+                    patch("warm_stock.secrets.token_hex", side_effect=["123456ab", "a" * 32]),
+                    patch("warm_stock.build_guest", side_effect=RuntimeError("guest-build exceeded its deadline")) as build,
+                    patch("warm_stock.install_guest") as install,
+                    self.assertRaisesRegex(RuntimeError, "guest-build exceeded"),
+                ):
+                    adopt_stock(output, "/binary", root, budget, canonical, UPLOAD, display_inclusion=display_inclusion)
+                build.assert_called_once_with(budget, output, root, BUNDLE, **timing)
+                install.assert_not_called()
+
     def test_raw_identity_rejects_another_mac_window_or_guest_boot(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

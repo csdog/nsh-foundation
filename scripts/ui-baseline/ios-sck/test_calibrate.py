@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 
 from threading import Event
 
-from calibrate import (calibrate, canvas_grid, capture, cleanup_device, close_draw_directory, draw_observation,
+from calibrate import (build_guest, calibrate, canvas_grid, capture, cleanup_device, close_draw_directory, draw_observation,
                        guest_documents, launch_guest, read_bounded_file, release_guest, retain_draw_directory,
                        snapshot_device_set, DEVICE_TYPE, DRAW_CHANNEL, GUEST_BUNDLE, GUEST_RECEIPT, RUNTIME, RunBudget)
 from verify_calibration import fresh_created_uuid
@@ -21,6 +21,35 @@ from preflight import inspect
 
 
 class CalibrationWorkflow(unittest.TestCase):
+    def test_guest_swift_deadline_preserves_command_labels_and_arguments(self):
+        for timing, seconds in (({}, 35), ({"swift_seconds": 75}, 75)):
+            with self.subTest(seconds=seconds), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                sdk = folder / "SDK"
+                sdk.mkdir()
+                app = folder / "CalibrationGuest.app"
+                executable = app / "CalibrationGuest"
+                swift = ["/usr/bin/xcrun", "--sdk", "iphonesimulator"]
+                source = Path(__file__).with_name("CalibrationGuest.swift")
+                observed = []
+
+                def command(_, __, label, argv, seconds=10):
+                    observed.append((label, argv, seconds))
+                    if label == "guest-sdk":
+                        return str(sdk) + "\n"
+                    if label == "guest-build":
+                        executable.write_bytes(b"compiled guest")
+                    return ""
+
+                with patch("calibrate.command", side_effect=command), patch("calibrate.os.uname", return_value=Mock(machine="arm64")):
+                    self.assertEqual(build_guest(Mock(), folder, folder, **timing), app)
+                self.assertEqual(observed, [
+                    ("guest-sdk", [*swift, "--show-sdk-path"], 10),
+                    ("guest-build", [*swift, "swiftc", "-swift-version", "5", "-parse-as-library", "-O", "-target",
+                                     "arm64-apple-ios18.0-simulator", "-sdk", str(sdk), source, "-o", executable], seconds),
+                    ("guest-sign", ["/usr/bin/codesign", "--force", "--sign", "-", app], 10),
+                ])
+
     def test_display_stills_timeout_or_digest_mismatch_cannot_release_guest(self):
         for bad in ("stalled", "digest", "recorder"):
             with self.subTest(bad=bad), tempfile.TemporaryDirectory() as directory:

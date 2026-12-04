@@ -265,7 +265,10 @@ def adopt_stock(folder, binary, build, budget, primary, upload, *, display_inclu
     require(reported == str(home) + "\n", "Direct stock HOME differs from the canonical verification")
     nonce = secrets.token_hex(4)
     bundle = f"{GUEST_BUNDLE}.r{upload['run_id']}.n{secrets.token_hex(16)}"
-    guest = build_guest(budget, folder, build, bundle)
+    if display_inclusion:
+        guest = build_guest(budget, folder, build, bundle, swift_seconds=75)
+    else:
+        guest = build_guest(budget, folder, build, bundle)
     build_proof = json.loads(original(folder, "guest-build.json"))
     fingerprint = {key: build_proof.get(key) for key in ("plist_sha256", "executable_sha256")}
     require(build_proof.get("bundle") == bundle
