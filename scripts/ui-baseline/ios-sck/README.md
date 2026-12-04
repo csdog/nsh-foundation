@@ -32,7 +32,7 @@ The fixed [standalone fixture](native-capability/) uses only TSX and the
 shipped NSH v0.7.0 arm64 iOS development host. The protected
 `diagnostic-ios-sck-stock-capability` branch must run it under
 `.github/workflows/ui-baseline.yml`. That workflow is a separate integration.
-Run the producer and optional recorder in one hosted job and authenticate the
+Run the producer and optional recorder in one disposable GitHub-hosted job and authenticate the
 first artifact separately. The producer requires these two official archives.
 
 | Archive | SHA-256 |
@@ -46,8 +46,11 @@ captures the stock Shutdown receipt, invokes one native NSH test by that exact
 UUID, then checks the new Booted receipt, guest HOME, the active Xcode's unique
 already-visible Simulator window, the original one-case JUnit and the original
 1320 × 2868 PNG. The PNG must show the fixture's stable color witness.
-The stock NSH test opens its Simulator window without activating it.
-The capability producer issues no window, boot or permission change of its own.
+The stock NSH test opens the window without activating it. On the exact
+admitted stock UUID, it installs the normal `com.longbridge.nsh.host` dev
+app, terminates its process as needed, and leaves that app installed until
+the runner is discarded. The later warm calibration manages only its separate
+nonce-owned guest. The producer uses the existing screen-recording grant.
 
 ```sh
 python -B scripts/ui-baseline/ios-sck/native_capability.py \

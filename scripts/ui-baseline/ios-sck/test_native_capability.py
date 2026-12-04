@@ -2,6 +2,7 @@
 from datetime import datetime
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import plistlib
 import tarfile
@@ -23,7 +24,8 @@ XCODE = "/Applications/Xcode_16.4.app/Contents/Developer"
 APP = XCODE + "/Applications/Simulator.app"
 WINDOW = {"frame": [362, 29, 300, 668], "id": 28, "pid": 46979, "title": capability.DEVICE}
 UPLOAD = {"artifact_id": "123", "artifact_sha256": "a" * 64, "source": "b" * 40, "workflow_sha": "c" * 40,
-          "run_id": "55", "attempt": "1", "job": "probe", "runner_name": "mac", "scope": capability.SCOPE}
+          "run_id": "55", "attempt": "1", "job": "probe", "runner_name": "mac",
+          "runner_environment": "github-hosted", "scope": capability.SCOPE}
 JUNIT = b"""<testsuites tests="1" failures="0" errors="0" skipped="0">
 <testsuite name="Probe.test.ts" tests="1" failures="0" errors="0" skipped="0">
 <testcase name="stock native simulator capability" classname="Probe.test.ts"/>
@@ -83,9 +85,26 @@ class CapabilityTest(unittest.TestCase):
         info, files = primary_input(self.folder, UPLOAD)
         self.assertEqual((info["uuid"], info["home"], info["window"], info["app"]), (UUID, HOME, WINDOW, APP))
         self.assertEqual(set(files), {*capability.ORIGINALS, capability.RECEIPT})
-        for update in ({"scope": "unexpected"}, {"attempt": "2"}, {"job": "different"}, {"artifact_id": "x"}):
+        for update in ({"scope": "unexpected"}, {"attempt": "2"}, {"job": "different"}, {"artifact_id": "x"},
+                       {"runner_environment": "self-hosted"}):
             with self.subTest(update=update), self.assertRaises(RuntimeError):
                 primary_input(self.folder, UPLOAD | update)
+
+    def test_live_capability_requires_the_disposable_github_runner(self):
+        hosted = {
+            "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "csdog/nsh-foundation",
+            "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": capability.REF,
+            "GITHUB_WORKFLOW_REF": capability.WORKFLOW_REF, "GITHUB_WORKFLOW_SHA": UPLOAD["workflow_sha"],
+            "GITHUB_SHA": UPLOAD["workflow_sha"], "GITHUB_RUN_ID": UPLOAD["run_id"],
+            "GITHUB_RUN_ATTEMPT": UPLOAD["attempt"], "GITHUB_JOB": UPLOAD["job"],
+            "RUNNER_NAME": UPLOAD["runner_name"], "RUNNER_ENVIRONMENT": "github-hosted",
+        }
+        with patch("native_capability.sys.platform", "darwin"):
+            with patch.dict(os.environ, hosted, clear=True):
+                self.assertEqual(capability.hosted_context(UPLOAD["source"])["runner_environment"], "github-hosted")
+            with patch.dict(os.environ, hosted | {"RUNNER_ENVIRONMENT": "self-hosted"}, clear=True):
+                with self.assertRaisesRegex(RuntimeError, "exact guarded hosted diagnostic"):
+                    capability.hosted_context(UPLOAD["source"])
 
     def test_original_hashes_and_approved_fixture(self):
         write(self.folder, "App.tsx", b"copied unauthorized fixture\n")

@@ -38,7 +38,7 @@ IOS_ARCHIVE = "4d3a45bd7c4a85f464cd05de775ae3d5d01dcc3a8abdf167f93ba94fd230cb97"
 CLI_MEMBER = "bin/nsh"
 IOS_MEMBER = "runtime/ios/iphonesimulator/nsh-ios-host"
 COMPONENT_MEMBER = "components/ios.json"
-CONTEXT = ("source", "workflow_sha", "run_id", "attempt", "job", "runner_name")
+CONTEXT = ("source", "workflow_sha", "run_id", "attempt", "job", "runner_name", "runner_environment")
 MIB = 1024 * 1024
 ORIGINALS = dict.fromkeys((
     *FIXTURE, "assets.json", "ios-component.json", "before-device.plist", "after-device.plist",
@@ -55,6 +55,7 @@ def digest(data):
 def hosted_context(source):
     require(sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("GITHUB_REPOSITORY") == "csdog/nsh-foundation"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("GITHUB_REF") == REF
             and os.environ.get("GITHUB_WORKFLOW_REF") == WORKFLOW_REF
             and os.environ.get("GITHUB_WORKFLOW_SHA") == os.environ.get("GITHUB_SHA")
@@ -62,7 +63,8 @@ def hosted_context(source):
             "This capability requires the exact guarded hosted diagnostic dispatch")
     return {"source": source, "workflow_sha": os.environ["GITHUB_WORKFLOW_SHA"],
             "run_id": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-            "job": os.environ["GITHUB_JOB"], "runner_name": os.environ["RUNNER_NAME"]}
+            "job": os.environ["GITHUB_JOB"], "runner_name": os.environ["RUNNER_NAME"],
+            "runner_environment": os.environ["RUNNER_ENVIRONMENT"]}
 
 
 def copy_archive(path, expected, outputs):
@@ -223,7 +225,8 @@ def verify_originals(files, udid):
 
 
 def primary_proof(folder, upload):
-    require(upload.get("scope") == SCOPE and all(isinstance(upload.get(key), str) and NUMBER.fullmatch(upload[key])
+    require(upload.get("scope") == SCOPE and upload.get("runner_environment") == "github-hosted"
+            and all(isinstance(upload.get(key), str) and NUMBER.fullmatch(upload[key])
                 for key in ("artifact_id", "run_id", "attempt"))
             and all(isinstance(upload.get(key), str) and SHA.fullmatch(upload[key]) for key in ("source", "workflow_sha"))
             and isinstance(upload.get("artifact_sha256"), str) and DIGEST.fullmatch(upload["artifact_sha256"])
