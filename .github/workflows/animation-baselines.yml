@@ -80,6 +80,7 @@ jobs:
       platform: ${{ matrix.platform }}
       mode: motion
       case: ${{ matrix.selection }}
+      windows_close_review_slot: ${{ matrix.windows_close_review && matrix.capture || '' }}
       artifact_name: ${{ format('{0}-motion-report-{1}', matrix.tag, matrix.capture) }}
 
   compare:
@@ -120,14 +121,22 @@ jobs:
           MODE: ${{ needs.plan.outputs.mode }}
           PLATFORM: ${{ matrix.platform }}
           COMPONENT: ${{ matrix.selection }}
+          CLOSE_REVIEW: ${{ matrix.windows_close_review }}
+          CAPTURE_RESULT: ${{ needs.capture.result }}
+          REVIEW_SOURCE: ${{ needs.plan.outputs.source }}
+          REVIEW_BASELINE: ${{ needs.plan.outputs.baseline }}
         run: |
+          if [[ "$CLOSE_REVIEW" == true ]]; then
+            [[ "$MODE" == review && "$CAPTURE_RESULT" == success ]]
+            exec python -B scripts/ui-baseline/windows_sheet_close_review.py compare first repeat comparison
+          fi
           reference="baseline/animations/$PLATFORM"
           candidate=first
           if [[ "$MODE" != verify ]]; then reference=first; candidate=repeat; fi
           python scripts/ui-baseline/animation.py compare --platform "$PLATFORM" --component "$COMPONENT" \
             --reference "$reference" --candidate "$candidate" --output comparison
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() || matrix.windows_close_review
         with:
           name: ${{ format('{0}-animation-diffs', matrix.tag) }}
           path: comparison

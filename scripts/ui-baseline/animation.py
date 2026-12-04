@@ -72,6 +72,7 @@ TOLERANCE = {
 
 
 WINDOWS_SHEET_CLOSE = {"sheet-close": ("open", "closing", "settled")}
+WINDOWS_SHEET_CLOSE_REVIEW_REF = "refs/heads/baseline-windows-sheet-close-review"
 
 
 def selected_cases(cases, selectors):
@@ -98,12 +99,16 @@ def plan():
     scope = os.environ["PLATFORM"]
     component = ",".join(item.strip() for item in os.environ["COMPONENT"].split(","))
     explicit_windows_close = scope == "windows" and "sheet-close" in component.split(",")
-    if explicit_windows_close and (component != "sheet-close" or mode != "verify"
+    close_review = (explicit_windows_close and mode == "review" and os.environ["GITHUB_REF"] in (
+        "refs/heads/main", WINDOWS_SHEET_CLOSE_REVIEW_REF,
+    ))
+    close_verify = (explicit_windows_close and mode == "verify" and os.environ["GITHUB_REF"] in (
+        "refs/heads/main", "refs/heads/baseline-windows-sheet-close-verify",
+    ))
+    if explicit_windows_close and (component != "sheet-close" or not (close_review or close_verify)
                                    or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
-                                   or os.environ["GITHUB_REF"] not in (
-                                       "refs/heads/main", "refs/heads/baseline-windows-sheet-close-verify"
-                                   ) or not SHA.fullmatch(os.environ["BASELINE_REVISION"])):
-        raise SystemExit("Windows Sheet close requires explicit close-only verification with a full baseline SHA")
+                                   or not SHA.fullmatch(os.environ["BASELINE_REVISION"])):
+        raise SystemExit("Windows Sheet close requires explicit close-only review or verification with a full baseline SHA")
     if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
         raise SystemExit("Publish animations from source main")
     requested = set()
@@ -161,6 +166,8 @@ def plan():
                        or entry["platform"] in present_platforms]
     for entry in entries:
         entry.setdefault("selection", entry["component"])
+        if close_review:
+            entry["windows_close_review"] = True
     matrix = [dict(entry, capture=run) for entry in entries
               for run in (("first", "repeat") if mode != "verify" else ("first",))]
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
