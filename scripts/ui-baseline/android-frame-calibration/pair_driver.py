@@ -34,7 +34,7 @@ SESSION = "calibration-session.ts"
 FIXTURE_SHA256 = {
     "FrameCadence.tsx": "2843c82462db52488ade27a8eeaf3af3a67e5562742d507925aa5cb25d9f4052",
     FILE: "e5b0907cb7b40ff6be84d6c3e8cd01a46c62de6c66cbf6441651967b9a765d32",
-    "nsh.json": "16520dd5c420c28d4f95d591d45c7a745893ba4064b3f34d5f9cd3e6c62760d4",
+    "nsh.json": "53a3a14dbfe40452b413bd6ee20f8a4d2a42f9d8b768aa4cd386f0ed72d9278e",
     "status.ts": "c7f3ed8d025c2cda2e0d3e5f43c7e68d91d08c8226d65b8dcba327962f4f194e",
 }
 MIB = 1024 * 1024

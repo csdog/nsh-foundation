@@ -1,4 +1,5 @@
 {
+  "entry": "FrameCadence.tsx",
   "capabilities": {
     "process": { "env": ["NSH_FRAME_CALIBRATION_NONCE"] }
   }
