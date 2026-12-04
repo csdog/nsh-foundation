@@ -404,6 +404,16 @@ jobs:
               ;;
             windows)
               export NSH_BASELINE_BASH=$(cygpath -w "$BASH")
+              standalone_close() {
+                local slot="$1" output=target/ui-motion/windows
+                shift
+                mkdir -p "$output/standalone-sheet"
+                REVIEW_SLOT="$slot" python -B scripts/ui-baseline/windows_sheet_close_review.py record "$output/standalone-sheet" "$@"
+                pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -OwnedDesktopStream
+                exec python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
+                  --standalone-sheet --owned-desktop-only --review-slot "$slot" --output "$output" \
+                  --owned-desktop-probe target/wgc-sheet-probe/wgc-sheet-desktop-stream.exe
+              }
               if [[ -n "$REVIEW_SLOT" ]]; then
                 [[ "$GITHUB_REPOSITORY" == csdog/nsh-foundation && "$RUNNER_ENVIRONMENT" == github-hosted &&
                    "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
@@ -414,13 +424,7 @@ jobs:
                    "$MOTION_REQUEST_BASELINE" == f8ae856f9215bd02ba9e4115f83e674db2ccdb0b &&
                    "$MOTION_REQUEST_BASELINE" == "$MOTION_RESOLVED_BASELINE" && "$MOTION_REQUEST_BASELINE" == "$REVIEW_BASELINE" &&
                    "$REVIEW_SOURCE" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-                output=target/ui-motion/windows
-                mkdir -p "$output/standalone-sheet"
-                python -B scripts/ui-baseline/windows_sheet_close_review.py record "$output/standalone-sheet"
-                pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1 -OwnedDesktopStream
-                exec python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe \
-                  --standalone-sheet --owned-desktop-only --review-slot "$REVIEW_SLOT" --output "$output" \
-                  --owned-desktop-probe target/wgc-sheet-probe/wgc-sheet-desktop-stream.exe
+                standalone_close "$REVIEW_SLOT"
               fi
               if [[ "$MOTION_CASE" == sheet-close ]]; then
                 if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
@@ -432,6 +436,22 @@ jobs:
                       "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
                   echo '::error::Windows Sheet close requires explicit animation verification with a pinned baseline.'
                   exit 1
+                fi
+                reference=../baselines/animations/windows
+                manifest="$reference/sheet-close/fixture.json"
+                if [[ -e "$manifest" || -L "$manifest" ]]; then
+                  [[ "$GITHUB_REPOSITORY" == csdog/nsh-foundation && "$GITHUB_REF" == refs/heads/main &&
+                     "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" && "$RUNNER_ENVIRONMENT" == github-hosted &&
+                     "$(git -C ../baselines rev-parse HEAD)" == "$REVIEW_BASELINE" &&
+                     "$REVIEW_BASELINE" == "$MOTION_REQUEST_BASELINE" ]]
+                  history=()
+                  if [[ "$(git -C ../baselines rev-parse --is-shallow-repository)" == true ]]; then
+                    history+=(--unshallow)
+                  fi
+                  git -C ../baselines fetch --quiet --no-tags --filter=blob:none "${history[@]}" \
+                    https://github.com/csdog/nsh-foundation-baselines.git +refs/heads/main:refs/remotes/origin/main
+                  git -C ../baselines merge-base --is-ancestor "$REVIEW_BASELINE" refs/remotes/origin/main
+                  standalone_close first "$reference"
                 fi
                 pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
                 exec python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe

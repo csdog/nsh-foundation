@@ -117,6 +117,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r scripts/ui-baseline/requirements.txt
       - name: Compare animation checkpoints
+        id: compare_checkpoints
         env:
           MODE: ${{ needs.plan.outputs.mode }}
           PLATFORM: ${{ matrix.platform }}
@@ -131,12 +132,20 @@ jobs:
             exec python -B scripts/ui-baseline/windows_sheet_close_review.py compare first repeat comparison
           fi
           reference="baseline/animations/$PLATFORM"
+          manifest="$reference/sheet-close/fixture.json"
+          if [[ "$MODE" == verify && "$PLATFORM" == windows && "$COMPONENT" == sheet-close &&
+              (-e "$manifest" || -L "$manifest") ]]; then
+            echo "published_sheet_close=true" >> "$GITHUB_OUTPUT"
+            [[ "$CAPTURE_RESULT" == success && "$GITHUB_REF" == refs/heads/main &&
+               "$(git -C baseline rev-parse HEAD)" == "$REVIEW_BASELINE" ]]
+            exec python -B scripts/ui-baseline/windows_sheet_close_review.py verify first "$reference" comparison
+          fi
           candidate=first
           if [[ "$MODE" != verify ]]; then reference=first; candidate=repeat; fi
           python scripts/ui-baseline/animation.py compare --platform "$PLATFORM" --component "$COMPONENT" \
             --reference "$reference" --candidate "$candidate" --output comparison
       - uses: actions/upload-artifact@v4
-        if: failure() || matrix.windows_close_review
+        if: failure() || matrix.windows_close_review || steps.compare_checkpoints.outputs.published_sheet_close == 'true'
         with:
           name: ${{ format('{0}-animation-diffs', matrix.tag) }}
           path: comparison

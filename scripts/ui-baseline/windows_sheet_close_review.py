@@ -13,7 +13,7 @@ from xml.etree.ElementTree import ParseError
 
 from PIL import Image, ImageChops
 
-from animation import TOLERANCE, WINDOWS_SHEET_CLOSE, WINDOWS_SHEET_CLOSE_REVIEW_BASELINE, compare
+from animation import SHA, TOLERANCE, WINDOWS_SHEET_CLOSE, WINDOWS_SHEET_CLOSE_REVIEW_BASELINE, compare
 from desktop_motion import select_middle
 from wgc_sheet_close import require_junit
 from windows_owned_desktop import (CONTROL_SIZE, PHASES, SIZE, bind_checkpoint_poll, desktop_acknowledgements,
@@ -21,23 +21,63 @@ from windows_owned_desktop import (CONTROL_SIZE, PHASES, SIZE, bind_checkpoint_p
                                    verified_polls, verify_copy_timing)
 
 
+FIRST_REVIEW_FRAMES = {
+    "open": "eae3d3ad82153561215a3bd7811e5f05bcebee6fc248f929acd9d7035b1d9d90",
+    "closing": "130b7881b04d4f4789124073baf03ea1c0ea44e98cc8f4c0c525666051525393",
+    "settled": "e75f68d0c043b8b5fdf469497f9adf0e23d56a5a54c957331e506de7b76fa1d6",
+}
+
+
 def need(condition, message):
     if not condition:
         raise ValueError(message)
 
 
-def run_identity():
+def published_manifest(reference):
+    folder = reference / "sheet-close"
+    path = folder / "fixture.json"
+    need(not folder.is_symlink() and not path.is_symlink() and path.is_file() and path.stat().st_size <= 4096,
+         "Missing or invalid published Windows Sheet fixture manifest")
+    def unique_keys(pairs):
+        fields = dict(pairs)
+        need(len(fields) == len(pairs), "Ambiguous field in published Windows Sheet fixture manifest")
+        return fields
+
+    manifest = json.loads(path.read_bytes(), object_pairs_hook=unique_keys)
+    expected = {
+        "schema": 1, "fixture": "sheet-motion", "platform": "windows", "theme": "light", "client_size": list(SIZE),
+        "display": {"width": 1440, "height": 900, "refresh_hz": 64, "dpi": 96},
+        "recorder": "owned-client-dxgi-output-duplication", "source": "1c385d51a086a771cef00a88a98a3bd9447327be",
+        "review": {"run": 47265096469, "attempt": 1,
+                   "artifacts": {"first": 15810070267, "repeat": 15810195736, "compare": 15810190926}},
+        "frames": FIRST_REVIEW_FRAMES,
+    }
+    need(json.dumps(manifest, sort_keys=True) == json.dumps(expected, sort_keys=True),
+         "Invalid published Windows Sheet fixture or reviewed origin")
+    for phase, digest in FIRST_REVIEW_FRAMES.items():
+        frame = folder / f"{phase}.png"
+        need(not frame.is_symlink() and frame.is_file() and frame.stat().st_size <= 8 * 1024 * 1024
+             and sha(frame) == digest, f"Published Windows Sheet {phase} differs from its reviewed original")
+        png(frame)
+    return sha(path)
+
+
+def run_identity(reference=None):
     identity = {key: os.environ[env] for key, env in (
         ("source", "REVIEW_SOURCE"), ("baseline", "REVIEW_BASELINE"),
         ("run", "GITHUB_RUN_ID"), ("attempt", "GITHUB_RUN_ATTEMPT"),
     )}
-    need(identity["baseline"] == WINDOWS_SHEET_CLOSE_REVIEW_BASELINE,
-         "Windows Sheet close review requires its fixed published baseline revision")
+    if reference is None:
+        need(identity["baseline"] == WINDOWS_SHEET_CLOSE_REVIEW_BASELINE,
+             "Windows Sheet close review requires its fixed published baseline revision")
+    else:
+        need(SHA.fullmatch(identity["baseline"]), "A published Windows Sheet verification baseline SHA is required")
+        identity["fixture_manifest_sha256"] = published_manifest(reference)
     return identity
 
 
-def record(folder):
-    identity = run_identity() | {
+def record(folder, reference=None):
+    identity = run_identity(reference) | {
         "slot": os.environ["REVIEW_SLOT"],
         "runner": os.environ["REVIEW_RUNNER"],
         "runner_environment": os.environ["RUNNER_ENVIRONMENT"],
@@ -162,13 +202,19 @@ def verify_slot(root, slot, identity, selected):
     }
 
 
+def exact_identity(root, common, slot):
+    identity = read_json(root / "standalone-sheet" / "review-identity.json")
+    need(all(identity.get(key) == value for key, value in common.items()) and identity["slot"] == slot
+         and identity["runner_environment"] == "github-hosted"
+         and all(isinstance(identity.get(key), str) and identity[key].strip()
+                 for key in ("runner", "image", "image_version", "rust"))
+         and identity["nsh"] == "nsh 0.7.0 (3f8ecd8)", "Invalid source, workflow, runtime or review slot")
+    return identity
+
+
 def verify_pair(first, repeat, output):
     common = run_identity()
-    identities = [read_json(root / "standalone-sheet" / "review-identity.json") for root in (first, repeat)]
-    for identity, slot in zip(identities, ("first", "repeat")):
-        need(all(identity[key] == value for key, value in common.items()) and identity["slot"] == slot
-             and identity["runner_environment"] == "github-hosted" and identity["runner"].strip()
-             and identity["nsh"] == "nsh 0.7.0 (3f8ecd8)", "Invalid source, workflow, runtime or review slot")
+    identities = [exact_identity(root, common, slot) for root, slot in ((first, "first"), (repeat, "repeat"))]
     a, b = identities
     need(a["runner"] != b["runner"] and all(a[key] and a[key] == b[key] for key in ("image", "image_version", "rust")),
          "Windows Sheet close needs distinct runners with the same image and toolchain")
@@ -184,19 +230,41 @@ def verify_pair(first, repeat, output):
     return code
 
 
+def verify_published(first, reference, output):
+    common = run_identity(reference)
+    identity = exact_identity(first, common, "first")
+    with TemporaryDirectory() as directory:
+        projection = Path(directory)
+        expected = projection / "published" / "sheet-close"
+        expected.mkdir(parents=True)
+        for phase in WINDOWS_SHEET_CLOSE["sheet-close"]:
+            name = f"{phase}.png"
+            shutil.copyfile(reference / "sheet-close" / name, expected / name)
+        slot = verify_slot(first, "first", identity, projection / "first" / "sheet-close")
+        code = compare("windows", "sheet-close", expected.parent, projection / "first", output)
+    (output / "windows-sheet-close-verify.json").write_text(json.dumps({
+        "status": "failed" if code else "passed", "published_reference": common,
+        "capture": slot, "identity": identity,
+    }, indent=2) + "\n", encoding="utf-8")
+    return code
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "record":
-        record(Path(sys.argv[2]))
-    elif len(sys.argv) == 5 and sys.argv[1] == "compare":
-        first, repeat, output = map(Path, sys.argv[2:])
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "record":
+        record(*map(Path, sys.argv[2:]))
+    elif len(sys.argv) == 5 and sys.argv[1] in ("compare", "verify"):
+        published = sys.argv[1] == "verify"
+        first, other, output = map(Path, sys.argv[2:])
+        report = "windows-sheet-close-verify.json" if published else "windows-sheet-close-review.json"
         try:
-            code = verify_pair(first, repeat, output)
+            code = (verify_published if published else verify_pair)(first, other, output)
         except (ValueError, RuntimeError, KeyError, TypeError, OSError, ParseError) as error:
             output.mkdir(parents=True, exist_ok=True)
-            (output / "windows-sheet-close-review.json").write_text(json.dumps({
+            (output / report).write_text(json.dumps({
                 "status": "unverified", "reason": str(error),
             }, indent=2) + "\n", encoding="utf-8")
-            raise SystemExit(f"Windows Sheet close review could not be verified: {error}") from None
+            raise SystemExit(f"Windows Sheet close could not be verified: {error}") from None
         sys.exit(code)
     else:
-        raise SystemExit("Expected record <slot-folder> or compare <first> <repeat> <report>")
+        raise SystemExit("Expected record <slot-folder> [reference], compare <first> <repeat> <report>, "
+                         "or verify <first> <reference> <report>")
