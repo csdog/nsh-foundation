@@ -136,6 +136,10 @@ def verify_identity(folder, manifest, udid, window_id, owner_pid, nonce):
     named = manifest.get("title") == f"NSH SCK Calibration {nonce}"
     require(home.endswith(f"/Library/Developer/CoreSimulator/Devices/{udid}/data"),
             "The archived guest HOME belongs to a different device set")
+    if manifest.get("ownership") == "warm-stock":
+        from warm_stock import verify_warm_capture
+        verify_warm_capture(folder, manifest)
+        return
     if manifest.get("ownership") in ("managed-direct", "managed-direct-local"):
         verify_managed_identity(folder, manifest, udid, nonce)
         return

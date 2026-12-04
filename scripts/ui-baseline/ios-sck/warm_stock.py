@@ -1,0 +1,256 @@
+"""Calibrate only the stock Simulator a passing native job already proved."""
+
+import argparse
+from datetime import datetime
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import secrets
+import sys
+
+from calibrate import (GUEST_BUNDLE, build_guest, capture, command, install_guest, launch_guest,
+                       read_bounded_file, require, run_calibration, simctl, write_json)
+from preflight import inspect
+from verify_calibration import DEVICE, DEVICE_TYPE, RUNTIME, SHUTDOWN, UUID_NAME, device_state
+
+BOOTED = 3
+DIGEST = re.compile(r"[0-9a-f]{64}")
+SHA = re.compile(r"[0-9a-f]{40}")
+NUMBER = re.compile(r"[1-9][0-9]*")
+EMPTY_GUI = {"applications": [], "windows": []}
+WARM_REF = "refs/heads/diagnostic-ios-sck-stock-warm"
+SELECTED = "workflow-device-selected"
+CANONICAL = "workflow-device-canonical"
+VERDICT = "workflow-canonical-verdict.json"
+GUI_BEFORE = "workflow-simulator-windows-before.json"
+PRIMARY_FILES = ("result.json", VERDICT, GUI_BEFORE, *(name + ext
+                 for name in (SELECTED, CANONICAL) for ext in (".json", ".plist")))
+
+
+def original(folder, name, limit=65_536):
+    raw = read_bounded_file(folder / name, limit)
+    require(raw is not None, f"Missing primary or calibration evidence: {name}")
+    return raw
+
+
+def boot_properties(raw, udid, state):
+    require(device_state(raw, udid, DEVICE, RUNTIME) == state, "Stock Simulator state changed")
+    return plistlib.loads(raw).get("lastBootedAt")
+
+
+def primary_proof(folder, upload):
+    require(all(isinstance(upload.get(name), str) and NUMBER.fullmatch(upload[name])
+                for name in ("artifact_id", "run_id", "attempt"))
+            and all(isinstance(upload.get(name), str) and SHA.fullmatch(upload[name])
+                    for name in ("source", "baseline", "workflow_sha"))
+            and isinstance(upload.get("artifact_sha256"), str) and DIGEST.fullmatch(upload["artifact_sha256"])
+            and all(isinstance(upload.get(name), str) and 0 < len(upload[name]) <= 128
+                    for name in ("job", "runner_name")),
+            "The canonical upload or workflow identity is incomplete")
+    files = {name: original(folder, name, 2_097_152 if name == "result.json" else 65_536) for name in PRIMARY_FILES}
+    before, ready = (json.loads(files[label + ".json"]) for label in (SELECTED, CANONICAL))
+    verdict = json.loads(files[VERDICT])
+    result = json.loads(files["result.json"])
+    udid = ready["uuid"]
+    keys = ("uuid", "device", "runtime", "home")
+    home = Path(ready["home"])
+    require(UUID_NAME.fullmatch(udid) is not None and udid == udid.upper()
+            and ready["device"] == DEVICE and ready["runtime"] == RUNTIME and home.is_absolute()
+            and str(home).endswith(f"/Library/Developer/CoreSimulator/Devices/{udid}/data")
+            and all(before[key] == ready[key] for key in keys)
+            and before["state"] == SHUTDOWN and ready["state"] == BOOTED,
+            "Canonical verification did not select and boot an exact stock UUID")
+    selected_at = boot_properties(files[SELECTED + ".plist"], udid, SHUTDOWN)
+    booted_at = boot_properties(files[CANONICAL + ".plist"], udid, BOOTED)
+    require(isinstance(booted_at, datetime) and ready["last_booted_at"] == booted_at.isoformat()
+            and before["last_booted_at"] == (selected_at.isoformat() if isinstance(selected_at, datetime) else None)
+            and (selected_at is None or isinstance(selected_at, datetime) and selected_at < booted_at),
+            "The completed primary verification did not prove a new boot of its selected device")
+    require(json.loads(files[GUI_BEFORE]) == EMPTY_GUI, "An unrelated Simulator GUI existed before the primary job")
+    run, rows = result["run"], result["cases"]
+    require(all(verdict[field] == upload[field] for field in
+                ("source", "baseline", "run_id", "attempt", "workflow_sha", "job", "runner_name"))
+            and verdict["uuid"] == udid
+            and verdict["result_sha256"] == sha256(files["result.json"]).hexdigest()
+            and (run["platform"], run["mode"], run["checkout"], run["baseline"])
+            == ("ios", "verify", upload["source"], upload["baseline"])
+            and run["renderer"].endswith(" · " + udid)
+            and len(rows) > 0 and len({row["name"] for row in rows}) == len(rows)
+            and all(row["status"] == "passed" for row in rows) and not result["issues"]
+            and result["counts"] == {"passed": len(rows)} and verdict["passed"] == len(rows),
+            "The uploaded primary iOS verification does not match its proved canonical result")
+    return ready, files
+
+
+def stock_boot(info, folder, stage):
+    udid, home = info["uuid"], Path(info["home"])
+    device_set = Path.home().resolve(strict=True) / "Library/Developer/CoreSimulator/Devices"
+    require(home == device_set / udid / "data" and home.is_dir() and home.resolve(strict=True) == home,
+            "The stock UUID does not resolve to the current account's device set")
+    data = original(home.parent, "device.plist")
+    booted_at = boot_properties(data, udid, BOOTED)
+    require(isinstance(booted_at, datetime) and booted_at.isoformat() == info["last_booted_at"],
+            "The stock Simulator boot changed after canonical verification")
+    with (folder / (stage + "-stock.plist")).open("xb") as receipt:
+        receipt.write(data)
+    return home
+
+
+def stock_window(budget, folder, binary, stage, app):
+    info = json.loads(command(budget, folder, stage, [binary, "--simulator-windows"], 5))
+    applications, windows = info["applications"], info["windows"]
+    require(len(applications) == len(windows) == 1, "No unique already-visible stock Simulator window")
+    application, window = applications[0], windows[0]
+    require(application["bundle"] == str(app) and window["title"] == DEVICE
+            and type(window["pid"]) is int and window["pid"] == application["pid"] and window["pid"] > 0
+            and type(window["id"]) is int and window["id"] > 0
+            and len(window["frame"]) == 4 and min(window["frame"][2:]) > 0,
+            "The visible GUI is not the expected stock Simulator window")
+    return window
+
+
+def installed_apps(budget, folder, udid, stage):
+    simctl(budget, folder, stage, ["listapps", udid])
+    data = command(budget, folder, stage + "-json", ["/usr/bin/plutil", "-convert", "json", "-o", "-",
+                    folder / (stage + ".stdout")])
+    apps = json.loads(data)
+    require(isinstance(apps, dict) and all(isinstance(app, dict) for app in apps.values()),
+            "The scoped Simulator app inventory is not authoritative")
+    return apps
+
+
+def scoped_uninstall(budget, folder, info, bundle, documents):
+    home = stock_boot(info, folder, "cleanup")
+    udid = info["uuid"]
+    raw = simctl(budget, folder, "cleanup-guest-container", ["get_app_container", udid, bundle, "data"])
+    container = Path(raw.strip())
+    require(container == documents.parent and container.resolve(strict=True) == container
+            and container.parent == home / "Containers/Data/Application",
+            "The installed calibration app container changed")
+    simctl(budget, folder, "cleanup-guest", ["uninstall", udid, bundle], 12)
+    require(bundle not in installed_apps(budget, folder, udid, "apps-after"),
+            "The exact calibration app is still installed")
+
+
+def verify_warm_capture(folder, manifest):
+    root = folder.parent
+    session = json.loads(original(root, "warm-stock-session.json"))
+    ready, _ = primary_proof(root / "canonical", session["upload"])
+    udid, home = ready["uuid"], ready["home"]
+    pre = session["window"]
+    nonce = manifest["run"]
+    require(manifest["udid"] == udid and manifest["runtime"] == RUNTIME
+            and manifest["guest_home"] == home and manifest["title"] == DEVICE
+            and manifest["window_id"] == pre["id"] and manifest["owner_pid"] == pre["pid"]
+            and manifest["window_frame_points"] == pre["frame"] and pre["title"] == DEVICE,
+            "The original capture does not match the admitted stock window and boot")
+    guest = json.loads(original(root, "guest-launch.json"))
+    bundle = session["bundle"]
+    expected_bundle = f"{GUEST_BUNDLE}.r{session['upload']['run_id']}.n"
+    build = json.loads(original(root, "guest-build.json"))
+    apps = json.loads(original(root, "apps-before-json.stdout", 2_097_152))
+    documents = Path(guest["documents"])
+    require(re.fullmatch(re.escape(expected_bundle) + "[0-9a-f]{32}", bundle)
+            and guest["bundle"] == build["bundle"] == bundle and guest["nonce"] == nonce and guest["udid"] == udid
+            and type(guest["pid"]) is int and guest["pid"] > 0
+            and original(root, "guest-launch.stdout").decode().strip() == f"{bundle}: {guest['pid']}"
+            and documents.name == "Documents" and UUID_NAME.fullmatch(documents.parent.name) is not None
+            and documents.parent.parent == Path(home) / "Containers/Data/Application"
+            and isinstance(apps, dict) and bundle not in apps,
+            "The calibration guest was not newly admitted on the selected stock UUID")
+    for stage in ("before", "after"):
+        at = boot_properties(original(folder, stage + "-device.plist"), udid, BOOTED)
+        require(isinstance(at, datetime) and at.isoformat() == ready["last_booted_at"]
+                and original(folder, stage + "-home.stdout").decode() == home + "\n",
+                "The selected stock boot changed during the original capture")
+
+
+def adopt_stock(folder, binary, build, budget, primary, upload):
+    info, files = primary_proof(primary, upload)
+    saved = folder / "canonical"
+    saved.mkdir()
+    for name, raw in files.items():
+        (saved / name).write_bytes(raw)
+    udid = info["uuid"]
+    home = stock_boot(info, folder, "before")
+    xcode = Path(command(budget, folder, "developer-dir", ["/usr/bin/xcode-select", "-p"]).strip())
+    app = (xcode / "Applications/Simulator.app").resolve(strict=True)
+    require(xcode.is_absolute() and app.is_dir() and app.name == "Simulator.app",
+            "The current Xcode Simulator is not available")
+    window = stock_window(budget, folder, binary, "stock-window-before", app)
+    reported = simctl(budget, folder, "stock-home", ["getenv", udid, "HOME"], 15)
+    require(reported == str(home) + "\n", "Direct stock HOME differs from the canonical verification")
+    nonce = secrets.token_hex(4)
+    bundle = f"{GUEST_BUNDLE}.r{upload['run_id']}.n{secrets.token_hex(16)}"
+    guest = build_guest(budget, folder, build, bundle)
+    require(bundle not in installed_apps(budget, folder, udid, "apps-before"), "The calibration app already exists")
+    require(stock_window(budget, folder, binary, "stock-window-install", app) == window,
+            "The visible stock Simulator window changed before installation")
+    stock_boot(info, folder, "install")
+    write_json(folder / "warm-stock-session.json", {"upload": upload, "window": window, "bundle": bundle})
+    documents = install_guest(budget, folder, udid, home, guest, bundle)
+    try:
+        launch_guest(budget, folder, udid, home, guest, nonce, bundle=bundle, documents=documents)
+        proof = capture(budget, folder, binary, udid, nonce, window, documents, warm_stock=True)
+        require(stock_window(budget, folder, binary, "stock-window-after", app) == window,
+                "The stock Simulator window changed after capture")
+        stock_boot(info, folder, "after")
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        write_json(folder / "capture-failure.json", {"detail": str(error)})
+        raise
+    finally:
+        budget.begin_cleanup()
+        try:
+            scoped_uninstall(budget, folder, info, bundle, documents)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+            write_json(folder / "cleanup-failure.json", {"detail": str(error)})
+            raise
+    write_json(folder / "calibration-proof.json", proof)
+    return len(proof["all_complete_frames"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--canonical", required=True, type=Path)
+    parser.add_argument("--artifact-id", required=True)
+    parser.add_argument("--artifact-sha256", required=True)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--baseline", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REPOSITORY") == "csdog/nsh-foundation"
+            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("GITHUB_REF") == WARM_REF,
+            "This optional probe requires the guarded hosted workflow dispatch")
+    upload = {"artifact_id": args.artifact_id, "artifact_sha256": args.artifact_sha256.removeprefix("sha256:"),
+              "source": args.source, "baseline": args.baseline, "run_id": os.environ.get("GITHUB_RUN_ID"),
+              "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"), "workflow_sha": os.environ.get("GITHUB_WORKFLOW_SHA"),
+              "job": os.environ.get("GITHUB_JOB"), "runner_name": os.environ.get("RUNNER_NAME")}
+    primary = args.canonical.resolve(strict=True)
+    primary_proof(primary, upload)
+    output = args.output.resolve()
+    require(output != primary and primary not in output.parents, "The optional probe needs a separate output directory")
+    source_sha = os.environ.get("GITHUB_SHA", "")
+    require(SHA.fullmatch(source_sha) is not None, "Missing the dispatched source SHA")
+    os.umask(0o077)
+    output.mkdir()
+
+    def runner(folder, binary):
+        def procedure(folder, binary, build, budget):
+            try:
+                return adopt_stock(folder, binary, build, budget, primary, upload)
+            except (KeyError, TypeError) as error:
+                raise RuntimeError(f"Incomplete warm Simulator evidence: {error}") from error
+
+        return run_calibration(folder, binary, procedure=procedure)
+
+    return inspect(output, source_sha, calibrate=True, calibration_runner=runner)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        sys.exit(f"Warm stock calibration unverified: {error}")

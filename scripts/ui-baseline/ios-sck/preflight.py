@@ -22,7 +22,7 @@ def version(command):
     return completed.stdout.strip()
 
 
-def inspect(output, source_sha, calibrate=False):
+def inspect(output, source_sha, calibrate=False, *, calibration_runner=None):
     source = Path(__file__).with_name("CaptureSimulator.swift")
     receipt = {
         "scope": "existing-permission-only",
@@ -61,7 +61,8 @@ def inspect(output, source_sha, calibrate=False):
                 if calibrate:
                     from calibrate import run_calibration
 
-                    receipt["calibration"] = run_calibration(output / "calibration", binary)
+                    calibration_runner = calibration_runner or run_calibration
+                    receipt["calibration"] = calibration_runner(output / "calibration", binary)
             elif (result.returncode, result.stdout) == (3, "denied\n"):
                 receipt["status"] = "existing-permission-denied"
             else:

@@ -5,6 +5,7 @@ import json
 import os
 import re
 from pathlib import Path
+import plistlib
 import secrets
 import signal
 import stat
@@ -106,11 +107,15 @@ def snapshot_device_set(device_set):
                    for path in device_set.iterdir() if UUID_NAME.fullmatch(path.name)})
 
 
-def build_guest(budget, folder, build):
+def build_guest(budget, folder, build, bundle=GUEST_BUNDLE):
     app = build / "CalibrationGuest.app"
     app.mkdir()
     source = HERE / "CalibrationGuest.swift"
     plist = (HERE / "CalibrationGuest-Info.plist").read_bytes()
+    if bundle != GUEST_BUNDLE:
+        manifest = plistlib.loads(plist)
+        manifest["CFBundleIdentifier"] = bundle
+        plist = plistlib.dumps(manifest)
     (app / "Info.plist").write_bytes(plist)
     executable = app / "CalibrationGuest"
     arch = os.uname().machine
@@ -123,7 +128,7 @@ def build_guest(budget, folder, build):
             "-O", "-target", target, "-sdk", sdk, source, "-o", executable], 35)
     command(budget, folder, "guest-sign", ["/usr/bin/codesign", "--force", "--sign", "-", app])
     write_json(folder / "guest-build.json", {
-        "bundle": GUEST_BUNDLE, "target": target, "sdk": sdk,
+        "bundle": bundle, "target": target, "sdk": sdk,
         "source_sha256": sha256(source.read_bytes()).hexdigest(),
         "plist_sha256": sha256(plist).hexdigest(),
         "executable_sha256": sha256(executable.read_bytes()).hexdigest(),
@@ -171,16 +176,21 @@ def release_guest(documents, nonce):
         pending.unlink()
 
 
-def launch_guest(budget, folder, udid, device_home, app, nonce):
+def install_guest(budget, folder, udid, device_home, app, bundle):
     simctl(budget, folder, "guest-install", ["install", udid, app], 20)
-    data_argument = ["get_app_container", udid, GUEST_BUNDLE, "data"]
-    documents = guest_documents(simctl(budget, folder, "guest-container", data_argument), device_home)
+    data_argument = ["get_app_container", udid, bundle, "data"]
+    return guest_documents(simctl(budget, folder, "guest-container", data_argument), device_home)
+
+
+def launch_guest(budget, folder, udid, device_home, app, nonce, *, bundle=GUEST_BUNDLE, documents=None):
+    if documents is None:
+        documents = install_guest(budget, folder, udid, device_home, app, bundle)
     launched = simctl(budget, folder, "guest-launch",
-                      ["launch", udid, GUEST_BUNDLE, "--calibration-nonce", nonce], 20).strip()
-    match = re.fullmatch(re.escape(GUEST_BUNDLE) + r": ([1-9][0-9]*)", launched)
+                      ["launch", udid, bundle, "--calibration-nonce", nonce], 20).strip()
+    match = re.fullmatch(re.escape(bundle) + r": ([1-9][0-9]*)", launched)
     require(match is not None, "Native calibration launch did not return the owned bundle and PID")
     write_json(folder / "guest-launch.json", {
-        "udid": udid, "bundle": GUEST_BUNDLE, "pid": int(match[1]), "nonce": nonce,
+        "udid": udid, "bundle": bundle, "pid": int(match[1]), "nonce": nonce,
         "documents": str(documents),
     })
     return documents
@@ -274,13 +284,14 @@ def guides(folder, nonce):
     return guest_grid, ready_grid(image, nonce)
 
 
-def capture(budget, folder, binary, udid, nonce, window, documents):
+def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stock=False):
     original = folder / "original"
     nonce_bytes = nonce.encode("ascii")
     budget.wait_for(lambda: read_bounded_file(documents / "ready", len(nonce_bytes)) == nonce_bytes, 20,
                     "Owned native guest did not show its fresh nonce")
     released = False
-    args = [binary, "--managed-calibration", udid, RUNTIME, str(window["id"]), str(window["pid"]),
+    recorder_scope = "--warm-stock-calibration" if warm_stock else "--managed-calibration"
+    args = [binary, recorder_scope, udid, RUNTIME, str(window["id"]), str(window["pid"]),
             window["title"], nonce, original]
     with (folder / "capture.stdout").open("xb") as out, (folder / "capture.stderr").open("xb") as err:
         process = subprocess.Popen(args, stdout=out, stderr=err, start_new_session=True)
@@ -424,14 +435,14 @@ def calibrate(folder, binary, build, budget):
     return len(proof["all_complete_frames"])
 
 
-def run_calibration(archive, binary):
+def run_calibration(archive, binary, *, procedure=calibrate):
     archive.mkdir()
     cancelled = Event()
     signals = (signal.SIGINT, signal.SIGTERM)
     old_handlers = {sig: signal.signal(sig, lambda *_: cancelled.set()) for sig in signals}
     try:
         with TemporaryDirectory(prefix="ios-sck-guest-") as build:
-            count = calibrate(archive, binary, Path(build), RunBudget(cancelled))
+            count = procedure(archive, binary, Path(build), RunBudget(cancelled))
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         write_json(archive / "outcome.json", {"status": "unverified", "detail": str(error)})
         print(f"Calibration unverified: {error}", file=sys.stderr)

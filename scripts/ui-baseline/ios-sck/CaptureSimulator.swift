@@ -32,8 +32,9 @@ struct Request {
     let run: String
     let output: URL
     let managed: Bool
+    let warmStock: Bool
 
-    init(_ args: [String], managed: Bool = false) throws {
+    init(_ args: [String], managed: Bool = false, warmStock: Bool = false) throws {
         let usage = "CaptureSimulator UUID RUNTIME WINDOW_ID SIMULATOR_PID EXACT_TITLE NONCE OUTPUT_DIR"
         try require(args.count == 7, usage)
         guard let uuid = UUID(uuidString: args[0]),
@@ -50,7 +51,8 @@ struct Request {
         self.pid = pid
         self.title = args[4]
         self.run = args[5]
-        self.managed = managed
+        self.managed = managed || warmStock
+        self.warmStock = warmStock
         self.output = URL(fileURLWithPath: args[6], isDirectory: true).standardizedFileURL
     }
 }
@@ -112,9 +114,10 @@ func proveSimulator(_ request: Request, stage: String) throws -> String {
                 as? [String: Any] else {
             throw CaptureError(message: "The owned device.plist is not a property dictionary")
         }
+        let expectedName = request.warmStock ? deviceName : managedPrefix + request.run
         try require(properties["UDID"] as? String == request.udid
-                    && properties["name"] as? String == managedPrefix + request.run
-                    && request.title == managedPrefix + request.run
+                    && properties["name"] as? String == expectedName
+                    && request.title == expectedName
                     && properties["runtime"] as? String == request.runtime
                     && properties["deviceType"] as? String == iphoneDeviceType
                     && properties["state"] as? Int == 3 && properties["isDeleted"] as? Bool == false,
@@ -288,6 +291,8 @@ struct CaptureSimulator {
             let args = Array(CommandLine.arguments.dropFirst())
             if args == ["--simulator-windows"] {
                 try await simulatorWindows()
+            } else if args.first == "--warm-stock-calibration" {
+                try await capture(Request(Array(args.dropFirst()), warmStock: true))
             } else if args.first == "--managed-calibration" {
                 try await capture(Request(Array(args.dropFirst()), managed: true))
             } else {
@@ -365,7 +370,7 @@ struct CaptureSimulator {
         var manifest = summary
         manifest["schema"] = 1
         if request.managed {
-            manifest["ownership"] = "managed-direct-local"
+            manifest["ownership"] = request.warmStock ? "warm-stock" : "managed-direct-local"
         }
         manifest["run"] = request.run
         manifest["udid"] = request.udid
