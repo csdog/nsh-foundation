@@ -184,7 +184,7 @@ def endpoint(config, pid):
     return loopback_listeners(pid, int(port))
 
 
-def capture(target, token, session=None, stock_proto=None, trace=None):
+def capture(target, token, session=None, stock_proto=None, trace=None, *, png=None):
     try:
         import grpc
         from aemu.proto.emulator_controller_pb2 import DESCRIPTOR, ImageFormat
@@ -198,6 +198,14 @@ def capture(target, token, session=None, stock_proto=None, trace=None):
         grpc.local_channel_credentials(grpc.LocalConnectionType.LOCAL_TCP),
         grpc.access_token_call_credentials(token),
     )
+    if png is not None and (session is None or stock_proto is None or trace is None):
+        raise ValueError("Inline PNG requires the owned full calibration session")
+    if png is None:
+        request = ImageFormat(format=ImageFormat.RGB888, display=0)
+    else:
+        from inline_png import request as png_request
+
+        request = png_request(ImageFormat)
     images = []
     with grpc.secure_channel(target, credentials, options=[
         ("grpc.max_receive_message_length", FRAME_BYTES + 65536), ("grpc.enable_http_proxy", 0),
@@ -213,19 +221,25 @@ def capture(target, token, session=None, stock_proto=None, trace=None):
                 if trace is not None:
                     session.coordinate(trace.bind_stream, session.started)
             # One bounded RPC, no input, no restart, no stream retries.
-            stream = stub.streamScreenshot(ImageFormat(format=ImageFormat.RGB888, display=0), timeout=1.2)
+            stream = stub.streamScreenshot(request, timeout=1.2)
             try:
                 for image in stream:
                     received = time.monotonic_ns()
-                    if (image.format.width, image.format.height, image.format.format, len(image.image)) != (
-                        WIDTH, HEIGHT, ImageFormat.RGB888, FRAME_BYTES
-                    ) or image.timestampUs <= 0:
-                        raise Unavailable("controller did not supply the exact full-sized RGB display")
-                    images.append((image.seq, image.timestampUs, received, image.image))
+                    pixels = image.image
+                    if ((image.format.width, image.format.height, image.format.format)
+                            != (WIDTH, HEIGHT, request.format) or image.timestampUs <= 0):
+                        raise Unavailable("Controller did not supply the expected native display format")
+                    if ((png is None and len(pixels) != FRAME_BYTES)
+                            or (png is not None and not 45 <= len(pixels) <= FRAME_BYTES + 65536)):
+                        raise Unavailable("Controller did not supply a bounded complete image body")
+                    images.append((image.seq, image.timestampUs, received, pixels))
                     if session is not None:
                         if image.format.display != 0 or image.format.transport.channel != 0:
-                            raise ValueError("Expected the primary inline RGB capture")
-                        session.coordinate(session.frame, *images[-1])
+                            raise ValueError("Expected the primary inline capture")
+                        if png is None:
+                            session.coordinate(session.frame, *images[-1])
+                        else:
+                            png.receive(session, images[-1])
                     if len(images) == MAX_FRAMES:
                         break
             except grpc.RpcError as error:
@@ -239,25 +253,34 @@ def capture(target, token, session=None, stock_proto=None, trace=None):
             raise Unavailable("authenticated controller rejected or lost the screenshot stream") from None
     if not images:
         raise Unavailable("protected stream returned no original frames")
+    if png is not None:
+        png.finish(session, images)
     return images
 
 
-def write_originals(path, owner, target, images):
+def write_originals(path, owner, target, images, *, png=None):
     path.mkdir(mode=0o700, exist_ok=False)
     samples = []
+    extension = "rgb" if png is None else "png"
     for index, (sequence, stamp, receipt, pixels) in enumerate(images):
-        name = f"{index:03d}.rgb"
+        name = f"{index:03d}.{extension}"
         (path / name).write_bytes(pixels)
         samples.append({"file": name, "sha256": sha256(pixels).hexdigest(), "seq": sequence,
                         "host_before_copy_unix_us": stamp, "host_received_monotonic_ns": receipt})
+        if png is not None:
+            samples[-1].update(bytes=len(pixels), host_received_wall_ms=png.received_wall_ms[index],
+                               host_png_decoded_monotonic_ns=png.decoded_ns[index])
     sequence_steps = [b["seq"] - a["seq"] for a, b in zip(samples, samples[1:])]
-    (path / "receipt.json").write_text(json.dumps({
+    receipt = {
         "owner": owner, "endpoint": target, "width": WIDTH, "height": HEIGHT,
-        "format": "RGB888", "physical_timeline": "unverified",
+        "format": "RGB888" if png is None else "PNG", "physical_timeline": "unverified",
         "missing_reported_sequences": sum(max(0, count - 1) for count in sequence_steps),
         "repeated_or_reversed_sequences": sum(count <= 0 for count in sequence_steps),
         "samples": samples,
-    }, indent=2) + "\n", encoding="utf-8")
+    }
+    if png is not None:
+        receipt["frame_limit_reached"] = len(images) == MAX_FRAMES
+    (path / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
 
 def main(*, trace_lease=None):
@@ -269,6 +292,7 @@ def main(*, trace_lease=None):
     parser.add_argument("--calibration-nonce")
     parser.add_argument("--stock-proto", type=Path)
     parser.add_argument("--trace-output", type=Path)
+    parser.add_argument("--stock-inline-png", action="store_true")
     args = parser.parse_args()
     session = None
     trace = None
@@ -283,6 +307,13 @@ def main(*, trace_lease=None):
     ):
         parser.error("Trace capture requires a caller-owned ADB lease and a distinct sibling output directory")
     lease = trace_lease if args.trace_output is not None else None
+    if args.stock_inline_png and (lease is None or not rendezvous_requested):
+        parser.error("Inline PNG requires the owned stock calibration callback")
+    png = None
+    if args.stock_inline_png:
+        from inline_png import PngObservation
+
+        png = PngObservation()
     try:
         if lease is None and not shutil.which("adb"):
             raise Unavailable("adb is unavailable in this environment")
@@ -302,18 +333,19 @@ def main(*, trace_lease=None):
         if args.trace_output is not None:
             from trace_capture import TraceCapture
             trace = TraceCapture(args.trace_output, lease, owner, args.calibration_nonce)
-        images = capture(target, config["grpc.token"], session, args.stock_proto, trace)
+        images = capture(target, config["grpc.token"], session, args.stock_proto, trace, png=png)
         current = identity(args.owner_script, lease)
         current_config = manifest(args.manifest, owner["pid"], stock=lease is not None)
         if (current != owner or endpoint(current_config, owner["pid"]) != target
                 or current_config["grpc.token"] != config["grpc.token"]):
             raise Unavailable("owned launcher, boot or controller changed during sampling")
-        write_originals(args.authorized_capture_output, owner, target, images)
+        write_originals(args.authorized_capture_output, owner, target, images, png=png)
         rendezvous_ok = session is None or session.finish(args.authorized_capture_output)
         trace_ok = trace is None or trace.finish()
         if not rendezvous_ok or not trace_ok:
             raise Unavailable("incomplete calibration; validated originals and separate receipts retained")
-        print(f"Retained {len(images)} initial host RGB originals. Physical cadence remains unverified.")
+        media = "RGB" if png is None else "PNG"
+        print(f"Retained {len(images)} initial host {media} originals. Physical cadence remains unverified.")
     except Unavailable as error:
         parser.exit(2, f"Unverified: {error}\n")
     except (OSError, ValueError, subprocess.SubprocessError):

@@ -161,8 +161,8 @@ class Rendezvous:
         self.started = time.monotonic_ns()
         self.started_wall = time.time_ns() // 1_000_000
 
-    def frame(self, sequence, reported_us, received_ns, pixels):
-        wall = time.time_ns() // 1_000_000
+    def frame(self, sequence, reported_us, received_ns, pixels, *, received_wall_ms=None):
+        wall = time.time_ns() // 1_000_000 if received_wall_ms is None else received_wall_ms
         if self.started is None or not 0 <= received_ns - self.started <= STREAM_NS or len(pixels) != FRAME_BYTES:
             raise ValueError("Frame outside the bounded complete RGB receive window")
         if not self.started_wall * 1000 <= reported_us <= (wall + 1) * 1000:

@@ -15,6 +15,7 @@ from time import monotonic, sleep
 from xml.etree import ElementTree
 
 import calibration_runtime as runtime
+import inline_png
 import rendezvous
 import trace_capture
 
@@ -22,9 +23,10 @@ import trace_capture
 SERIAL = "emulator-5554"
 CALLBACK_FIELDS = ("HOME", "LAUNCHER_OWNER", "ADB_SERVER_OWNER", "BOOT_ID", "TRANSPORT_ID", "RUNNER_TEMP")
 SHAS = {
-    "preflight": "dc5978b38e695a1b2985efc384bd705b734e142ce888861b37c57558cbd1e065",
+    "inline-png": "c979eb37b71b1b8e41c4acf0fc51f81fa62686dbcda3b9e5340b9cb7578647a8",
+    "preflight": "cf483aeb109a3ae167095413bfe38973f70270a5927b1fb4e9d57ff0acb6f3ce",
     "runtime": "3c185aa38d511c181957b0246abc9621a7dc7ad10a819be969564da74175ec0e",
-    "rendezvous": "9605f5cfd592f434b82a1f8a69b10273b650f3147a938e4c244f20fb852888a1",
+    "rendezvous": "410576aeced7f92bb31e7abaf508001e628f123c03342945958baf1167341e4e",
     "trace": "4a777a692c8b61e79fc963903626d9faa3fa5aadc053fa2907f422329244b8a0",
 }
 SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -85,6 +87,7 @@ class Settings:
     stock_proto: Path
     official_android_archive: Path
     tagged_dex: Path
+    png_only: bool = False
 
 
 def need(condition, message):
@@ -260,25 +263,26 @@ def signing_receipt(settings, apk, env, run):
     return matches[0][1].decode().lower()
 
 
-def original_receipts(trial, owner, nonce, ready_path, attempt):
-    rgb, trace = trial / "rgb", trial / "trace"
-    raw = read_json(rgb / "receipt.json")
-    rv = read_json(rgb / "rendezvous.json")
+def original_receipts(trial, owner, nonce, ready_path, attempt, *, png_only=False):
+    extension, image_format = ("png", "PNG") if png_only else ("rgb", "RGB888")
+    images, trace = trial / extension, trial / "trace"
+    raw = read_json(images / "receipt.json")
+    rv = read_json(images / "rendezvous.json")
     cap = read_json(trace / "capability.json")
     started = read_json(trace / "ready.json")
     finished = read_json(trace / "trace-receipt.json")
     need(raw["owner"] == cap["owner"] == owner and raw["physical_timeline"] == "unverified"
          and cap["guest"] == {"shell_uid": "2000", "boot": owner["boot"], "api": "35", "build_type": "userdebug"}
-         and (raw["format"], raw["width"], raw["height"]) == ("RGB888", rendezvous.WIDTH, rendezvous.HEIGHT)
+         and (raw["format"], raw["width"], raw["height"]) == (image_format, rendezvous.WIDTH, rendezvous.HEIGHT)
          and rv["status"] == "observed" and rv["failure"] is None and finished["status"] == "trace observed"
          and rv["physical_presentation_verified"] is False and finished["physical_presentation_verified"] is False
          and all((item["nonce"], item["attempt"]) == (nonce, attempt) for item in (rv, cap, started, finished)),
-         "RGB and Perfetto do not prove the same successful native calibration rendezvous")
+         "Originals and Perfetto do not prove the same successful native calibration rendezvous")
     ready = runtime.regular_bytes(ready_path, 32 * MIB)
     need((rv["ready_png"], rv["ready_png_sha256"]) == (ready_path.name, runtime.digest(ready)),
          "Native ready PNG no longer matches its original receipt")
     samples = raw["samples"]
-    need(0 < len(samples) <= 48, "Unexpected number of original RGB frames")
+    need(0 < len(samples) <= 48, "Unexpected number of original frames")
     publication = rv["publication"]
     first = publication["first_received_monotonic_ns"]
     start = publication["stream_started_monotonic_ns"]
@@ -295,12 +299,22 @@ def original_receipts(trial, owner, nonce, ready_path, attempt):
          and rv["observed_postmark_us"] >= 100_000 and rv["observed_postmark_receive_ns"] >= 100_000_000,
          "Missing the measured first-frame handoff or postmark coverage")
     for index, frame in enumerate(samples):
-        name = f"{index:03d}.rgb"
-        need(frame["file"] == name and start <= frame["host_received_monotonic_ns"] <= start + rendezvous.STREAM_NS,
-             "Unexpected original RGB frame identity or receive clock")
-        data = runtime.regular_bytes(rgb / name, rendezvous.FRAME_BYTES)
-        need(len(data) == rendezvous.FRAME_BYTES and runtime.digest(data) == frame["sha256"],
-             "Original RGB frame changed")
+        name = f"{index:03d}.{extension}"
+        receive = frame["host_received_monotonic_ns"]
+        need(frame["file"] == name and start <= receive <= start + rendezvous.STREAM_NS,
+             "Unexpected original frame identity or receive clock")
+        limit = inline_png.PNG_MAX_BYTES if png_only else rendezvous.FRAME_BYTES
+        data = runtime.regular_bytes(images / name, limit)
+        need(runtime.digest(data) == frame["sha256"], "Original frame changed")
+        if png_only:
+            wall = frame["host_received_wall_ms"]
+            decoded = frame["host_png_decoded_monotonic_ns"]
+            need(len(data) == frame["bytes"] and receive <= decoded
+                 and publication["stream_started_wall_ms"] * 1000 <= frame["host_before_copy_unix_us"] <= (wall + 1) * 1000
+                 and (index != 0 or (decoded <= published and wall == publication["first_received_wall_ms"])),
+                 "Missing original PNG receipt or its bounded first decode")
+        else:
+            need(len(data) == rendezvous.FRAME_BYTES, "Original RGB frame changed")
     need(started["capability_sha256"] == runtime.digest(runtime.regular_bytes(trace / "capability.json", MIB))
          and cap["config_sha256"] == runtime.digest(trace_capture.CONFIG)
          and runtime.regular_bytes(trace / "perfetto-config.pbtxt", MIB) == trace_capture.CONFIG,
@@ -310,7 +324,23 @@ def original_receipts(trial, owner, nonce, ready_path, attempt):
     need(finished["trace_bytes"] == len(saved) and finished["trace_sha256"] == runtime.digest(saved)
          and finished["packet_counts"] == counts and all(counts.values()), "Unexpected original Perfetto bytes")
     runtime.write_new(trial / "native-ready.png", ready)
-    return {"rgb_frames": len(samples), "trace_sha256": finished["trace_sha256"], "native_ready_sha256": runtime.digest(ready)}
+    result = {"trace_sha256": finished["trace_sha256"], "native_ready_sha256": runtime.digest(ready)}
+    if png_only:
+        need(raw["frame_limit_reached"] is (len(samples) == 48), "Unexpected PNG frame limit receipt")
+        result.update(
+            png_frames=len(samples),
+            png_frame_limit_reached=raw["frame_limit_reached"],
+            png_wire_bytes=sum(frame["bytes"] for frame in samples),
+            png_first_receive_ns=first - start,
+            png_first_decode_ns=samples[0]["host_png_decoded_monotonic_ns"] - first,
+            png_received_gaps_ns=[b["host_received_monotonic_ns"] - a["host_received_monotonic_ns"]
+                                  for a, b in zip(samples, samples[1:])],
+            png_before_copy_gaps_us=[b["host_before_copy_unix_us"] - a["host_before_copy_unix_us"]
+                                     for a, b in zip(samples, samples[1:])],
+        )
+    else:
+        result["rgb_frames"] = len(samples)
+    return result
 
 
 def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.Popen, run=subprocess.run):
@@ -334,7 +364,8 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
              and settings.apksigner.is_relative_to(settings.sdk / "build-tools"),
              "Expected the admitted SDK and its pinned Android build-tools")
     with callback_stage("reviewed-helpers"):
-        for name, module in (("preflight", preflight), ("runtime", runtime), ("rendezvous", rendezvous), ("trace", trace_capture)):
+        for name, module in (("preflight", preflight), ("runtime", runtime), ("rendezvous", rendezvous),
+                             ("trace", trace_capture), ("inline-png", inline_png)):
             check_source(module, SHAS[name])
     with callback_stage("cli-pin"):
         checked_file(settings.cli, settings.cli_sha256, 256 * MIB)
@@ -348,12 +379,17 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
         from aemu.proto.emulator_controller_pb2 import DESCRIPTOR
 
         rendezvous.verify_stock_proto(settings.stock_proto, DESCRIPTOR)
+        if settings.png_only:
+            from aemu.proto.emulator_controller_pb2 import ImageFormat
+
+            inline_png.request(ImageFormat)
     with callback_stage("staged-runtime-receipt"):
         inputs = runtime.read_inputs(settings.official_android_archive, settings.tagged_dex)
         stage = inputs.receipt()
         need(read_json(settings.root / "stage.json") == stage, "Unexpected authenticated staged-runtime receipt")
+    variants = ("stock",) if settings.png_only else runtime.VARIANTS
     projects, nonces = {}, {}
-    for variant in runtime.VARIANTS:
+    for variant in variants:
         with callback_stage(f"{variant}-runtime-bytes"):
             item = stage["trials"][variant]
             for member, content in inputs.files(variant).items():
@@ -362,14 +398,15 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
         with callback_stage(f"{variant}-project-prepare"):
             projects[variant] = settings.root / item["fresh_project"]
             nonces[variant] = rendezvous.prepare(projects[variant])
-    with callback_stage("project-nonce-pair"):
-        need(len(set(nonces.values())) == 2, "Stock and tagged require distinct session nonces")
+    if not settings.png_only:
+        with callback_stage("project-nonce-pair"):
+            need(len(set(nonces.values())) == 2, "Stock and tagged require distinct session nonces")
 
     owner = None
     installed = None
     prior_signer = None
     trial_records = {}
-    for variant in runtime.VARIANTS:
+    for variant in variants:
         trial = settings.root / variant
         project, nonce = projects[variant], nonces[variant]
         phase = "admission-lease"
@@ -422,11 +459,13 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
                     phase = "native-ready"
                     ready, attempt = original_ready(project, nonce, child)
                     phase = "observer"
+                    image_extension = "png" if settings.png_only else "rgb"
+                    observer_mode = ["--stock-inline-png"] if settings.png_only else []
                     observe(preflight, lease, [
                         "preflight.py", "--owner-script", str(settings.owner_script), "--manifest", str(settings.discovery_manifest),
                         "--calibration-project", str(project), "--calibration-nonce", nonce,
-                        "--stock-proto", str(settings.stock_proto), "--authorized-capture-output", str(trial / "rgb"),
-                        "--trace-output", str(trial / "trace"),
+                        "--stock-proto", str(settings.stock_proto), "--authorized-capture-output", str(trial / image_extension),
+                        "--trace-output", str(trial / "trace"), *observer_mode,
                     ])
                     phase = "native-exit"
                     need(child.wait(timeout=30) == 0, "The native calibration test failed")
@@ -443,7 +482,7 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
             installed = installed_apk(lease)
             need(isinstance(installed, str) and SHA256.fullmatch(installed) and installed == apk["apk_sha256"],
                  "The device APK does not match the verified native trial build")
-            observations = original_receipts(trial, owner, nonce, ready, attempt)
+            observations = original_receipts(trial, owner, nonce, ready, attempt, png_only=settings.png_only)
             trial_records[variant] = {
                 "status": "observed", "variant": variant, "nonce": nonce, "attempt": attempt,
                 "owner": owner, "native_junit_sha256": native, "apk_sha256": installed,
@@ -464,6 +503,8 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
                         receipt["native_exit"] = error.child_exit
             runtime.write_receipt(trial / "trial-receipt.json", receipt)
             raise
-    result = {"status": "paired-calibration-observed", "trials": trial_records, "physical_presentation_verified": False}
-    runtime.write_receipt(settings.root / "pair-receipt.json", result)
+    receipt_name, status = (("png-control-receipt.json", "stock-inline-png-control-observed") if settings.png_only
+                            else ("pair-receipt.json", "paired-calibration-observed"))
+    result = {"status": status, "trials": trial_records, "physical_presentation_verified": False}
+    runtime.write_receipt(settings.root / receipt_name, result)
     return result

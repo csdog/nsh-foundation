@@ -1,4 +1,4 @@
-name: Android standalone frame calibration
+name: Android stock inline PNG control
 
 on:
   workflow_dispatch:
@@ -11,14 +11,14 @@ jobs:
     if: >-
       github.repository == 'csdog/nsh-foundation'
       && github.event_name == 'workflow_dispatch'
-      && github.ref == 'refs/heads/diagnostic-android-frame-cadence-pair'
+      && github.ref == 'refs/heads/diagnostic-android-frame-cadence-png'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Admit the exact diagnostic branch
         shell: bash
         run: |
-          [[ "$GITHUB_WORKFLOW_REF" == 'csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/diagnostic-android-frame-cadence-pair' ]]
+          [[ "$GITHUB_WORKFLOW_REF" == 'csdog/nsh-foundation/.github/workflows/ui-baseline.yml@refs/heads/diagnostic-android-frame-cadence-png' ]]
           [[ "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux ]]
           echo "NSH_ANDROID_CALIBRATION_WORK=$RUNNER_TEMP/nsh-android-frame-calibration" >> "$GITHUB_ENV"
@@ -40,7 +40,7 @@ jobs:
       - name: Authenticate the stock runtime, tagged DEX and tools
         shell: bash
         run: bash scripts/ui-baseline/android-frame-calibration/prepare-runner.sh
-      - name: Run one stock and one tagged control on the same disposable boot
+      - name: Run one stock inline PNG control on the disposable boot
         shell: bash
         run: |
           module="$GITHUB_WORKSPACE/scripts/ui-baseline/android-frame-calibration"
@@ -55,19 +55,19 @@ jobs:
             PYTHONPATH="$work/python/modules:$work/python/bindings:$module/.." \
             /usr/bin/python3 -sB "$module/android_motion_provision.py" \
             --sdk "$sdk" --avd-home "$work/avd" --proof "$work/provision" -- \
-            /usr/bin/python3 -sB "$module/pair_entry.py"
+            /usr/bin/python3 -sB "$module/pair_entry.py" --stock-inline-png
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: android-frame-calibration-${{ github.run_attempt }}
+          name: android-stock-inline-png-control-${{ github.run_attempt }}
           if-no-files-found: ignore
           retention-days: 7
           path: |
             ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/evidence/
-            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/pair-receipt.json
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/png-control-receipt.json
             ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/invocation.json
             ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/native.xml
             ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/apk-members.json
             ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/trial-receipt.json
-            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/rgb/
+            ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/stock/png/
             ${{ env.NSH_ANDROID_CALIBRATION_WORK }}/trials/*/trace/

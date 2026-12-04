@@ -44,6 +44,7 @@ def verify_descriptor(modules):
     import google.protobuf
     from aemu.proto import emulator_controller_pb2 as proto
     from aemu.proto.emulator_controller_pb2_grpc import EmulatorControllerStub
+    from inline_png import request as png_request
 
     versions = (Image.__version__, grpc.__version__, google.protobuf.__version__)
     if versions != ("13.0.0", "1.86.0", "7.36.2") or not all(
@@ -71,6 +72,7 @@ def verify_descriptor(modules):
             or method.input_type != proto.ImageFormat.DESCRIPTOR or method.output_type != proto.Image.DESCRIPTOR
             or request.HasField("transport") or request.SerializeToString() != b"\x08\x02"):
         raise ValueError("Unexpected primary inline RGB888 descriptor")
+    png_request(proto.ImageFormat)
 
 
 def prepare(args):
@@ -106,7 +108,7 @@ def prepare(args):
     subprocess.run([sys.executable, "-sB", str(Path(__file__).resolve()), "--verify-descriptor", str(modules)],
                    cwd=root, env=command_env, check=True, timeout=15)
     (root / "bindings-proof.json").write_text(json.dumps({
-        "method": METHOD, "request": "unscaled primary inline RGB888",
+        "method": METHOD, "checked_inline_requests": {"rgb888": "0802", "png": ""},
         "proto_sha256": PROTO_SHA, "wheel_sha256": WHEELS, "bindings_sha256": BINDINGS,
         "live_stream_verified": False,
     }, indent=2) + "\n", encoding="utf-8")

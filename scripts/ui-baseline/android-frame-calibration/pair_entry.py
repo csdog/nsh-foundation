@@ -81,7 +81,7 @@ def archive_ready(work):
                     destination.write(contents)
 
 
-def main():
+def main(*, png_only=False):
     with callback_stage("callback-environment"):
         module = Path(__file__).resolve().parent
         work = Path(os.environ["NSH_ANDROID_CALIBRATION_WORK"])
@@ -139,6 +139,7 @@ def main():
             stock_proto=(sdk / "emulator/lib/emulator_controller.proto").resolve(strict=True),
             official_android_archive=work / "android.tar.gz",
             tagged_dex=module / "tagged-classes.dex",
+            png_only=png_only,
         )
     try:
         run_pair(settings, preflight=preflight, installed_apk=installed_apk,
@@ -149,7 +150,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if sys.argv[1:] not in ([], ["--stock-inline-png"]):
+            raise ValueError("Expected one fixed calibration mode")
+        main(png_only=bool(sys.argv[1:]))
     except (Exception, SystemExit):
         # Callback stage logs and trial receipts expose only fixed classifications.
         sys.exit("Android calibration remains incomplete")
