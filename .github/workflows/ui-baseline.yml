@@ -202,8 +202,8 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 25
     env:
-      DIAGNOSTIC_SOURCE: 1db42283457dfbc71ba758853526a02ad02d7a1e
-      DIAGNOSTIC_TREE: 3a246de2a74556af6993b7f014994a0c2a71dca8
+      DIAGNOSTIC_SOURCE: 992bfd11b5a440bb4a25050a8b59739581e54b97
+      DIAGNOSTIC_TREE: f6441b0309647944aae83b0a89bb8adc46f2c095
     steps:
       - name: Guard the exact stock iOS diagnostic dispatch
         id: scope
@@ -235,7 +235,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: csdog/nsh-foundation
-          ref: 1db42283457dfbc71ba758853526a02ad02d7a1e
+          ref: 992bfd11b5a440bb4a25050a8b59739581e54b97
           path: ios-stock-diagnostic
           persist-credentials: false
       - name: Prove the helper commit and tree
