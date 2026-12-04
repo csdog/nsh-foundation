@@ -161,12 +161,15 @@ class Rendezvous:
         self.started = time.monotonic_ns()
         self.started_wall = time.time_ns() // 1_000_000
 
-    def frame(self, sequence, reported_us, received_ns, pixels, *, received_wall_ms=None):
+    def frame(self, sequence, reported_us, received_ns, pixels, *, received_wall_ms=None, opaque_rows=(False, True)):
         wall = time.time_ns() // 1_000_000 if received_wall_ms is None else received_wall_ms
         if self.started is None or not 0 <= received_ns - self.started <= STREAM_NS or len(pixels) != FRAME_BYTES:
             raise ValueError("Frame outside the bounded complete RGB receive window")
         if not self.started_wall * 1000 <= reported_us <= (wall + 1) * 1000:
             raise ValueError("Missing or stale host pre-copy timestamp")
+        def visible_state(bottom_up):
+            return swatch(pixels, self.x, self.y, bottom_up=bottom_up) if bottom_up in opaque_rows else "other"
+
         if self.samples:
             previous = self.samples[-1]
             if sequence < previous[0] or reported_us <= previous[1] or received_ns <= previous[2]:
@@ -174,15 +177,13 @@ class Rendezvous:
         else:
             orientations = [
                 bottom_up for bottom_up in (False, True)
-                if swatch(pixels, self.x, self.y, bottom_up=bottom_up) == "white"
-                and swatch(pixels, self.x, self.y, bottom_up=not bottom_up) == "other"
+                if visible_state(bottom_up) == "white" and visible_state(not bottom_up) == "other"
             ]
             if len(orientations) != 1:
                 raise ValueError("First raw response does not agree with the ready swatch anchors")
             self.bottom_up = orientations[0]
             self.acknowledge(received_ns, wall)
-        state = swatch(pixels, self.x, self.y, bottom_up=self.bottom_up)
-        self.samples.append((sequence, reported_us, received_ns, state))
+        self.samples.append((sequence, reported_us, received_ns, visible_state(self.bottom_up)))
 
     def acknowledge(self, received_ns, received_wall):
         if received_ns - self.started > FIRST_BUDGET_NS:

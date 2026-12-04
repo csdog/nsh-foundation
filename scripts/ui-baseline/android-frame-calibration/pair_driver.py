@@ -23,10 +23,10 @@ import trace_capture
 SERIAL = "emulator-5554"
 CALLBACK_FIELDS = ("HOME", "LAUNCHER_OWNER", "ADB_SERVER_OWNER", "BOOT_ID", "TRANSPORT_ID", "RUNNER_TEMP")
 SHAS = {
-    "inline-png": "c979eb37b71b1b8e41c4acf0fc51f81fa62686dbcda3b9e5340b9cb7578647a8",
-    "preflight": "cf483aeb109a3ae167095413bfe38973f70270a5927b1fb4e9d57ff0acb6f3ce",
+    "inline-png": "f66b6a5c34b94a28b11c492f6530bc843996354b8d2c3598de86d23ad4836698",
+    "preflight": "b079238a0fb25bbf1a32635cf17d8cc1c32d54f1ed792e2776593ebb16b05a70",
     "runtime": "3c185aa38d511c181957b0246abc9621a7dc7ad10a819be969564da74175ec0e",
-    "rendezvous": "410576aeced7f92bb31e7abaf508001e628f123c03342945958baf1167341e4e",
+    "rendezvous": "c9b64eb356f87a476cbd39dedde3b9c2e81b22748f5485a95bc4ff91a94b04c5",
     "trace": "4a777a692c8b61e79fc963903626d9faa3fa5aadc053fa2907f422329244b8a0",
 }
 SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -298,6 +298,8 @@ def original_receipts(trial, owner, nonce, ready_path, attempt, *, png_only=Fals
          and 0 < rv["first_yellow_index"] < len(samples)
          and rv["observed_postmark_us"] >= 100_000 and rv["observed_postmark_receive_ns"] >= 100_000_000,
          "Missing the measured first-frame handoff or postmark coverage")
+    if png_only:
+        inline_png.verify_clocks(samples, rv, raw["stream_drained_monotonic_ns"])
     for index, frame in enumerate(samples):
         name = f"{index:03d}.{extension}"
         receive = frame["host_received_monotonic_ns"]
@@ -306,15 +308,8 @@ def original_receipts(trial, owner, nonce, ready_path, attempt, *, png_only=Fals
         limit = inline_png.PNG_MAX_BYTES if png_only else rendezvous.FRAME_BYTES
         data = runtime.regular_bytes(images / name, limit)
         need(runtime.digest(data) == frame["sha256"], "Original frame changed")
-        if png_only:
-            wall = frame["host_received_wall_ms"]
-            decoded = frame["host_png_decoded_monotonic_ns"]
-            need(len(data) == frame["bytes"] and receive <= decoded
-                 and publication["stream_started_wall_ms"] * 1000 <= frame["host_before_copy_unix_us"] <= (wall + 1) * 1000
-                 and (index != 0 or (decoded <= published and wall == publication["first_received_wall_ms"])),
-                 "Missing original PNG receipt or its bounded first decode")
-        else:
-            need(len(data) == rendezvous.FRAME_BYTES, "Original RGB frame changed")
+        need(len(data) == (frame["bytes"] if png_only else rendezvous.FRAME_BYTES),
+             "Original frame has an unexpected byte count")
     need(started["capability_sha256"] == runtime.digest(runtime.regular_bytes(trace / "capability.json", MIB))
          and cap["config_sha256"] == runtime.digest(trace_capture.CONFIG)
          and runtime.regular_bytes(trace / "perfetto-config.pbtxt", MIB) == trace_capture.CONFIG,
@@ -331,6 +326,7 @@ def original_receipts(trial, owner, nonce, ready_path, attempt, *, png_only=Fals
             png_frames=len(samples),
             png_frame_limit_reached=raw["frame_limit_reached"],
             png_wire_bytes=sum(frame["bytes"] for frame in samples),
+            png_stream_drained_ns=raw["stream_drained_monotonic_ns"] - start,
             png_first_receive_ns=first - start,
             png_first_decode_ns=samples[0]["host_png_decoded_monotonic_ns"] - first,
             png_received_gaps_ns=[b["host_received_monotonic_ns"] - a["host_received_monotonic_ns"]

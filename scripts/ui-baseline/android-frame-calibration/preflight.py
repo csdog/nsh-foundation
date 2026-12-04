@@ -279,7 +279,8 @@ def write_originals(path, owner, target, images, *, png=None):
         "samples": samples,
     }
     if png is not None:
-        receipt["frame_limit_reached"] = len(images) == MAX_FRAMES
+        receipt.update(frame_limit_reached=len(images) == MAX_FRAMES,
+                       stream_drained_monotonic_ns=png.stream_drained_ns)
     (path / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
 
