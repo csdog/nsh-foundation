@@ -251,11 +251,21 @@ struct DisplayInclusion {
 
     @MainActor
     private static func still(_ filter: SCContentFilter, _ config: SCStreamConfiguration) async throws -> Data {
-        let sample = try await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config)
-        guard CMSampleBufferIsValid(sample), let image = CMSampleBufferGetImageBuffer(sample) else {
-            throw CaptureError(message: "Display admission did not return an original BGRA sample")
+        try await withCheckedThrowingContinuation { continuation in
+            SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config,
+                                                    completionHandler: { @Sendable sample, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let sample, CMSampleBufferIsValid(sample), let image = CMSampleBufferGetImageBuffer(sample) else {
+                    continuation.resume(throwing: CaptureError(message: "Display admission did not return an original BGRA sample"))
+                    return
+                }
+                // Copy and unlock the Core Video buffer here. Only owned bytes cross back to the caller.
+                continuation.resume(with: Result { try copyOriginalBGRA(image, width: Self.width, height: Self.height) })
+            })
         }
-        return try copyOriginalBGRA(image, width: width, height: height)
     }
 
     func matchesWindowExterior(_ frame: Data) -> Bool {
@@ -285,7 +295,7 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private let rows: FileHandle
     private let expectedWidth: Int
     private let expectedHeight: Int
-    private let display: DisplayInclusion?
+    private let displayAdmission: DisplayInclusion?
     private var index = 0
     private var admittedBytes = 0
     private var archivedFrames = 0
@@ -293,7 +303,7 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var pending: [Sample] = []
     private var failure: String?
 
-    init(output: URL, width: Int, height: Int, display: DisplayInclusion?) throws {
+    init(output: URL, width: Int, height: Int, displayAdmission: DisplayInclusion?) throws {
         let pixelPath = output.appendingPathComponent("frames.bgra")
         let rowPath = output.appendingPathComponent("frames.jsonl")
         try Data().write(to: pixelPath, options: .withoutOverwriting)
@@ -302,7 +312,7 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         self.rows = try FileHandle(forWritingTo: rowPath)
         self.expectedWidth = width
         self.expectedHeight = height
-        self.display = display
+        self.displayAdmission = displayAdmission
         super.init()
     }
 
@@ -319,8 +329,8 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             var row = sample.row
             if let frame = sample.pixels {
                 // The first complete frame already passed full byte parity before bootstrap.
-                if archivedFrames > 0, let display {
-                    try require(display.matchesWindowExterior(frame),
+                if archivedFrames > 0, let displayAdmission = self.displayAdmission {
+                    try require(displayAdmission.matchesWindowExterior(frame),
                                 "Original display frame changed the admitted window exterior")
                 }
                 row["raw_offset"] = archivedBytes
@@ -355,14 +365,15 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                 "pts_value": String(pts.value), "pts_timescale": pts.timescale,
                 "pts_flags": pts.flags.rawValue, "pts_epoch": String(pts.epoch),
             ]
-            if let display = attachment[.displayTime] as? NSNumber {
-                row["display_ticks"] = display.stringValue
+            if let displayTime = attachment[.displayTime] as? NSNumber {
+                row["display_ticks"] = displayTime.stringValue
             }
             var frame: Data?
             if frameStatus == .complete {
                 try require(CMSampleBufferIsValid(sample), "Invalid complete sample buffer")
                 try require(pts.isNumeric && pts.timescale > 0, "Invalid original sample PTS")
-                guard let display = row["display_ticks"] as? String, let ticks = UInt64(display), ticks > 0 else {
+                guard let displayTickText = row["display_ticks"] as? String,
+                      let ticks = UInt64(displayTickText), ticks > 0 else {
                     throw invalidAttachment("displayTime", attachment[.displayTime])
                 }
                 // ScreenCaptureKit attaches the Core Graphics dictionary representation.
@@ -388,12 +399,13 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                 let count = expectedWidth * expectedHeight * 4
                 try require(count <= byteLimit - admittedBytes, "Original pixel archive reached its byte limit")
                 let original = try copyOriginalBGRA(image, width: expectedWidth, height: expectedHeight)
-                if let display {
-                    let fullOutput = CGRect(origin: .zero, size: display.source.size)
+                if let displayAdmission = self.displayAdmission {
+                    let fullOutput = CGRect(origin: .zero, size: displayAdmission.source.size)
                     try require(rect == fullOutput && scale.doubleValue == 1 && contentScale.doubleValue == 1,
                                 "Original display frame does not retain the full native output geometry")
                     if archivedFrames == 0 {
-                        try require(original == display.reference, "First display frame differs from the admitted BGRA stills")
+                        try require(original == displayAdmission.reference,
+                                    "First display frame differs from the admitted BGRA stills")
                     }
                 }
                 frame = original
@@ -556,7 +568,7 @@ struct CaptureSimulator {
         } else {
             inclusion = nil
         }
-        let recorder = try OriginalFrames(output: request.output, width: width, height: height, display: inclusion?.0)
+        let recorder = try OriginalFrames(output: request.output, width: width, height: height, displayAdmission: inclusion?.0)
         let stream = SCStream(filter: inclusion?.1 ?? filter, configuration: inclusion?.2 ?? config, delegate: recorder)
         try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: recorder.queue)
         var runError: String?
