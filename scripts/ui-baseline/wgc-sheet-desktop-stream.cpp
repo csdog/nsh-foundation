@@ -17,6 +17,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -136,9 +137,12 @@ public:
         check(device->CreateTexture2D(&description, nullptr, staging_.put()), "create-staging");
     }
 
-    std::vector<std::uint8_t> read(ID3D11DeviceContext* context, ID3D11Texture2D* texture) const {
-        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width_) * height_ * 4);
+    void enqueue(ID3D11DeviceContext* context, ID3D11Texture2D* texture) const {
         context->CopySubresourceRegion(staging_.get(), 0, 0, 0, 0, texture, 0, &bounds_);
+    }
+
+    std::vector<std::uint8_t> read_staging(ID3D11DeviceContext* context) const {
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width_) * height_ * 4);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         check(context->Map(staging_.get(), 0, D3D11_MAP_READ, 0, &mapped), "map-client-frame");
         if (!mapped.pData || mapped.RowPitch < width_ * 4) {
@@ -154,10 +158,43 @@ public:
         return pixels;
     }
 
+    std::vector<std::uint8_t> read(ID3D11DeviceContext* context, ID3D11Texture2D* texture) const {
+        enqueue(context, texture);
+        return read_staging(context);
+    }
+
 private:
     D3D11_BOX bounds_;
     UINT width_, height_;
     winrt::com_ptr<ID3D11Texture2D> staging_;
+};
+
+class CopyCompletion {
+public:
+    explicit CopyCompletion(ID3D11Device* device) {
+        const D3D11_QUERY_DESC event{D3D11_QUERY_EVENT, 0};
+        check(device->CreateQuery(&event, query_.put()), "create-copy-completion-event");
+    }
+
+    void wait(ID3D11DeviceContext* context, std::int64_t qpf) const {
+        // Flush submits the copy and event. The event, rather than Flush,
+        // proves that the GPU has finished using the borrowed DXGI surface.
+        const auto deadline = qpc() + qpf / 4;
+        context->End(query_.get());
+        context->Flush();
+        do {
+            BOOL complete = FALSE;
+            const HRESULT result = context->GetData(query_.get(), &complete, sizeof(complete),
+                                                    D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            check(result, "copy-completion-event");
+            if (result == S_OK && complete) return;
+            SwitchToThread();
+        } while (qpc() < deadline);
+        throw Failure{"copy-completion-timeout", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
+    }
+
+private:
+    winrt::com_ptr<ID3D11Query> query_;
 };
 
 class Frames {
@@ -216,6 +253,15 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
     check(output.output->DuplicateOutput(device.get(), duplication.put()), "DuplicateOutput");
     const Readback client_readback(device.get(), target.client, target.desktop);
     const Readback calibration_readback(device.get(), control, target.desktop);
+    std::optional<CopyCompletion> completion;
+    std::ofstream transfers;
+    if (checkpoints) {
+        completion.emplace(device.get());
+        transfers.open(folder / "copy-timing.csv");
+        transfers.exceptions(std::ios::badbit | std::ios::failbit);
+        transfers << "present_qpc,raw_index,accumulated_frames,begin_qpc,acquired_qpc,copy_begin_qpc,"
+                     "copy_submitted_qpc,copy_completed_qpc,release_begin_qpc,released_qpc,map_begin_qpc,map_completed_qpc\n";
+    }
     std::ofstream polls(folder / "polls.csv");
     polls.exceptions(std::ios::badbit | std::ios::failbit);
     polls << "begin_qpc,acquired_qpc,released_qpc,kind,present_qpc,accumulated_frames,client_index,control_index\n";
@@ -231,6 +277,7 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
         write_rect(ready, target.client);
         ready << ",\"control\":";
         write_rect(ready, control);
+        if (checkpoints) ready << ",\"copy_completion\":\"gpu-event-before-release\"";
         ready << "}\n";
         ready.close();
     }
@@ -289,6 +336,16 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
             const auto presented = metadata.LastPresentTime.QuadPart;
             const auto count = metadata.AccumulatedFrames;
             int client_index = -1, control_index = -1;
+            std::int64_t copy_begin{}, copy_submitted{}, copy_completed{}, release_begin{}, released{},
+                         map_begin{}, map_completed{};
+            bool held = true;
+            bool copy_pending = false;
+            const auto release = [&] {
+                release_begin = qpc();
+                held = false;
+                check(duplication->ReleaseFrame(), "ReleaseFrame");
+                released = qpc();
+            };
             try {
                 if (presented || count) {
                     if (presented <= last_present || presented > acquired || !count || !resource ||
@@ -303,9 +360,30 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
                         description.Width != 1440 || description.Height != 900) {
                         throw Failure{"desktop-output-format", E_UNEXPECTED};
                     }
-                    client_index = client.append(client_readback.read(context.get(), texture.get()), 48);
-                    if (!calibration_done) {
-                        control_index = calibration.append(calibration_readback.read(context.get(), texture.get()), 64);
+                    if (completion) {
+                        copy_begin = qpc();
+                        copy_pending = true;
+                        client_readback.enqueue(context.get(), texture.get());
+                        if (!calibration_done) calibration_readback.enqueue(context.get(), texture.get());
+                        copy_submitted = qpc();
+                        completion->wait(context.get(), frequency.QuadPart);
+                        copy_pending = false;
+                        copy_completed = qpc();
+                        release();
+                        // The staging allocations are owned by this collector and
+                        // the query confirmed that no copy still reads the DD surface.
+                        map_begin = qpc();
+                        auto pixels = client_readback.read_staging(context.get());
+                        auto control_pixels = calibration_done ? std::vector<std::uint8_t>{}
+                                                              : calibration_readback.read_staging(context.get());
+                        map_completed = qpc();
+                        client_index = client.append(std::move(pixels), 48);
+                        if (!calibration_done) control_index = calibration.append(std::move(control_pixels), 64);
+                    } else {
+                        client_index = client.append(client_readback.read(context.get(), texture.get()), 48);
+                        if (!calibration_done) {
+                            control_index = calibration.append(calibration_readback.read(context.get(), texture.get()), 64);
+                        }
                     }
                     if (!same_geometry(target, target_geometry(hwnd, pid))) {
                         throw Failure{"client-geometry-changed", DXGI_ERROR_ACCESS_LOST};
@@ -314,12 +392,20 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
                     last_client_index = client_index;
                 }
             } catch (...) {
-                duplication->ReleaseFrame();
+                // If completion was unproved, abandon this entire DXGI/D3D
+                // capture session. Never explicitly release a borrowed surface
+                // that an in-flight copy may still use.
+                if (held && !copy_pending) duplication->ReleaseFrame();
                 throw;
             }
-            check(duplication->ReleaseFrame(), "ReleaseFrame");
-            polls << begin << ',' << acquired << ',' << qpc() << ',' << (client_index < 0 ? "pointer" : "desktop")
+            if (held) release();
+            polls << begin << ',' << acquired << ',' << released << ',' << (client_index < 0 ? "pointer" : "desktop")
                   << ',' << presented << ',' << count << ',' << client_index << ',' << control_index << '\n';
+            if (completion && client_index >= 0) {
+                transfers << presented << ',' << client_index << ',' << count << ',' << begin << ',' << acquired
+                          << ',' << copy_begin << ',' << copy_submitted << ',' << copy_completed << ','
+                          << release_begin << ',' << released << ',' << map_begin << ',' << map_completed << '\n';
+            }
         }
         if (!std::filesystem::exists(stop) || !last_present || !calibration_done
             || (checkpoints && next_phase != phases.size())) {

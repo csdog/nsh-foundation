@@ -21,3 +21,9 @@ python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/
 ```
 
 For each original native screenshot the collector pins the current full-client raw index, LastPresentTime and QPC request receipt before releasing the pending native test barrier. The final audit verifies each checkpoint byte-for-byte against the archived BGRA stream. Both original intermediate poses and all stable endpoints must meet the original Windows 0.5% pair comparison. Missing poses or divergent pairs remain unverified with their raw poll and acquisition receipts. The comparison belongs to these two independent DD captures and cannot adjudicate missed frames in a simultaneous WGC session.
+
+### GPU copy completion
+
+The DD-only collector enqueues the unchanged full-client copy into its own staging texture. It keeps the borrowed Desktop Duplication frame until a D3D11 event query confirms GPU completion. It then releases the DD frame and maps only its own completed staging texture. A pending copy at the bounded timeout aborts the entire capture session. A submitted copy by itself does not establish completion. [Desktop Duplication frame lifetime](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-releaseframe) · [D3D11 Flush and event query](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-flush) · [D3D11 query semantics](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_query)
+
+Each desktop poll must have a matching `copy-timing.csv` record with its original `LastPresentTime`, raw index, accumulation count and separated acquisition, GPU completion, release and staging readback times. Compare those durations with the earlier hold interval before attributing the sampling gap to the CPU readback. The motion and image acceptance rules remain the same.

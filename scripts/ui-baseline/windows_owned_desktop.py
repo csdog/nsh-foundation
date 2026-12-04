@@ -33,6 +33,49 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+COPY_TIMING_FIELDS = ("present_qpc", "raw_index", "accumulated_frames", "begin_qpc", "acquired_qpc",
+                      "copy_begin_qpc", "copy_submitted_qpc", "copy_completed_qpc", "release_begin_qpc",
+                      "released_qpc", "map_begin_qpc", "map_completed_qpc")
+
+
+def verify_copy_timing(path, polls, qpf):
+    """Bind every GPU completion and CPU readback to its original DXGI poll."""
+    image_polls = [(poll, polls[i + 1]["begin_qpc"] if i + 1 < len(polls) else None)
+                   for i, poll in enumerate(polls) if poll["kind"] == "desktop"]
+    with path.open(newline="", encoding="ascii") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != list(COPY_TIMING_FIELDS):
+            raise ValueError("Desktop copy completion receipt fields changed")
+        rows = []
+        for row in reader:
+            if len(rows) >= len(image_polls) or set(row) != set(COPY_TIMING_FIELDS) or None in row.values():
+                raise ValueError("Unexpected desktop copy completion receipt")
+            rows.append({key: int(value) for key, value in row.items()})
+    if not rows or len(rows) != len(image_polls):
+        raise ValueError("Missing desktop copy completion or readback receipts")
+
+    for row, (poll, next_begin) in zip(rows, image_polls):
+        if (row["raw_index"] != poll["client_index"] or any(
+                row[key] != poll[key] for key in ("present_qpc", "accumulated_frames", "begin_qpc",
+                                                  "acquired_qpc", "released_qpc"))):
+            raise ValueError("Desktop copy receipt does not match its original DD frame")
+        stamps = [row[key] for key in COPY_TIMING_FIELDS[3:]]
+        if stamps != sorted(stamps) or (next_begin is not None and row["map_completed_qpc"] > next_begin):
+            raise ValueError("GPU copy completion, DXGI release and CPU readback are out of order")
+
+    def longest(start, end):
+        return max(row[end] - row[start] for row in rows) * 1000 / qpf
+
+    return {"receipts": len(rows), "maximum_ms": {
+        "acquisition": longest("begin_qpc", "acquired_qpc"),
+        "copy_submission": longest("copy_begin_qpc", "copy_submitted_qpc"),
+        "copy_completion_wait": longest("copy_submitted_qpc", "copy_completed_qpc"),
+        "dxgi_release": longest("release_begin_qpc", "released_qpc"),
+        "borrowed_surface_lease": longest("acquired_qpc", "released_qpc"),
+        "owned_staging_map_and_read": longest("map_begin_qpc", "map_completed_qpc"),
+    }}
+
+
 def verified_polls(path, through=None):
     with path.open(newline="", encoding="ascii") as stream:
         reader = csv.DictReader(stream)
@@ -400,8 +443,9 @@ class DesktopOnly(OwnedDesktop):
         x, y, right, bottom = self.layout["client"]
         if (self.layout["monitor"] != [0, 0, 1440, 900]
                 or (right - x, bottom - y) != (width, height)
-                or self.layout["poll_timeout_ms"] != 5 or self.layout["qpc_hz"] <= 0):
-            raise ValueError("Unexpected owned desktop display calibration")
+                or self.layout["poll_timeout_ms"] != 5 or self.layout["qpc_hz"] <= 0
+                or self.layout.get("copy_completion") != "gpu-event-before-release"):
+            raise ValueError("Unexpected owned desktop display calibration or GPU completion mode")
         self.checkpoints = {}
 
     def checkpoint(self, phase, marker_ns):
@@ -467,6 +511,7 @@ class DesktopOnly(OwnedDesktop):
         if read_json(self.folder / "observer.json") != {"status": "desktop-stream"}:
             raise ValueError("Independent observer failed or returned incomplete original frames")
         polls, count, _ = verified_polls(self.folder / "polls.csv")
+        transfer = verify_copy_timing(self.folder / "copy-timing.csv", polls, self.layout["qpc_hz"])
         originals = self.folder / "client.bgra"
         frames = list(images(originals, count, SIZE))
         stride = SIZE[0] * SIZE[1] * 4
@@ -533,4 +578,5 @@ class DesktopOnly(OwnedDesktop):
             except RuntimeError as error:
                 report.update(status="unverified", reason=str(error))
             reports[phase] = report
-        return {"owner": list(self.owner), "qpc_hz": qpf, "endpoints": self.checkpoints, "phases": reports}
+        return {"owner": list(self.owner), "qpc_hz": qpf, "endpoints": self.checkpoints, "phases": reports,
+                "copy_timing": transfer}
