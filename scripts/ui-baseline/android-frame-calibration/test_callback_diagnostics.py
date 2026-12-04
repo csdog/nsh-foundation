@@ -151,7 +151,7 @@ class AdmissionTests(TestCase):
 
     def run_pair(self, **kwargs):
         with patch.dict(os.environ, self.env, clear=True):
-            pair_driver.run_pair(self.settings, preflight=pair_entry.preflight, installed_apk=Mock(), **kwargs)
+            pair_driver.run_pair(self.settings, preflight=pair_entry.preflight, installed_apk=Mock(return_value=None), **kwargs)
 
     def test_home_failure_records_fixed_stage_and_never_logs_exception(self):
         self.env["HOME"] = "/tmp/" + SECRET
@@ -166,14 +166,17 @@ class AdmissionTests(TestCase):
                 raise OSError(SECRET)
         self.assertNotIn(SECRET, self.logs.getvalue())
 
-    def test_all_global_stages_pass_in_order_before_stock_lease(self):
+    def test_all_global_stages_pass_before_sanitized_stock_identity_failure(self):
         trial_info = {variant: {"runtime": f"{variant}/runtime", "fresh_project": f"{variant}/project"}
                       for variant in ("stock", "tagged")}
         stage = {"trials": trial_info}
         proto = ModuleType("aemu.proto.emulator_controller_pb2")
         proto.DESCRIPTOR = object()
         inputs = SimpleNamespace(receipt=lambda: stage, files=lambda _: {"member": b"exact-runtime-member"})
-        new_lease = Mock(side_effect=RuntimeError(SECRET))
+        lease = SimpleNamespace(serial="emulator-5554", owner={"boot": self.env["BOOT_ID"]}, verify=Mock())
+        new_lease = Mock(return_value=lease)
+        preflight = pair_entry.preflight
+        failure = preflight.Unavailable(SECRET, reason=preflight.AdmissionReason.BOOT_RESPONSE)
         spawn = Mock(side_effect=AssertionError("Real guest startup prohibited in offline test"))
         (self.root / "stock").mkdir()
         regular_bytes = pair_driver.runtime.regular_bytes
@@ -185,11 +188,19 @@ class AdmissionTests(TestCase):
               patch.object(pair_driver, "read_json", return_value=stage),
               patch.object(pair_driver.runtime, "owned_path", return_value=self.root / "member"),
               patch.object(pair_driver.runtime, "regular_bytes") as read,
-              patch.object(pair_driver.rendezvous, "prepare", side_effect=["a" * 16, "b" * 16])):
+              patch.object(pair_driver.rendezvous, "prepare", side_effect=["a" * 16, "b" * 16]),
+              patch.object(preflight, "identity", side_effect=failure)):
             read.side_effect = lambda path, limit: b"exact-runtime-member" if path.name == "member" else regular_bytes(path, limit)
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(preflight.Unavailable):
                 self.run_pair(new_lease=new_lease, spawn=spawn)
         new_lease.assert_called_once_with("a" * 16)
+        contents = (self.root / "stock" / "trial-receipt.json").read_text()
+        self.assertNotIn(SECRET, contents)
+        self.assertEqual(json.loads(contents), {
+            "status": "incomplete", "variant": "stock", "phase": "admission-observer-identity",
+            "error_kind": "Unavailable", "admission_reason": "boot-response",
+            "physical_presentation_verified": False,
+        })
         spawn.assert_not_called()
         descriptor.assert_called_once_with(self.settings.stock_proto, proto.DESCRIPTOR)
         self.assertEqual(pinned.call_count, 4)

@@ -1,18 +1,62 @@
 --- a/preflight.py
 +++ b/preflight.py
-@@ -19,0 +20,5 @@
+@@ -3,0 +4 @@
++from enum import StrEnum
+@@ -19,0 +21,27 @@
 +STOCK_DISCOVERY_IDENTITY = {
 +    "port.serial": "5554",
 +    "port.adb": "5555",
 +    "avd.id": "nsh-baseline",
 +}
-@@ -30 +35 @@
++
++
++class AdmissionReason(StrEnum):
++    OWNER_FORMAT = "owner-format"
++    OWNER_UID = "owner-uid"
++    LEASE_SERIAL = "lease-serial"
++    AVD_NAME = "avd-name"
++    BOOT_RESPONSE = "boot-response"
++    BOOT_ID = "boot-id"
++    GUEST_SDK = "guest-sdk"
++    GUEST_UNBOOTED = "guest-unbooted"
++    DISCOVERY_PATH = "discovery-path"
++    DISCOVERY_PRIVACY = "discovery-privacy"
++    DISCOVERY_DUPLICATE = "discovery-duplicate"
++    DISCOVERY_IDENTITY = "discovery-identity"
++    CONTROLLER_ADDRESS_POLICY = "controller-address-policy"
++    CONTROLLER_TOKEN = "controller-token"
++    CONTROLLER_PORT = "controller-port"
++    LISTENER_NONLOOPBACK = "listener-nonloopback"
++    LISTENER_FOREIGN = "listener-foreign"
++    LISTENER_ABSENT = "listener-absent"
++    LISTENER_MULTIPLE = "listener-multiple"
+@@ -23 +51,3 @@
+-    pass
++    def __init__(self, message, *, reason=None):
++        super().__init__(message)
++        self.reason = reason
+@@ -30 +60 @@
 -def identity(launcher):
 +def identity(launcher, lease=None):
-@@ -37 +42,11 @@
+@@ -33 +63,2 @@
+-        raise Unavailable("managed launcher ownership could not be verified")
++        raise Unavailable("managed launcher ownership could not be verified",
++                          reason=AdmissionReason.OWNER_FORMAT)
+@@ -36,10 +67,28 @@
+-        raise Unavailable("managed controller is owned by a different user")
 -    if run("adb", "-s", SERIAL, "emu", "avd", "name").splitlines() != ["nsh-baseline", "OK"]:
+-        raise Unavailable("unexpected AVD")
+-    values = run("adb", "-s", SERIAL, "shell",
+-                 "cat /proc/sys/kernel/random/boot_id; getprop ro.build.version.sdk; "
+-                 "getprop sys.boot_completed; getprop ro.build.fingerprint").splitlines()
+-    if (len(values) != 4 or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", values[0])
+-            or values[1:3] != ["35", "1"] or not values[3]):
+-        raise Unavailable("expected a booted managed API 35 guest")
+-    return {"pid": pid, "launcher_start_ticks": started, "boot": values[0], "fingerprint": values[3]}
++        raise Unavailable("managed controller is owned by a different user", reason=AdmissionReason.OWNER_UID)
 +    if lease is not None and getattr(lease, "serial", None) != SERIAL:
-+        raise Unavailable("Expected the exact managed emulator ADB lease")
++        raise Unavailable("Expected the exact managed emulator ADB lease",
++                          reason=AdmissionReason.LEASE_SERIAL)
 +
 +    def guest(*argv):
 +        if lease is None:
@@ -22,41 +66,93 @@
 +        return result.stdout.decode().strip()
 +
 +    if guest("emu", "avd", "name").splitlines() != ["nsh-baseline", "OK"]:
-@@ -39,3 +54,2 @@
--    values = run("adb", "-s", SERIAL, "shell",
--                 "cat /proc/sys/kernel/random/boot_id; getprop ro.build.version.sdk; "
--                 "getprop sys.boot_completed; getprop ro.build.fingerprint").splitlines()
++        raise Unavailable("unexpected AVD", reason=AdmissionReason.AVD_NAME)
 +    values = guest("shell", "cat /proc/sys/kernel/random/boot_id; getprop ro.build.version.sdk; "
 +                   "getprop sys.boot_completed; getprop ro.build.fingerprint").splitlines()
-@@ -45 +59,4 @@
--    return {"pid": pid, "launcher_start_ticks": started, "boot": values[0], "fingerprint": values[3]}
++    if len(values) != 4 or not values[3]:
++        raise Unavailable("unexpected response from the owned Android guest", reason=AdmissionReason.BOOT_RESPONSE)
++    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", values[0]):
++        raise Unavailable("unexpected Android boot ID", reason=AdmissionReason.BOOT_ID)
++    if values[1] != "35":
++        raise Unavailable("expected a managed API 35 guest", reason=AdmissionReason.GUEST_SDK)
++    if values[2] != "1":
++        raise Unavailable("expected a booted managed Android guest", reason=AdmissionReason.GUEST_UNBOOTED)
 +    owner = {"pid": pid, "launcher_start_ticks": started, "boot": values[0], "fingerprint": values[3]}
 +    if lease is not None:
 +        lease.verify(owner)
 +    return owner
-@@ -59 +76 @@
+@@ -54 +103,2 @@
+-                raise Unavailable("ambiguous emulator discovery record")
++                raise Unavailable("ambiguous emulator discovery record",
++                                  reason=AdmissionReason.DISCOVERY_DUPLICATE)
+@@ -59 +109 @@
 -def manifest(path, pid):
 +def manifest(path, pid, *, stock=False):
-@@ -75 +92,7 @@
+@@ -62 +112,2 @@
+-        raise Unavailable("expected the exact managed PID's avd/running discovery record")
++        raise Unavailable("expected the exact managed PID's avd/running discovery record",
++                          reason=AdmissionReason.DISCOVERY_PATH)
+@@ -68 +119,2 @@
+-            raise Unavailable("discovery record is not a protected current-user file")
++            raise Unavailable("discovery record is not a protected current-user file",
++                              reason=AdmissionReason.DISCOVERY_PRIVACY)
+@@ -73 +125,2 @@
+-            raise Unavailable("discovery record may disclose protected credentials")
++            raise Unavailable("discovery record may disclose protected credentials",
++                              reason=AdmissionReason.DISCOVERY_PRIVACY)
+@@ -75,2 +128,10 @@
 -    if result.get("pid") != str(pid):
+-        raise Unavailable("discovery record does not identify the managed PID")
 +    if stock:
 +        # Stock EmulatorAdvertisement writes the owner PID into the filename.
 +        # The official client derives it there, outside the advertised properties.
 +        if (("pid" in result and result["pid"] != str(pid))
 +                or any(result.get(key) != value for key, value in STOCK_DISCOVERY_IDENTITY.items())):
-+            raise Unavailable("stock discovery record does not identify the leased emulator")
++            raise Unavailable("stock discovery record does not identify the leased emulator",
++                              reason=AdmissionReason.DISCOVERY_IDENTITY)
 +    elif result.get("pid") != str(pid):
-@@ -115 +138 @@
++        raise Unavailable("discovery record does not identify the managed PID",
++                          reason=AdmissionReason.DISCOVERY_IDENTITY)
+@@ -96,2 +157,8 @@
+-            if not addr.is_loopback or columns[9] not in owned:
+-                raise Unavailable("controller port is not exclusively owned and loopback")
++            # gRPC can bind an IPv4 loopback endpoint using a dual-stack socket.
++            # Normalize the IPv4 address before checking loopback and building the destination.
++            if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
++                addr = addr.ipv4_mapped
++            if not addr.is_loopback:
++                raise Unavailable("controller listener is not loopback", reason=AdmissionReason.LISTENER_NONLOOPBACK)
++            if columns[9] not in owned:
++                raise Unavailable("controller listener has a foreign owner", reason=AdmissionReason.LISTENER_FOREIGN)
+@@ -98,0 +166,2 @@
++    if not found:
++        raise Unavailable("controller listener is absent", reason=AdmissionReason.LISTENER_ABSENT)
+@@ -100 +169 @@
+-        raise Unavailable("expected one owned TCP loopback controller listener")
++        raise Unavailable("more than one owned controller listener", reason=AdmissionReason.LISTENER_MULTIPLE)
+@@ -106 +175,2 @@
+-        raise Unavailable("explicit address or TLS needs the runner's existing verifying client")
++        raise Unavailable("explicit address or TLS needs the runner's existing verifying client",
++                          reason=AdmissionReason.CONTROLLER_ADDRESS_POLICY)
+@@ -108 +178,2 @@
+-        raise Unavailable("existing protected stock token unavailable; no auth changes attempted")
++        raise Unavailable("existing protected stock token unavailable; no auth changes attempted",
++                          reason=AdmissionReason.CONTROLLER_TOKEN)
+@@ -111 +182,2 @@
+-        raise Unavailable("no stock controller port in the owned discovery record")
++        raise Unavailable("no stock controller port in the owned discovery record",
++                          reason=AdmissionReason.CONTROLLER_PORT)
+@@ -115 +187 @@
 -def capture(target, token):
 +def capture(target, token, session=None, stock_proto=None, trace=None):
-@@ -118 +141 @@
+@@ -118 +190 @@
 -        from aemu.proto.emulator_controller_pb2 import ImageFormat
 +        from aemu.proto.emulator_controller_pb2 import DESCRIPTOR, ImageFormat
-@@ -121,0 +145,3 @@
+@@ -121,0 +194,3 @@
 +    if session is not None:
 +        from rendezvous import verify_stock_proto
 +        verify_stock_proto(stock_proto, DESCRIPTOR)
-@@ -132,0 +159,7 @@
+@@ -132,0 +208,7 @@
 +            if session is not None:
 +                session.coordinate(session.wait_ready)
 +                if trace is not None:
@@ -64,20 +160,20 @@
 +                session.coordinate(session.begin)
 +                if trace is not None:
 +                    session.coordinate(trace.bind_stream, session.started)
-@@ -142,0 +176,4 @@
+@@ -142,0 +225,4 @@
 +                    if session is not None:
 +                        if image.format.display != 0 or image.format.transport.channel != 0:
 +                            raise ValueError("Expected the primary inline RGB capture")
 +                        session.coordinate(session.frame, *images[-1])
-@@ -177 +214 @@
+@@ -177 +263 @@
 -def main():
 +def main(*, trace_lease=None):
-@@ -181,0 +219,4 @@
+@@ -181,0 +268,4 @@
 +    parser.add_argument("--calibration-project", type=Path)
 +    parser.add_argument("--calibration-nonce")
 +    parser.add_argument("--stock-proto", type=Path)
 +    parser.add_argument("--trace-output", type=Path)
-@@ -182,0 +224,13 @@
+@@ -182,0 +273,13 @@
 +    session = None
 +    trace = None
 +    rendezvous_requested = any((args.calibration_project, args.calibration_nonce, args.stock_proto, args.trace_output))
@@ -91,15 +187,15 @@
 +    ):
 +        parser.error("Trace capture requires a caller-owned ADB lease and a distinct sibling output directory")
 +    lease = trace_lease if args.trace_output is not None else None
-@@ -184 +238 @@
+@@ -184 +287 @@
 -        if not shutil.which("adb"):
 +        if lease is None and not shutil.which("adb"):
-@@ -186,2 +240,2 @@
+@@ -186,2 +289,2 @@
 -        owner = identity(args.owner_script)
 -        config = manifest(args.manifest, owner["pid"])
 +        owner = identity(args.owner_script, lease)
 +        config = manifest(args.manifest, owner["pid"], stock=lease is not None)
-@@ -196,3 +250,9 @@
+@@ -196,3 +299,9 @@
 -        images = capture(target, config["grpc.token"])
 -        current = identity(args.owner_script)
 -        current_config = manifest(args.manifest, owner["pid"])
@@ -112,12 +208,12 @@
 +        images = capture(target, config["grpc.token"], session, args.stock_proto, trace)
 +        current = identity(args.owner_script, lease)
 +        current_config = manifest(args.manifest, owner["pid"], stock=lease is not None)
-@@ -202,0 +263,4 @@
+@@ -202,0 +312,4 @@
 +        rendezvous_ok = session is None or session.finish(args.authorized_capture_output)
 +        trace_ok = trace is None or trace.finish()
 +        if not rendezvous_ok or not trace_ok:
 +            raise Unavailable("incomplete calibration; validated originals and separate receipts retained")
-@@ -208,0 +273,3 @@
+@@ -208,0 +322,3 @@
 +    finally:
 +        if trace is not None and not trace.finished:
 +            trace.finish()

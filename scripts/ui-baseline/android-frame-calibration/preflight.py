@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check one owned Android Emulator controller without changing the runner."""
 import argparse
+from enum import StrEnum
 from hashlib import sha256
 import ipaddress
 import json
@@ -24,8 +25,32 @@ STOCK_DISCOVERY_IDENTITY = {
 }
 
 
+class AdmissionReason(StrEnum):
+    OWNER_FORMAT = "owner-format"
+    OWNER_UID = "owner-uid"
+    LEASE_SERIAL = "lease-serial"
+    AVD_NAME = "avd-name"
+    BOOT_RESPONSE = "boot-response"
+    BOOT_ID = "boot-id"
+    GUEST_SDK = "guest-sdk"
+    GUEST_UNBOOTED = "guest-unbooted"
+    DISCOVERY_PATH = "discovery-path"
+    DISCOVERY_PRIVACY = "discovery-privacy"
+    DISCOVERY_DUPLICATE = "discovery-duplicate"
+    DISCOVERY_IDENTITY = "discovery-identity"
+    CONTROLLER_ADDRESS_POLICY = "controller-address-policy"
+    CONTROLLER_TOKEN = "controller-token"
+    CONTROLLER_PORT = "controller-port"
+    LISTENER_NONLOOPBACK = "listener-nonloopback"
+    LISTENER_FOREIGN = "listener-foreign"
+    LISTENER_ABSENT = "listener-absent"
+    LISTENER_MULTIPLE = "listener-multiple"
+
+
 class Unavailable(Exception):
-    pass
+    def __init__(self, message, *, reason=None):
+        super().__init__(message)
+        self.reason = reason
 
 
 def run(*argv):
@@ -35,12 +60,14 @@ def run(*argv):
 def identity(launcher, lease=None):
     owned = run("bash", str(launcher), "--owner")
     if not re.fullmatch(r"[1-9][0-9]* [0-9]+", owned):
-        raise Unavailable("managed launcher ownership could not be verified")
+        raise Unavailable("managed launcher ownership could not be verified",
+                          reason=AdmissionReason.OWNER_FORMAT)
     pid, started = map(int, owned.split())
     if Path(f"/proc/{pid}").stat().st_uid != os.getuid():
-        raise Unavailable("managed controller is owned by a different user")
+        raise Unavailable("managed controller is owned by a different user", reason=AdmissionReason.OWNER_UID)
     if lease is not None and getattr(lease, "serial", None) != SERIAL:
-        raise Unavailable("Expected the exact managed emulator ADB lease")
+        raise Unavailable("Expected the exact managed emulator ADB lease",
+                          reason=AdmissionReason.LEASE_SERIAL)
 
     def guest(*argv):
         if lease is None:
@@ -50,12 +77,17 @@ def identity(launcher, lease=None):
         return result.stdout.decode().strip()
 
     if guest("emu", "avd", "name").splitlines() != ["nsh-baseline", "OK"]:
-        raise Unavailable("unexpected AVD")
+        raise Unavailable("unexpected AVD", reason=AdmissionReason.AVD_NAME)
     values = guest("shell", "cat /proc/sys/kernel/random/boot_id; getprop ro.build.version.sdk; "
                    "getprop sys.boot_completed; getprop ro.build.fingerprint").splitlines()
-    if (len(values) != 4 or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", values[0])
-            or values[1:3] != ["35", "1"] or not values[3]):
-        raise Unavailable("expected a booted managed API 35 guest")
+    if len(values) != 4 or not values[3]:
+        raise Unavailable("unexpected response from the owned Android guest", reason=AdmissionReason.BOOT_RESPONSE)
+    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", values[0]):
+        raise Unavailable("unexpected Android boot ID", reason=AdmissionReason.BOOT_ID)
+    if values[1] != "35":
+        raise Unavailable("expected a managed API 35 guest", reason=AdmissionReason.GUEST_SDK)
+    if values[2] != "1":
+        raise Unavailable("expected a booted managed Android guest", reason=AdmissionReason.GUEST_UNBOOTED)
     owner = {"pid": pid, "launcher_start_ticks": started, "boot": values[0], "fingerprint": values[3]}
     if lease is not None:
         lease.verify(owner)
@@ -68,7 +100,8 @@ def parse_manifest(text):
         key, separator, value = line.partition("=")
         if separator:
             if key.strip() in pairs:
-                raise Unavailable("ambiguous emulator discovery record")
+                raise Unavailable("ambiguous emulator discovery record",
+                                  reason=AdmissionReason.DISCOVERY_DUPLICATE)
             pairs[key.strip()] = value.strip()
     return pairs
 
@@ -76,27 +109,32 @@ def parse_manifest(text):
 def manifest(path, pid, *, stock=False):
     parent = path.parent.resolve(strict=True)
     if path.name != f"pid_{pid}.ini" or parent.parts[-2:] != ("avd", "running"):
-        raise Unavailable("expected the exact managed PID's avd/running discovery record")
+        raise Unavailable("expected the exact managed PID's avd/running discovery record",
+                          reason=AdmissionReason.DISCOVERY_PATH)
     with os.fdopen(os.open(parent / path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),
                    "r", encoding="utf-8") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > 8192
                 or info.st_mode & 0o022):
-            raise Unavailable("discovery record is not a protected current-user file")
+            raise Unavailable("discovery record is not a protected current-user file",
+                              reason=AdmissionReason.DISCOVERY_PRIVACY)
         if info.st_mode & 0o044 and not any(
             ancestor.stat().st_uid == os.getuid() and ancestor.stat().st_mode & 0o077 == 0
             for ancestor in (parent, *parent.parents)
         ):
-            raise Unavailable("discovery record may disclose protected credentials")
+            raise Unavailable("discovery record may disclose protected credentials",
+                              reason=AdmissionReason.DISCOVERY_PRIVACY)
         result = parse_manifest(stream.read(8193))
     if stock:
         # Stock EmulatorAdvertisement writes the owner PID into the filename.
         # The official client derives it there, outside the advertised properties.
         if (("pid" in result and result["pid"] != str(pid))
                 or any(result.get(key) != value for key, value in STOCK_DISCOVERY_IDENTITY.items())):
-            raise Unavailable("stock discovery record does not identify the leased emulator")
+            raise Unavailable("stock discovery record does not identify the leased emulator",
+                              reason=AdmissionReason.DISCOVERY_IDENTITY)
     elif result.get("pid") != str(pid):
-        raise Unavailable("discovery record does not identify the managed PID")
+        raise Unavailable("discovery record does not identify the managed PID",
+                          reason=AdmissionReason.DISCOVERY_IDENTITY)
     return result
 
 
@@ -116,22 +154,33 @@ def loopback_listeners(pid, port):
             raw = b"".join(int.from_bytes(raw[i:i + 4], "big").to_bytes(4, sys.byteorder)
                            for i in range(0, len(raw), 4))
             addr = ipaddress.ip_address(raw)
-            if not addr.is_loopback or columns[9] not in owned:
-                raise Unavailable("controller port is not exclusively owned and loopback")
+            # gRPC can bind an IPv4 loopback endpoint using a dual-stack socket.
+            # Normalize the IPv4 address before checking loopback and building the destination.
+            if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+                addr = addr.ipv4_mapped
+            if not addr.is_loopback:
+                raise Unavailable("controller listener is not loopback", reason=AdmissionReason.LISTENER_NONLOOPBACK)
+            if columns[9] not in owned:
+                raise Unavailable("controller listener has a foreign owner", reason=AdmissionReason.LISTENER_FOREIGN)
             found.append(f"[{addr}]:{port}" if addr.version == 6 else f"{addr}:{port}")
+    if not found:
+        raise Unavailable("controller listener is absent", reason=AdmissionReason.LISTENER_ABSENT)
     if len(found) != 1:
-        raise Unavailable("expected one owned TCP loopback controller listener")
+        raise Unavailable("more than one owned controller listener", reason=AdmissionReason.LISTENER_MULTIPLE)
     return found[0]
 
 
 def endpoint(config, pid):
     if config.get("grpc.server_cert") or config.get("grpc.ca_root") or config.get("grpc.address"):
-        raise Unavailable("explicit address or TLS needs the runner's existing verifying client")
+        raise Unavailable("explicit address or TLS needs the runner's existing verifying client",
+                          reason=AdmissionReason.CONTROLLER_ADDRESS_POLICY)
     if not re.fullmatch(r"[!-~]{32,256}", config.get("grpc.token", "")):
-        raise Unavailable("existing protected stock token unavailable; no auth changes attempted")
+        raise Unavailable("existing protected stock token unavailable; no auth changes attempted",
+                          reason=AdmissionReason.CONTROLLER_TOKEN)
     port = config.get("grpc.port", "")
     if not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
-        raise Unavailable("no stock controller port in the owned discovery record")
+        raise Unavailable("no stock controller port in the owned discovery record",
+                          reason=AdmissionReason.CONTROLLER_PORT)
     return loopback_listeners(pid, int(port))
 
 

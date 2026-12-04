@@ -22,7 +22,7 @@ import trace_capture
 SERIAL = "emulator-5554"
 CALLBACK_FIELDS = ("HOME", "LAUNCHER_OWNER", "ADB_SERVER_OWNER", "BOOT_ID", "TRANSPORT_ID", "RUNNER_TEMP")
 SHAS = {
-    "preflight": "c2e81d42dbaba3ccbb508c3a18afcd268920843a6ddf212a3049974cb0cf219b",
+    "preflight": "dc5978b38e695a1b2985efc384bd705b734e142ce888861b37c57558cbd1e065",
     "runtime": "3c185aa38d511c181957b0246abc9621a7dc7ad10a819be969564da74175ec0e",
     "rendezvous": "628bf440f324f5b4e9976fbd3508fbf965f4902e3d016d7b82f58f034d4a2d95",
     "trace": "4a777a692c8b61e79fc963903626d9faa3fa5aadc053fa2907f422329244b8a0",
@@ -328,7 +328,7 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
     for variant in runtime.VARIANTS:
         trial = settings.root / variant
         project, nonce = projects[variant], nonces[variant]
-        phase = "admission"
+        phase = "admission-lease"
         try:
             need({key: os.environ.get(key) for key in CALLBACK_FIELDS} == frozen, "The exclusive callback identity changed")
             lease = new_lease(nonce)
@@ -337,13 +337,18 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
                  "The Android lease changed between trials")
             owner = current
             lease.verify(owner)
+            phase = "admission-installed-apk"
             need(installed_apk(lease) == installed, "The expected stock absence or verified first APK no longer holds")
             if prior_signer is not None:
                 need(keystore_fingerprint(home) == prior_signer[0],
                      "The runner's debug keystore changed before the tagged trial")
+            phase = "admission-observer-identity"
             need(preflight.identity(settings.owner_script, lease) == owner, "Observer did not resolve the admitted owner")
+            phase = "admission-manifest"
             manifest = preflight.manifest(settings.discovery_manifest, owner["pid"], stock=True)
+            phase = "admission-controller"
             preflight.endpoint(manifest, owner["pid"])
+            phase = "admission-capture-storage"
             need(disk_usage(trial).free >= 2 * 48 * rendezvous.FRAME_BYTES,
                  "The trial requires raw capture headroom")
             cache = trial / "cache"
@@ -402,10 +407,12 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
             }
             runtime.write_receipt(trial / "trial-receipt.json", trial_records[variant])
         except (Exception, SystemExit) as error:
-            runtime.write_receipt(trial / "trial-receipt.json", {
-                "status": "incomplete", "variant": variant, "phase": phase, "error_kind": type(error).__name__,
-                "physical_presentation_verified": False,
-            })
+            receipt = {"status": "incomplete", "variant": variant, "phase": phase,
+                       "error_kind": type(error).__name__, "physical_presentation_verified": False}
+            if (phase.startswith("admission-") and isinstance(error, preflight.Unavailable)
+                    and isinstance(error.reason, preflight.AdmissionReason)):
+                receipt["admission_reason"] = error.reason.value
+            runtime.write_receipt(trial / "trial-receipt.json", receipt)
             raise
     result = {"status": "paired-calibration-observed", "trials": trial_records, "physical_presentation_verified": False}
     runtime.write_receipt(settings.root / "pair-receipt.json", result)

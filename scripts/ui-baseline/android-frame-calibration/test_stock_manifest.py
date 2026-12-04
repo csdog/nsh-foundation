@@ -1,5 +1,7 @@
 """Probe exact stock discovery records without reading a real credential."""
+from ipaddress import ip_address
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -74,3 +76,65 @@ class StockManifestTests(unittest.TestCase):
         self.path.symlink_to(self.path.with_name("foreign.ini"))
         with self.assertRaises(OSError):
             preflight.manifest(self.path, 19, stock=True)
+
+
+
+class StockEndpointTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.process = Path(temp.name)
+        (self.process / "net").mkdir()
+        (self.process / "fd").mkdir()
+        (self.process / "fd" / "23").symlink_to("socket:[826]")
+        self.rows()
+
+    def rows(self, *entries):
+        tables = {4: [], 6: []}
+        for address, inode in entries:
+            ip = ip_address(address)
+            raw = ip.packed
+            words = "".join(f"{int.from_bytes(raw[i:i + 4], sys.byteorder):08X}" for i in range(0, len(raw), 4))
+            tables[ip.version].append(f"0: {words}:216A 0:0000 0A 0 0 0 1001 0 {inode}\n")
+        for version, name in [(4, "tcp"), (6, "tcp6")]:
+            (self.process / "net" / name).write_text("proc tcp header\n" + "".join(tables[version]))
+
+    def endpoint(self):
+        with patch.object(preflight, "Path", return_value=self.process):
+            return preflight.endpoint(STOCK_PROPERTIES, 19)
+
+    def test_same_inode_loopbacks_including_real_grpc_kernel_representation(self):
+        for address, destination in (("::ffff:127.0.0.1", "127.0.0.1:8554"),
+                                     ("127.0.0.1", "127.0.0.1:8554"), ("::1", "[::1]:8554")):
+            self.rows((address, 826))
+            with self.subTest(address=address):
+                self.assertEqual(self.endpoint(), destination)
+
+    def test_mapped_wildcard_foreign_address_owner_and_duplicate_still_refuse(self):
+        reason = preflight.AdmissionReason
+        cases = [
+            ((), reason.LISTENER_ABSENT),
+            ((("::ffff:0.0.0.0", 826),), reason.LISTENER_NONLOOPBACK),
+            ((("::", 826),), reason.LISTENER_NONLOOPBACK),
+            ((("::ffff:192.0.2.5", 826),), reason.LISTENER_NONLOOPBACK),
+            ((("::ffff:127.0.0.1", 309),), reason.LISTENER_FOREIGN),
+            ((("::ffff:127.0.0.1", 826), ("127.0.0.1", 826)), reason.LISTENER_MULTIPLE),
+        ]
+        for rows, expected in cases:
+            self.rows(*rows)
+            with self.subTest(rows=rows), self.assertRaises(preflight.Unavailable) as failure:
+                self.endpoint()
+            self.assertEqual(failure.exception.reason, expected)
+
+    def test_safe_endpoint_diagnostic_distinguishes_metadata_from_kernel_state(self):
+        reason = preflight.AdmissionReason
+        cases = [
+            ({"grpc.server_cert": "private-path"}, reason.CONTROLLER_ADDRESS_POLICY),
+            ({"grpc.address": "private-address"}, reason.CONTROLLER_ADDRESS_POLICY),
+            ({"grpc.token": ""}, reason.CONTROLLER_TOKEN),
+            ({"grpc.port": "65536"}, reason.CONTROLLER_PORT),
+        ]
+        for fields, expected in cases:
+            with self.subTest(expected=expected), self.assertRaises(preflight.Unavailable) as failure:
+                preflight.endpoint(STOCK_PROPERTIES | fields, 19)
+            self.assertEqual(failure.exception.reason, expected)
