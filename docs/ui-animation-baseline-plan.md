@@ -33,7 +33,7 @@ Sites v114 已发布，构建固定使用 GitHub 主线 `973e89a`。 [线上站�
 
 发布后的复验固定使用源码 `ed6a37a` 和基准 `1ecd7a6`。Web 静态检查与 Linux 本批 29 个场景复验已通过。Windows 本批 27 个场景的 54 张图全部通过正式比对，其中 53 张逐字节一致，Questionnaire 浅色有 7 个像素差异，仍在原门槛内。同一 Runner 的独立诊断中，Chart 三张原图一致，Trace 同窗复拍一致，重开后仍有差异。Android 首轮因连接中断采到 7 张图，补跑的 26 个场景中 52 张图全部通过原生断言，并与基准逐字节一致。两轮覆盖本批全部 58 张不同的原图。iOS 首轮未分配到 Runner，按原提交重排后 24 个场景、48 张图全部通过。基准 PR #23 的本批新增范围已通过五端发布后复验。 [Android 重试](https://github.com/csdog/nsh-foundation/actions/runs/47224621361) [Web](https://github.com/csdog/nsh-foundation/actions/runs/47219792004) · [Linux](https://github.com/csdog/nsh-foundation/actions/runs/47219970898) · [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47220836055) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47219977257) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47219982184)
 
-| 平台 | 清单用例 | 已入库 | 待发布后复验 | 未入库 |
+| 平台 | 清单用例 | 已入库 | 本批已复验 | 未入库 |
 | --- | ---: | ---: | ---: | ---: |
 | Linux | 91 | 91 | 0 | 0 |
 | Windows | 91 | 91 | 2 | 0 |
@@ -46,7 +46,9 @@ Android 的 Trace、Message Scroller、Scroll Area、Sidebar 和 Resizable 均�
 
 源码 PR #29 与基准 PR #24 已合并，源码为 `973e89a`，基准为 `f8ae856`。本批发布 Windows、Android 和 iOS 的 19 个场景与 38 张原图。Web 静态和 Web、Linux、Windows、iOS 四端动画检查通过。Android 同提交重跑通过 7/7 原生用例和 23 个发布检查点，Sheet 开启帧差异 0.562%，两个端点均为 0.000%。Sheet 原实录有 183.022 毫秒间隔，追加录制原生检查通过，但只取得一个不同的中间姿态，且相邻原帧间隔仍有 151.889 毫秒，采集作业仍为失败。保留原始报告，P2 连续过程继续待验。 [源码 PR](https://github.com/csdog/nsh-foundation/pull/29) · [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/24) · [五端动画](https://github.com/csdog/nsh-foundation/actions/runs/47237383685) · [Android 重跑](https://github.com/csdog/nsh-foundation/actions/runs/47242176285)
 
-发布后只复验本批新增范围。Windows 复验 4 张，Android 10 张，iOS 24 张。Windows 和 iOS 的作业先完成静态比对并上传原始证据，再视实际 Runner 条件复用同一作业做独立的 Windows Sheet 时序或 iOS 录屏校准。Web 主线静态检查已通过。该作业使用 `973e89a` 与 `1ecd7a6`，后者与 `f8ae856` 的 Web 目录 Git 树相同。Sites v114 已发布。 [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47247203554) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47247165476) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47247204051) · [Web](https://github.com/csdog/nsh-foundation/actions/runs/47247014324) · [Sites 构建](https://github.com/csdog/nsh-foundation/actions/runs/47247054127)
+P5 的 345 个原生清单用例已全部入库并完成分批发布后复验。本批固定 `973e89a` / `f8ae856`，Windows 4 张、Android 10 张、iOS 24 张原图均通过原生测试及像素比对，38 张与入库文件逐字节一致。Web 主线静态检查已通过，其基准 `1ecd7a6` 与 `f8ae856` 的 Web 目录 Git 树相同。Sites v114 已发布。 [Windows 原图](https://github.com/csdog/nsh-foundation/actions/runs/47247203554/artifacts/15801401563) · [Android 原图](https://github.com/csdog/nsh-foundation/actions/runs/47247165476/artifacts/15797765848) · [iOS 原图](https://github.com/csdog/nsh-foundation/actions/runs/47247204051/artifacts/15801780154) · [Web](https://github.com/csdog/nsh-foundation/actions/runs/47247014324) · [站点](https://nsh-foundation.r8smtvbm6v.chatgpt.site)
+
+Windows 和 iOS 的诊断复用发布后静态作业，原始静态报告先上传。Windows Sheet 时序采样仍在运行。iOS 已在同一次启动中找到唯一可见的模拟器窗口，录屏进程在取得完整原帧前触发 `CGS_REQUIRE_INIT` 断言。临时校准应用安装、启动及卸载都有回执，P3 回弹画面仍待验。 [Windows 时序作业](https://github.com/csdog/nsh-foundation/actions/runs/47247203554) · [iOS 诊断归档](https://github.com/csdog/nsh-foundation/actions/runs/47247204051/artifacts/15801620483)
 
 ### 独立组件夹具试点
 
@@ -968,3 +970,4 @@ P5 入库后沿用这一步骤。从基准 PR 的新增 PNG 提取用例和视�
 | 2026-12-04 | iOS 三项完整原图通过 | Table 和 Message Scroller 在原生裁剪祖先中验证可见的内容和控件。Combobox 保留软件键盘及真实点选，用同一光标状态的完整原始 PNG 复拍。两次原生测试各通过 6/6，六张原图与复拍及候选逐字节一致，已按组件暂存。 | `926ea19` / `1ecd7a6` | [三项合批原档](https://github.com/csdog/nsh-foundation/actions/runs/47224704088/artifacts/15788514496) |
 | 2026-12-04 | P5 剩余 19 个原生用例已入库 | 合入 38 张完整原图。五个平台和动画、夹具目录共 1,534 张 PNG，索引链接全部检查通过。Android 源码精确复验原生 7/7 和发布检查点 23/23 通过，Sheet 密集录制失败保留在 P2。三端发布后静态复验与新版 Sites 构建已启动。 | `973e89a` / `f8ae856` | [基准 PR](https://github.com/csdog/nsh-foundation-baselines/pull/24) · [Android 动画](https://github.com/csdog/nsh-foundation/actions/runs/47242176285) · [发布索引](https://github.com/csdog/nsh-foundation-baselines/blob/f8ae856f9215bd02ba9e4115f83e674db2ccdb0b/Index.md) |
 | 2026-12-04 | 主线 Web 检查与 Sites 发布 | Web 静态通过，前后两版 Web 基准目录 Git 树一致。Sites v114 已上线，原生静态定向复验仍在运行。 | `973e89a` / `f8ae856` | [Web 检查](https://github.com/csdog/nsh-foundation/actions/runs/47247014324) · [发布包](https://github.com/csdog/nsh-foundation/actions/runs/47247054127) · [线上站点](https://nsh-foundation.r8smtvbm6v.chatgpt.site) |
+| 2026-12-04 | P5 发布后最后一批原生复验 | Windows 4/4、Android 10/10、iOS 24/24 原生测试全部通过，38 张完整原图均与入库文件逐字节一致。Windows 与 iOS 的独立附加诊断不计入这 38 张。 | `973e89a` / `f8ae856` | [Windows](https://github.com/csdog/nsh-foundation/actions/runs/47247203554/artifacts/15801401563) · [Android](https://github.com/csdog/nsh-foundation/actions/runs/47247165476/artifacts/15797765848) · [iOS](https://github.com/csdog/nsh-foundation/actions/runs/47247204051/artifacts/15801780154) |
