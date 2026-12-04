@@ -411,7 +411,8 @@ jobs:
                    "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/animation-baselines.yml@$GITHUB_REF" &&
                    "$MOTION_REQUEST_MODE" == review && "$MOTION_CASE" == sheet-close && -z "$MOTION_DEVICE" &&
                    ("$REVIEW_SLOT" == first || "$REVIEW_SLOT" == repeat) &&
-                   "$MOTION_REQUEST_BASELINE" =~ ^[a-f0-9]{40}$ && "$MOTION_REQUEST_BASELINE" == "$MOTION_RESOLVED_BASELINE" &&
+                   "$MOTION_REQUEST_BASELINE" == f8ae856f9215bd02ba9e4115f83e674db2ccdb0b &&
+                   "$MOTION_REQUEST_BASELINE" == "$MOTION_RESOLVED_BASELINE" && "$MOTION_REQUEST_BASELINE" == "$REVIEW_BASELINE" &&
                    "$REVIEW_SOURCE" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
                 output=target/ui-motion/windows
                 mkdir -p "$output/standalone-sheet"

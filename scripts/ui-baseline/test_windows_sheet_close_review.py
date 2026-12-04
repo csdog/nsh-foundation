@@ -1,6 +1,8 @@
 """Offline checks for close-only routing and the immutable selected checkpoints."""
 
 from contextlib import redirect_stderr
+import gzip
+from hashlib import sha256
 import io
 import json
 import os
@@ -43,10 +45,21 @@ class RoutingTests(unittest.TestCase):
                          [("sheet-close", "first", True), ("sheet-close", "repeat", True)])
 
     def test_published_verify_uses_legacy_path(self):
-        plan_output = self.invoke(MODE="verify", GITHUB_REF="refs/heads/main")
+        plan_output = self.invoke(MODE="verify", GITHUB_REF="refs/heads/main", BASELINE_REVISION="1" * 40)
         slot, = json.loads(plan_output["matrix"])["include"]
         self.assertEqual((slot["selection"], slot["capture"]), ("sheet-close", "first"))
         self.assertNotIn("windows_close_review", slot)
+
+    def test_review_rejects_a_full_but_unapproved_sha_on_both_refs(self):
+        for ref in (REVIEW, "refs/heads/main"):
+            with self.subTest(ref=ref), self.assertRaisesRegex(SystemExit, "fixed published baseline"):
+                self.invoke(GITHUB_REF=ref, BASELINE_REVISION="1" * 40)
+
+    def test_recorder_and_comparator_identity_require_the_approved_baseline(self):
+        env = {"REVIEW_SOURCE": SOURCE, "REVIEW_BASELINE": "1" * 40,
+               "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
+        with patch.dict(os.environ, env), self.assertRaisesRegex(ValueError, "fixed published baseline"):
+            run_identity()
 
     def test_review_needs_one_explicit_case_approved_ref_and_pinned_baseline(self):
         for settings in ({"COMPONENT": "sheet,sheet-close"}, {"GITHUB_EVENT_NAME": "pull_request"},
@@ -147,6 +160,27 @@ class OriginalReplayTests(unittest.TestCase):
         repeat = self.root / "repeat/standalone-sheet/sheet-close"
         (repeat / "closing.png").write_bytes((repeat / "open.png").read_bytes())
         with self.assertRaisesRegex(ValueError, "not its original"):
+            self.compare()
+
+    def test_duplicate_original_rgb_cannot_replace_the_first_matching_index(self):
+        self.prepare(PILOT, "first")
+        desktop = self.prepare(PILOT, "repeat") / "sheet-close/desktop-duplication"
+        report_path = desktop / "report.json"
+        report = json.loads(report_path.read_bytes())
+        close = report["phases"]["closing"]
+        original = close["selected_raw_index"]
+        later = max(index for index in close["original_indices"][1:-1] if index > original)
+        packed = desktop / "client.bgra.gz"
+        frames = bytearray(gzip.decompress(packed.read_bytes()))
+        stride = 1028 * 749 * 4
+        frames[later * stride:(later + 1) * stride] = frames[original * stride:(original + 1) * stride]
+        updated = gzip.compress(frames)
+        packed.write_bytes(updated)
+        report["original_client_sha256"] = sha256(frames).hexdigest()
+        report["packed_client_sha256"] = sha256(updated).hexdigest()
+        close["selected_raw_index"] = later
+        report_path.write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, "first original matching the selector"):
             self.compare()
 
     @unittest.skipUnless(PRIOR, "supply the checked previous raw DD ZIP")

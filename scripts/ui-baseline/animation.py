@@ -73,6 +73,7 @@ TOLERANCE = {
 
 WINDOWS_SHEET_CLOSE = {"sheet-close": ("open", "closing", "settled")}
 WINDOWS_SHEET_CLOSE_REVIEW_REF = "refs/heads/baseline-windows-sheet-close-review"
+WINDOWS_SHEET_CLOSE_REVIEW_BASELINE = "f8ae856f9215bd02ba9e4115f83e674db2ccdb0b"
 
 
 def selected_cases(cases, selectors):
@@ -109,6 +110,8 @@ def plan():
                                    or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
                                    or not SHA.fullmatch(os.environ["BASELINE_REVISION"])):
         raise SystemExit("Windows Sheet close requires explicit close-only review or verification with a full baseline SHA")
+    if close_review and os.environ["BASELINE_REVISION"] != WINDOWS_SHEET_CLOSE_REVIEW_BASELINE:
+        raise SystemExit("Windows Sheet close review requires its fixed published baseline revision")
     if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
         raise SystemExit("Publish animations from source main")
     requested = set()

@@ -83,7 +83,7 @@ Windows 若在相邻采样中分别观察到遮罩和面板变化，且间隔跨
 
 ### Windows 独立 Sheet 关闭审核
 
-在 Animation baselines 选择 `platform=windows`、`mode=review`、`component=sheet-close`，填写完整的已批准基线 SHA。两个 Windows 作业各启动一个新的原生窗口并各跑一项关闭测试。两轮使用相同镜像、工具链、浅色主题和 1028×749 客户区。每轮保留完整像素、原生 JUnit、窗口归属、DXGI 时间戳和原始检查点。采集结束后恢复显示模式。
+在 Animation baselines 选择 `platform=windows`、`mode=review`、`component=sheet-close`，填写固定的已发布基线 `f8ae856f9215bd02ba9e4115f83e674db2ccdb0b`。两个 Windows 作业各启动一个新的原生窗口并各跑一项关闭测试。两轮使用相同镜像、工具链、浅色主题和 1028×749 客户区。每轮保留完整像素、原生 JUnit、窗口归属、DXGI 时间戳和原始检查点。采集结束后恢复显示模式。
 
 审核依次比较完全展开、原始关闭中间帧和关闭稳定态。关闭中间帧使用原有位移和透明度规则，审核只读该规则选出的帧。近似姿态和失败样本仍保留在原始附件中。只有两轮完整证据和三个全图比较都通过，审核才通过，阈值仍为 RGB 任一通道差值超过 8 的像素占比至多 0.5%。入场原始观察单独留存，入场验收仍按完整 Sheet 用例进行。现存的文档页关闭基准继续使用固定 SHA 的 `mode=verify`。
 

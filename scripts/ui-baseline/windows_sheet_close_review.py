@@ -13,7 +13,7 @@ from xml.etree.ElementTree import ParseError
 
 from PIL import Image, ImageChops
 
-from animation import TOLERANCE, WINDOWS_SHEET_CLOSE, compare
+from animation import TOLERANCE, WINDOWS_SHEET_CLOSE, WINDOWS_SHEET_CLOSE_REVIEW_BASELINE, compare
 from desktop_motion import select_middle
 from wgc_sheet_close import require_junit
 from windows_owned_desktop import (CONTROL_SIZE, PHASES, SIZE, bind_checkpoint_poll, desktop_acknowledgements,
@@ -27,10 +27,13 @@ def need(condition, message):
 
 
 def run_identity():
-    return {key: os.environ[env] for key, env in (
+    identity = {key: os.environ[env] for key, env in (
         ("source", "REVIEW_SOURCE"), ("baseline", "REVIEW_BASELINE"),
         ("run", "GITHUB_RUN_ID"), ("attempt", "GITHUB_RUN_ATTEMPT"),
     )}
+    need(identity["baseline"] == WINDOWS_SHEET_CLOSE_REVIEW_BASELINE,
+         "Windows Sheet close review requires its fixed published baseline revision")
+    return identity
 
 
 def record(folder):
@@ -141,8 +144,12 @@ def verify_slot(root, slot, identity, selected):
         replay.parent.mkdir()
         select_middle([frames[index] for index in indices], [(value - stamps[0]) / qpf for value in stamps],
                       replay, None, "windows")
-        need(ImageChops.difference(candidate, png(replay)).getbbox() is None,
+        selected_frame = png(replay)
+        need(ImageChops.difference(candidate, selected_frame).getbbox() is None,
              "Closing PNG differs from the preregistered physical selector")
+        first_original = next((index for index in indices[1:-1]
+                               if ImageChops.difference(frames[index], selected_frame).getbbox() is None), None)
+        need(original == first_original, "Closing receipt does not name the first original matching the selector")
     selected.mkdir(parents=True)
     for phase in WINDOWS_SHEET_CLOSE["sheet-close"]:
         name = "closing.png" if phase == "closing" else f"dd-{phase}.png"
