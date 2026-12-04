@@ -70,6 +70,7 @@ const examples = {
   menubar: () => <KeyboardFixture scenario="menubar" />,
   "scroll-area": () => <KeyboardFixture scenario="scroll-area" />,
   "scroll-area-touch": () => <GalleryVariant variant="baseline_scroll_area_touch" />,
+  "sheet-motion": () => <GalleryVariant variant="baseline_sheet_motion" />,
   "sheet-no-close-button": () => <GalleryVariant variant="variant_sheet_no_close_button" />,
   toast: () => <ToastExample />,
   tooltip: () => <TooltipFixture />,
