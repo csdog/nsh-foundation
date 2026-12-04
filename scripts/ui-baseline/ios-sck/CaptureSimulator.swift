@@ -1,4 +1,5 @@
 import AppKit
+import CoreFoundation
 import CoreGraphics
 import CoreMedia
 import CoreVideo
@@ -176,6 +177,11 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         super.init()
     }
 
+    private func invalidAttachment(_ field: String, _ value: Any?) -> CaptureError {
+        let typeName = value.map { String(reflecting: type(of: $0)) } ?? "missing"
+        return CaptureError(message: "Invalid original frame attachment \(field) (type: \(typeName))")
+    }
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, failure == nil else { return }
         do {
@@ -184,9 +190,11 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             let arrival = mach_absolute_time()
             let pts = CMSampleBufferGetPresentationTimeStamp(sample)
             guard let array = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
-                    as? [[SCStreamFrameInfo: Any]], let attachment = array.first,
-                  let status = attachment[.status] as? Int, let frameStatus = SCFrameStatus(rawValue: status) else {
-                throw CaptureError(message: "A screen sample has no original frame status")
+                    as? [[SCStreamFrameInfo: Any]], let attachment = array.first else {
+                throw CaptureError(message: "Missing original frame attachment dictionary")
+            }
+            guard let status = attachment[.status] as? Int, let frameStatus = SCFrameStatus(rawValue: status) else {
+                throw invalidAttachment("status", attachment[.status])
             }
             var row: [String: Any] = [
                 "index": index, "status": status, "complete": frameStatus == .complete, "host_ticks": String(arrival),
@@ -197,13 +205,27 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                 row["display_ticks"] = display.stringValue
             }
             if frameStatus == .complete {
-                guard CMSampleBufferIsValid(sample), pts.isNumeric, pts.timescale > 0,
-                      let display = row["display_ticks"] as? String, let ticks = UInt64(display), ticks > 0,
-                      let rect = attachment[.contentRect] as? CGRect,
-                      let scale = attachment[.scaleFactor] as? NSNumber,
-                      let contentScale = attachment[.contentScale] as? NSNumber,
-                      let image = CMSampleBufferGetImageBuffer(sample) else {
-                    throw CaptureError(message: "A complete frame is missing its original clock or geometry")
+                try require(CMSampleBufferIsValid(sample), "Invalid complete sample buffer")
+                try require(pts.isNumeric && pts.timescale > 0, "Invalid original sample PTS")
+                guard let display = row["display_ticks"] as? String, let ticks = UInt64(display), ticks > 0 else {
+                    throw invalidAttachment("displayTime", attachment[.displayTime])
+                }
+                // ScreenCaptureKit attaches the Core Graphics dictionary representation.
+                guard let rectangle = attachment[.contentRect] as? [String: Any],
+                      let rect = CGRect(dictionaryRepresentation: rectangle as CFDictionary),
+                      box(rect).allSatisfy(\.isFinite), rect.width > 0, rect.height > 0 else {
+                    throw invalidAttachment("contentRect", attachment[.contentRect])
+                }
+                guard let scale = attachment[.scaleFactor] as? NSNumber,
+                      scale.doubleValue.isFinite && scale.doubleValue > 0 else {
+                    throw invalidAttachment("scaleFactor", attachment[.scaleFactor])
+                }
+                guard let contentScale = attachment[.contentScale] as? NSNumber,
+                      contentScale.doubleValue.isFinite && contentScale.doubleValue > 0 else {
+                    throw invalidAttachment("contentScale", attachment[.contentScale])
+                }
+                guard let image = CMSampleBufferGetImageBuffer(sample) else {
+                    throw CaptureError(message: "Missing original complete sample image buffer")
                 }
                 let width = CVPixelBufferGetWidth(image)
                 let height = CVPixelBufferGetHeight(image)
