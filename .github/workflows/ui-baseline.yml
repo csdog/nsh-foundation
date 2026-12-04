@@ -49,9 +49,12 @@ jobs:
             cd "$module"
             sha256sum -c support.sha256
           )
-          env -u LD_LIBRARY_PATH PYTHONPATH="$work/python/modules:$work/python/bindings:$module/.." \
+          sdk="$work/sdk"
+          env -u LD_LIBRARY_PATH ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" \
+            ANDROID_NDK_HOME="$sdk/ndk/27.3.13750724" PATH="$sdk/platform-tools:$PATH" \
+            PYTHONPATH="$work/python/modules:$work/python/bindings:$module/.." \
             /usr/bin/python3 -sB "$module/android_motion_provision.py" \
-            --sdk "$ANDROID_HOME" --avd-home "$work/avd" --proof "$work/provision" -- \
+            --sdk "$sdk" --avd-home "$work/avd" --proof "$work/provision" -- \
             /usr/bin/python3 -sB "$module/pair_entry.py"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

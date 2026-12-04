@@ -92,7 +92,7 @@ def main():
         owner_script=module.parent / "boot-android.sh",
         owner_script_sha256=OWNER_SHA256,
         discovery_manifest=manifest,
-        stock_proto=sdk / "emulator/lib/emulator_controller.proto",
+        stock_proto=(sdk / "emulator/lib/emulator_controller.proto").resolve(strict=True),
         official_android_archive=work / "android.tar.gz",
         tagged_dex=module / "tagged-classes.dex",
     )

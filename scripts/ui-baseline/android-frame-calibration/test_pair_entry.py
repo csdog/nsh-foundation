@@ -14,6 +14,12 @@ class EntryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "evidence").mkdir()
+            (root / "sdk").mkdir()
+            vendor_emulator = root / "vendor-emulator"
+            (vendor_emulator / "lib").mkdir(parents=True)
+            original_proto = vendor_emulator / "lib/emulator_controller.proto"
+            original_proto.write_bytes(b"offline fixture")
+            (root / "sdk/emulator").symlink_to(vendor_emulator)
             leased = Mock(owner={"pid": 19, "boot": "pinned-boot"})
             apk_hash = "a" * 64
             absent = {"package": "com.longbridge.nsh.host", "apk": None, "status": "absent"}
@@ -22,6 +28,7 @@ class EntryTest(unittest.TestCase):
             def fake_pair(settings, preflight, installed_apk, new_lease):
                 self.assertEqual(settings.root, root / "trials")
                 self.assertEqual(settings.discovery_manifest, root / "pid_19.ini")
+                self.assertEqual(settings.stock_proto, original_proto)
                 self.assertEqual(settings.cli_sha256, pair_entry.CLI_SHA256)
                 self.assertIs(preflight, pair_entry.preflight)
                 same_lease = new_lease("a" * 16)
