@@ -155,14 +155,21 @@ func findWindow(_ request: Request) async throws -> SCWindow {
 }
 
 final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    private struct Sample {
+        let row: [String: Any]
+        let pixels: Data?
+    }
+
     let queue = DispatchQueue(label: "simulator-window-original-frames")
     private let pixels: FileHandle
     private let rows: FileHandle
     private let expectedWidth: Int
     private let expectedHeight: Int
     private var index = 0
-    private var copiedSamples = 0
-    private var copiedBytes = 0
+    private var admittedBytes = 0
+    private var archivedFrames = 0
+    private var archivedBytes = 0
+    private var pending: [Sample] = []
     private var failure: String?
 
     init(output: URL, width: Int, height: Int) throws {
@@ -180,6 +187,46 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private func invalidAttachment(_ field: String, _ value: Any?) -> CaptureError {
         let typeName = value.map { String(reflecting: type(of: $0)) } ?? "missing"
         return CaptureError(message: "Invalid original frame attachment \(field) (type: \(typeName))")
+    }
+
+    private func copyPixels(_ image: CVPixelBuffer, rowBytes: Int, height: Int, stride: Int) throws -> Data {
+        var copy = Data(count: rowBytes * height)
+        try require(CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess,
+                    "Could not lock original BGRA pixels")
+        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+        guard let source = CVPixelBufferGetBaseAddress(image) else {
+            throw CaptureError(message: "Complete frame has no readable source pixels")
+        }
+        try copy.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+            guard let target = bytes.baseAddress else {
+                throw CaptureError(message: "Missing owned frame storage")
+            }
+            for y in 0..<height {
+                target.advanced(by: y * rowBytes)
+                    .copyMemory(from: source.advanced(by: y * stride), byteCount: rowBytes)
+            }
+        }
+        return copy
+    }
+
+    private func archivePending() throws {
+        // Take the batch before writing. A partial archive must never be retried.
+        let samples = pending
+        pending.removeAll()
+        for sample in samples {
+            var row = sample.row
+            if let frame = sample.pixels {
+                row["raw_offset"] = archivedBytes
+                row["raw_length"] = frame.count
+                row["raw_sha256"] = digest(frame)
+                try pixels.write(contentsOf: frame)
+                archivedBytes += frame.count
+                archivedFrames += 1
+            }
+            var line = try JSONSerialization.data(withJSONObject: row, options: .sortedKeys)
+            line.append(10)
+            try rows.write(contentsOf: line)
+        }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -204,6 +251,7 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             if let display = attachment[.displayTime] as? NSNumber {
                 row["display_ticks"] = display.stringValue
             }
+            var frame: Data?
             if frameStatus == .complete {
                 try require(CMSampleBufferIsValid(sample), "Invalid complete sample buffer")
                 try require(pts.isNumeric && pts.timescale > 0, "Invalid original sample PTS")
@@ -234,31 +282,21 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                             && CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA
                             && !CVPixelBufferIsPlanar(image), "The source buffer changed extent or was not packed BGRA")
                 let count = width * height * 4
-                try require(count <= byteLimit - copiedBytes, "Original pixel archive reached its byte limit")
-                try require(CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess,
-                            "Could not lock original BGRA pixels")
-                defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
-                guard let address = CVPixelBufferGetBaseAddress(image) else {
-                    throw CaptureError(message: "Complete frame has no readable source pixels")
-                }
-                var data = Data(capacity: count)
-                for y in 0..<height {
-                    data.append(address.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self), count: width * 4)
-                }
+                try require(count <= byteLimit - admittedBytes, "Original pixel archive reached its byte limit")
+                frame = try copyPixels(image, rowBytes: width * 4, height: height, stride: stride)
+                admittedBytes += count
                 row["geometry"] = ["content_rect": box(rect), "content_scale": contentScale.doubleValue,
                                    "scale_factor": scale.doubleValue, "width": width, "height": height,
                                    "source_stride": stride, "packed_stride": width * 4]
-                row["raw_offset"] = copiedBytes
-                row["raw_length"] = data.count
-                row["raw_sha256"] = digest(data)
-                try pixels.write(contentsOf: data)
-                copiedBytes += count
-                copiedSamples += 1
             }
+            // Keep the end of the original callback's copy work, before deferred file writes.
             row["callback_finished_ticks"] = String(mach_absolute_time())
-            var line = try JSONSerialization.data(withJSONObject: row, options: .sortedKeys)
-            line.append(10)
-            try rows.write(contentsOf: line)
+            pending.append(Sample(row: row, pixels: frame))
+            // The host verifies this original ready frame before releasing the guest.
+            if frame != nil && archivedFrames == 0 {
+                try archivePending()
+                CaptureSimulator.captureStage("ready-bootstrap-write-finished \(mach_absolute_time())")
+            }
         } catch {
             failure = error.localizedDescription
         }
@@ -268,12 +306,29 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         queue.async { self.failure = self.failure ?? error.localizedDescription }
     }
 
-    func completeCapture() throws -> [String: Any] {
+    func completeCapture() -> [String: Any] {
         // stopCapture has returned and the stream output has been removed. Drain its serial callback queue.
-        return try queue.sync {
-            try pixels.close()
-            try rows.close()
-            return ["callbacks": index, "complete_frames": copiedSamples, "raw_bytes": copiedBytes,
+        return queue.sync {
+            do {
+                try archivePending()
+                try require(archivedFrames > 0 && archivedBytes == admittedBytes,
+                            "Original frame archive was incomplete")
+            } catch {
+                failure = failure ?? error.localizedDescription
+            }
+            for handle in [pixels, rows] {
+                do {
+                    try handle.synchronize()
+                } catch {
+                    failure = failure ?? error.localizedDescription
+                }
+                do {
+                    try handle.close()
+                } catch {
+                    failure = failure ?? error.localizedDescription
+                }
+            }
+            return ["callbacks": index, "complete_frames": archivedFrames, "raw_bytes": archivedBytes,
                     "observer_error": failure.map { $0 as Any } ?? NSNull()]
         }
     }
@@ -371,7 +426,7 @@ struct CaptureSimulator {
         config.height = height
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.minimumFrameInterval = .zero
-        config.queueDepth = 3
+        config.queueDepth = 5
         config.showsCursor = false
         config.capturesAudio = false
         let recorder = try OriginalFrames(output: request.output, width: width, height: height)
@@ -396,7 +451,7 @@ struct CaptureSimulator {
         let stopped = mach_absolute_time()
         do { try stream.removeStreamOutput(recorder, type: .screen) }
         catch { runError = runError ?? error.localizedDescription }
-        let summary = try recorder.completeCapture()
+        let summary = recorder.completeCapture()
         do {
             captureStage("final-window")
             let final = try await findWindow(request)
