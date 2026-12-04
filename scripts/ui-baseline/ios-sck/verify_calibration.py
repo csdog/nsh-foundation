@@ -160,6 +160,8 @@ def verify_identity(folder, manifest, udid, window_id, owner_pid, nonce):
 def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, guest_receipt=None):
     require(re.fullmatch("[0-9a-f]{8}", nonce), "An eight-digit lowercase nonce is required")
     manifest = json.loads((folder / "capture.json").read_bytes())
+    if manifest.get("ownership") == "warm-stock":
+        require(guest_receipt is not None, "Warm stock calibration requires the original guest callback receipt")
     verify_identity(folder, manifest, udid, window_id, owner_pid, nonce)
     anchor = folder / "guest-anchor.png"
     require(0 < anchor.stat().st_size <= 64 * 1024 * 1024, "Guest anchor size is outside its budget")
@@ -293,7 +295,7 @@ def main():
     try:
         proof = verify(args.archive, args.guest_grid, args.window_grid, args.udid,
                        args.window_id, args.owner_pid, args.nonce, args.guest_receipt)
-    except (OSError, KeyError, ValueError, TypeError, ArithmeticError) as error:
+    except (OSError, KeyError, ValueError, RuntimeError, TypeError, ArithmeticError) as error:
         parser.exit(1, f"Unverified: {error}\n")
     print(json.dumps(proof, indent=2))
 

@@ -9,7 +9,9 @@ from pathlib import Path
 import plistlib
 import re
 import secrets
+import subprocess
 import sys
+from urllib.parse import unquote, urlsplit
 
 from calibrate import (GUEST_BUNDLE, build_guest, capture, command, install_guest, launch_guest,
                        read_bounded_file, require, run_calibration, simctl, write_json)
@@ -122,17 +124,61 @@ def installed_apps(budget, folder, udid, stage):
     return apps
 
 
-def scoped_uninstall(budget, folder, info, bundle, documents):
-    home = stock_boot(info, folder, "cleanup")
+def installed_guest_path(record, home, bundle):
+    require(record.get("CFBundleIdentifier") == bundle, "The scoped inventory does not identify the exact bundle")
+    locations = []
+    for key in ("Path", "Bundle"):
+        if key not in record:
+            continue
+        value = record[key]
+        require(isinstance(value, str), "The scoped inventory has an invalid application path")
+        if value.startswith("file:"):
+            url = urlsplit(value)
+            require(url.scheme == "file" and not (url.netloc or url.query or url.fragment),
+                    "The installed calibration bundle is not on this device")
+            value = unquote(url.path, errors="strict")
+        locations.append(Path(value))
+    require(locations and all(path == locations[0] for path in locations),
+            "The scoped inventory does not locate a unique application bundle")
+    path = locations[0]
+    require(path.name == "CalibrationGuest.app" and UUID_NAME.fullmatch(path.parent.name)
+            and path.parent.parent == home / "Containers/Bundle/Application"
+            and path.is_dir() and path.resolve(strict=True) == path,
+            "The installed calibration bundle path is outside the canonical device container")
+    return path
+
+
+def scoped_uninstall(budget, folder, info, bundle, documents, fingerprint):
     udid = info["uuid"]
-    raw = simctl(budget, folder, "cleanup-guest-container", ["get_app_container", udid, bundle, "data"])
-    container = Path(raw.strip())
-    require(container == documents.parent and container.resolve(strict=True) == container
-            and container.parent == home / "Containers/Data/Application",
-            "The installed calibration app container changed")
+    session = json.loads(original(folder, "warm-stock-session.json"))
+    before = json.loads(original(folder, "apps-before-json.stdout", 2_097_152))
+    prefix = f"{GUEST_BUNDLE}.r{session['upload']['run_id']}.n"
+    require(session["uuid"] == udid and session["bundle"] == bundle
+            and re.fullmatch(re.escape(prefix) + "[0-9a-f]{32}", bundle)
+            and isinstance(before, dict) and bundle not in before,
+            "The requested cleanup bundle was not newly admitted on this stock UUID")
+    home = stock_boot(info, folder, "cleanup")
+    apps = installed_apps(budget, folder, udid, "cleanup-apps")
+    if bundle not in apps:
+        write_json(folder / "cleanup-receipt.json", {"uuid": udid, "bundle": bundle, "status": "already-absent"})
+        return
+    path = installed_guest_path(apps[bundle], home, bundle)
+    for name, limit, key in (("Info.plist", 65_536, "plist_sha256"),
+                             ("CalibrationGuest", 33_554_432, "executable_sha256")):
+        require(sha256(original(path, name, limit)).hexdigest() == fingerprint[key],
+                "The installed calibration bundle does not match the original build")
+    if documents is not None:
+        raw = simctl(budget, folder, "cleanup-guest-container", ["get_app_container", udid, bundle, "data"])
+        container = Path(raw.strip())
+        require(container == documents.parent and container.resolve(strict=True) == container
+                and container.parent == home / "Containers/Data/Application",
+                "The installed calibration app container changed")
+    stock_boot(info, folder, "cleanup-confirmed")
     simctl(budget, folder, "cleanup-guest", ["uninstall", udid, bundle], 12)
     require(bundle not in installed_apps(budget, folder, udid, "apps-after"),
             "The exact calibration app is still installed")
+    write_json(folder / "cleanup-receipt.json", {"uuid": udid, "bundle": bundle, "status": "uninstalled",
+                                               "installed_bundle": str(path), **fingerprint})
 
 
 def verify_warm_capture(folder, manifest):
@@ -142,7 +188,7 @@ def verify_warm_capture(folder, manifest):
     udid, home = ready["uuid"], ready["home"]
     pre = session["window"]
     nonce = manifest["run"]
-    require(manifest["udid"] == udid and manifest["runtime"] == RUNTIME
+    require(session["uuid"] == manifest["udid"] == udid and manifest["runtime"] == RUNTIME
             and manifest["guest_home"] == home and manifest["title"] == DEVICE
             and manifest["window_id"] == pre["id"] and manifest["owner_pid"] == pre["pid"]
             and manifest["window_frame_points"] == pre["frame"] and pre["title"] == DEVICE,
@@ -186,26 +232,32 @@ def adopt_stock(folder, binary, build, budget, primary, upload):
     nonce = secrets.token_hex(4)
     bundle = f"{GUEST_BUNDLE}.r{upload['run_id']}.n{secrets.token_hex(16)}"
     guest = build_guest(budget, folder, build, bundle)
+    build_proof = json.loads(original(folder, "guest-build.json"))
+    fingerprint = {key: build_proof.get(key) for key in ("plist_sha256", "executable_sha256")}
+    require(build_proof.get("bundle") == bundle
+            and all(isinstance(digest, str) and DIGEST.fullmatch(digest) for digest in fingerprint.values()),
+            "The calibration app build fingerprint is incomplete")
     require(bundle not in installed_apps(budget, folder, udid, "apps-before"), "The calibration app already exists")
     require(stock_window(budget, folder, binary, "stock-window-install", app) == window,
             "The visible stock Simulator window changed before installation")
     stock_boot(info, folder, "install")
-    write_json(folder / "warm-stock-session.json", {"upload": upload, "window": window, "bundle": bundle})
-    documents = install_guest(budget, folder, udid, home, guest, bundle)
+    write_json(folder / "warm-stock-session.json", {"upload": upload, "window": window, "uuid": udid, "bundle": bundle})
+    documents = None
     try:
+        documents = install_guest(budget, folder, udid, home, guest, bundle)
         launch_guest(budget, folder, udid, home, guest, nonce, bundle=bundle, documents=documents)
         proof = capture(budget, folder, binary, udid, nonce, window, documents, warm_stock=True)
         require(stock_window(budget, folder, binary, "stock-window-after", app) == window,
                 "The stock Simulator window changed after capture")
         stock_boot(info, folder, "after")
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         write_json(folder / "capture-failure.json", {"detail": str(error)})
         raise
     finally:
         budget.begin_cleanup()
         try:
-            scoped_uninstall(budget, folder, info, bundle, documents)
-        except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+            scoped_uninstall(budget, folder, info, bundle, documents, fingerprint)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
             write_json(folder / "cleanup-failure.json", {"detail": str(error)})
             raise
     write_json(folder / "calibration-proof.json", proof)

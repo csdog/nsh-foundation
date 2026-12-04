@@ -9,7 +9,8 @@ from threading import Event
 import unittest
 from unittest.mock import patch
 
-from calibrate import RunBudget
+from calibrate import GUEST_BUNDLE, RunBudget
+from verify_calibration import verify
 from warm_stock import (CANONICAL, DEVICE, DEVICE_TYPE, GUI_BEFORE, RUNTIME, SELECTED, VERDICT,
                         adopt_stock, primary_proof, scoped_uninstall, stock_window, verify_warm_capture)
 
@@ -20,6 +21,10 @@ APP = Path("/Applications/Xcode_16.4.app/Contents/Developer/Applications/Simulat
 WINDOW = {"id": 27, "pid": 2616, "title": DEVICE, "frame": [362, 29, 300, 668]}
 UPLOAD = {"artifact_id": "321", "artifact_sha256": "a" * 64, "source": "b" * 40, "baseline": "c" * 40,
           "workflow_sha": "d" * 40, "run_id": "12", "attempt": "1", "job": "capture", "runner_name": "mac-1"}
+BUNDLE = f"{GUEST_BUNDLE}.r12.n" + "a" * 32
+APP_FILES = {"Info.plist": b"exact plist", "CalibrationGuest": b"exact executable"}
+FINGERPRINT = {"plist_sha256": sha256(APP_FILES["Info.plist"]).hexdigest(),
+               "executable_sha256": sha256(APP_FILES["CalibrationGuest"]).hexdigest()}
 
 
 def write_json(path, data):
@@ -46,6 +51,24 @@ def primary(folder):
     write_json(path, result)
     verdict = dict(UPLOAD, uuid=UDID, passed=1, result_sha256=sha256(path.read_bytes()).hexdigest())
     write_json(folder / VERDICT, verdict)
+
+
+def admit(folder, apps=None):
+    write_json(folder / "warm-stock-session.json", {"upload": UPLOAD, "window": WINDOW, "uuid": UDID, "bundle": BUNDLE})
+    write_json(folder / "apps-before-json.stdout", {} if apps is None else apps)
+
+
+def installed_bundle(home):
+    path = home / "Containers/Bundle/Application" / UDID / "CalibrationGuest.app"
+    path.mkdir(parents=True)
+    for name, body in APP_FILES.items():
+        (path / name).write_bytes(body)
+    return path, {BUNDLE: {"CFBundleIdentifier": BUNDLE, "Path": str(path), "Bundle": path.as_uri() + "/"}}
+
+
+def build_receipt(_, folder, root, bundle):
+    write_json(folder / "guest-build.json", {"bundle": bundle, **FINGERPRINT})
+    return root / "CalibrationGuest.app"
 
 
 class WarmStock(unittest.TestCase):
@@ -93,7 +116,9 @@ class WarmStock(unittest.TestCase):
             bundle = "com.nshfoundation.sckcalibration.r12.n" + "a" * 32
             with patch("warm_stock.stock_boot", return_value=Path(HOME)), patch("warm_stock.command", return_value=str(developer)), (
                 patch("warm_stock.stock_window", return_value=WINDOW)
-            ), patch("warm_stock.simctl", return_value=HOME + "\n"), patch("warm_stock.build_guest"), (
+            ), patch("warm_stock.simctl", return_value=HOME + "\n"), (
+                patch("warm_stock.build_guest", side_effect=build_receipt)
+            ), (
                 patch("warm_stock.secrets.token_hex", side_effect=["123456ab", "a" * 32])
             ), patch("warm_stock.installed_apps", return_value={bundle: {}}), patch("warm_stock.install_guest") as install:
                 with self.assertRaisesRegex(RuntimeError, "already exists"):
@@ -108,13 +133,12 @@ class WarmStock(unittest.TestCase):
             originals.mkdir()
             primary(canonical)
             bundle = "com.nshfoundation.sckcalibration.r12.n" + "a" * 32
-            write_json(root / "warm-stock-session.json", {"upload": UPLOAD, "window": WINDOW, "bundle": bundle})
+            admit(root)
             documents = str(Path(HOME) / "Containers/Data/Application" / UDID / "Documents")
             write_json(root / "guest-launch.json", {"pid": 71, "udid": UDID, "bundle": bundle, "nonce": "123456ab",
                                                   "documents": documents})
             (root / "guest-launch.stdout").write_text(f"{bundle}: 71\n")
             write_json(root / "guest-build.json", {"bundle": bundle})
-            write_json(root / "apps-before-json.stdout", {})
             props = (canonical / (CANONICAL + ".plist")).read_bytes()
             for stage in ("before", "after"):
                 (originals / f"{stage}-home.stdout").write_text(HOME + "\n")
@@ -136,28 +160,118 @@ class WarmStock(unittest.TestCase):
             documents = container / "Documents"
             documents.mkdir(parents=True)
             info = {"uuid": UDID}
-            bundle = "com.nshfoundation.sckcalibration.r12.n" + "a" * 32
-            proof = RunBudget(Event())
+            admit(folder)
+            _, apps = installed_bundle(home)
+            budget = RunBudget(Event())
+
             def commands(_, __, ___, args, *timeout):
-                if args == ["get_app_container", UDID, bundle, "data"]:
+                if args == ["get_app_container", UDID, BUNDLE, "data"]:
                     return str(container) + "\n"
-                if args == ["uninstall", UDID, bundle]:
+                if args == ["uninstall", UDID, BUNDLE]:
                     return ""
                 self.fail(f"Unexpected simulator command: {args}")
 
             with (patch("warm_stock.stock_boot", return_value=home),
                   patch("warm_stock.simctl", side_effect=commands) as command,
-                  patch("warm_stock.installed_apps", return_value={})):
-
-                scoped_uninstall(proof, folder, info, bundle, documents)
+                  patch("warm_stock.installed_apps", side_effect=[apps, {}])):
+                scoped_uninstall(budget, folder, info, BUNDLE, documents, FINGERPRINT)
                 self.assertEqual([call.args[3] for call in command.call_args_list], [
-                    ["get_app_container", UDID, bundle, "data"], ["uninstall", UDID, bundle],
+                    ["get_app_container", UDID, BUNDLE, "data"], ["uninstall", UDID, BUNDLE],
                 ])
+
             with (patch("warm_stock.stock_boot", return_value=home),
+                  patch("warm_stock.installed_apps", return_value=apps),
                   patch("warm_stock.simctl", return_value=str(folder / "foreign")) as command):
                 with self.assertRaisesRegex(RuntimeError, "container changed"):
-                    scoped_uninstall(proof, folder, info, bundle, documents)
+                    scoped_uninstall(budget, folder, info, BUNDLE, documents, FINGERPRINT)
                 self.assertEqual(command.call_count, 1)
+
+    def test_container_transport_failure_cleans_only_the_fingerprinted_app(self):
+        for replaced in (False, True):
+            with self.subTest(replaced=replaced), TemporaryDirectory() as directory:
+                root = Path(directory)
+                canonical = root / "primary"
+                canonical.mkdir()
+                primary(canonical)
+                output = root / "output"
+                output.mkdir()
+                developer = root / "Developer"
+                (developer / "Applications/Simulator.app").mkdir(parents=True)
+                home = root / "data"
+                apps = {}
+                calls = []
+
+                def transport(_, __, ___, args, *timeout):
+                    if args[0] == "install":
+                        self.assertEqual(args[1], UDID)
+                        path, record = installed_bundle(home)
+                        apps.update(record)
+                        if replaced:
+                            (path / "CalibrationGuest").write_bytes(b"replacement")
+                        return ""
+                    self.assertEqual(args, ["get_app_container", UDID, BUNDLE, "data"])
+                    raise RuntimeError("get_app_container exceeded its deadline")
+
+                def live(_, __, ___, args, *timeout):
+                    calls.append(args)
+                    if args == ["getenv", UDID, "HOME"]:
+                        return str(home) + "\n"
+                    self.assertEqual(args, ["uninstall", UDID, BUNDLE])
+                    apps.pop(BUNDLE)
+                    return ""
+
+                def inventory(_, folder, udid, stage):
+                    self.assertEqual(udid, UDID)
+                    if stage == "apps-before":
+                        write_json(folder / "apps-before-json.stdout", apps)
+                    return apps.copy()
+
+                with (patch("warm_stock.stock_boot", return_value=home),
+                      patch("warm_stock.command", return_value=str(developer)),
+                      patch("warm_stock.stock_window", return_value=WINDOW),
+                      patch("warm_stock.simctl", side_effect=live),
+                      patch("calibrate.simctl", side_effect=transport),
+                      patch("warm_stock.build_guest", side_effect=build_receipt),
+                      patch("warm_stock.secrets.token_hex", side_effect=["123456ab", "a" * 32]),
+                      patch("warm_stock.installed_apps", side_effect=inventory)):
+                    result = "original build" if replaced else "get_app_container exceeded"
+                    with self.assertRaisesRegex(RuntimeError, result):
+                        adopt_stock(output, "/binary", root, RunBudget(Event()), canonical, UPLOAD)
+                self.assertTrue((output / "capture-failure.json").is_file())
+                if replaced:
+                    self.assertTrue((output / "cleanup-failure.json").is_file())
+                    self.assertEqual(calls, [["getenv", UDID, "HOME"]])
+                else:
+                    self.assertEqual(json.loads((output / "cleanup-receipt.json").read_bytes())["status"], "uninstalled")
+                    self.assertEqual(calls, [["getenv", UDID, "HOME"], ["uninstall", UDID, BUNDLE]])
+
+    def test_ambiguous_inventory_and_prior_bundle_never_uninstall(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            home = folder / "data"
+            path, apps = installed_bundle(home)
+            info = {"uuid": UDID}
+            admit(folder, apps)
+            budget = RunBudget(Event())
+            with patch("warm_stock.simctl") as command:
+                with self.assertRaisesRegex(RuntimeError, "not newly admitted"):
+                    scoped_uninstall(budget, folder, info, BUNDLE, None, FINGERPRINT)
+                command.assert_not_called()
+            admit(folder)
+            apps[BUNDLE]["Path"] = str(path.with_name("Different.app"))
+            with (patch("warm_stock.stock_boot", return_value=home),
+                  patch("warm_stock.installed_apps", return_value=apps),
+                  patch("warm_stock.simctl") as command):
+                with self.assertRaisesRegex(RuntimeError, "unique application bundle"):
+                    scoped_uninstall(budget, folder, info, BUNDLE, None, FINGERPRINT)
+                command.assert_not_called()
+
+    def test_offline_warm_proof_requires_native_guest_callbacks(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            write_json(folder / "capture.json", {"ownership": "warm-stock"})
+            with self.assertRaisesRegex(ValueError, "original guest callback receipt"):
+                verify(folder, (0, 0, 0, 0), (0, 0, 0, 0), UDID, 27, 2616, "123456ab")
 
 
 if __name__ == "__main__":
