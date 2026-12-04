@@ -260,7 +260,8 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
         transfers.open(folder / "copy-timing.csv");
         transfers.exceptions(std::ios::badbit | std::ios::failbit);
         transfers << "present_qpc,raw_index,accumulated_frames,begin_qpc,acquired_qpc,copy_begin_qpc,"
-                     "copy_submitted_qpc,copy_completed_qpc,release_begin_qpc,released_qpc,map_begin_qpc,map_completed_qpc\n";
+                     "copy_submitted_qpc,copy_completed_qpc,release_begin_qpc,dxgi_released_qpc,"
+                     "map_begin_qpc,map_completed_qpc,poll_completed_qpc\n";
     }
     std::ofstream polls(folder / "polls.csv");
     polls.exceptions(std::ios::badbit | std::ios::failbit);
@@ -336,7 +337,7 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
             const auto presented = metadata.LastPresentTime.QuadPart;
             const auto count = metadata.AccumulatedFrames;
             int client_index = -1, control_index = -1;
-            std::int64_t copy_begin{}, copy_submitted{}, copy_completed{}, release_begin{}, released{},
+            std::int64_t copy_begin{}, copy_submitted{}, copy_completed{}, release_begin{}, dxgi_released{},
                          map_begin{}, map_completed{};
             bool held = true;
             bool copy_pending = false;
@@ -344,7 +345,7 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
                 release_begin = qpc();
                 held = false;
                 check(duplication->ReleaseFrame(), "ReleaseFrame");
-                released = qpc();
+                dxgi_released = qpc();
             };
             try {
                 if (presented || count) {
@@ -399,12 +400,17 @@ void observe(HWND hwnd, DWORD pid, const std::filesystem::path& folder, bool che
                 throw;
             }
             if (held) release();
-            polls << begin << ',' << acquired << ',' << released << ',' << (client_index < 0 ? "pointer" : "desktop")
+            const bool read_back = completion && client_index >= 0;
+            // The legacy poll end includes readback, packing and ownership validation.
+            // Only the separate transfer receipt reports the early DXGI release.
+            const auto poll_completed = read_back ? qpc() : dxgi_released;
+            polls << begin << ',' << acquired << ',' << poll_completed << ',' << (client_index < 0 ? "pointer" : "desktop")
                   << ',' << presented << ',' << count << ',' << client_index << ',' << control_index << '\n';
-            if (completion && client_index >= 0) {
+            if (read_back) {
                 transfers << presented << ',' << client_index << ',' << count << ',' << begin << ',' << acquired
                           << ',' << copy_begin << ',' << copy_submitted << ',' << copy_completed << ','
-                          << release_begin << ',' << released << ',' << map_begin << ',' << map_completed << '\n';
+                          << release_begin << ',' << dxgi_released << ',' << map_begin << ',' << map_completed
+                          << ',' << poll_completed << '\n';
             }
         }
         if (!std::filesystem::exists(stop) || !last_present || !calibration_done

@@ -35,7 +35,7 @@ def read_json(path):
 
 COPY_TIMING_FIELDS = ("present_qpc", "raw_index", "accumulated_frames", "begin_qpc", "acquired_qpc",
                       "copy_begin_qpc", "copy_submitted_qpc", "copy_completed_qpc", "release_begin_qpc",
-                      "released_qpc", "map_begin_qpc", "map_completed_qpc")
+                      "dxgi_released_qpc", "map_begin_qpc", "map_completed_qpc", "poll_completed_qpc")
 
 
 def verify_copy_timing(path, polls, qpf):
@@ -55,12 +55,12 @@ def verify_copy_timing(path, polls, qpf):
         raise ValueError("Missing desktop copy completion or readback receipts")
 
     for row, (poll, next_begin) in zip(rows, image_polls):
-        if (row["raw_index"] != poll["client_index"] or any(
-                row[key] != poll[key] for key in ("present_qpc", "accumulated_frames", "begin_qpc",
-                                                  "acquired_qpc", "released_qpc"))):
+        if (row["raw_index"] != poll["client_index"]
+                or row["poll_completed_qpc"] != poll["released_qpc"] or any(
+                    row[key] != poll[key] for key in ("present_qpc", "accumulated_frames", "begin_qpc", "acquired_qpc"))):
             raise ValueError("Desktop copy receipt does not match its original DD frame")
         stamps = [row[key] for key in COPY_TIMING_FIELDS[3:]]
-        if stamps != sorted(stamps) or (next_begin is not None and row["map_completed_qpc"] > next_begin):
+        if stamps != sorted(stamps) or (next_begin is not None and row["poll_completed_qpc"] > next_begin):
             raise ValueError("GPU copy completion, DXGI release and CPU readback are out of order")
 
     def longest(start, end):
@@ -70,9 +70,10 @@ def verify_copy_timing(path, polls, qpf):
         "acquisition": longest("begin_qpc", "acquired_qpc"),
         "copy_submission": longest("copy_begin_qpc", "copy_submitted_qpc"),
         "copy_completion_wait": longest("copy_submitted_qpc", "copy_completed_qpc"),
-        "dxgi_release": longest("release_begin_qpc", "released_qpc"),
-        "borrowed_surface_lease": longest("acquired_qpc", "released_qpc"),
+        "dxgi_release": longest("release_begin_qpc", "dxgi_released_qpc"),
+        "borrowed_surface_lease": longest("acquired_qpc", "dxgi_released_qpc"),
         "owned_staging_map_and_read": longest("map_begin_qpc", "map_completed_qpc"),
+        "whole_poll": longest("begin_qpc", "poll_completed_qpc"),
     }}
 
 
