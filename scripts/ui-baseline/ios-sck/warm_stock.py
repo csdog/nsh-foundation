@@ -260,8 +260,8 @@ def adopt_stock(folder, binary, build, budget, primary, upload):
     documents = None
     try:
         documents = install_guest(budget, folder, udid, home, guest, bundle)
-        launch_guest(budget, folder, udid, home, guest, nonce, bundle=bundle, documents=documents)
-        proof = capture(budget, folder, binary, udid, nonce, window, documents, warm_stock=True)
+        launch_guest(budget, folder, udid, home, guest, nonce, bundle=bundle, documents=documents, observe_draws=True)
+        proof = capture(budget, folder, binary, udid, nonce, window, documents, warm_stock=True, observe_draws=True)
         require(stock_window(budget, folder, binary, "stock-window-after", app) == window,
                 "The stock Simulator window changed after capture")
         stock_boot(info, folder, "after")

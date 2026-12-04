@@ -24,6 +24,7 @@ from verify_calibration import (DEVICE_TYPE, RUNTIME, SHUTDOWN, UUID_NAME, devic
 HERE = Path(__file__).resolve().parent
 GUEST_BUNDLE = "com.nshfoundation.sckcalibration"
 GUEST_RECEIPT = "guest-callbacks.json"
+DRAW_CHANNEL = "draw-observation"
 
 
 def require(condition, message):
@@ -182,11 +183,21 @@ def install_guest(budget, folder, udid, device_home, app, bundle):
     return guest_documents(simctl(budget, folder, "guest-container", data_argument), device_home)
 
 
-def launch_guest(budget, folder, udid, device_home, app, nonce, *, bundle=GUEST_BUNDLE, documents=None):
+def launch_guest(budget, folder, udid, device_home, app, nonce, *, bundle=GUEST_BUNDLE, documents=None,
+                 observe_draws=False):
     if documents is None:
         documents = install_guest(budget, folder, udid, device_home, app, bundle)
-    launched = simctl(budget, folder, "guest-launch",
-                      ["launch", udid, bundle, "--calibration-nonce", nonce], 20).strip()
+    arguments = ["launch", udid, bundle, "--calibration-nonce", nonce]
+    if observe_draws:
+        try:
+            (documents / DRAW_CHANNEL).mkdir(mode=0o700)
+        except OSError as error:
+            write_json(folder / "draw-observation-outcome.json", {
+                "status": "unverified", "scope": "calibration-guest-only", "reason": str(error),
+            })
+        else:
+            arguments.append("--observe-calibration-draws")
+    launched = simctl(budget, folder, "guest-launch", arguments, 20).strip()
     match = re.fullmatch(re.escape(bundle) + r": ([1-9][0-9]*)", launched)
     require(match is not None, "Native calibration launch did not return the owned bundle and PID")
     write_json(folder / "guest-launch.json", {
@@ -284,7 +295,80 @@ def guides(folder, nonce):
     return guest_grid, ready_grid(image, nonce)
 
 
-def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stock=False):
+def draw_observation(budget, folder, documents, udid, nonce, callback_original):
+    """Request one guest receipt after the recorder has exited."""
+    try:
+        launch = json.loads(read_bounded_file(folder / "guest-launch.json", 4096))
+        directory = documents / DRAW_CHANNEL
+        require(launch["documents"] == str(documents) and launch["nonce"] == nonce and launch["udid"] == udid
+                and type(launch["pid"]) is int and launch["pid"] > 0
+                and re.fullmatch(r"[0-9a-f]{8}", nonce) and directory.resolve(strict=True) == directory
+                and directory.is_dir() and not any(directory.iterdir()),
+                "Draw observation is outside the original private guest session")
+        require(read_bounded_file(folder / "guest-launch.stdout", 4096).decode().strip()
+                == f"{launch['bundle']}: {launch['pid']}", "Draw observation launch PID was not proved")
+        request = f"{nonce}\n{secrets.token_hex(16)}\n".encode("ascii")
+        budget.check()
+        with (folder / "draw-request.txt").open("xb") as original:
+            original.write(request)
+        pending = documents / "draw-request.pending"
+        with pending.open("xb") as original:
+            original.write(request)
+        try:
+            os.link(pending, directory / "request")
+        finally:
+            pending.unlink()
+
+        raw = None
+
+        def received():
+            nonlocal raw
+            raw = read_bounded_file(directory / "reply", 4096)
+            return raw is not None
+
+        budget.wait_for(received, 2, "No post-capture draw acknowledgment arrived")
+        with (folder / "guest-draw-observations.json").open("xb") as original:
+            original.write(raw)
+        receipt = json.loads(raw)
+        require(receipt["run"] == nonce and receipt["request_sha256"] == sha256(request).hexdigest()
+                and receipt["callback_sha256"] == sha256(callback_original).hexdigest()
+                and receipt["bundle"] == launch["bundle"] and type(receipt["pid"]) is int
+                and receipt["pid"] == launch["pid"], "Draw acknowledgment is not from the original calibration guest")
+        rows = receipt["draws"]
+        require(type(rows) is list and 1 <= len(rows) <= 33, "Original draw records were empty or oversize")
+        ordinals = [row["ordinal"] for row in rows]
+        ticks = [row["mach_ticks"] for row in rows]
+        require(ordinals[0] == 0 and all(type(n) is int and 0 <= n <= 32 for n in ordinals)
+                and all(type(t) is int and 0 < t < 2**64 for t in ticks)
+                and all(a < b for seq in (ordinals, ticks) for a, b in zip(seq, seq[1:])),
+                "Original draw records are invalid or unordered")
+        outcome = {"status": "guest-draw-observed", "scope": "calibration-guest-only",
+                   "original_sha256": sha256(raw).hexdigest()}
+        # This post-capture comparison is capability evidence, without a bound on live event ordering.
+        clock = {"status": "unverified"}
+        guest_boot = receipt.get("kernel_boot_uuid")
+        if isinstance(guest_boot, str) and UUID_NAME.fullmatch(guest_boot):
+            try:
+                budget.check()
+                host_boot = subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
+                                                    timeout=2, text=True).strip()
+                manifest = json.loads(read_bounded_file(folder / "original" / "capture.json", 4096))
+                require(guest_boot.upper() == host_boot.upper()
+                        and all(type(receipt.get(key)) is type(manifest.get(key)) is int and receipt[key] == manifest[key] > 0
+                                for key in ("mach_timebase_numer", "mach_timebase_denom")),
+                        "Guest boot UUID or Mach timebase differs from the recorder host")
+                clock = {"status": "post-capture-match", "host_kernel_boot_uuid": host_boot}
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                clock["reason"] = str(error)
+        else:
+            clock["reason"] = "The guest did not report an available Darwin boot UUID"
+        outcome["clock_capability"] = clock
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
+        outcome = {"status": "unverified", "scope": "calibration-guest-only", "reason": str(error)}
+    write_json(folder / "draw-observation-outcome.json", outcome)
+
+
+def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stock=False, observe_draws=False):
     original = folder / "original"
     nonce_bytes = nonce.encode("ascii")
     budget.wait_for(lambda: read_bounded_file(documents / "ready", len(nonce_bytes)) == nonce_bytes, 20,
@@ -326,6 +410,8 @@ def capture(budget, folder, binary, udid, nonce, window, documents, *, warm_stoc
                 receipt.write(payload)
         finally:
             stop(process)
+    if observe_draws and not (folder / "draw-observation-outcome.json").exists():
+        draw_observation(budget, folder, documents, udid, nonce, payload)
     proof = verify(original, guest_grid, window_grid, udid, window["id"], window["pid"], nonce,
                    folder / GUEST_RECEIPT)
     require(proof["status"] == "calibration-only", "Unexpected verifier result")

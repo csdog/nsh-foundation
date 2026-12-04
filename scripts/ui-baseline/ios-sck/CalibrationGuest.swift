@@ -1,4 +1,7 @@
 import CoreGraphics
+import CryptoKit
+import Darwin
+import Dispatch
 import QuartzCore
 import UIKit
 
@@ -14,6 +17,24 @@ struct GuestReceipt: Codable {
     let callbacks: [CallbackReceipt]
 }
 
+struct DrawStamp: Codable {
+    let ordinal: Int
+    let mach_ticks: UInt64
+}
+
+struct DrawReceipt: Codable {
+    let run: String
+    let request_sha256: String
+    let callback_sha256: String
+    let pid: Int32
+    let bundle: String
+    let draws: [DrawStamp]
+    let mach_timebase_numer: UInt32
+    let mach_timebase_denom: UInt32
+    let kernel_boot_uuid: String?
+    let kernel_boot_errno: Int32?
+}
+
 final class CalibrationView: UIView {
     private let nonce: String
     private let nonceBytes: [UInt8]
@@ -23,9 +44,14 @@ final class CalibrationView: UIView {
     private var released = false
     private var callbacks: [CallbackReceipt] = []
     private var displayLink: CADisplayLink?
+    private let observeDraws: Bool
+    private var drawStamps: [DrawStamp] = []
+    private var callbackOriginal: Data?
+    private var drawRequestWatch: DispatchSourceFileSystemObject?
 
-    init(nonce: String, folder: URL) {
+    init(nonce: String, folder: URL, observeDraws: Bool) {
         self.nonce = nonce
+        self.observeDraws = observeDraws
         self.nonceBytes = stride(from: 0, to: nonce.count, by: 2).map { offset in
             let start = nonce.index(nonce.startIndex, offsetBy: offset)
             let end = nonce.index(start, offsetBy: 2)
@@ -33,11 +59,71 @@ final class CalibrationView: UIView {
         }
         self.folder = folder
         super.init(frame: .zero)
+        if observeDraws {
+            drawStamps.reserveCapacity(33)
+            watchDrawRequest()
+        }
         backgroundColor = UIColor(white: 0.25, alpha: 1)
         isOpaque = true
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit {
+        drawRequestWatch?.cancel()
+    }
+
+    private func watchDrawRequest() {
+        let directory = folder.appendingPathComponent("draw-observation", isDirectory: true)
+        let fd = open(directory.path, O_EVTONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return }
+        let watch = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+        watch.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.writeDrawReceipt(directory: directory) }
+        }
+        watch.setCancelHandler { _ = close(fd) }
+        drawRequestWatch = watch
+        watch.resume()
+    }
+
+    private func writeDrawReceipt(directory: URL) {
+        let requestFD = open(directory.appendingPathComponent("request").path,
+                             O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard requestFD >= 0 else { return }
+        drawRequestWatch?.cancel()
+        drawRequestWatch = nil
+        let source = FileHandle(fileDescriptor: requestFD, closeOnDealloc: true)
+        var properties = stat()
+        guard let callbackOriginal, window != nil, let bundle = Bundle.main.bundleIdentifier,
+              fstat(requestFD, &properties) == 0, properties.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              properties.st_size == 42 else { return }
+        do {
+            guard let request = try source.read(upToCount: 43), request.count == 42,
+                  let text = String(data: request, encoding: .ascii),
+                  text.range(of: "^" + nonce + "\\n[0-9a-f]{32}\\n$", options: .regularExpression) != nil
+            else { return }
+            var timebase = mach_timebase_info_data_t()
+            _ = mach_timebase_info(&timebase)
+            var boot = [CChar](repeating: 0, count: 37)
+            var length = boot.count
+            let result = boot.withUnsafeMutableBufferPointer {
+                sysctlbyname("kern.bootsessionuuid", $0.baseAddress, &length, nil, 0)
+            }
+            let bootError: Int32? = result == 0 ? nil : errno
+            let bootUUID: String? = result == 0 && length == 37 && boot.last == 0 ? String(cString: boot) : nil
+            let digest = { (bytes: Data) in SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
+            let reply = DrawReceipt(run: nonce, request_sha256: digest(request), callback_sha256: digest(callbackOriginal),
+                                    pid: getpid(), bundle: bundle, draws: drawStamps,
+                                    mach_timebase_numer: timebase.numer, mach_timebase_denom: timebase.denom,
+                                    kernel_boot_uuid: bootUUID, kernel_boot_errno: bootError)
+            let pending = directory.appendingPathComponent("reply.pending")
+            try JSONEncoder().encode(reply).write(to: pending, options: .withoutOverwriting)
+            defer { try? FileManager.default.removeItem(at: pending) }
+            try FileManager.default.linkItem(at: pending, to: directory.appendingPathComponent("reply"))
+        } catch {
+            NSLog("Calibration draw receipt unavailable: %@", error.localizedDescription)
+        }
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -72,6 +158,10 @@ final class CalibrationView: UIView {
                                     width: cellWidth, height: cellHeight))
             }
         }
+        // Record the first real draw of each existing counter, with no file writes here.
+        if observeDraws, drawStamps.count < 33, drawStamps.last?.ordinal != frameNumber {
+            drawStamps.append(DrawStamp(ordinal: frameNumber, mach_ticks: mach_absolute_time()))
+        }
         if !ready, frameNumber == 0, window != nil {
             do {
                 try Data(nonce.utf8).write(to: folder.appendingPathComponent("ready"), options: .atomic)
@@ -98,8 +188,11 @@ final class CalibrationView: UIView {
             displayLink = nil
             do {
                 let receipt = GuestReceipt(run: nonce, frameCount: frameNumber, callbacks: callbacks)
-                try JSONEncoder().encode(receipt)
-                    .write(to: folder.appendingPathComponent("guest-callbacks.json"), options: .atomic)
+                let original = try JSONEncoder().encode(receipt)
+                try original.write(to: folder.appendingPathComponent("guest-callbacks.json"), options: .atomic)
+                if observeDraws {
+                    callbackOriginal = original
+                }
             } catch {
                 NSLog("Failed to publish calibration callbacks: %@", error.localizedDescription)
             }
@@ -119,7 +212,7 @@ final class CalibrationGuest: UIResponder, UIApplicationDelegate {
         guard nonce.range(of: "^[a-f0-9]{8}$", options: .regularExpression) != nil else { return false }
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let root = UIViewController()
-        root.view = CalibrationView(nonce: nonce, folder: folder)
+        root.view = CalibrationView(nonce: nonce, folder: folder, observeDraws: args.contains("--observe-calibration-draws"))
         let owned = UIWindow(frame: UIScreen.main.bounds)
         owned.rootViewController = root
         owned.makeKeyAndVisible()
