@@ -43,7 +43,8 @@ concurrency:
 jobs:
   shadcn-form-reference:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      github.ref != 'refs/heads/diagnostic-ios-sck-stock-capability'
+      && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -97,7 +98,7 @@ jobs:
           retention-days: 7
 
   shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
+    if: github.ref != 'refs/heads/diagnostic-ios-sck-stock-capability' && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -127,7 +128,8 @@ jobs:
 
   plan:
     if: >-
-      (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+      github.ref != 'refs/heads/diagnostic-ios-sck-stock-capability'
+      && (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
@@ -193,6 +195,160 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
+
+  ios-sck-stock-capability:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic-ios-sck-stock-capability'
+    name: Stock iOS native capture capability
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DIAGNOSTIC_SOURCE: 1db42283457dfbc71ba758853526a02ad02d7a1e
+      DIAGNOSTIC_TREE: 3a246de2a74556af6993b7f014994a0c2a71dca8
+    steps:
+      - name: Guard the exact stock iOS diagnostic dispatch
+        id: scope
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          MODE: ${{ inputs.mode }}
+          CASE: ${{ inputs.case }}
+          DEVICE: ${{ inputs.device }}
+          COMPONENT: ${{ inputs.component }}
+          BASELINE: ${{ inputs.baseline_revision }}
+        run: |
+          ref=refs/heads/diagnostic-ios-sck-stock-capability
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted &&
+             "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == ARM64 &&
+             "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY" == csdog/nsh-foundation &&
+             "$GITHUB_REF" == "$ref" &&
+             "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" &&
+             "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" &&
+             "$PLATFORM" == ios && "$MODE" == visual-fixture && "$CASE" == ios-sck-stock-capability &&
+             "$DEVICE" == 'iPhone 16 Pro Max' && -z "$COMPONENT" && -z "$BASELINE" ]]
+          printf 'started_at=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+          {
+            printf 'NATIVE_CAPABILITY=%s/ios-stock-native-capability\n' "$RUNNER_TEMP"
+            printf 'OPTIONAL_CALIBRATION=%s/ios-stock-optional-calibration\n' "$RUNNER_TEMP"
+            printf 'RELEASE_ARCHIVES=%s/ios-stock-nsh-archives\n' "$RUNNER_TEMP"
+          } >> "$GITHUB_ENV"
+      - name: Check out the exact reviewed diagnostic helpers
+        uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation
+          ref: 1db42283457dfbc71ba758853526a02ad02d7a1e
+          path: ios-stock-diagnostic
+          persist-credentials: false
+      - name: Prove the helper commit and tree
+        shell: bash
+        run: |
+          test "$(git -C ios-stock-diagnostic rev-parse HEAD)" = "$DIAGNOSTIC_SOURCE"
+          test "$(git -C ios-stock-diagnostic rev-parse 'HEAD^{tree}')" = "$DIAGNOSTIC_TREE"
+      - uses: actions/setup-python@v5
+        timeout-minutes: 3
+        with:
+          python-version: '3.12'
+      - name: Install the recorder's pinned PNG reader
+        shell: bash
+        timeout-minutes: 2
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes --no-deps --timeout 12 --retries 2 \
+            -r ios-stock-diagnostic/scripts/ui-baseline/ios-sck/requirements.txt
+      - name: Download the fixed published NSH v0.7.0 archives
+        shell: bash
+        timeout-minutes: 4
+        run: |
+          mkdir "$RELEASE_ARCHIVES"
+          release=https://github.com/longbridge/nsh/releases/download/v0.7.0
+          for archive in nsh-macos-arm64.tar.gz nsh-ios-macos-arm64.tar.gz; do
+            curl --fail --silent --show-error --location --retry 2 --retry-max-time 90 \
+              --connect-timeout 12 --max-time 80 --max-filesize 268435456 \
+              --output "$RELEASE_ARCHIVES/$archive" "$release/$archive"
+          done
+      - name: Prove the stock window with one native TSX fixture
+        id: native
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          # The producer authenticates the published binaries and compiles its window probe.
+          # Existing recording access and an empty desktop gate the one stock native test.
+          # NSH leaves its normal development app on this disposable runner.
+          python -B ios-stock-diagnostic/scripts/ui-baseline/ios-sck/native_capability.py \
+            --cli-archive "$RELEASE_ARCHIVES/nsh-macos-arm64.tar.gz" \
+            --ios-archive "$RELEASE_ARCHIVES/nsh-ios-macos-arm64.tar.gz" \
+            --source "$DIAGNOSTIC_SOURCE" --output "$NATIVE_CAPABILITY"
+          test -s "$NATIVE_CAPABILITY/native-capability.json"
+      - name: Record an unavailable native capability
+        if: ${{ !cancelled() && steps.scope.outcome == 'success' && steps.native.outcome != 'success' }}
+        shell: bash
+        run: |
+          mkdir -p "$NATIVE_CAPABILITY"
+          if [[ ! -f "$NATIVE_CAPABILITY/native-capability-outcome.json" ]]; then
+            printf '%s\n' '{"status":"unverified","detail":"The guarded stock native fixture did not produce a capability receipt"}' \
+              > "$NATIVE_CAPABILITY/native-capability-outcome.json"
+          fi
+      - name: Upload the original stock native capability
+        id: native-upload
+        if: ${{ !cancelled() && steps.scope.outcome == 'success' }}
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-stock-native-capability
+          path: ${{ env.NATIVE_CAPABILITY }}/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Calibrate the same live stock window
+        id: calibration
+        if: steps.native.outcome == 'success' && steps.native-upload.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 9
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ steps.native-upload.outputs.artifact-id }}
+          ARTIFACT_SHA256: ${{ steps.native-upload.outputs.artifact-digest }}
+          STARTED_AT: ${{ steps.scope.outputs.started_at }}
+        run: |
+          mkdir "$OPTIONAL_CALIBRATION"
+          now="$(date +%s)"
+          if [[ ! "$STARTED_AT" =~ ^[0-9]+$ ]] || (( now < STARTED_AT || now - STARTED_AT >= 12 * 60 )); then
+            printf '%s\n' '{"status":"unverified","detail":"Insufficient time after the native capability upload"}' \
+              > "$OPTIONAL_CALIBRATION/outcome.json"
+            exit 0
+          fi
+          {
+            test "$(git -C ios-stock-diagnostic rev-parse HEAD)" = "$DIAGNOSTIC_SOURCE"
+            test "$(git -C ios-stock-diagnostic rev-parse 'HEAD^{tree}')" = "$DIAGNOSTIC_TREE"
+            python -B ios-stock-diagnostic/scripts/ui-baseline/ios-sck/warm_stock.py \
+              --capability "$NATIVE_CAPABILITY" --artifact-id "$ARTIFACT_ID" \
+              --artifact-sha256 "$ARTIFACT_SHA256" --source "$DIAGNOSTIC_SOURCE" \
+              --output "$OPTIONAL_CALIBRATION/run"
+          } > "$OPTIONAL_CALIBRATION/calibration.log" 2>&1
+      - name: Record an unavailable optical calibration
+        if: ${{ !cancelled() && steps.scope.outcome == 'success' }}
+        shell: bash
+        env:
+          NATIVE_OUTCOME: ${{ steps.native.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.native-upload.outcome }}
+        run: |
+          mkdir -p "$OPTIONAL_CALIBRATION"
+          if [[ -f "$OPTIONAL_CALIBRATION/outcome.json" || -f "$OPTIONAL_CALIBRATION/run/calibration/outcome.json" ]]; then
+            exit 0
+          fi
+          if [[ "$NATIVE_OUTCOME" != success || "$UPLOAD_OUTCOME" != success ]]; then
+            detail="The native capability was unavailable or its original receipt was not uploaded"
+          else
+            detail="The warm recorder did not produce a completed calibration receipt"
+          fi
+          printf '{"status":"unverified","detail":"%s"}\n' "$detail" > "$OPTIONAL_CALIBRATION/outcome.json"
+      - name: Upload the separate optical calibration
+        if: ${{ !cancelled() && steps.scope.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-stock-window-calibration
+          path: ${{ env.OPTIONAL_CALIBRATION }}/
+          if-no-files-found: error
+          retention-days: 7
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
