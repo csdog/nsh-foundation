@@ -115,25 +115,61 @@ def verify_prepared_project(project, nonce):
     return runtime.digest(session)
 
 
+class NativeReadyError(ValueError):
+    def __init__(self, reason, *, child_exit=None):
+        super().__init__("The native calibration ready file was unavailable")
+        self.reason = reason
+        self.child_exit = child_exit
+
+
+def native_failure_hints(log):
+    markers = {
+        "app-entry": (b"no App.tsx", b"no app entry", b"nsh.json's entry"),
+        "android-sdk": (b"Android SDK not found", b"no SDK build-tools", b"no NDK in the SDK"),
+        "android-device": (b"no Android device or emulator", b"runs none of"),
+        "runtime": (b"Android runtime is not at", b"runtime classes.dex missing", b"has no libnsh.so for"),
+        "android-build": (b"aapt2 failed:", b"zipalign failed:", b"apksigner failed:",
+                          b"create the debug keystore"),
+        "android-install": (b"INSTALL_FAILED_", b"Failure [INSTALL_", b"adb install failed"),
+        "app-connect": (b"the development host did not connect",),
+        "fixture": (b"Expected the full portrait control", b"Missing native layout", b"Invalid session nonce"),
+    }
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(log, flags), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return []
+            prefix = stream.read(128 * 1024)
+    except OSError:
+        return []
+    return [name for name, strings in markers.items() if any(item in prefix for item in strings)]
+
+
 def original_ready(project, nonce, child):
     namespace = project / ".nsh"
     pattern = re.compile(rf"calibration-ready-{nonce}-([a-f0-9]{{32}})-[0-9]{{1,4}}-[0-9]{{1,4}}\.png")
     deadline = monotonic() + 120
     while monotonic() < deadline:
-        need(child.poll() is None, "Native test exited before the observer could see its ready file")
+        result = child.poll()
+        if result is not None:
+            raise NativeReadyError("child-exit", child_exit=result)
         files = list(namespace.glob(f"calibration-ready-{nonce}-*.png"))
-        need(len(files) <= 1, "Multiple native ready files for the selected trial")
+        if len(files) > 1:
+            raise NativeReadyError("multiple-candidates")
         if files:
             path, = files
             match = pattern.fullmatch(path.name)
-            need(match is not None, "Unexpected native ready filename")
+            if match is None:
+                raise NativeReadyError("candidate-name")
             with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
                 info = os.fstat(source.fileno())
-                need(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
-                     and 0 <= info.st_size <= 32 * MIB, "Unexpected native ready file")
+                if not (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                        and 0 <= info.st_size <= 32 * MIB):
+                    raise NativeReadyError("candidate-file")
                 if info.st_size >= 12:
                     source.seek(-12, os.SEEK_END)
-                    if source.read(12) == b"\x00\x00\x00\x00IEND\xaeB`\x82":
+                    if source.read(12) == b"\x00\x00\x00\x00IEND\xaeB\x60\x82":
                         return path, match[1]
         sleep(0.02)
     raise TimeoutError("The native ready file did not arrive before the startup deadline")
@@ -412,6 +448,12 @@ def run_pair(settings, *, preflight, new_lease, installed_apk, spawn=subprocess.
             if (phase.startswith("admission-") and isinstance(error, preflight.Unavailable)
                     and isinstance(error.reason, preflight.AdmissionReason)):
                 receipt["admission_reason"] = error.reason.value
+            if phase == "native-ready":
+                receipt["host_log_hints"] = native_failure_hints(log)
+                if isinstance(error, NativeReadyError):
+                    receipt["native_ready_reason"] = error.reason
+                    if error.child_exit is not None:
+                        receipt["native_exit"] = error.child_exit
             runtime.write_receipt(trial / "trial-receipt.json", receipt)
             raise
     result = {"status": "paired-calibration-observed", "trials": trial_records, "physical_presentation_verified": False}

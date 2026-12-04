@@ -8,6 +8,7 @@ from unittest.mock import Mock, call, patch
 from contextlib import redirect_stderr
 from io import StringIO
 
+import pair_driver
 import pair_entry
 
 
@@ -67,6 +68,34 @@ class EntryTest(unittest.TestCase):
             self.assertNotIn("never-display-this-test-secret", logs.getvalue())
             output = (root / "evidence" / "installed-host.jsonl").read_text()
             self.assertEqual([json.loads(line) for line in output.splitlines()], [absent, present])
+
+    def test_native_ready_admits_existing_terminal_png_and_classifies_child_exit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".nsh").mkdir()
+            name = f"calibration-ready-{'a' * 16}-{'b' * 32}-10-20.png"
+            ready = root / ".nsh" / name
+            ready.write_bytes(b"Example original PNG" + bytes.fromhex("0000000049454e44ae426082"))
+            self.assertEqual(pair_driver.original_ready(root, "a" * 16, Mock(poll=Mock(return_value=None))),
+                             (ready, "b" * 32))
+            with self.assertRaises(pair_driver.NativeReadyError) as error:
+                pair_driver.original_ready(root, "a" * 16, Mock(poll=Mock(return_value=7)))
+            self.assertEqual((error.exception.reason, error.exception.child_exit), ("child-exit", 7))
+
+    def test_native_ready_failure_log_reports_only_pinned_markers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / "host.log"
+            log.write_bytes(b"errors from path secret: no App.tsx\n"
+                            b"apksigner failed: hidden private content\n" + b" " * (128 * 1024)
+                            + b"INSTALL_FAILED_TIMEOUT")
+            log.chmod(0o600)
+            self.assertEqual(pair_driver.native_failure_hints(log), ["app-entry", "android-build"])
+            log.chmod(0o644)
+            self.assertEqual(pair_driver.native_failure_hints(log), [])
+            alias = root / "host-alias.log"
+            alias.symlink_to(log)
+            self.assertEqual(pair_driver.native_failure_hints(alias), [])
 
     def test_ready_archive_keeps_exact_bytes_and_excludes_link(self):
         with tempfile.TemporaryDirectory() as directory:
