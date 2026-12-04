@@ -25,3 +25,51 @@ The optional `warm_stock.py` helper is for a guarded `diagnostic-ios-sck-stock-w
 The primary folder supplies `result.json`, the original selected and canonical device JSON/plist pairs, `workflow-canonical-verdict.json`, and `workflow-simulator-windows-before.json` from the same native job. The empty window observation is taken before the native command. Its verdict includes `job` and `runner_name` from `GITHUB_JOB` and `RUNNER_NAME`, alongside the existing run, workflow, device, result checksum and passing checkpoint receipt. The upload ID and digest bind the separate diagnostic to the workflow upload outputs. The helper does not download or authenticate an arbitrary artifact independently.
 
 The optional capture adopts only the already-visible unique app/window whose selected Xcode bundle owns it. It admits one per-run calibration bundle after confirming that bundle is absent from the selected UUID. The existing original guest PNG and complete raw ScreenCaptureKit nonce check still gates release. Cleanup uses the original absence receipt, the same UUID and boot, an exact scoped installed-bundle record, and the original build hashes. If the app was installed but its data container could not be proved, the independently matched installed bundle can still be removed. Capture failures, cleanup failures, and successful cleanup have separate receipts. Warm verification reads the bounded original `guest-callbacks.json` beside the raw capture directory and verifies its hash against `calibration-proof.json` when that proof is present. Authenticate the diagnostic artifact's original archive digest before extracting it for offline verification. The helper leaves the stock guest OS, Simulator GUI process, and primary artifact untouched. If the GUI is missing, the optional probe stops before installation.
+
+### Stock NSH native capability receipt
+
+The fixed [standalone fixture](native-capability/) uses only TSX and the
+shipped NSH v0.7.0 arm64 iOS development host. The protected
+`diagnostic-ios-sck-stock-capability` branch must run it under
+`.github/workflows/ui-baseline.yml`. That workflow is a separate integration.
+Run the producer and optional recorder in one hosted job and authenticate the
+first artifact separately. The producer requires these two official archives.
+
+| Archive | SHA-256 |
+| --- | --- |
+| `nsh-macos-arm64.tar.gz` | `5b2e5385e09a65ed63b178a8dd9cef03a9dcab204d2efc942300e0c5baea3853` |
+| `nsh-ios-macos-arm64.tar.gz` | `4d3a45bd7c4a85f464cd05de775ae3d5d01dcc3a8abdf167f93ba94fd230cb97` |
+
+The producer uses only the fixed executable members and iOS component record.
+It takes no workspace Rust crates. It validates an empty Simulator desktop,
+captures the stock Shutdown receipt, invokes one native NSH test by that exact
+UUID, then checks the new Booted receipt, guest HOME, the active Xcode's unique
+already-visible Simulator window, the original one-case JUnit and the original
+1320 × 2868 PNG. The PNG must show the fixture's stable color witness.
+The stock NSH test opens its Simulator window without activating it.
+The capability producer issues no window, boot or permission change of its own.
+
+```sh
+python -B scripts/ui-baseline/ios-sck/native_capability.py \
+  --cli-archive "$NSH_ARM64_ARCHIVE" --ios-archive "$NSH_IOS_ARM64_ARCHIVE" \
+  --source "$PINNED_CAPABILITY_SOURCE" --output "$NATIVE_CAPABILITY"
+```
+
+Upload that original folder independently. Pass the resulting exact upload ID and
+SHA-256 to `warm_stock.py --capability` in the same job while the proved boot and
+window remain present. The recorder rechecks the exact window before installing
+its ephemeral calibration guest and archives the verified capability originals
+under `capability/`.
+
+```sh
+python -B scripts/ui-baseline/ios-sck/warm_stock.py \
+  --capability "$NATIVE_CAPABILITY" --artifact-id "$ARTIFACT_ID" \
+  --artifact-sha256 "$ARTIFACT_SHA256" --source "$PINNED_CAPABILITY_SOURCE" \
+  --output "$OPTIONAL_CALIBRATION"
+```
+
+The capability artifact establishes the stock native test and its window. A
+successful calibrator still requires the full original raw frames, independent
+clock and geometry checks, and its original guest callback receipt. Carousel
+foreground recoil needs separate evidence. The new standalone test and recorder
+have yet to run together on a Mac.

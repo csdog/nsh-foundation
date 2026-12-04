@@ -87,6 +87,13 @@ def primary_proof(folder, upload):
     return ready, files
 
 
+def primary_input(folder, upload):
+    if "scope" not in upload:
+        return primary_proof(folder, upload)
+    from native_capability import primary_proof as native_proof
+    return native_proof(folder, upload)
+
+
 def stock_boot(info, folder, stage):
     udid, home = info["uuid"], Path(info["home"])
     device_set = Path.home().resolve(strict=True) / "Library/Developer/CoreSimulator/Devices"
@@ -199,7 +206,9 @@ def warm_guest_callbacks(folder, nonce, supplied_path=None):
 def verify_warm_capture(folder, manifest):
     root = folder.parent
     session = json.loads(original(root, "warm-stock-session.json"))
-    ready, _ = primary_proof(root / "canonical", session["upload"])
+    upload = session["upload"]
+    input_folder = root / ("capability" if "scope" in upload else "canonical")
+    ready, _ = primary_input(input_folder, upload)
     udid, home = ready["uuid"], ready["home"]
     pre = session["window"]
     nonce = manifest["run"]
@@ -208,6 +217,10 @@ def verify_warm_capture(folder, manifest):
             and manifest["window_id"] == pre["id"] and manifest["owner_pid"] == pre["pid"]
             and manifest["window_frame_points"] == pre["frame"] and pre["title"] == DEVICE,
             "The original capture does not match the admitted stock window and boot")
+    if "scope" in upload:
+        xcode = original(root, "developer-dir.stdout").decode().removesuffix("\n")
+        require(ready["window"] == pre and ready["app"] == str(Path(xcode) / "Applications/Simulator.app"),
+                "The captured window differs from the original native capability")
     guest = json.loads(original(root, "guest-launch.json"))
     bundle = session["bundle"]
     expected_bundle = f"{GUEST_BUNDLE}.r{session['upload']['run_id']}.n"
@@ -230,8 +243,8 @@ def verify_warm_capture(folder, manifest):
 
 
 def adopt_stock(folder, binary, build, budget, primary, upload):
-    info, files = primary_proof(primary, upload)
-    saved = folder / "canonical"
+    info, files = primary_input(primary, upload)
+    saved = folder / ("capability" if "scope" in upload else "canonical")
     saved.mkdir()
     for name, raw in files.items():
         (saved / name).write_bytes(raw)
@@ -242,6 +255,9 @@ def adopt_stock(folder, binary, build, budget, primary, upload):
     require(xcode.is_absolute() and app.is_dir() and app.name == "Simulator.app",
             "The current Xcode Simulator is not available")
     window = stock_window(budget, folder, binary, "stock-window-before", app)
+    if "scope" in upload:
+        require(window == info["window"] and str(app) == info["app"],
+                "The stock Simulator window differs from the original native capability")
     reported = simctl(budget, folder, "stock-home", ["getenv", udid, "HOME"], 15)
     require(reported == str(home) + "\n", "Direct stock HOME differs from the canonical verification")
     nonce = secrets.token_hex(4)
@@ -281,22 +297,31 @@ def adopt_stock(folder, binary, build, budget, primary, upload):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--canonical", required=True, type=Path)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--canonical", type=Path)
+    inputs.add_argument("--capability", type=Path)
     parser.add_argument("--artifact-id", required=True)
     parser.add_argument("--artifact-sha256", required=True)
     parser.add_argument("--source", required=True)
-    parser.add_argument("--baseline", required=True)
+    parser.add_argument("--baseline")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REPOSITORY") == "csdog/nsh-foundation"
-            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("GITHUB_REF") == WARM_REF,
-            "This optional probe requires the guarded hosted workflow dispatch")
-    upload = {"artifact_id": args.artifact_id, "artifact_sha256": args.artifact_sha256.removeprefix("sha256:"),
-              "source": args.source, "baseline": args.baseline, "run_id": os.environ.get("GITHUB_RUN_ID"),
-              "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"), "workflow_sha": os.environ.get("GITHUB_WORKFLOW_SHA"),
-              "job": os.environ.get("GITHUB_JOB"), "runner_name": os.environ.get("RUNNER_NAME")}
-    primary = args.canonical.resolve(strict=True)
-    primary_proof(primary, upload)
+    archive_id = {"artifact_id": args.artifact_id, "artifact_sha256": args.artifact_sha256.removeprefix("sha256:")}
+    if args.capability is not None:
+        from native_capability import SCOPE, hosted_context
+        require(args.baseline is None, "Stock native capability has no Foundation baseline revision")
+        upload = dict(hosted_context(args.source), scope=SCOPE, **archive_id)
+        primary = args.capability.resolve(strict=True)
+    else:
+        require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REPOSITORY") == "csdog/nsh-foundation"
+                and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("GITHUB_REF") == WARM_REF,
+                "This optional probe requires the guarded hosted workflow dispatch")
+        require(args.baseline is not None, "Canonical verification requires a baseline revision")
+        upload = dict(archive_id, source=args.source, baseline=args.baseline, run_id=os.environ.get("GITHUB_RUN_ID"),
+                      attempt=os.environ.get("GITHUB_RUN_ATTEMPT"), workflow_sha=os.environ.get("GITHUB_WORKFLOW_SHA"),
+                      job=os.environ.get("GITHUB_JOB"), runner_name=os.environ.get("RUNNER_NAME"))
+        primary = args.canonical.resolve(strict=True)
+    primary_input(primary, upload)
     output = args.output.resolve()
     require(output != primary and primary not in output.parents, "The optional probe needs a separate output directory")
     source_sha = os.environ.get("GITHUB_SHA", "")
