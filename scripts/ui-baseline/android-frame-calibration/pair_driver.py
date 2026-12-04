@@ -38,11 +38,13 @@ FIXTURE_SHA256 = {
     "status.ts": "c7f3ed8d025c2cda2e0d3e5f43c7e68d91d08c8226d65b8dcba327962f4f194e",
 }
 MIB = 1024 * 1024
+STARTUP_UNLOCK_COMMAND = ("shell", "-T", "input", "keyevent", "82")
 CALLBACK_PHASES = frozenset({
     "callback-environment", "issued-lease", "discovery-selection", "discovery-protection", "callback-settings",
     "callback-scope", "callback-home", "trial-root", "sdk-binding", "reviewed-helpers", "cli-pin", "signer-pin",
     "owner-script-pin", "proto-pin", "stock-descriptor", "staged-runtime-receipt", "stock-runtime-bytes",
     "tagged-runtime-bytes", "stock-project-prepare", "tagged-project-prepare", "project-nonce-pair",
+    "startup-lease-create", "startup-unlock-preverify", "startup-unlock-keyevent", "startup-unlock-postverify",
 })
 
 
@@ -55,9 +57,15 @@ def callback_stage(phase):
     try:
         yield
     except (Exception, SystemExit) as error:
-        classification = next((kind for kind, cls in (("import", ImportError), ("filesystem", OSError),
-                                                      ("value", ValueError), ("exit", SystemExit))
+        classification = next((kind for kind, cls in (("timeout", subprocess.TimeoutExpired), ("import", ImportError),
+                                                      ("filesystem", OSError), ("value", ValueError), ("exit", SystemExit))
                                if isinstance(error, cls)), "other")
+        if phase == "startup-unlock-keyevent" and isinstance(error, subprocess.TimeoutExpired):
+            # _on_guest includes route checks. Classify the exact input subprocess
+            # separately without reporting its arguments or captured output.
+            cmd = error.cmd
+            if isinstance(cmd, (tuple, list)) and tuple(cmd[-len(STARTUP_UNLOCK_COMMAND):]) == STARTUP_UNLOCK_COMMAND:
+                classification = "unlock-input-timeout"
         print(json.dumps(dict(event, status="failed", classification=classification)), file=sys.stderr)
         raise
     print(json.dumps(dict(event, status="passed")), file=sys.stderr)

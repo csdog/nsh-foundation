@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, call, patch
@@ -46,7 +47,7 @@ class EntryTest(unittest.TestCase):
                 self.assertIs(new_lease("b" * 16), leased)
                 self.assertEqual([entry for entry in leased.mock_calls if entry[0] in ("verify", "_on_guest")], [
                     call.verify(leased.owner),
-                    call._on_guest(("shell", "-T", "input", "keyevent", "82"), 5),
+                    call._on_guest(("shell", "-T", "input", "keyevent", "82"), 12),
                     call.verify(leased.owner),
                 ])
 
@@ -63,11 +64,59 @@ class EntryTest(unittest.TestCase):
             events = [json.loads(line) for line in logs.getvalue().splitlines()]
             self.assertEqual([event["phase"] for event in events if event.get("status") == "passed"],
                              ["callback-environment", "issued-lease", "discovery-selection",
-                              "discovery-protection", "callback-settings"])
+                              "discovery-protection", "callback-settings", "startup-lease-create",
+                              "startup-unlock-preverify", "startup-unlock-keyevent", "startup-unlock-postverify",
+                              "startup-lease-create"])
             self.assertNotIn(str(root), logs.getvalue())
             self.assertNotIn("never-display-this-test-secret", logs.getvalue())
             output = (root / "evidence" / "installed-host.jsonl").read_text()
             self.assertEqual([json.loads(line) for line in output.splitlines()], [absent, present])
+
+    def test_attempted_startup_unlock_is_never_sent_again_after_timeout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stock_proto = root / "sdk/emulator/lib/emulator_controller.proto"
+            stock_proto.parent.mkdir(parents=True)
+            stock_proto.write_bytes(b"offline fixture")
+            unlock = ("shell", "-T", "input", "keyevent", "82")
+            private = "never-output-this-test-command-or-its-streams"
+            leased = Mock(owner={"pid": 19, "boot": "pinned-boot"})
+            leased._on_guest.side_effect = subprocess.TimeoutExpired(
+                [private, *unlock], 12, output=private.encode(), stderr=private.encode()
+            )
+
+            def fake_pair(_settings, *, new_lease, **_):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    new_lease("a" * 16)
+                with self.assertRaisesRegex(ValueError, "one startup unlock"):
+                    new_lease("b" * 16)
+                leased._on_guest.assert_called_once_with(unlock, 12)
+                leased.verify.assert_called_once_with(leased.owner)
+
+            logs = StringIO()
+            with (redirect_stderr(logs), patch.dict(os.environ, {
+                      "NSH_ANDROID_CALIBRATION_WORK": str(root), "ANDROID_HOME": str(root / "sdk"),
+                  }, clear=True),
+                  patch.object(pair_entry, "issued", return_value={"LAUNCHER_OWNER": "19 20"}),
+                  patch.object(pair_entry, "discovery", return_value=root / "pid_19.ini"),
+                  patch.object(pair_entry.preflight, "manifest"),
+                  patch.object(pair_entry, "TraceLease", return_value=leased) as create,
+                  patch.object(pair_entry, "run_pair", side_effect=fake_pair)):
+                pair_entry.main()
+            create.assert_called_once()
+            events = map(json.loads, logs.getvalue().splitlines())
+            self.assertEqual([event for event in events if event.get("status") == "failed"],
+                             [{"event": "android-calibration-callback", "phase": "startup-unlock-keyevent",
+                               "status": "failed", "classification": "unlock-input-timeout"}])
+            self.assertNotIn(private, logs.getvalue())
+
+    def test_unlock_route_timeout_can_remain_unattributed(self):
+        logs = StringIO()
+        with redirect_stderr(logs), self.assertRaises(subprocess.TimeoutExpired):
+            with pair_driver.callback_stage("startup-unlock-keyevent"):
+                raise subprocess.TimeoutExpired(["ss", "private-route"], 2)
+        self.assertEqual(json.loads(logs.getvalue().splitlines()[-1])["classification"], "timeout")
+        self.assertNotIn("private-route", logs.getvalue())
 
     def test_native_ready_admits_existing_terminal_png_and_classifies_child_exit(self):
         with tempfile.TemporaryDirectory() as directory:

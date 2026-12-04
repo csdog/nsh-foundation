@@ -7,7 +7,7 @@ import stat
 import sys
 
 from installed_host import inspect_installed_host
-from pair_driver import Settings, callback_stage, run_pair
+from pair_driver import STARTUP_UNLOCK_COMMAND, Settings, callback_stage, run_pair
 import preflight
 from trace_lease import TraceLease, issued
 
@@ -16,6 +16,7 @@ UID_RUNTIME_BASE = Path("/run/user")
 CLI_SHA256 = "b61339bfc96e6dd2e6c8a684e2dc3f0af619a100a79e9622fe17e9435df89975"
 SIGNER_SHA256 = "b47549e373b895ce6ca620d0c7887e674d9615ffa837a86ac601dcfd04adb0f0"
 OWNER_SHA256 = "84f9c76d5f138369e490b8fc5677f4da3045aafa47de6394b5c5c55377ec3b66"
+STARTUP_UNLOCK_TIMEOUT = 12
 READY_NAME = re.compile(r"calibration-ready-[0-9a-f]{16}-[0-9a-f]{32}-[0-9]{1,4}-[0-9]{1,4}\.png")
 
 
@@ -102,16 +103,25 @@ def main():
         return None if apk is None else apk["sha256"]
 
     display_prepared = False
+    unlock_attempted = False
 
     def new_lease(nonce):
-        nonlocal display_prepared
-        lease = TraceLease(sdk, proof, nonce)
+        nonlocal display_prepared, unlock_attempted
+        if unlock_attempted and not display_prepared:
+            raise ValueError("The one startup unlock was not verified")
+        with callback_stage("startup-lease-create"):
+            lease = TraceLease(sdk, proof, nonce)
         if not display_prepared:
-            owner = lease.owner
-            lease.verify(owner)
-            # The normal baseline boot dismisses the stock lock screen before running its fixture.
-            lease._checked(lease._on_guest(("shell", "-T", "input", "keyevent", "82"), 5))
-            lease.verify(owner)
+            with callback_stage("startup-unlock-preverify"):
+                owner = lease.owner
+                lease.verify(owner)
+            with callback_stage("startup-unlock-keyevent"):
+                # The normal baseline also dismisses the stock lock screen with keyevent 82.
+                # A timeout leaves delivery uncertain. Never issue a second copy on this boot.
+                unlock_attempted = True
+                lease._checked(lease._on_guest(STARTUP_UNLOCK_COMMAND, STARTUP_UNLOCK_TIMEOUT))
+            with callback_stage("startup-unlock-postverify"):
+                lease.verify(owner)
             display_prepared = True
         return lease
 
