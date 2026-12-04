@@ -312,6 +312,7 @@ jobs:
             "${command[@]}"
           fi
       - name: Capture and compare screenshots
+        id: screenshots
         if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
         shell: bash
         working-directory: source
@@ -323,6 +324,9 @@ jobs:
           BASELINE_DEVICE: ${{ inputs.device }}
         run: |
           args=("$BASELINE_MODE" --platform "$BASELINE_PLATFORM" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
+          if [[ "$BASELINE_PLATFORM" == android && ("$BASELINE_MODE" == review || "$BASELINE_MODE" == verify) ]]; then
+            export NSH_MANAGED_ANDROID_RESIZABLE=1
+          fi
           if [[ "$BASELINE_PLATFORM" == android && "$BASELINE_MODE" == verify && "$BASELINE_CASE" == slider-touch-dragged ]]; then
             [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && "$(git -C ../baselines rev-parse HEAD)" == "$BASELINE_SHA" ]]
             owner="$(bash scripts/ui-baseline/boot-android.sh --owner)"
@@ -366,6 +370,9 @@ jobs:
             exec xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py "${args[@]}"
           fi
           python scripts/ui-baseline/run.py "${args[@]}"
+          if [[ "$BASELINE_PLATFORM" == android && -d target/ui-baseline/android/resizable-touch ]]; then
+            echo 'resizable_touch=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Capture motion evidence
         if: inputs.mode == 'motion'
         timeout-minutes: ${{ inputs.platform == 'ios' && 60 || inputs.platform == 'windows' && 75 || 45 }}
@@ -540,7 +547,7 @@ jobs:
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged')) }}
+        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged') || steps.screenshots.outputs.resizable_touch == 'true') }}
         with:
           name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/

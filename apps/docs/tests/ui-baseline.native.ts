@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
-import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
+import { cases, clockTime, iosComboboxCaretDelays, resizableProbe, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
+import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, iosDetailHasProvenRoundoff, measureAndroidResizable, measureAndroidSidebarSheet, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
+import { measureIosResizableLabels, measureIosSidebarSheet } from "./ui-baseline-ios-responsive-visibility";
 
 const formCanvas = { width: 384, height: 480 };
 // The actual Sidebar demo needs width >= 768 for its desktop rail and a 500-point frame.
@@ -80,7 +81,9 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
   "typography-heading-two": ["id:typography-heading", "text:The People of the Kingdom"],
 };
 
-async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>>, state: string, root: string) {
+async function interactWithComponentDetails(
+  app: Awaited<ReturnType<typeof open>>, state: string, root: string, androidMessageScroller: boolean,
+) {
   switch (state) {
     case "chart-mobile-series": {
       const desktop = `${root} >> role:button[Desktop]`;
@@ -123,39 +126,61 @@ async function interactWithComponentDetails(app: Awaited<ReturnType<typeof open>
       return;
     }
     case "message-scroller-opening-start": {
-      const viewport = `${root} >> id:message-scroller-viewport`;
-      const first = `${viewport} >> text:We're seeing activation dip after workspace creation. Can you help me find the likely step?`;
-      const last = `${viewport} >> text:What's the risk if we delay the invite prompt?`;
+      const viewportId = "id:message-scroller-viewport";
+      const viewport = `${root} >> ${viewportId}`;
+      const first = "text:We're seeing activation dip after workspace creation. Can you help me find the likely step?";
+      const last = "text:What's the risk if we delay the invite prompt?";
       const start = `${root} >> role:button[start]`;
       const lastAnchor = `${root} >> role:button[last-anchor]`;
-      const fullyVisible = (selector: string) => {
-        const row = app.layout(selector);
+      const rowLayout = (name: string) => app.layout(`${viewport} >> ${name}`);
+      const fullyVisible = (name: string) => {
+        const row = rowLayout(name);
         const port = app.layout(viewport);
-        return Boolean(row && port && !row.hidden && !row.clipped && row.width > 0 && row.height > 0
-          && row.y >= port.y - 0.5 && row.y + row.height <= port.y + port.height + 0.5);
+        if (!row || !port || row.hidden || row.width <= 0 || row.height <= 0
+          || row.y < port.y - 0.5 || row.y + row.height > port.y + port.height + 0.5) return false;
+        if (!androidMessageScroller) return !row.clipped;
+        const scene = app.layout(root);
+        return Boolean(scene && !scene.hidden && !scene.clipped
+          && androidDetailIsInsideClips(app, root, state, `${viewportId} >> ${name}`, scene, row));
       };
-      const outsideViewport = (selector: string) => {
-        const row = app.layout(selector);
+      const outsideViewport = (name: string) => {
+        const row = rowLayout(name);
         const port = app.layout(viewport);
         return Boolean(row && port && row.height > 0
           && (row.y + row.height <= port.y + 0.5 || row.y >= port.y + port.height - 0.5));
       };
-      const goToStart = async () => {
+      const waitForPosition = async (phase: string, predicate: () => boolean) => {
+        if (!androidMessageScroller) {
+          await app.waitUntil(predicate);
+          return;
+        }
+        try {
+          await app.waitUntil(predicate, { timeout: 3000 });
+        } catch (error) {
+          throw new Error(`Android Message Scroller ${phase}: ${error}. ${JSON.stringify({
+            viewport: app.layout(viewport), first: rowLayout(first), last: rowLayout(last),
+            startPressed: app.accessibility(start)?.pressed, lastAnchorPressed: app.accessibility(lastAnchor)?.pressed,
+          })}`);
+        }
+      };
+      const goToStart = async (phase: string) => {
+        if (androidMessageScroller) console.log(`Android Message Scroller press: ${phase}`);
         await app.press(start);
-        await app.waitUntil(() => app.accessibility(start)?.pressed === "true"
+        await waitForPosition(phase, () => app.accessibility(start)?.pressed === "true"
           && app.accessibility(lastAnchor)?.pressed === "false"
           && fullyVisible(first) && outsideViewport(last));
       };
       await app.waitFor(viewport);
-      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true");
+      await waitForPosition("initial last-anchor control", () => app.accessibility(lastAnchor)?.pressed === "true");
 
       // Select a different mode first so last-anchor is a real state change.
-      await goToStart();
+      await goToStart("first Start selection");
+      if (androidMessageScroller) console.log("Android Message Scroller press: last-anchor selection");
       await app.press(lastAnchor);
-      await app.waitUntil(() => app.accessibility(lastAnchor)?.pressed === "true"
+      await waitForPosition("last-anchor selection", () => app.accessibility(lastAnchor)?.pressed === "true"
         && app.accessibility(start)?.pressed === "false"
         && fullyVisible(last) && outsideViewport(first));
-      await goToStart();
+      await goToStart("final Start selection");
       return;
     }
     case "questionnaire-multiple-selected": {
@@ -210,6 +235,8 @@ for (const [index, fixture] of cases.entries()) {
     const standaloneSheet = fixture.state === "sheet-no-close-button-open";
     const standaloneScroll = fixture.state === "scroll-area-keyboard-scrolled";
     const touchScroll = fixture.state === "scroll-area-touch-scrolled";
+    const iosMessageScroller = fixture.platform === "ios" && fixture.state === "message-scroller-opening-start";
+    const androidMessageScroller = fixture.platform === "android" && fixture.state === "message-scroller-opening-start";
     const touchMenubar = fixture.state === "menubar-touch-open";
     const standaloneMenubar = fixture.state === "menubar-keyboard-open" || touchMenubar;
     const standaloneToast = fixture.state === "toast-visible";
@@ -225,6 +252,8 @@ for (const [index, fixture] of cases.entries()) {
     const sidebarRail = fixture.state === "sidebar-icon-rail-collapsed";
     const sidebarSheet = fixture.state === "sidebar-mobile-sheet-open";
     const responsiveDetails = navigationMenu || resizable || sidebarRail || sidebarSheet;
+    const androidResizable = fixture.platform === "android" && resizable;
+    const iosResizable = fixture.platform === "ios" && resizable;
     const desktopCanvas = sidebarRail ? sidebarRailCanvas : formCanvas;
     const accordionFixture = fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
@@ -245,6 +274,7 @@ for (const [index, fixture] of cases.entries()) {
     const searchInputState = touchCommand || ["input-group-search-submitted", "input-otp-controlled-edited",
       "combobox-filtered", "command-filtered"].includes(fixture.state);
     const iosSearch = fixture.platform === "ios" && fixture.state === "input-group-search-submitted";
+    const iosCombobox = fixture.platform === "ios" && fixture.state === "combobox-filtered";
     const formState = searchInputState || basicInput || mobileInputFocusRing || radioGroup || sliderState || ["checkbox-focused", "checkbox-unchecked", "checkbox-disabled", "input-disabled",
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
@@ -277,18 +307,28 @@ for (const [index, fixture] of cases.entries()) {
       case: fixture.name, output: fixture.output, theme: fixture.theme, phase: fixture.output.split("/").at(-2),
     } : undefined;
     if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
+    const traceFrame = fixture.platform === "android" && fixture.state === "trace-disclosure-open"
+      && traceAndroidMountStates.includes(fixture.state) ? {
+        case: fixture.name, output: fixture.output, theme: fixture.theme, phase: "actual",
+      } : undefined;
+    if (traceFrame) console.log(`Android Trace verify start ${JSON.stringify(traceFrame)}`);
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails) && !fixture.mobile
         ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(touchScroll || (fixture.motion && (!fixture.mobile || mobileSwitchMotion || mobileSheetMotion || carouselLastEdge
-        || nestedCarouselMotion || drawerCancel))
+      ...(touchScroll || androidMessageScroller || (fixture.motion && (!fixture.mobile || mobileSwitchMotion
+        || mobileSheetMotion || carouselLastEdge || nestedCarouselMotion || drawerCancel))
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
         host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
+          ...(androidMessageScroller ? { androidMessageScroller: "true" } : {}),
+          ...(iosMessageScroller ? { iosMessageScroller: "true" } : {}),
+          ...(androidResizable ? { androidResizable: "true" } : {}),
+          ...(iosCombobox ? { iosCombobox: "true" } : {}),
+          ...(iosResizable ? { iosResizable: "true" } : {}),
           ...(overlayScenario ? { scenario: overlayScenario } : {}),
           ...(standaloneSubmenu && !fixture.mobile ? { nativeSubmenuDesktop: "true" } : {}) } },
       } : {}),
@@ -351,22 +391,54 @@ for (const [index, fixture] of cases.entries()) {
         const second = `${group} >> id:resizable-panel >> nth=1`;
         await app.waitFor(divider);
         expect(app.accessibility(divider)?.value).toBe("25%");
-        const left = inside(first);
-        const right = inside(second);
+        const initial = androidResizable ? measureAndroidResizable(app, root, viewport) : null;
+        const left = initial?.left ?? inside(first);
+        const right = initial?.right ?? inside(second);
         const dx = 56;
-        await app.drag(divider, { x: dx });
+        if (androidResizable && resizableProbe) {
+          const bounds = app.layout(divider);
+          if (!bounds || bounds.hidden || bounds.width <= 0 || bounds.height <= 0) {
+            throw new Error("Android Resizable TouchProbe requires a visible separator");
+          }
+          const geometry = [viewport.x, viewport.y, viewport.width, viewport.height,
+            bounds.x, bounds.y, bounds.width, bounds.height];
+          if (!geometry.every(Number.isFinite)) throw new Error("Invalid Resizable TouchProbe coordinates");
+          const marker = geometry.map((value) => Math.round(value * 1000)).join("_");
+          await app.screenshot(`${resizableProbe.directory}/${fixture.name}-${marker}.png`);
+          const uri = `asset:/.nsh/ui-resizable-${resizableProbe.id}-${fixture.name}.txt`;
+          let status = "";
+          const deadline = Date.now() + 30000;
+          while (Date.now() < deadline) {
+            status = await fetch(uri, { cache: "no-store" }).then((response) => response.text()).catch(() => "");
+            if (status === "injected" || status === "unavailable") break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          if (status !== "injected") throw new Error("Android Resizable TouchProbe did not complete the same-pointer UP");
+        } else {
+          await app.drag(divider, { x: dx });
+        }
         await app.waitUntil(() => {
           const panel = app.layout(first);
           return !!panel && Math.abs(panel.width - left.width - dx) <= 2;
         });
         if (!fixture.mobile) await app.hover(pointerCorner);
         await app.wait(settleMs);
-        expect(Math.abs(inside(first).width - left.width - dx) <= 2).toBe(true);
-        expect(Math.abs(inside(second).width - right.width + dx) <= 2).toBe(true);
+        const dragged = initial ? measureAndroidResizable(app, root, viewport) : null;
+        expect(Math.abs((dragged?.left ?? inside(first)).width - left.width - dx) <= 2).toBe(true);
+        expect(Math.abs((dragged?.right ?? inside(second)).width - right.width + dx) <= 2).toBe(true);
         expect(app.accessibility(divider)?.value).toBe(`${Math.round(25 + dx * 100 / (left.width + right.width))}%`);
-        inside(divider);
-        inside(`${first} >> text:Sidebar`, inside(first));
-        inside(`${second} >> text:Content`, inside(second));
+        if (initial && dragged) {
+          expect(Math.abs(dragged.grip.x - initial.grip.x - dx) <= 2).toBe(true);
+          console.log(`Android Resizable verified geometry ${JSON.stringify({ case: fixture.name, initial, dragged })}`);
+        } else if (iosResizable) {
+          inside(divider);
+          const labels = measureIosResizableLabels(app, root, viewport);
+          console.log(`iOS Resizable rounded label proof ${JSON.stringify({ case: fixture.name, labels })}`);
+        } else {
+          inside(divider);
+          inside(`${first} >> text:Sidebar`, inside(first));
+          inside(`${second} >> text:Content`, inside(second));
+        }
       } else {
         const trigger = `${root} >> role:button[Toggle Sidebar]`;
         await app.waitFor(trigger);
@@ -392,10 +464,20 @@ for (const [index, fixture] of cases.entries()) {
           await app.press(trigger);
           await app.waitFor(history);
           await app.wait(settleMs);
-          const panel = inside(`${sidebar} >> id:sheet-panel`);
-          expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
-          expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
-          inside(history, panel);
+          if (fixture.platform === "android") {
+            expect(app.accessibility(trigger)?.expanded).toBe(true);
+            const modal = measureAndroidSidebarSheet(app, sidebar, viewport);
+            console.log(`Android Sidebar verified geometry ${JSON.stringify({ case: fixture.name, modal })}`);
+          } else if (fixture.platform === "ios") {
+            expect(app.accessibility(trigger)?.expanded).toBe(true);
+            const modal = measureIosSidebarSheet(app, sidebar, viewport);
+            console.log(`iOS Sidebar modal geometry ${JSON.stringify({ case: fixture.name, modal })}`);
+          } else {
+            const panel = inside(`${sidebar} >> id:sheet-panel`);
+            expect(Math.abs(panel.x - viewport.x) <= 0.5).toBe(true);
+            expect(Math.abs(panel.width - Math.min(288, viewport.width)) <= 0.5).toBe(true);
+            inside(history, panel);
+          }
         }
       }
       await app.screenshot(fixture.output);
@@ -409,8 +491,24 @@ for (const [index, fixture] of cases.entries()) {
     if (detailTargets) {
       const root = `id:visual-details-${fixture.state}-${fixture.theme}`;
       await app.waitFor(root);
+      if (fixture.platform === "windows" && fixture.theme === "light" && !fixture.motion
+        && (fixture.state === "chart-mobile-series" || fixture.state === "trace-disclosure-open")) {
+        // Give both independent launches an explicit native relayout before the fixture interaction.
+        // The captured client area still uses the regular fixture dimensions.
+        const window = app.window("main");
+        const width = (expected: number) => {
+          const state = window.state();
+          return state?.visible === true && !state.minimized && state.scaleFactor === 1
+            && state.contentBounds.size.width === expected && state.contentBounds.size.height === formCanvas.height
+            && app.layout(root)?.width === expected;
+        };
+        await app.setViewport(formCanvas.width + 2, formCanvas.height);
+        await app.waitUntil(() => width(formCanvas.width + 2));
+        await app.setViewport(formCanvas.width, formCanvas.height);
+        await app.waitUntil(() => width(formCanvas.width));
+      }
       if (Object.hasOwn(interactiveComponentDetails, fixture.state)) {
-        await interactWithComponentDetails(app, fixture.state, root);
+        await interactWithComponentDetails(app, fixture.state, root, androidMessageScroller);
       } else if (fixture.state === "attachment-upload-cancelled") {
         const uploading = `${root} >> text:design-system.zip`;
         const cancel = `${root} >> role:button[Cancel upload]`;
@@ -470,7 +568,12 @@ for (const [index, fixture] of cases.entries()) {
           && requiresAndroidDetailClipProof(fixture.state, detailTargets[index], Boolean(rounds));
         const provenClip = bounds && needsClipProof
           && androidDetailIsInsideClips(app, root, fixture.state, detailTargets[index], viewport, bounds);
-        if (!bounds || bounds.hidden || (bounds.clipped && !(rounds && (cardFrame || provenClip)))
+        const provenIosRoundoff = bounds && fixture.platform === "ios"
+          && iosDetailHasProvenRoundoff(app, root, fixture.state, detailTargets[index], viewport, bounds);
+        // Verification still requires replay of the mounted clips and original PNG.
+        const traceLeaf = traceFrame && ["id:trace-disclosure >> text:$ node --version",
+          "id:trace-disclosure >> text:v24.18.0"].includes(detailTargets[index]);
+        if (!bounds || bounds.hidden || (bounds.clipped && !provenIosRoundoff && !(rounds && (cardFrame || provenClip || traceLeaf)))
           || (needsClipProof && !provenClip) || bounds.width <= 0 || bounds.height <= 0
           || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
           || bounds.x < viewport.x - 0.5 || bounds.y < viewport.y - 0.5
@@ -580,7 +683,24 @@ for (const [index, fixture] of cases.entries()) {
         expect(app.accessibility(selectors[0])?.level).toBe(2);
       }
       if (cardFrame) console.log(`Android Card trace before frame ${JSON.stringify({ ...cardFrame, regions })}`);
-      await app.screenshot(fixture.output);
+      if (traceFrame) {
+        const trigger = `${root} >> id:trace-trigger`;
+        const disclosure = `${root} >> id:trace-disclosure`;
+        const frameReceipt = () => ({
+          ...traceFrame,
+          regions: Object.fromEntries([root, disclosure, ...selectors].map((selector) => [selector, app.layout(selector)])),
+          trigger: app.accessibility(trigger),
+        });
+        const before = frameReceipt();
+        console.log(`Android Trace verify before frame ${JSON.stringify(before)}`);
+        const bytes = await app.screenshot(traceFrame.output);
+        const saved = frameReceipt();
+        expect(JSON.stringify(saved)).toBe(JSON.stringify(before));
+        const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+        console.log(`Android Trace verify saved frame ${JSON.stringify({ ...saved, sha256 })}`);
+      } else {
+        await app.screenshot(fixture.output);
+      }
       if (cardFrame) console.log(`Android Card trace saved frame ${JSON.stringify(cardFrame)}`);
       return;
     }
@@ -1165,15 +1285,129 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitFor(scroll);
         await app.waitFor(first);
         const port = inside(scroll);
-        inside(`${first} >> text:v1.2.0-beta.7`, inside(first, port));
+        const topText = `${first} >> text:v1.2.0-beta.7`;
+        const bottomText = `${last} >> text:v1.2.0-beta.1`;
+        inside(topText, inside(first, port));
         expect(atEdge(first, "top")).toBe(true);
         expect(atEdge(last, "bottom")).toBe(false);
-        // The drag starts in the viewport center and ends inside it.
+        if (fixture.platform === "android" || fixture.platform === "ios") {
+          // Native touch moves the scroll view while the mounted test layout can retain its initial frames.
+          const ios = fixture.platform === "ios";
+          const platform = ios ? "iOS" : "Android";
+          const observer = `${scroll} >> id:scroll-area-touch-observer`;
+          const readMetrics = () => {
+            const value = app.accessibility(observer)?.value;
+            if (!value) return undefined;
+            const values = JSON.parse(value);
+            if (!Array.isArray(values) || values.length !== 3 || !values.every(Number.isFinite)) {
+              throw new Error(`Invalid ${platform} Scroll Area native metrics: ${value}`);
+            }
+            const [offset, height, content] = values;
+            return { offset, height, content };
+          };
+          await app.waitUntil(() => {
+            const measured = readMetrics();
+            return !!measured && measured.height > 0 && measured.content > measured.height;
+          }, ios ? { timeout: 5000 } : undefined);
+          const started = readMetrics();
+          if (!started || Math.abs(started.offset) > 1 || Math.abs(started.height - port.height) > 1) {
+            throw new Error(`${platform} Scroll Area did not start at the native viewport top: ${JSON.stringify(started)}`);
+          }
+          const maxOffset = started.content - started.height;
+          const geometry = (selector: string) => {
+            const row = app.layout(selector);
+            if (!row || row.hidden || row.width <= 0 || row.height <= 0
+              || ![row.x, row.y, row.width, row.height].every(Number.isFinite)) {
+              throw new Error(`Invalid ${platform} Scroll Area layout for ${selector}: ${JSON.stringify(row)}`);
+            }
+            return row;
+          };
+          const top = geometry(first);
+          const bottom = geometry(last);
+          const topLabel = geometry(topText);
+          const bottomLabel = geometry(bottomText);
+          const downSource = `${scroll} >> id:scroll-area-tag-3`;
+          const upSource = `${scroll} >> id:scroll-area-tag-5`;
+          const downAnchor = geometry(downSource);
+          const upAnchor = geometry(upSource);
+          if (Math.abs(bottom.y + bottom.height - port.y + 12 - started.content) > 1) {
+            throw new Error(`${platform} Scroll Area native content does not match the mounted tag layout`);
+          }
+          type Rect = Pick<Region, "x" | "y" | "width" | "height">;
+          const project = ({ x, y, width, height }: Rect, offset: number) =>
+            ({ x, y: y + started.offset - offset, width, height });
+          const contains = (outer: Rect, inner: Rect) =>
+            inner.x >= outer.x && inner.y >= outer.y
+              && Math.fround(inner.x + inner.width) <= Math.fround(outer.x + outer.width)
+              && Math.fround(inner.y + inner.height) <= Math.fround(outer.y + outer.height);
+          const verifyEndpoint = (offset: number, edge: "top" | "bottom") => {
+            const atTop = edge === "top";
+            const row = project(atTop ? top : bottom, offset);
+            const label = project(atTop ? topLabel : bottomLabel, offset);
+            const other = project(atTop ? bottom : top, offset);
+            const inset = atTop ? row.y - port.y : port.y + port.height - row.y - row.height;
+            if (!contains(port, row) || !contains(row, label) || contains(port, other) || Math.abs(inset - 12) > 1) {
+              throw new Error(`${platform} Scroll Area ${edge} tag or text lies outside the live scroll viewport: ${JSON.stringify({
+                offset, port, row, label, other,
+              })}`);
+            }
+            return { row, label, other, inset };
+          };
+          const dragToEdge = async (source: string, anchor: Region, startOffset: number, endOffset: number,
+            edge: "top" | "bottom") => {
+            const row = project(anchor, startOffset);
+            // Both anchors have room to travel in their respective directions.
+            const end = port.y + (edge === "bottom" ? 16 : port.height - 16);
+            const contact = { x: row.x + row.width / 2, startY: row.y + row.height / 2, endY: end };
+            const travel = contact.endY - contact.startY;
+            const minimumTravel = ios ? Math.abs(endOffset - startOffset) : 0;
+            if (!contains(port, row) || (edge === "bottom" ? -travel : travel) <= minimumTravel) {
+              throw new Error(`Invalid ${platform} Scroll Area ${edge} touch path: ${JSON.stringify({ row, port, travel })}`);
+            }
+            await app.drag(source, { y: travel });
+            await app.wait(settleMs);
+            const reached = readMetrics();
+            if (!reached || Math.abs(reached.offset - endOffset) > 1 || Math.abs(reached.offset - startOffset) <= 1
+              || Math.abs(reached.height - started.height) > 1 || Math.abs(reached.content - started.content) > 1) {
+              throw new Error(`${platform} Scroll Area did not reach the native ${edge} by touch: ${JSON.stringify({
+                startOffset, endOffset, reached, contact,
+              })}`);
+            }
+            const endpoint = verifyEndpoint(reached.offset, edge);
+            const proof = ios
+              ? { reached, travel, endpoint: endpoint.row, label: endpoint.label, inset: endpoint.inset }
+              : { startOffset, reached, contact, endpoint };
+            console.log(`${platform} Scroll Area ${edge} reached ${JSON.stringify(proof)}`);
+            return reached.offset;
+          };
+          if (!ios) verifyEndpoint(started.offset, "top");
+          const offset = await dragToEdge(downSource, downAnchor, started.offset, maxOffset, "bottom");
+          const frame = new Uint8Array(await app.screenshot(fixture.output));
+          const header = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+          if (header.byteLength < 24 || header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a
+            || header.getUint32(12) !== 0x49484452) {
+            throw new Error(`Expected the original ${platform} Scroll Area PNG`);
+          }
+          const pixelWidth = header.getUint32(16);
+          const pixelHeight = header.getUint32(20);
+          const scaleX = pixelWidth / viewport.width;
+          const scaleY = pixelHeight / viewport.height;
+          if (viewport.x !== 0 || viewport.y !== 0 || scaleX <= 0 || scaleY <= 0 || Math.abs(scaleX - scaleY) > 0.02) {
+            throw new Error(`${platform} Scroll Area PNG does not match the full native viewport: ${JSON.stringify({
+              viewport, pixelWidth, pixelHeight, scaleX, scaleY,
+            })}`);
+          }
+          console.log(`${platform} Scroll Area bottom original ${JSON.stringify({
+            output: fixture.output, viewport, scroll: port, offset, pixelWidth, pixelHeight, scaleX, scaleY,
+          })}`);
+          await dragToEdge(upSource, upAnchor, offset, 0, "top");
+          return;
+        }
         const travel = Math.floor(port.height / 2) - 16;
         await app.drag(scroll, { y: -travel });
         await app.waitUntil(() => atEdge(last, "bottom"));
         await app.wait(settleMs);
-        inside(`${last} >> text:v1.2.0-beta.1`, inside(last, inside(scroll)));
+        inside(bottomText, inside(last, inside(scroll)));
         expect(atEdge(last, "bottom")).toBe(true);
         expect(atEdge(first, "top")).toBe(false);
         await app.screenshot(fixture.output);
@@ -1729,38 +1963,86 @@ for (const [index, fixture] of cases.entries()) {
           })}`);
           return;
         }
+        const assertSelected = async () => {
+          await app.waitFor(list, { state: "gone" });
+          await app.waitUntil(() => app.accessibility(input)?.expanded === false);
+          await app.waitUntil(() => app.value(input) === "Nuxt.js");
+        };
+        if (iosCombobox) {
+          const optionText = `${result} >> text:Nuxt.js`;
+          const recordTap = (stage: "before" | "after" | "selected" | "failed") => {
+            const state = app.accessibility(input);
+            const environment = app.accessibility(root)?.label;
+            console.log(`iOS Combobox option text tap ${JSON.stringify({
+              stage, frame: fixture.output.split("/").slice(-2).join("/"),
+              environment: environment ? JSON.parse(environment) : null,
+              viewport: app.layout(root), input: app.layout(input), list: app.layout(list),
+              option: app.layout(result), text: app.layout(optionText),
+              rawValue: app.value(input), selectedValue: state?.value ?? null,
+              expanded: state?.expanded, noItems: app.shows("text:No items found."),
+            })}`);
+          };
+          try {
+            await app.wait(settleMs);
+            assertFiltered();
+            const scene = app.layout(root);
+            if (!scene || scene.hidden || scene.clipped
+              || ![scene.x, scene.y, scene.width, scene.height].every(Number.isFinite)
+              || scene.width <= 0 || scene.height <= 0) {
+              throw new Error(`Invalid iOS Combobox viewport for option tap: ${JSON.stringify(scene)}`);
+            }
+            const anchor = assertVisible(input, scene);
+            const menu = assertVisible(list, scene);
+            const option = assertVisible(result, menu);
+            const title = assertVisible(optionText, option);
+            if ([anchor, menu, option, title].some(({ x, y, width, height }) =>
+              ![x, y, width, height].every(Number.isFinite))
+              || [scene, menu].some((bounds) => option.x < bounds.x || option.y < bounds.y
+                || option.x + option.width > bounds.x + bounds.width || option.y + option.height > bounds.y + bounds.height)
+              || title.x < option.x || title.y < option.y
+              || title.x + title.width > option.x + option.width || title.y + title.height > option.y + option.height) {
+              throw new Error(`iOS Combobox option or text is not fully contained: ${JSON.stringify({ anchor, option, title, menu, scene })}`);
+            }
+            const environment = JSON.parse(app.accessibility(root)?.label ?? "null");
+            const keyboardHeight = environment?.keyboardFrame?.height;
+            const keyboardTop = scene.y + scene.height - keyboardHeight;
+            if (!Number.isFinite(keyboardHeight) || keyboardHeight <= 0 || keyboardHeight >= scene.height
+              || menu.y + menu.height > keyboardTop - 8) {
+              throw new Error(`iOS Combobox list overlaps the software keyboard: ${JSON.stringify({ menu, keyboardHeight, keyboardTop })}`);
+            }
+            // UIKit's caret blinks independently of the settled component.
+            // Keep the full native samples and compare one fully visible phase.
+            for (const [index, delay] of iosComboboxCaretDelays.entries()) {
+              if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+              assertFiltered();
+              await app.screenshot(fixture.output.replace(/\.png$/, `-caret-${index}.png`));
+            }
+            assertFiltered();
+            expect(app.accessibility(input)?.value ?? null).toBe(null);
+            recordTap("before");
+            // The native driver uses the displayed text's UIKit bounds within its pressable row.
+            await app.press(optionText);
+            recordTap("after");
+            await app.waitUntil(() => app.accessibility(input)?.value === "Nuxt.js");
+            await assertSelected();
+            expect(app.accessibility(input)?.value).toBe("Nuxt.js");
+            recordTap("selected");
+          } catch (error) {
+            try {
+              recordTap("failed");
+            } catch (traceError) {
+              console.warn(`iOS Combobox failure receipt unavailable: ${String(traceError)}`);
+            }
+            await diagnosticFrame("ios-combobox-text-tap-failed");
+            throw error;
+          }
+          return;
+        }
         await screenshot(input, list, result);
         assertFiltered();
-        if (fixture.platform === "ios") {
-          const scene = app.layout(root);
-          if (!scene || scene.hidden || scene.clipped
-            || ![scene.x, scene.y, scene.width, scene.height].every(Number.isFinite)
-            || scene.width <= 0 || scene.height <= 0) {
-            throw new Error(`Invalid iOS Combobox viewport for option tap: ${JSON.stringify(scene)}`);
-          }
-          const anchor = assertVisible(input, scene);
-          const menu = assertVisible(list, scene);
-          const option = assertVisible(result, menu);
-          if ([anchor, menu, option].some(({ x, y, width, height }) =>
-            ![x, y, width, height].every(Number.isFinite))
-            || [scene, menu].some((bounds) => option.x < bounds.x || option.y < bounds.y
-              || option.x + option.width > bounds.x + bounds.width || option.y + option.height > bounds.y + bounds.height)) {
-            throw new Error(`iOS Combobox option is not fully contained: ${JSON.stringify({ anchor, option, menu, scene })}`);
-          }
-          // UIKit hit-tests the window point instead of requiring the row's native view.
-          const position = {
-            x: option.x + option.width / 2 - anchor.x,
-            y: option.y + option.height / 2 - anchor.y,
-          };
-          await app.press(input, { position });
-        } else if (fixture.mobile) {
-          await app.press(result);
-        } else {
-          await app.keyboard.press("enter");
-        }
-        await app.waitFor(list, { state: "gone" });
-        await app.waitUntil(() => app.accessibility(input)?.expanded === false);
-        await app.waitUntil(() => app.value(input) === "Nuxt.js");
+        if (fixture.mobile) await app.press(result);
+        else await app.keyboard.press("enter");
+        await assertSelected();
         return;
       }
       if (fixture.state === "command-filtered" || touchCommand) {

@@ -89,3 +89,49 @@ test("a Trace f32 signature cannot bypass the unmeasured Collapsible reveal clip
     [`${code} >> text:$ node --version`]: text,
   }), root, state, target, viewport, text), false);
 });
+
+test("Android Message Scroller proves the archived Start row inside the viewport and the rounded card", () => {
+  const state = "message-scroller-opening-start";
+  const card = `${root} >> id:message-scroller-opening-card`;
+  const port = `${card} >> id:message-scroller-viewport`;
+  const name = "text:First message";
+  const target = `id:message-scroller-viewport >> ${name}`;
+  const row = rect(115.047607421875, 310.09521484375, 250.2857208251953, 60.57143020629883, true);
+  const frame = rect(17.14285659790039, 283.4285583496094, 377.1428527832031, 339.80950927734375, true);
+  // The original receipt records the viewport and text bounds. Model a
+  // containing shell here. The native test measures the actual shell itself.
+  const boxes = { [card]: rect(16, 240, 379.5, 430), [port]: frame, [`${port} >> ${name}`]: row };
+  const proof = (bounds = row) => androidDetailIsInsideClips(appWith(boxes), root, state, target, viewport, bounds);
+  assert(rounds(row));
+  assert(rounds(frame));
+  assert(proof());
+  assert(requiresAndroidDetailClipProof(state, "id:message-scroller-viewport", true));
+  assert(androidDetailIsInsideClips(appWith(boxes), root, state, "id:message-scroller-viewport", viewport, frame));
+
+  // A flag is accepted only with the real ancestor chain and matching leaf,
+  // never for an actually cropped, hidden, or different message.
+  const nameKey = `${port} >> ${name}`;
+  for (const invalid of [{ ...row, hidden: true }, { ...row, y: 270 }, { ...row, height: 430 },
+    { ...row, width: 310 }, rect(120, 320, 250, 60, true)]) {
+    boxes[nameKey] = invalid;
+    assert.equal(proof(invalid), false);
+  }
+  boxes[nameKey] = { ...row, x: row.x + 1 };
+  assert.equal(proof(), false);
+  boxes[nameKey] = row;
+  delete boxes[card];
+  assert.equal(proof(), false);
+});
+
+test("Android Message Scroller rejects a clipped row in a round corner even inside both bounding boxes", () => {
+  const state = "message-scroller-opening-start";
+  const card = `${root} >> id:message-scroller-opening-card`;
+  const port = `${card} >> id:message-scroller-viewport`;
+  const name = "text:Corner row";
+  const frame = rect(16, 240, 379.5, 300);
+  const corner = rect(16.01, 240.01, 30.3, 30.3, true);
+  const target = `id:message-scroller-viewport >> ${name}`;
+  const boxes = { [card]: rect(16, 240, 379.5, 430), [port]: frame, [`${port} >> ${name}`]: corner };
+  assert(rounds(corner));
+  assert.equal(androidDetailIsInsideClips(appWith(boxes), root, state, target, viewport, corner), false);
+});
