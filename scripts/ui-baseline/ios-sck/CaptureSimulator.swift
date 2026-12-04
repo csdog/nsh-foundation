@@ -312,6 +312,10 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         for sample in samples {
             var row = sample.row
             if let frame = sample.pixels {
+                // The first complete frame already passed full byte parity before bootstrap.
+                if archivedFrames > 0, let display {
+                    try require(display.matchesAlpha(frame), "Original display frame changed the admitted window alpha")
+                }
                 row["raw_offset"] = archivedBytes
                 row["raw_length"] = frame.count
                 row["raw_sha256"] = digest(frame)
@@ -383,8 +387,6 @@ final class OriginalFrames: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                                 "Original display frame does not retain the full native output geometry")
                     if archivedFrames == 0 {
                         try require(original == display.reference, "First display frame differs from the admitted BGRA stills")
-                    } else {
-                        try require(display.matchesAlpha(original), "Original display frame changed the admitted window alpha")
                     }
                 }
                 frame = original
