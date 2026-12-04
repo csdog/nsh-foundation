@@ -160,8 +160,11 @@ def verify_identity(folder, manifest, udid, window_id, owner_pid, nonce):
 def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, guest_receipt=None):
     require(re.fullmatch("[0-9a-f]{8}", nonce), "An eight-digit lowercase nonce is required")
     manifest = json.loads((folder / "capture.json").read_bytes())
+    guest_payload = None
     if manifest.get("ownership") == "warm-stock":
-        require(guest_receipt is not None, "Warm stock calibration requires the original guest callback receipt")
+        from warm_stock import warm_guest_callbacks
+
+        guest_payload = warm_guest_callbacks(folder, nonce, guest_receipt)
     verify_identity(folder, manifest, udid, window_id, owner_pid, nonce)
     anchor = folder / "guest-anchor.png"
     require(0 < anchor.stat().st_size <= 64 * 1024 * 1024, "Guest anchor size is outside its budget")
@@ -266,9 +269,10 @@ def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, g
         "all_complete_frames": [[ordinal, index, str(pts), str(display)] for ordinal, index, pts, display in decoded],
         "consecutive_interval": [best[0][0], best[-1][0]],
     }
-    if guest_receipt is not None:
-        payload = guest_receipt.read_bytes()
-        guest_timing = json.loads(payload)
+    if guest_payload is None and guest_receipt is not None:
+        guest_payload = guest_receipt.read_bytes()
+    if guest_payload is not None:
+        guest_timing = json.loads(guest_payload)
         callbacks = guest_timing["callbacks"]
         require(guest_timing["run"] == nonce and guest_timing["frameCount"] == 32
                 and [row["frame"] for row in callbacks] == list(range(1, 33)), "Guest callback receipt does not match")
@@ -276,7 +280,7 @@ def verify(folder, guest_grid, window_grid, udid, window_id, owner_pid, nonce, g
         require(all(isfinite(t) and 0 <= t <= row["observed_ms"] and isfinite(row["observed_ms"])
                     for t, row in zip(times, callbacks)) and all(a < b for a, b in zip(times, times[1:])),
                 "Guest callbacks are unordered")
-        proof["guest_callback_receipt"] = {"sha256": sha256(payload).hexdigest(),
+        proof["guest_callback_receipt"] = {"sha256": sha256(guest_payload).hexdigest(),
                                            "largest_gap_ms": max(b - a for a, b in zip(times, times[1:]))}
     return proof
 

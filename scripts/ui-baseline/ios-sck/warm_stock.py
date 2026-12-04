@@ -13,7 +13,7 @@ import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 
-from calibrate import (GUEST_BUNDLE, build_guest, capture, command, install_guest, launch_guest,
+from calibrate import (GUEST_BUNDLE, GUEST_RECEIPT, build_guest, capture, command, install_guest, launch_guest,
                        read_bounded_file, require, run_calibration, simctl, write_json)
 from preflight import inspect
 from verify_calibration import DEVICE, DEVICE_TYPE, RUNTIME, SHUTDOWN, UUID_NAME, device_state
@@ -179,6 +179,21 @@ def scoped_uninstall(budget, folder, info, bundle, documents, fingerprint):
             "The exact calibration app is still installed")
     write_json(folder / "cleanup-receipt.json", {"uuid": udid, "bundle": bundle, "status": "uninstalled",
                                                "installed_bundle": str(path), **fingerprint})
+
+
+def warm_guest_callbacks(folder, nonce, supplied_path=None):
+    root = folder.parent
+    expected = root / GUEST_RECEIPT
+    require(supplied_path is None or os.path.abspath(supplied_path) == os.path.abspath(expected),
+            "Warm stock calibration requires the canonical archived guest callback receipt")
+    payload = original(root, GUEST_RECEIPT, 16_384)
+    if os.path.lexists(root / "calibration-proof.json"):
+        proof = json.loads(original(root, "calibration-proof.json"))
+        callback = proof.get("guest_callback_receipt") if isinstance(proof, dict) else None
+        require(isinstance(callback, dict) and proof.get("status") == "calibration-only" and proof.get("nonce") == nonce
+                and callback.get("sha256") == sha256(payload).hexdigest(),
+                "The archived guest callback receipt does not match the recorded calibration proof")
+    return payload
 
 
 def verify_warm_capture(folder, manifest):

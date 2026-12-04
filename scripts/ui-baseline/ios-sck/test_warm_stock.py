@@ -9,10 +9,11 @@ from threading import Event
 import unittest
 from unittest.mock import patch
 
-from calibrate import GUEST_BUNDLE, RunBudget
+from calibrate import GUEST_BUNDLE, GUEST_RECEIPT, RunBudget
 from verify_calibration import verify
 from warm_stock import (CANONICAL, DEVICE, DEVICE_TYPE, GUI_BEFORE, RUNTIME, SELECTED, VERDICT,
-                        adopt_stock, primary_proof, scoped_uninstall, stock_window, verify_warm_capture)
+                        adopt_stock, primary_proof, scoped_uninstall, stock_window, verify_warm_capture,
+                        warm_guest_callbacks)
 
 
 UDID = "FD02B600-5405-4EAA-A0CC-D4380BE71419"
@@ -266,12 +267,43 @@ class WarmStock(unittest.TestCase):
                     scoped_uninstall(budget, folder, info, BUNDLE, None, FINGERPRINT)
                 command.assert_not_called()
 
-    def test_offline_warm_proof_requires_native_guest_callbacks(self):
+    def test_offline_warm_proof_rejects_missing_or_external_guest_callbacks(self):
         with TemporaryDirectory() as directory:
-            folder = Path(directory)
+            archive = Path(directory)
+            folder = archive / "original"
+            folder.mkdir()
             write_json(folder / "capture.json", {"ownership": "warm-stock"})
-            with self.assertRaisesRegex(ValueError, "original guest callback receipt"):
-                verify(folder, (0, 0, 0, 0), (0, 0, 0, 0), UDID, 27, 2616, "123456ab")
+            external = archive / "external.json"
+            write_json(external, {"run": "123456ab", "frameCount": 32, "callbacks": [
+                {"frame": i, "callback_ms": 16 * i, "observed_ms": 16 * i + 1} for i in range(1, 33)
+            ]})
+            inputs = (folder, (0, 0, 0, 0), (0, 0, 0, 0), UDID, 27, 2616, "123456ab")
+            with self.assertRaisesRegex(RuntimeError, "canonical archived guest callback receipt"):
+                verify(*inputs, external)
+            with self.assertRaisesRegex(RuntimeError, "guest-callbacks.json"):
+                verify(*inputs)
+            expected = archive / GUEST_RECEIPT
+            expected.symlink_to(external)
+            with self.assertRaises(OSError):
+                verify(*inputs, expected)
+
+    def test_warm_guest_callback_hash_must_match_the_archived_proof(self):
+        with TemporaryDirectory() as directory:
+            archive = Path(directory)
+            folder = archive / "original"
+            folder.mkdir()
+            expected = archive / GUEST_RECEIPT
+            payload = b'{"run":"123456ab"}'
+            expected.write_bytes(payload)
+            self.assertEqual(warm_guest_callbacks(folder, "123456ab", expected), payload)
+            write_json(archive / "calibration-proof.json", {
+                "status": "calibration-only", "nonce": "123456ab",
+                "guest_callback_receipt": {"sha256": sha256(payload).hexdigest()},
+            })
+            self.assertEqual(warm_guest_callbacks(folder, "123456ab"), payload)
+            expected.write_bytes(payload + b" ")
+            with self.assertRaisesRegex(RuntimeError, "recorded calibration proof"):
+                warm_guest_callbacks(folder, "123456ab")
 
 
 if __name__ == "__main__":
