@@ -32,6 +32,10 @@ on:
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
         type: string
+      warm_windows_dd:
+        description: Add the owned Sheet DD timing probe after the targeted Windows verify
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,6 +48,7 @@ jobs:
   shadcn-form-reference:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      && !inputs.warm_windows_dd && github.ref != 'refs/heads/baseline-windows-p5-postpublication-dd-timing'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -97,7 +102,8 @@ jobs:
           retention-days: 7
 
   shadcn-submenu-reference:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review' && inputs.case == 'shadcn-submenu-reference'
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      && !inputs.warm_windows_dd && github.ref != 'refs/heads/baseline-windows-p5-postpublication-dd-timing' && inputs.case == 'shadcn-submenu-reference'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -128,6 +134,7 @@ jobs:
   plan:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+      && (github.event_name != 'workflow_dispatch' || (!inputs.warm_windows_dd && github.ref != 'refs/heads/baseline-windows-p5-postpublication-dd-timing'))
       && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
@@ -193,6 +200,20 @@ jobs:
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
       artifact_suffix: ${{ matrix.suffix }}
+
+  windows-postpublication-dd:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && (inputs.warm_windows_dd || github.ref == 'refs/heads/baseline-windows-p5-postpublication-dd-timing')
+    uses: ./.github/workflows/capture-ui-baselines.yml
+    with:
+      source_sha: '973e89a2c5cf663667f51f9b8f6dea065a4a08d5'
+      baseline_revision: 'f8ae856f9215bd02ba9e4115f83e674db2ccdb0b'
+      platform: windows
+      mode: verify
+      case: chart-mobile-series,trace-disclosure-open
+      artifact_name: windows-ui-report-p5-postpublication
+      warm_windows_dd: true
 
   prepare-publication:
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
