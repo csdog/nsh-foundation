@@ -25,6 +25,9 @@ on:
         type: string
       artifact_name:
         type: string
+      warm_ios_sck:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,8 +41,42 @@ jobs:
   baseline:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
-    timeout-minutes: ${{ inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
+    timeout-minutes: ${{ inputs.warm_ios_sck && 60 || inputs.platform == 'windows' && 75 || (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
+      - name: Guard the exact published iOS verification dispatch
+        id: ios-sck-scope
+        if: inputs.warm_ios_sck
+        shell: bash
+        env:
+          DISPATCH_PLATFORM: ${{ github.event.inputs.platform }}
+          DISPATCH_MODE: ${{ github.event.inputs.mode }}
+          DISPATCH_DEVICE: ${{ github.event.inputs.device }}
+          DISPATCH_CASE: ${{ github.event.inputs.case }}
+          DISPATCH_COMPONENT: ${{ github.event.inputs.component }}
+          DISPATCH_BASELINE: ${{ github.event.inputs.baseline_revision }}
+          CAPTURE_PLATFORM: ${{ inputs.platform }}
+          CAPTURE_MODE: ${{ inputs.mode }}
+          CAPTURE_DEVICE: ${{ inputs.device }}
+          CAPTURE_CASE: ${{ inputs.case }}
+          CAPTURE_COMPONENT: ${{ inputs.component }}
+          SOURCE: ${{ inputs.source_sha }}
+          APPROVED: ${{ inputs.baseline_revision }}
+        run: |
+          ref=refs/heads/diagnostic-ios-sck-stock-warm
+          exact_cases=chart-mobile-series,combobox-filtered,context-menu-touch-open,direction-arabic-rtl,hover-card-touch-open,menubar-touch-open,message-scroller-opening-start,navigation-menu-getting-started-open,resizable-handle-dragged,scroll-area-touch-scrolled,sidebar-mobile-sheet-open,table-footer-initial
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch &&
+             "$GITHUB_REPOSITORY" == csdog/nsh-foundation && "$GITHUB_REF" == "$ref" &&
+             "$GITHUB_WORKFLOW_REF" == "csdog/nsh-foundation/.github/workflows/ui-baseline.yml@$ref" &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ &&
+             "$DISPATCH_PLATFORM" == ios && "$DISPATCH_MODE" == verify &&
+             "$DISPATCH_DEVICE" == "iPhone 16 Pro Max" && "$DISPATCH_CASE" == "$exact_cases" &&
+             -z "$DISPATCH_COMPONENT" && -z "$CAPTURE_COMPONENT" &&
+             "$CAPTURE_PLATFORM" == ios && "$CAPTURE_MODE" == verify &&
+             "$CAPTURE_DEVICE" == "$DISPATCH_DEVICE" && "$CAPTURE_CASE" == "$exact_cases" &&
+             "$SOURCE" =~ ^[0-9a-f]{40}$ && "$SOURCE" == 973e89a2c5cf663667f51f9b8f6dea065a4a08d5 &&
+             "$APPROVED" =~ ^[0-9a-f]{40}$ && "$APPROVED" == f8ae856f9215bd02ba9e4115f83e674db2ccdb0b &&
+             "$DISPATCH_BASELINE" == "$APPROVED" ]]
+          printf 'started_at=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Validate the Android Drawer diagnostic dispatch
         if: inputs.case == 'drawer-cancel-redraw-probe' || inputs.case == 'drawer-cancel-standalone-probe'
         shell: bash
@@ -122,6 +159,17 @@ jobs:
           ref: ${{ env.BASELINE_SHA }}
           path: baselines
           persist-credentials: false
+      - name: Confirm the published source and baseline trees
+        if: inputs.warm_ios_sck
+        shell: bash
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+          APPROVED: ${{ inputs.baseline_revision }}
+        run: |
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = ae70d2ffa9d9f5d3d27eaaa58d9171b0713bf839
+          test "$(git -C baselines rev-parse HEAD)" = "$APPROVED"
+          test "$(git -C baselines rev-parse 'HEAD^{tree}')" = 09d086a76ef935845812c40ff171e2a51a90f874
       - name: Check out the pinned public shadcn references
         if: inputs.mode != 'visual-fixture'
         shell: bash
@@ -311,9 +359,147 @@ jobs:
           else
             "${command[@]}"
           fi
+      - name: Bind an exact stock iPhone for the optional calibration
+        id: ios-sck-binding
+        if: inputs.warm_ios_sck
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          mkdir -p source/target/ui-baseline/ios
+          cat > "$RUNNER_TEMP/ios-sck-stock-binding.py" <<'PY'
+          import datetime
+          import json
+          import os
+          from pathlib import Path
+          import plistlib
+          import re
+          import stat
+          import sys
+
+          DEVICE = "iPhone 16 Pro Max"
+          TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
+          RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
+          UUID = re.compile(r"[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}")
+          ROOT = Path.home().resolve() / "Library/Developer/CoreSimulator/Devices"
+
+          def properties(path):
+              if not UUID.fullmatch(path.name) or path.resolve(strict=True) != path or not path.is_dir():
+                  raise ValueError(f"Unproved simulator directory: {path}")
+              with os.fdopen(os.open(path / "device.plist", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+                  metadata = os.fstat(f.fileno())
+                  if not stat.S_ISREG(metadata.st_mode) or not 0 < metadata.st_size <= 65536:
+                      raise ValueError("Expected a bounded, regular device.plist")
+                  contents = f.read(65537)
+                  if len(contents) != metadata.st_size:
+                      raise ValueError("device.plist changed during its read")
+              data = plistlib.loads(contents)
+              return data, contents
+
+          def receipt(path, props):
+              home = path / "data"
+              if (props["UDID"], props["name"], props["deviceType"], props["runtime"], props["isDeleted"]) != (
+                  path.name, DEVICE, TYPE, RUNTIME, False
+              ) or home.resolve(strict=True) != home or not home.is_dir():
+                  raise ValueError("Device UUID, type, runtime or data path changed")
+              booted = props.get("lastBootedAt")
+              if type(props["state"]) is not int or props["state"] not in (1, 3):
+                  raise ValueError("Require a settled CoreSimulator state")
+              if props["state"] == 3 and not isinstance(booted, datetime.datetime):
+                  raise ValueError("Booted device is missing its CoreSimulator boot identity")
+              return {"uuid": path.name, "device": DEVICE, "runtime": RUNTIME, "state": props["state"],
+                      "home": str(home), "last_booted_at": booted.isoformat() if booted else None}
+
+          stage, previous, output = sys.argv[1:]
+          if stage not in ("select", "canonical"):
+              raise ValueError("Unknown device proof stage")
+          if ROOT.resolve(strict=True) != ROOT:
+              raise ValueError("Expected the canonical account-owned device set")
+          if stage == "select":
+              matches = []
+              for path in sorted(ROOT.iterdir()):
+                  if UUID.fullmatch(path.name):
+                      try:
+                          props, raw = properties(path)
+                      except FileNotFoundError:
+                          continue
+                      if (props.get("name"), props.get("deviceType"), props.get("runtime")) == (DEVICE, TYPE, RUNTIME):
+                          matches.append((path, props, raw))
+              if len(matches) != 1:
+                  raise ValueError("Require one preexisting iPhone 16 Pro Max in iOS 26.2")
+              path, props, raw = matches[0]
+              data = receipt(path, props)
+          else:
+              prior = json.loads(Path(previous).read_bytes())
+              if not UUID.fullmatch(prior["uuid"]):
+                  raise ValueError("The device receipt does not name a canonical UUID")
+              path = ROOT / prior["uuid"]
+              props, raw = properties(path)
+              data = receipt(path, props)
+              if data["state"] != 3:
+                  raise ValueError("The selected device is no longer booted")
+              if (prior["state"] != 1 or data["home"] != prior["home"] or data["uuid"] != prior["uuid"]
+                      or (prior["last_booted_at"] is not None and data["last_booted_at"] <= prior["last_booted_at"])):
+                  raise ValueError("The canonical job did not prove a fresh boot of the selected stock UUID")
+          output = Path(output)
+          with output.open("x") as f:
+              json.dump(data, f, sort_keys=True)
+              f.write("\n")
+          with output.with_suffix(".plist").open("xb") as f:
+              f.write(raw)
+          print(data["uuid"])
+          PY
+          uuid="$(python -B "$RUNNER_TEMP/ios-sck-stock-binding.py" select none \
+            source/target/ui-baseline/ios/workflow-device-selected.json)"
+          [[ "$uuid" =~ ^[A-F0-9]{8}(-[A-F0-9]{4}){3}-[A-F0-9]{12}$ ]]
+          printf 'uuid=%s\n' "$uuid" >> "$GITHUB_OUTPUT"
+      - name: Check out only the reviewed iOS recorder
+        id: ios-sck-source
+        if: inputs.warm_ios_sck
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation
+          ref: a8ba24a7b12e4e64a75b6863785449ad64d7fa50
+          path: ios-sck-diagnostic
+          persist-credentials: false
+      - name: Record a clean desktop before the canonical native test
+        id: ios-sck-desktop
+        if: inputs.warm_ios_sck && steps.ios-sck-binding.outcome == 'success' && steps.ios-sck-source.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          test "$(git -C ios-sck-diagnostic rev-parse HEAD)" = a8ba24a7b12e4e64a75b6863785449ad64d7fa50
+          test "$(git -C ios-sck-diagnostic rev-parse 'HEAD^{tree}')" = 0eeb9e8926e8630dd023927c81f5a76021bc6037
+          selected=source/target/ui-baseline/ios/workflow-device-selected.json
+          python -B -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["state"] == 1 else 1)' "$selected"
+          scratch="$(mktemp -d "$RUNNER_TEMP/ios-sck-preflight.XXXXXX")"
+          trap 'rm -r "$scratch"' EXIT
+          arch="$(uname -m)"
+          [[ "$arch" == arm64 || "$arch" == x86_64 ]]
+          /usr/bin/xcrun swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos15.0" \
+            ios-sck-diagnostic/scripts/ui-baseline/ios-sck/CaptureSimulator.swift -o "$scratch/recorder" \
+            -framework AppKit -framework CoreGraphics -framework CoreMedia -framework CoreVideo \
+            -framework CryptoKit -framework ScreenCaptureKit
+          "$scratch/recorder" --simulator-windows > "$scratch/inventory.json"
+          python -B - "$scratch/inventory.json" source/target/ui-baseline/ios/workflow-simulator-windows-before.json <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          observed, preserved = map(Path, sys.argv[1:])
+          data = observed.read_bytes()
+          if json.loads(data) != {"applications": [], "windows": []}:
+              raise ValueError("The primary job did not begin with an empty Simulator desktop")
+          with preserved.open("xb") as original:
+              original.write(data)
+          PY
       - name: Capture and compare screenshots
         id: screenshots
         if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
+        timeout-minutes: ${{ inputs.platform == 'windows' && 75 || 45 }}
         shell: bash
         working-directory: source
         env:
@@ -321,7 +507,7 @@ jobs:
           BASELINE_MODE: ${{ inputs.mode }}
           BASELINE_CASE: ${{ inputs.case }}
           BASELINE_COMPONENT: ${{ inputs.component }}
-          BASELINE_DEVICE: ${{ inputs.device }}
+          BASELINE_DEVICE: ${{ inputs.warm_ios_sck && steps.ios-sck-binding.outcome == 'success' && steps.ios-sck-binding.outputs.uuid || inputs.device }}
         run: |
           args=("$BASELINE_MODE" --platform "$BASELINE_PLATFORM" --baselines ../baselines --baseline-revision "$BASELINE_SHA")
           if [[ "$BASELINE_PLATFORM" == android && ("$BASELINE_MODE" == review || "$BASELINE_MODE" == verify) ]]; then
@@ -546,10 +732,114 @@ jobs:
               ;;
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
+      - name: Record the exact canonical iOS verdict
+        id: ios-sck-verdict
+        if: inputs.warm_ios_sck && steps.screenshots.outcome == 'success'
+        shell: bash
+        working-directory: source
+        env:
+          EXACT_CASES: ${{ inputs.case }}
+          RENDERER_DEVICE: ${{ steps.ios-sck-binding.outcome == 'success' && steps.ios-sck-binding.outputs.uuid || inputs.device }}
+          SELECTED_UUID: ${{ steps.ios-sck-binding.outcome == 'success' && steps.ios-sck-binding.outputs.uuid || '' }}
+          SOURCE: ${{ inputs.source_sha }}
+          APPROVED: ${{ inputs.baseline_revision }}
+        run: |
+          python -B - target/ui-baseline/ios <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import sys
+          from xml.etree import ElementTree
+
+          root = Path(sys.argv[1])
+          raw = (root / "result.json").read_bytes()
+          report = json.loads(raw)
+          run = report["run"]
+          cases = os.environ["EXACT_CASES"].split(",")
+          names = {f"{case}-phone-{theme}" for case in cases for theme in ("light", "dark")}
+          rows = report["cases"]
+          if (len(cases) != 12 or len(names) != 24 or len(rows) != 24 or {row["name"] for row in rows} != names
+                  or any(row["status"] != "passed" for row in rows)
+                  or report["issues"] or report["counts"] != {"passed": 24}
+                  or (run["platform"], run["mode"], run["checkout"], run["baseline"])
+                  != ("ios", "verify", os.environ["SOURCE"], os.environ["APPROVED"])
+                  or not run["renderer"].endswith(" · " + os.environ["RENDERER_DEVICE"])):
+              raise ValueError("The published iOS gate did not verify exactly its 24 original checkpoints")
+          for name in names:
+              for stage in ("actual", "expected"):
+                  item = root / stage / f"{name}.png"
+                  if item.is_symlink() or not item.is_file() or not item.stat().st_size:
+                      raise ValueError("A canonical native image is missing")
+          xml = ElementTree.parse(root / "native-interactions-actual.xml").getroot()
+          suites = xml.findall("./testsuite")
+          tests = xml.findall("./testsuite/testcase")
+          counters = {"tests": "24", "failures": "0", "errors": "0", "skipped": "0"}
+          if (xml.tag != "testsuites" or len(suites) != 1
+                  or any(record.get(key) != value for record in (xml, *suites) for key, value in counters.items())
+                  or len(tests) != 24 or {test.get("name") for test in tests} != names or any(list(test) for test in tests)):
+              raise ValueError("The original native report does not prove all 24 exact passing checkpoints")
+          proof = {"source": run["checkout"], "baseline": run["baseline"], "uuid": os.environ["SELECTED_UUID"],
+                   "run_id": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                   "workflow_sha": os.environ["GITHUB_WORKFLOW_SHA"], "job": os.environ["GITHUB_JOB"],
+                   "runner_name": os.environ["RUNNER_NAME"],
+                   "result_sha256": hashlib.sha256(raw).hexdigest(), "passed": 24}
+          with (root / "workflow-canonical-verdict.json").open("x") as verdict:
+              json.dump(proof, verdict, indent=2)
+              verdict.write("\n")
+          PY
+      - name: Preserve the selected iPhone's fresh boot proof
+        id: ios-sck-boot
+        if: inputs.warm_ios_sck && steps.ios-sck-verdict.outcome == 'success' && steps.ios-sck-desktop.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        working-directory: source
+        run: |
+          out=target/ui-baseline/ios
+          python -B "$RUNNER_TEMP/ios-sck-stock-binding.py" canonical "$out/workflow-device-selected.json" \
+            "$out/workflow-device-canonical.json"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged') || steps.screenshots.outputs.resizable_touch == 'true') }}
+        id: canonical-ui-report
+        if: ${{ !cancelled() && (inputs.warm_ios_sck || failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged') || steps.screenshots.outputs.resizable_touch == 'true') }}
         with:
-          name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
+          name: ${{ inputs.warm_ios_sck && 'ios-p5-canonical-verify' || inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}
           path: source/target/${{ inputs.mode == 'visual-fixture' && 'ui-visual-fixture' || inputs.mode == 'motion' && 'ui-motion' || 'ui-baseline' }}/${{ inputs.platform }}/
+          if-no-files-found: ${{ inputs.warm_ios_sck && steps.ios-sck-verdict.outcome == 'success' && 'error' || 'ignore' }}
+          retention-days: 7
+      - name: Optionally calibrate the already-visible stock iPhone after canonical upload
+        id: ios-sck-calibration
+        if: inputs.warm_ios_sck && steps.ios-sck-verdict.outcome == 'success' && steps.ios-sck-boot.outcome == 'success' && steps.canonical-ui-report.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 9
+        shell: bash
+        env:
+          STARTED_AT: ${{ steps.ios-sck-scope.outputs.started_at }}
+          SOURCE: ${{ inputs.source_sha }}
+          APPROVED: ${{ inputs.baseline_revision }}
+          ARTIFACT_ID: ${{ steps.canonical-ui-report.outputs.artifact-id }}
+          ARTIFACT_SHA: ${{ steps.canonical-ui-report.outputs.artifact-digest }}
+        run: |
+          out="$RUNNER_TEMP/ios-sck-optional"
+          mkdir "$out"
+          {
+            now="$(date +%s)"
+            if [[ ! "$STARTED_AT" =~ ^[0-9]+$ ]] || (( now < STARTED_AT || now - STARTED_AT >= 46 * 60 )); then
+              echo 'Skipping calibration to reserve the completed canonical job.'
+              exit 0
+            fi
+            test "$(git -C ios-sck-diagnostic rev-parse HEAD)" = a8ba24a7b12e4e64a75b6863785449ad64d7fa50
+            test "$(git -C ios-sck-diagnostic rev-parse 'HEAD^{tree}')" = 0eeb9e8926e8630dd023927c81f5a76021bc6037
+            python -B ios-sck-diagnostic/scripts/ui-baseline/ios-sck/warm_stock.py \
+              --canonical source/target/ui-baseline/ios --source "$SOURCE" --baseline "$APPROVED" \
+              --artifact-id "$ARTIFACT_ID" --artifact-sha256 "${ARTIFACT_SHA#sha256:}" --output "$out/run"
+          } > "$out/calibration.log" 2>&1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.warm_ios_sck && steps.ios-sck-calibration.outcome != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          name: ios-sck-stock-diagnostic-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-sck-optional/
           if-no-files-found: ignore
           retention-days: 7
