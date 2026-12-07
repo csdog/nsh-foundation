@@ -1,7 +1,7 @@
 //! Rhea edge-aligned modal panels built on Native Shell's dialog host.
 
 use nsh_base::{dialog, theme};
-use nsh_core::{element::LayoutDirection, keymap::When, prelude::*};
+use nsh_core::{element::LayoutDirection, keymap::When, platform::Os, prelude::*};
 
 use crate::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -268,6 +268,8 @@ impl SheetContent {
         let offset = animated_value(hidden_offset);
         let panel_fade = animated_value(0.0);
         let overlay_fade = animated_value(0.0);
+        let start_after_layout = os() == Os::Android;
+        let ready = signal(!start_after_layout);
         let pending_exit = stored(None::<Spawned<()>>);
         effect(move || {
             if let Some(task) = pending_exit.replace(None) {
@@ -280,6 +282,12 @@ impl SheetContent {
                 offset.set(translation);
                 panel_fade.set(opacity);
                 overlay_fade.set(opacity);
+                if !open {
+                    mounted.set(false);
+                }
+                return;
+            }
+            if !ready.get() {
                 if !open {
                     mounted.set(false);
                 }
@@ -382,6 +390,13 @@ impl SheetContent {
             .on_layout(move |_: &Bounds<Points>| {
                 if !placed.replace(true) && sheet.open.get_untracked() {
                     panel_ref.focus();
+                    if start_after_layout {
+                        // Let Android apply the initial hidden pose before starting the animation.
+                        spawn(async move {
+                            next_frame().await;
+                            ready.set(true);
+                        });
+                    }
                 }
             })
             .bind_opacity(&panel_fade)
