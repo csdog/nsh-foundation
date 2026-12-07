@@ -178,6 +178,62 @@ impl Field {
         }
     }
 
+    /// The picker follows the reference presentation. The packed preset
+    /// indexes still follow `options`.
+    pub fn picker_groups(self) -> &'static [(&'static str, &'static [&'static str])] {
+        const FONTS: &[(&str, &[&str])] = &[
+            (
+                "Sans Serif",
+                &[
+                    "geist",
+                    "inter",
+                    "noto-sans",
+                    "nunito-sans",
+                    "figtree",
+                    "roboto",
+                    "raleway",
+                    "dm-sans",
+                    "public-sans",
+                    "outfit",
+                    "oxanium",
+                    "manrope",
+                    "space-grotesk",
+                    "montserrat",
+                    "ibm-plex-sans",
+                    "source-sans-3",
+                    "instrument-sans",
+                ],
+            ),
+            ("Monospace", &["geist-mono", "jetbrains-mono"]),
+            (
+                "Serif",
+                &[
+                    "noto-serif",
+                    "roboto-slab",
+                    "merriweather",
+                    "lora",
+                    "playfair-display",
+                    "eb-garamond",
+                    "instrument-serif",
+                ],
+            ),
+        ];
+        match self {
+            Self::Font | Self::Heading => FONTS,
+            Self::Style => &[(
+                "",
+                &[
+                    "vega", "nova", "maia", "lyra", "mira", "luma", "sera", "rhea",
+                ],
+            )],
+            Self::IconLibrary => &[(
+                "",
+                &["lucide", "tabler", "hugeicons", "phosphor", "remixicon"],
+            )],
+            _ => &[],
+        }
+    }
+
     fn bits(self) -> u32 {
         match self {
             Self::MenuColor | Self::MenuAccent => 3,
@@ -394,6 +450,29 @@ mod tests {
         }
         assert_eq!(Preset::decode("bA").unwrap().encode(), "b2");
         assert_eq!(Preset::decode("bB").unwrap().encode(), "b3");
+    }
+
+    #[test]
+    fn grouped_pickers_keep_all_canonical_options() {
+        for field in [
+            Field::Font,
+            Field::Heading,
+            Field::Style,
+            Field::IconLibrary,
+        ] {
+            let mut displayed: Vec<_> = field
+                .picker_groups()
+                .iter()
+                .flat_map(|(_, keys)| keys.iter().copied())
+                .collect();
+            if matches!(field, Field::Heading) {
+                displayed.push("inherit");
+            }
+            let mut canonical: Vec<_> = field.options().iter().map(|&(key, _)| key).collect();
+            displayed.sort_unstable();
+            canonical.sort_unstable();
+            assert_eq!(displayed, canonical);
+        }
     }
 
     #[test]

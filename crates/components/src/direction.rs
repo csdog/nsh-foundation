@@ -1,7 +1,9 @@
 //! Scoped layout direction and a reactive getter for descendant components.
 
+use std::rc::Rc;
+
 use nsh_core::{
-    element::{LayoutDirection, layout_rtl},
+    element::{LayoutDirection, StyleRefinement, layout_rtl},
     prelude::*,
 };
 
@@ -39,9 +41,12 @@ impl IntoReactive<Direction> for Direction {
 #[derive(Clone)]
 struct DirectionContext(Reactive<Direction>);
 
+type DirectionStyle = Rc<dyn Fn(StyleRefinement) -> StyleRefinement>;
+
 pub struct DirectionProvider<F> {
     direction: Reactive<Direction>,
     content: F,
+    style: Option<DirectionStyle>,
 }
 
 impl<F> DirectionProvider<F> {
@@ -50,7 +55,17 @@ impl<F> DirectionProvider<F> {
         Self {
             direction: direction.into_reactive(),
             content,
+            style: None,
         }
+    }
+
+    /// Refines the view that owns the direction, for example to fill a viewport.
+    pub fn style_with(
+        mut self,
+        style: impl Fn(StyleRefinement) -> StyleRefinement + 'static,
+    ) -> Self {
+        self.style = Some(Rc::new(style));
+        self
     }
 }
 
@@ -64,6 +79,9 @@ where
             provide_context(DirectionContext(self.direction.clone()));
             view()
                 .direction(self.direction.clone().map(LayoutDirection::from))
+                .when_some(self.style.clone(), |surface, refine| {
+                    surface.style_with(move |style| refine(style))
+                })
                 .child((self.content)())
         })
         .into_element()

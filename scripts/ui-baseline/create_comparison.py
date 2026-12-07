@@ -3,6 +3,7 @@
 import argparse
 import base64
 import asyncio
+from functools import lru_cache
 import json
 from io import BytesIO
 import re
@@ -19,11 +20,24 @@ REFERENCE = "https://ui.shadcn.com/create?base=base&preset=b0"
 PROFILES = [("desktop", 1280, 900), ("mobile", 390, 844)]
 FRAMES_MS = (0, 60, 120, 220, 350)
 PUBLIC_HOSTS = {"ui.shadcn.com", "fonts.googleapis.com", "fonts.gstatic.com"}
+CARDS = {
+    "contribution": "Contribution History",
+    "payout": "Payout Threshold",
+    "savings": "Savings Targets",
+    "transactions": "Recent Transactions",
+    "distribute": "Distribute Track",
+    "balance": "Claimable Balance",
+}
 
 
 def allowed_reference_url(url):
-    parts = urlsplit(url)
-    return parts.scheme == "https" and parts.hostname in PUBLIC_HOSTS
+    try:
+        parts = urlsplit(url)
+        # Match the full authority so ports and userinfo are excluded, even
+        # when urllib would normalize their empty delimiters away.
+        return parts.scheme == "https" and parts.netloc.lower() in PUBLIC_HOSTS
+    except ValueError:
+        return False
 
 
 class ReferenceRedirect(HTTPRedirectHandler):
@@ -37,6 +51,8 @@ REFERENCE_OPENER = build_opener(ReferenceRedirect())
 
 
 def fetch_public(url):
+    if not allowed_reference_url(url):
+        raise ValueError("Reference fetch requires a public HTTPS URL without credentials or a port")
     request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         response = REFERENCE_OPENER.open(request, timeout=20)
@@ -46,14 +62,19 @@ def fetch_public(url):
         return response.status, response.headers.get("Content-Type"), response.read()
 
 
+reference_cache = lru_cache(maxsize=512)(fetch_public)
+
+
 async def forward_reference(route):
     # Chromium in CI may have a different trust store. urllib uses the OS
     # trust and proxy configuration without disabling certificate validation.
-    if not allowed_reference_url(route.request.url):
+    url = route.request.url
+    if not allowed_reference_url(url) or route.request.method != "GET":
         await route.abort()
         return
     try:
-        status, content_type, body = await asyncio.to_thread(fetch_public, route.request.url)
+        fetch = reference_cache if "/_next/static/" in url or "fonts.gstatic.com" in url else fetch_public
+        status, content_type, body = await asyncio.to_thread(fetch, url)
         await route.fulfill(status=status, content_type=content_type, body=body)
     except OSError:
         await route.abort()
@@ -66,8 +87,8 @@ class Recorder:
         self.report = {}
         directory.mkdir(parents=True, exist_ok=True)
 
-    async def still(self, name):
-        await self.page.screenshot(path=self.directory / f"{name}.png")
+    async def still(self, name, *, animations="allow"):
+        return await self.page.screenshot(path=self.directory / f"{name}.png", animations=animations)
 
     async def transition(self, name, action):
         cdp = await self.page.context.new_cdp_session(self.page)
@@ -103,9 +124,68 @@ class Recorder:
         self.report[name] = [stamp for stamp, _ in frames]
 
 
-async def reference_case(rec, mobile):
+async def initial_scene(rec, theme, preview, dock, picker, cards, frame=None):
+    await rec.page.evaluate("document.fonts.ready.then(() => undefined)")
+    if frame is not None:
+        await frame.locator("html").evaluate("() => document.fonts.ready.then(() => undefined)")
+    geometry = {"theme_trigger": await picker.bounding_box(), "preview": await preview.bounding_box(),
+                "customizer": await dock.bounding_box(), "cards": {}}
+    name = "initial" if theme == "light" else "initial-dark"
+    rec.report["initial_geometry"] = geometry
+    rec.report["assets"] = await rec.page.evaluate(r"""() => [...new Set(
+        performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname)
+            .filter(path => /\.(?:js|css|wasm)$/.test(path)).map(path => path.split("/").pop())
+    )].sort()""")
+    data = await rec.still(name, animations="disabled")
+    crop = rec.directory / f"{name}-cards"
+    crop.mkdir(exist_ok=True)
+    bounds = geometry["preview"]
+    with Image.open(BytesIO(data)) as image:
+        for key, card in cards.items():
+            if await card.count() == 0:
+                geometry["cards"][key] = {"bounds": None, "visible_fraction": 0}
+                continue
+            box = await card.bounding_box()
+            geometry["cards"][key] = {"bounds": box, "visible_fraction": 0}
+            if box is None or box["width"] <= 0 or box["height"] <= 0:
+                continue
+            left = max(0, round(box["x"]), round(bounds["x"]))
+            top = max(0, round(box["y"]), round(bounds["y"]))
+            right = min(image.width, round(box["x"] + box["width"]), round(bounds["x"] + bounds["width"]))
+            bottom = min(image.height, round(box["y"] + box["height"]), round(bounds["y"] + bounds["height"]))
+            if right > left and bottom > top:
+                image.crop((left, top, right, bottom)).save(crop / f"{key}.png")
+                fraction = (right - left) * (bottom - top) / (box["width"] * box["height"])
+                geometry["cards"][key]["visible_fraction"] = round(min(1, fraction), 3)
+
+
+async def capture_preview_two(rec, mobile, theme, viewport, reference_frame=None):
     page = rec.page
-    await page.route("**/*", forward_reference)
+    reference = reference_frame is not None
+    selected_attribute = "data-active" if reference else "aria-pressed"
+    second = page.get_by_role("button", name="02" if reference else "Preview 02", exact=True)
+    first = page.get_by_role("button", name="01" if reference else "Preview 01", exact=True)
+    await (second.tap() if mobile else second.click())
+    await expect(second).to_have_attribute(selected_attribute, "true")
+    if reference:
+        await expect(reference_frame.get_by_text("Environment Variables", exact=True)).to_be_attached(timeout=30000)
+        await reference_frame.locator("html").evaluate("() => document.fonts.ready.then(() => undefined)")
+    else:
+        showcase = page.get_by_test_id("create-showcase-preview")
+        await expect(showcase).to_be_visible()
+        for card in ("style-overview", "typography-specimen", "icon-grid", "ui-elements", "environment-variables"):
+            await expect(showcase.get_by_test_id(f"create-{card}")).to_be_attached()
+    name = "preview-02" if theme == "light" else "preview-02-dark"
+    rec.report["preview_02_geometry"] = {"preview": await viewport.bounding_box()}
+    await rec.still(name, animations="disabled")
+    if theme == "light":
+        await (first.tap() if mobile else first.click())
+        await expect(first).to_have_attribute(selected_attribute, "true")
+
+
+async def reference_case(rec, mobile, theme="light"):
+    page = rec.page
+    await page.context.route("**/*", forward_reference)
     await page.goto(REFERENCE, wait_until="domcontentloaded")
     welcome = page.get_by_role("button", name="Get Started", exact=True)
     picker = page.get_by_role("button", name=re.compile("^Theme\\s+Neutral$"))
@@ -114,11 +194,42 @@ async def reference_case(rec, mobile):
         await welcome.click()
         await expect(welcome).not_to_be_visible()
     await expect(picker).to_be_visible()
-    preview = page.frame_locator("iframe").first.get_by_text("Contribution History", exact=True)
+    frame = page.frame_locator("iframe").first
+    preview = frame.get_by_text("Contribution History", exact=True)
     await expect(preview).to_be_visible(timeout=30000)
-    await rec.still("initial")
-    rec.report["initial_geometry"] = {"theme_trigger": await picker.bounding_box(),
-                                      "preview": await page.locator("iframe").first.bounding_box()}
+    await expect(frame.locator("html")).to_have_class(re.compile(r"\b" + theme + r"\b"))
+    # The contribution card heading mounts before its chart paints.
+    chart = frame.locator('[data-slot="card"]').filter(has_text="Contribution History").first
+    await expect(chart.locator(".recharts-bar-rectangle").first).to_be_visible(timeout=10000)
+    await chart.evaluate("""card => new Promise((resolve, reject) => {
+        const started = performance.now();
+        let previous = "", settled = started;
+        function sample(now) {
+            const sizes = [...card.querySelectorAll(".recharts-bar-rectangle")]
+                .map(bar => bar.getBoundingClientRect().height.toFixed(2)).join(",");
+            if (sizes !== previous) {
+                previous = sizes;
+                settled = now;
+            }
+            if (sizes && now - settled >= 200) return resolve();
+            if (now - started > 5000) return reject(new Error("Contribution chart did not settle"));
+            requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+    })""")
+    cards = {key: frame.locator('[data-slot="card"]').filter(has_text=label).first
+             for key, label in CARDS.items()}
+    dock = picker.locator('xpath=ancestor::*[@data-slot="card"][1]')
+    viewport = page.locator("iframe").first
+    await initial_scene(rec, theme, viewport, dock, picker, cards, frame)
+    await capture_preview_two(rec, mobile, theme, viewport, frame)
+    if theme == "dark":
+        return
+    await expect(preview).to_be_visible(timeout=30000)
+    if mobile:
+        strip = picker.locator('xpath=ancestor::*[@data-slot="card-content"][1]')
+        style = page.get_by_role("button", name="Style Nova", exact=True)
+        await record_touch_dock(rec, strip, style, page.locator("iframe").first)
     await rec.transition("theme-open", picker.tap if mobile else picker.click)
     blue = page.get_by_text("Blue", exact=True).last
     await expect(blue).to_be_visible(timeout=8000)
@@ -136,11 +247,11 @@ async def reference_case(rec, mobile):
         await rec.still("export-settled")
 
 
-async def swipe(page, x, start, end):
+async def drag(page, start, end):
     cdp = await page.context.new_cdp_session(page)
     try:
         for i in range(11):
-            y = round(start + (end - start) * i / 10)
+            x, y = (round(a + (b - a) * i / 10) for a, b in zip(start, end))
             await cdp.send("Input.dispatchTouchEvent", {
                 "type": "touchStart" if i == 0 else "touchMove",
                 "touchPoints": [{"x": x, "y": y}],
@@ -151,29 +262,81 @@ async def swipe(page, x, start, end):
         await cdp.detach()
 
 
-async def native_case(rec, origin, mobile):
+async def swipe(page, x, start, end):
+    await drag(page, (x, start), (x, end))
+
+
+async def record_touch_dock(rec, strip, style, preview):
+    await strip.scroll_into_view_if_needed()
     page = rec.page
-    await page.goto(f"{origin.rstrip('/')}/create", wait_until="domcontentloaded")
-    await expect(page.get_by_test_id("create-theme-preview")).to_be_visible(timeout=45000)
-    await rec.still("initial")
+    before = await style.bounding_box()
+    canvas_before = await preview.bounding_box()
+    box = await strip.bounding_box()
+    if not box or not before or not canvas_before:
+        raise AssertionError("Missing Create dock or preview bounds")
+    left = max(0, box["x"]) + 18
+    right = min(page.viewport_size["width"], box["x"] + box["width"]) - 18
+    y = min(page.viewport_size["height"] - 5, box["y"] + box["height"] / 2)
+    await rec.transition("dock-swipe", lambda: drag(page, (right, y), (left, y)))
+    after = await style.bounding_box()
+    canvas_after = await preview.bounding_box()
+    if not after or before["x"] - after["x"] < 24:
+        raise AssertionError(f"Horizontal touch did not move the picker strip: {before} -> {after}")
+    if not canvas_after or abs(canvas_before["y"] - canvas_after["y"]) > 2:
+        raise AssertionError(f"Horizontal touch moved the preview vertically: {canvas_before} -> {canvas_after}")
+    rec.report["dock_swipe_geometry"] = {"style_before": before, "style_after": after,
+                                        "preview_before": canvas_before, "preview_after": canvas_after}
+
+
+async def native_case(rec, origin, mobile, theme="light"):
+    page = rec.page
+    # NSH explicitly boots the site in light mode. Apply the site theme before
+    # mounting Create so its default preview inherits the chosen appearance.
+    route = "/create" if theme == "light" else "/"
+    await page.goto(origin.rstrip("/") + route, wait_until="domcontentloaded")
+    if theme == "dark":
+        toggle = page.get_by_role("button", name="Theme", exact=True)
+        await expect(toggle).to_be_visible(timeout=45000)
+        if not await page.locator(".nsh-scheme-dark").count():
+            await (toggle.tap() if mobile else toggle.click())
+        launcher = page.get_by_role("button", name="New", exact=True)
+        await expect(launcher).to_be_visible()
+        await (launcher.tap() if mobile else launcher.click())
+    preview = page.get_by_test_id("create-theme-preview")
+    await expect(preview).to_be_visible(timeout=45000)
+    # The layout viewport keeps its bounds while the preview content scrolls.
+    viewport = page.get_by_test_id("create-preview-viewport").or_(preview).first
+    dock = page.get_by_test_id("create-dock").or_(page.get_by_test_id("create-customizer")).first
+    if theme == "dark":
+        await expect(page.locator(".nsh-scheme-dark").first).to_be_attached()
+        appearance = page.get_by_role("combobox", name="Appearance", exact=True)
+        await expect(appearance).to_have_attribute("aria-valuetext", "Dark")
     picker = page.get_by_role("combobox", name="Theme", exact=True)
-    if not await picker.count():
-        picker = page.get_by_role("button", name="Theme", exact=True)
     await expect(picker).to_have_count(1)
-    preview = await page.get_by_test_id("create-theme-preview").bounding_box()
-    control = await picker.bounding_box()
-    rec.report["initial_geometry"] = {"theme_trigger": control, "preview": preview}
+    cards = {key: page.get_by_test_id(f"create-{key}-card") for key in CARDS}
+    await initial_scene(rec, theme, viewport, dock, picker, cards)
+    geometry = rec.report["initial_geometry"]
+    missing = [key for key, state in geometry["cards"].items() if state["bounds"] is None]
+    if missing or geometry["cards"]["contribution"]["visible_fraction"] < 0.75:
+        raise AssertionError(f"Create dashboard is missing its initial cards: {missing or geometry['cards']}")
+    await capture_preview_two(rec, mobile, theme, viewport)
+    if theme == "dark":
+        return
+    await expect(cards["contribution"]).to_be_visible()
     if mobile:
-        if not (preview and control and preview["y"] + preview["height"] < control["y"]):
+        if geometry["preview"]["y"] + geometry["preview"]["height"] > geometry["customizer"]["y"]:
             raise AssertionError("The mobile preview should be above the customizer")
-        if control["y"] >= page.viewport_size["height"]:
+        if geometry["customizer"]["y"] >= page.viewport_size["height"]:
             await swipe(page, 12, 720, 320)
+        await record_touch_dock(rec, page.get_by_test_id("create-customizer"),
+                                page.get_by_role("combobox", name="Style", exact=True), viewport)
     await rec.transition("theme-open", picker.tap if mobile else picker.click)
     blue = page.get_by_role("option", name="Blue", exact=True)
     await expect(blue).to_be_visible()
     rec.report["blue_option"] = await blue.bounding_box()
     await rec.transition("theme-blue", blue.tap if mobile else blue.click)
     await expect(blue).not_to_be_visible()
+    await expect(picker).to_have_attribute("aria-valuetext", "Blue")
     await rec.still("theme-blue-settled")
     trigger = page.get_by_role("button", name="Get code", exact=True)
     await rec.transition("export-open", trigger.tap if mobile else trigger.click)
@@ -204,22 +367,24 @@ async def check_breakpoint(browser, origin):
     page = await browser.new_page(viewport={"width": 768, "height": 900})
     try:
         await page.goto(f"{origin.rstrip('/')}/create")
-        preview = page.get_by_test_id("create-theme-preview")
-        customizer = page.get_by_test_id("create-customizer")
+        preview = page.get_by_test_id("create-preview-viewport").or_(page.get_by_test_id("create-theme-preview")).first
+        customizer = page.get_by_test_id("create-dock").or_(page.get_by_test_id("create-customizer")).first
         await expect(preview).to_be_visible(timeout=45000)
         geometry = {}
-        for width, direction in [(768, "right"), (767, "above")]:
-            await page.set_viewport_size({"width": width, "height": 900})
+        for width, height, direction in [(768, 900, "right"), (767, 900, "above"), (844, 390, "above")]:
+            await page.set_viewport_size({"width": width, "height": height})
             await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
             canvas = await preview.bounding_box()
             controls = await customizer.bounding_box()
-            geometry[width] = {"preview": canvas, "customizer": controls}
+            geometry[f"{width}x{height}"] = {"preview": canvas, "customizer": controls}
             if not canvas or not controls:
                 raise AssertionError(f"Create layout missing at {width}px")
             if direction == "right" and canvas["x"] < controls["x"] + controls["width"]:
                 raise AssertionError("The desktop preview should be next to the customizer")
             if direction == "above" and canvas["y"] + canvas["height"] > controls["y"]:
                 raise AssertionError("The narrow preview should be above the customizer")
+            if direction == "above":
+                await expect(page.get_by_role("button", name="Get code", exact=True)).to_be_in_viewport()
         return geometry
     finally:
         await page.close()
@@ -237,55 +402,136 @@ def contact_sheet(directory, profile, transition):
                     thumbs.append((source, i, thumb))
     if not thumbs:
         return
-    result = Image.new("RGB", (250 * len(FRAMES_MS), 2 * 300), "white")
+    rows = list(dict.fromkeys(source for source, _, _ in thumbs))
+    result = Image.new("RGB", (250 * len(FRAMES_MS), len(rows) * 300), "white")
     labels = ImageDraw.Draw(result)
     for source, i, thumb in thumbs:
-        x, y = i * 250, 0 if source == "shadcn" else 300
+        x, y = i * 250, rows.index(source) * 300
         labels.text((x + 8, y + 6), f"{source}, frame {i + 1}", fill="black")
         result.paste(thumb, (x + (250 - thumb.width) // 2, y + 22))
     result.save(directory / f"{profile}-{transition}.png")
 
 
-async def main(args):
+def compare_page(directory, profile, theme, sources, *, second_preview=False):
+    key = "preview_02_geometry" if second_preview else "initial_geometry"
+    geometry = []
+    for source in ("shadcn", "nsh"):
+        report = sources.get(source, {})
+        if theme == "dark":
+            report = report.get("dark", {})
+        geometry.append(report.get("capture", {}).get(key, {}))
+    reference_geometry, actual_geometry = geometry
+    if not reference_geometry or not actual_geometry:
+        return None
+    name = "preview-02" if second_preview else "initial"
+    if theme == "dark":
+        name += "-dark"
+    paths = [directory / profile / source / f"{name}.png" for source in ("shadcn", "nsh")]
+    if any(not path.is_file() for path in paths):
+        return None
+    with Image.open(paths[0]) as reference, Image.open(paths[1]) as actual:
+        width, height = reference.size
+        if actual.size != reference.size:
+            raise AssertionError(f"Unmatched screenshot sizes for {profile}/{theme}")
+        sheet = Image.new("RGB", (2 * width, height + 28), "white")
+        draw = ImageDraw.Draw(sheet)
+        draw.text((8, 8), f"shadcn / {theme}", fill="black")
+        draw.text((width + 8, 8), f"NSH / {theme}", fill="black")
+        sheet.paste(reference, (0, 28))
+        sheet.paste(actual, (width, 28))
+        variant = "-preview-02" if second_preview else ""
+        path = f"{profile}-{theme}{variant}-comparison.png"
+        sheet.save(directory / path)
+        deltas = {}
+        for name in ("preview", "customizer", "theme_trigger"):
+            if reference_geometry.get(name) and actual_geometry.get(name):
+                deltas[name] = {key: round(actual_geometry[name][key] - number, 2)
+                                for key, number in reference_geometry[name].items()}
+        return {"screenshot": path, "nsh_minus_reference_px": deltas}
+
+
+async def main(args, origin):
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=args.chromium)
         outcomes = {}
+        sources = args.source or ("shadcn", "nsh")
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "provenance.json").write_text(json.dumps({
+            "browser": f"Chromium {browser.version}", "reference": REFERENCE,
+            "viewport": {profile: {"width": w, "height": h, "touch": profile == "mobile"}
+                         for profile, w, h in PROFILES},
+            "device_scale_factor": 1, "themes": ["light", "dark"],
+        }, indent=2) + "\n")
         for profile, width, height in PROFILES:
             outcomes[profile] = {}
-            for source in ("shadcn", "nsh"):
-                context = await browser.new_context(
-                    viewport={"width": width, "height": height},
-                    has_touch=profile == "mobile",
-                    is_mobile=profile == "mobile",
-                    device_scale_factor=1,
-                )
-                rec = Recorder(await context.new_page(), args.out / profile / source)
-                try:
-                    if source == "shadcn":
-                        await reference_case(rec, profile == "mobile")
-                    else:
-                        await native_case(rec, args.origin, profile == "mobile")
-                    outcomes[profile][source] = {"capture": rec.report}
-                except Exception as exc:
-                    outcomes[profile][source] = {"capture": rec.report, "error": str(exc)}
-                    await rec.still("failure")
-                finally:
-                    await context.close()
-            for transition in ("theme-open", "theme-blue", "export-open"):
+            for source in sources:
+                outcomes[profile][source] = {}
+                for theme in ("light", "dark"):
+                    context = await browser.new_context(
+                        viewport={"width": width, "height": height},
+                        has_touch=profile == "mobile",
+                        is_mobile=profile == "mobile",
+                        device_scale_factor=1,
+                        color_scheme=theme,
+                        service_workers="block" if source == "shadcn" else "allow",
+                    )
+                    rec = Recorder(await context.new_page(), args.out / profile / source)
+                    result = {"capture": rec.report}
+                    try:
+                        if source == "shadcn":
+                            await reference_case(rec, profile == "mobile", theme)
+                        else:
+                            await native_case(rec, origin, profile == "mobile", theme)
+                    except Exception as exc:
+                        result["error"] = str(exc)
+                        await rec.still(f"failure-{theme}")
+                    finally:
+                        if theme == "light":
+                            outcomes[profile][source].update(result)
+                        else:
+                            outcomes[profile][source]["dark"] = result
+                        await context.close()
+            for transition in ("theme-open", "theme-blue", "export-open", "dock-swipe"):
                 contact_sheet(args.out, profile, transition)
-        try:
-            outcomes["breakpoint"] = {"nsh": {"geometry": await check_breakpoint(browser, args.origin)}}
-        except Exception as exc:
-            outcomes["breakpoint"] = {"nsh": {"error": str(exc)}}
+            comparisons = {}
+            for theme in ("light", "dark"):
+                outcome = compare_page(args.out, profile, theme, outcomes[profile])
+                if outcome is not None:
+                    comparisons[theme] = outcome
+                second = compare_page(args.out, profile, theme, outcomes[profile], second_preview=True)
+                if second is not None:
+                    comparisons[f"{theme}_preview_02"] = second
+            if comparisons:
+                outcomes[profile]["comparison"] = comparisons
+        if "nsh" in sources:
+            try:
+                outcomes["breakpoint"] = {"nsh": {"geometry": await check_breakpoint(browser, origin)}}
+            except Exception as exc:
+                outcomes["breakpoint"] = {"nsh": {"error": str(exc)}}
         await browser.close()
         (args.out / "report.json").write_text(json.dumps(outcomes, indent=2) + "\n")
-        if any("error" in source for profile in outcomes.values() for source in profile.values()):
+        def failed(result):
+            return isinstance(result, dict) and ("error" in result or any(map(failed, result.values())))
+
+        if failed(outcomes):
             raise SystemExit(f"One or more captures failed. Read {args.out / 'report.json'}.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--origin", required=True)
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--origin")
+    target.add_argument("--site", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--chromium")
-    asyncio.run(main(parser.parse_args()))
+    parser.add_argument("--source", action="append", choices=["nsh", "shadcn"])
+    args = parser.parse_args()
+    if not args.site and not args.origin and args.source != ["shadcn"]:
+        parser.error("NSH capture requires --origin or --site")
+    if args.site:
+        from run import serve
+
+        with serve(args.site) as origin:
+            asyncio.run(main(args, origin))
+    else:
+        asyncio.run(main(args, args.origin))

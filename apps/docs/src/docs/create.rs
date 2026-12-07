@@ -1,7 +1,8 @@
 use super::*;
 use components::{
     dialog::{Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger},
-    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
+    direction::{Direction, DirectionProvider},
+    select::{Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue},
 };
 use nsh_base::Theme;
 use nsh_core::{
@@ -10,10 +11,14 @@ use nsh_core::{
 };
 use serde_json::json;
 
+#[path = "create_dashboard.rs"]
+mod create_dashboard;
 #[path = "create_preset.rs"]
 mod create_preset;
 #[path = "create_preview.rs"]
 mod create_preview;
+#[path = "create_showcase.rs"]
+mod create_showcase;
 
 use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
 use create_preview::{PreviewStyle, contribution_history, settings_icon};
@@ -90,34 +95,53 @@ impl Config {
             && url.password().is_none()
             && matches!(url.path(), "/create" | "/init")
         {
-            let parameter = |name| {
-                url.query_pairs()
-                    .find(|(key, _)| key == name)
-                    .map(|(_, value)| value)
-            };
-            self.replace_preset(Preset::decode(parameter("preset")?.as_ref())?);
-            if let Some(base) = parameter("base")
-                && let Some(&(base, _)) = BASES.iter().find(|&&(key, _)| key == base)
-            {
-                self.base = base;
-            }
-            if let Some(rtl) = parameter("rtl") {
-                match rtl.as_ref() {
-                    "true" => self.direction = "rtl",
-                    "false" => self.direction = "ltr",
-                    _ => {}
-                }
-            }
-            if let Some(pointer) = parameter("pointer") {
-                match pointer.as_ref() {
-                    "true" => self.cursor = "pointer",
-                    "false" => self.cursor = "default",
-                    _ => {}
-                }
-            }
+            url.query_pairs().find(|(key, _)| key == "preset")?;
+            self.apply_query(&url)?;
         } else {
             let code = input.strip_prefix("--preset ").unwrap_or(input);
             self.replace_preset(Preset::decode(code)?);
+        }
+        Some(())
+    }
+
+    fn apply_query(&mut self, url: &url::Url) -> Option<()> {
+        let parameter = |name| {
+            url.query_pairs()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value)
+        };
+        if let Some(preset) = parameter("preset") {
+            self.replace_preset(Preset::decode(&preset)?);
+        }
+        if let Some(base) = parameter("base")
+            && let Some(&(base, _)) = BASES.iter().find(|&&(key, _)| key == base)
+        {
+            self.base = base;
+        }
+        match parameter("rtl").as_deref() {
+            Some("true") => self.direction = "rtl",
+            Some("false") => self.direction = "ltr",
+            _ => {}
+        }
+        match parameter("pointer").as_deref() {
+            Some("true") => self.cursor = "pointer",
+            Some("false") => self.cursor = "default",
+            _ => {}
+        }
+        if let Some(template) = parameter("template") {
+            let (framework, layout) = template
+                .strip_suffix("-monorepo")
+                .map_or((template.as_ref(), "single"), |framework| {
+                    (framework, "monorepo")
+                });
+            if let Some(&(framework, _)) = FRAMEWORKS.iter().find(|&&(key, _)| key == framework) {
+                self.framework = framework;
+                self.layout = if framework == "laravel" {
+                    "single"
+                } else {
+                    layout
+                };
+            }
         }
         Some(())
     }
@@ -215,6 +239,22 @@ impl Config {
     }
 }
 
+fn load_create_url(config: Signal<Config>) {
+    let initial = config.get_untracked();
+    spawn(async move {
+        if let Some(address) = app_url().await
+            && let Ok(url) = url::Url::parse(&address)
+            && url.path().trim_end_matches('/') == CREATE_PATH
+            && config.get_untracked() == initial
+        {
+            let mut next = initial;
+            if next.apply_query(&url).is_some() && next != initial {
+                config.set(next);
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,26 +279,84 @@ mod tests {
         );
         assert!(imported == Config::default());
     }
+
+    #[test]
+    fn imports_known_frameworks_and_layouts_from_create_links() {
+        let mut config = Config::default();
+        assert!(
+            config
+                .import_preset("https://ui.shadcn.com/create?preset=b0&template=vite-monorepo")
+                .is_some()
+        );
+        assert_eq!((config.framework, config.layout), ("vite", "monorepo"));
+        assert!(
+            config
+                .import_preset("https://ui.shadcn.com/create?preset=b0&template=laravel-monorepo")
+                .is_some()
+        );
+        assert_eq!((config.framework, config.layout), ("laravel", "single"));
+        assert!(
+            config
+                .import_preset("https://ui.shadcn.com/create?preset=b0&template=unrecognized")
+                .is_some()
+        );
+        assert_eq!((config.framework, config.layout), ("laravel", "single"));
+    }
+
+    #[test]
+    fn rejects_invalid_presets_before_applying_url_options() {
+        let mut config = Config::default();
+        let url = url::Url::parse("https://example.com/create?preset=bad%21&base=radix&rtl=true")
+            .unwrap();
+        assert!(config.apply_query(&url).is_none());
+        assert!(config == Config::default());
+    }
 }
 
 pub(super) fn page() -> View {
-    let config = signal(Config::default());
+    let initial = Config {
+        appearance: if dark() { "dark" } else { "light" },
+        ..Config::default()
+    };
+    let config = signal(initial);
+    load_create_url(config);
+    effect(move || {
+        let appearance = if dark() { "dark" } else { "light" };
+        if config.get_untracked().appearance != appearance {
+            config.update(|config| config.appearance = appearance);
+        }
+    });
     let origin = site_origin();
     let preset_input = signal(String::new());
     let status = signal("");
     let preset_status = signal("");
     let saved = signal(false);
+    let toaster = Toaster::new();
+    let dashboard_state = create_dashboard::DashboardState::new();
+    let showcase_state = create_showcase::ShowcaseState::new();
     let export = Dialog::new(signal(false));
+    let open_preset = Dialog::new(signal(false));
+    let menu = Dialog::new(signal(false));
     let templates: Vec<_> = STARTERS.iter().map(|&(id, label, _)| (id, label)).collect();
 
-    let compact = computed(|| window().width.0 < 768.0);
+    let compact = computed(create_is_compact);
     let base_color = computed(move || config.get().preset.choice(Field::BaseColor).0);
     let menu_color = computed(move || config.get().preset.choice(Field::MenuColor).0);
-    let build_controls = move |compact: bool| {
+    let design_controls = move |compact: bool| {
         let mut controls = view()
+            .px_3()
             .gap(px(if compact { 10.0 } else { 13.0 }))
-            .when(compact, |view| view.flex_row().items_center());
+            .when(compact, |view| view.flex_row().items_center())
+            .when(!compact, |view| view.py_3());
         for field in Field::CONTROLS {
+            if !compact
+                && matches!(
+                    field,
+                    Field::BaseColor | Field::Heading | Field::IconLibrary | Field::MenuColor
+                )
+            {
+                controls = controls.child(view().h(px(1.0)).flex_shrink_0().bg(create_dock_rule()));
+            }
             let picker_row = move |preset| {
                 preset_picker(field, config, preset)
                     .when(compact, |view| view.w(px(144.0)).flex_shrink_0())
@@ -285,9 +383,7 @@ pub(super) fn page() -> View {
                 BASES,
                 config,
                 |c| c.base,
-                |c, value| {
-                    c.base = value;
-                },
+                |c, v| c.base = v,
             ))
             .child(picker(
                 "Direction",
@@ -303,126 +399,72 @@ pub(super) fn page() -> View {
                 |c| c.cursor,
                 |c, v| c.cursor = v,
             ))
-            .child(
-                input()
-                    .min_w(px(144.0))
-                    .value(preset_input)
-                    .on_change(move |value: &str| preset_input.set(value.to_owned()))
-                    .label("Preset code")
-                    .placeholder("Code or shadcn Create URL"),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        Button::new("Open preset")
-                            .variant(ButtonVariant::Outline)
-                            .on_press(move || {
-                                let mut imported = config.get_untracked();
-                                if imported
-                                    .import_preset(&preset_input.get_untracked())
-                                    .is_some()
-                                {
-                                    config.set(imported);
-                                    preset_status.set("Preset loaded.");
-                                } else {
-                                    preset_status.set("Enter a supported shadcn preset code.");
-                                }
-                            }),
-                    )
-                    .child(Button::new("Reset").variant(ButtonVariant::Ghost).on_press(
-                        move || {
-                            config.set(Config::default());
-                            preset_input.set(String::new());
-                            saved.set(false);
-                            preset_status.set("Defaults restored.");
-                        },
-                    )),
-            )
-            .child(text(move || preset_status.get()).text_sm())
+            .child(picker(
+                "Preview",
+                PREVIEWS,
+                config,
+                |c| c.preview,
+                |c, v| c.preview = v,
+            ))
+            .child(picker(
+                "Appearance",
+                APPEARANCES,
+                config,
+                |c| c.appearance,
+                |c, v| c.appearance = v,
+            ))
+            .child(picker(
+                "Zoom",
+                SCALES,
+                config,
+                |c| c.scale,
+                |c, v| c.scale = v,
+            ))
+            .child(when(compact, move || create_menu_trigger(menu)))
     };
-    let workshop = view()
-        .flex_1()
-        .w_full()
-        .min_w(px(0.0))
-        .gap_3()
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_end()
-                .gap_2()
-                .child(picker(
-                    "Preview",
-                    PREVIEWS,
-                    config,
-                    |c| c.preview,
-                    |c, v| c.preview = v,
-                ))
-                .child(picker(
-                    "Appearance",
-                    APPEARANCES,
-                    config,
-                    |c| c.appearance,
-                    |c, v| c.appearance = v,
-                ))
-                .child(picker(
-                    "Zoom",
-                    SCALES,
-                    config,
-                    |c| c.scale,
-                    |c, v| c.scale = v,
-                )),
-        )
-        .child(dynamic(move || preview(config.get(), saved)))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(copy_button("Copy preset", status, move || {
-                    config.get_untracked().preset.encode()
-                }))
-                .child(
-                    Button::new("Randomize")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(move || {
-                            let mut preset = Preset::default();
-                            let mut seed = nsh_core::time::unix_ms().to_bits();
-                            for field in Field::CONTROLS {
-                                let options: Vec<_> = field
-                                    .options()
-                                    .iter()
-                                    .filter(|&&(key, _)| preset.available(field, key))
-                                    .collect();
-                                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-                                preset
-                                    .set(field, options[((seed >> 32) as usize) % options.len()].0);
-                            }
-                            config.update(|c| c.replace_preset(preset));
-                        }),
-                )
-                .child(
-                    Button::new("Open in shadcn")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(move || {
-                            let c = config.get_untracked();
-                            let template = if c.layout == "monorepo" && c.framework != "laravel" {
-                                format!("{}-monorepo", c.framework)
-                            } else {
-                                c.framework.to_owned()
-                            };
-                            let _ = open_url(format!(
-                                "https://ui.shadcn.com/create?{}&template={template}",
-                                c.query()
-                            ));
-                        }),
-                ),
-        );
 
-    let customizer = view()
+    let preset = Button::new(move || format!("--preset {}", config.get().preset.encode()))
+        .accessibility_label("Copy preset")
+        .style_with(create_dock_button_style)
+        .on_press(move || {
+            let copy = set_clipboard(config.get_untracked().preset.encode());
+            spawn(async move {
+                use components::toast::{Toast, ToastKind};
+                let (message, kind) = if copy.await == ClipboardWrite::Failed {
+                    ("Could not copy the preset.", ToastKind::Error)
+                } else {
+                    ("Preset copied to the clipboard.", ToastKind::Success)
+                };
+                toaster.show(
+                    Toast::message(message)
+                        .kind(kind)
+                        .timeout(Some(std::time::Duration::from_secs(2))),
+                );
+            });
+        })
+        .style_when(create_is_compact, |button| {
+            button.flex_1().min_w(px(0.0)).px(px(6.0))
+        });
+    let shuffle = Button::new("Shuffle")
+        .accessibility_label("Randomize")
+        .style_with(create_dock_button_style)
+        .on_press(move || {
+            let mut preset = Preset::default();
+            let mut seed = nsh_core::time::unix_ms().to_bits();
+            for field in Field::CONTROLS {
+                let options: Vec<_> = field
+                    .options()
+                    .iter()
+                    .filter(|&&(key, _)| preset.available(field, key))
+                    .collect();
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                preset.set(field, options[((seed >> 32) as usize) % options.len()].0);
+            }
+            config.update(|c| c.replace_preset(preset));
+        });
+
+    let dock = view()
+        .test_id("create-dock")
         .w_full()
         .flex_shrink_0()
         .min_h(px(0.0))
@@ -438,73 +480,323 @@ pub(super) fn page() -> View {
                 })
             },
         )
-        .p_3()
-        .gap_3()
-        .rounded(px(16.0))
-        .bg(rgb(0x292929))
+        .rounded(px(18.0))
+        .overflow_hidden()
+        .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x161616)))
         .text_color(rgb(0xf5f5f5))
+        .child(when(
+            move || !compact.get(),
+            move || {
+                view()
+                    .flex_shrink_0()
+                    .p_3()
+                    .border_b(px(1.0))
+                    .border_color(create_dock_rule())
+                    .child(create_menu_trigger(menu))
+            },
+        ))
         .child(dynamic(move || {
             let compact = compact.get();
-            let viewport = scroll().test_id("create-customizer").scrollbar(false);
+            let viewport = scroll()
+                .test_id("create-customizer")
+                .w_full()
+                .scrollbar(false);
             let viewport = if compact {
-                viewport.horizontal().h(px(60.0))
+                viewport
+                    .horizontal()
+                    .h(px(62.0))
+                    .mt_3()
+                    .mb_3()
+                    .flex_shrink_0()
             } else {
-                viewport.max_h(|| px((window().height.0 - 234.0).max(320.0)))
+                viewport.flex_1().min_h(px(0.0))
             };
-            viewport.child(build_controls(compact))
+            viewport.child(design_controls(compact))
         }))
-        .child(DialogTrigger::render(
-            export,
-            Button::new("Get code")
-                .surface()
-                .bg(rgb(0xe5e5e5))
-                .text_color(rgb(0x171717))
-                .rounded(px(10.0)),
-        ));
+        .child(
+            view()
+                .flex_shrink_0()
+                .border_t(px(1.0))
+                .border_color(create_dock_rule())
+                .style_when(create_is_compact, |bar| bar.flex_row().items_center())
+                .child(
+                    view()
+                        .min_w(px(0.0))
+                        .p_3()
+                        .gap_2()
+                        .style_when(create_is_compact, |bar| {
+                            bar.flex_1().flex_row().items_center().pr(px(0.0))
+                        })
+                        .child(preset)
+                        .child(DialogTrigger::render(
+                            open_preset,
+                            Button::new(|| {
+                                if create_is_compact() {
+                                    "Open"
+                                } else {
+                                    "Open preset"
+                                }
+                            })
+                            .accessibility_label("Open preset")
+                            .style_with(create_dock_button_style)
+                            .surface(),
+                        ))
+                        .child(shuffle),
+                )
+                .child(
+                    view()
+                        .p_3()
+                        .flex_shrink_0()
+                        .style_when(create_is_compact, |style| style.pl(px(8.0)))
+                        .style_when(
+                            || !create_is_compact(),
+                            |style| style.border_t(px(1.0)).border_color(create_dock_rule()),
+                        )
+                        .child(DialogTrigger::render(export, create_export_trigger())),
+                ),
+        );
+
+    let workshop = view()
+        .test_id("create-preview-viewport")
+        .relative()
+        .flex_1()
+        .min_h(px(0.0))
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .rounded(px(18.0))
+        .child(
+            DirectionProvider::new(
+                move || {
+                    if config.get().direction == "rtl" {
+                        Direction::Rtl
+                    } else {
+                        Direction::Ltr
+                    }
+                },
+                move || preview(config.get(), saved, dashboard_state, showcase_state),
+            )
+            .style_with(|style| style.w_full().h_full().min_h(px(0.0))),
+        )
+        .child(
+            view()
+                .test_id("create-preview-switch")
+                .absolute()
+                .bottom_3()
+                .right_3()
+                .p_1()
+                .gap_1()
+                .flex_row()
+                .rounded(px(14.0))
+                .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x191919)))
+                .children(
+                    [
+                        ("01", "Preview 01", "examples"),
+                        ("02", "Preview 02", "components"),
+                    ]
+                    .into_iter()
+                    .map(|(label, name, mode)| {
+                        Button::new(label)
+                            .accessibility_label(name)
+                            .size(ButtonSize::ExtraSmall)
+                            .on_press(move || config.update(|c| c.preview = mode))
+                            .h(px(28.0))
+                            .w(px(32.0))
+                            .rounded(px(10.0))
+                            .bg(move || {
+                                if config.get().preview == mode {
+                                    AdaptiveColor::new(rgb(0x444444), rgb(0x404040))
+                                } else {
+                                    AdaptiveColor::new(rgb(0x292929), rgb(0x191919))
+                                }
+                            })
+                            .text_color(move || {
+                                rgb(if config.get().preview == mode {
+                                    0xf5f5f5
+                                } else {
+                                    0xa3a3a3
+                                })
+                            })
+                            .accessibility_state(move || AccessibilityState {
+                                pressed: Some(if config.get().preview == mode {
+                                    nsh_core::Checked::True
+                                } else {
+                                    nsh_core::Checked::False
+                                }),
+                                ..Default::default()
+                            })
+                    }),
+                ),
+        );
 
     view()
         .flex_1()
         .min_h(px(0.0))
+        .min_w(px(0.0))
         .child(
-            scroll()
+            view()
+                .test_id("create-scroll")
+                .role(AccessibilityRole::Region)
+                .label("Create a project")
                 .flex_1()
                 .min_h(px(0.0))
-                .test_id("create-scroll")
-                .child(
-                    view().items_center().child(
-                        view()
-                            .w_full()
-                            .max_w(px(1440.0))
-                            .p_4()
-                            .gap_4()
-                            .child(
-                                text("Create a project")
-                                    .role(AccessibilityRole::Header)
-                                    .text_size(px(24.0))
-                                    .font_weight(FontWeight::SEMIBOLD),
-                            )
-                            .child(
-                                view()
-                                    .gap_5()
-                                    .items_start()
-                                    .style_when(
-                                        || window().width.0 >= 768.0,
-                                        |style| style.flex_row(),
-                                    )
-                                    .style_when(
-                                        || window().width.0 < 768.0,
-                                        |style| style.flex_col_reverse(),
-                                    )
-                                    .child(customizer)
-                                    .child(workshop),
-                            ),
-                    ),
-                ),
+                .min_w(px(0.0))
+                .px(move || px(if compact.get() { 16.0 } else { 24.0 }))
+                .pt(move || px(if compact.get() { 2.0 } else { 12.0 }))
+                .pb(move || px(if compact.get() { 16.0 } else { 24.0 }))
+                .gap(move || px(if compact.get() { 16.0 } else { 24.0 }))
+                .style_when(move || compact.get(), |style| style.flex_col_reverse())
+                .style_when(move || !compact.get(), |style| style.flex_row())
+                .child(dock)
+                .child(workshop),
         )
         .child(
             DialogContent::new(export, DialogHeader::new(DialogTitle::new("Get code")))
                 .max_width(640.0)
                 .scrollable(move || export_controls(config, status, origin, &templates)),
+        )
+        .child(
+            DialogContent::new(
+                open_preset,
+                DialogHeader::new(DialogTitle::new("Open preset")),
+            )
+            .body(move || {
+                view()
+                    .gap_3()
+                    .child(
+                        input()
+                            .value(preset_input)
+                            .on_change(move |value: &str| preset_input.set(value.to_owned()))
+                            .label("Preset code")
+                            .placeholder("Code or shadcn Create URL"),
+                    )
+                    .child(Button::new("Apply preset").on_press(move || {
+                        let mut imported = config.get_untracked();
+                        if imported
+                            .import_preset(&preset_input.get_untracked())
+                            .is_some()
+                        {
+                            config.set(imported);
+                            preset_status.set("");
+                            open_preset.close();
+                        } else {
+                            preset_status.set("Enter a supported shadcn preset code.");
+                        }
+                    }))
+                    .child(
+                        text(move || preset_status.get())
+                            .text_sm()
+                            .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
+                    )
+            }),
+        )
+        .child(
+            DialogContent::new(menu, DialogHeader::new(DialogTitle::new("Create menu"))).body(
+                move || {
+                    view()
+                        .gap_2()
+                        .child(
+                            Button::new("Open in shadcn")
+                                .variant(ButtonVariant::Outline)
+                                .on_press(move || {
+                                    let c = config.get_untracked();
+                                    let template =
+                                        if c.layout == "monorepo" && c.framework != "laravel" {
+                                            format!("{}-monorepo", c.framework)
+                                        } else {
+                                            c.framework.to_owned()
+                                        };
+                                    let _ = open_url(format!(
+                                        "https://ui.shadcn.com/create?{}&template={template}",
+                                        c.query()
+                                    ));
+                                }),
+                        )
+                        .child(Button::new("Reset").variant(ButtonVariant::Ghost).on_press(
+                            move || {
+                                config.set(Config {
+                                    appearance: if dark() { "dark" } else { "light" },
+                                    ..Config::default()
+                                });
+                                preset_input.set(String::new());
+                                preset_status.set("");
+                                saved.set(false);
+                                dashboard_state.reset();
+                                showcase_state.reset();
+                                menu.close();
+                            },
+                        ))
+                },
+            ),
+        )
+        .child(toaster.viewport())
+}
+
+fn create_is_compact() -> bool {
+    let viewport = window();
+    viewport.width.0 < 768.0 || viewport.height.0 < 420.0
+}
+
+fn create_dock_rule() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x2c2c2c))
+}
+
+fn create_dock_button_style(
+    style: nsh_core::element::StyleRefinement,
+) -> nsh_core::element::StyleRefinement {
+    style
+        .h(|| px(if create_is_compact() { 40.0 } else { 32.0 }))
+        .rounded(px(10.0))
+        .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
+        .border_color(AdaptiveColor::new(rgb(0x474747), rgb(0x3f3f3f)))
+        .text_color(rgb(0xf5f5f5))
+}
+
+fn create_menu_trigger(menu: Dialog) -> DialogTrigger {
+    DialogTrigger::render(
+        menu,
+        view()
+            .label("Create menu")
+            .focusable(true)
+            .flex_row()
+            .items_center()
+            .h(px(38.0))
+            .px(px(10.0))
+            .rounded(px(10.0))
+            .border(px(1.0))
+            .bg(AdaptiveColor::new(rgb(0x2c2c2c), rgb(0x161616)))
+            .border_color(AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c)))
+            .hover(|style| style.bg(rgb(0x383838)))
+            .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
+            .justify_between()
+            .child(text("Menu").text_sm().font_weight(FontWeight::MEDIUM))
+            .child(text("☰").text_sm().accessibility_elements_hidden(true)),
+    )
+}
+
+fn create_export_trigger() -> View {
+    view()
+        .focusable(true)
+        .label("Get code")
+        .flex_shrink_0()
+        .h(|| px(if create_is_compact() { 40.0 } else { 30.0 }))
+        .px(px(8.0))
+        .items_center()
+        .justify_center()
+        .bg(rgb(0xe5e5e5))
+        .text_color(rgb(0x171717))
+        .rounded(px(10.0))
+        .hover(|style| style.bg(rgb(0xd4d4d4)))
+        .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
+        .child(
+            text(|| {
+                if create_is_compact() {
+                    "</>"
+                } else {
+                    "Get Code"
+                }
+            })
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM),
         )
 }
 
@@ -605,7 +897,7 @@ fn preset_picker(field: Field, config: Signal<Config>, preset: Preset) -> View {
         field.label(),
         &options,
         disabled,
-        Some(design_picker_surface(field, config)),
+        Some(field),
         config,
         move |c| c.preset.choice(field).0,
         move |c, value| c.set_design_option(field, value),
@@ -626,7 +918,7 @@ fn picker_with_disabled(
     label: &'static str,
     options: &[Choice],
     disabled: Option<&'static str>,
-    surface: Option<View>,
+    field: Option<Field>,
     config: Signal<Config>,
     read: impl Fn(Config) -> &'static str + 'static,
     write: impl Fn(&mut Config, &'static str) + 'static,
@@ -643,20 +935,48 @@ fn picker_with_disabled(
         }
     });
     let mut content = SelectContent::new().align_item_with_trigger(false);
-    if surface.is_some() {
+    if field.is_some() {
         content = content.max_height(376.0).classes(
             "p-1.5 md:w-[208px] bg-[#363636] text-[#f5f5f5] rounded-xl border border-[#4a4a4a] shadow-lg transition duration-100",
             "min-h-8 px-2 rounded-md focus:bg-white/10 focus:text-white disabled:opacity-50",
         );
     }
-    let items = options.iter().fold(content, |content, &(id, name)| {
-        content.item(SelectItem::new(id, name).disabled(disabled == Some(id)))
-    });
+    let item = |(id, name)| SelectItem::new(id, name).disabled(disabled == Some(id));
+    let groups = field.map_or(&[][..], Field::picker_groups);
+    let items = if groups.is_empty() {
+        options
+            .iter()
+            .copied()
+            .fold(content, |content, choice| content.item(item(choice)))
+    } else {
+        let ordered_items = |keys: &'static [&'static str]| {
+            keys.iter()
+                .filter_map(move |key| options.iter().copied().find(|choice| choice.0 == *key))
+        };
+        if matches!(field, Some(Field::Heading)) {
+            for choice in ordered_items(&["inherit"]) {
+                content = content.item(item(choice));
+            }
+        }
+        for &(group, keys) in groups {
+            if group.is_empty() {
+                for choice in ordered_items(keys) {
+                    content = content.item(item(choice));
+                }
+            } else {
+                let group = ordered_items(keys).fold(SelectGroup::new(group), |group, choice| {
+                    group.item(item(choice))
+                });
+                content = content.group(group);
+            }
+        }
+        content
+    };
     let options = options.to_vec();
-    let stacked_label = surface.is_none();
+    let stacked_label = field.is_none();
     let mut trigger = SelectTrigger::new(SelectValue::new(label));
-    if let Some(surface) = surface {
-        trigger = trigger.surface(surface);
+    if let Some(field) = field {
+        trigger = trigger.surface(design_picker_surface(field, config));
     }
     view()
         .min_w(px(138.0))
@@ -685,21 +1005,15 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
     view()
         .test_id("select-trigger")
         .w_full()
-        .h(|| {
-            px(if window().width.0 >= 768.0 {
-                52.0
-            } else {
-                60.0
-            })
-        })
+        .h(|| px(if create_is_compact() { 60.0 } else { 52.0 }))
         .px(px(10.0))
         .flex_row()
         .items_center()
         .gap_2()
         .rounded(px(12.0))
         .border(px(1.0))
-        .border_color(rgb(0x454545))
-        .bg(rgb(0x2c2c2c))
+        .border_color(AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c)))
+        .bg(AdaptiveColor::new(rgb(0x2c2c2c), rgb(0x161616)))
         .text_color(rgb(0xf5f5f5))
         .focus_visible(|style| style.border_color(rgb(0xa3a3a3)).ring(px(2.0)))
         .child(
@@ -767,7 +1081,12 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         )
 }
 
-fn preview(config: Config, saved: Signal<bool>) -> View {
+fn preview(
+    config: Config,
+    saved: Signal<bool>,
+    dashboard_state: create_dashboard::DashboardState,
+    showcase_state: create_showcase::ShowcaseState,
+) -> View {
     let palette =
         Theme::from_json(&config.preset.theme().to_string()).expect("valid bundled theme");
     let dark = config.appearance == "dark";
@@ -793,6 +1112,11 @@ fn preview(config: Config, saved: Signal<bool>) -> View {
     let card_radius = shape(specimen.card_radius);
     let button_radius = shape(specimen.button_radius);
     let icon_library = config.preset.choice(Field::IconLibrary);
+    let direction = if config.direction == "rtl" {
+        LayoutDirection::Rtl
+    } else {
+        LayoutDirection::Ltr
+    };
     let menu = config.preset.choice(Field::MenuColor).0;
     let menu_bg = if menu.starts_with("inverted") {
         color(palette.foreground)
@@ -804,40 +1128,73 @@ fn preview(config: Config, saved: Signal<bool>) -> View {
     } else {
         color(palette.popover_foreground)
     };
-    let charts = [
-        palette.chart_1,
-        palette.chart_2,
-        palette.chart_3,
-        palette.chart_4,
-        palette.chart_5,
-    ];
-    let mut content = view()
-        .test_id("create-preview-card")
-        .w_full()
-        .max_w(px(520.0))
-        .gap(px(specimen.gap))
-        .p(px(specimen.padding))
-        .rounded(card_radius)
-        .border(px(1.0))
-        .border_color(color(palette.border))
-        .style_when(
-            move || matches!(style, "vega" | "sera" | "rhea"),
-            |style| style.shadow_sm(),
+    let bold = config.preset.choice(Field::MenuAccent).0 == "bold";
+    let (accent, accent_foreground) = match (menu.starts_with("inverted"), bold) {
+        (true, true) => (menu_fg, menu_bg),
+        (true, false) => (menu_bg.mix(menu_fg, 0.88), menu_fg),
+        (false, _) => (color(palette.accent), color(palette.accent_foreground)),
+    };
+    let menu_style = create_dashboard::DashboardMenu {
+        background: if config.preset.translucent_menu() {
+            menu_bg.opacity(0.84)
+        } else {
+            menu_bg
+        },
+        foreground: menu_fg,
+        accent,
+        accent_foreground,
+    };
+    if config.preview == "examples" {
+        return create_dashboard::dashboard(
+            create_dashboard::DashboardStyle {
+                palette: &palette,
+                specimen: &specimen,
+                dark,
+                scale,
+                card_radius,
+                button_radius,
+                body: &body,
+                heading: &heading_font,
+                icon_library: icon_library.0,
+                direction,
+                pointer: config.cursor == "pointer",
+                menu: menu_style,
+            },
+            dashboard_state,
+        );
+    }
+    let content = if config.preview == "charts" {
+        contribution_history(
+            &palette,
+            dark,
+            &specimen,
+            card_radius,
+            scale,
+            (&body, &heading_font),
+            dashboard_state.contribution_open,
         )
-        .style_when(move || style == "luma", |style| style.shadow_md())
-        .bg(color(palette.card))
-        .text_color(color(palette.card_foreground));
-    if config.preview != "charts" {
-        content = content
+    } else {
+        view()
+            .test_id("create-preview-card")
+            .w_full()
+            .max_w(px(520.0))
+            .gap(px(specimen.gap))
+            .p(px(specimen.padding))
+            .rounded(card_radius)
+            .border(px(1.0))
+            .border_color(color(palette.border))
+            .style_when(
+                move || matches!(style, "vega" | "sera" | "rhea"),
+                |style| style.shadow_sm(),
+            )
+            .style_when(move || style == "luma", |style| style.shadow_md())
+            .bg(color(palette.card))
+            .text_color(color(palette.card_foreground))
             .child(
-                text(if config.preview == "components" {
-                    "Components"
-                } else {
-                    "Workspace settings"
-                })
-                .font_family(heading_font.clone())
-                .text_size(px(24.0 * scale))
-                .font_weight(FontWeight::SEMIBOLD),
+                text("Workspace settings")
+                    .font_family(heading_font.clone())
+                    .text_size(px(24.0 * scale))
+                    .font_weight(FontWeight::SEMIBOLD),
             )
             .child(
                 text("Manage preferences, visibility and workspace shortcuts.")
@@ -919,59 +1276,54 @@ fn preview(config: Config, saved: Signal<bool>) -> View {
                             ),
                     ),
             )
-            .child(when(move || saved.get(), move || text("Settings saved.")));
-    }
-    if config.preview == "charts" {
-        content = contribution_history(
-            &palette,
-            dark,
-            &specimen,
-            card_radius,
-            scale,
-            &body,
-            &heading_font,
+            .child(when(move || saved.get(), move || text("Settings saved.")))
+    };
+    if config.preview == "components" {
+        let (heading_key, heading_name) = config.preset.choice(Field::Heading);
+        let body_name = config.preset.choice(Field::Font).1;
+        return create_showcase::showcase(
+            create_showcase::ShowcaseStyle {
+                palette: &palette,
+                specimen: &specimen,
+                dark,
+                scale,
+                card_radius,
+                button_radius,
+                body: &body,
+                heading: &heading_font,
+                body_name,
+                heading_name: if heading_key == "inherit" {
+                    body_name
+                } else {
+                    heading_name
+                },
+                style_name: config.preset.choice(Field::Style).1,
+                icon_library: icon_library.0,
+                direction,
+                pointer: config.cursor == "pointer",
+                menu: menu_style,
+            },
+            content,
+            showcase_state,
         );
-    } else if config.preview != "components" {
-        content = content
-            .child(
-                text("Activity")
-                    .font_family(heading_font.clone())
-                    .text_size(px(18.0 * scale)),
-            )
-            .child(
-                view().flex_row().items_end().gap_2().h(px(88.0)).children(
-                    charts
-                        .into_iter()
-                        .zip([40.0, 70.0, 56.0, 80.0, 62.0])
-                        .map(|(bar, height)| {
-                            view().flex_1().h(px(height)).rounded(radius).bg(color(bar))
-                        }),
-                ),
-            );
     }
     view()
         .test_id("create-theme-preview")
         .w_full()
-        .min_h(|| {
-            px(if window().width.0 >= 768.0 {
-                570.0
-            } else {
-                360.0
-            })
-        })
-        .p_4()
-        .direction(if config.direction == "rtl" {
-            LayoutDirection::Rtl
-        } else {
-            LayoutDirection::Ltr
-        })
-        .items_center()
-        .justify_center()
+        .h_full()
+        .min_h(px(0.0))
+        .direction(direction)
         .rounded(px(14.0))
         .border(px(1.0))
         .border_color(color(palette.border))
         .bg(color(palette.background))
-        .child(content)
+        .child(
+            scroll()
+                .w_full()
+                .h_full()
+                .scrollbar(false)
+                .child(view().w_full().p_4().items_center().child(content)),
+        )
 }
 
 pub(super) fn installation() -> View {

@@ -87,8 +87,8 @@ pub struct SelectContent {
     align: Align,
     placement: Placement,
     max_height: f32,
-    popup_class: Option<&'static str>,
-    item_class: Option<&'static str>,
+    popup_class: Option<SharedString>,
+    item_class: Option<SharedString>,
 }
 
 impl Default for SelectContent {
@@ -111,9 +111,13 @@ impl SelectContent {
     }
 
     /// Supplies the popup and item classes while preserving selection behavior.
-    pub fn classes(mut self, popup: &'static str, item: &'static str) -> Self {
-        self.popup_class = Some(popup);
-        self.item_class = Some(item);
+    pub fn classes(
+        mut self,
+        popup: impl Into<SharedString>,
+        item: impl Into<SharedString>,
+    ) -> Self {
+        self.popup_class = Some(popup.into());
+        self.item_class = Some(item.into());
         self
     }
 
@@ -304,10 +308,6 @@ impl IntoElement for Select {
                     .ring(px(3.0))
                     .ring_color(theme().destructive.opacity(if dark() { 0.4 } else { 0.2 }))
             })
-            .accessibility_state(move || AccessibilityState {
-                invalid: invalid.get(),
-                ..Default::default()
-            })
             .child(
                 text(title)
                     .test_id("select-value")
@@ -336,7 +336,14 @@ impl IntoElement for Select {
                     .text_color(move || theme().muted_foreground)
                     .accessibility_elements_hidden(true),
             );
-        let trigger = self.trigger.surface.unwrap_or(trigger);
+        let trigger = self
+            .trigger
+            .surface
+            .unwrap_or(trigger)
+            .accessibility_state(move || AccessibilityState {
+                invalid: invalid.get(),
+                ..Default::default()
+            });
         view().min_w(px(0.0)).w_full().on_layout(move |bounds: &Bounds<Points>| {
             if bounds.size.width.0 > 0.0 && trigger_width.get_untracked() != bounds.size.width {
                 trigger_width.set(bounds.size.width);
@@ -367,7 +374,7 @@ impl IntoElement for Select {
                 .margin(px(8.0))
                 .trigger(trigger)
                 .items(items)
-                .popup_class(popup_class.unwrap_or("p-1 bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg transition duration-100"))
+                .popup_class(popup_class.unwrap_or_else(|| "p-1 bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg transition duration-100".into()))
                 .popup_style(move |style| {
                     let style = style.direction(popup_direction.map(LayoutDirection::from));
                     if desktop {
@@ -381,7 +388,7 @@ impl IntoElement for Select {
                 .popup_starting_class(animation.clone())
                 .popup_ending_class(animation)
                 .list_style(move |style| style.max_h(px(max_height)))
-                .item_class(item_class.unwrap_or("min-h-7 px-2 py-1.5 rounded-xl focus:bg-accent focus:text-accent-foreground disabled:opacity-50"))
+                .item_class(item_class.unwrap_or_else(|| "min-h-7 px-2 py-1.5 rounded-xl focus:bg-accent focus:text-accent-foreground disabled:opacity-50".into()))
                 .render_item(move |entry: &SelectEntry| {
                     let dir = item_direction.clone();
                     let current = entry.value.clone();

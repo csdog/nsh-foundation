@@ -49,11 +49,11 @@ pub(super) fn contribution_history(
     style: &PreviewStyle,
     radius: Points,
     scale: f32,
-    body: &str,
-    heading: &str,
+    fonts: (&str, &str),
+    show_report: Signal<bool>,
 ) -> View {
+    let (body, heading) = fonts;
     let color = |token: AdaptiveColor| if dark { token.dark } else { token.light };
-    let show_report = signal(false);
     let muted = color(palette.muted_foreground);
     let bar = color(palette.chart_2);
     let stats = [
@@ -150,6 +150,10 @@ pub(super) fn contribution_history(
                 .child(
                     Button::new("View Full Report")
                         .on_press(move || show_report.update(|open| *open = !*open))
+                        .accessibility_state(move || AccessibilityState {
+                            expanded: Some(show_report.get()),
+                            ..Default::default()
+                        })
                         .w_full()
                         .h(px(style.button_height))
                         .rounded(radius)

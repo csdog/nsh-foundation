@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import base64
-from functools import lru_cache
 import io
 import json
 import re
@@ -13,7 +12,7 @@ from time import time
 from PIL import Image
 from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright, expect
 
-from create_comparison import PROFILES, REFERENCE, allowed_reference_url, fetch_public, swipe
+from create_comparison import PROFILES, REFERENCE, forward_reference, swipe
 from run import serve
 
 
@@ -68,19 +67,15 @@ def label_for(source, field, text, snapshot=""):
     return text
 
 
-reference_cache = lru_cache(maxsize=512)(fetch_public)
-
-
-async def route_reference(route):
-    url = route.request.url
-    if not allowed_reference_url(url) or route.request.method != "GET":
-        return await route.abort()
-    try:
-        fetch = reference_cache if "/_next/static/" in url or "fonts.gstatic.com" in url else fetch_public
-        status, content_type, body = await asyncio.to_thread(fetch, url)
-        await route.fulfill(status=status, content_type=content_type, body=body)
-    except OSError:
-        await route.abort()
+async def choose(worker, field, name):
+    picker = worker.picker(field)
+    if await worker.selected(field, picker) == name:
+        return
+    await worker.opened(picker)
+    await worker.press(await worker.row(field, name))
+    await worker.close_menu()
+    actual = await worker.selected(field, picker)
+    assert actual == name, (field, name, actual)
 
 
 class Capture:
@@ -178,7 +173,7 @@ class PageAudit:
             await self.page.goto(self.origin+"/create", wait_until="domcontentloaded")
             await expect(self.page.get_by_test_id("create-theme-preview")).to_be_visible(timeout=45000)
         else:
-            await self.page.route("**/*", route_reference)
+            await self.page.context.route("**/*", forward_reference)
             await self.page.goto(REFERENCE, wait_until="domcontentloaded")
             welcome = self.page.get_by_role("button", name="Get Started", exact=True)
             await expect(welcome.or_(self.picker("Radius"))).to_be_visible(timeout=45000)
@@ -334,6 +329,11 @@ class PageAudit:
         try:
             await expect(picker).to_be_attached(timeout=6500)
             initial = await self.selected(field,picker)
+            trigger_path = self.capture.destination / field_id / "trigger.png"
+            trigger_path.parent.mkdir(parents=True, exist_ok=True)
+            await picker.screenshot(path=trigger_path, animations="disabled")
+            info["trigger"] = {"screenshot": str(trigger_path.relative_to(self.capture.destination)),
+                               "bounds": await picker.bounding_box()}
             options = await self.options(picker, field)
             menu = self.menu()
             info["available"] = [key for _,key in options]
@@ -409,7 +409,8 @@ class PageAudit:
 async def audit(browser, args, origin, profile, width, height, source):
     mobile = profile=="mobile"
     new_context = await browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1,
-                                            has_touch=mobile,is_mobile=mobile)
+                                            has_touch=mobile,is_mobile=mobile,
+                                            service_workers="block" if source == "shadcn" else "allow")
     page=await new_context.new_page()
     page.set_default_timeout(8500)
     destination=args.out/profile/source
@@ -417,6 +418,10 @@ async def audit(browser, args, origin, profile, width, height, source):
     worker=PageAudit(page,source,profile,destination,origin)
     try:
         await worker.enter()
+        # The live settings specimen lets the radius audit measure a single
+        # button independently of the dashboard's page geometry.
+        if source == "nsh" and (not args.field or "Radius" in args.field):
+            await choose(worker, "Preview", "Components")
         for field,upstream in DESIGN:
             if args.field and field not in args.field: continue
             await worker.audit_field(field,upstream,args.option)

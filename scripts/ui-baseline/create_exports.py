@@ -9,8 +9,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import async_playwright, expect
 
-from create_options import BASE_FAMILIES, DESIGN, PROJECT, PageAudit, PROFILES, check_report, serve, slug
-from create_comparison import fetch_public
+from create_options import BASE_FAMILIES, DESIGN, PROJECT, PageAudit, PROFILES, check_report, choose, serve, slug
+from create_comparison import allowed_reference_url, fetch_public
 
 
 PACKED = [
@@ -53,27 +53,15 @@ def decode(code):
 
 
 async def clipboard(worker, label):
-    previous = await worker.page.evaluate("navigator.clipboard.readText()")
     await worker.page.evaluate("navigator.clipboard.writeText('create-audit-sentinel')")
     await worker.press(worker.page.get_by_role("button", name=label, exact=True))
     for _ in range(30):
         value = await worker.page.evaluate("navigator.clipboard.readText()")
         if value != "create-audit-sentinel":
-            assert value, (label, previous)
+            assert value, f"{label} copied an empty clipboard value"
             return value
         await asyncio.sleep(0.05)
     raise AssertionError(f"{label} did not update clipboard")
-
-
-async def choose(worker, field, name):
-    picker = worker.picker(field)
-    if await worker.selected(field, picker) == name:
-        return
-    await worker.opened(picker)
-    await worker.press(await worker.row(field, name))
-    await worker.close_menu()
-    actual = await worker.selected(field, picker)
-    assert actual == name, (field, name, actual)
 
 
 async def field_options(worker, field):
@@ -105,12 +93,41 @@ async def verify_route(context, url):
     return response
 
 
+def registry_parameters(url):
+    if not allowed_reference_url(url):
+        raise AssertionError("Copied registry URL must use approved HTTPS without credentials or a port")
+    parts = urlsplit(url)
+    if parts.netloc != "ui.shadcn.com" or parts.path != "/init":
+        raise AssertionError("Copied registry URL must point to https://ui.shadcn.com/init")
+    return parse_qs(parts.query)
+
+
+async def check_initial_create_url(worker):
+    query = "preset=b0&base=radix&rtl=true&pointer=true&template=vite-monorepo"
+    page = worker.page
+    await page.goto(f"{worker.origin}/create?{query}", wait_until="domcontentloaded")
+    await expect(page.get_by_test_id("create-theme-preview")).to_be_visible(timeout=45000)
+    for field, value in {"Component library": "Radix UI", "Direction": "Right to left",
+                         "Button cursor": "Pointer"}.items():
+        await expect(worker.picker(field)).to_have_attribute("aria-valuetext", value)
+    await open_export(worker)
+    try:
+        await expect(worker.picker("Framework")).to_have_attribute("aria-valuetext", "Vite")
+        await expect(worker.picker("Project layout")).to_have_attribute("aria-valuetext", "Monorepo")
+        command = await clipboard(worker, "Copy create command")
+        assert command == "pnpm dlx shadcn@latest init --preset b0 --base radix --rtl --pointer --template vite --monorepo"
+    finally:
+        await close_export(worker)
+    return {"command": command}
+
+
 async def run_profile(browser, origin, profile, width, height, out, capture_previews, scope):
     mobile = profile == "mobile"
     context = await browser.new_context(
         viewport={"width": width, "height": height}, device_scale_factor=1,
-        has_touch=mobile, is_mobile=mobile, permissions=["clipboard-read", "clipboard-write"],
+        has_touch=mobile, is_mobile=mobile,
     )
+    await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
     page = await context.new_page()
     page.set_default_timeout(8500)
     result = {}
@@ -137,11 +154,11 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
         assert index == order.index(name), (field, name, code, index)
         data = {"preset": code, "packed_index": index}
         if capture_previews:
-            specimen = preview.get_by_text("Workspace settings", exact=True)
-            if field == "Chart color":
-                specimen = preview.get_by_text("Activity", exact=True)
-            elif field == "Icon library":
-                specimen = preview.get_by_text(name, exact=True)
+            await choose(worker, "Preview", "Charts" if field == "Chart color" else "Components")
+            specimen = preview.get_by_test_id(
+                {"Chart color": "create-contribution-card", "Icon library": "create-preview-settings-icon"}
+                .get(field, "create-preview-card")
+            )
             await specimen.scroll_into_view_if_needed()
             data["preview"] = await worker.capture.photo(f"visual/{prefix or slug(field)}/{slug(name)}.webp")
         return data
@@ -172,9 +189,7 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
             await open_export(worker)
             try:
                 url = await clipboard(worker, "Copy registry URL")
-                url_parts = urlsplit(url)
-                query = parse_qs(url_parts.query)
-                assert url_parts.hostname == "ui.shadcn.com" and url_parts.path == "/init", url
+                query = registry_parameters(url)
                 assert query[parameter] == [expected], (parameter, expected, url)
                 return {"url": url}
             finally:
@@ -249,6 +264,7 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
         await close_export(worker)
         await open_export(worker)
         url = await clipboard(worker, "Copy registry URL")
+        registry_parameters(url)
         for label, flag in [("Copy apply command", ""), ("Copy theme command", " --only theme"),
                             ("Copy font command", " --only font")]:
             command = await clipboard(worker, label)
@@ -258,6 +274,7 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
             status, media, payload = await asyncio.to_thread(fetch_public, url)
             assert status == 200 and "json" in media, (url, status, media)
             result["Public registry"] = {"status": status, "name": json.loads(payload).get("name")}
+        result["Initial Create URL"] = await check_initial_create_url(worker)
     except Exception as error:
         result["error"] = str(error).splitlines()[0]
         print(profile, "ERROR", str(error), flush=True)

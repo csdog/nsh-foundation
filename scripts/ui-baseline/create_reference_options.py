@@ -16,6 +16,7 @@ async def reference(browser, profile, width, height, destination, project_only):
     mobile = profile == "mobile"
     context = await browser.new_context(
         viewport={"width": width, "height": height}, has_touch=mobile, is_mobile=mobile,
+        service_workers="block",
     )
     page = await context.new_page()
     page.set_default_timeout(6500)

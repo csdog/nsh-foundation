@@ -38,14 +38,20 @@ scripts/docs-web.sh
 The script generates the TSX imports from the gallery's example tables and packages the site under `dist`. Use `scripts/docs-web.sh package --target web --run` to build and serve it locally or `scripts/docs-web.sh check` to type-check the gallery and its TSX examples.
 
 Open `/create` to customize a shadcn preset and preview it in Native Shell.
+The page reads shadcn's `preset`, `base`, `rtl`, `pointer`, and `template`
+URL parameters on load.
 **Get code** provides startup and apply commands, the selected preset's
 shadcn registry item, and a Native Shell starter with a copyable `nsh.json` and registry preset.
 The [Create comparison script](scripts/ui-baseline/create_comparison.py)
-captures the equivalent desktop and touch interactions against shadcn Create.
+captures the desktop and touch layouts in light and dark against shadcn
+Create. Its report includes paired full-page screenshots of both previews,
+visible dashboard card crops, layout bounds, and frames for theme selection,
+export, and the mobile picker swipe.
 
 Run the option matrix and the export checks against a packaged Web build:
 
 ```sh
+python3 scripts/ui-baseline/create_comparison.py --site dist/nsh-foundation --out target/create-comparison
 python3 scripts/ui-baseline/create_options.py --site dist/nsh-foundation --out target/create-options
 python3 scripts/ui-baseline/create_reference_options.py --out target/create-reference
 python3 scripts/ui-baseline/create_exports.py --site dist/nsh-foundation --out target/create-exports
