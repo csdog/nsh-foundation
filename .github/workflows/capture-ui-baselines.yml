@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 env:
-  NSH_VERSION: v0.7.0
+  NSH_VERSION: v0.8.0
   CARGO_PROFILE_DEV_DEBUG: '0'
   NO_HUSKY_HOOKS: '1'
 
@@ -456,7 +456,9 @@ jobs:
                 pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
                 exec python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe
               fi
-              python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
+              pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
+              python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}" \
+                --windows-display-probe target/wgc-sheet-probe/wgc-sheet-probe.exe
               ;;
             android)
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
@@ -538,7 +540,8 @@ jobs:
                 mv target/ui-motion/android-first-attempt "$first"
                 cp "$RUNNER_TEMP/nsh-emulator.log" "$first/emulator.log"
                 retry_log=target/ui-motion/android/retry.log
-                if [[ "$device" == emulator-5554 && ("$result" == 76 || "$state" != device) ]]; then
+                # A connected emulator can still be unhealthy after an obscured or interrupted capture.
+                if [[ "$device" == emulator-5554 ]]; then
                   echo "Android retry: restart managed emulator (exit $result, ADB state $state)." | tee "$retry_log"
                   log_boot_id() {
                     local stage="$1" boot_id
@@ -556,6 +559,17 @@ jobs:
                   cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/emulator.log
                   if [[ "$reboot_status" != 0 ]]; then exit "$reboot_status"; fi
                   log_boot_id after
+                  # Reset the disposable test host so interrupted font writes cannot survive APK reinstall.
+                  host=com.longbridge.nsh.host
+                  packages=$(timeout 10 adb -s "$device" shell pm list packages --user 0 "$host" 2>&1 | tr -d '\r' | tee -a "$retry_log")
+                  if grep -Fxq "package:$host" <<< "$packages"; then
+                    echo "Android retry: reset the managed emulator's test host data." | tee -a "$retry_log"
+                    if ! timeout 30 adb -s "$device" shell pm clear --user 0 "$host" 2>&1 \
+                      | tr -d '\r' | tee -a "$retry_log" | grep -Fx Success; then
+                      echo '::error::The managed Android emulator could not reset the test host.'
+                      exit 1
+                    fi
+                  fi
                   # Keep the built APK but let nsh test reinstall it on the restarted emulator.
                   rm -f .nsh/test/android/installed
                 elif [[ "$result" == 75 && "$state" == device ]]; then

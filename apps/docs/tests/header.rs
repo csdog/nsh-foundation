@@ -74,16 +74,46 @@ fn desktop_docs_installation_keeps_the_starter_examples() {
 }
 
 #[test]
-fn desktop_new_exports_the_selected_theme_and_appearance() {
+fn desktop_create_exports_the_selected_preset_and_native_configuration() {
     let mut app = docs(1280.0);
     app.press("role:button[New]").unwrap();
     app.wait_for("id:create-scroll").unwrap();
-    app.press("role:button[Blue]").unwrap();
-    app.press("role:button[Dark]").unwrap();
-    app.press("role:link[Download project]").unwrap();
-    assert_eq!(app.browser().url(), Some("https://foundation.test/create"));
+    app.press("label:Appearance").unwrap();
+    app.press("role:option[Dark]").unwrap();
+    app.press("role:button[Copy preset]").unwrap();
+    assert_eq!(app.screen().clipboard().as_deref(), Some("b0"));
+
+    app.press("role:button[Get code]").unwrap();
+    app.wait_for("role:dialog[Get code]").unwrap();
+    app.press("role:button[Copy create command]").unwrap();
+    assert_eq!(
+        app.screen().clipboard().as_deref(),
+        Some("pnpm dlx shadcn@latest init --preset b0 --base base --template next")
+    );
+    app.press("role:link[Open shadcn registry item]").unwrap();
     assert_eq!(
         app.screen().opened_urls(),
-        ["https://foundation.test/starters/blue/dark/button.zip"]
+        ["https://ui.shadcn.com/init?base=base&preset=b0&rtl=false&pointer=false"]
+    );
+    app.press("role:button[Copy nsh.json]").unwrap();
+    let config: serde_json::Value =
+        serde_json::from_str(&app.screen().clipboard().unwrap()).unwrap();
+    assert_eq!(config["appearance"], "dark");
+    assert_eq!(
+        config["theme"]["cssVars"]["dark"]["background"],
+        "oklch(0.145 0 0)"
+    );
+    app.press("role:button[Copy Native Shell registry preset]")
+        .unwrap();
+    let item: serde_json::Value = serde_json::from_str(&app.screen().clipboard().unwrap()).unwrap();
+    assert_eq!(item["type"], "registry:item");
+    assert_eq!(
+        item["files"][0]["target"],
+        "~/nsh-foundation-button/nsh.json"
+    );
+    let contents = item["files"][0]["content"].as_str().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(contents).unwrap(),
+        config
     );
 }

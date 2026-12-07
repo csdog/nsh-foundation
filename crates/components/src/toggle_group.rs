@@ -372,7 +372,7 @@ fn next_target(targets: &[Target], current: usize, key: &str, mirrored: bool) ->
 mod tests {
     use std::time::Duration;
 
-    use nsh_core::{Checked, EventKind, EventPayload, MountItem, element::Root};
+    use nsh_core::{Checked, EventKind, EventPayload, MountItem};
     use nsh_engine::EngineConfig;
     use nsh_testing::Headless;
 
@@ -389,18 +389,13 @@ mod tests {
     #[test]
     fn focus_preserves_android_press_target_stacking() {
         for platform in [Os::Android, Os::Linux] {
-            let mut config = EngineConfig::new(Root::of::<Formatting>());
+            let mut config = EngineConfig::new(nsh_testing::windowed_root::<Formatting>());
             config.environment.os = platform;
             config.environment.reduce_motion = true;
             let mut app = Headless::start(config).unwrap();
             app.first_render().unwrap();
-            let bold = app
-                .screen()
-                .layout_nodes()
-                .into_iter()
-                .find(|node| node.test_id.as_deref() == Some("bold"))
-                .unwrap()
-                .id;
+            app.wait_for("id:bold").unwrap();
+            let bold = app.screen().id("id:bold").unwrap();
 
             app.engine()
                 .control()

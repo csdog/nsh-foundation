@@ -229,12 +229,11 @@ fn docs_location(url: &str) -> (DocsPage, Option<String>) {
 fn site_origin() -> Signal<Option<String>> {
     let origin = signal(None);
     spawn(async move {
-        if let Some(url) = app_url().await
-            && let Some((scheme, address)) = url.split_once("://")
-            && matches!(scheme, "http" | "https")
-            && let Some(host) = address.split(['/', '?', '#']).next()
+        if let Some(address) = app_url().await
+            && let Ok(url) = url::Url::parse(&address)
+            && matches!(url.scheme(), "http" | "https")
         {
-            origin.set(Some(format!("{scheme}://{host}")));
+            origin.set(Some(url.origin().ascii_serialization()));
         }
     });
     origin
