@@ -417,6 +417,15 @@ def index(root, provenance=""):
     return pages
 
 
+def latest_motion_report(reports, name):
+    attempts = []
+    for folder in reports.glob(f"{name}-attempt-*"):
+        match = re.fullmatch(rf"{re.escape(name)}-attempt-([1-9][0-9]*)", folder.name)
+        if match and folder.is_dir():
+            attempts.append((int(match[1]), folder))
+    return max(attempts, default=(0, reports / name))[1]
+
+
 def publish(reports, manifest, revision, provenance):
     root = Path.cwd()
     candidates = {}
@@ -424,7 +433,7 @@ def publish(reports, manifest, revision, provenance):
         platform, component, tag = entry["platform"], entry["component"], entry["tag"]
         if platform not in CASES or tag != (f"{platform}-{component}" if component else platform):
             raise SystemExit("Invalid animation publication scope")
-        folder = reports / f"{tag}-motion-report-first"
+        folder = latest_motion_report(reports, f"{tag}-motion-report-first")
         for case, phases in selection(platform, component).items():
             for phase in phases:
                 rel = Path(case) / f"{phase}.png"
@@ -448,9 +457,10 @@ def publish(reports, manifest, revision, provenance):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("plan", "compare", "index", "publish"))
+    parser.add_argument("mode", choices=("plan", "compare", "index", "publish", "motion-report"))
     parser.add_argument("--platform", choices=tuple(CASES))
     parser.add_argument("--component", default="")
+    parser.add_argument("--artifact")
     for argument in ("reference", "candidate", "output", "reports"):
         parser.add_argument(f"--{argument}", type=Path)
     args = parser.parse_args()
@@ -460,5 +470,9 @@ if __name__ == "__main__":
         raise SystemExit(compare(args.platform, args.component, args.reference, args.candidate, args.output))
     elif args.mode == "publish":
         publish(args.reports, json.loads(os.environ["CASES"]), os.environ["REVISION"], os.environ["PROVENANCE"])
+    elif args.mode == "motion-report":
+        if args.reports is None or not args.artifact:
+            parser.error("motion-report requires --reports and --artifact")
+        print(latest_motion_report(args.reports, args.artifact))
     else:
         index(args.output.resolve())

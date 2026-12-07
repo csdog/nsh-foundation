@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from animation import index, selection
+from animation import index, latest_motion_report, selection
 
 
 class AnimationIndexTest(TestCase):
@@ -37,3 +37,22 @@ class AnimationIndexTest(TestCase):
                     case_index = (root / "animations" / platform / case / "Index.md").read_text()
                     for phase in phases:
                         self.assertIn(f"![{phase}](./{phase}.png)", case_index)
+
+
+class MotionReportTest(TestCase):
+    def test_prefers_the_newest_attempt_for_the_requested_slot(self):
+        with TemporaryDirectory() as temporary:
+            reports = Path(temporary)
+            first = "android-sheet-motion-report-first"
+            repeat = "android-sheet-motion-report-repeat"
+            for name in (f"{first}-attempt-2", f"{first}-attempt-10", f"{repeat}-attempt-12"):
+                (reports / name).mkdir()
+            self.assertEqual(latest_motion_report(reports, first), reports / f"{first}-attempt-10")
+            self.assertEqual(latest_motion_report(reports, repeat), reports / f"{repeat}-attempt-12")
+
+    def test_accepts_existing_unversioned_report_directories(self):
+        with TemporaryDirectory() as temporary:
+            reports = Path(temporary)
+            name = "web-motion-report-first"
+            (reports / name).mkdir()
+            self.assertEqual(latest_motion_report(reports, name), reports / name)
