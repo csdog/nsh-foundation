@@ -28,6 +28,8 @@ async def check_native_preview(worker):
         if name == "Components":
             await expect(preview.get_by_text("Components", exact=True)).to_be_attached()
             await expect(preview.get_by_text("Activity", exact=True)).to_have_count(0)
+        elif name == "Charts":
+            await expect(preview.get_by_text("Contribution History", exact=True)).to_be_attached()
         else:
             await expect(preview.get_by_text("Activity", exact=True)).to_be_attached()
         gallery[name] = await worker.capture.photo(f"preview/{slug(name)}.webp")

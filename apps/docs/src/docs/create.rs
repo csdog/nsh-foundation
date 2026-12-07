@@ -16,7 +16,7 @@ mod create_preset;
 mod create_preview;
 
 use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
-use create_preview::{PreviewStyle, settings_icon};
+use create_preview::{PreviewStyle, contribution_history, settings_icon};
 
 macro_rules! starters {
     ($($id:literal, $label:literal, $example:ident;)*) => {
@@ -921,7 +921,17 @@ fn preview(config: Config, saved: Signal<bool>) -> View {
             )
             .child(when(move || saved.get(), move || text("Settings saved.")));
     }
-    if config.preview != "components" {
+    if config.preview == "charts" {
+        content = contribution_history(
+            &palette,
+            dark,
+            &specimen,
+            card_radius,
+            scale,
+            &body,
+            &heading_font,
+        );
+    } else if config.preview != "components" {
         content = content
             .child(
                 text("Activity")
