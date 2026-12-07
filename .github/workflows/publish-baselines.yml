@@ -1,0 +1,129 @@
+name: Publish validated baselines
+
+on:
+  workflow_call:
+    inputs:
+      kind:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
+      scope:
+        type: string
+        required: true
+    secrets:
+      baseline_token:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    # Read main inside the shared queue so both publishers update the latest indexes.
+    concurrency:
+      group: baseline-repository-write
+      queue: max
+    env:
+      BASELINE_REPO: csdog/nsh-foundation-baselines
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - name: Validate the publication request
+        env:
+          KIND: ${{ inputs.kind }}
+        run: |
+          [[ "$KIND" == static || "$KIND" == animation ]]
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ && "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: csdog/nsh-foundation-baselines
+          ref: main
+          path: baselines
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: ${{ inputs.kind == 'static' }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ inputs.kind == 'static' && '*-ui-report-*' || '*-motion-report-first-attempt-*' }}
+          path: reports
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r source/scripts/ui-baseline/requirements.txt
+      - name: Validate and stage the selected baselines
+        working-directory: baselines
+        env:
+          KIND: ${{ inputs.kind }}
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          if [[ "$KIND" == static ]]; then
+            EXPECTED="$SCOPE" REPORTS=../reports python ../source/scripts/ui-baseline/publish.py publish
+          else
+            export PROVENANCE="Source commit: $SOURCE_SHA. [Capture and review]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            CASES="$SCOPE" python ../source/scripts/ui-baseline/animation.py publish --reports ../reports
+          fi
+      - name: Commit the validated changes
+        id: stage
+        working-directory: baselines
+        env:
+          KIND: ${{ inputs.kind }}
+        run: |
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          python - <<'PYTHON'
+          import re
+          import subprocess
+
+          changes = subprocess.check_output(
+              ["git", "diff", "--cached", "--raw", "--no-renames", "-z"]
+          ).split(b"\0")
+          allowed = re.compile(
+              rb"(?:animations/)?(?:web|linux|windows|android|ios)/"
+              rb"(?:[a-z0-9-]+/)?(?:Index\.md|[a-z0-9-]+\.png)|(?:animations/)?Index\.md"
+          )
+          for change, path in zip(changes[::2], changes[1::2]):
+              if change.split(b" ")[1] != b"100644" or not allowed.fullmatch(path):
+                  raise SystemExit("Publication contains an unexpected path or file type")
+          PYTHON
+          title='Publish NSH UI baselines'
+          if [[ "$KIND" == animation ]]; then
+            title='Publish NSH animation baselines'
+          fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "$title" \
+              -m "Source: $SOURCE_SHA" -m "Review: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+      - name: Push the validated baseline commit
+        if: steps.stage.outputs.changed == 'true'
+        working-directory: baselines
+        env:
+          WRITE_TOKEN: ${{ secrets.baseline_token }}
+        run: |
+          if [[ -z "$WRITE_TOKEN" ]]; then
+            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Contents write access and permission to push to main in csdog/nsh-foundation-baselines.'
+            exit 1
+          fi
+          authorization="$(printf 'x-access-token:%s' "$WRITE_TOKEN" | base64 -w0)"
+          echo "::add-mask::$authorization"
+          git -c core.hooksPath=/dev/null \
+            -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $authorization" \
+            push "$GITHUB_SERVER_URL/$BASELINE_REPO.git" HEAD:refs/heads/main
+      - name: Record the published baseline revision
+        working-directory: baselines
+        run: |
+          revision=$(git rev-parse HEAD)
+          printf 'Approved baseline revision: [%s](%s/%s/commit/%s)\n' \
+            "$revision" "$GITHUB_SERVER_URL" "$BASELINE_REPO" "$revision" >> "$GITHUB_STEP_SUMMARY"

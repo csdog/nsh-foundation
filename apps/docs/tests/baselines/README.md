@@ -298,8 +298,9 @@ exact component slug, and platform. Once approved, add `publish:<component>`
 to the source PR for all planned platforms, or `publish:<platform>:<component>`
 for one. The workflow on the merged source commit repeats the captures,
 validates every selected candidate, and updates PNGs and indexes together
-in a commit pushed directly to the baseline repository's `main`. You can
-also run `mode=publish` from source `main` after approval. Store
+in a commit pushed directly to the baseline repository's `main`. Static
+and animation publishing share a queue, with each job reading the latest
+baseline before rebuilding its indexes. You can also run `mode=publish` from source `main` after approval. Store
 `NSH_BASELINES_WRITE_TOKEN` in the source repository. The token needs
 **Contents: Write** access to `csdog/nsh-foundation-baselines`, and its
 account must be allowed to push to `main` by the baseline branch rules.
