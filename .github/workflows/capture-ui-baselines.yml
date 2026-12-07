@@ -456,7 +456,9 @@ jobs:
                 pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
                 exec python -B scripts/ui-baseline/wgc_sheet_close.py --probe target/wgc-sheet-probe/wgc-sheet-probe.exe
               fi
-              python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}"
+              pwsh -NoProfile -File scripts/ui-baseline/build-wgc-sheet-probe.ps1
+              python scripts/ui-baseline/desktop_motion.py --platform windows "${args[@]}" \
+                --windows-display-probe target/wgc-sheet-probe/wgc-sheet-probe.exe
               ;;
             android)
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then

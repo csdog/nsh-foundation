@@ -2,8 +2,10 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 import json
+from pathlib import Path
 import re
 import shutil
 import struct
@@ -18,6 +20,7 @@ from animation import DESKTOP_CASES, component_list, drawer_pose, sheet_pose, wi
 from index import write
 from motion_samples import thumb_center
 from run import ROOT, capture_native, cases, revision
+from windows_held_desktop import CLIENT_SIZE, held_desktop
 
 
 TRANSITIONS = {
@@ -281,12 +284,12 @@ def select_middle(frames, times, destination, box, platform):
                 frames[i + 1].save(samples / f"{i + 1}.png")
 
 
-def capture_motion(platform, captures):
+def capture_motion(platform, captures, window_size=None):
     stopped = Event()
     with ThreadPoolExecutor(max_workers=1) as recorder:
         recording = recorder.submit(record, platform, captures, stopped)
         try:
-            capture_native(platform, captures, None, motion=True)
+            capture_native(platform, captures, None, motion=True, window_size=window_size)
         finally:
             stopped.set()
         recording.result()
@@ -296,7 +299,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("linux", "windows"), required=True)
     parser.add_argument("--case", type=lambda value: component_list(value, DESKTOP_CASES))
+    parser.add_argument("--windows-display-probe", type=Path)
     args = parser.parse_args()
+    if args.windows_display_probe and args.platform != "windows":
+        parser.error("--windows-display-probe requires Windows")
     output = ROOT / "target" / "ui-motion" / args.platform
     captures = []
     for route in cases():
@@ -314,21 +320,29 @@ def main():
                              "desktop", "light", folder / "settled.png"))
     first_sheet = output / "first-attempt" / "sheet"
     recovered_sheet = False
-    try:
-        capture_motion(args.platform, captures)
-    except SheetSamplingGap as error:
-        sheet_capture = next(capture for capture in captures if capture[0].name == "sheet")
-        folder = sheet_capture[-1].parent
-        if first_sheet.exists():
-            shutil.rmtree(first_sheet)
-        first_sheet.parent.mkdir(exist_ok=True)
-        folder.rename(first_sheet)
-        (first_sheet / "sampling-gap.txt").write_text(f"{error}\n", encoding="utf-8")
-        folder.mkdir()
-        print(f"Retrying Windows Sheet capture once: {error}", file=sys.stderr)
-        case, size, theme, settled = sheet_capture
-        capture_motion(args.platform, [(replace(case, state="sheet-desktop-motion-retry"), size, theme, settled)])
-        recovered_sheet = True
+    window_size = None
+    desktop = nullcontext()
+    if args.windows_display_probe:
+        output.mkdir(parents=True, exist_ok=True)
+        desktop = held_desktop(args.windows_display_probe.resolve(), output)
+        window_size = dict(zip(("width", "height"), CLIENT_SIZE))
+    with desktop:
+        try:
+            capture_motion(args.platform, captures, window_size)
+        except SheetSamplingGap as error:
+            sheet_capture = next(capture for capture in captures if capture[0].name == "sheet")
+            folder = sheet_capture[-1].parent
+            if first_sheet.exists():
+                shutil.rmtree(first_sheet)
+            first_sheet.parent.mkdir(exist_ok=True)
+            folder.rename(first_sheet)
+            (first_sheet / "sampling-gap.txt").write_text(f"{error}\n", encoding="utf-8")
+            folder.mkdir()
+            print(f"Retrying Windows Sheet capture once: {error}", file=sys.stderr)
+            case, size, theme, settled = sheet_capture
+            retry = [(replace(case, state="sheet-desktop-motion-retry"), size, theme, settled)]
+            capture_motion(args.platform, retry, window_size)
+            recovered_sheet = True
 
     report = [f"# {args.platform} animation checkpoints", "", f"Source commit: `{revision(ROOT)}`", ""]
     if recovered_sheet:
