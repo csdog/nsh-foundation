@@ -2,10 +2,12 @@
 
 import argparse
 import asyncio
+from io import BytesIO
 import json
 from pathlib import Path
 import re
 
+from PIL import Image
 from playwright.async_api import async_playwright, expect
 
 from create_comparison import drag
@@ -78,6 +80,53 @@ async def check_dashboard(worker, preview):
     return {"currency": "EUR", "amount": amount, "touch_preview_swipes": swipe_count}
 
 
+async def check_showcase_palette(worker, controls):
+    page = worker.page
+    theme = await worker.selected("Theme", worker.picker("Theme"))
+    appearance = await worker.selected("Appearance", worker.picker("Appearance"))
+    header = page.get_by_role("button", name="Theme", exact=True)
+    if not worker.mobile:
+        await header.hover()
+    header_before = await header.screenshot(animations="disabled")
+    await choose(worker, "Theme", "Blue")
+    result = {}
+    targets = {
+        "slider": controls.get_by_test_id("slider-fill"),
+        "switch": controls.get_by_test_id("switch-control"),
+        "checkbox": controls.get_by_test_id("checkbox-mark").first,
+    }
+    field = controls.get_by_role("textbox", name="Name", exact=True)
+    primary = controls.get_by_role("button", name="Button", exact=True)
+    for mode in ("Light", "Dark"):
+        await choose(worker, "Appearance", mode)
+        await asyncio.sleep(0.25)
+        surface = Image.open(BytesIO(await primary.screenshot(animations="disabled"))).convert("RGB")
+        _, expected = max(surface.getcolors(surface.width * surface.height))
+        assert expected[2] > expected[0] + 50, (mode, expected)
+        matches = {}
+        for name, locator in targets.items():
+            image = Image.open(BytesIO(await locator.screenshot(animations="disabled"))).convert("RGB")
+            matches[name] = sum(
+                count for count, pixel in image.getcolors(image.width * image.height)
+                if max(abs(actual - target) for actual, target in zip(pixel, expected)) <= 5
+            )
+            assert matches[name] >= 8, (mode, name, matches[name])
+        image = Image.open(BytesIO(await field.screenshot(animations="disabled"))).convert("RGB")
+        result[mode] = {
+            "primary": expected,
+            "primary_pixels": matches,
+            "field_tone": sum(image.getpixel((image.width * 3 // 4, image.height // 2))),
+        }
+    assert result["Light"]["primary"] != result["Dark"]["primary"], result
+    assert result["Light"]["field_tone"] > result["Dark"]["field_tone"] + 150, result
+    if not worker.mobile:
+        await header.hover()
+    assert await header.screenshot(animations="disabled") == header_before, "Preview changed the global header"
+    await choose(worker, "Appearance", appearance)
+    await choose(worker, "Theme", theme)
+    return result
+
+
 async def check_showcase(worker, preview):
     page = worker.page
     switch = page.get_by_role("button", name="Preview 02", exact=True)
@@ -100,6 +149,7 @@ async def check_showcase(worker, preview):
     feedback_photo = await worker.capture.photo("showcase/feedback.webp")
 
     controls = overview.get_by_test_id("create-ui-elements")
+    palette = await check_showcase_palette(worker, controls)
     await worker.press(controls.get_by_role("button", name="Enable", exact=True))
     await expect(controls.get_by_role("button", name="Enabled", exact=True)).to_have_attribute("aria-pressed", "true")
     live = controls.get_by_role("switch", name="Live preview", exact=True)
@@ -145,6 +195,7 @@ async def check_showcase(worker, preview):
     assert abs(ltr["header"] - rtl["header"]) < 1, (ltr, rtl)
     await choose(worker, "Direction", "Left to right")
     return {"feedback": feedback_photo, "controls": controls_photo, "environment": environment_photo,
+            "palette": palette,
             "direction": {"ltr": ltr, "rtl": rtl}}
 
 

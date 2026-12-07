@@ -1,7 +1,9 @@
 //! Composable Rhea dialog parts backed by Native Shell's modal.
 
-use nsh_base::{dialog, theme};
+use nsh_base::dialog;
 use nsh_core::{element::LayoutDirection, keymap::When, prelude::*};
+
+use crate::theme::theme;
 
 use crate::{
     button::{Button, ButtonSize, ButtonVariant},

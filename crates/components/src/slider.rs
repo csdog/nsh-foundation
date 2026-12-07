@@ -2,8 +2,9 @@
 
 use std::rc::Rc;
 
-use nsh_base::theme;
 use nsh_core::{AccessibilityActionDef, AccessibilityValue, keymap::Keystroke, prelude::*};
+
+use crate::theme::theme;
 
 use crate::direction::{Direction, use_direction};
 

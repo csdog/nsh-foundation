@@ -3,6 +3,7 @@ use components::{
     dialog::{Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger},
     direction::{Direction, DirectionProvider},
     select::{Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue},
+    theme::provide_theme_override,
 };
 use nsh_base::Theme;
 use nsh_core::{
@@ -1087,8 +1088,8 @@ fn preview(
     dashboard_state: create_dashboard::DashboardState,
     showcase_state: create_showcase::ShowcaseState,
 ) -> View {
-    let palette =
-        Theme::from_json(&config.preset.theme().to_string()).expect("valid bundled theme");
+    let mut preset_theme = config.preset.theme();
+    let palette = Theme::from_json(&preset_theme.to_string()).expect("valid bundled theme");
     let dark = config.appearance == "dark";
     let color = |color: AdaptiveColor| -> Hsla { if dark { color.dark } else { color.light } };
     let body = config.preset.preview_font(false);
@@ -1161,6 +1162,18 @@ fn preview(
                 menu: menu_style,
             },
             dashboard_state,
+        );
+    }
+    if config.preview == "components" {
+        let vars = &mut preset_theme["cssVars"];
+        // Native Shell chooses adaptive colors using the app's scheme.
+        // Show this palette in either scheme inside the preview.
+        let colors = vars[config.appearance].clone();
+        vars["light"] = colors.clone();
+        vars["dark"] = colors;
+        provide_theme_override(
+            Theme::from_json(&preset_theme.to_string()).expect("valid preview theme"),
+            dark,
         );
     }
     let content = if config.preview == "charts" {

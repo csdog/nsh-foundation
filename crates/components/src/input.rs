@@ -2,13 +2,14 @@
 
 use std::rc::Rc;
 
-use nsh_base::theme;
 use nsh_core::{
     AccessibilityState,
     element::{Input, input as native_input, pick_files},
     picker::{FilePickRequest, PickedFile},
     prelude::*,
 };
+
+use crate::theme::{dark, theme};
 
 use crate::{
     button::{Button, ButtonSize, ButtonVariant},

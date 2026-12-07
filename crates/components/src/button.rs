@@ -1,7 +1,8 @@
 //! Rhea button surfaces with text, icons, and native input semantics.
 
-use nsh_base::theme;
 use nsh_core::{element::StyleRefinement, prelude::*};
+
+use crate::theme::theme;
 
 pub mod tsx;
 

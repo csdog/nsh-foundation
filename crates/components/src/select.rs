@@ -1,9 +1,11 @@
 //! Styled select composition over Native Shell's listbox and touch sheet.
 
 use nsh_base::{
-    SelectEntry, SelectEvent, SelectGroup as NativeGroup, SelectItem as NativeItem, select, theme,
+    SelectEntry, SelectEvent, SelectGroup as NativeGroup, SelectItem as NativeItem, select,
 };
 use nsh_core::{element::LayoutDirection, prelude::*};
+
+use crate::theme::{dark, theme};
 
 use crate::direction::{Direction, use_direction};
 

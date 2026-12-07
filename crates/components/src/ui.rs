@@ -1,5 +1,6 @@
-use nsh_base::theme;
 use nsh_core::prelude::*;
+
+use crate::theme::theme;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Variant {
