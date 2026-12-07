@@ -21,6 +21,8 @@ from windows_owned_desktop import (CONTROL_SIZE, PHASES, SIZE, bind_checkpoint_p
                                    verified_polls, verify_copy_timing)
 
 
+REVIEW_RUNTIMES = {"nsh 0.7.0 (3f8ecd8)", "nsh 0.8.0 (9a8afff)"}
+
 FIRST_REVIEW_FRAMES = {
     "open": "eae3d3ad82153561215a3bd7811e5f05bcebee6fc248f929acd9d7035b1d9d90",
     "closing": "130b7881b04d4f4789124073baf03ea1c0ea44e98cc8f4c0c525666051525393",
@@ -208,7 +210,7 @@ def exact_identity(root, common, slot):
          and identity["runner_environment"] == "github-hosted"
          and all(isinstance(identity.get(key), str) and identity[key].strip()
                  for key in ("runner", "image", "image_version", "rust"))
-         and identity["nsh"] == "nsh 0.7.0 (3f8ecd8)", "Invalid source, workflow, runtime or review slot")
+         and identity["nsh"] in REVIEW_RUNTIMES, "Invalid source, workflow, runtime or review slot")
     return identity
 
 
@@ -216,8 +218,8 @@ def verify_pair(first, repeat, output):
     common = run_identity()
     identities = [exact_identity(root, common, slot) for root, slot in ((first, "first"), (repeat, "repeat"))]
     a, b = identities
-    need(a["runner"] != b["runner"] and all(a[key] and a[key] == b[key] for key in ("image", "image_version", "rust")),
-         "Windows Sheet close needs distinct runners with the same image and toolchain")
+    need(a["runner"] != b["runner"] and all(a[key] and a[key] == b[key] for key in ("image", "image_version", "rust", "nsh")),
+         "Windows Sheet close needs distinct runners with the same image, toolchain and runtime")
     with TemporaryDirectory() as directory:
         projection = Path(directory)
         slots = {slot: verify_slot(root, slot, identity, projection / slot / "sheet-close")

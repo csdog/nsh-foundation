@@ -77,3 +77,13 @@ To retrieve the source after cloning this project:
 git clone https://github.com/shadcn-ui/ui references/shadcn-ui
 git -C references/shadcn-ui checkout f50887ae68d0fdcbfbe86b57be08af94a4c88a68
 ```
+
+## shadcn Create
+
+The Create editor uses theme token data and the preset field order from
+[shadcn/ui at a3ba5d4](https://github.com/shadcn-ui/ui/tree/a3ba5d44947e53034ac124f728e20b3b5b20e53f).
+See [the upstream license](shadcn-LICENSE.md).
+
+The Create preview bundles renamed Latin subsets of the fonts from
+[Google Fonts at 3e6a55c](https://github.com/google/fonts/tree/3e6a55cf5c3a745ae5a90fef4229e9bcb8f1352a).
+Each subset's license accompanies it under `apps/docs/assets/create-fonts`.

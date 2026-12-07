@@ -1,4 +1,7 @@
-use components::{dialog::*, rsx};
+use components::{
+    dialog::{Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger},
+    rsx,
+};
 use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {

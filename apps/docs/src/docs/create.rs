@@ -1,11 +1,22 @@
 use super::*;
 use components::{
+    dialog::{Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
-    toggle::ToggleVariant,
-    toggle_group::{ToggleGroup, ToggleGroupItem},
 };
 use nsh_base::Theme;
-use nsh_core::Hsla;
+use nsh_core::{
+    Hsla,
+    element::{ClipboardWrite, LayoutDirection, input, set_clipboard},
+};
+use serde_json::json;
+
+#[path = "create_preset.rs"]
+mod create_preset;
+#[path = "create_preview.rs"]
+mod create_preview;
+
+use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
+use create_preview::{PreviewStyle, settings_icon};
 
 macro_rules! starters {
     ($($id:literal, $label:literal, $example:ident;)*) => {
@@ -17,230 +28,764 @@ macro_rules! starters {
 
 include!("starters.in");
 
-macro_rules! palettes {
-    ($($id:literal, $label:literal;)*) => {
-        const PALETTES: &[(&str, &str, &str)] = &[
-            $(($id, $label, include_str!(concat!("themes/", $id, ".json"))),)*
-        ];
-    };
+const APPEARANCES: &[Choice] = &[("light", "Light"), ("dark", "Dark")];
+const DIRECTIONS: &[Choice] = &[("ltr", "Left to right"), ("rtl", "Right to left")];
+const LAYOUTS: &[Choice] = &[("single", "Single project"), ("monorepo", "Monorepo")];
+const CURSORS: &[Choice] = &[("default", "Default"), ("pointer", "Pointer")];
+const PREVIEWS: &[Choice] = &[
+    ("examples", "Examples"),
+    ("charts", "Charts"),
+    ("components", "Components"),
+];
+const SCALES: &[Choice] = &[("75", "75%"), ("100", "100%"), ("125", "125%")];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Config {
+    preset: Preset,
+    solid_menu_accent: &'static str,
+    base: &'static str,
+    framework: &'static str,
+    manager: &'static str,
+    appearance: &'static str,
+    direction: &'static str,
+    cursor: &'static str,
+    layout: &'static str,
+    starter: &'static str,
+    preview: &'static str,
+    scale: &'static str,
 }
 
-include!("palettes.in");
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            preset: Preset::default(),
+            solid_menu_accent: "subtle",
+            base: "base",
+            framework: "next",
+            manager: "pnpm",
+            appearance: "light",
+            direction: "ltr",
+            cursor: "default",
+            layout: "single",
+            starter: STARTERS[0].0,
+            preview: "examples",
+            scale: "100",
+        }
+    }
+}
 
-const APPEARANCES: &[(&str, &str)] = &[("light", "Light"), ("dark", "Dark")];
+impl Config {
+    fn replace_preset(&mut self, preset: Preset) {
+        self.preset = preset;
+        self.solid_menu_accent = preset.choice(Field::MenuAccent).0;
+    }
+
+    fn set_design_option(&mut self, field: Field, value: &'static str) {
+        self.preset.set(field, value);
+        if !self.preset.translucent_menu() {
+            match field {
+                Field::MenuAccent => self.solid_menu_accent = self.preset.choice(field).0,
+                Field::MenuColor => self.preset.set(Field::MenuAccent, self.solid_menu_accent),
+                _ => {}
+            }
+        }
+    }
+
+    fn query(self) -> String {
+        format!(
+            "base={}&preset={}&rtl={}&pointer={}",
+            self.base,
+            self.preset.encode(),
+            self.direction == "rtl",
+            self.cursor == "pointer"
+        )
+    }
+
+    fn registry_url(self) -> String {
+        format!("https://ui.shadcn.com/init?{}", self.query())
+    }
+
+    fn cli(self, mode: &'static str) -> String {
+        let command = match self.manager {
+            "npm" => "npx shadcn@latest",
+            "bun" => "bunx --bun shadcn@latest",
+            "yarn" => "yarn dlx shadcn@latest",
+            _ => "pnpm dlx shadcn@latest",
+        };
+        let mut flags = format!("--preset {} --base {}", self.preset.encode(), self.base);
+        if self.direction == "rtl" {
+            flags.push_str(" --rtl");
+        }
+        if self.cursor == "pointer" {
+            flags.push_str(" --pointer");
+        }
+        match mode {
+            "new" => format!(
+                "{command} init {flags} --template {}{}",
+                self.framework,
+                if self.layout == "monorepo" && self.framework != "laravel" {
+                    " --monorepo"
+                } else {
+                    ""
+                }
+            ),
+            _ => {
+                let only = match mode {
+                    "theme" => " --only theme",
+                    "fonts" => " --only font",
+                    _ => "",
+                };
+                // The registry URL carries inputs that do not fit in the preset code.
+                format!("{command} apply --preset '{}'{only}", self.registry_url())
+            }
+        }
+    }
+
+    fn native_config(self) -> String {
+        serde_json::to_string_pretty(&json!({
+            "name": format!("nsh-foundation-{}", self.starter),
+            "id": format!("com.example.nshfoundation.{}", self.starter),
+            "version": "1.0.0",
+            "build": 1,
+            "rust": "app",
+            "entry": "App.tsx",
+            "appearance": self.appearance,
+            "theme": self.preset.theme(),
+        }))
+        .expect("native config is serializable")
+            + "\n"
+    }
+    fn native_registry_preset(self) -> String {
+        serde_json::to_string_pretty(&json!({
+            "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+            "name": "nsh-preset",
+            "title": "Native Shell preset",
+            "type": "registry:item",
+            "files": [{
+                "type": "registry:file",
+                "path": "nsh.json",
+                "target": format!("~/nsh-foundation-{}/nsh.json", self.starter),
+                "content": self.native_config(),
+            }],
+        }))
+        .expect("native registry preset is serializable")
+            + "\n"
+    }
+}
+
+fn import_preset(input: &str) -> Option<(Option<&'static str>, Preset)> {
+    let input = input.trim();
+    if let Ok(url) = url::Url::parse(input)
+        && url.scheme() == "https"
+        && url.host_str() == Some("ui.shadcn.com")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(url.path(), "/create" | "/init")
+    {
+        let code = url.query_pairs().find(|(key, _)| key == "preset")?.1;
+        let base = url
+            .query_pairs()
+            .find(|(key, _)| key == "base")
+            .and_then(|(_, value)| {
+                BASES
+                    .iter()
+                    .find(|&&(key, _)| key == value)
+                    .map(|&(key, _)| key)
+            });
+        return Some((base, Preset::decode(code.as_ref())?));
+    }
+    let code = input.strip_prefix("--preset ").unwrap_or(input);
+    Some((None, Preset::decode(code)?))
+}
 
 pub(super) fn page() -> View {
+    let config = signal(Config::default());
     let origin = site_origin();
-    let starter = signal(Some(SharedString::from(STARTERS[0].0)));
-    let palette = signal(PALETTES[0].0);
-    let appearance = signal(APPEARANCES[0].0);
-    let palettes: Vec<_> = PALETTES
-        .iter()
-        .map(|(_, _, json)| Theme::from_json(json).expect("the bundled palette is valid"))
-        .collect();
-    let palette_options: Vec<_> = PALETTES.iter().map(|&(id, label, _)| (id, label)).collect();
-    let starters = STARTERS
-        .iter()
-        .fold(SelectContent::new(), |content, &(id, label, _)| {
-            content.item(SelectItem::new(id, label))
-        });
-    let controls = view()
+    let preset_input = signal(String::new());
+    let status = signal("");
+    let preset_status = signal("");
+    let saved = signal(false);
+    let export = Dialog::new(signal(false));
+    let templates: Vec<_> = STARTERS.iter().map(|&(id, label, _)| (id, label)).collect();
+
+    let mut controls = view().gap_3().child(heading("Customize")).child(picker(
+        "Component library",
+        BASES,
+        config,
+        |c| c.base,
+        |c, value| c.base = value,
+    ));
+    let base_color = computed(move || config.get().preset.choice(Field::BaseColor).0);
+    let menu_color = computed(move || config.get().preset.choice(Field::MenuColor).0);
+    for field in Field::CONTROLS {
+        if matches!(field, Field::Theme | Field::ChartColor) {
+            controls = controls.child(dynamic(move || {
+                let mut preset = Preset::default();
+                preset.set(Field::BaseColor, base_color.get());
+                preset_picker(field, config, preset)
+            }));
+        } else if matches!(field, Field::MenuAccent) {
+            controls = controls.child(dynamic(move || {
+                let mut preset = Preset::default();
+                preset.set(Field::MenuColor, menu_color.get());
+                preset_picker(field, config, preset)
+            }));
+        } else {
+            controls = controls.child(preset_picker(field, config, Preset::default()));
+        }
+    }
+    let controls =
+        controls
+            .child(picker(
+                "Direction",
+                DIRECTIONS,
+                config,
+                |c| c.direction,
+                |c, v| c.direction = v,
+            ))
+            .child(picker(
+                "Button cursor",
+                CURSORS,
+                config,
+                |c| c.cursor,
+                |c, v| c.cursor = v,
+            ))
+            .child(
+                input()
+                    .value(preset_input)
+                    .on_change(move |value: &str| preset_input.set(value.to_owned()))
+                    .label("Preset code")
+                    .placeholder("Code or shadcn Create URL"),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        Button::new("Open preset")
+                            .variant(ButtonVariant::Outline)
+                            .on_press(move || {
+                                if let Some((base, preset)) =
+                                    import_preset(&preset_input.get_untracked())
+                                {
+                                    config.update(|value| {
+                                        value.replace_preset(preset);
+                                        if let Some(base) = base {
+                                            value.base = base;
+                                        }
+                                    });
+                                    preset_status.set("Preset loaded.");
+                                } else {
+                                    preset_status.set("Enter a supported shadcn preset code.");
+                                }
+                            }),
+                    )
+                    .child(Button::new("Reset").variant(ButtonVariant::Ghost).on_press(
+                        move || {
+                            config.set(Config::default());
+                            preset_input.set(String::new());
+                            saved.set(false);
+                            preset_status.set("Defaults restored.");
+                        },
+                    )),
+            );
+    let controls = controls.child(text(move || preset_status.get()).text_sm());
+    let workshop = view()
+        .flex_1()
         .w_full()
-        .style_when(|| window().width.0 >= 760.0, |style| style.w(px(288.0)))
+        .min_w(px(0.0))
+        .gap_3()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_end()
+                .gap_2()
+                .child(picker(
+                    "Preview",
+                    PREVIEWS,
+                    config,
+                    |c| c.preview,
+                    |c, v| c.preview = v,
+                ))
+                .child(picker(
+                    "Appearance",
+                    APPEARANCES,
+                    config,
+                    |c| c.appearance,
+                    |c, v| c.appearance = v,
+                ))
+                .child(picker(
+                    "Zoom",
+                    SCALES,
+                    config,
+                    |c| c.scale,
+                    |c, v| c.scale = v,
+                )),
+        )
+        .child(dynamic(move || preview(config.get(), saved)))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(copy_button("Copy preset", status, move || {
+                    config.get_untracked().preset.encode()
+                }))
+                .child(
+                    Button::new("Randomize")
+                        .variant(ButtonVariant::Outline)
+                        .on_press(move || {
+                            let mut preset = Preset::default();
+                            let mut seed = nsh_core::time::unix_ms().to_bits();
+                            for field in Field::CONTROLS {
+                                let options: Vec<_> = field
+                                    .options()
+                                    .iter()
+                                    .filter(|&&(key, _)| preset.available(field, key))
+                                    .collect();
+                                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                                preset
+                                    .set(field, options[((seed >> 32) as usize) % options.len()].0);
+                            }
+                            config.update(|c| c.replace_preset(preset));
+                        }),
+                )
+                .child(
+                    Button::new("Open in shadcn")
+                        .variant(ButtonVariant::Outline)
+                        .on_press(move || {
+                            let c = config.get_untracked();
+                            let template = if c.layout == "monorepo" && c.framework != "laravel" {
+                                format!("{}-monorepo", c.framework)
+                            } else {
+                                c.framework.to_owned()
+                            };
+                            let _ = open_url(format!(
+                                "https://ui.shadcn.com/create?{}&template={template}",
+                                c.query()
+                            ));
+                        }),
+                ),
+        );
+
+    let customizer = view()
+        .w_full()
         .flex_shrink_0()
-        .p_4()
-        .gap_4()
-        .rounded(px(12.0))
+        .min_h(px(0.0))
+        .style_when(|| window().width.0 >= 768.0, |style| style.w(px(216.0)))
+        .p_3()
+        .gap_3()
+        .rounded(px(16.0))
         .border(px(1.0))
         .border_color(|| theme().border)
-        .child(choices("Color theme", &palette_options, palette))
-        .child(choices("Appearance", APPEARANCES, appearance))
+        .bg(|| theme().muted)
         .child(
-            view().gap_2().child(heading("Starter")).child(
-                Select::new(
-                    "Starter",
-                    SelectTrigger::new(SelectValue::new("Choose a starter")),
-                    starters,
-                )
-                .value(starter),
-            ),
+            scroll()
+                .max_h(|| {
+                    px(if window().width.0 >= 768.0 {
+                        (window().height.0 - 234.0).max(320.0)
+                    } else {
+                        208.0
+                    })
+                })
+                .test_id("create-customizer")
+                .child(controls),
         )
-        .child(dynamic(move || {
-            let palette = palette.get();
-            let appearance = appearance.get();
-            let starter = starter.get().unwrap_or_else(|| STARTERS[0].0.into());
-            artifact_link(
-                "Download project",
-                ButtonVariant::Default,
-                format!("/starters/{palette}/{appearance}/{starter}.zip"),
-                origin,
-            )
-        }));
+        .child(DialogTrigger::render(
+            export,
+            Button::new("Get code").surface(),
+        ));
 
-    view().flex_1().min_h(px(0.0)).child(
-        scroll()
-            .flex_1()
-            .min_h(px(0.0))
-            .test_id("create-scroll")
-            .child(
-                view().items_center().child(
-                    view()
-                        .w_full()
-                        .max_w(px(1120.0))
-                        .px(|| {
-                            px(if window().width.0 >= 760.0 {
-                                36.0
-                            } else {
-                                16.0
-                            })
-                        })
-                        .py(|| {
-                            px(if window().width.0 >= 760.0 {
-                                48.0
-                            } else {
-                                24.0
-                            })
-                        })
-                        .gap_6()
-                        .child(
-                            text("Create")
-                                .role(AccessibilityRole::Header)
-                                .text_size(px(40.0))
-                                .font_weight(FontWeight::BOLD),
-                        )
-                        .child(muted(
-                            "Choose a color theme and appearance for your Native Shell starter.",
-                        ))
-                        .child(
-                            view()
-                                .style_when(|| window().width.0 >= 760.0, |style| style.flex_row())
-                                .gap_6()
-                                .items_start()
-                                .child(controls)
-                                .child(
-                                    view()
-                                        .min_w(px(0.0))
-                                        .flex_1()
-                                        .w_full()
-                                        .gap_3()
-                                        .child(heading("Theme preview"))
-                                        .child(dynamic(move || {
-                                            let selected = palette.get();
-                                            let index = PALETTES
-                                                .iter()
-                                                .position(|&(id, _, _)| selected == id)
-                                                .unwrap_or(0);
-                                            preview(&palettes[index], appearance.get() == "dark")
-                                        })),
-                                ),
-                        ),
-                ),
-            ),
-    )
-}
-
-fn choices(
-    label: &'static str,
-    options: &[(&'static str, &'static str)],
-    selection: Signal<&'static str>,
-) -> View {
-    view().gap_2().child(heading(label)).child(
-        ToggleGroup::new(label)
-            .items(
-                options
-                    .iter()
-                    .map(|&(key, label)| ToggleGroupItem::new(key, label)),
-            )
-            .variant(ToggleVariant::Outline)
-            .value(move || vec![selection.get()])
-            .on_change(move |values| {
-                if let Some(&value) = values.first() {
-                    selection.set(value);
-                }
-            })
-            .surface(),
-    )
-}
-
-fn preview(palette: &Theme, dark: bool) -> View {
-    let color = |color: AdaptiveColor| -> Hsla { if dark { color.dark } else { color.light } };
-    let saved = signal(false);
-    let primary = color(palette.primary);
-    let ring = color(palette.ring);
     view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(
+            scroll()
+                .flex_1()
+                .min_h(px(0.0))
+                .test_id("create-scroll")
+                .child(
+                    view().items_center().child(
+                        view()
+                            .w_full()
+                            .max_w(px(1440.0))
+                            .p_4()
+                            .gap_4()
+                            .child(
+                                text("Create a project")
+                                    .role(AccessibilityRole::Header)
+                                    .text_size(px(24.0))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                            .child(
+                                view()
+                                    .gap_5()
+                                    .items_start()
+                                    .style_when(
+                                        || window().width.0 >= 768.0,
+                                        |style| style.flex_row(),
+                                    )
+                                    .style_when(
+                                        || window().width.0 < 768.0,
+                                        |style| style.flex_col_reverse(),
+                                    )
+                                    .child(customizer)
+                                    .child(workshop),
+                            ),
+                    ),
+                ),
+        )
+        .child(
+            DialogContent::new(export, DialogHeader::new(DialogTitle::new("Get code")))
+                .max_width(640.0)
+                .scrollable(move || export_controls(config, status, origin, &templates)),
+        )
+}
+
+fn export_controls(
+    config: Signal<Config>,
+    status: Signal<&'static str>,
+    origin: Signal<Option<String>>,
+    templates: &[Choice],
+) -> View {
+    view().gap_4().p_4().rounded(px(12.0)).border(px(1.0)).border_color(|| theme().border)
+        .child(heading("shadcn/ui"))
+        .child(view().flex_row().flex_wrap().gap_2()
+            .child(picker("Framework", FRAMEWORKS, config, |c| c.framework, |c, v| {
+                c.framework = v;
+                if v == "laravel" { c.layout = "single"; }
+            }))
+            .child(when(move || config.get().framework != "laravel", move || {
+                picker("Project layout", LAYOUTS, config, |c| c.layout, |c, v| c.layout = v)
+            }))
+            .child(picker("Package manager", MANAGERS, config, |c| c.manager, |c, v| c.manager = v))
+        )
+        .child(view().flex_row().flex_wrap().gap_2()
+            .child(copy_button("Copy create command", status, move || config.get_untracked().cli("new")))
+            .child(copy_button("Copy apply command", status, move || config.get_untracked().cli("full")))
+            .child(copy_button("Copy theme command", status, move || config.get_untracked().cli("theme")))
+            .child(copy_button("Copy font command", status, move || config.get_untracked().cli("fonts")))
+        )
+        .child(view().flex_row().flex_wrap().gap_2()
+            .child(Button::new("Open shadcn registry item").variant(ButtonVariant::Outline)
+                .on_press(move || {
+                    let _ = open_url(config.get_untracked().registry_url());
+                }).role(AccessibilityRole::Link))
+            .child(copy_button("Copy registry URL", status, move || config.get_untracked().registry_url()))
+        )
+        .child(heading("Native Shell"))
+        .child(picker("Starter", templates, config, |c| c.starter, |c, v| c.starter = v))
+        .child(muted("Paste the copied nsh.json into the starter. For a registry install, save the preset JSON as nsh-preset.json and apply it after the starter item."))
+        .child(dynamic(move || {
+            let starter = config.get().starter;
+            view().flex_row().flex_wrap().gap_2()
+                .child(artifact_link("Download Native Shell starter", ButtonVariant::Default,
+                    format!("/starters/{starter}.zip"), origin))
+                .child(artifact_link("Open Native Shell registry item", ButtonVariant::Outline,
+                    format!("/r/{starter}.json"), origin))
+        }))
+        .child(view().flex_row().flex_wrap().gap_2()
+            .child(copy_button("Copy nsh.json", status, move || config.get_untracked().native_config()))
+            .child(copy_button("Copy Native Shell registry preset", status, move || {
+                config.get_untracked().native_registry_preset()
+            }))
+            .child(copy_button("Copy Native Shell install command", status, move || {
+                format!("npx shadcn@latest add ./{}.json && npx shadcn@latest add ./nsh-preset.json",
+                    config.get_untracked().starter)
+            })))
+        .child(text(move || status.get()).text_sm().text_color(|| theme().muted_foreground))
+}
+
+fn copy_button(
+    label: &'static str,
+    status: Signal<&'static str>,
+    content: impl Fn() -> String + 'static,
+) -> View {
+    Button::new(label)
+        .variant(ButtonVariant::Outline)
+        .on_press(move || {
+            let copy = set_clipboard(content());
+            spawn(async move {
+                status.set(if copy.await == ClipboardWrite::Failed {
+                    "Could not copy to the clipboard."
+                } else {
+                    "Copied to clipboard."
+                });
+            });
+        })
+}
+
+fn preset_picker(field: Field, config: Signal<Config>, preset: Preset) -> View {
+    let disabled =
+        (matches!(field, Field::MenuAccent) && preset.translucent_menu()).then_some("bold");
+    let options: Vec<_> = field
+        .options()
+        .iter()
+        .copied()
+        .filter(|&(key, _)| preset.available(field, key) || disabled == Some(key))
+        .collect();
+    picker_with_disabled(
+        field.label(),
+        &options,
+        disabled,
+        config,
+        move |c| c.preset.choice(field).0,
+        move |c, value| c.set_design_option(field, value),
+    )
+}
+
+fn picker(
+    label: &'static str,
+    options: &[Choice],
+    config: Signal<Config>,
+    read: impl Fn(Config) -> &'static str + 'static,
+    write: impl Fn(&mut Config, &'static str) + 'static,
+) -> View {
+    picker_with_disabled(label, options, None, config, read, write)
+}
+
+fn picker_with_disabled(
+    label: &'static str,
+    options: &[Choice],
+    disabled: Option<&'static str>,
+    config: Signal<Config>,
+    read: impl Fn(Config) -> &'static str + 'static,
+    write: impl Fn(&mut Config, &'static str) + 'static,
+) -> View {
+    let value = signal(Some(SharedString::from(read(config.get_untracked()))));
+    effect(move || {
+        let current = read(config.get());
+        if !value
+            .get_untracked()
+            .as_ref()
+            .is_some_and(|v| v.as_ref() == current)
+        {
+            value.set(Some(current.into()));
+        }
+    });
+    let items = options.iter().fold(
+        SelectContent::new().align_item_with_trigger(false),
+        |content, &(id, name)| {
+            content.item(SelectItem::new(id, name).disabled(disabled == Some(id)))
+        },
+    );
+    let options = options.to_vec();
+    view()
+        .min_w(px(138.0))
+        .gap_1()
+        .child(text(label).text_sm())
+        .child(
+            Select::new(label, SelectTrigger::new(SelectValue::new(label)), items)
+                .value(value)
+                .on_change(move |selected| {
+                    if let Some(selected) = selected
+                        && let Some(&(key, _)) =
+                            options.iter().find(|&&(key, _)| key == selected.as_ref())
+                    {
+                        config.update(|config| write(config, key));
+                    }
+                }),
+        )
+}
+
+fn preview(config: Config, saved: Signal<bool>) -> View {
+    let palette =
+        Theme::from_json(&config.preset.theme().to_string()).expect("valid bundled theme");
+    let dark = config.appearance == "dark";
+    let color = |color: AdaptiveColor| -> Hsla { if dark { color.dark } else { color.light } };
+    let body = config.preset.preview_font(false);
+    let heading_font = config.preset.preview_font(true);
+    let radius = palette.radius;
+    let ring = color(palette.ring);
+    let scale: f32 = match config.scale {
+        "75" => 0.75,
+        "125" => 1.25,
+        _ => 1.0,
+    };
+    let style = config.preset.choice(Field::Style).0;
+    let specimen = PreviewStyle::from_preset(style);
+    let shape = |default| {
+        if config.preset.choice(Field::Radius).0 == "default" {
+            px(default)
+        } else {
+            radius
+        }
+    };
+    let card_radius = shape(specimen.card_radius);
+    let button_radius = shape(specimen.button_radius);
+    let icon_library = config.preset.choice(Field::IconLibrary);
+    let menu = config.preset.choice(Field::MenuColor).0;
+    let menu_bg = if menu.starts_with("inverted") {
+        color(palette.foreground)
+    } else {
+        color(palette.popover)
+    };
+    let menu_fg = if menu.starts_with("inverted") {
+        color(palette.background)
+    } else {
+        color(palette.popover_foreground)
+    };
+    let charts = [
+        palette.chart_1,
+        palette.chart_2,
+        palette.chart_3,
+        palette.chart_4,
+        palette.chart_5,
+    ];
+    let mut content = view()
+        .test_id("create-preview-card")
         .w_full()
+        .max_w(px(520.0))
+        .gap(px(specimen.gap))
+        .p(px(specimen.padding))
+        .rounded(card_radius)
+        .border(px(1.0))
+        .border_color(color(palette.border))
+        .style_when(
+            move || matches!(style, "vega" | "sera" | "rhea"),
+            |style| style.shadow_sm(),
+        )
+        .style_when(move || style == "luma", |style| style.shadow_md())
+        .bg(color(palette.card))
+        .text_color(color(palette.card_foreground));
+    if config.preview != "charts" {
+        content = content
+            .child(
+                text(if config.preview == "components" {
+                    "Components"
+                } else {
+                    "Workspace settings"
+                })
+                .font_family(heading_font.clone())
+                .text_size(px(24.0 * scale))
+                .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                text("Manage preferences, visibility and workspace shortcuts.")
+                    .font_family(body.clone())
+                    .text_size(px(specimen.body_size * scale))
+                    .text_color(color(palette.muted_foreground)),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .gap_2()
+                    .p_3()
+                    .rounded(button_radius)
+                    .bg(if config.preset.translucent_menu() {
+                        menu_bg.opacity(0.8)
+                    } else {
+                        menu_bg
+                    })
+                    .text_color(menu_fg)
+                    .child(
+                        text(icon_library.1)
+                            .font_family(body.clone())
+                            .text_size(px(13.0 * scale)),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .p_2()
+                            .rounded(button_radius)
+                            .bg(color(palette.accent))
+                            .text_color(color(palette.accent_foreground))
+                            .child(
+                                settings_icon(icon_library.0)
+                                    .test_id("create-preview-settings-icon"),
+                            )
+                            .child(
+                                text("General")
+                                    .font_family(body.clone())
+                                    .text_size(px(specimen.body_size * scale)),
+                            ),
+                    ),
+            )
+            .child(
+                view()
+                    .role(AccessibilityRole::Button)
+                    .label("Save changes")
+                    .focusable(true)
+                    .items_center()
+                    .justify_center()
+                    .style_when(
+                        move || config.cursor == "pointer",
+                        |style| style.cursor_pointer(),
+                    )
+                    .min_h(px(44.0))
+                    .rounded(button_radius)
+                    .hover(|style| style.opacity(0.88))
+                    .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
+                    .on_press(move || saved.set(true))
+                    .child(
+                        view()
+                            .test_id("create-preview-save-surface")
+                            .w_full()
+                            .h(px(specimen.button_height))
+                            .items_center()
+                            .justify_center()
+                            .rounded(button_radius)
+                            .bg(color(palette.primary))
+                            .text_color(color(palette.primary_foreground))
+                            .child(
+                                text(if style == "sera" {
+                                    "SAVE CHANGES"
+                                } else {
+                                    "Save changes"
+                                })
+                                .font_family(body.clone())
+                                .text_size(px(specimen.button_size * scale)),
+                            ),
+                    ),
+            )
+            .child(when(move || saved.get(), move || text("Settings saved.")));
+    }
+    if config.preview != "components" {
+        content = content
+            .child(
+                text("Activity")
+                    .font_family(heading_font.clone())
+                    .text_size(px(18.0 * scale)),
+            )
+            .child(
+                view().flex_row().items_end().gap_2().h(px(88.0)).children(
+                    charts
+                        .into_iter()
+                        .zip([40.0, 70.0, 56.0, 80.0, 62.0])
+                        .map(|(bar, height)| {
+                            view().flex_1().h(px(height)).rounded(radius).bg(color(bar))
+                        }),
+                ),
+            );
+    }
+    view()
         .test_id("create-theme-preview")
-        .min_h(px(360.0))
-        .p_5()
+        .w_full()
+        .min_h(|| {
+            px(if window().width.0 >= 768.0 {
+                570.0
+            } else {
+                360.0
+            })
+        })
+        .p_4()
+        .direction(if config.direction == "rtl" {
+            LayoutDirection::Rtl
+        } else {
+            LayoutDirection::Ltr
+        })
         .items_center()
         .justify_center()
-        .rounded(px(16.0))
+        .rounded(px(14.0))
         .border(px(1.0))
         .border_color(color(palette.border))
         .bg(color(palette.background))
-        .child(
-            view()
-                .w_full()
-                .max_w(px(380.0))
-                .gap_4()
-                .p_5()
-                .rounded(px(12.0))
-                .border(px(1.0))
-                .border_color(color(palette.border))
-                .bg(color(palette.card))
-                .text_color(color(palette.card_foreground))
-                .child(
-                    text("Preferences")
-                        .text_size(px(22.0))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    text("Save your workspace settings.")
-                        .text_sm()
-                        .text_color(color(palette.muted_foreground)),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child(view().flex_1().h(px(36.0)).rounded(px(8.0)).bg(primary))
-                        .child(
-                            view()
-                                .flex_1()
-                                .h(px(36.0))
-                                .rounded(px(8.0))
-                                .bg(color(palette.secondary)),
-                        )
-                        .child(
-                            view()
-                                .flex_1()
-                                .h(px(36.0))
-                                .rounded(px(8.0))
-                                .bg(color(palette.accent)),
-                        ),
-                )
-                .child(
-                    view()
-                        .role(AccessibilityRole::Button)
-                        .focusable(true)
-                        .cursor_pointer()
-                        .items_center()
-                        .justify_center()
-                        .min_h(px(44.0))
-                        .rounded(px(8.0))
-                        .bg(primary)
-                        .text_color(color(palette.primary_foreground))
-                        .hover(|style| style.opacity(0.88))
-                        .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
-                        .on_press(move || saved.set(true))
-                        .child(
-                            text("Save changes")
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM),
-                        ),
-                )
-                .child(when(move || saved.get(), move || text("Settings saved."))),
-        )
+        .child(content)
 }
 
 pub(super) fn installation() -> View {
