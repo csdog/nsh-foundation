@@ -251,34 +251,44 @@ pub(super) fn page() -> View {
     let export = Dialog::new(signal(false));
     let templates: Vec<_> = STARTERS.iter().map(|&(id, label, _)| (id, label)).collect();
 
-    let mut controls = view().gap_3().child(heading("Customize")).child(picker(
-        "Component library",
-        BASES,
-        config,
-        |c| c.base,
-        |c, value| c.base = value,
-    ));
+    let compact = computed(|| window().width.0 < 768.0);
     let base_color = computed(move || config.get().preset.choice(Field::BaseColor).0);
     let menu_color = computed(move || config.get().preset.choice(Field::MenuColor).0);
-    for field in Field::CONTROLS {
-        if matches!(field, Field::Theme | Field::ChartColor) {
-            controls = controls.child(dynamic(move || {
-                let mut preset = Preset::default();
-                preset.set(Field::BaseColor, base_color.get());
+    let build_controls = move |compact: bool| {
+        let mut controls = view()
+            .gap(px(if compact { 10.0 } else { 13.0 }))
+            .when(compact, |view| view.flex_row().items_center());
+        for field in Field::CONTROLS {
+            let picker_row = move |preset| {
                 preset_picker(field, config, preset)
-            }));
-        } else if matches!(field, Field::MenuAccent) {
-            controls = controls.child(dynamic(move || {
-                let mut preset = Preset::default();
-                preset.set(Field::MenuColor, menu_color.get());
-                preset_picker(field, config, preset)
-            }));
-        } else {
-            controls = controls.child(preset_picker(field, config, Preset::default()));
+                    .when(compact, |view| view.w(px(144.0)).flex_shrink_0())
+            };
+            if matches!(field, Field::Theme | Field::ChartColor) {
+                controls = controls.child(dynamic(move || {
+                    let mut preset = Preset::default();
+                    preset.set(Field::BaseColor, base_color.get());
+                    picker_row(preset)
+                }));
+            } else if matches!(field, Field::MenuAccent) {
+                controls = controls.child(dynamic(move || {
+                    let mut preset = Preset::default();
+                    preset.set(Field::MenuColor, menu_color.get());
+                    picker_row(preset)
+                }));
+            } else {
+                controls = controls.child(picker_row(Preset::default()));
+            }
         }
-    }
-    let controls =
         controls
+            .child(picker(
+                "Component library",
+                BASES,
+                config,
+                |c| c.base,
+                |c, value| {
+                    c.base = value;
+                },
+            ))
             .child(picker(
                 "Direction",
                 DIRECTIONS,
@@ -295,6 +305,7 @@ pub(super) fn page() -> View {
             ))
             .child(
                 input()
+                    .min_w(px(144.0))
                     .value(preset_input)
                     .on_change(move |value: &str| preset_input.set(value.to_owned()))
                     .label("Preset code")
@@ -329,8 +340,9 @@ pub(super) fn page() -> View {
                             preset_status.set("Defaults restored.");
                         },
                     )),
-            );
-    let controls = controls.child(text(move || preset_status.get()).text_sm());
+            )
+            .child(text(move || preset_status.get()).text_sm())
+    };
     let workshop = view()
         .flex_1()
         .w_full()
@@ -414,28 +426,40 @@ pub(super) fn page() -> View {
         .w_full()
         .flex_shrink_0()
         .min_h(px(0.0))
-        .style_when(|| window().width.0 >= 768.0, |style| style.w(px(216.0)))
+        .style_when(
+            move || !compact.get(),
+            |style| {
+                style.w(|| {
+                    px(if window().width.0 >= 1536.0 {
+                        224.0
+                    } else {
+                        192.0
+                    })
+                })
+            },
+        )
         .p_3()
         .gap_3()
         .rounded(px(16.0))
-        .border(px(1.0))
-        .border_color(|| theme().border)
-        .bg(|| theme().muted)
-        .child(
-            scroll()
-                .max_h(|| {
-                    px(if window().width.0 >= 768.0 {
-                        (window().height.0 - 234.0).max(320.0)
-                    } else {
-                        208.0
-                    })
-                })
-                .test_id("create-customizer")
-                .child(controls),
-        )
+        .bg(rgb(0x292929))
+        .text_color(rgb(0xf5f5f5))
+        .child(dynamic(move || {
+            let compact = compact.get();
+            let viewport = scroll().test_id("create-customizer").scrollbar(false);
+            let viewport = if compact {
+                viewport.horizontal().h(px(60.0))
+            } else {
+                viewport.max_h(|| px((window().height.0 - 234.0).max(320.0)))
+            };
+            viewport.child(build_controls(compact))
+        }))
         .child(DialogTrigger::render(
             export,
-            Button::new("Get code").surface(),
+            Button::new("Get code")
+                .surface()
+                .bg(rgb(0xe5e5e5))
+                .text_color(rgb(0x171717))
+                .rounded(px(10.0)),
         ));
 
     view()
