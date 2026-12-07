@@ -540,7 +540,8 @@ jobs:
                 mv target/ui-motion/android-first-attempt "$first"
                 cp "$RUNNER_TEMP/nsh-emulator.log" "$first/emulator.log"
                 retry_log=target/ui-motion/android/retry.log
-                if [[ "$device" == emulator-5554 && ("$result" == 76 || "$state" != device) ]]; then
+                # A connected emulator can still be unhealthy after an obscured or interrupted capture.
+                if [[ "$device" == emulator-5554 ]]; then
                   echo "Android retry: restart managed emulator (exit $result, ADB state $state)." | tee "$retry_log"
                   log_boot_id() {
                     local stage="$1" boot_id
