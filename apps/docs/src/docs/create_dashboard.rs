@@ -1,0 +1,877 @@
+//! Interactive Create dashboard specimens using the preview's selected theme.
+
+use components::{
+    button::{Button, ButtonSize, ButtonVariant},
+    dialog::{Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger},
+    progress::{Progress, ProgressIndicator, ProgressTrack},
+    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
+    slider::Slider,
+};
+use nsh_base::{Theme, menu, menu_item};
+use nsh_core::{
+    Hsla,
+    element::{LayoutDirection, announce_for_accessibility, input},
+    prelude::*,
+};
+
+use super::create_preview::{PreviewStyle, contribution_history, settings_icon};
+
+#[derive(Clone, Copy)]
+struct Currency {
+    code: &'static str,
+    label: &'static str,
+    symbol: &'static str,
+    decimals: usize,
+}
+
+const CURRENCIES: [Currency; 4] = [
+    Currency {
+        code: "USD",
+        label: "USD — United States Dollar",
+        symbol: "$",
+        decimals: 2,
+    },
+    Currency {
+        code: "EUR",
+        label: "EUR — Euro",
+        symbol: "€",
+        decimals: 2,
+    },
+    Currency {
+        code: "GBP",
+        label: "GBP — British Pound",
+        symbol: "£",
+        decimals: 2,
+    },
+    Currency {
+        code: "JPY",
+        label: "JPY — Japanese Yen",
+        symbol: "¥",
+        decimals: 0,
+    },
+];
+
+impl Currency {
+    fn selected(code: Option<&str>) -> Self {
+        CURRENCIES
+            .into_iter()
+            .find(|currency| code == Some(currency.code))
+            .unwrap_or(CURRENCIES[0])
+    }
+
+    fn amount(self, value: f64) -> String {
+        format!("{:.*}", self.decimals, value)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct DashboardState {
+    pub contribution_open: Signal<bool>,
+    amount: Signal<[f64; 1]>,
+    currency: Signal<Option<SharedString>>,
+    payout_status: Signal<String>,
+    notes: Signal<String>,
+    goal_name: Signal<String>,
+    goal_amount: Signal<String>,
+    goal: Signal<Option<(String, f64)>>,
+    transactions_expanded: Signal<bool>,
+    transaction_detail: Signal<&'static str>,
+    release_title: Signal<String>,
+    release_draft: Signal<String>,
+}
+
+impl DashboardState {
+    pub fn new() -> Self {
+        Self {
+            contribution_open: signal(false),
+            amount: signal([2_500.0]),
+            currency: signal(Some(SharedString::from("USD"))),
+            payout_status: signal(String::new()),
+            notes: signal(String::new()),
+            goal_name: signal(String::new()),
+            goal_amount: signal(String::new()),
+            goal: signal(None),
+            transactions_expanded: signal(false),
+            transaction_detail: signal(""),
+            release_title: signal(String::new()),
+            release_draft: signal(String::new()),
+        }
+    }
+
+    pub fn reset(self) {
+        self.contribution_open.set(false);
+        self.amount.set([2_500.0]);
+        self.currency.set(Some(SharedString::from("USD")));
+        self.payout_status.set(String::new());
+        self.notes.set(String::new());
+        self.goal_name.set(String::new());
+        self.goal_amount.set(String::new());
+        self.goal.set(None);
+        self.transactions_expanded.set(false);
+        self.transaction_detail.set("");
+        self.release_title.set(String::new());
+        self.release_draft.set(String::new());
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct DashboardMenu {
+    pub background: Hsla,
+    pub foreground: Hsla,
+    pub accent: Hsla,
+    pub accent_foreground: Hsla,
+}
+
+impl DashboardMenu {
+    pub(super) fn popup_class(self) -> String {
+        format!(
+            "p-1 rounded-xl shadow-lg border border-border backdrop-blur-md transition duration-100 bg-[{}] text-[{}]",
+            self.background.to_hex(),
+            self.foreground.to_hex()
+        )
+    }
+
+    pub(super) fn select_row_class(self) -> String {
+        format!(
+            "min-h-8 px-2 py-1.5 rounded-lg focus:bg-[{}] focus:text-[{}] disabled:opacity-50",
+            self.accent.to_hex(),
+            self.accent_foreground.to_hex()
+        )
+    }
+}
+
+pub(super) struct DashboardStyle<'a> {
+    pub palette: &'a Theme,
+    pub specimen: &'a PreviewStyle,
+    pub dark: bool,
+    pub scale: f32,
+    pub card_radius: Points,
+    pub button_radius: Points,
+    pub body: &'a str,
+    pub heading: &'a str,
+    pub icon_library: &'a str,
+    pub direction: LayoutDirection,
+    pub pointer: bool,
+    pub menu: DashboardMenu,
+}
+
+impl DashboardStyle<'_> {
+    fn color(&self, token: AdaptiveColor) -> Hsla {
+        if self.dark { token.dark } else { token.light }
+    }
+
+    fn card(&self, id: &'static str) -> View {
+        view()
+            .test_id(id)
+            .w_full()
+            .flex_shrink_0()
+            .overflow_hidden()
+            .rounded(self.card_radius)
+            .border(px(1.0))
+            .border_color(self.color(self.palette.border))
+            .bg(self.color(self.palette.card))
+            .text_color(self.color(self.palette.card_foreground))
+    }
+
+    fn title(&self, label: &'static str) -> Text {
+        text(label)
+            .font_family(self.heading.to_owned())
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(16.0 * self.scale))
+    }
+
+    fn muted(&self, label: &'static str) -> Text {
+        text(label)
+            .font_family(self.body.to_owned())
+            .text_color(self.color(self.palette.muted_foreground))
+            .text_size(px(self.specimen.body_size * self.scale))
+    }
+
+    fn section_header(&self, title: &'static str, description: &'static str) -> View {
+        view()
+            .p(px(self.specimen.padding))
+            .gap(px(4.0))
+            .child(self.title(title))
+            .child(self.muted(description))
+    }
+
+    fn footer(&self) -> View {
+        view()
+            .p(px(self.specimen.padding))
+            .border_t(px(1.0))
+            .border_color(self.color(self.palette.border))
+            .bg(self.color(self.palette.muted).opacity(0.55))
+    }
+
+    fn button(&self, label: &'static str) -> Button {
+        let primary = self.color(self.palette.primary);
+        let foreground = self.color(self.palette.primary_foreground);
+        let radius = self.button_radius;
+        let height = self.specimen.button_height;
+        let size = self.specimen.button_size * self.scale;
+        let button = Button::new(label).style_with(move |style| {
+            style
+                .bg(primary)
+                .text_color(foreground)
+                .rounded(radius)
+                .h(px(height))
+                .text_size(px(size))
+        });
+        if self.pointer {
+            button.pointer_cursor()
+        } else {
+            button
+        }
+    }
+
+    fn icon(&self, size: f32) -> View {
+        view()
+            .size(px(size))
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .rounded(self.button_radius)
+            .bg(self.color(self.palette.muted))
+            .accessibility_elements_hidden(true)
+            .child(settings_icon(self.icon_library).size(px((size * 0.5).min(18.0))))
+    }
+
+    fn pair(&self, label: &'static str, value: &'static str) -> View {
+        view()
+            .flex_row()
+            .justify_between()
+            .gap_2()
+            .child(self.muted(label))
+            .child(
+                text(value)
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .tabular_nums(),
+            )
+    }
+}
+
+pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> View {
+    let width = || {
+        let viewport = window().width.0;
+        px(if viewport < 768.0 {
+            (viewport - 72.0).max(210.0)
+        } else {
+            376.0
+        })
+    };
+    let gutter = || px(if window().width.0 < 768.0 { 20.0 } else { 43.0 });
+    let column_gap = || px(if window().width.0 < 768.0 { 20.0 } else { 46.0 });
+    let card_gap = || px(if window().width.0 < 768.0 { 20.0 } else { 38.0 });
+    let column = |first: View, second: View| {
+        scroll()
+            .w(width)
+            .h_full()
+            .min_h(px(0.0))
+            .flex_shrink_0()
+            .scrollbar(false)
+            .child(
+                view()
+                    .w_full()
+                    .py(gutter)
+                    .gap(card_gap)
+                    .child(first)
+                    .child(second),
+            )
+    };
+    view()
+        .test_id("create-theme-preview")
+        .w_full()
+        .h_full()
+        .min_w(px(0.0))
+        .min_h(px(0.0))
+        .overflow_hidden()
+        .rounded(px(18.0))
+        .border(px(1.0))
+        .border_color(style.color(style.palette.border))
+        .bg(style.color(if style.dark {
+            style.palette.background
+        } else {
+            style.palette.muted
+        }))
+        .child(
+            scroll()
+                .test_id("create-dashboard-preview")
+                .horizontal()
+                .scrollbar(false)
+                .h_full()
+                .w_full()
+                .min_w(px(0.0))
+                .direction(style.direction)
+                .child(
+                    view()
+                        .h_full()
+                        .flex_row()
+                        .flex_shrink_0()
+                        .px(gutter)
+                        .gap(column_gap)
+                        .font_family(style.body.to_owned())
+                        .child(column(
+                            contribution_history(
+                                style.palette,
+                                style.dark,
+                                style.specimen,
+                                style.card_radius,
+                                style.scale,
+                                (style.body, style.heading),
+                                state.contribution_open,
+                            ),
+                            distribute_track(&style, state),
+                        ))
+                        .child(column(
+                            payout_threshold(&style, state),
+                            claimable_balance(&style),
+                        ))
+                        .child(column(
+                            savings_targets(&style, state),
+                            recent_transactions(&style, state),
+                        )),
+                ),
+        )
+}
+
+fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
+    let DashboardState {
+        amount,
+        currency,
+        payout_status: saved,
+        notes,
+        ..
+    } = state;
+    let selected_currency = move || currency.with(|value| Currency::selected(value.as_deref()));
+    let choices = CURRENCIES.into_iter().fold(
+        SelectContent::new()
+            .align_item_with_trigger(false)
+            .classes(style.menu.popup_class(), style.menu.select_row_class()),
+        |content, currency| content.item(SelectItem::new(currency.code, currency.label)),
+    );
+    let field_border = style.color(style.palette.border);
+    let ring = style.color(style.palette.ring);
+    let foreground = style.color(style.palette.foreground);
+    let panel = style.color(style.palette.card);
+    let muted = style.color(style.palette.muted_foreground);
+    let radius = style.button_radius;
+    let choice_trigger = SelectTrigger::new(SelectValue::new("Preferred Currency")).surface(
+        view()
+            .h(px(style.specimen.button_height))
+            .w_full()
+            .px_2()
+            .gap_2()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .rounded(radius)
+            .border(px(1.0))
+            .border_color(field_border)
+            .bg(panel)
+            .text_color(foreground)
+            .child(text(move || selected_currency().label).text_sm().truncate())
+            .child(
+                text("⌄")
+                    .text_sm()
+                    .text_color(muted)
+                    .accessibility_elements_hidden(true),
+            ),
+    );
+    style
+        .card("create-payout-card")
+        .child(
+            view()
+                .p(px(style.specimen.padding))
+                .flex_row()
+                .items_start()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(4.0))
+                        .child(style.title("Payout Threshold"))
+                        .child(style.muted(
+                            "Set the minimum balance required before a payout is triggered.",
+                        )),
+                )
+                .child(style.icon(26.0)),
+        )
+        .child(
+            view()
+                .px(px(style.specimen.padding))
+                .pb(px(style.specimen.padding))
+                .gap(px(19.0))
+                .child(
+                    view()
+                        .gap_1()
+                        .child(text("Preferred Currency").text_sm())
+                        .child(
+                            Select::new("Preferred Currency", choice_trigger, choices)
+                                .value(currency),
+                        ),
+                )
+                .child(
+                    view()
+                        .gap_1()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_end()
+                                .justify_between()
+                                .gap_2()
+                                .child(text("Minimum Payout Amount").text_sm())
+                                .child(
+                                    text(move || {
+                                        let currency = selected_currency();
+                                        format!(
+                                            "{}{}",
+                                            currency.symbol,
+                                            currency.amount(amount.get()[0])
+                                        )
+                                    })
+                                    .text_2xl()
+                                    .tabular_nums()
+                                    .font_weight(FontWeight::SEMIBOLD),
+                                ),
+                        )
+                        .child(
+                            Slider::new([2_500.0])
+                                .value(amount)
+                                .range(50.0, 10_000.0)
+                                .step(50.0)
+                                .large_step(500.0)
+                                .labels(["Minimum Payout Amount"])
+                                .surface()
+                                .h(px(20.0)),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .justify_between()
+                                .child(
+                                    text(move || format!("{}50 (MIN)", selected_currency().symbol))
+                                        .text_sm()
+                                        .text_color(muted),
+                                )
+                                .child(
+                                    text(move || {
+                                        format!("{}10,000 (MAX)", selected_currency().symbol)
+                                    })
+                                    .text_sm()
+                                    .text_color(muted),
+                                ),
+                        ),
+                )
+                .child(
+                    view().gap_1().child(text("Notes").text_sm()).child(
+                        input()
+                            .multiline(true)
+                            .label("Notes")
+                            .value(notes)
+                            .on_change(move |value: &str| notes.set(value.to_owned()))
+                            .placeholder("Add any notes for this payout configuration...")
+                            .w_full()
+                            .min_w(px(0.0))
+                            .h(px(100.0))
+                            .px(px(10.0))
+                            .py_2()
+                            .text_sm()
+                            .line_height(px(20.0))
+                            .rounded(radius)
+                            .border(px(1.0))
+                            .border_color(field_border)
+                            .bg(panel)
+                            .text_color(foreground)
+                            .placeholder_color(muted)
+                            .direction(style.direction)
+                            .focus_visible(move |style| {
+                                style
+                                    .border_color(ring)
+                                    .ring(px(3.0))
+                                    .ring_color(ring.opacity(0.3))
+                            }),
+                    ),
+                ),
+        )
+        .child(
+            style
+                .footer()
+                .gap_2()
+                .child(
+                    style
+                        .button("Save Threshold")
+                        .on_press(move || {
+                            let currency = currency.get_untracked();
+                            let currency = Currency::selected(currency.as_deref());
+                            let status = format!(
+                                "Threshold saved: {} {}",
+                                currency.code,
+                                currency.amount(amount.get_untracked()[0])
+                            );
+                            announce_for_accessibility(status.clone());
+                            saved.set(status);
+                        })
+                        .w_full(),
+                )
+                .child(when(
+                    move || !saved.get().is_empty(),
+                    move || {
+                        text(move || saved.get())
+                            .text_sm()
+                            .test_id("create-payout-status")
+                    },
+                )),
+        )
+}
+
+fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
+    let DashboardState {
+        goal_name,
+        goal_amount,
+        goal,
+        ..
+    } = state;
+    let dialog = Dialog::new(signal(false));
+    let indicator = style.color(style.palette.primary);
+    let background = style.color(style.palette.muted);
+    let radius = style.card_radius;
+    let title = style.section_header("Savings Targets", "Active milestones for 2024");
+    style
+        .card("create-savings-card")
+        .child(
+            view()
+                .flex_row()
+                .items_start()
+                .justify_between()
+                .child(title.flex_1())
+                .child(
+                    view()
+                        .pt(px(style.specimen.padding))
+                        .pr(px(style.specimen.padding))
+                        .child(DialogTrigger::new(dialog, "New Goal")),
+                ),
+        )
+        .child(
+            view()
+                .px(px(style.specimen.padding))
+                .pb(px(style.specimen.padding))
+                .gap_3()
+                .children(
+                    [
+                        ("RETIREMENT", "$420,000", 65.0, "$273,000"),
+                        ("REAL ESTATE", "$85,000", 32.0, "$27,200"),
+                    ]
+                    .into_iter()
+                    .map(|(name, target, progress, achieved)| {
+                        view()
+                            .p_3()
+                            .gap_3()
+                            .rounded(radius)
+                            .bg(background)
+                            .child(
+                                text(name)
+                                    .text_xs()
+                                    .text_color(style.color(style.palette.muted_foreground)),
+                            )
+                            .child(
+                                text(target)
+                                    .text_3xl()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .tabular_nums(),
+                            )
+                            .child(
+                                Progress::new(progress).accessibility_label(name).track(
+                                    ProgressTrack::new(
+                                        ProgressIndicator::new().color(indicator.into()),
+                                    )
+                                    .height(4.0),
+                                ),
+                            )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .justify_between()
+                                    .child(text(format!("{progress:.0}% achieved")).text_sm())
+                                    .child(text(achieved).text_sm().tabular_nums()),
+                            )
+                    }),
+                )
+                .child(dynamic(move || {
+                    view().child(goal.get().map(|(name, amount)| {
+                        view()
+                            .p_3()
+                            .gap_2()
+                            .rounded(radius)
+                            .bg(background)
+                            .child(text(name).text_sm().font_weight(FontWeight::MEDIUM))
+                            .child(text(format!("${amount:.2}")).text_2xl().tabular_nums())
+                    }))
+                })),
+        )
+        .child(
+            style
+                .footer()
+                .child(style.muted("You have not met your targets for this year.")),
+        )
+        .child(
+            DialogContent::new(dialog, DialogHeader::new(DialogTitle::new("New Goal"))).body(
+                move || {
+                    view()
+                        .gap_3()
+                        .p_4()
+                        .child(
+                            input()
+                                .label("Goal name")
+                                .placeholder("Goal name")
+                                .value(goal_name)
+                                .on_change(move |value: &str| goal_name.set(value.to_owned())),
+                        )
+                        .child(
+                            input()
+                                .label("Target amount")
+                                .placeholder("Target amount")
+                                .value(goal_amount)
+                                .on_change(move |value: &str| goal_amount.set(value.to_owned())),
+                        )
+                        .child(
+                            Button::new("Add Goal")
+                                .disabled(move || {
+                                    goal_name.with(|name| name.trim().is_empty())
+                                        || goal_amount.with(|value| {
+                                            value
+                                                .trim()
+                                                .parse::<f64>()
+                                                .map_or(true, |n| !n.is_finite() || n <= 0.0)
+                                        })
+                                })
+                                .on_press(move || {
+                                    let name = goal_name.get_untracked();
+                                    let amount = goal_amount
+                                        .get_untracked()
+                                        .trim()
+                                        .parse::<f64>()
+                                        .ok()
+                                        .filter(|amount| amount.is_finite() && *amount > 0.0);
+                                    if let Some(amount) = amount.filter(|_| !name.trim().is_empty())
+                                    {
+                                        goal.set(Some((name.trim().to_owned(), amount)));
+                                        goal_name.set(String::new());
+                                        goal_amount.set(String::new());
+                                        dialog.close();
+                                    }
+                                }),
+                        )
+                },
+            ),
+        )
+}
+
+fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> View {
+    let expanded = state.transactions_expanded;
+    let detail = state.transaction_detail;
+    let tx = [
+        ("Blue Bottle Coffee", "Food & Drink", "-$6.50"),
+        ("Whole Foods Market", "Groceries", "-$142.30"),
+        ("Stripe Payout", "Income", "+$4,200.00"),
+        ("Uber Technologies", "Transport", "-$24.10"),
+        ("Netflix Subscription", "Entertainment", "-$19.99"),
+    ];
+    let header = style.section_header("Recent Transactions", "Your latest account activity.");
+    style
+        .card("create-transactions-card")
+        .child(
+            view()
+                .flex_row()
+                .items_start()
+                .gap_2()
+                .child(header.flex_1().min_w(px(0.0)))
+                .child(
+                    view()
+                        .pt(px(style.specimen.padding))
+                        .pr(px(style.specimen.padding))
+                        .child(
+                            Button::new(move || {
+                                if expanded.get() {
+                                    "View Less"
+                                } else {
+                                    "View All"
+                                }
+                            })
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Small)
+                            .on_press(move || expanded.update(|value| *value = !*value))
+                            .accessibility_state(move || {
+                                AccessibilityState {
+                                    expanded: Some(expanded.get()),
+                                    ..Default::default()
+                                }
+                            }),
+                        ),
+                ),
+        )
+        .child(
+            view()
+                .px(px(style.specimen.padding))
+                .pb(px(style.specimen.padding))
+                .children(
+                    tx.into_iter()
+                        .enumerate()
+                        .map(|(index, (name, category, amount))| {
+                            when(move || index < 4 || expanded.get(), {
+                                let border = style.color(style.palette.border);
+                                let muted = style.color(style.palette.muted_foreground);
+                                let background = style.color(style.palette.muted);
+                                let radius = style.button_radius;
+                                let tone = style.menu;
+                                let direction = style.direction;
+                                move || {
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .py_2()
+                                        .border_b(px(1.0))
+                                        .border_color(border)
+                                        .child(
+                                            view()
+                                                .size(px(38.0))
+                                                .flex_shrink_0()
+                                                .rounded(radius)
+                                                .bg(background)
+                                                .items_center()
+                                                .justify_center()
+                                                .accessibility_elements_hidden(true)
+                                                .child(text("□").text_sm()),
+                                        )
+                                        .child(
+                                            view()
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .child(
+                                                    text(name)
+                                                        .text_sm()
+                                                        .truncate()
+                                                        .font_weight(FontWeight::MEDIUM),
+                                                )
+                                                .child(
+                                                    text(category)
+                                                        .text_sm()
+                                                        .text_color(muted)
+                                                        .truncate(),
+                                                ),
+                                        )
+                                        .child(
+                                            text(amount)
+                                                .text_sm()
+                                                .tabular_nums()
+                                                .font_weight(FontWeight::SEMIBOLD),
+                                        )
+                                        .child(
+                                            menu()
+                                                .direction(direction)
+                                                .align(Align::End)
+                                                .offset(px(4.0))
+                                                .margin(px(8.0))
+                                                .popup_class(tone.popup_class())
+                                                .popup_starting_class("opacity-0")
+                                                .popup_ending_class("opacity-0")
+                                                .trigger(
+                                                    Button::new("…")
+                                                        .accessibility_label(format!(
+                                                            "Actions for {name}"
+                                                        ))
+                                                        .variant(ButtonVariant::Ghost)
+                                                        .size(ButtonSize::IconSmall)
+                                                        .surface(),
+                                                )
+                                                .child(
+                                                    menu_item()
+                                                        .min_h(px(32.0))
+                                                        .px_2()
+                                                        .rounded(px(8.0))
+                                                        .text_color(tone.foreground)
+                                                        .hover(move |s| {
+                                                            s.bg(tone.accent)
+                                                                .text_color(tone.accent_foreground)
+                                                        })
+                                                        .focus(move |s| {
+                                                            s.bg(tone.accent)
+                                                                .text_color(tone.accent_foreground)
+                                                        })
+                                                        .accessibility_label("View details")
+                                                        .on_select(move || detail.set(name))
+                                                        .child(text("View details").text_sm()),
+                                                ),
+                                        )
+                                }
+                            })
+                        }),
+                )
+                .child(when(
+                    move || !detail.get().is_empty(),
+                    move || {
+                        text(move || format!("Transaction details: {}", detail.get()))
+                            .text_sm()
+                            .pt_2()
+                    },
+                )),
+        )
+}
+
+fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
+    let dialog = Dialog::new(signal(false));
+    let name = state.release_title;
+    let draft = state.release_draft;
+    style.card("create-distribute-card")
+        .items_center().p(px(style.specimen.padding * 2.25)).gap(px(22.0))
+        .child(style.icon(32.0))
+        .child(view().items_center().gap_2()
+            .child(style.title("Distribute Track"))
+            .child(style.muted("Upload your first master to start reaching listeners on Spotify, Apple Music, and more.")
+                .text_center()))
+        .child(DialogTrigger::render(dialog, style.button("Create Release").surface()))
+        .child(when(move || !draft.get().is_empty(), move || {
+            text(move || format!("Release draft: {}", draft.get())).text_sm()
+        }))
+        .child(DialogContent::new(dialog, DialogHeader::new(DialogTitle::new("Create Release"))).body(move || {
+            view().gap_3().p_4()
+                .child(input().label("Release title").placeholder("Release title").value(name)
+                    .on_change(move |value: &str| name.set(value.to_owned())))
+                .child(Button::new("Create Draft").disabled(move || name.with(|value| value.trim().is_empty()))
+                    .on_press(move || {
+                        let value = name.get_untracked();
+                        if !value.trim().is_empty() {
+                            draft.set(value.trim().to_owned());
+                            name.set(String::new());
+                            dialog.close();
+                        }
+                    }))
+        }))
+}
+
+fn claimable_balance(style: &DashboardStyle<'_>) -> View {
+    let border = style.color(style.palette.border);
+    style.card("create-balance-card")
+        .child(
+            view().p(px(style.specimen.padding)).items_start().gap_2()
+                .child(style.muted("Claimable Balance"))
+                .child(text("$0.00").font_family(style.heading.to_owned()).text_size(px(48.0 * style.scale))
+                    .font_weight(FontWeight::MEDIUM).tabular_nums())
+                .child(view().flex_row().items_center().gap_1().px_2().py(px(1.0)).rounded_full().border(px(1.0))
+                    .border_color(border).child(view().size(px(8.0)).rounded_full().bg(rgb(0xeab308)))
+                    .child(text("Pending Setup").text_xs())),
+        )
+        .child(
+            view().px(px(style.specimen.padding)).pb(px(style.specimen.padding))
+                .child(view().gap_3().p_3().rounded(style.card_radius).bg(style.color(style.palette.muted))
+                    .child(style.pair("Net Royalties", "$0.00"))
+                    .child(style.pair("Processing Fee", "-$0.00"))
+                    .child(view().w_full().h(px(1.0)).bg(border))
+                    .child(style.pair("Total Ready to Claim", "$0.00 USD"))),
+        )
+        .child(style.footer().child(style.muted(
+            "Once your bank is connected, balances over $10.00 are automatically eligible for monthly distribution on the 15th of each month.",
+        )))
+}

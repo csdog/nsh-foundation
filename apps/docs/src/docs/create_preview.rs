@@ -1,3 +1,5 @@
+use components::button::Button;
+use nsh_base::Theme;
 use nsh_core::{
     SvgPaint,
     canvas::{LineCap, LineJoin},
@@ -39,6 +41,126 @@ impl PreviewStyle {
             button_size,
         }
     }
+}
+
+pub(super) fn contribution_history(
+    palette: &Theme,
+    dark: bool,
+    style: &PreviewStyle,
+    radius: Points,
+    scale: f32,
+    fonts: (&str, &str),
+    show_report: Signal<bool>,
+) -> View {
+    let (body, heading) = fonts;
+    let color = |token: AdaptiveColor| if dark { token.dark } else { token.light };
+    let muted = color(palette.muted_foreground);
+    let bar = color(palette.chart_2);
+    let stats = [
+        ("UPCOMING", "May 25, 2024", "$1,000 scheduled"),
+        ("AUTO-SAVE PLAN", "Accelerated", "Recurring weekly"),
+    ];
+    view()
+        .test_id("create-contribution-card")
+        .w_full()
+        .max_w(px(376.0))
+        .overflow_hidden()
+        .rounded(radius)
+        .border(px(1.0))
+        .border_color(color(palette.border))
+        .bg(color(palette.card))
+        .text_color(color(palette.card_foreground))
+        .child(
+            view()
+                .p(px(style.padding))
+                .gap(px(4.0))
+                .child(
+                    text("Contribution History")
+                        .font_family(heading.to_owned())
+                        .text_size(px(16.0 * scale))
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    text("Last 6 months of activity")
+                        .font_family(body.to_owned())
+                        .text_size(px(style.body_size * scale))
+                        .text_color(muted),
+                ),
+        )
+        .child(
+            view()
+                .px(px(style.padding))
+                .pb_4()
+                .gap(px(22.0))
+                .child(
+                    view().h(px(198.0)).flex_row().items_end().gap_2().children(
+                        [
+                            ("Dec", 92.0),
+                            ("Jan", 127.0),
+                            ("Feb", 104.0),
+                            ("Mar", 150.0),
+                            ("Apr", 87.0),
+                            ("May", 162.0),
+                        ]
+                        .into_iter()
+                        .map(|(month, height)| {
+                            view()
+                                .flex_1()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    view()
+                                        .w_full()
+                                        .max_w(px(40.0))
+                                        .h(px(height))
+                                        .rounded_t(px(radius.0.min(6.0)))
+                                        .bg(bar),
+                                )
+                                .child(text(month).text_xs().text_color(muted))
+                        }),
+                    ),
+                )
+                .child(
+                    view()
+                        .gap_3()
+                        .style_when(|| window().width.0 >= 768.0, |style| style.flex_row())
+                        .children(stats.into_iter().map(|(label, value, hint)| {
+                            view()
+                                .flex_1()
+                                .p_3()
+                                .gap_1()
+                                .rounded(radius)
+                                .bg(color(palette.muted))
+                                .child(text(label).text_xs().text_color(muted))
+                                .child(text(value).text_lg().font_weight(FontWeight::SEMIBOLD))
+                                .child(text(hint).text_sm().text_color(muted))
+                        })),
+                )
+                .child(when(
+                    move || show_report.get(),
+                    move || text("6 contributions scheduled over the last 6 months.").text_sm(),
+                )),
+        )
+        .child(
+            view()
+                .p(px(style.padding))
+                .border_t(px(1.0))
+                .border_color(color(palette.border))
+                .bg(color(palette.muted))
+                .child(
+                    Button::new("View Full Report")
+                        .on_press(move || show_report.update(|open| *open = !*open))
+                        .accessibility_state(move || AccessibilityState {
+                            expanded: Some(show_report.get()),
+                            ..Default::default()
+                        })
+                        .w_full()
+                        .h(px(style.button_height))
+                        .rounded(radius)
+                        .bg(color(palette.primary))
+                        .text_color(color(palette.primary_foreground)),
+                ),
+        )
 }
 
 pub(super) fn settings_icon(library: &str) -> CanvasView {

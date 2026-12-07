@@ -1,7 +1,8 @@
 //! Rhea-styled switches driven by Native Shell's switch control.
 
-use nsh_base::theme;
 use nsh_core::{Checked, geometry::Edges, prelude::*};
+
+use crate::theme::{dark, theme};
 
 use crate::direction::{Direction, use_direction};
 

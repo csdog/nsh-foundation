@@ -71,6 +71,8 @@ pub mod switch;
 pub mod table;
 pub mod tabs;
 pub mod textarea;
+#[doc(hidden)]
+pub mod theme;
 pub mod toast;
 pub mod toggle;
 pub mod toggle_group;

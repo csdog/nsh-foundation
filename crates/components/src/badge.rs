@@ -1,7 +1,8 @@
 //! Rhea-styled badges with optional inline icons and link behavior.
 
-use nsh_base::theme;
 use nsh_core::prelude::*;
+
+use crate::theme::theme;
 
 pub mod tsx;
 

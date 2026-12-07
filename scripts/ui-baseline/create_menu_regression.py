@@ -2,15 +2,201 @@
 
 import argparse
 import asyncio
+from io import BytesIO
 import json
 from pathlib import Path
 import re
 
+from PIL import Image
 from playwright.async_api import async_playwright, expect
 
-from create_exports import choose, clipboard, decode, open_export
-from create_options import PROFILES, PageAudit, check_report, serve, slug
+from create_comparison import drag
+from create_exports import clipboard, decode, open_export
+from create_options import PROFILES, PageAudit, check_report, choose, serve, slug
 
+
+async def check_presets(worker):
+    await choose(worker, "Theme", "Blue")
+    launcher = worker.page.get_by_role("button", name="Open preset", exact=True)
+    await worker.press(launcher)
+    dialog = worker.page.get_by_role("dialog", name="Open preset", exact=True)
+    await expect(dialog).to_be_visible()
+    field = dialog.get_by_role("textbox", name="Preset code")
+    apply = dialog.get_by_role("button", name="Apply preset", exact=True)
+
+    async def submit(value):
+        await worker.press(field)
+        await field.press("ControlOrMeta+a")
+        await worker.page.keyboard.insert_text(value)
+        await worker.press(apply)
+
+    await submit("https://example.com/create?preset=b0")
+    await expect(dialog.get_by_text("Enter a supported shadcn preset code.", exact=True)).to_be_visible()
+    await submit("--preset b0")
+    await expect(dialog).not_to_be_visible()
+    if not worker.mobile:
+        await expect(launcher).to_be_focused()
+    await expect(worker.picker("Theme")).to_have_attribute("aria-valuetext", "Neutral")
+    assert await clipboard(worker, "Copy preset") == "b0"
+    return {"invalid_host": "rejected", "valid_preset": "b0"}
+
+
+async def check_dashboard(worker, preview):
+    page = worker.page
+    await worker.press(page.get_by_role("button", name="Preview 02", exact=True))
+    await expect(preview.get_by_test_id("create-preview-card")).to_be_attached()
+    await worker.press(page.get_by_role("button", name="Preview 01", exact=True))
+    payout = preview.get_by_test_id("create-payout-card")
+    heading = payout.get_by_text("Payout Threshold", exact=True)
+    swipe_count = 0
+    if worker.mobile:
+        viewport = page.get_by_test_id("create-preview-viewport")
+        box = await viewport.bounding_box()
+        if box is None:
+            raise AssertionError("Cannot find the touch preview viewport")
+        left, right = box["x"] + 20, box["x"] + box["width"] - 20
+        y = box["y"] + box["height"] * 0.30
+        for _ in range(4):
+            position = await heading.bounding_box()
+            if position is None:
+                raise AssertionError("Payout Threshold is missing from Preview 01")
+            center = position["x"] + position["width"] / 2
+            if left <= center <= right:
+                break
+            start, end = (right, left) if center > right else (left, right)
+            await drag(page, (start, y), (end, y))
+            await asyncio.sleep(0.3)
+            swipe_count += 1
+    await expect(heading).to_be_in_viewport()
+    await choose(worker, "Preferred Currency", "EUR — Euro")
+    amount = "2500.00"
+    if not worker.mobile:
+        slider = payout.get_by_role("slider", name="Minimum Payout Amount", exact=True)
+        await slider.focus()
+        await slider.press("ArrowRight")
+        amount = "2550.00"
+    await worker.press(payout.get_by_role("button", name="Save Threshold", exact=True))
+    await expect(payout.get_by_test_id("create-payout-status")).to_have_text(f"Threshold saved: EUR {amount}")
+    return {"currency": "EUR", "amount": amount, "touch_preview_swipes": swipe_count}
+
+
+async def check_showcase_palette(worker, controls):
+    page = worker.page
+    theme = await worker.selected("Theme", worker.picker("Theme"))
+    appearance = await worker.selected("Appearance", worker.picker("Appearance"))
+    header = page.get_by_role("button", name="Theme", exact=True)
+    if not worker.mobile:
+        await header.hover()
+    header_before = await header.screenshot(animations="disabled")
+    await choose(worker, "Theme", "Blue")
+    result = {}
+    targets = {
+        "slider": controls.get_by_test_id("slider-fill"),
+        "switch": controls.get_by_test_id("switch-control"),
+        "checkbox": controls.get_by_test_id("checkbox-mark").first,
+    }
+    field = controls.get_by_role("textbox", name="Name", exact=True)
+    primary = controls.get_by_role("button", name="Button", exact=True)
+    for mode in ("Light", "Dark"):
+        await choose(worker, "Appearance", mode)
+        await asyncio.sleep(0.25)
+        surface = Image.open(BytesIO(await primary.screenshot(animations="disabled"))).convert("RGB")
+        _, expected = max(surface.getcolors(surface.width * surface.height))
+        assert expected[2] > expected[0] + 50, (mode, expected)
+        matches = {}
+        for name, locator in targets.items():
+            image = Image.open(BytesIO(await locator.screenshot(animations="disabled"))).convert("RGB")
+            matches[name] = sum(
+                count for count, pixel in image.getcolors(image.width * image.height)
+                if max(abs(actual - target) for actual, target in zip(pixel, expected)) <= 5
+            )
+            assert matches[name] >= 8, (mode, name, matches[name])
+        image = Image.open(BytesIO(await field.screenshot(animations="disabled"))).convert("RGB")
+        result[mode] = {
+            "primary": expected,
+            "primary_pixels": matches,
+            "field_tone": sum(image.getpixel((image.width * 3 // 4, image.height // 2))),
+        }
+    assert result["Light"]["primary"] != result["Dark"]["primary"], result
+    assert result["Light"]["field_tone"] > result["Dark"]["field_tone"] + 150, result
+    if not worker.mobile:
+        await header.hover()
+    assert await header.screenshot(animations="disabled") == header_before, "Preview changed the global header"
+    await choose(worker, "Appearance", appearance)
+    await choose(worker, "Theme", theme)
+    return result
+
+
+async def check_showcase(worker, preview):
+    page = worker.page
+    switch = page.get_by_role("button", name="Preview 02", exact=True)
+    await worker.press(switch)
+    await expect(switch).to_have_attribute("aria-pressed", "true")
+    overview = preview.get_by_test_id("create-showcase-preview")
+    typography = overview.get_by_test_id("create-typography-specimen")
+    await worker.press(typography.get_by_role("button", name="Share Feedback", exact=True))
+    feedback = page.get_by_role("dialog", name="Share Feedback", exact=True)
+    await expect(feedback).to_be_visible()
+    submit = feedback.get_by_role("button", name="Submit", exact=True)
+    await expect(submit).to_be_disabled()
+    await choose(worker, "Category", "Bug Report")
+    message = feedback.get_by_role("textbox", name="Message", exact=True)
+    await worker.press(message)
+    await page.keyboard.insert_text("Preview feedback")
+    await worker.press(submit)
+    await expect(feedback).not_to_be_visible()
+    await expect(typography.get_by_text("Feedback preview saved.", exact=True)).to_be_visible()
+    feedback_photo = await worker.capture.photo("showcase/feedback.webp")
+
+    controls = overview.get_by_test_id("create-ui-elements")
+    palette = await check_showcase_palette(worker, controls)
+    await worker.press(controls.get_by_role("button", name="Enable", exact=True))
+    await expect(controls.get_by_role("button", name="Enabled", exact=True)).to_have_attribute("aria-pressed", "true")
+    live = controls.get_by_role("switch", name="Live preview", exact=True)
+    previous = await live.get_attribute("aria-checked")
+    assert previous in {"true", "false"}, "Live preview has no checked state"
+    await worker.press(live)
+    await expect(live).to_have_attribute("aria-checked", "false" if previous == "true" else "true")
+    await worker.press(controls.get_by_role("button", name="Alert Dialog", exact=True))
+    alert = page.get_by_role("dialog", name="Allow accessory to connect?", exact=True)
+    await expect(alert).to_be_visible()
+    await worker.press(alert.get_by_role("button", name="Allow", exact=True))
+    await expect(alert).not_to_be_visible()
+    await expect(controls.get_by_text("Allow selected", exact=True)).to_be_visible()
+    controls_photo = await worker.capture.photo("showcase/controls.webp")
+
+    environment = overview.get_by_test_id("create-environment-variables")
+    await worker.press(environment.get_by_role("button", name="Edit", exact=True))
+    edit = page.get_by_role("dialog", name="Edit environment variables", exact=True)
+    await expect(edit).to_be_visible()
+    endpoint = edit.get_by_role("textbox", name="NEXT_PUBLIC_API", exact=True)
+    await worker.press(endpoint)
+    await endpoint.press("ControlOrMeta+a")
+    await page.keyboard.insert_text("https://preview.example.com")
+    await worker.press(edit.get_by_role("button", name="Done", exact=True))
+    await expect(edit).not_to_be_visible()
+    await expect(environment.get_by_text("https://preview.example.com", exact=True)).to_be_visible()
+    await worker.press(environment.get_by_role("button", name="Deploy", exact=True))
+    await expect(environment.get_by_text("Deployment preview ready.", exact=True)).to_be_visible()
+    environment_photo = await worker.capture.photo("showcase/environment.webp")
+
+    # The Native Shell web runtime positions accessibility nodes from engine
+    # layout. Compare the order they render in, rather than inherited CSS.
+    async def positions():
+        first = await controls.get_by_role("button", name="Button", exact=True).bounding_box()
+        second = await controls.get_by_role("button", name="Secondary", exact=True).bounding_box()
+        header = await page.get_by_role("button", name="New", exact=True).bounding_box()
+        return {"first": first["x"], "second": second["x"], "header": header["x"]}
+
+    ltr = await positions()
+    await choose(worker, "Direction", "Right to left")
+    rtl = await positions()
+    assert ltr["first"] < ltr["second"] and rtl["first"] > rtl["second"], (ltr, rtl)
+    assert abs(ltr["header"] - rtl["header"]) < 1, (ltr, rtl)
+    await choose(worker, "Direction", "Left to right")
+    return {"feedback": feedback_photo, "controls": controls_photo, "environment": environment_photo,
+            "palette": palette,
+            "direction": {"ltr": ltr, "rtl": rtl}}
 
 
 async def check_native_preview(worker):
@@ -21,17 +207,20 @@ async def check_native_preview(worker):
     gallery = {}
     for name in ["Charts", "Components", "Examples"]:
         await choose(worker, "Preview", name)
-        if name == "Charts":
-            await expect(button).to_have_count(0)
-        else:
-            await expect(button).to_be_attached()
         if name == "Components":
-            await expect(preview.get_by_text("Components", exact=True)).to_be_attached()
-            await expect(preview.get_by_text("Activity", exact=True)).to_have_count(0)
+            await expect(title).to_be_attached()
+            await expect(button).to_be_attached()
+        elif name == "Charts":
+            await expect(preview.get_by_text("Contribution History", exact=True)).to_be_attached()
         else:
-            await expect(preview.get_by_text("Activity", exact=True)).to_be_attached()
+            await expect(preview.get_by_test_id("create-dashboard-preview")).to_be_attached()
+            for card in ("contribution", "payout", "savings", "transactions", "distribute", "balance"):
+                await expect(preview.get_by_test_id(f"create-{card}-card")).to_be_attached()
         gallery[name] = await worker.capture.photo(f"preview/{slug(name)}.webp")
 
+    showcase = await check_showcase(worker, preview)
+    dashboard = await check_dashboard(worker, preview)
+    await choose(worker, "Preview", "Components")
     scales = {}
     for name in ["75%", "100%", "125%"]:
         await choose(worker, "Zoom", name)
@@ -39,18 +228,12 @@ async def check_native_preview(worker):
         scales[name] = await title.bounding_box()
     assert scales["75%"]["height"] < scales["100%"]["height"] < scales["125%"]["height"], scales
     await choose(worker, "Zoom", "100%")
-    direction = {}
-    for name in ["Left to right", "Right to left"]:
-        await choose(worker, "Direction", name)
-        direction[name] = await title.bounding_box()
-    assert direction["Left to right"]["x"] < direction["Right to left"]["x"], direction
-    await choose(worker, "Direction", "Left to right")
 
     await open_export(worker)
     await choose(worker, "Package manager", "Bun")
     command = await clipboard(worker, "Copy create command")
     assert command.startswith("bunx --bun shadcn@latest init "), command
-    return {"preview": gallery, "zoom": scales, "direction": direction, "bun": command}
+    return {"preview": gallery, "dashboard": dashboard, "showcase": showcase, "zoom": scales, "bun": command}
 
 
 async def verify(browser, origin, name, width, height, source, out):
@@ -58,13 +241,17 @@ async def verify(browser, origin, name, width, height, source, out):
     ctx = await browser.new_context(
         viewport={"width": width, "height": height},
         has_touch=mobile, is_mobile=mobile, device_scale_factor=1,
-        permissions=["clipboard-read", "clipboard-write"],
+        service_workers="block" if source == "shadcn" else "allow",
     )
+    if source == "nsh":
+        await ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
     page = await ctx.new_page()
     worker = PageAudit(page, source, name, out / name / source, origin)
     result = {}
     try:
         await worker.enter()
+        if source == "nsh":
+            result["preset_import"] = await check_presets(worker)
         accent = worker.picker("Menu accent", "Menu Accent")
         menu = worker.picker("Menu color", "Menu")
 

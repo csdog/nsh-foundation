@@ -11,8 +11,8 @@ import json
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 from playwright.async_api import async_playwright, expect
 
-from create_exports import choose, clipboard, decode
-from create_options import PROFILES, PageAudit, serve, slug, swipe
+from create_exports import clipboard, decode
+from create_options import PROFILES, PageAudit, choose, serve, slug, swipe
 
 
 STYLES = {"Nova": 32, "Vega": 36, "Maia": 36, "Lyra": 32,
@@ -64,8 +64,9 @@ async def verify(browser, origin, profile, width, height, out):
     mobile = profile == "mobile"
     context = await browser.new_context(
         viewport={"width": width, "height": height}, has_touch=mobile, is_mobile=mobile,
-        device_scale_factor=1, permissions=["clipboard-read", "clipboard-write"],
+        device_scale_factor=1,
     )
+    await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
     worker = PageAudit(await context.new_page(), "nsh", profile, out / profile, origin)
     page = worker.page
     card = page.get_by_test_id("create-preview-card")
@@ -101,6 +102,7 @@ async def verify(browser, origin, profile, width, height, out):
 
     try:
         await worker.enter()
+        await choose(worker, "Preview", "Components")
         images = {}
         for index, (name, height) in enumerate(STYLES.items()):
             data = await select("Style", name, index)

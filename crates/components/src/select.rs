@@ -1,9 +1,11 @@
 //! Styled select composition over Native Shell's listbox and touch sheet.
 
 use nsh_base::{
-    SelectEntry, SelectEvent, SelectGroup as NativeGroup, SelectItem as NativeItem, select, theme,
+    SelectEntry, SelectEvent, SelectGroup as NativeGroup, SelectItem as NativeItem, select,
 };
 use nsh_core::{element::LayoutDirection, prelude::*};
+
+use crate::theme::{dark, theme};
 
 use crate::direction::{Direction, use_direction};
 
@@ -25,6 +27,7 @@ pub enum SelectTriggerSize {
 pub struct SelectTrigger {
     value: SelectValue,
     size: SelectTriggerSize,
+    surface: Option<View>,
 }
 
 impl SelectTrigger {
@@ -32,11 +35,18 @@ impl SelectTrigger {
         Self {
             value,
             size: SelectTriggerSize::Default,
+            surface: None,
         }
     }
 
     pub fn size(mut self, size: SelectTriggerSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Supplies the visible trigger while keeping the Select's input and popup behavior.
+    pub fn surface(mut self, surface: View) -> Self {
+        self.surface = Some(surface);
         self
     }
 }
@@ -79,6 +89,8 @@ pub struct SelectContent {
     align: Align,
     placement: Placement,
     max_height: f32,
+    popup_class: Option<SharedString>,
+    item_class: Option<SharedString>,
 }
 
 impl Default for SelectContent {
@@ -89,6 +101,8 @@ impl Default for SelectContent {
             align: Align::Start,
             placement: Placement::Bottom,
             max_height: 320.0,
+            popup_class: None,
+            item_class: None,
         }
     }
 }
@@ -96,6 +110,17 @@ impl Default for SelectContent {
 impl SelectContent {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Supplies the popup and item classes while preserving selection behavior.
+    pub fn classes(
+        mut self,
+        popup: impl Into<SharedString>,
+        item: impl Into<SharedString>,
+    ) -> Self {
+        self.popup_class = Some(popup.into());
+        self.item_class = Some(item.into());
+        self
     }
 
     pub fn item(mut self, item: SelectItem) -> Self {
@@ -211,6 +236,8 @@ impl IntoElement for Select {
             align,
             placement,
             max_height,
+            popup_class,
+            item_class,
         } = self.content;
         let placeholder = self.trigger.value.0;
         let labels = items.clone();
@@ -283,10 +310,6 @@ impl IntoElement for Select {
                     .ring(px(3.0))
                     .ring_color(theme().destructive.opacity(if dark() { 0.4 } else { 0.2 }))
             })
-            .accessibility_state(move || AccessibilityState {
-                invalid: invalid.get(),
-                ..Default::default()
-            })
             .child(
                 text(title)
                     .test_id("select-value")
@@ -315,6 +338,14 @@ impl IntoElement for Select {
                     .text_color(move || theme().muted_foreground)
                     .accessibility_elements_hidden(true),
             );
+        let trigger = self
+            .trigger
+            .surface
+            .unwrap_or(trigger)
+            .accessibility_state(move || AccessibilityState {
+                invalid: invalid.get(),
+                ..Default::default()
+            });
         view().min_w(px(0.0)).w_full().on_layout(move |bounds: &Bounds<Points>| {
             if bounds.size.width.0 > 0.0 && trigger_width.get_untracked() != bounds.size.width {
                 trigger_width.set(bounds.size.width);
@@ -345,7 +376,7 @@ impl IntoElement for Select {
                 .margin(px(8.0))
                 .trigger(trigger)
                 .items(items)
-                .popup_class("p-1 bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg transition duration-100")
+                .popup_class(popup_class.unwrap_or_else(|| "p-1 bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg transition duration-100".into()))
                 .popup_style(move |style| {
                     let style = style.direction(popup_direction.map(LayoutDirection::from));
                     if desktop {
@@ -359,7 +390,7 @@ impl IntoElement for Select {
                 .popup_starting_class(animation.clone())
                 .popup_ending_class(animation)
                 .list_style(move |style| style.max_h(px(max_height)))
-                .item_class("min-h-7 px-2 py-1.5 rounded-xl focus:bg-accent focus:text-accent-foreground disabled:opacity-50")
+                .item_class(item_class.unwrap_or_else(|| "min-h-7 px-2 py-1.5 rounded-xl focus:bg-accent focus:text-accent-foreground disabled:opacity-50".into()))
                 .render_item(move |entry: &SelectEntry| {
                     let dir = item_direction.clone();
                     let current = entry.value.clone();
