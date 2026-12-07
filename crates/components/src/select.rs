@@ -87,6 +87,8 @@ pub struct SelectContent {
     align: Align,
     placement: Placement,
     max_height: f32,
+    popup_class: Option<&'static str>,
+    item_class: Option<&'static str>,
 }
 
 impl Default for SelectContent {
@@ -97,6 +99,8 @@ impl Default for SelectContent {
             align: Align::Start,
             placement: Placement::Bottom,
             max_height: 320.0,
+            popup_class: None,
+            item_class: None,
         }
     }
 }
@@ -104,6 +108,13 @@ impl Default for SelectContent {
 impl SelectContent {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Supplies the popup and item classes while preserving selection behavior.
+    pub fn classes(mut self, popup: &'static str, item: &'static str) -> Self {
+        self.popup_class = Some(popup);
+        self.item_class = Some(item);
+        self
     }
 
     pub fn item(mut self, item: SelectItem) -> Self {
@@ -219,6 +230,8 @@ impl IntoElement for Select {
             align,
             placement,
             max_height,
+            popup_class,
+            item_class,
         } = self.content;
         let placeholder = self.trigger.value.0;
         let labels = items.clone();
@@ -354,7 +367,7 @@ impl IntoElement for Select {
                 .margin(px(8.0))
                 .trigger(trigger)
                 .items(items)
-                .popup_class("p-1 bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg transition duration-100")
+                .popup_class(popup_class.unwrap_or("p-1 bg-popover text-popover-foreground rounded-2xl border border-border shadow-lg transition duration-100"))
                 .popup_style(move |style| {
                     let style = style.direction(popup_direction.map(LayoutDirection::from));
                     if desktop {
@@ -368,7 +381,7 @@ impl IntoElement for Select {
                 .popup_starting_class(animation.clone())
                 .popup_ending_class(animation)
                 .list_style(move |style| style.max_h(px(max_height)))
-                .item_class("min-h-7 px-2 py-1.5 rounded-xl focus:bg-accent focus:text-accent-foreground disabled:opacity-50")
+                .item_class(item_class.unwrap_or("min-h-7 px-2 py-1.5 rounded-xl focus:bg-accent focus:text-accent-foreground disabled:opacity-50"))
                 .render_item(move |entry: &SelectEntry| {
                     let dir = item_direction.clone();
                     let current = entry.value.clone();

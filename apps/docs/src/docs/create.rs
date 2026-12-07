@@ -618,12 +618,16 @@ fn picker_with_disabled(
             value.set(Some(current.into()));
         }
     });
-    let items = options.iter().fold(
-        SelectContent::new().align_item_with_trigger(false),
-        |content, &(id, name)| {
-            content.item(SelectItem::new(id, name).disabled(disabled == Some(id)))
-        },
-    );
+    let mut content = SelectContent::new().align_item_with_trigger(false);
+    if surface.is_some() {
+        content = content.max_height(376.0).classes(
+            "p-1.5 md:w-[208px] bg-[#363636] text-[#f5f5f5] rounded-xl border border-[#4a4a4a] shadow-lg transition duration-100",
+            "min-h-8 px-2 rounded-md focus:bg-white/10 focus:text-white disabled:opacity-50",
+        );
+    }
+    let items = options.iter().fold(content, |content, &(id, name)| {
+        content.item(SelectItem::new(id, name).disabled(disabled == Some(id)))
+    });
     let options = options.to_vec();
     let stacked_label = surface.is_none();
     let mut trigger = SelectTrigger::new(SelectValue::new(label));
