@@ -581,6 +581,7 @@ fn preset_picker(field: Field, config: Signal<Config>, preset: Preset) -> View {
         field.label(),
         &options,
         disabled,
+        Some(design_picker_surface(field, config)),
         config,
         move |c| c.preset.choice(field).0,
         move |c, value| c.set_design_option(field, value),
@@ -594,13 +595,14 @@ fn picker(
     read: impl Fn(Config) -> &'static str + 'static,
     write: impl Fn(&mut Config, &'static str) + 'static,
 ) -> View {
-    picker_with_disabled(label, options, None, config, read, write)
+    picker_with_disabled(label, options, None, None, config, read, write)
 }
 
 fn picker_with_disabled(
     label: &'static str,
     options: &[Choice],
     disabled: Option<&'static str>,
+    surface: Option<View>,
     config: Signal<Config>,
     read: impl Fn(Config) -> &'static str + 'static,
     write: impl Fn(&mut Config, &'static str) + 'static,
@@ -623,12 +625,17 @@ fn picker_with_disabled(
         },
     );
     let options = options.to_vec();
+    let stacked_label = surface.is_none();
+    let mut trigger = SelectTrigger::new(SelectValue::new(label));
+    if let Some(surface) = surface {
+        trigger = trigger.surface(surface);
+    }
     view()
         .min_w(px(138.0))
         .gap_1()
-        .child(text(label).text_sm())
+        .child(stacked_label.then(|| text(label).text_sm()))
         .child(
-            Select::new(label, SelectTrigger::new(SelectValue::new(label)), items)
+            Select::new(label, trigger, items)
                 .value(value)
                 .on_change(move |selected| {
                     if let Some(selected) = selected
@@ -638,6 +645,97 @@ fn picker_with_disabled(
                         config.update(|config| write(config, key));
                     }
                 }),
+        )
+}
+
+fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
+    let label = match field {
+        Field::Heading => "Heading",
+        Field::Font => "Font",
+        _ => field.label(),
+    };
+    view()
+        .test_id("select-trigger")
+        .w_full()
+        .h(|| {
+            px(if window().width.0 >= 768.0 {
+                52.0
+            } else {
+                60.0
+            })
+        })
+        .px(px(10.0))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .rounded(px(12.0))
+        .border(px(1.0))
+        .border_color(rgb(0x454545))
+        .bg(rgb(0x2c2c2c))
+        .text_color(rgb(0xf5f5f5))
+        .focus_visible(|style| style.border_color(rgb(0xa3a3a3)).ring(px(2.0)))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .accessibility_elements_hidden(true)
+                .child(text(label).text_xs().text_color(rgb(0xa3a3a3)))
+                .child(
+                    text(move || {
+                        let preset = config.get().preset;
+                        let (key, title) = preset.choice(field);
+                        if matches!(field, Field::Heading) && key == "inherit" {
+                            preset.choice(Field::Font).1
+                        } else {
+                            title
+                        }
+                    })
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate(),
+                ),
+        )
+        .child(
+            view()
+                .size(px(20.0))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .accessibility_elements_hidden(true)
+                .child(dynamic(move || {
+                    let preset = config.get().preset;
+                    match field {
+                        Field::BaseColor | Field::Theme | Field::ChartColor => {
+                            let dot = view().size(px(16.0)).rounded_full();
+                            if preset.choice(field).0 == "neutral" {
+                                return dot.bg(rgb(0xa3a3a3));
+                            }
+                            let palette = Theme::from_json(&preset.theme().to_string())
+                                .expect("valid bundled theme");
+                            match field {
+                                Field::BaseColor => dot.bg(palette.muted_foreground.light),
+                                Field::ChartColor => dot.bg(palette.chart_1.light),
+                                _ => dot.bg(palette.primary.light),
+                            }
+                        }
+                        Field::Heading | Field::Font => view().child(
+                            text("Aa")
+                                .text_size(px(16.0))
+                                .font_family(preset.preview_font(matches!(field, Field::Heading))),
+                        ),
+                        Field::IconLibrary => {
+                            view().child(settings_icon(preset.choice(field).0).size(px(16.0)))
+                        }
+                        Field::Style | Field::Radius => view()
+                            .w(px(14.0))
+                            .h(px(12.0))
+                            .rounded(px(4.0))
+                            .border(px(1.0))
+                            .border_color(rgb(0xf5f5f5)),
+                        _ => view().child(text("⌄").text_sm()),
+                    }
+                })),
         )
 }
 

@@ -25,6 +25,7 @@ pub enum SelectTriggerSize {
 pub struct SelectTrigger {
     value: SelectValue,
     size: SelectTriggerSize,
+    surface: Option<View>,
 }
 
 impl SelectTrigger {
@@ -32,11 +33,18 @@ impl SelectTrigger {
         Self {
             value,
             size: SelectTriggerSize::Default,
+            surface: None,
         }
     }
 
     pub fn size(mut self, size: SelectTriggerSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Supplies the visible trigger while keeping the Select's input and popup behavior.
+    pub fn surface(mut self, surface: View) -> Self {
+        self.surface = Some(surface);
         self
     }
 }
@@ -315,6 +323,7 @@ impl IntoElement for Select {
                     .text_color(move || theme().muted_foreground)
                     .accessibility_elements_hidden(true),
             );
+        let trigger = self.trigger.surface.unwrap_or(trigger);
         view().min_w(px(0.0)).w_full().on_layout(move |bounds: &Bounds<Points>| {
             if bounds.size.width.0 > 0.0 && trigger_width.get_untracked() != bounds.size.width {
                 trigger_width.set(bounds.size.width);

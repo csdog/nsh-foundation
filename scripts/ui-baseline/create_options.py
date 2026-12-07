@@ -211,6 +211,9 @@ class PageAudit:
 
     async def selected(self, field, picker):
         if self.source == "nsh":
+            value = await picker.get_attribute("aria-valuetext")
+            if value is not None:
+                return value
             snapshot = await picker.aria_snapshot()
             return snapshot.partition(": ")[2].strip().strip('"')
         return (await picker.inner_text()).strip().replace("\n", " ")
