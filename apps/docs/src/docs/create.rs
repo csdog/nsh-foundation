@@ -80,6 +80,48 @@ impl Config {
         self.solid_menu_accent = preset.choice(Field::MenuAccent).0;
     }
 
+    fn import_preset(&mut self, input: &str) -> Option<()> {
+        let input = input.trim();
+        if let Ok(url) = url::Url::parse(input)
+            && url.scheme() == "https"
+            && url.host_str() == Some("ui.shadcn.com")
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && matches!(url.path(), "/create" | "/init")
+        {
+            let parameter = |name| {
+                url.query_pairs()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, value)| value)
+            };
+            self.replace_preset(Preset::decode(parameter("preset")?.as_ref())?);
+            if let Some(base) = parameter("base")
+                && let Some(&(base, _)) = BASES.iter().find(|&&(key, _)| key == base)
+            {
+                self.base = base;
+            }
+            if let Some(rtl) = parameter("rtl") {
+                match rtl.as_ref() {
+                    "true" => self.direction = "rtl",
+                    "false" => self.direction = "ltr",
+                    _ => {}
+                }
+            }
+            if let Some(pointer) = parameter("pointer") {
+                match pointer.as_ref() {
+                    "true" => self.cursor = "pointer",
+                    "false" => self.cursor = "default",
+                    _ => {}
+                }
+            }
+        } else {
+            let code = input.strip_prefix("--preset ").unwrap_or(input);
+            self.replace_preset(Preset::decode(code)?);
+        }
+        Some(())
+    }
+
     fn set_design_option(&mut self, field: Field, value: &'static str) {
         self.preset.set(field, value);
         if !self.preset.translucent_menu() {
@@ -173,30 +215,30 @@ impl Config {
     }
 }
 
-fn import_preset(input: &str) -> Option<(Option<&'static str>, Preset)> {
-    let input = input.trim();
-    if let Ok(url) = url::Url::parse(input)
-        && url.scheme() == "https"
-        && url.host_str() == Some("ui.shadcn.com")
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && matches!(url.path(), "/create" | "/init")
-    {
-        let code = url.query_pairs().find(|(key, _)| key == "preset")?.1;
-        let base = url
-            .query_pairs()
-            .find(|(key, _)| key == "base")
-            .and_then(|(_, value)| {
-                BASES
-                    .iter()
-                    .find(|&&(key, _)| key == value)
-                    .map(|&(key, _)| key)
-            });
-        return Some((base, Preset::decode(code.as_ref())?));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imports_url_direction_and_cursor_and_preserves_them_for_a_bare_preset() {
+        let source = Config {
+            base: "radix",
+            direction: "rtl",
+            cursor: "pointer",
+            ..Config::default()
+        };
+        let mut imported = Config::default();
+        assert!(imported.import_preset(&source.registry_url()).is_some());
+        assert!(imported == source);
+        assert!(imported.import_preset("b0").is_some());
+        assert!(imported == source);
+        assert!(
+            imported
+                .import_preset(&Config::default().registry_url())
+                .is_some()
+        );
+        assert!(imported == Config::default());
     }
-    let code = input.strip_prefix("--preset ").unwrap_or(input);
-    Some((None, Preset::decode(code)?))
 }
 
 pub(super) fn page() -> View {
@@ -267,15 +309,12 @@ pub(super) fn page() -> View {
                         Button::new("Open preset")
                             .variant(ButtonVariant::Outline)
                             .on_press(move || {
-                                if let Some((base, preset)) =
-                                    import_preset(&preset_input.get_untracked())
+                                let mut imported = config.get_untracked();
+                                if imported
+                                    .import_preset(&preset_input.get_untracked())
+                                    .is_some()
                                 {
-                                    config.update(|value| {
-                                        value.replace_preset(preset);
-                                        if let Some(base) = base {
-                                            value.base = base;
-                                        }
-                                    });
+                                    config.set(imported);
                                     preset_status.set("Preset loaded.");
                                 } else {
                                     preset_status.set("Enter a supported shadcn preset code.");
@@ -479,6 +518,17 @@ fn export_controls(
         .child(heading("Native Shell"))
         .child(picker("Starter", templates, config, |c| c.starter, |c, v| c.starter = v))
         .child(muted("Paste the copied nsh.json into the starter. For a registry install, save the preset JSON as nsh-preset.json and apply it after the starter item."))
+        .child(dynamic(move || {
+            let preset = config.get().preset;
+            let body = preset.choice(Field::Font).1;
+            let heading = preset.choice(Field::Heading);
+            let families = if heading.0 == "inherit" || heading.1 == body {
+                body.to_owned()
+            } else {
+                format!("{body} and {}", heading.1)
+            };
+            text(format!("To use {families} in your app, add the original font files as described in the starter README.")).text_sm().text_color(|| theme().muted_foreground)
+        }))
         .child(dynamic(move || {
             let starter = config.get().starter;
             view().flex_row().flex_wrap().gap_2()

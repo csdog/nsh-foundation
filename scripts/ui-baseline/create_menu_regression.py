@@ -9,7 +9,7 @@ import re
 from playwright.async_api import async_playwright, expect
 
 from create_exports import choose, clipboard, decode, open_export
-from create_options import PROFILES, PageAudit, serve, slug
+from create_options import PROFILES, PageAudit, check_report, serve, slug
 
 
 
@@ -163,10 +163,7 @@ async def run(args, origin):
     (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({profile: {source: list(result) for source, result in sources.items()}
                       for profile, sources in report.items()}, indent=2))
-    failures = {f"{profile}/{source}": result["error"] for profile, sources in report.items()
-                for source, result in sources.items() if "error" in result}
-    if failures:
-        print(json.dumps(failures, indent=2))
+    check_report(report)
 
 
 if __name__ == "__main__":

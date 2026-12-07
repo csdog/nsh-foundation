@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import async_playwright, expect
 
-from create_options import BASE_FAMILIES, DESIGN, PROJECT, PageAudit, PROFILES, serve, slug
+from create_options import BASE_FAMILIES, DESIGN, PROJECT, PageAudit, PROFILES, check_report, serve, slug
 from create_comparison import fetch_public
 
 
@@ -264,18 +264,21 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
     finally:
         (out / f"exports-{profile}.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
         await context.close()
+    return result
 
 
 async def run(args, origin):
+    report = {}
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
         try:
             # Chromium clipboard is shared across BrowserContexts.
             for profile, width, height in PROFILES:
                 if not args.profile or profile in args.profile:
-                    await run_profile(browser, origin, profile, width, height, args.out, args.capture_previews, args.scope)
+                    report[profile] = await run_profile(browser, origin, profile, width, height, args.out, args.capture_previews, args.scope)
         finally:
             await browser.close()
+    check_report(report)
 
 
 if __name__ == "__main__":

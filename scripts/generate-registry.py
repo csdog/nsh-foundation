@@ -20,6 +20,20 @@ From this directory:
 
 Edit `Example.tsx` to change the example. The native components are
 in `crates/components` and their TSX registration is in `app/src/lib.rs`.
+
+## Fonts from a Create preset
+
+After applying a preset, read the font family names under
+`theme.cssVars.theme` in `nsh.json`. Download the matching original font
+files from [Google Fonts](https://fonts.google.com/) or the font publisher.
+Keep their licenses with the files. Place the files in `app/assets/fonts`
+and reference each one in the `native` function in `app/src/lib.rs` so
+Native Shell registers it before the first frame. For example:
+
+    let _ = asset!("fonts/Lora.ttf");
+
+If the heading inherits the body font, add that file once. Run `nsh check`
+after adding the assets.
 """
 
 

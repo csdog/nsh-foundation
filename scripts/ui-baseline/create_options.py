@@ -43,6 +43,21 @@ def slug(label):
     return re.sub("[^a-z0-9]+", "-", label.lower()).strip("-")
 
 
+def check_report(report):
+    def errors(section, path):
+        if isinstance(section, dict):
+            for key, value in section.items():
+                if key == "error":
+                    yield "/".join(path), value
+                else:
+                    yield from errors(value, (*path, key))
+
+    failures = dict(errors(report, ()))
+    if failures:
+        print(json.dumps(failures, indent=2))
+        raise SystemExit(1)
+
+
 def label_for(source, field, text, snapshot=""):
     if source == "shadcn":
         text = re.sub(r"\s+Aa$", "", text)
@@ -440,6 +455,7 @@ async def run(args, origin):
             (args.out/"report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
         finally:
             await browser.close()
+    check_report(report)
 
 
 if __name__ == "__main__":
