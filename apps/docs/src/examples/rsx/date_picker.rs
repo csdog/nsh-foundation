@@ -3,8 +3,8 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {DatePicker::new("Pick a date").label("Delivery date")}
-        </View>
+        </Div>
     }
 }

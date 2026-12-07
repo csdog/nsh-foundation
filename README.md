@@ -61,8 +61,9 @@ publish-on-push for the Sites project or a separate Sites deployment.
 
 ## Compose a Drawer
 
-Use `components::rsx!` with the same tag and attribute spelling as the
-Native Shell TSX example. Use `{expression}` to embed Rust values.
+Use `components::rsx!` with Native Shell TSX-style tags and camelCase
+attributes. `<Div>` is an alias for `<View>` in RSX. Use `{expression}` to
+embed Rust values.
 `DrawerRoot` creates the open state by default, and `DrawerContent` builds
 its children when the drawer opens. Pass `drawer={drawer}` to share explicit
 open state with Rust code.
@@ -78,13 +79,13 @@ pub fn example() -> impl IntoElement {
                 <Text>Open Drawer</Text>
             </DrawerTrigger>
             <DrawerContent accessibilityLabel="Move Goal">
-                <View style={{ padding: 16, gap: 8 }}>
+                <Div style={{ padding: 16, gap: 8 }}>
                     <Text style={{ fontSize: 20 }}>Move Goal</Text>
                     <Text>Set your daily activity goal.</Text>
                     <DrawerClose>
                         <Text class="text-primary-foreground">Done</Text>
                     </DrawerClose>
-                </View>
+                </Div>
             </DrawerContent>
         </DrawerRoot>
     }

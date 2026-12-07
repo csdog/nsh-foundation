@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Message::new(
                     MessageContent::new()
@@ -15,6 +15,6 @@ pub fn example() -> impl IntoElement {
                         .footer(MessageFooter::text("Delivered")),
                 )
             }
-        </View>
+        </Div>
     }
 }

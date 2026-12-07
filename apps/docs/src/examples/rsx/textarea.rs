@@ -3,8 +3,8 @@ use nsh_core::prelude::IntoElement;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             <Textarea label="Message" placeholder="Type your message here." />
-        </View>
+        </Div>
     }
 }

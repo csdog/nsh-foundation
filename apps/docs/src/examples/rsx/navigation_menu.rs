@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 NavigationMenu::new(
                     "Site navigation",
@@ -12,6 +12,6 @@ pub fn example() -> impl IntoElement {
                     )),
                 )
             }
-        </View>
+        </Div>
     }
 }

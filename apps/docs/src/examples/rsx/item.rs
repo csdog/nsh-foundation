@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Item::new().variant(ItemVariant::Outline).content(
                     ItemContent::new()
@@ -11,6 +11,6 @@ pub fn example() -> impl IntoElement {
                         .description(ItemDescription::new("Edited today")),
                 )
             }
-        </View>
+        </Div>
     }
 }

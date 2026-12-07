@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Tabs::new(
                     TabsList::new("Account")
@@ -18,6 +18,6 @@ pub fn example() -> impl IntoElement {
                     text("Change your password.")
                 }))
             }
-        </View>
+        </Div>
     }
 }

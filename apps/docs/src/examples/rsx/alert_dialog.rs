@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     let dialog = AlertDialog::new(signal(false));
     rsx! {
-        <View>
+        <Div>
             {AlertDialogTrigger::new(dialog, "Remove item")}
             {
                 AlertDialogContent::new(
@@ -19,6 +19,6 @@ pub fn example() -> impl IntoElement {
                     ),
                 )
             }
-        </View>
+        </Div>
     }
 }

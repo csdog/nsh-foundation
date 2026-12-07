@@ -221,7 +221,7 @@ fn code_tabs_copy_the_selected_language_and_can_return_to_preview() {
     let source = app.screen().clipboard().unwrap();
     assert_eq!(source, include_str!("../src/examples/drawer_rsx.rs"));
     assert!(source.contains("<DrawerContent accessibilityLabel=\"Move Goal\">"));
-    assert!(source.contains("<View style={{ padding: 16, gap: 8 }}>"));
+    assert!(source.contains("<Div style={{ padding: 16, gap: 8 }}>"));
     interact(&mut app, &format!("{region} >> Run example"));
     interact(&mut app, &format!("{region} >> role:button[Open Drawer]"));
     assert!(app.shows("Set your daily activity goal."));

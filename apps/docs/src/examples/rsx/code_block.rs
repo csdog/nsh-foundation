@@ -3,12 +3,12 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 CodeBlock::new(
                     CodeBlockContent::new("let count = 3;").language("rust"),
                 )
             }
-        </View>
+        </Div>
     }
 }

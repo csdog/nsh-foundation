@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Table::new(
                     "Invoices",
@@ -25,6 +25,6 @@ pub fn example() -> impl IntoElement {
                 )
                 .caption(TableCaption::new("Recent invoices"))
             }
-        </View>
+        </Div>
     }
 }

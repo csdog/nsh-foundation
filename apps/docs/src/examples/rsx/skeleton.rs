@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Skeleton::new()
                     .surface()
@@ -11,6 +11,6 @@ pub fn example() -> impl IntoElement {
                     .h(px(20.0))
                     .rounded_full()
             }
-        </View>
+        </Div>
     }
 }

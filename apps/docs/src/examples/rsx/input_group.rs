@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 InputGroup::new(
                     input_group_input()
@@ -15,6 +15,6 @@ pub fn example() -> impl IntoElement {
                         .child(input_group_text("https://")),
                 )
             }
-        </View>
+        </Div>
     }
 }

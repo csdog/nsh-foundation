@@ -13,16 +13,16 @@ pub fn example() -> impl IntoElement {
     let translation = move || translations[language.get()];
 
     rsx! {
-        <View class="w-full max-w-80 gap-4">
-            <View class="flex-row flex-wrap justify-center gap-1">
+        <Div class="w-full max-w-80 gap-4">
+            <Div class="flex-row flex-wrap justify-center gap-1">
                 {translations.into_iter().enumerate().map(|(index, (name, ..))| {
                     Button::new(name)
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Small)
                         .on_press(move || language.set(index))
                 }).collect::<Vec<_>>()}
-            </View>
-            <View class="gap-2" direction={move || translation().1}>
+            </Div>
+            <Div class="gap-2" direction={move || translation().1}>
                 {text(move || translation().2)}
                 <Textarea
                     accessibilityLabel={move || SharedString::from(translation().2)}
@@ -33,7 +33,7 @@ pub fn example() -> impl IntoElement {
                     accessibilityDescribedBy={Some(help)}
                 />
                 {text(move || translation().4).app_class("text-muted-foreground").element_ref(&help)}
-            </View>
-        </View>
+            </Div>
+        </Div>
     }
 }

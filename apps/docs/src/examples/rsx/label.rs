@@ -4,9 +4,9 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     let target = element_ref();
     rsx! {
-        <View>
+        <Div>
             {Label::new("Email").for_control(target)}
             {input().label("Email").element_ref(&target)}
-        </View>
+        </Div>
     }
 }

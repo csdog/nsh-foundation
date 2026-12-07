@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     let notifications = signal(false);
     rsx! {
-        <View style={{ gap: 8 }}>
+        <Div style={{ gap: 8 }}>
             <Text>Notifications</Text>
             <Switch
                 accessibilityLabel="Notifications"
@@ -12,6 +12,6 @@ pub fn example() -> impl IntoElement {
                 onChange={move |checked| notifications.set(checked)}
             />
             <Text>{text(move || if notifications.get() { "On" } else { "Off" })}</Text>
-        </View>
+        </Div>
     }
 }

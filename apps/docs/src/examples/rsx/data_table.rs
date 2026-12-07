@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 DataTable::new(
                     "Orders",
@@ -13,6 +13,6 @@ pub fn example() -> impl IntoElement {
                     })],
                 )
             }
-        </View>
+        </Div>
     }
 }

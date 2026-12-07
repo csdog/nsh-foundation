@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 ToggleGroup::new("Call filter")
                     .default_value(["all"])
@@ -14,6 +14,6 @@ pub fn example() -> impl IntoElement {
                         ToggleGroupItem::new("missed", "Missed"),
                     ])
             }
-        </View>
+        </Div>
     }
 }

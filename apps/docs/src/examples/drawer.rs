@@ -476,11 +476,11 @@ fn demo_panel(
 ) -> impl IntoElement {
     DrawerContent::new(drawer, title, move || {
         rsx! {
-            <View style={StyleRefinement::flex_1}>
+            <Div style={StyleRefinement::flex_1}>
                 {example_header(title, description)}
                 {placeholder(240.0)}
                 <DrawerFooter>{DrawerClose::new(drawer, "Close")}</DrawerFooter>
-            </View>
+            </Div>
         }
     })
     .options(options)

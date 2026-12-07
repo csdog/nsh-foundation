@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Combobox::new(
                     "Choose a framework",
@@ -13,6 +13,6 @@ pub fn example() -> impl IntoElement {
                     ],
                 )
             }
-        </View>
+        </Div>
     }
 }

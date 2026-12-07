@@ -3,11 +3,11 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 BubbleGroup::new()
                     .child(Bubble::new(BubbleContent::text("Your order has shipped.")))
             }
-        </View>
+        </Div>
     }
 }

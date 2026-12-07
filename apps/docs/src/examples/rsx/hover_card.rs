@@ -3,13 +3,13 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 HoverCard::new(
                     HoverCardTrigger::new("Hover Here"),
                     HoverCardContent::new().child(text("Preview content")),
                 )
             }
-        </View>
+        </Div>
     }
 }
