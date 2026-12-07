@@ -2791,10 +2791,6 @@ for (const [index, fixture] of cases.entries()) {
           await app.wait(beforeInput);
         }
         await app.press(trigger);
-        if (fixture.platform === "android" && motionState === "sheet-mobile-motion") {
-          // Let the recorder observe the opening before querying the host's accessibility tree and layout.
-          await new Promise((resolve) => setTimeout(resolve, 300));
-        }
         await app.waitFor(dialog);
         await app.waitFor(panel);
         if (isolatedSheetMotion) {
