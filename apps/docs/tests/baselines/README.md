@@ -298,10 +298,11 @@ exact component slug, and platform. Once approved, add `publish:<component>`
 to the source PR for all planned platforms, or `publish:<platform>:<component>`
 for one. The workflow on the merged source commit repeats the captures,
 validates every selected candidate, and updates PNGs and indexes together
-through a PR in the baseline repository. You can also run `mode=publish`
-from source `main` after approval. Store `NSH_BASELINES_WRITE_TOKEN` in the
-source repository with **Contents** and **Pull requests** write access to
-`csdog/nsh-foundation-baselines` for this publishing job.
+in a commit pushed directly to the baseline repository's `main`. You can
+also run `mode=publish` from source `main` after approval. Store
+`NSH_BASELINES_WRITE_TOKEN` in the source repository. The token needs
+**Contents: Write** access to `csdog/nsh-foundation-baselines`, and its
+account must be allowed to push to `main` by the baseline branch rules.
 
 Once the source and approved static screenshots are on their main branches,
 derive the verification scopes from the baseline commits using the merged

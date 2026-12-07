@@ -19,6 +19,9 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    concurrency:
+      group: baseline-repository-write
+      queue: max
     env:
       BASELINE_REPO: csdog/nsh-foundation-baselines
       SOURCE_SHA: ${{ inputs.source_sha }}
@@ -53,22 +56,20 @@ jobs:
             commit -m "$TITLE" \
               -m "Source: $SOURCE_SHA" -m "Review: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           echo 'changed=true' >> "$GITHUB_OUTPUT"
-      - name: Push the baseline commit and open its pull request
+      - name: Push the validated baseline commit
         if: steps.patch.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.baseline_token }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
-            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Contents and Pull requests write access to csdog/nsh-foundation-baselines.'
+            echo '::error::Configure NSH_BASELINES_WRITE_TOKEN with Contents write access and permission to push to main in csdog/nsh-foundation-baselines.'
             exit 1
           fi
           gh auth setup-git
-          branch="automation/ui-baselines-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          git push origin HEAD:"refs/heads/$branch"
-          pr=$(gh pr create --repo "$BASELINE_REPO" --base main --head "$branch" --title "$TITLE" \
-            --body "Reviewed source: $SOURCE_SHA. [Capture and review]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).")
-          echo "Baseline publication PR: $pr" >> "$GITHUB_STEP_SUMMARY"
-          gh pr merge "$pr" --repo "$BASELINE_REPO" --merge --match-head-commit "$(git rev-parse HEAD)"
-          pin=$(gh pr view "$pr" --repo "$BASELINE_REPO" --json mergeCommit --jq '.mergeCommit.oid')
-          [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
-          echo "Approved baseline revision: $pin" >> "$GITHUB_STEP_SUMMARY"
+          git push origin HEAD:refs/heads/main
+      - name: Record the published baseline revision
+        if: steps.patch.outputs.changed == 'true'
+        run: |
+          revision=$(git rev-parse HEAD)
+          printf 'Approved baseline revision: [%s](%s/%s/commit/%s)\n' \
+            "$revision" "$GITHUB_SERVER_URL" "$BASELINE_REPO" "$revision" >> "$GITHUB_STEP_SUMMARY"
