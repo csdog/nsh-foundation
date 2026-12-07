@@ -4,9 +4,9 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     let toaster = Toaster::new();
     rsx! {
-        <View>
+        <Div>
             <Button onPress={move || { toaster.show(Toast::new("Event created")); }}>Show toast</Button>
             {toaster.viewport()}
-        </View>
+        </Div>
     }
 }

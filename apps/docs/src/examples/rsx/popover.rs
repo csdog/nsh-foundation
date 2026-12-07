@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Popover::new(
                     PopoverTrigger::new("Open Popover"),
@@ -19,6 +19,6 @@ pub fn example() -> impl IntoElement {
                         ),
                 )
             }
-        </View>
+        </Div>
     }
 }

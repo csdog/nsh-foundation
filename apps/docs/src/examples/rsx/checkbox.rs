@@ -3,8 +3,8 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {Checkbox::new("Send updates").default_checked(true)}
-        </View>
+        </Div>
     }
 }

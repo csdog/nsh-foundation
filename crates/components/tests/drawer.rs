@@ -15,7 +15,9 @@ fn ScopedDrawers() -> impl IntoElement {
             <DrawerRoot drawer={inner}>
                 <DrawerTrigger><Text>Open inner</Text></DrawerTrigger>
                 <DrawerContent accessibilityLabel="Inner Drawer">
-                    <DrawerClose><Text>Close inner</Text></DrawerClose>
+                    <Div role={AccessibilityRole::Region} accessibilityLabel="Inner body" style={{ padding: 16 }}>
+                        <DrawerClose><Text>Close inner</Text></DrawerClose>
+                    </Div>
                 </DrawerContent>
             </DrawerRoot>
             <DrawerTrigger><Text>Open outer</Text></DrawerTrigger>
@@ -51,7 +53,11 @@ fn drawer_parts_use_the_nearest_root_including_lazy_portal_content() {
 
     interact(&mut app, "Open inner");
     assert_count(&app, 1);
-    assert!(app.shows("Close inner"));
+    assert_eq!(
+        app.screen()
+            .count("role:region[Inner body] >> role:button[Close inner]"),
+        Ok(1)
+    );
     assert!(!app.shows("Close outer"));
     interact(&mut app, "Close inner");
     assert_count(&app, 0);

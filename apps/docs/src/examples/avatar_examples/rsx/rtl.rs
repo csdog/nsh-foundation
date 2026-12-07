@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View style={|style| style.flex_row().items_center().gap_4()} direction={LayoutDirection::Rtl}>
+        <Div style={|style| style.flex_row().items_center().gap_4()} direction={LayoutDirection::Rtl}>
             <Avatar name="@shadcn" src={asset!("avatar-shadcn.jpg")}>
                 <AvatarFallback>CN</AvatarFallback>
             </Avatar>
@@ -25,6 +25,6 @@ pub fn example() -> impl IntoElement {
                     <AvatarFallback>ER</AvatarFallback>
                 </Avatar>
             </AvatarGroup>
-        </View>
+        </Div>
     }
 }

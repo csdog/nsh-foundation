@@ -6,7 +6,7 @@ pub fn example() -> impl IntoElement {
     let status = signal("");
 
     rsx! {
-        <View class="w-full max-w-80 gap-2">
+        <Div class="w-full max-w-80 gap-2">
             <Textarea
                 accessibilityLabel="Message"
                 placeholder="Type your message here."
@@ -25,6 +25,6 @@ pub fn example() -> impl IntoElement {
                 }
             })}
             {text(move || SharedString::from(status.get())).app_class("text-muted-foreground")}
-        </View>
+        </Div>
     }
 }

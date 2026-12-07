@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 SidebarProvider::new(|state: SidebarState| {
                     Sidebar::new(state, |parts| {
@@ -17,6 +17,6 @@ pub fn example() -> impl IntoElement {
                     .layout(sidebar_inset().child(SidebarTrigger::new(state)))
                 })
             }
-        </View>
+        </Div>
     }
 }

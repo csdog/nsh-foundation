@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 AspectRatio::new(
                     16.0 / 9.0,
@@ -15,6 +15,6 @@ pub fn example() -> impl IntoElement {
                         .child(text("16:9")),
                 )
             }
-        </View>
+        </Div>
     }
 }

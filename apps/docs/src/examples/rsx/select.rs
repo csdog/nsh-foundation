@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Select::new(
                     "Theme",
@@ -14,6 +14,6 @@ pub fn example() -> impl IntoElement {
                         .item(SelectItem::new("system", "System")),
                 )
             }
-        </View>
+        </Div>
     }
 }

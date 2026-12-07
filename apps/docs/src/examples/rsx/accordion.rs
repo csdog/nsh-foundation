@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Accordion::new(&["shipping"]).child(AccordionItem::new(
                     "shipping",
@@ -11,6 +11,6 @@ pub fn example() -> impl IntoElement {
                     AccordionContent::new(text("Orders ship on weekdays.")),
                 ))
             }
-        </View>
+        </Div>
     }
 }

@@ -118,7 +118,10 @@ impl Emitter {
             ));
         };
         let name_string = name.to_string();
-        let tag = name_string.as_str();
+        let tag = match name_string.as_str() {
+            "Div" => "View",
+            tag => tag,
+        };
         let core = &self.core;
         let library = &self.library;
         let drawer = quote!(#library::drawer);

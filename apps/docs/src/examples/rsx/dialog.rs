@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     let dialog = Dialog::new(signal(false));
     rsx! {
-        <View>
+        <Div>
             {DialogTrigger::new(dialog, "Edit profile")}
             {
                 DialogContent::new(
@@ -13,6 +13,6 @@ pub fn example() -> impl IntoElement {
                 )
                 .body(|| view().child(text("Update your display name.")))
             }
-        </View>
+        </Div>
     }
 }

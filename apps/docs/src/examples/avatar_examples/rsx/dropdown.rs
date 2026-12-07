@@ -22,19 +22,19 @@ pub fn example() -> impl IntoElement {
             }))
     };
     rsx! {
-        <View style={|style| style.items_center().gap_2()}>
+        <Div style={|style| style.items_center().gap_2()}>
             {
                 menu()
                     .offset(px(6.0))
                     .margin(px(8.0))
                     .popup_class("w-32 p-1 bg-popover text-popover-foreground rounded-lg border shadow-md")
                     .trigger(rsx! {
-                        <View role={AccessibilityRole::Button} accessibilityLabel="Account menu"
+                        <Div role={AccessibilityRole::Button} accessibilityLabel="Account menu"
                             style={|style| style.rounded_full()}>
                             <Avatar name="shadcn" src={asset!("avatar-shadcn.jpg")}>
                                 <AvatarFallback>CN</AvatarFallback>
                             </Avatar>
-                        </View>
+                        </Div>
                     })
                     .child(choice("Profile", false))
                     .child(choice("Billing", false))
@@ -45,6 +45,6 @@ pub fn example() -> impl IntoElement {
             {when(move || selected.get().is_some(), move || {
                 text(move || format!("Selected in this preview: {}", selected.get().unwrap_or_default())).text_sm()
             })}
-        </View>
+        </Div>
     }
 }

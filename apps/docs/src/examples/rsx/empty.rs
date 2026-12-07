@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Empty::new()
                     .child(
@@ -13,6 +13,6 @@ pub fn example() -> impl IntoElement {
                     )
                     .child(EmptyContent::new().child(Button::new("Add data")))
             }
-        </View>
+        </Div>
     }
 }

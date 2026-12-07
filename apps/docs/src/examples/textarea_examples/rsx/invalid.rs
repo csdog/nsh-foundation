@@ -7,7 +7,7 @@ pub fn example() -> impl IntoElement {
     let invalid = move || value.with(|text| text.trim().is_empty());
 
     rsx! {
-        <View class="w-full max-w-80 gap-2">
+        <Div class="w-full max-w-80 gap-2">
             <Text>Message</Text>
             {
                 invalid_textarea(invalid)
@@ -20,6 +20,6 @@ pub fn example() -> impl IntoElement {
             {when(invalid, move || rsx! {
                 <Text class="text-destructive" elementRef={&error}>Please enter a valid message.</Text>
             })}
-        </View>
+        </Div>
     }
 }

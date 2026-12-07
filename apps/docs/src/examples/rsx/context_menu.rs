@@ -3,8 +3,8 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {ContextMenu::new(view().p_4().child(text("Right-click here"))).child(ContextMenuItem::new("Refresh"))}
-        </View>
+        </Div>
     }
 }

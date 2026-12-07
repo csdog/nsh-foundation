@@ -3,13 +3,13 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 DropdownMenu::new(
                     DropdownMenuTrigger::new("Open"),
                     DropdownMenuContent::new().child(DropdownMenuItem::new("Profile")),
                 )
             }
-        </View>
+        </Div>
     }
 }

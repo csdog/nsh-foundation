@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     let sheet = Sheet::new(signal(false));
     rsx! {
-        <View>
+        <Div>
             {
                 view().child(SheetTrigger::new(sheet, "Open")).child(
                     SheetContent::new(
@@ -17,6 +17,6 @@ pub fn example() -> impl IntoElement {
                     }),
                 )
             }
-        </View>
+        </Div>
     }
 }

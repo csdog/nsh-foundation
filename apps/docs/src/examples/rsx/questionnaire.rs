@@ -5,8 +5,8 @@ pub fn example() -> impl IntoElement {
     const ITEMS: &[QuestionnaireItem] = &[QuestionnaireItem::new("topic", "What should we build?")
         .choices(&[QuestionnaireChoice::new("plan", "A plan")])];
     rsx! {
-        <View>
+        <Div>
             {Questionnaire::new(ITEMS)}
-        </View>
+        </Div>
     }
 }

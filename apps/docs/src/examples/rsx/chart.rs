@@ -8,7 +8,7 @@ pub fn example() -> impl IntoElement {
         AdaptiveColor::rgb(0x2563eb, 0x60a5fa),
     )]);
     rsx! {
-        <View>
+        <Div>
             {
                 ChartContainer::new(
                     "Weekly orders",
@@ -20,6 +20,6 @@ pub fn example() -> impl IntoElement {
                 )
                 .surface()
             }
-        </View>
+        </Div>
     }
 }

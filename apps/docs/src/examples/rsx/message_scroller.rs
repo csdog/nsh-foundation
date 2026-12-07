@@ -8,7 +8,7 @@ pub fn example() -> impl IntoElement {
         MessageScrollerItem::new("reply", "How can I help?"),
     ]);
     rsx! {
-        <View>
+        <Div>
             {
                 MessageScroller::new(handle, messages)
                     .height(160.0)
@@ -16,6 +16,6 @@ pub fn example() -> impl IntoElement {
                         text(move || item.with(|item| item.value)).into_element()
                     })
             }
-        </View>
+        </Div>
     }
 }

@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 RadioGroup::new("Display density")
                     .default_value("comfortable")
@@ -11,6 +11,6 @@ pub fn example() -> impl IntoElement {
                     .item(RadioGroupItem::new("comfortable", "Comfortable"))
                     .item(RadioGroupItem::new("compact", "Compact"))
             }
-        </View>
+        </Div>
     }
 }

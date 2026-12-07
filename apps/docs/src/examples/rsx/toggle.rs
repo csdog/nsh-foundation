@@ -3,13 +3,13 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Toggle::new("Bookmark")
                     .label("Toggle bookmark")
                     .variant(ToggleVariant::Outline)
                     .size(ToggleSize::Small)
             }
-        </View>
+        </Div>
     }
 }

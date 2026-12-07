@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Breadcrumb::new(
                     BreadcrumbList::new()
@@ -14,6 +14,6 @@ pub fn example() -> impl IntoElement {
                         .child(BreadcrumbItem::new(BreadcrumbPage::new("Settings"))),
                 )
             }
-        </View>
+        </Div>
     }
 }

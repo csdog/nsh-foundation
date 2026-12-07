@@ -3,13 +3,13 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 Attachment::new().content(
                     AttachmentContent::new(AttachmentTitle::new("Report.pdf"))
                         .description(AttachmentDescription::new("PDF document")),
                 )
             }
-        </View>
+        </Div>
     }
 }

@@ -3,8 +3,8 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {Kbd::new("Ctrl").named("Control")}
-        </View>
+        </Div>
     }
 }

@@ -3,13 +3,13 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {
                 NativeSelect::new("Status")
                     .option(NativeSelectOption::new("", "Select status"))
                     .option(NativeSelectOption::new("todo", "Todo"))
                     .option(NativeSelectOption::new("done", "Done"))
             }
-        </View>
+        </Div>
     }
 }

@@ -3,10 +3,10 @@ use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <View>
+        <Div>
             {ScrollArea::new("Release tags", rsx! {
-                <View><Text>v1.0</Text><Text>v1.1</Text><Text>v1.2</Text></View>
+                <Div><Text>v1.0</Text><Text>v1.1</Text><Text>v1.2</Text></Div>
             }).height(100.0).scroll_bar(ScrollBar::new(ScrollAreaOrientation::Vertical))}
-        </View>
+        </Div>
     }
 }

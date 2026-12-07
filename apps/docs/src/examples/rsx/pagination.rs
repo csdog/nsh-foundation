@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     let page = signal(2);
     rsx! {
-        <View>
+        <Div>
             {
                 Pagination::new(
                     PaginationContent::new().item(PaginationItem::new(
@@ -14,6 +14,6 @@ pub fn example() -> impl IntoElement {
                     )),
                 )
             }
-        </View>
+        </Div>
     }
 }

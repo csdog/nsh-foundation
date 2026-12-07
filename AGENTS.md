@@ -61,8 +61,9 @@ fn example() -> impl IntoElement {
 ### Rust RSX
 
 Import `components::rsx` and use Native Shell TSX-style tags and camelCase
-attributes. Braced expressions contain Rust. `<DrawerRoot>` creates its open
-state by default. Pass `drawer={drawer}` to share an existing Rust state.
+attributes. Use `<Div>` for layout containers. It is an alias for `<View>`.
+Braced expressions contain Rust. `<DrawerRoot>` creates its open state by
+default. Pass `drawer={drawer}` to share an existing Rust state.
 
 ```rust
 use components::rsx;
@@ -75,13 +76,13 @@ pub fn example() -> impl IntoElement {
                 <Text>Open Drawer</Text>
             </DrawerTrigger>
             <DrawerContent accessibilityLabel="Move Goal">
-                <View style={{ padding: 16, gap: 8 }}>
+                <Div style={{ padding: 16, gap: 8 }}>
                     <Text style={{ fontSize: 20 }}>Move Goal</Text>
                     <Text>Set your daily activity goal.</Text>
                     <DrawerClose>
                         <Text class="text-primary-foreground">Done</Text>
                     </DrawerClose>
-                </View>
+                </Div>
             </DrawerContent>
         </DrawerRoot>
     }
