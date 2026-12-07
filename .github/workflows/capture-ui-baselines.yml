@@ -559,12 +559,16 @@ jobs:
                   cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/emulator.log
                   if [[ "$reboot_status" != 0 ]]; then exit "$reboot_status"; fi
                   log_boot_id after
-                  # Reinstalling the APK preserves the host cache, including interrupted font writes.
+                  # Reset the disposable test host so interrupted font writes cannot survive APK reinstall.
                   host=com.longbridge.nsh.host
-                  packages=$(timeout 10 adb -s "$device" shell pm list packages --user 0 "$host" | tr -d '\r')
+                  packages=$(timeout 10 adb -s "$device" shell pm list packages --user 0 "$host" 2>&1 | tr -d '\r' | tee -a "$retry_log")
                   if grep -Fxq "package:$host" <<< "$packages"; then
-                    timeout 30 adb -s "$device" shell pm clear --cache-only --user 0 "$host" \
-                      | tr -d '\r' | tee -a "$retry_log" | grep -Fx Success
+                    echo "Android retry: reset the managed emulator's test host data." | tee -a "$retry_log"
+                    if ! timeout 30 adb -s "$device" shell pm clear --user 0 "$host" 2>&1 \
+                      | tr -d '\r' | tee -a "$retry_log" | grep -Fx Success; then
+                      echo '::error::The managed Android emulator could not reset the test host.'
+                      exit 1
+                    fi
                   fi
                   # Keep the built APK but let nsh test reinstall it on the restarted emulator.
                   rm -f .nsh/test/android/installed
