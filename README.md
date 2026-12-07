@@ -27,8 +27,8 @@ To consume the components from another project, add `components` as a path depen
 
 ## Run
 
-Use the [Native Shell CLI](https://nsh.dev/docs/installation/) v0.7.0, Rust with the `wasm32-unknown-unknown` target, and Clang for compiling the Web runtime's C dependencies.
-If there is no release binary for your platform, install the pinned CLI with `cargo install --locked nsh-cli --version '=0.7.0'`.
+Use the [Native Shell CLI](https://nsh.dev/docs/installation/) v0.8.0, Rust with the `wasm32-unknown-unknown` target, and Clang for compiling the Web runtime's C dependencies.
+If there is no release binary for your platform, install the pinned CLI with `cargo install --locked nsh-cli --version '=0.8.0'`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -36,6 +36,26 @@ scripts/docs-web.sh
 ```
 
 The script generates the TSX imports from the gallery's example tables and packages the site under `dist`. Use `scripts/docs-web.sh package --target web --run` to build and serve it locally or `scripts/docs-web.sh check` to type-check the gallery and its TSX examples.
+
+Open `/create` to customize a shadcn preset and preview it in Native Shell.
+**Get code** provides startup and apply commands, the selected preset's
+shadcn registry item, and a Native Shell starter with a copyable `nsh.json` and registry preset.
+The [Create comparison script](scripts/ui-baseline/create_comparison.py)
+captures the equivalent desktop and touch interactions against shadcn Create.
+
+Run the option matrix and the export checks against a packaged Web build:
+
+```sh
+python3 scripts/ui-baseline/create_options.py --site dist/nsh-foundation --out target/create-options
+python3 scripts/ui-baseline/create_reference_options.py --out target/create-reference
+python3 scripts/ui-baseline/create_exports.py --site dist/nsh-foundation --out target/create-exports
+python3 scripts/ui-baseline/create_menu_regression.py --site dist/nsh-foundation --out target/create-menu
+python3 scripts/ui-baseline/create_preview_regression.py --site dist/nsh-foundation --out target/create-preview
+```
+
+The option matrix keeps menu screenshots, sampled interaction frames and settled
+screenshots at desktop and touch widths. The export checks read the copied
+preset and project commands, then request the packaged starter files.
 
 Open `/blocks` for Relay, the responsive chat block. Create and switch conversations, add files with the native picker, and send with Enter or the Send button. Shift+Enter starts a new line. Messages and attachment metadata stay in the current demo session.
 

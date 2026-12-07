@@ -1,0 +1,243 @@
+"""Verify the rendered Create styles and bundled icon-library glyphs."""
+
+import argparse
+import asyncio
+from hashlib import sha256
+from itertools import combinations
+from pathlib import Path
+import io
+import json
+
+from PIL import Image, ImageChops, ImageDraw, ImageStat
+from playwright.async_api import async_playwright, expect
+
+from create_exports import choose, clipboard, decode
+from create_options import PROFILES, PageAudit, serve, slug, swipe
+
+
+STYLES = {"Nova": 32, "Vega": 36, "Maia": 36, "Lyra": 32,
+          "Mira": 28, "Luma": 36, "Sera": 40, "Rhea": 32}
+ICONS = ["Lucide", "Hugeicons", "Tabler", "Phosphor", "Remix Icon"]
+
+
+async def specimen(worker, node, path, padding=0):
+    await expect(node).to_be_attached()
+    await node.scroll_into_view_if_needed()
+    box = await node.bounding_box()
+    viewport = worker.page.viewport_size
+
+    # The docs page is a Native Shell scroll surface. Native input can bring
+    # the entire mobile card into view after the picker scrolled down to itself.
+    if box["y"] < 1 and worker.mobile:
+        await swipe(worker.page, 8, 155, 785)
+        await asyncio.sleep(0.7)
+        box = await node.bounding_box()
+    left, top = round(box["x"]), round(box["y"])
+    right = round(box["x"] + box["width"])
+    bottom = round(box["y"] + box["height"])
+    assert 0 <= left < right <= viewport["width"] and 0 <= top < bottom <= viewport["height"], box
+
+    data = await worker.page.screenshot(type="png", timeout=15000)
+    image = Image.open(io.BytesIO(data)).convert("RGB").crop((
+        max(0, left - padding), max(0, top - padding),
+        min(viewport["width"], right + padding), min(viewport["height"], bottom + padding),
+    ))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, lossless=True)
+    return image, box
+
+
+def icon_mask(image, dark=False):
+    data = bytes(255 if (sum(pixel) > 500 if dark else sum(pixel) < 440) else 0
+                 for pixel in image.getdata())
+    assert min(data) == 0 and data.count(255) >= 20, "The icon is blank or clipped"
+    return sha256(data).hexdigest(), data.count(255)
+
+
+def surface_inset(image):
+    ink = image.getpixel((image.width // 2, 1))
+    return next(x for x in range(24)
+                if sum(abs(a-b) for a, b in zip(image.getpixel((x, 1)), ink)) < 105)
+
+
+async def verify(browser, origin, profile, width, height, out):
+    mobile = profile == "mobile"
+    context = await browser.new_context(
+        viewport={"width": width, "height": height}, has_touch=mobile, is_mobile=mobile,
+        device_scale_factor=1, permissions=["clipboard-read", "clipboard-write"],
+    )
+    worker = PageAudit(await context.new_page(), "nsh", profile, out / profile, origin)
+    page = worker.page
+    card = page.get_by_test_id("create-preview-card")
+    settings = page.get_by_test_id("create-preview-settings-icon")
+    surface = page.get_by_test_id("create-preview-save-surface")
+    target = page.get_by_role("button", name="Save changes", exact=True)
+    result = {"styles": {}, "icons": {}}
+
+    async def select(field, option, index):
+        picker = worker.picker(field)
+        await worker.opened(picker)
+        if index == 0:
+            count = len(STYLES) if field == "Style" else len(ICONS)
+            await expect(worker.choices(worker.menu())).to_have_count(count)
+        menu = await worker.capture.photo(f"{slug(field)}/{slug(option)}/menu.webp")
+        row = await worker.row(field, option)
+
+        async def check_selection():
+            for _ in range(15):
+                if await worker.selected(field, picker) == option:
+                    return
+                await asyncio.sleep(0.08)
+            raise AssertionError(f"{field} did not select {option}")
+
+        frames = await worker.capture.action(
+            f"{slug(field)}/{slug(option)}", lambda: worker.press(row), check_selection,
+        )
+        await worker.close_menu()
+        code = await clipboard(worker, "Copy preset")
+        assert decode(code)[field] == index, (field, option, code)
+        frames.update(menu=menu, preset=code)
+        return frames
+
+    try:
+        await worker.enter()
+        images = {}
+        for index, (name, height) in enumerate(STYLES.items()):
+            data = await select("Style", name, index)
+            filename = f"style/{slug(name)}/card.webp"
+            image, box = await specimen(worker, card, out / profile / filename, padding=10)
+            button_box = await surface.bounding_box()
+            hit_box = await target.bounding_box()
+            assert round(button_box["height"]) == height, (name, button_box)
+            assert hit_box["height"] >= 44, (name, hit_box)
+            data.update(card=filename, size=[round(box["width"]), round(box["height"])],
+                        button_height=height, hit_height=hit_box["height"])
+            result["styles"][name] = data
+            images[name] = image.resize((160, 140), Image.Resampling.LANCZOS)
+            print(profile, "Style", name, data["size"], data["preset"], flush=True)
+
+        differences = {}
+        for a, b in combinations(images, 2):
+            diff = ImageChops.difference(images[a], images[b])
+            summary = ImageStat.Stat(diff)
+            mean = round(sum(summary.mean) / 3, 3)
+            peak = max(high for _, high in summary.extrema)
+            differences[f"{a}/{b}"] = {"mean_rgb": mean, "peak_rgb": peak}
+            assert mean >= 0.05 and peak >= 12, (a, b, differences[f"{a}/{b}"])
+        result["style_pixel_differences"] = differences
+        await choose(worker, "Style", "Nova")
+
+        for index, name in enumerate(ICONS):
+            data = await select("Icon library", name, index)
+            filename = f"icon-library/{slug(name)}/glyph.webp"
+            image, _ = await specimen(worker, settings, out / profile / filename)
+            digest, ink = icon_mask(image)
+            data.update(glyph=filename, mask_sha256=digest, dark_pixels=ink)
+            result["icons"][name] = data
+            print(profile, "Icon library", name, ink, data["preset"], flush=True)
+
+        assert len({entry["mask_sha256"] for entry in result["icons"].values()}) == len(ICONS)
+        await choose(worker, "Appearance", "Dark")
+        dark, _ = await specimen(worker, settings, out / profile / "dark-glyph.webp")
+        result["dark_glyph_pixels"] = icon_mask(dark, dark=True)[1]
+        await choose(worker, "Appearance", "Light")
+
+        for style, radius, square in [("Maia", "None", True), ("Lyra", "Large", False)]:
+            await choose(worker, "Style", style)
+            await choose(worker, "Radius", radius)
+            filename = f"{slug(style)}-radius-{slug(radius)}.webp"
+            image, _ = await specimen(worker, surface, out / profile / filename)
+            inset = surface_inset(image)
+            assert (inset <= 1 if square else inset >= 5), (style, radius, inset)
+            result.setdefault("radius_overrides", {})[style] = {"value": radius, "inset_px": inset, "surface": filename}
+
+        await worker.press(target)
+        await expect(card.get_by_text("Settings saved.")).to_be_attached()
+        result["save_click"] = True
+        if not mobile:
+            for label, expected in [("Default", "auto"), ("Pointer", "pointer")]:
+                await choose(worker, "Button cursor", label)
+                box = await surface.bounding_box()
+                point = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                await page.mouse.move(2, 2)
+                await page.mouse.move(*point)
+                await page.wait_for_function(
+                    "([x,y,expected]) => getComputedStyle(document.elementFromPoint(x,y)).cursor === expected",
+                    arg=[*point, expected], timeout=2500,
+                )
+                result.setdefault("cursor", {})[label] = expected
+    except Exception as error:
+        result["error"] = str(error) or repr(error)
+        print(profile, "FAIL", result["error"], flush=True)
+        if worker.capture.cdp:
+            await worker.capture.photo("failure.webp")
+    finally:
+        if worker.capture.cdp:
+            await worker.capture.end()
+        await context.close()
+    return result
+
+
+def contact_sheet(out, reference, report):
+    for profile, state in report.items():
+        sheet = Image.new("RGB", (980, 558), "#edf0f3")
+        draw = ImageDraw.Draw(sheet)
+        for row, (name, case) in enumerate(state["styles"].items()):
+            x, y = row % 4 * 245 + 8, row // 4 * 222 + 9
+            draw.text((x, y), name, fill="#151515")
+            draw.text((x, y + 17), "NSH", fill="#414141")
+            draw.text((x + 119, y + 17), "shadcn", fill="#414141")
+            new = Image.open(out / profile / case["card"])
+            new.thumbnail((116, 175))
+            sheet.paste(new, (x, y + 34))
+            ref = reference / profile / "shadcn" / "style" / slug(name) / "settled.webp" if reference else None
+            if ref and ref.is_file():
+                with Image.open(ref) as screenshot:
+                    w, h = screenshot.size
+                    bounds = (0.54, 0.09, 0.83, 0.78) if profile == "desktop" else (0.08, 0.08, 0.92, 0.78)
+                    old = screenshot.crop(tuple(round(ratio * span) for ratio, span in zip(bounds, (w, h, w, h))))
+                old.thumbnail((111, 175))
+                sheet.paste(old, (x + 119, y + 34))
+        for index, (name, case) in enumerate(state["icons"].items()):
+            x = index * 188 + 12
+            glyph = Image.open(out / profile / case["glyph"]).resize((64, 64), Image.Resampling.NEAREST)
+            sheet.paste(glyph, (x, 456))
+            draw.text((x, 528), name, fill="#151515")
+        sheet.save(out / f"{profile}-comparison.webp", quality=81)
+
+        # Keep component crops lossless, and make the full-page timeline small
+        # enough to share with both viewports in the same archive.
+        for frame in (out / profile).rglob("*.webp"):
+            if frame.name in {"card.webp", "glyph.webp"} or frame.parent == out / profile:
+                continue
+            with Image.open(frame) as image:
+                thumbnail = image.convert("RGB")
+            thumbnail.thumbnail((350, 460))
+            thumbnail.save(frame, quality=49, method=2)
+
+
+async def run(args, origin):
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
+        try:
+            report = {}
+            for profile, width, height in PROFILES:
+                report[profile] = await verify(browser, origin, profile, width, height, args.out)
+        finally:
+            await browser.close()
+    (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    contact_sheet(args.out, args.reference, report)
+    if any("error" in line for line in report.values()):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--site", type=Path, required=True)
+    cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--reference", type=Path)
+    cli.add_argument("--chromium", default="/usr/bin/chromium")
+    args = cli.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    with serve(args.site) as origin:
+        asyncio.run(run(args, origin))
