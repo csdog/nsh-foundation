@@ -6,7 +6,10 @@ use nsh_core::{
     prelude::*,
 };
 
+use super::create_canvas::preview_is_compact;
+
 pub(super) struct PreviewStyle {
+    pub narrow_canvas: bool,
     pub padding: f32,
     pub gap: f32,
     pub card_radius: f32,
@@ -29,9 +32,10 @@ impl PreviewStyle {
                 "luma" => (24.0, 24.0, 28.0, 28.0, 36.0, 14.0, 14.0),
                 "sera" => (32.0, 32.0, 0.0, 0.0, 40.0, 14.0, 12.0),
                 "rhea" => (20.0, 20.0, 24.0, 16.0, 32.0, 14.0, 14.0),
-                _ => (16.0, 16.0, 10.0, 10.0, 32.0, 14.0, 14.0),
+                _ => (16.0, 16.0, 14.0, 10.0, 32.0, 14.0, 14.0),
             };
         Self {
+            narrow_canvas: matches!(style, "lyra" | "mira"),
             padding,
             gap,
             card_radius,
@@ -48,6 +52,7 @@ pub(super) fn contribution_history(
     dark: bool,
     style: &PreviewStyle,
     radius: Points,
+    button_radius: Points,
     scale: f32,
     fonts: (&str, &str),
     show_report: Signal<bool>,
@@ -66,8 +71,8 @@ pub(super) fn contribution_history(
         .max_w(px(376.0))
         .overflow_hidden()
         .rounded(radius)
-        .border(px(1.0))
-        .border_color(color(palette.border))
+        .ring(px(1.0))
+        .ring_color(color(palette.foreground).opacity(0.10))
         .bg(color(palette.card))
         .text_color(color(palette.card_foreground))
         .child(
@@ -93,7 +98,7 @@ pub(super) fn contribution_history(
                 .pb_4()
                 .gap(px(22.0))
                 .child(
-                    view().h(px(198.0)).flex_row().items_end().gap_2().children(
+                    view().h(px(199.0)).flex_row().items_end().children(
                         [
                             ("Dec", 92.0),
                             ("Jan", 127.0),
@@ -123,15 +128,20 @@ pub(super) fn contribution_history(
                 .child(
                     view()
                         .gap_3()
-                        .style_when(|| window().width.0 >= 768.0, |style| style.flex_row())
+                        .style_when(|| !preview_is_compact(), |style| style.flex_row())
                         .children(stats.into_iter().map(|(label, value, hint)| {
                             view()
                                 .flex_1()
                                 .p_3()
                                 .gap_1()
-                                .rounded(radius)
-                                .bg(color(palette.muted))
-                                .child(text(label).text_xs().text_color(muted))
+                                .rounded(button_radius)
+                                .bg(color(palette.muted).opacity(0.5))
+                                .child(
+                                    text(label)
+                                        .text_xs()
+                                        .letter_spacing(px(0.42))
+                                        .text_color(muted),
+                                )
                                 .child(text(value).text_lg().font_weight(FontWeight::SEMIBOLD))
                                 .child(text(hint).text_sm().text_color(muted))
                         })),
@@ -146,7 +156,7 @@ pub(super) fn contribution_history(
                 .p(px(style.padding))
                 .border_t(px(1.0))
                 .border_color(color(palette.border))
-                .bg(color(palette.muted))
+                .bg(color(palette.muted).opacity(0.5))
                 .child(
                     Button::new("View Full Report")
                         .on_press(move || show_report.update(|open| *open = !*open))
@@ -156,7 +166,7 @@ pub(super) fn contribution_history(
                         })
                         .w_full()
                         .h(px(style.button_height))
-                        .rounded(radius)
+                        .rounded(button_radius)
                         .bg(color(palette.primary))
                         .text_color(color(palette.primary_foreground)),
                 ),

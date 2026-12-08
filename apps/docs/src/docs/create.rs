@@ -9,9 +9,12 @@ use nsh_base::Theme;
 use nsh_core::{
     Hsla,
     element::{ClipboardWrite, LayoutDirection, input, set_clipboard},
+    url_scheme::HistoryBehavior,
 };
 use serde_json::json;
 
+#[path = "create_canvas.rs"]
+mod create_canvas;
 #[path = "create_dashboard.rs"]
 mod create_dashboard;
 #[path = "create_preset.rs"]
@@ -21,6 +24,7 @@ mod create_preview;
 #[path = "create_showcase.rs"]
 mod create_showcase;
 
+use create_canvas::{CanvasCapture, PreviewCanvas};
 use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
 use create_preview::{PreviewStyle, contribution_history, settings_icon};
 
@@ -42,6 +46,7 @@ const PREVIEWS: &[Choice] = &[
     ("examples", "Examples"),
     ("charts", "Charts"),
     ("components", "Components"),
+    ("workspace", "Workspace"),
 ];
 const SCALES: &[Choice] = &[("75", "75%"), ("100", "100%"), ("125", "125%")];
 
@@ -58,6 +63,7 @@ struct Config {
     layout: &'static str,
     starter: &'static str,
     preview: &'static str,
+    capture_canvas: bool,
     scale: &'static str,
 }
 
@@ -75,6 +81,7 @@ impl Default for Config {
             layout: "single",
             starter: STARTERS[0].0,
             preview: "examples",
+            capture_canvas: false,
             scale: "100",
         }
     }
@@ -129,6 +136,14 @@ impl Config {
             Some("false") => self.cursor = "default",
             _ => {}
         }
+        self.preview = match parameter("item").as_deref() {
+            Some("preview") => "components",
+            Some("preview-02") => "examples",
+            Some("preview-03") => "placeholder",
+            Some("charts") => "charts",
+            Some("workspace") => "workspace",
+            _ => self.preview,
+        };
         if let Some(template) = parameter("template") {
             let (framework, layout) = template
                 .strip_suffix("-monorepo")
@@ -249,6 +264,9 @@ fn load_create_url(config: Signal<Config>) {
             && config.get_untracked() == initial
         {
             let mut next = initial;
+            next.capture_canvas = url
+                .query_pairs()
+                .any(|(key, value)| key == "display" && value == "canvas");
             if next.apply_query(&url).is_some() && next != initial {
                 config.set(next);
             }
@@ -305,6 +323,24 @@ mod tests {
     }
 
     #[test]
+    fn imports_the_numbered_create_previews() {
+        let mut config = Config::default();
+        for (item, expected) in [
+            ("preview", "components"),
+            ("preview-02", "examples"),
+            ("preview-03", "placeholder"),
+            ("other", "placeholder"),
+            ("charts", "charts"),
+            ("workspace", "workspace"),
+        ] {
+            let url =
+                url::Url::parse(&format!("https://ui.shadcn.com/create?item={item}")).unwrap();
+            config.apply_query(&url).unwrap();
+            assert_eq!(config.preview, expected);
+        }
+    }
+
+    #[test]
     fn rejects_invalid_presets_before_applying_url_options() {
         let mut config = Config::default();
         let url = url::Url::parse("https://example.com/create?preset=bad%21&base=radix&rtl=true")
@@ -312,6 +348,45 @@ mod tests {
         assert!(config.apply_query(&url).is_none());
         assert!(config == Config::default());
     }
+}
+
+fn select_gallery_preview(config: Signal<Config>, mode: &'static str) {
+    config.update(|config| config.preview = mode);
+    sync_gallery_preview_url(config, mode);
+}
+
+fn sync_gallery_preview_url(config: Signal<Config>, mode: &'static str) {
+    spawn(async move {
+        let Some(address) = app_url().await else {
+            return;
+        };
+        let Ok(current) = url::Url::parse(&address) else {
+            return;
+        };
+        if current.path().trim_end_matches('/') != CREATE_PATH
+            || config.get_untracked().preview != mode
+        {
+            return;
+        }
+        let mut params = url::form_urlencoded::Serializer::new(String::new());
+        params.extend_pairs(current.query_pairs().filter(|(name, _)| name != "item"));
+        let item = match mode {
+            "components" => Some("preview"),
+            "charts" => Some("charts"),
+            "workspace" => Some("workspace"),
+            _ => None,
+        };
+        if let Some(item) = item {
+            params.append_pair("item", item);
+        }
+        let query = params.finish();
+        let destination = if query.is_empty() {
+            CREATE_PATH.to_owned()
+        } else {
+            format!("{CREATE_PATH}?{query}")
+        };
+        let _ = set_app_url_with(destination, HistoryBehavior::Replace);
+    });
 }
 
 pub(super) fn page() -> View {
@@ -564,7 +639,10 @@ pub(super) fn page() -> View {
         .min_h(px(0.0))
         .min_w(px(0.0))
         .overflow_hidden()
-        .rounded(px(18.0))
+        .style_when(
+            move || !config.get().capture_canvas,
+            |style| style.rounded(px(18.0)),
+        )
         .child(
             DirectionProvider::new(
                 move || {
@@ -574,60 +652,67 @@ pub(super) fn page() -> View {
                         Direction::Ltr
                     }
                 },
-                move || preview(config.get(), saved, dashboard_state, showcase_state),
+                move || {
+                    let config = config.get();
+                    provide_context(CanvasCapture(config.capture_canvas));
+                    preview(config, saved, dashboard_state, showcase_state)
+                },
             )
             .style_with(|style| style.w_full().h_full().min_h(px(0.0))),
         )
-        .child(
-            view()
-                .test_id("create-preview-switch")
-                .absolute()
-                .bottom_3()
-                .right_3()
-                .p_1()
-                .gap_1()
-                .flex_row()
-                .rounded(px(14.0))
-                .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x191919)))
-                .children(
-                    [
-                        ("01", "Preview 01", "examples"),
-                        ("02", "Preview 02", "components"),
-                    ]
-                    .into_iter()
-                    .map(|(label, name, mode)| {
-                        Button::new(label)
-                            .accessibility_label(name)
-                            .size(ButtonSize::ExtraSmall)
-                            .on_press(move || config.update(|c| c.preview = mode))
-                            .h(px(28.0))
-                            .w(px(32.0))
-                            .rounded(px(10.0))
-                            .bg(move || {
-                                if config.get().preview == mode {
-                                    AdaptiveColor::new(rgb(0x444444), rgb(0x404040))
-                                } else {
-                                    AdaptiveColor::new(rgb(0x292929), rgb(0x191919))
-                                }
-                            })
-                            .text_color(move || {
-                                rgb(if config.get().preview == mode {
-                                    0xf5f5f5
-                                } else {
-                                    0xa3a3a3
+        .child(when(
+            move || !config.get().capture_canvas,
+            move || {
+                view()
+                    .test_id("create-preview-switch")
+                    .absolute()
+                    .bottom_3()
+                    .right_3()
+                    .p_1()
+                    .gap_1()
+                    .flex_row()
+                    .rounded(px(14.0))
+                    .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x191919)))
+                    .children(
+                        [
+                            ("01", "Preview 01", "examples"),
+                            ("02", "Preview 02", "components"),
+                        ]
+                        .into_iter()
+                        .map(|(label, name, mode)| {
+                            Button::new(label)
+                                .accessibility_label(name)
+                                .size(ButtonSize::ExtraSmall)
+                                .on_press(move || select_gallery_preview(config, mode))
+                                .h(px(28.0))
+                                .w(px(32.0))
+                                .rounded(px(10.0))
+                                .bg(move || {
+                                    if config.get().preview == mode {
+                                        AdaptiveColor::new(rgb(0x444444), rgb(0x404040))
+                                    } else {
+                                        AdaptiveColor::new(rgb(0x292929), rgb(0x191919))
+                                    }
                                 })
-                            })
-                            .accessibility_state(move || AccessibilityState {
-                                pressed: Some(if config.get().preview == mode {
-                                    nsh_core::Checked::True
-                                } else {
-                                    nsh_core::Checked::False
-                                }),
-                                ..Default::default()
-                            })
-                    }),
-                ),
-        );
+                                .text_color(move || {
+                                    rgb(if config.get().preview == mode {
+                                        0xf5f5f5
+                                    } else {
+                                        0xa3a3a3
+                                    })
+                                })
+                                .accessibility_state(move || AccessibilityState {
+                                    pressed: Some(if config.get().preview == mode {
+                                        nsh_core::Checked::True
+                                    } else {
+                                        nsh_core::Checked::False
+                                    }),
+                                    ..Default::default()
+                                })
+                        }),
+                    )
+            },
+        ));
 
     view()
         .flex_1()
@@ -991,7 +1076,12 @@ fn picker_with_disabled(
                         && let Some(&(key, _)) =
                             options.iter().find(|&&(key, _)| key == selected.as_ref())
                     {
+                        let before = config.get_untracked().preview;
                         config.update(|config| write(config, key));
+                        let after = config.get_untracked().preview;
+                        if before != after {
+                            sync_gallery_preview_url(config, after);
+                        }
                     }
                 }),
         )
@@ -1145,6 +1235,18 @@ fn preview(
         accent,
         accent_foreground,
     };
+    if matches!(config.preview, "examples" | "components") {
+        let vars = &mut preset_theme["cssVars"];
+        // Native Shell chooses adaptive colors using the app's scheme.
+        // Show this palette in either scheme inside the preview.
+        let colors = vars[config.appearance].clone();
+        vars["light"] = colors.clone();
+        vars["dark"] = colors;
+        provide_theme_override(
+            Theme::from_json(&preset_theme.to_string()).expect("valid preview theme"),
+            dark,
+        );
+    }
     if config.preview == "examples" {
         return create_dashboard::dashboard(
             create_dashboard::DashboardStyle {
@@ -1164,16 +1266,41 @@ fn preview(
             dashboard_state,
         );
     }
+    if config.preview == "placeholder" {
+        return view()
+            .test_id("create-theme-preview")
+            .w_full()
+            .h_full()
+            .bg(color(palette.background))
+            .text_color(color(palette.foreground))
+            .child(text("Preview 03").text_base());
+    }
     if config.preview == "components" {
-        let vars = &mut preset_theme["cssVars"];
-        // Native Shell chooses adaptive colors using the app's scheme.
-        // Show this palette in either scheme inside the preview.
-        let colors = vars[config.appearance].clone();
-        vars["light"] = colors.clone();
-        vars["dark"] = colors;
-        provide_theme_override(
-            Theme::from_json(&preset_theme.to_string()).expect("valid preview theme"),
-            dark,
+        let (heading_key, heading_name) = config.preset.choice(Field::Heading);
+        let body_name = config.preset.choice(Field::Font).1;
+        return create_showcase::showcase(
+            create_showcase::ShowcaseStyle {
+                palette: &palette,
+                specimen: &specimen,
+                dark,
+                scale,
+                card_radius,
+                button_radius,
+                body: &body,
+                heading: &heading_font,
+                body_name,
+                heading_name: if heading_key == "inherit" {
+                    body_name
+                } else {
+                    heading_name
+                },
+                style_name: config.preset.choice(Field::Style).1,
+                icon_library: icon_library.0,
+                direction,
+                pointer: config.cursor == "pointer",
+                menu: menu_style,
+            },
+            showcase_state,
         );
     }
     let content = if config.preview == "charts" {
@@ -1182,6 +1309,7 @@ fn preview(
             dark,
             &specimen,
             card_radius,
+            button_radius,
             scale,
             (&body, &heading_font),
             dashboard_state.contribution_open,
@@ -1291,35 +1419,6 @@ fn preview(
             )
             .child(when(move || saved.get(), move || text("Settings saved.")))
     };
-    if config.preview == "components" {
-        let (heading_key, heading_name) = config.preset.choice(Field::Heading);
-        let body_name = config.preset.choice(Field::Font).1;
-        return create_showcase::showcase(
-            create_showcase::ShowcaseStyle {
-                palette: &palette,
-                specimen: &specimen,
-                dark,
-                scale,
-                card_radius,
-                button_radius,
-                body: &body,
-                heading: &heading_font,
-                body_name,
-                heading_name: if heading_key == "inherit" {
-                    body_name
-                } else {
-                    heading_name
-                },
-                style_name: config.preset.choice(Field::Style).1,
-                icon_library: icon_library.0,
-                direction,
-                pointer: config.cursor == "pointer",
-                menu: menu_style,
-            },
-            content,
-            showcase_state,
-        );
-    }
     view()
         .test_id("create-theme-preview")
         .w_full()

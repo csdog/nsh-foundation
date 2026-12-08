@@ -1,0 +1,1709 @@
+//! Native finance and smart-home specimens for Create's complete first preview.
+
+use components::{
+    badge::{Badge, BadgeVariant},
+    button::{Button, ButtonSize, ButtonVariant},
+    calendar::{Calendar, Date},
+    checkbox::{Checkbox, CheckboxState},
+    input::input,
+    progress::{Progress, ProgressIndicator, ProgressTrack},
+    radio_group::{RadioGroup, RadioGroupItem},
+    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
+    slider::Slider,
+    spinner::Spinner,
+    switch::Switch,
+};
+use nsh_core::file_dialog::FileFilter;
+use nsh_core::{
+    LiveRegion, SvgPaint, element::pick_files, geometry::relative, picker::FilePickRequest,
+    prelude::*,
+};
+
+use super::{CURRENCIES, DashboardStyle, dashboard_desktop};
+
+#[derive(Clone, Copy)]
+pub(super) struct FinanceState {
+    owner: Owner,
+    preferences_currency: Signal<Option<SharedString>>,
+    public_statistics: Signal<bool>,
+    email_notifications: Signal<bool>,
+    kitchen_enabled: Signal<bool>,
+    kitchen_scene: Signal<usize>,
+    investment_amount: Signal<String>,
+    investment_order: Signal<Option<SharedString>>,
+    catalog_query: Signal<String>,
+    catalog_category: Signal<&'static str>,
+    account_email: Signal<String>,
+    account_password: Signal<String>,
+    transfer_amount: Signal<String>,
+    from_account: Signal<Option<SharedString>>,
+    to_account: Signal<Option<SharedString>>,
+    account_holder: Signal<String>,
+    receiving_method: Signal<Option<SharedString>>,
+    iban: Signal<String>,
+    payment_date: Signal<Date>,
+    shade_position: Signal<[f64; 1]>,
+    ticker: Signal<Option<SharedString>>,
+    milestone_name: Signal<String>,
+    milestone_amount: Signal<String>,
+    milestone_date: Signal<String>,
+    spotify_url: Signal<String>,
+    instagram: Signal<String>,
+    soundcloud_url: Signal<String>,
+    website: Signal<String>,
+    notifications: Signal<[bool; 4]>,
+    artwork_status: Signal<String>,
+    artwork_picker_active: Signal<bool>,
+    kitchen_values: [Signal<[f64; 1]>; 4],
+}
+
+impl FinanceState {
+    pub(super) fn new() -> Self {
+        Self {
+            owner: Owner::current(),
+            preferences_currency: signal(Some("USD".into())),
+            public_statistics: signal(true),
+            email_notifications: signal(true),
+            kitchen_enabled: signal(true),
+            kitchen_scene: signal(0),
+            investment_amount: signal("1,000.00".to_owned()),
+            investment_order: signal(Some("market".into())),
+            catalog_query: signal(String::new()),
+            catalog_category: signal("ETFs"),
+            account_email: signal("artist@studio.inc".to_owned()),
+            account_password: signal("password123".to_owned()),
+            transfer_amount: signal("1,200.00".to_owned()),
+            from_account: signal(Some("checking".into())),
+            to_account: signal(Some("savings".into())),
+            account_holder: signal("Synthetic Horizons Music LLC".to_owned()),
+            receiving_method: signal(Some("bank".into())),
+            iban: signal(String::new()),
+            payment_date: signal(Date::default()),
+            shade_position: signal([50.0]),
+            ticker: signal(Some("VOO".into())),
+            milestone_name: signal(String::new()),
+            milestone_amount: signal("$15,000".to_owned()),
+            milestone_date: signal("Dec 2025".to_owned()),
+            spotify_url: signal("spotify.com/artist/3j...2k".to_owned()),
+            instagram: signal("@julianduryea_music".to_owned()),
+            soundcloud_url: signal(String::new()),
+            website: signal(String::new()),
+            notifications: signal([true, true, false, false]),
+            artwork_status: signal(String::new()),
+            artwork_picker_active: signal(false),
+            kitchen_values: [90.0, 70.0, 30.0, 0.0].map(|value| signal([value])),
+        }
+    }
+
+    pub(super) fn reset(self) {
+        self.preferences_currency.set(Some("USD".into()));
+        self.public_statistics.set(true);
+        self.email_notifications.set(true);
+        self.kitchen_enabled.set(true);
+        self.kitchen_scene.set(0);
+        self.investment_amount.set("1,000.00".to_owned());
+        self.investment_order.set(Some("market".into()));
+        self.catalog_query.set(String::new());
+        self.catalog_category.set("ETFs");
+        self.account_email.set("artist@studio.inc".to_owned());
+        self.account_password.set("password123".to_owned());
+        self.transfer_amount.set("1,200.00".to_owned());
+        self.from_account.set(Some("checking".into()));
+        self.to_account.set(Some("savings".into()));
+        self.account_holder
+            .set("Synthetic Horizons Music LLC".to_owned());
+        self.receiving_method.set(Some("bank".into()));
+        self.iban.set(String::new());
+        self.payment_date.set(Date::default());
+        self.shade_position.set([50.0]);
+        self.ticker.set(Some("VOO".into()));
+        self.milestone_name.set(String::new());
+        self.milestone_amount.set("$15,000".to_owned());
+        self.milestone_date.set("Dec 2025".to_owned());
+        self.spotify_url
+            .set("spotify.com/artist/3j...2k".to_owned());
+        self.instagram.set("@julianduryea_music".to_owned());
+        self.soundcloud_url.set(String::new());
+        self.website.set(String::new());
+        self.notifications.set([true, true, false, false]);
+        self.artwork_status.set(String::new());
+        for (slider, value) in self.kitchen_values.into_iter().zip([90.0, 70.0, 30.0, 0.0]) {
+            slider.set([value]);
+        }
+    }
+}
+
+pub(super) struct Finance<'a, 'theme>(pub &'a DashboardStyle<'theme>, pub FinanceState);
+
+impl Finance<'_, '_> {
+    fn shell(&self, id: &'static str, desktop: f32, phone: f32) -> View {
+        self.0
+            .card(id)
+            .min_h(move || px(if dashboard_desktop() { desktop } else { phone }))
+    }
+
+    fn panel(
+        &self,
+        id: &'static str,
+        height: (f32, f32),
+        title: &'static str,
+        hint: &'static str,
+    ) -> View {
+        self.shell(id, height.0, height.1)
+            .child(self.0.section_header(title, hint))
+    }
+
+    fn body(&self) -> View {
+        view()
+            .px(px(self.0.specimen.padding))
+            .pb(px(self.0.specimen.padding))
+            .gap_3()
+    }
+
+    fn description(&self, title: &'static str, hint: &'static str) -> View {
+        view()
+            .min_w(px(0.0))
+            .gap_1()
+            .child(text(title).text_sm().font_weight(FontWeight::MEDIUM))
+            .child(self.0.muted(hint))
+    }
+
+    fn tile(&self) -> View {
+        view()
+            .rounded(self.0.button_radius)
+            .bg(self.0.color(self.0.palette.muted))
+    }
+
+    fn line(&self) -> View {
+        view()
+            .w_full()
+            .h(px(1.0))
+            .bg(self.0.color(self.0.palette.border))
+    }
+
+    fn glyph(&self, glyph: &'static str) -> View {
+        self.tile()
+            .size(px(28.0))
+            .flex_shrink_0()
+            .justify_center()
+            .items_center()
+            .accessibility_elements_hidden(true)
+            .child(text(glyph).text_sm())
+    }
+
+    fn outline(&self, label: &'static str) -> Button {
+        let radius = self.0.button_radius;
+        let height = self.0.specimen.button_height;
+        let border = self.0.color(self.0.palette.border);
+        Button::new(label)
+            .variant(ButtonVariant::Outline)
+            .style_with(move |s| s.rounded(radius).h(px(height)).border_color(border))
+    }
+
+    fn action(&self, label: &'static str, response: &'static str) -> View {
+        let message = signal("");
+        view()
+            .w_full()
+            .gap_1()
+            .child(
+                self.0
+                    .button(label)
+                    .on_press(move || message.set(response))
+                    .w_full(),
+            )
+            .child(when(
+                move || !message.get().is_empty(),
+                move || {
+                    text(move || message.get())
+                        .text_xs()
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                },
+            ))
+    }
+
+    fn field(&self, label: &'static str, value: Signal<String>, placeholder: &'static str) -> View {
+        self.field_with(label, value, placeholder, false)
+    }
+
+    fn field_with(
+        &self,
+        label: &'static str,
+        value: Signal<String>,
+        placeholder: &'static str,
+        masked: bool,
+    ) -> View {
+        view()
+            .gap_2()
+            .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
+            .child(
+                input()
+                    .label(label)
+                    .placeholder(placeholder)
+                    .value(value)
+                    .masked(masked)
+                    .rounded(self.0.button_radius)
+                    .on_change(move |text: &str| value.set(text.to_owned())),
+            )
+    }
+
+    fn picker(
+        &self,
+        label: &'static str,
+        selected: Signal<Option<SharedString>>,
+        values: &[(&'static str, &'static str)],
+    ) -> View {
+        let mut content =
+            SelectContent::new().classes(self.0.menu.popup_class(), self.0.menu.select_row_class());
+        for &(value, title) in values {
+            content = content.item(SelectItem::new(value, title));
+        }
+        view()
+            .gap_2()
+            .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
+            .child(
+                Select::new(label, SelectTrigger::new(SelectValue::new(label)), content)
+                    .value(selected),
+            )
+    }
+
+    fn bar_row(&self, values: &[f32], height: f32) -> View {
+        let max = values.iter().copied().fold(1.0, f32::max);
+        let tone = self.0.color(self.0.palette.chart_2);
+        view()
+            .h(px(height))
+            .flex_row()
+            .items_end()
+            .gap(px(3.0))
+            .children(values.iter().map(|value| {
+                view()
+                    .flex_1()
+                    .h(px(height * value / max))
+                    .rounded_t(px(2.0))
+                    .bg(tone)
+            }))
+    }
+
+    fn graph(&self, values: &'static [f32], height: f32) -> View {
+        let tone = self.0.color(self.0.palette.chart_1);
+        let max = values.iter().copied().fold(1.0, f32::max);
+        let points = values
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let x = 300.0 * i as f32 / (values.len() - 1) as f32;
+                let y = height - height * (v / max) * 0.65;
+                format!("{x:.2} {y:.2}")
+            })
+            .collect::<Vec<_>>()
+            .join(" L");
+        let line = format!("M{points}");
+        let shade = format!("{line} L300 {height} H0 Z");
+        view().w_full().h(px(height)).overflow_hidden().child(
+            canvas(
+                Painter::new()
+                    .fill_style_from_view(SvgPaint::Color(tone.opacity(0.12).into()))
+                    .fill_svg(&shade)
+                    .stroke_style_from_view(SvgPaint::Color(tone.into()))
+                    .line_width(1.5)
+                    .stroke_svg(&line),
+            )
+            .w_full()
+            .h_full(),
+        )
+    }
+
+    fn progress(&self, amount: f32, label: &'static str) -> Progress {
+        Progress::new(amount).accessibility_label(label).track(
+            ProgressTrack::new(
+                ProgressIndicator::new().color(self.0.color(self.0.palette.primary).into()),
+            )
+            .height(4.0),
+        )
+    }
+
+    pub(super) fn qr_connect(&self) -> View {
+        let used = signal(false);
+        self.shell("create-qr-connect-card", 397.0, 397.0)
+            .p(px(self.0.specimen.padding)).gap_4().items_center().justify_between()
+            .child(view().size(px(194.0)).mt(px(8.0)).rounded(px(12.0)).bg(rgb(0xffffff))
+                .border(px(1.0)).border_color(self.0.color(self.0.palette.border))
+                .items_center().justify_center()
+                .child(canvas(Painter::new().scale(160.0 / 29.0, 160.0 / 29.0)
+                    .fill_style_from_view(SvgPaint::CurrentColor)
+                    .fill_svg(DEMO_QR))
+                    .size(px(160.0)).text_color(rgb(0x000000))
+                    .accessibility_elements_hidden(true)))
+            .child(view().items_center().gap_1()
+                .child(self.0.title("Scan to connect your mobile device").text_center())
+                .child(self.0.muted("Open the Ledger mobile app and scan this code to link your device.").text_center()))
+            .child(Button::new(move || if used.get() { "Ready" } else { "Got it" })
+                .variant(ButtonVariant::Secondary).on_press(move || used.set(true)).w_full())
+    }
+
+    pub(super) fn dividend_income(&self) -> View {
+        let holdings = [
+            (
+                "Vanguard VIG",
+                "450 Shares",
+                "$1,842.10",
+                [380.0, 420.0, 390.0, 652.0],
+            ),
+            (
+                "S&P 500 VOO",
+                "112 Shares",
+                "$928.40",
+                [180.0, 210.0, 320.0, 218.0],
+            ),
+            (
+                "Apple AAPL",
+                "85 Shares",
+                "$340.00",
+                [60.0, 70.0, 120.0, 90.0],
+            ),
+            (
+                "Realty Income",
+                "320 Shares",
+                "$1,139.50",
+                [240.0, 260.0, 280.0, 360.0],
+            ),
+        ];
+        self.panel(
+            "create-dividend-income-card",
+            (427.0, 427.0),
+            "Q2 Dividend Income",
+            "Quarterly dividend payouts across your portfolio holdings.",
+        )
+        .child(
+            self.body()
+                .flex_1()
+                .gap_2()
+                .children(holdings.into_iter().map(|(name, shares, amount, bars)| {
+                    let mini = self.bar_row(&bars, 32.0).w(px(84.0));
+                    self.tile()
+                        .min_h(px(63.0))
+                        .flex_1()
+                        .flex_row()
+                        .items_center()
+                        .p_3()
+                        .gap_2()
+                        .child(self.description(name, shares).flex_1())
+                        .child(dashboard_desktop().then(|| mini))
+                        .child(dashboard_desktop().then(|| {
+                            text(amount)
+                                .text_sm()
+                                .tabular_nums()
+                                .font_weight(FontWeight::SEMIBOLD)
+                        }))
+                })),
+        )
+    }
+
+    pub(super) fn index_investing(&self) -> View {
+        self.panel("create-index-investing-card", (242.5, 265.25), "Dollar-Cost Averaging",
+            "A strategy for building wealth over time.")
+            .child(self.body()
+                .child(self.0.muted("Over time, this smooths out the average cost of your investments. When prices drop, your fixed amount buys more shares. When prices rise, you buy fewer. The result is a lower average cost per share compared to lump-sum investing during volatile periods.")))
+    }
+
+    pub(super) fn syncing_state(&self) -> View {
+        let cancelled = signal(false);
+        self.shell("create-syncing-state-card", 233.5, 233.5)
+            .items_center()
+            .justify_center()
+            .p_4()
+            .gap_4()
+            .child(Spinner::new().size(20.0))
+            .child(
+                text(move || {
+                    if cancelled.get() {
+                        "Sync paused"
+                    } else {
+                        "Syncing your accounts"
+                    }
+                })
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM),
+            )
+            .child(
+                self.0
+                    .muted("We're pulling in your latest transactions and balances.")
+                    .text_center(),
+            )
+            .child(self.outline("Cancel").on_press(move || cancelled.set(true)))
+    }
+
+    pub(super) fn preferences(&self) -> View {
+        let selected = self.1.preferences_currency;
+        let public = self.1.public_statistics;
+        let email = self.1.email_notifications;
+        let saved = signal(false);
+        self.panel("create-preferences-card", (405.0, 405.0), "Preferences",
+            "Manage your account settings and notifications.")
+            .child(self.body().flex_1().justify_between()
+                .child(self.picker("Default Currency", selected, &CURRENCIES.map(|item| (item.code, item.label))))
+                .child(self.line())
+                .child(view().flex_row().items_center().gap_3()
+                    .child(self.description("Public Statistics", "Allow others to see your total stream count and listening activity").flex_1())
+                    .child(Switch::new("Public Statistics").checked(public).on_change(move |value| public.set(value))))
+                .child(self.line())
+                .child(view().flex_row().items_center().gap_3()
+                    .child(self.description("Email Notifications", "Monthly royalty reports and distribution updates").flex_1())
+                    .child(Switch::new("Email Notifications").checked(email).on_change(move |value| email.set(value)))))
+            .child(self.0.footer().flex_row().justify_between()
+                .child(self.outline("Reset").on_press(move || {
+                    selected.set(Some(SharedString::from("USD")));
+                    public.set(true);
+                    email.set(true);
+                    saved.set(false);
+                }))
+                .child(self.0.button("Save Preferences").on_press(move || saved.set(true))))
+            .child(when(move || saved.get(), || text("Preferences saved").text_xs()))
+    }
+
+    pub(super) fn savings_progress(&self) -> View {
+        let saved = self.0.color(self.0.palette.chart_2);
+        let remaining = self.0.color(self.0.palette.chart_1);
+        self.shell("create-savings-progress-card", 419.0, 419.0)
+            .child(
+                self.body()
+                    .h(px(230.0))
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        view()
+                            .size(px(194.0))
+                            .relative()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                canvas(
+                                    Painter::new()
+                                        .stroke_style_from_view(SvgPaint::Color(remaining.into()))
+                                        .line_width(25.0)
+                                        .begin_path()
+                                        .arc(97.0, 97.0, 82.0, 0.0, std::f32::consts::TAU)
+                                        .stroke()
+                                        .stroke_style_from_view(SvgPaint::Color(saved.into()))
+                                        .begin_path()
+                                        .arc(
+                                            97.0,
+                                            97.0,
+                                            82.0,
+                                            -std::f32::consts::FRAC_PI_2,
+                                            std::f32::consts::TAU * 0.55,
+                                        )
+                                        .stroke(),
+                                )
+                                .absolute()
+                                .inset_0()
+                                .size(px(194.0)),
+                            )
+                            .child(text("$24,000").text_2xl().font_weight(FontWeight::BOLD))
+                            .child(self.0.muted("80% of $30,000")),
+                    ),
+            )
+            .child(
+                self.0
+                    .footer()
+                    .flex_1()
+                    .justify_between()
+                    .gap_2()
+                    .child(self.0.pair("Projected Finish", "October 2024"))
+                    .child(self.line())
+                    .child(self.0.pair("Monthly Average", "$1,250"))
+                    .child(self.line())
+                    .child(self.0.pair("Top Contributor", "Auto-Transfer")),
+            )
+    }
+
+    pub(super) fn kitchen_island(&self) -> View {
+        let enabled = self.1.kitchen_enabled;
+        let sliders = self.1.kitchen_values;
+        let scene = self.1.kitchen_scene;
+        let highlight = self.0.color(self.0.palette.secondary);
+        let scenes = [
+            ("Cooking", [90.0, 70.0, 30.0, 0.0]),
+            ("Dining", [50.0, 40.0, 20.0, 60.0]),
+            ("Nightlight", [15.0, 20.0, 0.0, 80.0]),
+            ("Focus", [100.0, 85.0, 0.0, 0.0]),
+        ];
+        self.shell("create-kitchen-island-card", 337.0, 373.0)
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .pr_4()
+                    .child(
+                        self.0
+                            .section_header("Kitchen Island", "Hue Color Ambient")
+                            .flex_1(),
+                    )
+                    .child(
+                        Switch::new("Kitchen Island power")
+                            .checked(enabled)
+                            .on_change(move |v| enabled.set(v)),
+                    ),
+            )
+            .child(
+                self.body()
+                    .child(view().flex_row().flex_wrap().gap_1().children(
+                        scenes.into_iter().enumerate().map(|(i, (label, values))| {
+                            self.outline(label)
+                                .size(ButtonSize::ExtraSmall)
+                                .disabled(move || !enabled.get())
+                                .on_press(move || {
+                                    scene.set(i);
+                                    for (slider, value) in sliders.into_iter().zip(values) {
+                                        slider.set([value]);
+                                    }
+                                })
+                                .style_when(move || scene.get() == i, |s| s.bg(highlight))
+                                .accessibility_state(move || AccessibilityState {
+                                    selected: scene.get() == i,
+                                    ..Default::default()
+                                })
+                        }),
+                    ))
+                    .children(
+                        ["Brightness", "Color Temp", "Volume", "Fade"]
+                            .into_iter()
+                            .zip(sliders)
+                            .map(|(label, value)| {
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_h(px(41.0))
+                                    .px_2()
+                                    .border(px(1.0))
+                                    .rounded(self.0.button_radius)
+                                    .border_color(self.0.color(self.0.palette.border))
+                                    .child(text(label).w(px(92.0)).text_sm())
+                                    .child(
+                                        view().flex_1().min_w(px(0.0)).child(
+                                            Slider::new([0.0])
+                                                .value(value)
+                                                .labels([label])
+                                                .disabled(move || !enabled.get()),
+                                        ),
+                                    )
+                            }),
+                    ),
+            )
+    }
+
+    pub(super) fn sidebar_nav(&self) -> View {
+        let choice = signal("Dashboard");
+        let rail = |heading: &'static str, labels: &[(&'static str, &'static str)]| {
+            self.tile()
+                .flex_1()
+                .p_2()
+                .gap_1()
+                .child(self.0.muted(heading).p_1())
+                .children(labels.iter().map(|&(glyph, label)| {
+                    let emphasis = self.0.color(self.0.palette.background);
+                    Button::new(label)
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::Small)
+                        .style_with(|s| s.justify_start())
+                        .icon_start(text(glyph).text_xs())
+                        .on_press(move || choice.set(label))
+                        .style_when(move || choice.get() == label, |s| s.bg(emphasis))
+                        .w_full()
+                }))
+        };
+        self.shell("create-sidebar-nav-card", 377.0, 377.0)
+            .p_3()
+            .flex_row()
+            .items_stretch()
+            .gap_2()
+            .child(rail(
+                "Overview",
+                &[
+                    ("⌂", "Dashboard"),
+                    ("⇄", "Transactions"),
+                    ("▤", "Reports"),
+                    ("◔", "Goals"),
+                    ("⚙", "Settings"),
+                ],
+            ))
+            .child(rail(
+                "Account",
+                &[
+                    ("○", "Profile"),
+                    ("▱", "Billing"),
+                    ("♧", "Notifications"),
+                    ("⊙", "Security"),
+                    ("?", "Help Center"),
+                ],
+            ))
+    }
+
+    pub(super) fn faq(&self) -> View {
+        let category = signal(0usize);
+        let question = signal(Some(0usize));
+        let data = [
+            [
+                (
+                    "How secure is my financial data with Ledger?",
+                    "We use bank-level AES-256 encryption, SOC 2 Type II certified infrastructure, and never store your credentials. All connections use read-only access tokens. We are a SEC registered investment advisor.",
+                ),
+                (
+                    "How do I connect my bank or investment accounts?",
+                    "Go to Settings > Linked Accounts and search for your institution. We support over 12,000 banks and brokerages via Plaid and MX.",
+                ),
+                (
+                    "Can I export my data for tax purposes?",
+                    "Navigate to Reports > Tax Export to download a CSV or PDF summary of your transactions, dividends, and capital gains.",
+                ),
+            ],
+            [
+                (
+                    "What is the difference between Basic and Pro pricing tiers?",
+                    "Basic includes budgeting, goal tracking, and up to 3 linked accounts. Pro adds unlimited accounts, dividend tracking, portfolio analysis, and priority support.",
+                ),
+                (
+                    "How do I cancel my subscription?",
+                    "Go to Settings > Billing > Manage Plan and click Cancel.",
+                ),
+                (
+                    "Do you offer a free trial?",
+                    "All new accounts start with a 14-day Pro trial.",
+                ),
+            ],
+            [
+                (
+                    "How do I set up a custom financial goal?",
+                    "Use New Goal from Savings Targets to set your target amount and date.",
+                ),
+                (
+                    "Can I track multiple goals at once?",
+                    "Pro accounts can track unlimited goals.",
+                ),
+                (
+                    "How are monthly contributions calculated?",
+                    "We divide the remaining balance by the number of months until the target date.",
+                ),
+            ],
+        ];
+        self.shell("create-faq-card", 375.0, 435.0)
+            .p_4()
+            .gap(px(11.0))
+            .child(
+                view().flex_row().gap_1().children(
+                    ["General", "Billing", "Goals"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, label)| {
+                            self.outline(label)
+                                .style_with(|s| s.flex_1())
+                                .size(ButtonSize::Small)
+                                .on_press(move || {
+                                    category.set(i);
+                                    question.set(Some(0));
+                                })
+                        }),
+                ),
+            )
+            .child(dynamic(move || {
+                view().children(data[category.get()].into_iter().enumerate().map(
+                    |(i, (title, answer))| {
+                        let expanded = move || question.get() == Some(i);
+                        view()
+                            .gap_1()
+                            .child(
+                                Button::new(title)
+                                    .variant(ButtonVariant::Ghost)
+                                    .style_with(|s| {
+                                        s.w_full().min_h(px(35.0)).justify_start().px_1()
+                                    })
+                                    .on_press(move || {
+                                        question.set(if expanded() { None } else { Some(i) })
+                                    })
+                                    .accessibility_state(move || AccessibilityState {
+                                        expanded: Some(expanded()),
+                                        ..Default::default()
+                                    }),
+                            )
+                            .child(when(expanded, move || {
+                                text(answer).text_sm().line_height(px(19.0)).px_1().pb_2()
+                            }))
+                    },
+                ))
+            }))
+            .child(self.outline("Contact Support").surface().w_full())
+            .child(
+                Button::new("Learn More")
+                    .variant(ButtonVariant::Link)
+                    .surface()
+                    .w_full(),
+            )
+    }
+
+    pub(super) fn payments(&self) -> View {
+        let active = signal(0usize);
+        let values = [
+            (
+                "Change transfer limit",
+                "Set a daily or per-transfer limit.",
+                "⇄",
+            ),
+            (
+                "Scheduled transfers",
+                "Set up a transfer to send at a later date.",
+                "▦",
+            ),
+            ("Direct Debits", "Set up and manage regular payments.", "▤"),
+            (
+                "Manage payment accounts",
+                "Add or remove payment methods.",
+                "▱",
+            ),
+        ];
+        self.shell("create-payments-card", 431.0, 473.0)
+            .gap_3()
+            .child(
+                view()
+                    .px_4()
+                    .pt_4()
+                    .flex_row()
+                    .gap_2()
+                    .child(self.0.muted("Home / Payments and transfers")),
+            )
+            .child(
+                self.body().children(values.into_iter().enumerate().map(
+                    |(i, (title, hint, icon))| {
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .items_center()
+                            .p_2()
+                            .rounded(self.0.button_radius)
+                            .border(px(1.0))
+                            .border_color(self.0.color(self.0.palette.border))
+                            .child(self.glyph(icon))
+                            .child(self.description(title, hint).flex_1())
+                            .child(
+                                Button::new("›")
+                                    .accessibility_label(title)
+                                    .size(ButtonSize::IconSmall)
+                                    .variant(ButtonVariant::Ghost)
+                                    .on_press(move || active.set(i + 1)),
+                            )
+                    },
+                )),
+            )
+            .child(when(
+                move || active.get() != 0,
+                move || text(move || values[active.get() - 1].0).text_xs(),
+            ))
+    }
+
+    pub(super) fn front_door(&self) -> View {
+        let stripe = self.0.color(self.0.palette.border);
+        let stripes = (0..40).fold(
+            Painter::new()
+                .stroke_style_from_view(SvgPaint::Color(stripe.into()))
+                .line_width(1.0),
+            |painter, line| {
+                let x = line as f32 * 15.6;
+                painter
+                    .begin_path()
+                    .move_to(x, 0.0)
+                    .line_to(x - 230.0, 230.0)
+                    .stroke()
+            },
+        );
+        self.shell("create-front-door-card", 290.0, 257.0)
+            .child(
+                view()
+                    .flex_row()
+                    .items_start()
+                    .pr_4()
+                    .child(
+                        self.0
+                            .section_header("Front Door", "Smart Lock Pro")
+                            .flex_1(),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .pt_4()
+                            .child(self.0.muted("Locked"))
+                            .child(
+                                canvas(
+                                    Painter::new()
+                                        .stroke_style_from_view(SvgPaint::CurrentColor)
+                                        .line_width(1.2)
+                                        .stroke_svg("M3 7h10v6H3z M5 7V5a3 3 0 0 1 6 0v2"),
+                                )
+                                .size(px(16.0))
+                                .accessibility_elements_hidden(true),
+                            ),
+                    ),
+            )
+            .child(
+                self.body().flex_1().child(
+                    self.tile()
+                        .relative()
+                        .w_full()
+                        .flex_1()
+                        .min_h(px(130.0))
+                        .overflow_hidden()
+                        .child(
+                            canvas(stripes)
+                                .absolute()
+                                .inset_0()
+                                .w_full()
+                                .h_full()
+                                .accessibility_elements_hidden(true),
+                        )
+                        .child(
+                            view()
+                                .absolute()
+                                .top_2()
+                                .right_2()
+                                .child(Badge::new("Live").variant(BadgeVariant::Destructive)),
+                        ),
+                ),
+            )
+    }
+
+    pub(super) fn buy_investment(&self) -> View {
+        let order_type = self.1.investment_order;
+        self.shell("create-buy-investment-card", 427.0, 427.0)
+            .child(
+                view()
+                    .p(px(self.0.specimen.padding))
+                    .child(self.0.title("Buy Investment")),
+            )
+            .child(
+                self.body()
+                    .flex_1()
+                    .gap_3()
+                    .child(self.field("Amount to Invest", self.1.investment_amount, "$0.00"))
+                    .child(self.picker(
+                        "Order Type",
+                        order_type,
+                        &[
+                            ("market", "Market Order"),
+                            ("limit", "Limit Order"),
+                            ("stop", "Stop Order"),
+                        ],
+                    ))
+                    .child(self.0.muted("Market orders execute at the current price."))
+                    .child(self.0.pair("Estimated Shares", "1.95"))
+                    .child(self.0.pair("Buying Power", "$12,450.00")),
+            )
+            .child(
+                self.0
+                    .footer()
+                    .gap_2()
+                    .child(self.action("Review Order", "The demo order is ready for review"))
+                    .child(
+                        self.0
+                            .muted(
+                                "Trades are typically executed within minutes during market hours.",
+                            )
+                            .text_center(),
+                    ),
+            )
+    }
+
+    pub(super) fn release_catalog(&self) -> View {
+        let search = self.1.catalog_query;
+        let selection = self.1.catalog_category;
+        let highlight = self.0.color(self.0.palette.secondary);
+        let data = [
+            (
+                "VOO",
+                "Vanguard S&P 500 ETF",
+                "ETF",
+                "112 SHARES · JAN 2021",
+                "$48,230.40",
+            ),
+            (
+                "VIG",
+                "Vanguard Dividend Appreciation",
+                "ETF",
+                "450 SHARES · MAR 2022",
+                "$26,033.79",
+            ),
+            (
+                "AAPL",
+                "Apple Inc.",
+                "Stock",
+                "85 SHARES · NOV 2020",
+                "$18,488.90",
+            ),
+            (
+                "O",
+                "Realty Income Corp",
+                "REIT",
+                "320 SHARES · JUN 2023",
+                "$15,136.59",
+            ),
+        ];
+        let fill = self.0.color(self.0.palette.muted);
+        let radius = self.0.button_radius;
+        self.shell("create-release-catalog-card", 408.0, 408.0)
+            .p(px(self.0.specimen.padding))
+            .gap_3()
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        input()
+                            .label("Search holdings or tickers")
+                            .placeholder("Search holdings or tickers...")
+                            .value(search)
+                            .flex_1()
+                            .rounded(radius)
+                            .on_change(move |value: &str| search.set(value.to_owned())),
+                    )
+                    .children(["Stocks", "ETFs", "REITs"].into_iter().map(|name| {
+                        self.outline(name)
+                            .size(ButtonSize::Small)
+                            .on_press(move || selection.set(name))
+                            .style_when(move || selection.get() == name, |s| s.bg(highlight))
+                            .accessibility_state(move || AccessibilityState {
+                                selected: selection.get() == name,
+                                ..Default::default()
+                            })
+                    })),
+            )
+            .child(dynamic(move || {
+                let query = search.get().to_lowercase();
+                view().gap_2().children(
+                    data.into_iter()
+                        .filter(|(code, name, _, _, _)| {
+                            code.to_lowercase().contains(&query)
+                                || name.to_lowercase().contains(&query)
+                        })
+                        .map(|(code, name, class, shares, amount)| {
+                            view()
+                                .min_h(px(69.0))
+                                .flex_row()
+                                .items_center()
+                                .gap_3()
+                                .p_2()
+                                .rounded(radius)
+                                .bg(fill)
+                                .child(
+                                    view()
+                                        .size(px(48.0))
+                                        .rounded(radius)
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            text(code).text_sm().font_weight(FontWeight::SEMIBOLD),
+                                        ),
+                                )
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .child(text(name).text_sm().font_weight(FontWeight::MEDIUM))
+                                        .child(text(shares).text_xs()),
+                                )
+                                .child(Badge::new(class).variant(BadgeVariant::Outline))
+                                .child(
+                                    view()
+                                        .items_end()
+                                        .child(text("VALUE").text_xs())
+                                        .child(text(amount).text_sm().tabular_nums()),
+                                )
+                        }),
+                )
+            }))
+    }
+
+    pub(super) fn account_access(&self) -> View {
+        self.panel(
+            "create-account-access-card",
+            (371.25, 391.25),
+            "Account Access",
+            "Update your credentials or re-authenticate.",
+        )
+        .child(
+            self.body()
+                .flex_1()
+                .justify_between()
+                .child(self.field("Email Address", self.1.account_email, "name@example.com"))
+                .child(self.field_with(
+                    "Current Password",
+                    self.1.account_password,
+                    "Password",
+                    true,
+                ))
+                .child(self.action("Update Security", "Demo security settings updated"))
+                .child(
+                    self.tile()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .p_2()
+                        .child(self.glyph("!"))
+                        .child(
+                            self.description("Danger Zone", "Archive account and remove catalog")
+                                .flex_1(),
+                        )
+                        .child(text("→").text_sm()),
+                ),
+        )
+    }
+
+    pub(super) fn card_overview(&self) -> View {
+        self.shell("create-card-overview-card", 281.0, 281.0)
+            .p(px(self.0.specimen.padding))
+            .gap_2()
+            .child(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(
+                        self.tile()
+                            .flex_1()
+                            .p_3()
+                            .gap_1()
+                            .child(self.0.muted("Card Balance"))
+                            .child(
+                                text("US$12.94")
+                                    .text_2xl()
+                                    .tabular_nums()
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                            .child(self.0.muted("US$0.00 available")),
+                    )
+                    .child(
+                        self.tile()
+                            .flex_1()
+                            .p_3()
+                            .gap_1()
+                            .child(self.0.muted("Payment Due"))
+                            .child(text("1 Apr").text_2xl())
+                            .child(self.outline("Pay Now").size(ButtonSize::Small)),
+                    ),
+            )
+            .child(
+                self.tile()
+                    .flex_1()
+                    .p_3()
+                    .gap_2()
+                    .child(self.0.pair("Yearly Activity", "+US$0.25 Daily Cash"))
+                    .child(self.bar_row(
+                        &[
+                            24.0, 25.0, 22.0, 35.0, 17.0, 39.0, 28.0, 26.0, 32.0, 49.0, 43.0, 51.0,
+                        ],
+                        70.0,
+                    )),
+            )
+    }
+
+    pub(super) fn transfer_funds(&self) -> View {
+        let from = self.1.from_account;
+        let to = self.1.to_account;
+        self.panel(
+            "create-transfer-funds-card",
+            (533.0, 533.0),
+            "Transfer Funds",
+            "Move funds between your linked accounts.",
+        )
+        .child(
+            self.body()
+                .flex_1()
+                .justify_between()
+                .child(self.field("Transfer Amount", self.1.transfer_amount, "$0.00"))
+                .child(self.picker(
+                    "From Account",
+                    from,
+                    &[
+                        ("checking", "Checking (...4829)"),
+                        ("brokerage", "Brokerage (...2841)"),
+                    ],
+                ))
+                .child(self.picker(
+                    "To Account",
+                    to,
+                    &[
+                        ("savings", "Savings (...1024)"),
+                        ("brokerage", "Brokerage (...2841)"),
+                    ],
+                ))
+                .child(
+                    self.tile()
+                        .p_3()
+                        .gap_2()
+                        .child(self.0.pair("Estimated arrival", "1–2 business days"))
+                        .child(self.0.pair("Processing fee", "$0.00"))
+                        .child(self.line())
+                        .child(self.0.pair("Total transfer", "$1,200.00")),
+                )
+                .child(self.action("Confirm Transfer", "Transfer preview confirmed")),
+        )
+    }
+
+    pub(super) fn cover_art(&self) -> View {
+        let status = self.1.artwork_status;
+        let active = self.1.artwork_picker_active;
+        let owner = self.1.owner;
+        let pick = move || {
+            if active.get_untracked() {
+                return;
+            }
+            active.set(true);
+            let request = FilePickRequest::new(false, 1)
+                .max_size(0)
+                .filter(FileFilter::new("Artwork", ["png", "jpg", "jpeg"]));
+            // Keep the request alive when a palette edit rebuilds this card.
+            owner.run(|| {
+                let pending = pick_files(request);
+                spawn(async move {
+                    let files = pending.await;
+                    active.set(false);
+                    if let Some(file) = files.first() {
+                        let can_show = file.name.rsplit_once('.').is_some_and(|(_, extension)| {
+                            ["png", "jpg", "jpeg"]
+                                .iter()
+                                .any(|image| extension.eq_ignore_ascii_case(image))
+                        });
+                        if can_show && file.len > 0 {
+                            status.set(format!("Selected: {}", file.name));
+                        } else {
+                            status.set("Choose a nonempty JPEG or PNG image.".to_owned());
+                        }
+                    }
+                });
+            });
+        };
+        self.shell("create-cover-art-card", 503.8594, 445.5625)
+            .p(px(self.0.specimen.padding))
+            .gap_3()
+            .child(text("COVER ART").text_xs().font_weight(FontWeight::MEDIUM))
+            .child(
+                self.tile()
+                    .flex_1()
+                    .min_h(px(240.0))
+                    .items_center()
+                    .justify_center()
+                    .role(AccessibilityRole::Button)
+                    .label("Choose artwork")
+                    .disabled(active)
+                    .on_press(pick)
+                    .child(text("▧").text_2xl().accessibility_elements_hidden(true)),
+            )
+            .child(
+                self.0
+                    .button("Upload Artwork")
+                    .disabled(active)
+                    .on_press(pick)
+                    .w_full(),
+            )
+            .child(when(
+                move || status.with(|message| !message.is_empty()),
+                move || {
+                    text(move || status.get())
+                        .text_sm()
+                        .truncate()
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                },
+            ))
+            .child(
+                self.0
+                    .muted("Minimum 3000 × 3000px · JPEG or PNG only.")
+                    .text_center(),
+            )
+    }
+
+    pub(super) fn loading_card(&self) -> View {
+        let bar = |h: f32| self.tile().w_full().h(px(h));
+        self.shell("create-loading-card", 348.0, 348.0)
+            .p(px(self.0.specimen.padding))
+            .gap_3()
+            .child(bar(182.0))
+            .child(bar(12.0).w(relative(0.75)))
+            .child(bar(12.0).w(relative(0.48)))
+            .child(
+                view()
+                    .flex_row()
+                    .gap_3()
+                    .child(bar(34.0).flex_1())
+                    .child(bar(34.0).flex_1()),
+            )
+    }
+
+    pub(super) fn receiving_method(&self) -> View {
+        self.panel(
+            "create-receiving-method-card",
+            (397.25, 473.5),
+            "Receiving Method",
+            "Payout Preferences",
+        )
+        .child(
+            self.body()
+                .gap_2()
+                .flex_1()
+                .justify_between()
+                .child(self.field(
+                    "Account Holder Name",
+                    self.1.account_holder,
+                    "Account holder",
+                ))
+                .child(
+                    view()
+                        .gap_2()
+                        .child(
+                            text("Receiving Method")
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(
+                            RadioGroup::new("Receiving Method")
+                                .value(self.1.receiving_method)
+                                .item(
+                                    RadioGroupItem::new("bank", "Bank Transfer")
+                                        .description("SWIFT / IBAN"),
+                                )
+                                .item(
+                                    RadioGroupItem::new("paypal", "PayPal")
+                                        .description("Instant Payout"),
+                                ),
+                        ),
+                )
+                .child(self.field("IBAN / Account Number", self.1.iban, "DE89 3704 0044 ...."))
+                .child(
+                    self.0
+                        .button("Save Payout Settings")
+                        .disabled(true)
+                        .surface()
+                        .w_full(),
+                ),
+        )
+    }
+
+    pub(super) fn power_usage(&self) -> View {
+        self.panel(
+            "create-power-usage-card",
+            (394.0, 394.0),
+            "Power Usage",
+            "Whole Home",
+        )
+        .child(
+            self.body()
+                .flex_1()
+                .child(
+                    self.bar_row(&[1.2, 2.8, 3.1, 2.4, 3.4, 2.9, 3.8, 3.2], 126.0)
+                        .gap(px(4.0)),
+                )
+                .child(
+                    view().flex_row().justify_between().children(
+                        ["6a", "8a", "10a", "12p", "2p", "4p", "6p", "8p"]
+                            .into_iter()
+                            .map(|label| self.0.muted(label)),
+                    ),
+                )
+                .child(self.line())
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_4()
+                        .child(self.description("Currently Using", "3.4 kW").flex_1())
+                        .child(self.description("Solar Gen", "+1.2 kW").flex_1()),
+                ),
+        )
+        .child(
+            self.0
+                .footer()
+                .gap_1()
+                .child(self.0.muted("Battery Level"))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(view().flex_1().child(self.progress(85.0, "Battery Level")))
+                        .child(text("85%").text_sm()),
+                ),
+        )
+    }
+
+    pub(super) fn empty(
+        &self,
+        id: &'static str,
+        height: (f32, f32),
+        title: &'static str,
+        hint: &'static str,
+        icon: &'static str,
+        action: &'static str,
+    ) -> View {
+        self.shell(id, height.0, height.1)
+            .p(px(self.0.specimen.padding * 2.0))
+            .gap_2()
+            .items_center()
+            .justify_center()
+            .child(self.glyph(icon))
+            .child(self.0.title(title).text_center())
+            .child(self.0.muted(hint).text_center())
+            .child(
+                view()
+                    .pt_2()
+                    .child(self.action(action, "Preview action selected")),
+            )
+    }
+
+    pub(super) fn upcoming_payments(&self) -> View {
+        self.panel(
+            "create-upcoming-payments-card",
+            (707.9531, 658.3125),
+            "Upcoming Payments",
+            "Select a date to view scheduled payments.",
+        )
+        .child(
+            self.body()
+                .gap_4()
+                .flex_1()
+                .child(
+                    view()
+                        .w_full()
+                        .items_center()
+                        .p_2()
+                        .rounded(self.0.button_radius)
+                        .border(px(1.0))
+                        .border_color(self.0.color(self.0.palette.border))
+                        .child(
+                            Calendar::new()
+                                .value(self.1.payment_date)
+                                .cell_size(if dashboard_desktop() { 38.0 } else { 32.0 }),
+                        ),
+                )
+                .children(
+                    [
+                        ("Netflix Subscription", "Apr 15, 2024", "$19.99"),
+                        ("Rent Payment", "Apr 1, 2024", "$2,400.00"),
+                        ("Auto Insurance", "Apr 22, 2024", "$186.00"),
+                    ]
+                    .into_iter()
+                    .map(|(label, hint, value)| {
+                        self.tile()
+                            .min_h(px(64.0))
+                            .p_3()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(self.description(label, hint).flex_1())
+                            .child(Badge::new(value).variant(BadgeVariant::Secondary))
+                    }),
+                ),
+        )
+    }
+
+    pub(super) fn roller_shades(&self) -> View {
+        let position = self.1.shade_position;
+        let tone = self.0.color(self.0.palette.muted_foreground);
+        self.panel(
+            "create-roller-shades-card",
+            (319.0, 319.0),
+            "Living Room",
+            "Roller Shades",
+        )
+        .child(
+            self.body()
+                .gap_3()
+                .child(
+                    self.tile().h(px(128.0)).overflow_hidden().child(
+                        view()
+                            .w_full()
+                            .h(move || px(position.get()[0] as f32 * 1.28))
+                            .bg(tone),
+                    ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(text("OPEN").text_xs())
+                        .child(
+                            view().flex_1().child(
+                                Slider::new([50.0])
+                                    .value(position)
+                                    .labels(["Shade position"]),
+                            ),
+                        )
+                        .child(text("CLOSE").text_xs()),
+                ),
+        )
+        .child(
+            self.0.footer().pt_3().flex_row().gap_1().children(
+                [("Open", 0.0), ("Half", 50.0), ("Closed", 100.0)]
+                    .into_iter()
+                    .map(|(label, value)| {
+                        self.outline(label)
+                            .style_with(|s| s.flex_1())
+                            .on_press(move || position.set([value]))
+                            .accessibility_state(move || AccessibilityState {
+                                selected: position.get()[0] == value,
+                                ..Default::default()
+                            })
+                    }),
+            ),
+        )
+    }
+
+    pub(super) fn stock_performance(&self) -> View {
+        let ticker = self.1.ticker;
+        let graphs = [
+            self.graph(&[412.0, 438.0, 395.0, 450.0, 420.0, 462.0], 190.0),
+            self.graph(&[185.0, 210.0, 172.0, 198.0, 178.0, 215.0], 190.0),
+            self.graph(&[100.0, 118.0, 95.0, 125.0, 108.0, 130.0], 190.0),
+        ];
+        let [voo, apple, default] = graphs;
+        self.panel(
+            "create-stock-performance-card",
+            (381.0, 381.0),
+            "Stock Performance",
+            "6-month price history.",
+        )
+        .child(
+            self.body()
+                .flex_1()
+                .child(self.picker(
+                    "Ticker",
+                    ticker,
+                    &[
+                        ("VOO", "VOO"),
+                        ("VIG", "VIG"),
+                        ("AAPL", "AAPL"),
+                        ("MSFT", "MSFT"),
+                        ("GOOGL", "GOOGL"),
+                        ("AMZN", "AMZN"),
+                        ("TSLA", "TSLA"),
+                    ],
+                ))
+                .child(self.line())
+                .child(voo.style_when(
+                    move || ticker.with(|v| v.as_deref() != Some("VOO")),
+                    |s| s.hidden(),
+                ))
+                .child(apple.style_when(
+                    move || ticker.with(|v| v.as_deref() != Some("AAPL")),
+                    |s| s.hidden(),
+                ))
+                .child(default.style_when(
+                    move || ticker.with(|v| matches!(v.as_deref(), Some("VOO" | "AAPL"))),
+                    |s| s.hidden(),
+                )),
+        )
+    }
+
+    pub(super) fn new_milestone(&self) -> View {
+        self.panel(
+            "create-new-milestone-card",
+            (347.0, 347.0),
+            "Set a new milestone",
+            "Define your next financial goal.",
+        )
+        .child(
+            self.body()
+                .child(self.field(
+                    "Goal Name",
+                    self.1.milestone_name,
+                    "e.g. New Car, Home Downpayment",
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(view().flex_1().child(self.field(
+                            "Target Amount",
+                            self.1.milestone_amount,
+                            "$0.00",
+                        )))
+                        .child(view().flex_1().child(self.field(
+                            "Target Date",
+                            self.1.milestone_date,
+                            "Month and year",
+                        ))),
+                ),
+        )
+        .child(
+            self.0
+                .footer()
+                .flex_1()
+                .gap_2()
+                .child(self.action("Create Goal", "Goal preview created"))
+                .child(self.outline("Cancel").surface().w_full()),
+        )
+    }
+
+    pub(super) fn social_links(&self) -> View {
+        let saved = signal(false);
+        let state = self.1;
+        self.shell("create-social-links-card", 411.0, 411.0)
+            .child(
+                view()
+                    .p(px(self.0.specimen.padding))
+                    .child(self.0.title("Social Links")),
+            )
+            .child(
+                self.body()
+                    .flex_1()
+                    .gap_3()
+                    .child(self.field(
+                        "Spotify Artist URL",
+                        self.1.spotify_url,
+                        "Spotify artist URL",
+                    ))
+                    .child(self.field("Instagram Handle", self.1.instagram, "@handle"))
+                    .child(self.field(
+                        "SoundCloud URL",
+                        self.1.soundcloud_url,
+                        "soundcloud.com/username",
+                    ))
+                    .child(self.field("Website", self.1.website, "https://yoursite.com")),
+            )
+            .child(
+                self.0
+                    .footer()
+                    .flex_row()
+                    .justify_end()
+                    .gap_2()
+                    .child(self.outline("Discard").on_press(move || {
+                        state
+                            .spotify_url
+                            .set("spotify.com/artist/3j...2k".to_owned());
+                        state.instagram.set("@julianduryea_music".to_owned());
+                        state.soundcloud_url.set(String::new());
+                        state.website.set(String::new());
+                        saved.set(false);
+                    }))
+                    .child(
+                        self.0
+                            .button("Save Changes")
+                            .on_press(move || saved.set(true)),
+                    ),
+            )
+            .child(when(
+                move || saved.get(),
+                || text("Social links saved in preview").text_xs(),
+            ))
+    }
+
+    pub(super) fn notification_settings(&self) -> View {
+        let checked = self.1.notifications;
+        let settings = [
+            (
+                "Transaction alerts",
+                "Deposits, withdrawals, and transfers.",
+            ),
+            ("Security alerts", "Login attempts and account changes."),
+            ("Goal milestones", "Updates at 25%, 50%, 75%, and 100%."),
+            (
+                "Market updates",
+                "Daily portfolio summary and price alerts.",
+            ),
+        ];
+        self.panel(
+            "create-notification-settings-card",
+            (404.0, 466.0),
+            "Notifications",
+            "Choose what you want to be notified about.",
+        )
+        .child(
+            self.body()
+                .gap_2()
+                .flex_1()
+                .justify_between()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Checkbox::new("Select all")
+                                .icon_only()
+                                .checked(move || {
+                                    let values = checked.get();
+                                    if values.iter().all(|&value| value) {
+                                        CheckboxState::True
+                                    } else if values.iter().any(|&value| value) {
+                                        CheckboxState::Mixed
+                                    } else {
+                                        CheckboxState::False
+                                    }
+                                })
+                                .on_change(move |value| checked.set([value; 4])),
+                        )
+                        .child(text("Select all").text_sm().font_weight(FontWeight::MEDIUM)),
+                )
+                .children(
+                    settings
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, (name, hint))| {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Checkbox::new(name)
+                                        .icon_only()
+                                        .checked(move || {
+                                            if checked.get()[index] {
+                                                CheckboxState::True
+                                            } else {
+                                                CheckboxState::False
+                                            }
+                                        })
+                                        .on_change(move |value| {
+                                            checked.update(|settings| settings[index] = value)
+                                        }),
+                                )
+                                .child(self.description(name, hint).flex_1())
+                        }),
+                ),
+        )
+        .child(
+            self.0
+                .footer()
+                .child(self.action("Save Preferences", "Notification preferences saved")),
+        )
+    }
+}
+
+// QR artwork encodes an inert example URL and is painted as vector modules.
+const DEMO_QR: &str = concat!(
+    "M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM12 0h1v1h-1zM15 0h1v1h-1zM16 0h1v1h-1zM17 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1z",
+    "M0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM12 1h1v1h-1zM14 1h1v1h-1zM15 1h1v1h-1zM18 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1z",
+    "M0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM11 2h1v1h-1zM12 2h1v1h-1zM13 2h1v1h-1zM14 2h1v1h-1zM15 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1z",
+    "M0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM17 3h1v1h-1zM19 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1z",
+    "M0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM9 4h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM19 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1z",
+    "M0 5h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM11 5h1v1h-1zM12 5h1v1h-1zM14 5h1v1h-1zM17 5h1v1h-1zM18 5h1v1h-1zM19 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1z",
+    "M0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1z",
+    "M8 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM14 7h1v1h-1zM17 7h1v1h-1zM19 7h1v1h-1zM20 7h1v1h-1z",
+    "M0 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM15 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM22 8h1v1h-1zM25 8h1v1h-1zM27 8h1v1h-1zM28 8h1v1h-1z",
+    "M1 9h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM20 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM28 9h1v1h-1z",
+    "M0 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM17 10h1v1h-1zM18 10h1v1h-1zM26 10h1v1h-1zM27 10h1v1h-1z",
+    "M1 11h1v1h-1zM2 11h1v1h-1zM10 11h1v1h-1zM11 11h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM15 11h1v1h-1zM16 11h1v1h-1zM18 11h1v1h-1zM20 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM24 11h1v1h-1zM28 11h1v1h-1z",
+    "M0 12h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM8 12h1v1h-1zM10 12h1v1h-1zM12 12h1v1h-1zM15 12h1v1h-1zM16 12h1v1h-1zM17 12h1v1h-1zM19 12h1v1h-1zM25 12h1v1h-1zM26 12h1v1h-1z",
+    "M0 13h1v1h-1zM3 13h1v1h-1zM4 13h1v1h-1zM5 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM17 13h1v1h-1zM19 13h1v1h-1zM20 13h1v1h-1zM22 13h1v1h-1zM26 13h1v1h-1zM27 13h1v1h-1zM28 13h1v1h-1z",
+    "M2 14h1v1h-1zM3 14h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM10 14h1v1h-1zM11 14h1v1h-1zM14 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM21 14h1v1h-1zM23 14h1v1h-1zM26 14h1v1h-1zM27 14h1v1h-1zM28 14h1v1h-1z",
+    "M0 15h1v1h-1zM1 15h1v1h-1zM2 15h1v1h-1zM4 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM15 15h1v1h-1zM20 15h1v1h-1zM21 15h1v1h-1zM24 15h1v1h-1zM27 15h1v1h-1z",
+    "M0 16h1v1h-1zM1 16h1v1h-1zM2 16h1v1h-1zM3 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM7 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM15 16h1v1h-1zM16 16h1v1h-1zM18 16h1v1h-1zM19 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM23 16h1v1h-1zM24 16h1v1h-1zM25 16h1v1h-1zM27 16h1v1h-1z",
+    "M1 17h1v1h-1zM2 17h1v1h-1zM3 17h1v1h-1zM4 17h1v1h-1zM7 17h1v1h-1zM10 17h1v1h-1zM13 17h1v1h-1zM15 17h1v1h-1zM16 17h1v1h-1zM18 17h1v1h-1zM20 17h1v1h-1zM23 17h1v1h-1zM25 17h1v1h-1zM26 17h1v1h-1zM27 17h1v1h-1z",
+    "M0 18h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM7 18h1v1h-1zM8 18h1v1h-1zM9 18h1v1h-1zM15 18h1v1h-1zM20 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1z",
+    "M3 19h1v1h-1zM4 19h1v1h-1zM9 19h1v1h-1zM11 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM19 19h1v1h-1zM21 19h1v1h-1zM23 19h1v1h-1zM24 19h1v1h-1zM26 19h1v1h-1z",
+    "M1 20h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM7 20h1v1h-1zM8 20h1v1h-1zM13 20h1v1h-1zM17 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM25 20h1v1h-1zM26 20h1v1h-1z",
+    "M8 21h1v1h-1zM9 21h1v1h-1zM10 21h1v1h-1zM11 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM17 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM25 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM28 21h1v1h-1z",
+    "M0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM8 22h1v1h-1zM9 22h1v1h-1zM11 22h1v1h-1zM13 22h1v1h-1zM16 22h1v1h-1zM18 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM25 22h1v1h-1zM27 22h1v1h-1z",
+    "M0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM9 23h1v1h-1zM10 23h1v1h-1zM11 23h1v1h-1zM18 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM27 23h1v1h-1z",
+    "M0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM11 24h1v1h-1zM12 24h1v1h-1zM14 24h1v1h-1zM17 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM26 24h1v1h-1zM27 24h1v1h-1z",
+    "M0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM8 25h1v1h-1zM9 25h1v1h-1zM13 25h1v1h-1zM14 25h1v1h-1zM15 25h1v1h-1zM19 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM28 25h1v1h-1z",
+    "M0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM9 26h1v1h-1zM11 26h1v1h-1zM12 26h1v1h-1zM14 26h1v1h-1zM16 26h1v1h-1zM17 26h1v1h-1zM19 26h1v1h-1zM23 26h1v1h-1zM26 26h1v1h-1zM28 26h1v1h-1z",
+    "M0 27h1v1h-1zM6 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM15 27h1v1h-1zM16 27h1v1h-1zM18 27h1v1h-1zM20 27h1v1h-1zM22 27h1v1h-1zM23 27h1v1h-1zM24 27h1v1h-1zM25 27h1v1h-1zM27 27h1v1h-1z",
+    "M0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM10 28h1v1h-1zM12 28h1v1h-1zM13 28h1v1h-1zM18 28h1v1h-1zM19 28h1v1h-1zM20 28h1v1h-1zM22 28h1v1h-1zM27 28h1v1h-1z",
+);

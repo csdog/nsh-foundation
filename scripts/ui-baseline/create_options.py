@@ -421,7 +421,7 @@ async def audit(browser, args, origin, profile, width, height, source):
         # The live settings specimen lets the radius audit measure a single
         # button independently of the dashboard's page geometry.
         if source == "nsh" and (not args.field or "Radius" in args.field):
-            await choose(worker, "Preview", "Components")
+            await choose(worker, "Preview", "Workspace")
         for field,upstream in DESIGN:
             if args.field and field not in args.field: continue
             await worker.audit_field(field,upstream,args.option)

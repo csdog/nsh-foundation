@@ -1,0 +1,272 @@
+"""Audit every Create card and both scroll axes against the full upstream baseline."""
+
+import argparse
+import asyncio
+import hashlib
+from io import BytesIO
+import json
+from math import ceil
+from pathlib import Path
+import re
+
+from PIL import Image, ImageChops, ImageStat
+from playwright.async_api import async_playwright, expect
+
+from create_comparison import drag
+from create_options import serve
+
+PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
+PREVIEWS = {"preview-01": 33, "preview-02": 31}
+NATIVE_IDS = {
+    "contribution-history": "contribution-card",
+    "payout-threshold": "payout-card",
+    "savings-targets": "savings-targets-group",
+    "recent-transactions": "transactions-card",
+    "empty-distribute-track": "distribute-card",
+    "claimable-balance": "balance-card",
+    "icon-preview-grid": "icon-grid",
+    "loading-card": "loading-card",
+}
+
+
+def reference_canvas(root, record, scene, profile, theme):
+    name = Path(scene) / f"full-{profile}-{theme}.png"
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or record["file"] != name.as_posix():
+        raise ValueError(f"Invalid reference path for {scene}/{profile}/{theme}")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != record["sha256"]:
+        raise ValueError(f"Reference PNG has changed: {name}")
+    with Image.open(BytesIO(data)) as source:
+        if (source.format != "PNG" or list(source.size) != record["pixels"]
+                or not (0 < source.width <= 4096 and 0 < source.height <= 4096)):
+            raise ValueError(f"Invalid reference PNG: {name}")
+        return source.convert("RGB")
+
+
+async def bounds(node):
+    await expect(node).to_have_count(1)
+    rect = await node.bounding_box()
+    if rect is None or rect["width"] <= 0 or rect["height"] <= 0:
+        raise AssertionError(f"Missing layout bounds for {node}")
+    return rect
+
+
+def pixel_diff(actual, expected):
+    same_dimensions = actual.size == expected.size
+    width, height = (min(a, b) for a, b in zip(actual.size, expected.size))
+    overlap = (0, 0, width, height)
+    diff = ImageChops.difference(actual.crop(overlap), expected.crop(overlap))
+    result = {
+        "meanRgbDifference": round(sum(ImageStat.Stat(diff).mean) / 3, 3),
+        "comparedPixels": width * height,
+        "samePixels": same_dimensions and not diff.getbbox(),
+    }
+    if not same_dimensions:
+        result["dimensionMismatch"] = [list(actual.size), list(expected.size)]
+    return result
+
+
+def offsets(total, viewport):
+    return sorted({min(step, total - viewport) for step in range(0, total, viewport - 24)})
+
+
+async def place_grid(page, grid, start, axis, target, pointer):
+    for _ in range(6):
+        current = start[axis] - (await bounds(grid))[axis]
+        delta = round(target - current)
+        if abs(delta) <= 1:
+            return round(current)
+        await page.mouse.move(*pointer)
+        await page.mouse.wheel(delta if axis == "x" else 0, delta if axis == "y" else 0)
+        await asyncio.sleep(0.32)
+    raise AssertionError(f"Cannot reach {axis} offset {target}. Last position {current}")
+
+
+async def capture_canvas(page, viewport, grid):
+    clip = {key: round(value) for key, value in viewport.items()}
+    width, height = clip["width"], clip["height"]
+    start = await bounds(grid)
+    total_width, total_height = ceil(start["width"]), ceil(start["height"])
+    if not (width < total_width <= 4096 and height < total_height <= 4096):
+        raise AssertionError(f"Unexpected scrollable canvas dimensions: {start}")
+    xs, ys = offsets(total_width, width), offsets(total_height, height)
+    image = Image.new("RGB", (total_width, total_height))
+    coverage = Image.new("L", image.size)
+    pointer = (clip["x"] + 2, clip["y"] + 3)
+    for target_y in ys:
+        actual_y = await place_grid(page, grid, start, "y", target_y, pointer)
+        for target_x in xs:
+            actual_x = await place_grid(page, grid, start, "x", target_x, pointer)
+            await page.mouse.move(0, 0)
+            screenshot = await page.screenshot(clip=clip, animations="disabled", caret="hide")
+            with Image.open(BytesIO(screenshot)) as tile:
+                assert tile.size == (width, height), tile.size
+                image.paste(tile.convert("RGB"), (actual_x, actual_y))
+                coverage.paste(255, (actual_x, actual_y, actual_x + width, actual_y + height))
+    if coverage.getextrema() != (255, 255):
+        raise AssertionError("Preview screenshots did not cover every canvas pixel")
+    return image
+
+
+async def scroll_to_end(page, viewport, grid, axis, touch):
+    x, y = viewport["x"], viewport["y"]
+    w, h = viewport["width"], viewport["height"]
+    original = (await bounds(grid))[axis]
+    last = original
+    for _ in range(13):
+        if touch:
+            if axis == "x":
+                await drag(page, (x + w - 25, y + 9), (x + 20, y + 9))
+            else:
+                await drag(page, (x + w - 9, y + h - 80), (x + w - 9, y + 55))
+        else:
+            await page.mouse.move(x + 10, y + 10)
+            await page.mouse.wheel(2800 * (axis == "x"), 2800 * (axis == "y"))
+        await asyncio.sleep(0.5)
+        current = (await bounds(grid))[axis]
+        if abs(current - last) < 0.5:
+            if original - current <= 1:
+                raise AssertionError(f"Create preview did not scroll along {axis}")
+            return round(original - current, 2)
+        last = current
+    raise AssertionError(f"Create preview did not reach a stable {axis} scroll boundary")
+
+
+async def set_dark(page):
+    appearance = page.get_by_role("combobox", name="Appearance", exact=True)
+    if await appearance.get_attribute("aria-valuetext") != "Dark":
+        await page.get_by_role("button", name="Theme", exact=True).click()
+    await expect(appearance).to_have_attribute("aria-valuetext", "Dark")
+
+
+async def check(page, origin, root, out, scene, profile, theme, expected):
+    await page.goto(origin + "/create", wait_until="domcontentloaded")
+    if theme == "dark":
+        await set_dark(page)
+    button = page.get_by_role("button", name=f"Preview {scene[-2:]}", exact=True)
+    await button.click()
+    await expect(button).to_have_attribute("aria-pressed", "true")
+    if scene == "preview-02":
+        await expect(page).to_have_url(re.compile(r"[?&]item=preview(?:&|$)"))
+    grid = page.get_by_test_id("create-preview-grid")
+    viewport = await bounds(page.get_by_test_id("create-theme-preview"))
+    box = await bounds(grid)
+    reference = reference_canvas(root, expected["full"], scene, profile, theme)
+    report = {"referencePixels": list(reference.size), "nativePixels": [box["width"], box["height"]],
+              "cards": {}, "geometryMismatches": 0}
+    if len(expected["cards"]) != PREVIEWS[scene]:
+        raise ValueError(f"Wrong baseline inventory for {scene}")
+    for record in expected["cards"]:
+        slug = record["id"]
+        if not re.fullmatch(r"[a-z0-9-]+", slug) or slug in report["cards"]:
+            raise ValueError(f"Invalid or repeated card {slug!r}")
+        default_id = f"{slug}-card" if scene == "preview-01" else slug
+        card = await bounds(grid.get_by_test_id(f"create-{NATIVE_IDS.get(slug, default_id)}"))
+        left, top, right, bottom = record["bounds"]
+        if (not all(type(value) is int for value in (left, top, right, bottom))
+                or not (0 <= left < right <= reference.width and 0 <= top < bottom <= reference.height)):
+            raise ValueError(f"Reference card is outside the canvas: {slug}")
+        actual = [card["x"] - box["x"], card["y"] - box["y"], card["width"], card["height"]]
+        delta = [round(a - b, 2) for a, b in zip(actual, (left, top, right - left, bottom - top))]
+        report["cards"][slug] = {"native": actual, "delta": delta}
+        report["geometryMismatches"] += any(abs(d) > 1 for d in delta)
+    name = f"{scene}-{profile}-{theme}"
+    touch = profile == "phone"
+    report["horizontalTravel"] = await scroll_to_end(page, viewport, grid, "x", touch)
+    report["verticalTravel"] = await scroll_to_end(page, viewport, grid, "y", touch)
+    for direction, dimension, key in (("x", "width", "horizontalTravel"), ("y", "height", "verticalTravel")):
+        legal = (box[dimension] - viewport[dimension], box[dimension] - viewport[dimension] + 2)
+        if report[key] < legal[0] - 2 or report[key] > legal[1] + 2:
+            raise AssertionError(f"{scene} stopped early on {direction}: {report[key]} vs {legal}")
+
+    # Capture the same canvas in isolation so the fixed preview buttons and
+    # rounded frame do not cover pixels at the scroll edges.
+    item = "preview-02" if scene == "preview-01" else "preview"
+    await page.goto(f"{origin}/create?item={item}&display=canvas", wait_until="domcontentloaded")
+    await expect(page.get_by_test_id("create-preview-switch")).to_have_count(0)
+    selected_gallery = page.get_by_test_id(
+        "create-dashboard-preview" if scene == "preview-01" else "create-showcase-preview"
+    )
+    await expect(selected_gallery).to_be_attached()
+    if theme == "dark":
+        await set_dark(page)
+    viewport = await bounds(page.get_by_test_id("create-theme-preview"))
+    canvas = await capture_canvas(page, viewport, grid)
+    canvas.save(out / f"{name}-full.png")
+    report["full"] = pixel_diff(canvas, reference)
+    for record in expected["cards"]:
+        slug = record["id"]
+        actual = report["cards"][slug]["native"]
+        left, top, width, height = actual
+        coords = (round(left), round(top), ceil(left + width), ceil(top + height))
+        sample = canvas.crop(coords)
+        card_png = Path(scene) / "cards" / slug / f"{profile}-{theme}.png"
+        (out / card_png).parent.mkdir(parents=True, exist_ok=True)
+        sample.save(out / card_png)
+        report["cards"][slug]["png"] = str(card_png)
+        report["cards"][slug]["pixels"] = pixel_diff(sample, reference.crop(tuple(record["bounds"])))
+    return report
+
+
+async def run(args, origin):
+    root = args.reference.resolve()
+    coverage = json.loads((root / "coverage.json").read_text())["captures"]
+    report = {}
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=args.chromium)
+        try:
+            for profile, (width, height) in PROFILES.items():
+                if args.profile and profile != args.profile:
+                    continue
+                phone = profile == "phone"
+                for theme in ("light", "dark"):
+                    for scene in PREVIEWS:
+                        if args.preview and scene != args.preview:
+                            continue
+                        context = await browser.new_context(
+                            viewport={"width": width, "height": height},
+                            device_scale_factor=1,
+                            has_touch=phone,
+                            is_mobile=phone,
+                            reduced_motion="reduce",
+                            service_workers="block",
+                        )
+                        try:
+                            async def local_request(route):
+                                if route.request.url.startswith(origin + "/"):
+                                    await route.continue_()
+                                else:
+                                    await route.abort()
+                            await context.route("**/*", local_request)
+                            page = await context.new_page()
+                            result = await check(
+                                page, origin, root, args.out, scene, profile, theme,
+                                coverage[scene][f"{profile}-{theme}"],
+                            )
+                            key = f"{scene}-{profile}-{theme}"
+                            report[key] = result
+                            print(key, len(result["cards"]), "cards", result["geometryMismatches"], "geometry mismatches", result["full"], flush=True)
+                            (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+                        finally:
+                            await context.close()
+        finally:
+            await browser.close()
+    if args.require_exact and any(result["geometryMismatches"] or not result["full"]["samePixels"]
+                                  or any(not card["pixels"]["samePixels"] for card in result["cards"].values()) for result in report.values()):
+        raise SystemExit("Create differs from the complete upstream baseline")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", type=Path, required=True)
+    parser.add_argument("--reference", type=Path, required=True, help="Pinned shadcn-baselines/create directory")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--profile", choices=PROFILES)
+    parser.add_argument("--preview", choices=PREVIEWS)
+    parser.add_argument("--chromium", default="/usr/bin/chromium")
+    parser.add_argument("--require-exact", action="store_true")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    with serve(args.site) as origin:
+        asyncio.run(run(args, origin))

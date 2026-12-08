@@ -3,6 +3,7 @@
 use components::{
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonSize, ButtonVariant},
+    button_group::ButtonGroup,
     checkbox::{Checkbox, CheckboxState},
     dialog::{
         Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader,
@@ -14,16 +15,19 @@ use components::{
     switch::Switch,
     textarea::textarea,
 };
-use nsh_base::Theme;
+use nsh_base::{Theme, menu, menu_item, radio, radio_group};
 use nsh_core::{
     Checked, Hsla, LiveRegion, SvgPaint,
     canvas::{LineCap, LineJoin},
-    element::LayoutDirection,
+    element::{LayoutDirection, StyleRefinement},
     prelude::*,
 };
 
-use super::create_dashboard::DashboardMenu;
+#[path = "create_showcase_cards.rs"]
+mod cards;
+
 use super::create_preview::{PreviewStyle, settings_icon};
+use super::{PreviewCanvas, create_dashboard::DashboardMenu};
 
 pub(super) struct ShowcaseStyle<'a> {
     pub palette: &'a Theme,
@@ -51,6 +55,7 @@ pub(super) struct ShowcaseState {
     enabled: Signal<bool>,
     updates: Signal<bool>,
     confirmations: Signal<bool>,
+    fruit: Signal<&'static str>,
     live_preview: Signal<bool>,
     feedback_name: Signal<String>,
     feedback_email: Signal<String>,
@@ -60,6 +65,7 @@ pub(super) struct ShowcaseState {
     environment: Signal<String>,
     environment_status: Signal<&'static str>,
     control_status: Signal<&'static str>,
+    drafts: cards::Drafts,
 }
 
 impl ShowcaseState {
@@ -71,6 +77,7 @@ impl ShowcaseState {
             enabled: signal(false),
             updates: signal(true),
             confirmations: signal(false),
+            fruit: signal("Apple"),
             live_preview: signal(true),
             feedback_name: signal(String::new()),
             feedback_email: signal(String::new()),
@@ -80,6 +87,7 @@ impl ShowcaseState {
             environment: signal("https://api.example.com".to_owned()),
             environment_status: signal(""),
             control_status: signal(""),
+            drafts: cards::Drafts::new(),
         }
     }
 
@@ -90,6 +98,7 @@ impl ShowcaseState {
         self.enabled.set(false);
         self.updates.set(true);
         self.confirmations.set(false);
+        self.fruit.set("Apple");
         self.live_preview.set(true);
         self.feedback_name.set(String::new());
         self.feedback_email.set(String::new());
@@ -99,6 +108,7 @@ impl ShowcaseState {
         self.environment.set("https://api.example.com".to_owned());
         self.environment_status.set("");
         self.control_status.set("");
+        self.drafts.reset();
     }
 }
 
@@ -108,11 +118,14 @@ impl ShowcaseStyle<'_> {
     }
 
     fn card(&self, id: &'static str) -> View {
+        self.card_surface(id, self.specimen.padding)
+    }
+
+    fn card_surface(&self, id: &'static str, padding: f32) -> View {
         let border = self.color(self.palette.border);
         let background = self.color(self.palette.card);
         let foreground = self.color(self.palette.card_foreground);
         let radius = self.card_radius;
-        let padding = self.specimen.padding;
         view().test_id(id).style_with(move |style| {
             style
                 .w_full()
@@ -124,6 +137,17 @@ impl ShowcaseStyle<'_> {
                 .bg(background)
                 .text_color(foreground)
         })
+    }
+
+    fn input_style(&self) -> impl Fn(StyleRefinement) -> StyleRefinement + 'static {
+        let border = self.color(self.palette.border);
+        let fill = if self.dark {
+            self.color(self.palette.input).opacity(0.30)
+        } else {
+            AdaptiveColor::TRANSPARENT.light
+        };
+        let radius = px(self.button_radius.0.min(10.0));
+        move |style| style.bg(fill).border_color(border).rounded(radius)
     }
 
     fn heading(&self, title: impl Into<SharedString>, size: f32) -> Text {
@@ -179,26 +203,14 @@ impl ShowcaseStyle<'_> {
     }
 }
 
-pub(super) fn showcase(style: ShowcaseStyle<'_>, workspace: View, state: ShowcaseState) -> View {
-    let compact = window().width.0 < 768.0;
-    let spacing = px(if compact { 20.0 } else { 44.0 });
-    let width = || {
-        px(if window().width.0 < 768.0 {
-            (window().width.0 - 72.0).max(210.0)
-        } else {
-            376.0
-        })
-    };
-    let column = |content: View| {
-        scroll()
-            .w(width)
-            .h_full()
-            .min_h(px(0.0))
-            .flex_shrink_0()
-            .scrollbar(false)
-            .child(content.w_full().py(spacing).gap(spacing))
-    };
-    let controls = ui_elements(&style, state);
+pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
+    let canvas = PreviewCanvas::new(style.specimen, style.direction);
+    let compact = canvas.compact;
+    let track = canvas.track;
+    let gap = canvas.gap;
+    let column = |content: View| content.w(track).gap(gap).p(px(1.0)).flex_shrink_0();
+    let controls =
+        ui_elements(&style, state, compact).min_h(px(if compact { 455.0 } else { 415.0 }));
     let (first_controls, second_controls) = if compact {
         (Some(controls), None)
     } else {
@@ -210,52 +222,68 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, workspace: View, state: Showcas
     } else {
         style.palette.muted
     });
-
-    view()
-        .test_id("create-theme-preview")
-        .w_full()
-        .h_full()
-        .min_w(px(0.0))
-        .min_h(px(0.0))
-        .overflow_hidden()
-        .rounded(px(18.0))
-        .border(px(1.0))
-        .border_color(border)
-        .bg(backdrop)
-        .child(
-            scroll()
-                .test_id("create-showcase-preview")
-                .horizontal()
-                .direction(style.direction)
-                .w_full()
-                .h_full()
-                .scrollbar(false)
-                .child(
-                    view()
-                        .flex_row()
-                        .items_start()
-                        .h_full()
-                        .px(spacing)
-                        .gap(spacing)
-                        .child(column(
-                            view()
-                                .child(style_overview(&style))
-                                .child(typography(&style, state))
-                                .child(first_controls),
-                        ))
-                        .child(column(
-                            view().child(icon_grid(&style)).child(second_controls),
-                        ))
-                        .child(column(
-                            view()
-                                .child(environment_variables(&style, state))
-                                .child(workspace),
-                        )),
-                ),
-        )
+    let row = view()
+        .child(column(
+            view()
+                .child(style_overview(&style, compact).min_h(px(if compact {
+                    229.0
+                } else {
+                    292.0
+                })))
+                .child(typography(&style, state).min_h(px(if compact { 339.0 } else { 316.0 })))
+                .child(first_controls)
+                .child(cards::codespaces(&style, compact))
+                .child(cards::invoice(&style)),
+        ))
+        .child(column(
+            view()
+                .child(icon_grid(&style).min_h(px(112.0)))
+                .child(second_controls)
+                .child(cards::observability(&style, compact))
+                .child(cards::shipping(&style, state.drafts)),
+        ))
+        .child(column(
+            view()
+                .child(environment_variables(&style, state).min_h(px(271.0)))
+                .child(cards::traffic(&style, compact))
+                .child(cards::invite(&style, state.drafts))
+                .child(cards::agent(&style, compact)),
+        ))
+        .child(column(
+            view()
+                .child(cards::skeleton(&style))
+                .child(cards::browser_share(&style))
+                .child(cards::empty_team(&style))
+                .child(cards::report_bug(&style, state.drafts))
+                .child(cards::contributors(&style, compact)),
+        ))
+        .child(column(
+            view()
+                .child(cards::feedback(&style, state.drafts))
+                .child(cards::appointment(&style))
+                .child(cards::sleep_report(&style))
+                .child(cards::profile(&style, state.drafts)),
+        ))
+        .child(column(
+            view()
+                .child(cards::fitness(&style))
+                .child(cards::file_upload(&style, state.drafts))
+                .child(cards::analytics(&style, compact))
+                .child(cards::usage(&style))
+                .child(cards::shortcuts(&style)),
+        ))
+        .child(column(
+            view()
+                .child(cards::anomaly(&style))
+                .child(cards::waveform(&style))
+                .child(cards::visitors(&style))
+                .child(cards::contributions(&style, compact))
+                .child(cards::not_found(&style)),
+        ));
+    canvas.render("create-showcase-preview", backdrop, border, row)
 }
 
-fn style_overview(style: &ShowcaseStyle<'_>) -> View {
+fn style_overview(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let swatches = [
         ("--background", style.palette.background),
         ("--foreground", style.palette.foreground),
@@ -271,16 +299,15 @@ fn style_overview(style: &ShowcaseStyle<'_>) -> View {
         ("--chart-5", style.palette.chart_5),
     ];
     let border = style.color(style.palette.border);
-    let compact = window().width.0 < 768.0;
     let corner = px(style.card_radius.0.min(8.0));
-    style.card("create-style-overview").gap(px(style.specimen.gap))
+    style.card("create-style-overview").gap(px(style.specimen.gap + if compact { 0.0 } else { 8.0 }))
         .child(view().gap(px(4.0))
             .child(style.heading(format!("{} - {}", style.style_name, style.heading_name), 24.0))
             .child(style.muted("Designers love packing quirky glyphs into test phrases. This is a preview of the typography styles.")))
         .children(swatches.chunks(6).map(|row| {
-            view().flex_row().justify_between().gap_2().children(row.iter().copied().map(|(name, token)| {
+            view().flex_row().justify_between().gap_3().children(row.iter().copied().map(|(name, token)| {
                 view().min_w(px(0.0)).flex_1().items_center().gap_2()
-                    .child(view().w_full().h(px(if compact { 36.0 } else { 44.0 }))
+                    .child(view().w_full().h(px(if compact { 38.0 } else { 47.0 }))
                         .rounded(corner).border(px(1.0)).border_color(border).bg(style.color(token))
                         .accessibility_description(name))
                     .child((!compact).then(|| text(name).text_size(px(10.0)).min_w(px(0.0)).truncate()))
@@ -296,17 +323,18 @@ fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
     } else {
         style.heading_name
     };
-    style.card("create-typography-specimen")
-        .gap_2()
-        .child(text(format!("{} - {}", heading, style.body_name).to_uppercase())
-            .text_xs().text_color(style.color(style.palette.muted_foreground)))
-        .child(style.heading("Designing with rhythm and hierarchy.", 24.0))
-        .child(style.muted("A strong body style keeps long-form content readable and balances the visual weight of headings."))
-        .child(style.muted("Thoughtful spacing and cadence help paragraphs scan quickly without feeling dense."))
-        .child(DialogTrigger::render(dialog, style.button("Share Feedback", ButtonVariant::Outline).surface().w_full()))
-        .child(when(move || !state.feedback_status.get().is_empty(), move || {
-            text(move || state.feedback_status.get()).text_sm().accessibility_live_region(|| LiveRegion::Polite)
-        }))
+    style.card_surface("create-typography-specimen", 0.0)
+        .child(view().flex_1().p(px(style.specimen.padding)).gap_2()
+            .child(text(format!("{} - {}", heading, style.body_name).to_uppercase())
+                .text_xs().text_color(style.color(style.palette.muted_foreground)))
+            .child(style.heading("Designing with rhythm and hierarchy.", 24.0))
+            .child(style.muted("A strong body style keeps long-form content readable and balances the visual weight of headings."))
+            .child(style.muted("Thoughtful spacing and cadence help paragraphs scan quickly without feeling dense."))
+            .child(when(move || !state.feedback_status.get().is_empty(), move || {
+                text(move || state.feedback_status.get()).text_sm().accessibility_live_region(|| LiveRegion::Polite)
+            })))
+        .child(cards::footer(style).child(DialogTrigger::render(
+            dialog, style.button("Share Feedback", ButtonVariant::Outline).surface().w_full())))
         .child(DialogContent::new(dialog, DialogHeader::new(DialogTitle::new("Share Feedback"))
             .description(DialogDescription::new("Let us know how we can improve your experience.")))
             .scrollable(move || {
@@ -416,42 +444,154 @@ fn icon_grid(style: &ShowcaseStyle<'_>) -> View {
         )
 }
 
-fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
+fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -> View {
     let dialog = Dialog::new(signal(false));
     let border = style.color(style.palette.border);
     let radius = style.button_radius;
-    style.card("create-ui-elements").gap(px(style.specimen.gap))
+    let ring = style.color(style.palette.border);
+    let dark = style.color(style.palette.primary);
+    let checked = style.color(style.palette.primary_foreground);
+    let choices = radio_group()
+        .accessibility_label("Pick a fruit")
+        .flex_row()
+        .gap_2()
+        .children(["Apple", "Banana"].map(|option| {
+            radio()
+                .accessibility_label(option)
+                .checked(move || state.fruit.get() == option)
+                .on_change(move |_: &bool| state.fruit.set(option))
+                .items_center()
+                .justify_center()
+                .size(px(16.0))
+                .rounded_full()
+                .border(px(1.0))
+                .border_color(move || {
+                    if state.fruit.get() == option {
+                        dark
+                    } else {
+                        ring
+                    }
+                })
+                .bg(move || {
+                    if state.fruit.get() == option {
+                        dark
+                    } else {
+                        AdaptiveColor::TRANSPARENT.light
+                    }
+                })
+                .child(when(
+                    move || state.fruit.get() == option,
+                    move || view().size(px(7.0)).rounded_full().bg(checked),
+                ))
+        }));
+    let menu_style = style.menu;
+    let menu_trigger = style
+        .button("⌃", ButtonVariant::Outline)
+        .accessibility_label("Conversation actions")
+        .surface();
+    let button_group = ButtonGroup::new("Conversation quick actions")
+        .child(
+            style
+                .button(
+                    if style.style_name == "Sera" {
+                        "Group"
+                    } else {
+                        "Button Group"
+                    },
+                    ButtonVariant::Outline,
+                )
+                .on_press(move || state.control_status.set("Button Group")),
+        )
+        .control(move |join| {
+            menu()
+                .align(Align::End)
+                .offset(px(4.0))
+                .popup_class(menu_style.popup_class())
+                .trigger(join.apply(menu_trigger))
+                .children(
+                    [
+                        "Mute Conversation",
+                        "Mark as Read",
+                        "Block User",
+                        "Share Conversation",
+                        "Copy Conversation",
+                        "Report Conversation",
+                        "Delete Conversation",
+                    ]
+                    .map(|action| {
+                        menu_item()
+                            .accessibility_label(action)
+                            .px_2()
+                            .py_1()
+                            .rounded(px(6.0))
+                            .hover(move |style| {
+                                style
+                                    .bg(menu_style.accent)
+                                    .text_color(menu_style.accent_foreground)
+                            })
+                            .focus(move |style| {
+                                style
+                                    .bg(menu_style.accent)
+                                    .text_color(menu_style.accent_foreground)
+                            })
+                            .on_select(move || state.control_status.set(action))
+                            .child(text(action).text_sm())
+                    }),
+                )
+        });
+    let search = canvas(
+        Painter::new()
+            .stroke_style(style.color(style.palette.muted_foreground))
+            .line_width(1.4)
+            .stroke_svg("M11 11l4 4 M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z"),
+    )
+    .absolute()
+    .right_3()
+    .top(px(9.0))
+    .size(px(16.0))
+    .pointer_events(PointerEvents::None);
+    style.card("create-ui-elements").overflow_hidden().gap(px(style.specimen.gap))
         .child(view().flex_row().flex_wrap().gap_2().children([
             ("Button", ButtonVariant::Default),
             ("Secondary", ButtonVariant::Secondary),
             ("Outline", ButtonVariant::Outline),
             ("Ghost", ButtonVariant::Ghost),
         ].into_iter().map(|(label, variant)| {
-            style.button(label, variant).on_press(move || state.control_status.set(label))
+            let button = style.button(label, variant).on_press(move || state.control_status.set(label));
+            view().when(compact && variant == ButtonVariant::Ghost, |item| item.w_full().items_start())
+                .child(button)
         })))
         .child(view().flex_row().items_center().justify_between().gap_2().p_3()
             .rounded(radius).border(px(1.0)).border_color(border)
             .child(view().flex_1().min_w(px(0.0)).gap(px(2.0))
                 .child(text("Two-factor authentication").text_sm().font_weight(FontWeight::MEDIUM))
                 .child(style.muted("Verify via email or phone number.")))
-            .child(Button::new(move || if state.enabled.get() { "Enabled" } else { "Enable" })
+            .child((!compact).then(|| Button::new(move || if state.enabled.get() { "Enabled" } else { "Enable" })
                 .variant(ButtonVariant::Secondary).size(ButtonSize::Small)
                 .on_press(move || state.enabled.update(|value| *value = !*value))
-                .accessibility_state(move || AccessibilityState { pressed: Some(if state.enabled.get() { Checked::True } else { Checked::False }), ..Default::default() })))
+                .accessibility_state(move || AccessibilityState { pressed: Some(if state.enabled.get() { Checked::True } else { Checked::False }), ..Default::default() }))))
         .child(Slider::new([500.0]).range(0.0, 1000.0).step(10.0).value(state.slider).labels(["Slider"]))
-        .child(input().label("Name").placeholder("Name").value(state.name)
+        .child(view().relative().w_full().child(input().label("Name").placeholder("Name").value(state.name)
+            .w_full().pr(px(32.0)).style_with(style.input_style())
             .on_change(move |value: &str| state.name.set(value.to_owned())))
-        .child(textarea().label("Message").placeholder("Message").value(state.message)
+            .child(search))
+        .child(textarea().label("Message").placeholder("Message").value(state.message).min_h(px(64.0)).style_with(style.input_style())
             .on_change(move |value: &str| state.message.set(value.to_owned())))
-        .child(view().flex_row().flex_wrap().items_center().gap_2()
+        .child(view().flex_row().items_center().gap_2()
             .child(Badge::new("Badge").colors(AdaptiveColor::new(style.color(style.palette.primary), style.color(style.palette.primary)),
                 AdaptiveColor::new(style.color(style.palette.primary_foreground), style.color(style.palette.primary_foreground))))
             .child(Badge::new("Secondary").variant(BadgeVariant::Secondary))
             .child(Badge::new("Outline").variant(BadgeVariant::Outline))
+            .child(view().flex_1())
+            .child(choices)
             .child(Checkbox::new("Updates").icon_only().checked(move || if state.updates.get() { CheckboxState::True } else { CheckboxState::False }).on_change(move |value| state.updates.set(value)))
             .child(Checkbox::new("Confirmations").icon_only().checked(move || if state.confirmations.get() { CheckboxState::True } else { CheckboxState::False }).on_change(move |value| state.confirmations.set(value))))
         .child(view().flex_row().items_center().justify_between().gap_2()
-            .child(DialogTrigger::render(dialog, style.button("Alert Dialog", ButtonVariant::Outline).surface()))
+            .child(DialogTrigger::render(dialog, style.button(
+                if compact || style.style_name == "Sera" { "Dialog" } else { "Alert Dialog" },
+                ButtonVariant::Outline).accessibility_label("Alert Dialog").surface()))
+            .child(button_group)
+            .child(view().flex_1())
             .child(Switch::new("Live preview").checked(move || state.live_preview.get()).on_change(move |value| state.live_preview.set(value))))
         .child(when(move || !state.control_status.get().is_empty(), move || {
             text(move || format!("{} selected", state.control_status.get()))

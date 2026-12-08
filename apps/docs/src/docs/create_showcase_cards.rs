@@ -1,0 +1,1819 @@
+//! Additional interactive cards in the Create theme showcase.
+
+use components::{
+    badge::{Badge, BadgeVariant},
+    button::{Button, ButtonSize, ButtonVariant},
+    chart::{ChartConfig, ChartContainer, ChartIndicator, ChartRow, ChartSeries},
+    checkbox::{Checkbox, CheckboxState},
+    input::input,
+    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
+    textarea::textarea,
+};
+use nsh_core::{
+    LiveRegion,
+    element::{ClipboardWrite, StyleRefinement, pick_files, set_clipboard},
+    file_dialog::FileFilter,
+    picker::{FilePickRequest, PickedFile},
+    prelude::*,
+};
+
+use super::ShowcaseStyle;
+
+#[derive(Clone, Copy)]
+pub(super) struct Drafts {
+    shipping: ShippingDraft,
+    invite: InviteDraft,
+    report: ReportDraft,
+    feedback: FeedbackDraft,
+    profile: ProfileDraft,
+    upload_pending: Signal<bool>,
+    upload_status: Signal<&'static str>,
+}
+
+#[derive(Clone, Copy)]
+struct ShippingDraft {
+    street: Signal<String>,
+    suite: Signal<String>,
+    city: Signal<String>,
+    zip: Signal<String>,
+    state: Signal<Option<SharedString>>,
+    country: Signal<Option<SharedString>>,
+    is_default: Signal<bool>,
+}
+
+#[derive(Clone, Copy)]
+struct InviteDraft {
+    emails: [Signal<String>; 3],
+    roles: [Signal<Option<SharedString>>; 3],
+    added: Signal<bool>,
+}
+
+#[derive(Clone, Copy)]
+struct ReportDraft {
+    title: Signal<String>,
+    steps: Signal<String>,
+    severity: Signal<Option<SharedString>>,
+    component: Signal<Option<SharedString>>,
+    attachment_pending: Signal<bool>,
+    status: Signal<&'static str>,
+}
+
+#[derive(Clone, Copy)]
+struct FeedbackDraft {
+    text: Signal<String>,
+    topic: Signal<Option<SharedString>>,
+}
+
+#[derive(Clone, Copy)]
+struct ProfileDraft {
+    name: Signal<String>,
+    bio: Signal<String>,
+    email: Signal<Option<SharedString>>,
+}
+
+impl Drafts {
+    pub(super) fn new() -> Self {
+        Self {
+            shipping: ShippingDraft {
+                street: signal(String::new()),
+                suite: signal(String::new()),
+                city: signal(String::new()),
+                zip: signal(String::new()),
+                state: signal(None),
+                country: signal(None),
+                is_default: signal(true),
+            },
+            invite: InviteDraft {
+                emails: std::array::from_fn(|_| signal(String::new())),
+                roles: std::array::from_fn(|_| signal(None)),
+                added: signal(false),
+            },
+            report: ReportDraft {
+                title: signal(String::new()),
+                steps: signal(String::new()),
+                severity: signal(None),
+                component: signal(None),
+                attachment_pending: signal(false),
+                status: signal(""),
+            },
+            feedback: FeedbackDraft {
+                text: signal(String::new()),
+                topic: signal(None),
+            },
+            profile: ProfileDraft {
+                name: signal(String::new()),
+                bio: signal(String::new()),
+                email: signal(None),
+            },
+            upload_pending: signal(false),
+            upload_status: signal(""),
+        }
+    }
+
+    pub(super) fn reset(self) {
+        for value in [
+            self.shipping.street,
+            self.shipping.suite,
+            self.shipping.city,
+            self.shipping.zip,
+            self.report.title,
+            self.report.steps,
+            self.feedback.text,
+            self.profile.name,
+            self.profile.bio,
+        ]
+        .into_iter()
+        .chain(self.invite.emails)
+        {
+            value.set(String::new());
+        }
+        for selected in [
+            self.shipping.state,
+            self.shipping.country,
+            self.report.severity,
+            self.report.component,
+            self.feedback.topic,
+            self.profile.email,
+        ]
+        .into_iter()
+        .chain(self.invite.roles)
+        {
+            selected.set(None);
+        }
+        self.shipping.is_default.set(true);
+        self.invite.added.set(false);
+        self.report.status.set("");
+        self.upload_status.set("");
+    }
+}
+
+const MAX_PREVIEW_FILE_BYTES: u64 = 10 * 1024 * 1024;
+const UPLOAD_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "pdf"];
+
+#[derive(Clone, Copy)]
+enum PreviewPicker {
+    Attachment,
+    Upload,
+}
+
+impl PreviewPicker {
+    fn limit(self) -> u32 {
+        match self {
+            Self::Attachment => 1,
+            Self::Upload => 6,
+        }
+    }
+
+    fn status(self, files: &[PickedFile]) -> &'static str {
+        if files.len() > self.limit() as usize {
+            return match self {
+                Self::Attachment => "Choose one file.",
+                Self::Upload => "Choose up to six files.",
+            };
+        }
+        if files.iter().any(|file| file.len > MAX_PREVIEW_FILE_BYTES) {
+            return "Each file must be 10 MB or smaller.";
+        }
+        match self {
+            Self::Attachment => "File selected for this preview.",
+            Self::Upload => {
+                if files.iter().any(|file| {
+                    !std::path::Path::new(&file.name)
+                        .extension()
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|extension| {
+                            UPLOAD_EXTENSIONS
+                                .iter()
+                                .any(|item| extension.eq_ignore_ascii_case(item))
+                        })
+                }) {
+                    "Choose only PNG, JPG, or PDF files."
+                } else {
+                    "Files selected for this preview."
+                }
+            }
+        }
+    }
+}
+
+fn file_button(
+    style: &ShowcaseStyle<'_>,
+    picker: PreviewPicker,
+    pending: Signal<bool>,
+    result: Signal<&'static str>,
+) -> View {
+    let limit = picker.limit();
+    let (name, variant) = match picker {
+        PreviewPicker::Attachment => ("Attach File", ButtonVariant::Outline),
+        PreviewPicker::Upload => ("Browse Files", ButtonVariant::Default),
+    };
+    style
+        .button(name, variant)
+        .disabled(pending)
+        .on_press(move || {
+            if pending.get_untracked() {
+                return;
+            }
+            pending.set(true);
+            // Previews need only the chooser's filenames and sizes.
+            let mut request = FilePickRequest::new(limit > 1, limit).max_size(0);
+            if matches!(picker, PreviewPicker::Upload) {
+                request =
+                    request.filter(FileFilter::new("Documents and images", UPLOAD_EXTENSIONS));
+            }
+            let chosen = pick_files(request);
+            spawn(async move {
+                let files = chosen.await;
+                pending.set(false);
+                if !files.is_empty() {
+                    result.set(picker.status(&files));
+                }
+            });
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_file_metadata_without_requiring_bytes() {
+        let file = |name, len| PickedFile::too_large(name, "application/octet-stream", len);
+        let image = file("SAMPLE.JPG", MAX_PREVIEW_FILE_BYTES);
+        let pdf = file("report.pdf", 128);
+        let too_large = file("oversize.png", MAX_PREVIEW_FILE_BYTES + 1);
+        assert_eq!(
+            PreviewPicker::Upload.status(&[image.clone(), pdf.clone()]),
+            "Files selected for this preview."
+        );
+        assert_eq!(
+            PreviewPicker::Attachment.status(std::slice::from_ref(&image)),
+            "File selected for this preview."
+        );
+        assert_eq!(
+            PreviewPicker::Attachment.status(&[image, pdf]),
+            "Choose one file."
+        );
+        assert_eq!(
+            PreviewPicker::Upload.status(std::slice::from_ref(&too_large)),
+            "Each file must be 10 MB or smaller."
+        );
+        assert_eq!(
+            PreviewPicker::Attachment.status(&[too_large]),
+            "Each file must be 10 MB or smaller."
+        );
+        assert_eq!(
+            PreviewPicker::Upload.status(&[file("wrong.svg", 42)]),
+            "Choose only PNG, JPG, or PDF files."
+        );
+        assert_eq!(
+            PreviewPicker::Upload.status(&vec![file("ok.png", 42); 7]),
+            "Choose up to six files."
+        );
+    }
+}
+
+fn frame(style: &ShowcaseStyle<'_>, id: &'static str, height: f32) -> View {
+    style
+        .card_surface(id, 0.0)
+        .min_h(px(height * style.scale))
+        .overflow_hidden()
+}
+
+fn body(style: &ShowcaseStyle<'_>) -> View {
+    view()
+        .flex_1()
+        .w_full()
+        .p(px(style.specimen.padding))
+        .gap(px(style.specimen.gap))
+}
+
+pub(super) fn footer(style: &ShowcaseStyle<'_>) -> View {
+    let border = style.color(style.palette.border);
+    let background = style.color(style.palette.muted).opacity(0.35);
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .style_with(move |style: StyleRefinement| {
+            style
+                .p_4()
+                .border_t(px(1.0))
+                .border_color(border)
+                .bg(background)
+        })
+}
+
+fn title(style: &ShowcaseStyle<'_>, name: &'static str, detail: &'static str) -> View {
+    view()
+        .gap(px(4.0))
+        .child(style.heading(name, 16.0))
+        .child((!detail.is_empty()).then(|| style.muted(detail)))
+}
+
+fn label(style: &ShowcaseStyle<'_>, name: impl Into<SharedString>) -> Text {
+    let name: SharedString = name.into();
+    text(name)
+        .font_family(style.body.to_owned())
+        .text_size(px(style.specimen.body_size * style.scale))
+}
+
+fn line(style: &ShowcaseStyle<'_>) -> View {
+    view()
+        .w_full()
+        .h(px(1.0))
+        .flex_shrink_0()
+        .bg(style.color(style.palette.border))
+}
+
+fn outline(style: &ShowcaseStyle<'_>) -> View {
+    view()
+        .rounded(px(style.card_radius.0.min(10.0)))
+        .border(px(1.0))
+        .border_color(style.color(style.palette.border))
+}
+
+fn field(
+    style: &ShowcaseStyle<'_>,
+    name: &'static str,
+    placeholder: &'static str,
+    draft: Signal<String>,
+) -> View {
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_2()
+        .child(label(style, name).font_weight(FontWeight::MEDIUM))
+        .child(
+            input()
+                .label(name)
+                .placeholder(placeholder)
+                .value(draft)
+                .on_change(move |value: &str| draft.set(value.to_owned()))
+                .w_full()
+                .style_with(style.input_style()),
+        )
+}
+
+fn area(
+    style: &ShowcaseStyle<'_>,
+    name: &'static str,
+    placeholder: &'static str,
+    height: f32,
+    draft: Signal<String>,
+) -> View {
+    view()
+        .gap_2()
+        .child(label(style, name).font_weight(FontWeight::MEDIUM))
+        .child(
+            textarea()
+                .label(name)
+                .placeholder(placeholder)
+                .value(draft)
+                .on_change(move |value: &str| draft.set(value.to_owned()))
+                .h(px(height))
+                .w_full()
+                .style_with(style.input_style()),
+        )
+}
+
+fn select(
+    style: &ShowcaseStyle<'_>,
+    name: &'static str,
+    fallback: &'static str,
+    choices: &[&'static str],
+    value: Signal<Option<SharedString>>,
+) -> Select {
+    let content = choices.iter().copied().fold(
+        SelectContent::new().classes(style.menu.popup_class(), style.menu.select_row_class()),
+        |content, option| content.item(SelectItem::new(option, option)),
+    );
+    let ring = style.color(style.palette.ring);
+    let surface = view()
+        .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
+        .flex_row()
+        .w_full()
+        .h(px(32.0))
+        .items_center()
+        .gap_2()
+        .px_3()
+        .border(px(1.0))
+        .style_with(style.input_style())
+        .child(
+            text(move || value.get().unwrap_or_else(|| fallback.into()))
+                .flex_1()
+                .min_w(px(0.0))
+                .text_sm()
+                .truncate(),
+        )
+        .child(text("⌄").text_sm().accessibility_elements_hidden(true));
+    Select::new(
+        name,
+        SelectTrigger::new(SelectValue::new(fallback)).surface(surface),
+        content,
+    )
+    .value(value)
+}
+
+fn select_field(
+    style: &ShowcaseStyle<'_>,
+    name: &'static str,
+    placeholder: &'static str,
+    choices: &[&'static str],
+    value: Signal<Option<SharedString>>,
+) -> View {
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_2()
+        .child(label(style, name).font_weight(FontWeight::MEDIUM))
+        .child(select(style, name, placeholder, choices, value))
+}
+
+fn status(message: Signal<&'static str>) -> impl IntoElement {
+    when(
+        move || !message.get().is_empty(),
+        move || {
+            text(move || message.get())
+                .text_sm()
+                .accessibility_live_region(|| LiveRegion::Polite)
+        },
+    )
+}
+
+fn copy_text(content: &'static str, message: Signal<&'static str>, success: &'static str) {
+    let result = set_clipboard(content);
+    spawn(async move {
+        message.set(if result.await == ClipboardWrite::Failed {
+            "Could not copy to clipboard."
+        } else {
+            success
+        });
+    });
+}
+
+fn action(
+    style: &ShowcaseStyle<'_>,
+    name: &'static str,
+    message: Signal<&'static str>,
+    response: &'static str,
+) -> View {
+    style
+        .button(name, ButtonVariant::Default)
+        .on_press(move || message.set(response))
+}
+
+fn outline_button(style: &ShowcaseStyle<'_>, name: &'static str) -> Button {
+    style.button(name, ButtonVariant::Outline)
+}
+
+fn initials(style: &ShowcaseStyle<'_>, name: &'static str) -> View {
+    outline(style)
+        .size(px(28.0))
+        .rounded_full()
+        .items_center()
+        .justify_center()
+        .bg(style.color(style.palette.muted))
+        .child(label(style, name).text_xs())
+}
+
+pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    let local = signal(false);
+    let status_message = signal("");
+    let cloud = style
+        .button("Codespaces", ButtonVariant::Outline)
+        .on_press(move || local.set(false));
+    let worktree = style
+        .button("Local", ButtonVariant::Ghost)
+        .on_press(move || local.set(true));
+    let create = action(
+        style,
+        "Create Codespace",
+        status_message,
+        "Codespace preview created.",
+    );
+    let copy = outline_button(style, "Copy clone command").on_press(move || {
+        copy_text(
+            "git clone https://github.com/csdog/nsh-foundation.git",
+            status_message,
+            "Clone command copied.",
+        );
+    });
+    frame(
+        style,
+        "create-codespaces-card",
+        if compact { 439.0 } else { 423.0 },
+    )
+    .child(
+        body(style)
+            .child(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .rounded(px(8.0))
+                    .p_1()
+                    .bg(style.color(style.palette.muted))
+                    .child(cloud.flex_1())
+                    .child(worktree.flex_1()),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        view()
+                            .gap_1()
+                            .child(
+                                text(move || if local.get() { "Local" } else { "Codespaces" })
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(
+                                text(move || {
+                                    if local.get() {
+                                        "Clone and work on your computer"
+                                    } else {
+                                        "Your workspaces in the cloud"
+                                    }
+                                })
+                                .text_sm()
+                                .text_color(style.color(style.palette.muted_foreground)),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .child(
+                                style
+                                    .button("+", ButtonVariant::Ghost)
+                                    .accessibility_label("New codespace")
+                                    .on_press(move || {
+                                        status_message.set("Codespace preview created.")
+                                    }),
+                            )
+                            .child(
+                                style
+                                    .button("…", ButtonVariant::Ghost)
+                                    .accessibility_label("Codespace options")
+                                    .on_press(move || local.update(|item| *item = !*item)),
+                            ),
+                    ),
+            )
+            .child(line(style))
+            .child(
+                view()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .child(initials(style, "▣"))
+                    .child(
+                        text(move || {
+                            if local.get() {
+                                "Clone repository"
+                            } else {
+                                "No codespaces"
+                            }
+                        })
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                    )
+                    .child(
+                        text(move || {
+                            if local.get() {
+                                "Open an existing clone or start a new one."
+                            } else {
+                                "You don't have any codespaces with this repository checked out"
+                            }
+                        })
+                        .font_family(style.body.to_owned())
+                        .text_sm()
+                        .text_center()
+                        .max_w(px(238.0))
+                        .text_color(style.color(style.palette.muted_foreground)),
+                    )
+                    .child(create.style_when(move || local.get(), |style| style.hidden()))
+                    .child(copy.style_when(move || !local.get(), |style| style.hidden()))
+                    .child(style.muted("Learn more about codespaces"))
+                    .child(status(status_message)),
+            ),
+    )
+    .child(
+        footer(style)
+            .child(style.muted("Codespace usage for this repository is paid for by shadcn.")),
+    )
+}
+
+pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
+    let message = signal("");
+    let rows = [
+        ["Item", "Qty", "Rate", "Amount"],
+        ["Design System License", "1", "$499.00", "$499.00"],
+        ["Priority Support", "12", "$99.00", "$1,188.00"],
+        ["Custom Components", "3", "$250.00", "$750.00"],
+    ];
+    frame(style, "create-invoice", 417.0)
+        .child(
+            body(style)
+                .child(
+                    view()
+                        .flex_row()
+                        .justify_between()
+                        .child(title(style, "Invoice #INV-2847", "Due March 30, 2026"))
+                        .child(Badge::new("Pending").variant(BadgeVariant::Secondary)),
+                )
+                .child(
+                    view().children(rows.into_iter().enumerate().map(|(index, values)| {
+                        view()
+                            .gap(px(7.0))
+                            .py(px(7.0))
+                            .child(view().flex_row().items_center().gap_2().children(
+                                values.into_iter().enumerate().map(|(column, value)| {
+                                    let value = label(style, value).text_size(px(12.0)).truncate();
+                                    if column == 0 {
+                                        value.flex_1().min_w(px(0.0))
+                                    } else {
+                                        value.text_right().w(px(if column == 1 {
+                                            26.0
+                                        } else {
+                                            62.0
+                                        }))
+                                    }
+                                }),
+                            ))
+                            .child((index < 3).then(|| line(style)))
+                    })),
+                )
+                .child(
+                    view().gap_2().children(
+                        [
+                            ("Subtotal", "$2,437.00"),
+                            ("Tax", "$0.00"),
+                            ("Total Due", "$2,437.00"),
+                        ]
+                        .into_iter()
+                        .map(|(name, value)| {
+                            view()
+                                .flex_row()
+                                .justify_end()
+                                .gap_4()
+                                .child(label(style, name))
+                                .child(label(style, value).w(px(74.0)).text_right())
+                        }),
+                    ),
+                )
+                .child(status(message)),
+        )
+        .child(
+            footer(style)
+                .child(
+                    outline_button(style, "Download PDF")
+                        .on_press(move || message.set("Invoice export is a preview.")),
+                )
+                .child(action(
+                    style,
+                    "Pay Now",
+                    message,
+                    "Payment preview selected.",
+                )),
+        )
+}
+
+pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    let message = signal("");
+    frame(style, "create-observability-card", if compact { 407.0 } else { 398.0 })
+        .child(observability_image(style, compact))
+        .child(body(style).gap_1()
+            .child(title(style, "Observability Plus is replacing Monitoring",
+                "Switch to the improved way to explore your data, with natural language. Monitoring will no longer be available on the Pro plan in November, 2025"))
+            .child(status(message)))
+        .child(footer(style)
+            .child(action(style, "Create Query +", message, "Query preview opened."))
+            .child(Badge::new("Warning").variant(BadgeVariant::Secondary)))
+}
+
+fn observability_image(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    // Photo by mymind. Source: https://images.unsplash.com/photo-1604076850742-4c7221f3101b
+    // License: https://unsplash.com/license. Bundled in preview size and grayscale.
+    view()
+        .relative()
+        .w_full()
+        .h(px(if compact { 182.0 } else { 215.0 }))
+        .child(
+            image(asset!("create-observability.jpg"))
+                .label("Abstract photograph by mymind")
+                .w_full()
+                .h_full()
+                .object_fit(ResizeMode::Cover),
+        )
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .bg(style.color(style.palette.primary).opacity(0.05)),
+        )
+}
+
+pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    let draft = drafts.shipping;
+    let message = signal("");
+    frame(style, "create-shipping-address", 468.0)
+        .child(
+            body(style)
+                .child(title(style, "Shipping Address", "Where should we deliver?"))
+                .child(field(
+                    style,
+                    "Street address",
+                    "123 Main Street",
+                    draft.street,
+                ))
+                .child(field(style, "Apt / Suite", "Apt 4B", draft.suite))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_3()
+                        .child(field(style, "City", "San Francisco", draft.city))
+                        .child(select_field(
+                            style,
+                            "State",
+                            "California",
+                            &["California", "New York", "Arizona"],
+                            draft.state,
+                        )),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_3()
+                        .child(field(style, "ZIP Code", "94102", draft.zip))
+                        .child(select_field(
+                            style,
+                            "Country",
+                            "United States",
+                            &["United States", "Canada", "United Kingdom"],
+                            draft.country,
+                        )),
+                )
+                .child(
+                    Checkbox::new("Save as default address")
+                        .checked(move || {
+                            if draft.is_default.get() {
+                                CheckboxState::True
+                            } else {
+                                CheckboxState::False
+                            }
+                        })
+                        .on_change(move |checked| draft.is_default.set(checked)),
+                )
+                .child(status(message)),
+        )
+        .child(
+            footer(style)
+                .child(outline_button(style, "Cancel").on_press(move || message.set("")))
+                .child(action(
+                    style,
+                    "Save Address",
+                    message,
+                    "Address saved for this preview.",
+                )),
+        )
+}
+
+pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    let message = signal("");
+    let config = ChartConfig::new([
+        ChartSeries::new("desktop", "Desktop", style.color(style.palette.chart_1)),
+        ChartSeries::new("mobile", "Mobile", style.color(style.palette.chart_2)),
+    ]);
+    let rows = [
+        ("Jan", 186.0, 80.0),
+        ("Feb", 305.0, 200.0),
+        ("Mar", 237.0, 120.0),
+        ("Apr", 73.0, 190.0),
+        ("May", 209.0, 130.0),
+        ("Jun", 214.0, 140.0),
+    ]
+    .into_iter()
+    .map(|(month, first, second)| ChartRow::new(month, [first, second]))
+    .collect();
+    frame(style, "create-bar-chart-card", if compact { 395.0 } else { 412.0 })
+        .child(body(style)
+            .child(title(style, "Traffic channels", "Monthly desktop and mobile traffic for the last six months—compare volume and mix across platforms."))
+            .child(ChartContainer::new("Traffic channels", config, rows).height(if compact { 96.0 } else { 114.0 }).grid().axis(6).legend().tooltip(ChartIndicator::Dashed)
+                .rtl(style.direction == super::LayoutDirection::Rtl))
+            .child(view().flex_row().justify_between().children([("DESKTOP", "1,224"), ("MOBILE", "860"), ("MIX DELTA", "+42%")]
+                .into_iter().map(|(name, value)| view().items_center().flex_1().gap_1().child(style.muted(name)).child(label(style, value).font_weight(FontWeight::MEDIUM)))))
+            .child(status(message)))
+        .child(footer(style).child(action(style, "View report", message, "Traffic report preview selected.").w_full()))
+}
+
+pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    let draft = drafts.invite;
+    let message = signal("");
+    let placeholder = "https://app.co/invite/x8f2k";
+    let reviewer = |index: usize, name, role| {
+        let email = draft.emails[index];
+        view()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                input()
+                    .label("Email address")
+                    .placeholder(name)
+                    .value(email)
+                    .on_change(move |value: &str| email.set(value.to_owned()))
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .style_with(style.input_style()),
+            )
+            .child(view().w(px(92.0)).flex_shrink_0().child(select(
+                style,
+                "Invite role",
+                role,
+                &["Editor", "Viewer"],
+                draft.roles[index],
+            )))
+    };
+    frame(style, "create-invite-team", 371.0)
+        .child(
+            body(style)
+                .gap_3()
+                .child(title(style, "Invite Team", "Add members to your workspace"))
+                .child(reviewer(0, "alex@example.com", "Editor"))
+                .child(reviewer(1, "sam@example.com", "Viewer"))
+                .child(
+                    reviewer(2, "name@example.com", "Viewer")
+                        .style_when(move || !draft.added.get(), |style| style.hidden()),
+                )
+                .child(
+                    outline_button(style, "+  Add another")
+                        .on_press(move || draft.added.set(true))
+                        .w_full(),
+                )
+                .child(line(style))
+                .child(
+                    view()
+                        .gap_2()
+                        .child(label(style, "Or share invite link").font_weight(FontWeight::MEDIUM))
+                        .child(
+                            outline(style)
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .px_2()
+                                .child(label(style, placeholder).truncate())
+                                .child(
+                                    style
+                                        .button("▢", ButtonVariant::Ghost)
+                                        .accessibility_label("Copy invite link")
+                                        .on_press(move || {
+                                            copy_text(placeholder, message, "Invite link copied.");
+                                        }),
+                                ),
+                        ),
+                )
+                .child(status(message)),
+        )
+        .child(
+            footer(style).child(
+                action(
+                    style,
+                    "Send Invites",
+                    message,
+                    "Invitations prepared for this preview.",
+                )
+                .w_full(),
+            ),
+        )
+}
+
+pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    let message = signal("");
+    let features = [
+        (
+            "Code reviews",
+            "with full codebase context to catch hard-to-find bugs.",
+        ),
+        (
+            "Code suggestions",
+            "validated in sandboxes before you merge.",
+        ),
+        (
+            "Root-cause analysis",
+            "for production issues with deployment context.",
+        ),
+    ];
+    frame(
+        style,
+        "create-activate-agent-dialog",
+        if compact { 467.0 } else { 444.0 },
+    )
+    .child(
+        body(style)
+            .child(title(
+                style,
+                "Ship faster & safer with Vercel Agent",
+                "Your use is subject to Vercel's Public Beta Agreement and AI Product Terms.",
+            ))
+            .children(features.into_iter().map(|(name, detail)| {
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap_2()
+                    .child(initials(style, "✓").size(px(16.0)))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(label(style, name).font_weight(FontWeight::MEDIUM))
+                            .child(style.muted(detail)),
+                    )
+            }))
+            .child(outline(style).p_2().child(style.muted(
+                "Pro teams get $100 in Vercel Agent trial credit for 2 weeks after activation.",
+            )))
+            .child(status(message)),
+    )
+    .child(
+        footer(style)
+            .justify_end()
+            .child(outline_button(style, "Cancel").on_press(move || message.set("")))
+            .child(action(
+                style,
+                "Enable with $100 credits",
+                message,
+                "Agent activation is a preview.",
+            )),
+    )
+}
+
+pub(super) fn skeleton(style: &ShowcaseStyle<'_>) -> View {
+    let fill = style.color(style.palette.muted);
+    let bone = |width: f32, height: f32| {
+        view()
+            .w(percentage(width))
+            .h(px(height))
+            .rounded_full()
+            .bg(fill)
+    };
+    frame(style, "create-skeleton-loading", 188.0).child(
+        body(style)
+            .gap_3()
+            .label("Loading")
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .child(view().size(px(38.0)).rounded_full().bg(fill))
+                    .child(
+                        view()
+                            .flex_1()
+                            .gap_2()
+                            .child(bone(0.80, 16.0))
+                            .child(bone(0.55, 12.0)),
+                    ),
+            )
+            .child(
+                view()
+                    .gap_2()
+                    .child(bone(1.00, 12.0))
+                    .child(bone(1.00, 12.0))
+                    .child(bone(0.80, 12.0)),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(bone(0.23, 31.0))
+                    .child(bone(0.23, 31.0)),
+            ),
+    )
+}
+
+pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
+    const BROWSERS: [(&str, &str, f32); 4] = [
+        ("Chrome", "42%", 0.42),
+        ("Edge", "15%", 0.15),
+        ("Firefox", "31%", 0.31),
+        ("Safari", "12%", 0.12),
+    ];
+    let selected = signal(2usize);
+    let colors = [
+        style.palette.chart_1,
+        style.palette.chart_2,
+        style.palette.chart_3,
+        style.palette.chart_4,
+    ]
+    .map(|token| style.color(token));
+    let shade = style.color(style.palette.muted_foreground);
+    let selected_filter = signal(Some(SharedString::from("Firefox")));
+    effect(move || {
+        if let Some(value) = selected_filter.get() {
+            if let Some(index) = BROWSERS
+                .iter()
+                .position(|(name, _, _)| *name == value.as_ref())
+            {
+                selected.set(index);
+            }
+        }
+    });
+    let mut graph = Painter::new().line_width(9.0);
+    let mut angle = -std::f32::consts::FRAC_PI_2;
+    for ((_, _, fraction), color) in BROWSERS.into_iter().zip(colors) {
+        let end = angle + fraction * std::f32::consts::TAU;
+        graph = graph
+            .begin_path()
+            .stroke_style(color)
+            .arc(60.0, 60.0, 53.0, angle, end)
+            .stroke();
+        angle = end;
+    }
+    frame(style, "create-pie-chart-card", 345.0)
+        .child(
+            body(style)
+                .child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .justify_between()
+                        .child(title(style, "Browser Share", "January – June 2026"))
+                        .child(view().w(px(96.0)).flex_shrink_0().child(select(
+                            style,
+                            "Browser",
+                            "Firefox",
+                            &["Chrome", "Edge", "Firefox", "Safari"],
+                            selected_filter,
+                        ))),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .gap_3()
+                        .child(
+                            view()
+                                .relative()
+                                .size(px(120.0))
+                                .items_center()
+                                .justify_center()
+                                .child(canvas(graph).absolute().top_0().left_0().size(px(120.0)))
+                                .child(
+                                    view()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(style.heading("935", 24.0))
+                                        .child(style.muted("Visitors")),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_center()
+                                .gap_3()
+                                .children(BROWSERS.into_iter().zip(colors).map(
+                                    |((kind, _, _), color)| {
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(view().size(px(7.0)).rounded(px(1.0)).bg(color))
+                                            .child(label(style, kind).text_size(px(11.0)))
+                                    },
+                                )),
+                        ),
+                ),
+        )
+        .child(
+            footer(style)
+                .flex_col()
+                .items_start()
+                .gap_2()
+                .child(
+                    view()
+                        .w_full()
+                        .flex_row()
+                        .justify_between()
+                        .child(text(move || BROWSERS[selected.get()].0).text_sm())
+                        .child(
+                            text(move || BROWSERS[selected.get()].1)
+                                .text_xs()
+                                .text_color(shade),
+                        ),
+                )
+                .child(
+                    view()
+                        .h(px(3.0))
+                        .w(percentage(1.0))
+                        .bg(shade.opacity(0.20))
+                        .child(
+                            view()
+                                .h_full()
+                                .w(move || percentage(BROWSERS[selected.get()].2))
+                                .bg(shade),
+                        ),
+                ),
+        )
+}
+
+pub(super) fn empty_team(style: &ShowcaseStyle<'_>) -> View {
+    let message = signal("");
+    frame(style, "create-no-team-members", 256.0).child(
+        body(style).child(
+            outline(style)
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .child(
+                    view()
+                        .flex_row()
+                        .children(["CN", "LR", "ER"].map(|name| initials(style, name))),
+                )
+                .child(label(style, "No Team Members").font_weight(FontWeight::MEDIUM))
+                .child(
+                    style
+                        .muted("Invite your team to collaborate on this project.")
+                        .text_center()
+                        .max_w(px(190.0)),
+                )
+                .child(action(
+                    style,
+                    "Invite Members",
+                    message,
+                    "Invitation preview selected.",
+                ))
+                .child(status(message)),
+        ),
+    )
+}
+
+pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    let draft = drafts.report;
+    let message = draft.status;
+    frame(style, "create-report-bug", 425.0)
+        .child(
+            body(style)
+                .child(title(style, "Report Bug", "Help us fix issues faster."))
+                .child(field(
+                    style,
+                    "Title",
+                    "Brief description of the issue",
+                    draft.title,
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_3()
+                        .child(select_field(
+                            style,
+                            "Severity",
+                            "Medium",
+                            &["Low", "Medium", "High", "Critical"],
+                            draft.severity,
+                        ))
+                        .child(select_field(
+                            style,
+                            "Component",
+                            "Dashboard",
+                            &["Dashboard", "Editor", "Settings"],
+                            draft.component,
+                        )),
+                )
+                .child(area(
+                    style,
+                    "Steps to reproduce",
+                    "1. Go to\n2. Click on\n3. Observe...",
+                    96.0,
+                    draft.steps,
+                ))
+                .child(status(message)),
+        )
+        .child(
+            footer(style)
+                .justify_end()
+                .child(file_button(
+                    style,
+                    PreviewPicker::Attachment,
+                    draft.attachment_pending,
+                    message,
+                ))
+                .child(action(
+                    style,
+                    "Submit Bug",
+                    message,
+                    "Bug report saved in this preview.",
+                )),
+        )
+}
+
+pub(super) fn contributors(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    let expanded = signal(false);
+    let muted = style.color(style.palette.muted_foreground);
+    frame(
+        style,
+        "create-contributors",
+        if compact { 236.0 } else { 196.0 },
+    )
+    .child(
+        body(style)
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(style.heading("Contributors", 16.0))
+                    .child(Badge::new("312").variant(BadgeVariant::Secondary)),
+            )
+            .child(
+                view().flex_row().flex_wrap().gap_2().children(
+                    [
+                        "s", "v", "n", "t", "t", "e", "p", "b", "w", "r", "p", "v", "r", "v", "a",
+                        "s",
+                    ]
+                    .into_iter()
+                    .map(|name| initials(style, name)),
+                ),
+            )
+            .child(when(
+                move || expanded.get(),
+                move || {
+                    text("More contributors are available on GitHub.")
+                        .text_sm()
+                        .text_color(muted)
+                },
+            )),
+    )
+    .child(
+        footer(style).child(
+            style
+                .button("+ 810 contributors", ButtonVariant::Ghost)
+                .on_press(move || expanded.update(|expanded| *expanded = !*expanded)),
+        ),
+    )
+}
+
+pub(super) fn feedback(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    let draft = drafts.feedback;
+    let message = signal("");
+    frame(style, "create-feedback-form", 257.0)
+        .child(
+            body(style)
+                .child(select_field(
+                    style,
+                    "Topic",
+                    "Select a topic",
+                    &["AI", "Accounts and Access Controls", "Billing", "Other"],
+                    draft.topic,
+                ))
+                .child(area(
+                    style,
+                    "Feedback",
+                    "Your feedback helps us improve…",
+                    64.0,
+                    draft.text,
+                ))
+                .child(status(message)),
+        )
+        .child(footer(style).child(action(
+            style,
+            "Submit",
+            message,
+            "Feedback saved in this preview.",
+        )))
+}
+
+pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
+    let message = signal("");
+    let slot = signal("9:00 AM");
+    let fill = style.color(style.palette.muted);
+    frame(style, "create-book-appointment", 289.0)
+        .child(
+            body(style)
+                .gap_3()
+                .child(title(
+                    style,
+                    "Book Appointment",
+                    "Dr. Sarah Chen · Cardiology",
+                ))
+                .child(
+                    view()
+                        .gap_2()
+                        .child(
+                            label(style, "Available on March 18, 2026")
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(view().flex_row().justify_between().children(
+                            ["9:00 AM", "10:30 AM", "11:00 AM", "1:30 PM"].map(|time| {
+                                style
+                                    .button(time, ButtonVariant::Ghost)
+                                    .size(ButtonSize::Small)
+                                    .on_press(move || slot.set(time))
+                                    .style_when(
+                                        move || slot.get() == time,
+                                        move |style| style.bg(fill),
+                                    )
+                            }),
+                        )),
+                )
+                .child(outline(style).p_2().child(title(
+                    style,
+                    "New patient?",
+                    "Please arrive 15 minutes early.",
+                )))
+                .child(status(message)),
+        )
+        .child(
+            footer(style).child(
+                action(
+                    style,
+                    "Book Appointment",
+                    message,
+                    "Appointment selected in this preview.",
+                )
+                .w_full(),
+            ),
+        )
+}
+
+pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
+    let message = signal("");
+    let colors = [
+        style.palette.chart_1,
+        style.palette.chart_2,
+        style.palette.chart_3,
+    ]
+    .map(|token| style.color(token));
+    frame(style, "create-sleep-report", 331.0)
+        .child(
+            body(style)
+                .gap_3()
+                .child(title(style, "Sleep Report", "Last night · 7h 24m"))
+                .child(
+                    view()
+                        .h(px(130.0))
+                        .flex_row()
+                        .items_end()
+                        .justify_between()
+                        .gap_3()
+                        .children(
+                            [
+                                (22., 42., 0.),
+                                (19., 45., 0.),
+                                (24., 60., 22.),
+                                (32., 37., 37.),
+                                (14., 57., 55.),
+                                (21., 43., 41.),
+                                (32., 53., 21.),
+                                (9., 66., 44.),
+                                (1., 47., 47.),
+                            ]
+                            .into_iter()
+                            .map(|(first, second, third)| {
+                                view()
+                                    .flex_1()
+                                    .max_w(px(16.0))
+                                    .overflow_hidden()
+                                    .rounded(px(2.0))
+                                    .children([third, second, first].into_iter().zip(colors).map(
+                                        |(height, color)| view().h(px(height)).w_full().bg(color),
+                                    ))
+                            }),
+                        ),
+                )
+                .child(
+                    view().flex_row().justify_between().children(
+                        [
+                            ("2h 10m", "Deep"),
+                            ("3h 48m", "Light"),
+                            ("1h 26m", "REM"),
+                            ("84", "Score"),
+                        ]
+                        .into_iter()
+                        .map(|(value, name)| {
+                            view()
+                                .items_center()
+                                .gap_1()
+                                .child(label(style, value))
+                                .child(style.muted(name))
+                        }),
+                    ),
+                )
+                .child(status(message)),
+        )
+        .child(
+            footer(style)
+                .child(Badge::new("Good").variant(BadgeVariant::Secondary))
+                .child(
+                    outline_button(style, "Details")
+                        .on_press(move || message.set("Deep 2h 10m · Light 3h 48m · REM 1h 26m")),
+                ),
+        )
+}
+
+pub(super) fn profile(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    let draft = drafts.profile;
+    let message = signal("");
+    frame(style, "create-github-profile", 564.0)
+        .child(body(style).gap_3()
+            .child(title(style, "Profile", "Manage your profile information."))
+            .child(view().gap_2()
+                .child(field(style, "Name", "shadcn", draft.name))
+                .child(style.muted("Your name may appear around GitHub where you contribute or are mentioned. You can remove it at any time.")))
+            .child(view().gap_2()
+                .child(select_field(style, "Public Email", "m@shadcn.com", &["m@shadcn.com", "Keep my email private"], draft.email))
+                .child(style.muted("You can manage verified email addresses in your email settings.")))
+            .child(view().gap_2()
+                .child(area(style, "Bio", "Tell us a little bit about yourself", 56.0, draft.bio))
+                .child(style.muted("You can @mention other users and organizations to link to them.")))
+            .child(status(message)))
+        .child(footer(style).child(action(style, "Save Profile", message, "Profile saved for this preview.")))
+}
+
+pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
+    let message = signal("");
+    let fill = style.color(style.palette.chart_2);
+    frame(style, "create-weekly-fitness-summary", 259.0)
+        .child(
+            body(style)
+                .gap_3()
+                .child(title(
+                    style,
+                    "Weekly Fitness Summary",
+                    "Calories and workout load by day",
+                ))
+                .child(
+                    view().flex_row().justify_between().gap_2().children(
+                        [
+                            ("M", 55.0),
+                            ("T", 34.0),
+                            ("W", 48.0),
+                            ("T", 43.0),
+                            ("F", 60.0),
+                            ("S", 31.0),
+                            ("S", 40.0),
+                        ]
+                        .into_iter()
+                        .map(|(day, height)| {
+                            outline(style)
+                                .flex_1()
+                                .items_center()
+                                .p_1()
+                                .gap_1()
+                                .child(style.muted(day))
+                                .child(
+                                    view().flex_1().w_full().h(px(62.0)).justify_end().child(
+                                        view().h(px(height)).w_full().rounded(px(5.0)).bg(fill),
+                                    ),
+                                )
+                        }),
+                    ),
+                )
+                .child(status(message)),
+        )
+        .child(
+            footer(style)
+                .child(action(style, "View details", message, "Weekly summary selected.").w_full()),
+        )
+}
+
+pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    let message = drafts.upload_status;
+    frame(style, "create-file-upload", 291.0).child(
+        body(style)
+            .gap_3()
+            .child(title(style, "File Upload", "Drag and drop or browse"))
+            .child(
+                outline(style)
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .child(initials(style, "⇧"))
+                    .child(label(style, "Upload files").font_weight(FontWeight::MEDIUM))
+                    .child(style.muted("PNG, JPG, PDF up to 10MB"))
+                    .child(file_button(
+                        style,
+                        PreviewPicker::Upload,
+                        drafts.upload_pending,
+                        message,
+                    ))
+                    .child(status(message)),
+            ),
+    )
+}
+
+fn area_graph(style: &ShowcaseStyle<'_>, kind: &'static str, height: f32) -> impl IntoElement {
+    let analytics = kind == "Analytics";
+    let (line, fill) = if analytics {
+        let series = style.color(style.palette.chart_1);
+        (series, series.opacity(0.4))
+    } else {
+        (
+            style.color(style.palette.border),
+            style.color(style.palette.muted),
+        )
+    };
+    let (outline, boundary) = if analytics {
+        (
+            "M0 60 L76 11 L152 40 L229 108 L305 52 L385 50",
+            "M0 60 L76 11 L152 40 L229 108 L305 52 L385 50 L385 190 L0 190 Z",
+        )
+    } else {
+        (
+            "M0 38 C38 0 72 -50 114 0 S198 157 238 8 Q281 -22 315 1 T380 18",
+            "M0 38 C38 0 72 -50 114 0 S198 157 238 8 Q281 -22 315 1 T380 18 L380 140 L0 140 Z",
+        )
+    };
+    let transform = if analytics { 32.0 } else { 48.0 };
+    canvas(
+        Painter::new()
+            .translate(0.0, transform)
+            .fill_style(fill)
+            .fill_svg(boundary)
+            .stroke_style(line)
+            .line_width(1.0)
+            .stroke_svg(outline),
+    )
+    .w_full()
+    .h(px(height))
+    .label(kind)
+}
+
+pub(super) fn analytics(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    let message = signal("");
+    let height = if compact { 182.0 } else { 203.0 };
+    frame(style, "create-analytics-card", height)
+        .child(
+            body(style)
+                .flex_grow(0.0)
+                .gap_1()
+                .child(
+                    view()
+                        .flex_row()
+                        .justify_between()
+                        .items_start()
+                        .child(
+                            view()
+                                .gap_1()
+                                .child(style.heading("Analytics", 16.0))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(style.muted("418.2K Visitors"))
+                                        .child(Badge::new("+10%")),
+                                ),
+                        )
+                        .child(
+                            outline_button(style, "View Analytics")
+                                .on_press(move || message.set("Analytics preview selected.")),
+                        ),
+                )
+                .child(status(message)),
+        )
+        .child(area_graph(style, "Analytics", height - 78.0))
+}
+
+pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
+    let rows = [
+        ("Edge Requests", "$1.83K", 0.85),
+        ("Fast Data Transfer", "$952.51", 0.68),
+        ("Monitoring data points", "$901.20", 0.65),
+        ("Web Analytics Events", "$603.71", 0.55),
+        ("ISR Writes", "524.52K / 2M", 0.26),
+        ("Function Duration", "5.11 GB Hrs / 1K GB Hrs", 0.03),
+    ];
+    let muted = style.color(style.palette.border);
+    let ink = style.color(style.palette.primary);
+    frame(style, "create-usage-card", 296.0).child(
+        body(style)
+            .gap_3()
+            .child(style.heading("5 days remaining in cycle", 16.0))
+            .children(rows.into_iter().map(|(name, total, ratio)| {
+                let painter = Painter::new()
+                    .line_width(2.0)
+                    .stroke_style(muted)
+                    .arc(8.0, 8.0, 6.5, 0.0, std::f32::consts::TAU)
+                    .stroke()
+                    .begin_path()
+                    .stroke_style(ink)
+                    .arc(
+                        8.0,
+                        8.0,
+                        6.5,
+                        -std::f32::consts::FRAC_PI_2,
+                        std::f32::consts::TAU * ratio - std::f32::consts::FRAC_PI_2,
+                    )
+                    .stroke();
+                view()
+                    .flex_1()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(canvas(painter).size(px(16.0)))
+                    .child(
+                        label(style, name)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .font_weight(FontWeight::MEDIUM),
+                    )
+                    .child(style.muted(total).text_xs())
+            })),
+    )
+}
+
+pub(super) fn shortcuts(style: &ShowcaseStyle<'_>) -> View {
+    let rows = [
+        ("Search", "K"),
+        ("Quick Actions", "J"),
+        ("New File", "N"),
+        ("Save", "S"),
+        ("Toggle Sidebar", "B"),
+    ];
+    frame(style, "create-shortcuts", 297.0).child(
+        body(style)
+            .gap_2()
+            .child(style.heading("Shortcuts", 16.0))
+            .children(rows.into_iter().enumerate().map(|(index, (command, key))| {
+                view()
+                    .flex_1()
+                    .justify_center()
+                    .gap_2()
+                    .child((index > 0).then(|| line(style)))
+                    .child(
+                        view()
+                            .flex_1()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(style.muted(command))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap_1()
+                                    .child(Badge::new("⌘").variant(BadgeVariant::Secondary))
+                                    .child(Badge::new(key).variant(BadgeVariant::Secondary)),
+                            ),
+                    )
+            })),
+    )
+}
+
+pub(super) fn anomaly(style: &ShowcaseStyle<'_>) -> View {
+    let message = signal("");
+    frame(style, "create-anomaly-alert", 224.0).child(
+        body(style)
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(style.heading("Get alerted for anomalies", 16.0))
+            .child(
+                style
+                    .muted("Automatically monitor your projects for anomalies and get notified.")
+                    .max_w(px(245.0))
+                    .text_center(),
+            )
+            .child(action(
+                style,
+                "Upgrade to Observability Plus",
+                message,
+                "Plan preview selected.",
+            ))
+            .child(status(message)),
+    )
+}
+
+pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
+    let processing = signal(true);
+    let scrolling = signal(false);
+    let listening = signal(false);
+    let fill = style.color(style.palette.chart_2);
+    frame(style, "create-live-waveform-card", 255.0)
+        .child(
+            body(style)
+                .gap_3()
+                .child(title(
+                    style,
+                    "Live Audio Waveform",
+                    "Real-time microphone input visualization with audio reactivity.",
+                ))
+                .child(
+                    view()
+                        .h(px(70.0))
+                        .w_full()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(1.5))
+                        .label("Waveform preview")
+                        .children((0..72).map(|index| {
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .rounded(px(1.0))
+                                .h(move || {
+                                    px(if processing.get() {
+                                        let phase =
+                                            if scrolling.get() { index + 14 } else { index };
+                                        8.0 + ((phase as f32 * 0.085).sin() * 0.5 + 0.5) * 20.0
+                                    } else {
+                                        4.0
+                                    })
+                                })
+                                .bg(fill.opacity(0.24 + (index as f32 / 72.0) * 0.34))
+                        })),
+                )
+                .child(when(
+                    move || listening.get(),
+                    move || text("Sample input is active.").text_sm(),
+                )),
+        )
+        .child(
+            footer(style)
+                .justify_start()
+                .child(
+                    Button::new(move || {
+                        if listening.get() {
+                            "Stop Listening"
+                        } else {
+                            "Start Listening"
+                        }
+                    })
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::ExtraSmall)
+                    .on_press(move || listening.update(|value| *value = !*value)),
+                )
+                .child(
+                    Button::new(move || {
+                        if processing.get() {
+                            "Stop Processing"
+                        } else {
+                            "Start Processing"
+                        }
+                    })
+                    .size(ButtonSize::ExtraSmall)
+                    .on_press(move || processing.update(|value| *value = !*value)),
+                )
+                .child(
+                    Button::new(move || {
+                        if scrolling.get() {
+                            "Scrolling"
+                        } else {
+                            "Static"
+                        }
+                    })
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::ExtraSmall)
+                    .on_press(move || scrolling.update(|value| *value = !*value)),
+                ),
+        )
+}
+
+pub(super) fn visitors(style: &ShowcaseStyle<'_>) -> View {
+    frame(style, "create-visitors", 270.0)
+        .child(
+            body(style).flex_grow(0.0).gap_1().child(
+                view()
+                    .flex_row()
+                    .justify_between()
+                    .items_start()
+                    .child(title(style, "Visitors", "Last 6 months"))
+                    .child(Badge::new("+2% vs last month").variant(BadgeVariant::Secondary)),
+            ),
+        )
+        .child(area_graph(style, "Visitors", 188.0))
+}
+
+pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    let message = signal("");
+    frame(style, "create-contributions-activity", if compact { 279.0 } else { 259.0 })
+        .child(body(style)
+            .child(title(style, "Contributions & Activity", "Manage your contributions and activity visibility."))
+            .child(Checkbox::new("Make profile private and hide activity")
+                .description("Enabling this will hide your contributions and activity from your GitHub profile and from social features like followers, stars, feeds, leaderboards and releases."))
+            .child(status(message)))
+        .child(footer(style).child(action(style, "Save Changes", message, "Activity preferences saved for this preview.")))
+}
+
+pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
+    let message = signal("");
+    let term = signal(String::new());
+    frame(style, "create-not-found", 320.0)
+        .child(body(style).items_center().justify_center().gap_3()
+            .child(style.heading("404 - Not Found", 16.0))
+            .child(style.muted("The page you're looking for doesn't exist. Try searching for what you need below.").text_center().max_w(px(250.0)))
+            .child(input().label("Search for pages").placeholder("Try searching for pages…").value(term)
+                .on_change(move |value: &str| term.set(value.into())).max_w(px(228.0)))
+            .child(style.button("Go to homepage", ButtonVariant::Ghost).on_press(move || {
+                term.set(String::new());
+                message.set("Homepage preview selected.");
+            }))
+            .child(status(message)))
+}

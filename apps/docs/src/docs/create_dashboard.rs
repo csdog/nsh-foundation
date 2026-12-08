@@ -14,7 +14,12 @@ use nsh_core::{
     prelude::*,
 };
 
+#[path = "create_dashboard_finance.rs"]
+mod finance;
+
+use super::PreviewCanvas;
 use super::create_preview::{PreviewStyle, contribution_history, settings_icon};
+use finance::{Finance, FinanceState};
 
 #[derive(Clone, Copy)]
 struct Currency {
@@ -78,6 +83,7 @@ pub(super) struct DashboardState {
     transaction_detail: Signal<&'static str>,
     release_title: Signal<String>,
     release_draft: Signal<String>,
+    finance: FinanceState,
 }
 
 impl DashboardState {
@@ -95,6 +101,7 @@ impl DashboardState {
             transaction_detail: signal(""),
             release_title: signal(String::new()),
             release_draft: signal(String::new()),
+            finance: FinanceState::new(),
         }
     }
 
@@ -111,6 +118,7 @@ impl DashboardState {
         self.transaction_detail.set("");
         self.release_title.set(String::new());
         self.release_draft.set(String::new());
+        self.finance.reset();
     }
 }
 
@@ -251,88 +259,119 @@ impl DashboardStyle<'_> {
     }
 }
 
+fn dashboard_desktop() -> bool {
+    window().width.0 >= 1032.0
+}
+
 pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> View {
-    let width = || {
-        let viewport = window().width.0;
-        px(if viewport < 768.0 {
-            (viewport - 72.0).max(210.0)
-        } else {
-            376.0
-        })
-    };
-    let gutter = || px(if window().width.0 < 768.0 { 20.0 } else { 43.0 });
-    let column_gap = || px(if window().width.0 < 768.0 { 20.0 } else { 46.0 });
-    let card_gap = || px(if window().width.0 < 768.0 { 20.0 } else { 38.0 });
-    let column = |first: View, second: View| {
-        scroll()
-            .w(width)
-            .h_full()
-            .min_h(px(0.0))
-            .flex_shrink_0()
-            .scrollbar(false)
+    let canvas = PreviewCanvas::new(style.specimen, style.direction);
+    let gap = canvas.gap;
+    let track = canvas.track;
+    let compact = canvas.compact;
+    let finance = Finance(&style, state.finance);
+    let column = |width: Points| view().w(width).flex_shrink_0().p(px(4.0)).gap(gap);
+    let split = || view().flex_row().items_start().gap(gap);
+    let half = || view().flex_1().min_w(px(0.0)).gap(gap);
+    let contribution = contribution_history(
+        style.palette,
+        style.dark,
+        style.specimen,
+        style.card_radius,
+        style.button_radius,
+        style.scale,
+        (style.body, style.heading),
+        state.contribution_open,
+    )
+    .max_w(track)
+    .min_h(px(if compact { 579.0 } else { 471.0 }));
+    let backdrop = style.color(if style.dark {
+        style.palette.background
+    } else {
+        style.palette.muted
+    });
+    let border = style.color(style.palette.border);
+    canvas.render(
+        "create-dashboard-preview",
+        backdrop,
+        border,
+        view()
+            .font_family(style.body.to_owned())
             .child(
-                view()
-                    .w_full()
-                    .py(gutter)
-                    .gap(card_gap)
-                    .child(first)
-                    .child(second),
+                column(track)
+                    .child(contribution)
+                    .child(distribute_track(&style, state).min_h(px(if compact {
+                        264.25
+                    } else {
+                        241.5
+                    })))
+                    .child(finance.qr_connect())
+                    .child(finance.dividend_income())
+                    .child(finance.index_investing())
+                    .child(finance.syncing_state()),
             )
-    };
-    view()
-        .test_id("create-theme-preview")
-        .w_full()
-        .h_full()
-        .min_w(px(0.0))
-        .min_h(px(0.0))
-        .overflow_hidden()
-        .rounded(px(18.0))
-        .border(px(1.0))
-        .border_color(style.color(style.palette.border))
-        .bg(style.color(if style.dark {
-            style.palette.background
-        } else {
-            style.palette.muted
-        }))
-        .child(
-            scroll()
-                .test_id("create-dashboard-preview")
-                .horizontal()
-                .scrollbar(false)
-                .h_full()
-                .w_full()
-                .min_w(px(0.0))
-                .direction(style.direction)
-                .child(
-                    view()
-                        .h_full()
-                        .flex_row()
-                        .flex_shrink_0()
-                        .px(gutter)
-                        .gap(column_gap)
-                        .font_family(style.body.to_owned())
-                        .child(column(
-                            contribution_history(
-                                style.palette,
-                                style.dark,
-                                style.specimen,
-                                style.card_radius,
-                                style.scale,
-                                (style.body, style.heading),
-                                state.contribution_open,
-                            ),
-                            distribute_track(&style, state),
-                        ))
-                        .child(column(
-                            payout_threshold(&style, state),
-                            claimable_balance(&style),
-                        ))
-                        .child(column(
-                            savings_targets(&style, state),
-                            recent_transactions(&style, state),
-                        )),
-                ),
-        )
+            .child(
+                column(track)
+                    .child(payout_threshold(&style, state).min_h(px(468.0)))
+                    .child(claimable_balance(&style).min_h(px(if compact { 394.0 } else { 374.0 })))
+                    .child(finance.preferences())
+                    .child(finance.savings_progress())
+                    .child(finance.kitchen_island()),
+            )
+            .child(
+                column(px(2.0 * track.0 + gap.0))
+                    .child(
+                        split()
+                            .test_id("create-savings-targets-group")
+                            .child(half().child(savings_targets(&style, state).min_h(px(427.0))))
+                            .child(half().child(finance.buy_investment())),
+                    )
+                    .child(recent_transactions(&style, state).min_h(px(378.0)))
+                    .child(
+                        split()
+                            .child(half().child(finance.sidebar_nav()).child(finance.faq()))
+                            .child(half().child(finance.payments()).child(finance.front_door())),
+                    )
+                    .child(finance.release_catalog()),
+            )
+            .child(
+                column(track)
+                    .child(finance.account_access())
+                    .child(finance.card_overview())
+                    .child(finance.transfer_funds())
+                    .child(finance.cover_art())
+                    .child(finance.loading_card()),
+            )
+            .child(
+                column(track)
+                    .child(finance.receiving_method())
+                    .child(finance.power_usage())
+                    .child(finance.empty(
+                        "create-empty-connect-bank-card",
+                        (241.5, 264.25),
+                        "Connect Bank",
+                        "Link your payout method to receive monthly royalty payments.",
+                        "▤",
+                        "Set Up Payouts",
+                    ))
+                    .child(finance.upcoming_payments())
+                    .child(finance.roller_shades()),
+            )
+            .child(
+                column(track)
+                    .child(finance.stock_performance())
+                    .child(finance.empty(
+                        "create-empty-explore-catalog-card",
+                        (241.5, 241.5),
+                        "Explore Catalog",
+                        "Check your ISRC codes, metadata, and visual assets.",
+                        "▧",
+                        "View Catalog",
+                    ))
+                    .child(finance.new_milestone())
+                    .child(finance.social_links())
+                    .child(finance.notification_settings()),
+            ),
+    )
 }
 
 fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
@@ -396,13 +435,22 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                             "Set the minimum balance required before a payout is triggered.",
                         )),
                 )
-                .child(style.icon(26.0)),
+                .child(
+                    view()
+                        .size(px(26.0))
+                        .rounded(style.button_radius)
+                        .bg(style.color(style.palette.muted))
+                        .items_center()
+                        .justify_center()
+                        .accessibility_elements_hidden(true)
+                        .child(text("×").text_base()),
+                ),
         )
         .child(
             view()
                 .px(px(style.specimen.padding))
                 .pb(px(style.specimen.padding))
-                .gap(px(19.0))
+                .gap(px(17.0))
                 .child(
                     view()
                         .gap_1()
@@ -557,7 +605,7 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
             view()
                 .px(px(style.specimen.padding))
                 .pb(px(style.specimen.padding))
-                .gap_3()
+                .gap_2()
                 .children(
                     [
                         ("RETIREMENT", "$420,000", 65.0, "$273,000"),
@@ -567,7 +615,7 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                     .map(|(name, target, progress, achieved)| {
                         view()
                             .p_3()
-                            .gap_3()
+                            .gap_2()
                             .rounded(radius)
                             .bg(background)
                             .child(
@@ -715,100 +763,86 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
             view()
                 .px(px(style.specimen.padding))
                 .pb(px(style.specimen.padding))
-                .children(
-                    tx.into_iter()
-                        .enumerate()
-                        .map(|(index, (name, category, amount))| {
-                            when(move || index < 4 || expanded.get(), {
-                                let border = style.color(style.palette.border);
-                                let muted = style.color(style.palette.muted_foreground);
-                                let background = style.color(style.palette.muted);
-                                let radius = style.button_radius;
-                                let tone = style.menu;
-                                let direction = style.direction;
-                                move || {
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_2()
-                                        .py_2()
-                                        .border_b(px(1.0))
-                                        .border_color(border)
-                                        .child(
-                                            view()
-                                                .size(px(38.0))
-                                                .flex_shrink_0()
-                                                .rounded(radius)
-                                                .bg(background)
-                                                .items_center()
-                                                .justify_center()
-                                                .accessibility_elements_hidden(true)
-                                                .child(text("□").text_sm()),
-                                        )
-                                        .child(
-                                            view()
-                                                .flex_1()
-                                                .min_w(px(0.0))
-                                                .child(
-                                                    text(name)
-                                                        .text_sm()
-                                                        .truncate()
-                                                        .font_weight(FontWeight::MEDIUM),
-                                                )
-                                                .child(
-                                                    text(category)
-                                                        .text_sm()
-                                                        .text_color(muted)
-                                                        .truncate(),
-                                                ),
-                                        )
-                                        .child(
-                                            text(amount)
-                                                .text_sm()
-                                                .tabular_nums()
-                                                .font_weight(FontWeight::SEMIBOLD),
-                                        )
-                                        .child(
-                                            menu()
-                                                .direction(direction)
-                                                .align(Align::End)
-                                                .offset(px(4.0))
-                                                .margin(px(8.0))
-                                                .popup_class(tone.popup_class())
-                                                .popup_starting_class("opacity-0")
-                                                .popup_ending_class("opacity-0")
-                                                .trigger(
-                                                    Button::new("…")
-                                                        .accessibility_label(format!(
-                                                            "Actions for {name}"
-                                                        ))
-                                                        .variant(ButtonVariant::Ghost)
-                                                        .size(ButtonSize::IconSmall)
-                                                        .surface(),
-                                                )
-                                                .child(
-                                                    menu_item()
-                                                        .min_h(px(32.0))
-                                                        .px_2()
-                                                        .rounded(px(8.0))
-                                                        .text_color(tone.foreground)
-                                                        .hover(move |s| {
-                                                            s.bg(tone.accent)
-                                                                .text_color(tone.accent_foreground)
-                                                        })
-                                                        .focus(move |s| {
-                                                            s.bg(tone.accent)
-                                                                .text_color(tone.accent_foreground)
-                                                        })
-                                                        .accessibility_label("View details")
-                                                        .on_select(move || detail.set(name))
-                                                        .child(text("View details").text_sm()),
-                                                ),
-                                        )
-                                }
-                            })
-                        }),
-                )
+                .children(tx.into_iter().map(|(name, category, amount)| {
+                    let border = style.color(style.palette.border);
+                    let muted = style.color(style.palette.muted_foreground);
+                    let background = style.color(style.palette.muted);
+                    let radius = style.button_radius;
+                    let tone = style.menu;
+                    let direction = style.direction;
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .py_2()
+                        .border_b(px(1.0))
+                        .border_color(border)
+                        .child(
+                            view()
+                                .size(px(38.0))
+                                .flex_shrink_0()
+                                .rounded(radius)
+                                .bg(background)
+                                .items_center()
+                                .justify_center()
+                                .accessibility_elements_hidden(true)
+                                .child(text("□").text_sm()),
+                        )
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(
+                                    text(name)
+                                        .text_sm()
+                                        .truncate()
+                                        .font_weight(FontWeight::MEDIUM),
+                                )
+                                .child(text(category).text_sm().text_color(muted).truncate()),
+                        )
+                        .child(
+                            text(amount)
+                                .text_sm()
+                                .tabular_nums()
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            menu()
+                                .direction(direction)
+                                .align(Align::End)
+                                .offset(px(4.0))
+                                .margin(px(8.0))
+                                .popup_class(tone.popup_class())
+                                .popup_starting_class("opacity-0")
+                                .popup_ending_class("opacity-0")
+                                .trigger(
+                                    Button::new("…")
+                                        .accessibility_label(format!("Actions for {name}"))
+                                        .variant(ButtonVariant::Ghost)
+                                        .size(ButtonSize::IconSmall)
+                                        .surface(),
+                                )
+                                .child(
+                                    menu_item()
+                                        .min_h(px(32.0))
+                                        .px_2()
+                                        .rounded(px(8.0))
+                                        .text_color(tone.foreground)
+                                        .hover(move |s| {
+                                            s.bg(tone.accent).text_color(tone.accent_foreground)
+                                        })
+                                        .focus(move |s| {
+                                            s.bg(tone.accent).text_color(tone.accent_foreground)
+                                        })
+                                        .accessibility_label("View details")
+                                        .on_select(move || detail.set(name))
+                                        .child(text("View details").text_sm()),
+                                ),
+                        )
+                }))
+                .child(when(expanded, || {
+                    text("Showing all 5 transactions").text_sm().pt_2()
+                }))
                 .child(when(
                     move || !detail.get().is_empty(),
                     move || {
@@ -825,7 +859,7 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let name = state.release_title;
     let draft = state.release_draft;
     style.card("create-distribute-card")
-        .items_center().p(px(style.specimen.padding * 2.25)).gap(px(22.0))
+        .items_center().p(px(style.specimen.padding * 2.25)).py(px(style.specimen.padding * 2.125)).gap(px(22.0))
         .child(style.icon(32.0))
         .child(view().items_center().gap_2()
             .child(style.title("Distribute Track"))
