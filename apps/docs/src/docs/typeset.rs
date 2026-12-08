@@ -7,7 +7,7 @@ use components::{
     dialog::{Dialog, DialogContent, DialogHeader, DialogTitle},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
-use nsh_base::theme;
+use nsh_base::{table, table_body, table_cell, table_head, table_header, table_row, theme};
 use nsh_core::{
     Checked,
     element::{StyleRefinement, app_url, set_clipboard},
@@ -318,13 +318,25 @@ fn inline(runs: &'static Value, typography: Typography) -> Text {
         .font_family(typography.body)
         .text_size(px(typography.size))
         .line_height(px(typography.size * typography.leading));
+    let mut space = true;
     for run in runs.as_array().into_iter().flatten() {
-        let content = run[1].as_str().unwrap_or_default();
+        let mut content = String::new();
+        for ch in run[1].as_str().unwrap_or_default().chars() {
+            if ch.is_ascii_whitespace() {
+                if !space {
+                    content.push(' ');
+                }
+                space = true;
+            } else {
+                content.push(ch);
+                space = false;
+            }
+        }
         let span = match run[0].as_str().unwrap_or_default() {
             "bold" => text(content).font_weight(FontWeight::SEMIBOLD),
             "code" => text(content)
                 .font_family(typography.mono)
-                .text_size(px(typography.size * 0.9))
+                .text_size(px(typography.size * 0.85))
                 .bg(|| theme().muted),
             "emphasis" => text(content).italic(),
             "link" => text(content).underline(),
@@ -335,25 +347,29 @@ fn inline(runs: &'static Value, typography: Typography) -> Text {
     line
 }
 
-fn sample_block(block: &'static Value, typography: Typography) -> View {
-    let tag = block["tag"].as_str().unwrap_or_default();
+fn heading_metrics(tag: &str) -> Option<(f32, f32)> {
     match tag {
-        "h1" | "h2" | "h3" => {
-            let (ratio, leading) = match tag {
-                "h1" => (1.75, 1.3),
-                "h2" => (1.25, 1.4),
-                _ => (1.125, 1.45),
-            };
-            let size = typography.size * ratio;
-            view().child(
-                inline(&block["runs"], typography)
-                    .font_family(typography.heading)
-                    .text_size(px(size))
-                    .line_height(px(size * leading))
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-        }
-        "ul" | "ol" => view().gap(px(6.0)).children(
+        "h1" => Some((1.75, 1.3)),
+        "h2" => Some((1.25, 1.4)),
+        "h3" => Some((1.125, 1.45)),
+        _ => None,
+    }
+}
+
+fn sample_block(block: &'static Value, typography: Typography, content_width: f32) -> View {
+    let tag = block["tag"].as_str().unwrap_or_default();
+    if let Some((ratio, leading)) = heading_metrics(tag) {
+        let size = typography.size * ratio;
+        return view().child(
+            inline(&block["runs"], typography)
+                .font_family(typography.heading)
+                .text_size(px(size))
+                .line_height(px(size * leading))
+                .font_weight(FontWeight::SEMIBOLD),
+        );
+    }
+    match tag {
+        "ul" | "ol" => view().gap(px(typography.size * 0.5)).children(
             block["items"]
                 .as_array()
                 .into_iter()
@@ -368,11 +384,13 @@ fn sample_block(block: &'static Value, typography: Typography) -> View {
                     view()
                         .flex_row()
                         .items_start()
-                        .gap(px(10.0))
+                        .gap(px(typography.size * 0.4))
                         .child(
                             text(mark)
+                                .font_family(typography.body)
                                 .text_size(px(typography.size))
-                                .w(px(18.0))
+                                .w(px(typography.size * 1.5))
+                                .text_right()
                                 .line_height(px(typography.size * typography.leading))
                                 .text_color(|| theme().muted_foreground),
                         )
@@ -384,38 +402,23 @@ fn sample_block(block: &'static Value, typography: Typography) -> View {
                         )
                 }),
         ),
-        "pre" => snippet(block["plain"].as_str().unwrap_or_default(), typography.mono),
+        "pre" => {
+            let size = typography.size * 0.875;
+            code_surface(
+                block["plain"].as_str().unwrap_or_default(),
+                typography.mono,
+                size,
+                size * 1.5,
+                [size, size * 0.75],
+            )
+        }
         "hr" => view().h(px(1.0)).bg(|| theme().border),
         "blockquote" => view()
             .border_l(px(2.0))
             .border_color(|| theme().border)
-            .pl_4()
-            .child(inline(&block["runs"], typography).italic()),
-        "table" => view()
-            .rounded(px(8.0))
-            .border(px(1.0))
-            .border_color(|| theme().border)
-            .children(
-                block["rows"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .enumerate()
-                    .map(|(index, row)| {
-                        view()
-                            .flex_row()
-                            .gap_3()
-                            .px_2()
-                            .py_1()
-                            .when(index == 0, |row| row.bg(|| theme().muted))
-                            .children(row.as_array().into_iter().flatten().map(|cell| {
-                                view()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .child(text(cell.as_str().unwrap_or_default()).text_sm())
-                            }))
-                    }),
-            ),
+            .pl(px(typography.size))
+            .child(inline(&block["runs"], typography)),
+        "table" => sample_table(block, typography, content_width),
         "figure" => {
             let caption = block["caption"].as_str().unwrap_or_default();
             let portrait = caption == "Space is material.";
@@ -425,18 +428,23 @@ fn sample_block(block: &'static Value, typography: Typography) -> View {
                 asset!("typeset-article-1.jpg")
             };
             view()
-                .gap_2()
+                .gap(px(typography.size * 0.75))
                 .items_center()
                 .child(
                     image(source)
                         .label(caption)
                         .w_full()
-                        .rounded(px(8.0))
+                        .rounded(px(10.0))
+                        .grayscale(1.0)
+                        .style_when(dark, |style| style.brightness(0.5))
+                        .object_fit(ResizeMode::Cover)
                         .aspect_ratio(if portrait { 3.0 / 4.0 } else { 16.0 / 9.0 }),
                 )
                 .child(
                     text(caption)
-                        .text_xs()
+                        .font_family(typography.body)
+                        .text_size(px(typography.size * 0.875))
+                        .line_height(px(typography.size * 0.875 * typography.leading))
                         .text_color(|| theme().muted_foreground),
                 )
         }
@@ -444,17 +452,123 @@ fn sample_block(block: &'static Value, typography: Typography) -> View {
     }
 }
 
+fn sample_table(block: &'static Value, typography: Typography, content_width: f32) -> View {
+    let rows = block["rows"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let Some(header) = rows.first().and_then(Value::as_array) else {
+        return view();
+    };
+    let size = typography.size;
+    let widths = if header.len() == 2 {
+        let symptom = (content_width * 0.164 + 55.8).min(content_width / 2.0);
+        vec![symptom, content_width - symptom]
+    } else {
+        let minimum = [6.1, 14.73, 7.82].map(|em| size * em);
+        if content_width >= minimum.iter().sum() {
+            [0.165, 0.425, 0.41]
+                .map(|portion| content_width * portion)
+                .to_vec()
+        } else {
+            minimum.to_vec()
+        }
+    };
+    let cell_style = |index: usize, width: f32, row_inset: f32| {
+        move |style: StyleRefinement| {
+            style
+                .min_w(px(0.0))
+                .w(px(width))
+                .flex_shrink_0()
+                .pl(px(if index == 0 { 0.0 } else { size }))
+                .pr(px(size))
+                .py(px(size * row_inset))
+        }
+    };
+    let cell_text = |cell: &'static Value| {
+        text(cell.as_str().unwrap_or_default())
+            .font_family(typography.body)
+            .text_size(px(size))
+            .line_height(px(size * 1.5))
+            .tabular_nums()
+    };
+    view().w_full().min_w(px(0.0)).child(
+        scroll().horizontal().w_full().scrollbar(false).child(
+            table()
+                .accessibility_label(Some("Typeset example table".into()))
+                .w(px(widths.iter().sum()))
+                .flex_shrink_0()
+                .border_b(px(1.0))
+                .border_color(|| theme().border)
+                .child(table_header().child(table_row().flex_row().children(
+                    header.iter().zip(widths.iter().copied()).enumerate().map(
+                        |(index, (cell, width))| {
+                            table_head()
+                                .style_with(cell_style(index, width, 0.65))
+                                .child(cell_text(cell).font_weight(FontWeight::MEDIUM))
+                        },
+                    ),
+                )))
+                .child(table_body().children(rows[1..].iter().map(|row| {
+                    table_row()
+                        .flex_row()
+                        .items_start()
+                        .border_t(px(1.0))
+                        .border_color(|| theme().border)
+                        .children(
+                            row.as_array()
+                                .into_iter()
+                                .flatten()
+                                .zip(widths.iter().copied())
+                                .enumerate()
+                                .map(|(index, (cell, width))| {
+                                    table_cell()
+                                        .style_with(cell_style(index, width, 0.75))
+                                        .child(cell_text(cell))
+                                }),
+                        )
+                }))),
+        ),
+    )
+}
+
 fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
+    code_surface(value, face, 14.0, 22.75, [12.0, 12.0])
+        .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x1a1a1a)))
+}
+
+fn code_surface(
+    value: impl Into<SharedString>,
+    face: &'static str,
+    size: f32,
+    leading: f32,
+    inset: [f32; 2],
+) -> View {
     view()
         .w_full()
-        .p_3()
+        .min_w(px(0.0))
+        .overflow_hidden()
         .rounded(px(10.0))
         .bg(|| theme().muted)
         .child(
-            text(value.into())
-                .font_family(face)
-                .text_size(px(13.0))
-                .line_height(px(21.0)),
+            scroll()
+                .horizontal()
+                .w_full()
+                .scrollbar(false)
+                .test_id("typeset-code-scroll")
+                .child(
+                    view()
+                        .flex_shrink_0()
+                        .px(px(inset[0]))
+                        .py(px(inset[1]))
+                        .child(
+                            text(value.into())
+                                .font_family(face)
+                                .text_size(px(size))
+                                .line_height(px(leading))
+                                .whitespace_nowrap(),
+                        ),
+                ),
         )
 }
 
@@ -678,12 +792,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                     view()
                         .w_full()
                         .px(px(23.0))
-                        .pt(px(match (mobile, chat) {
-                            (true, true) => 31.0,
-                            (true, false) => 36.0,
-                            (false, true) => 95.0,
-                            (false, false) => 100.0,
-                        }))
+                        .pt(px(if mobile { 31.0 } else { 95.0 }))
                         .pb(px(80.0))
                         .items_center()
                         .child(
@@ -708,22 +817,27 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         )
                                 }))
                                 .children(blocks.iter().enumerate().map(move |(index, block)| {
+                                    let tag = block["tag"].as_str().unwrap_or_default();
+                                    let font_ratio =
+                                        heading_metrics(tag).map_or(1.0, |(size, _)| size);
                                     let gap = if index == 0 {
                                         0.0
-                                    } else if matches!(
-                                        blocks[index - 1]["tag"].as_str(),
-                                        Some("h1" | "h2" | "h3")
-                                    ) {
-                                        typo.size
                                     } else {
-                                        let factor = match block["tag"].as_str() {
-                                            Some("h2") => 1.4,
-                                            Some("pre") => 1.0 / 0.875,
-                                            _ => 1.0,
+                                        let previous =
+                                            blocks[index - 1]["tag"].as_str().unwrap_or_default();
+                                        let flow = if heading_metrics(previous).is_some() {
+                                            font_ratio
+                                        } else {
+                                            typo.flow
+                                                * match tag {
+                                                    "h2" if previous != "hr" => font_ratio * 1.4,
+                                                    "hr" => 2.4,
+                                                    _ => font_ratio,
+                                                }
                                         };
-                                        typo.size * typo.flow * factor
+                                        typo.size * flow
                                     };
-                                    sample_block(block, typo).mt(px(gap))
+                                    sample_block(block, typo, content_width).mt(px(gap))
                                 })),
                         ),
                 )

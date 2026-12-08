@@ -5,18 +5,22 @@
 use std::{cmp::Ordering, sync::LazyLock};
 
 use components::{
-    button::{ButtonSize, ButtonVariant},
+    button::{ButtonSize, ButtonVariant, button as empty_button},
     chart::{ChartSeries, ChartTooltipContent, ChartTooltipRow},
-    data_table::{DataTable, DataTableColumn, DataTableLabels},
-    tabs::{Tabs, TabsContent, TabsList, TabsTrigger},
+    data_table::{DataTable, DataTableColumn, DataTableParts},
+    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
-use nsh_base::plot::{
-    AreaY0, AxisPlacement, Curve, PlotAccessibilityValue, Scale, TickFormat, TooltipPlacement,
-    area, grid, plot, plot_axis,
+use nsh_base::{
+    plot::{
+        AreaY0, AxisPlacement, Curve, PlotAccessibilityValue, Scale, TickFormat, TooltipPlacement,
+        area, grid, plot, plot_axis,
+    },
+    tab, tabs,
 };
 use nsh_core::{
     Checked,
-    element::{RowAccessor, Rows, StyleRefinement},
+    element::{RowAccessor, Rows, StyleRefinement, reactive::Owner},
+    geometry::Axis,
     prelude::*,
 };
 use serde_json::Value;
@@ -586,94 +590,242 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
         .child(desktop)
 }
 
+const DOCUMENT_VIEWS: [(&str, &str, &str); 4] = [
+    ("outline", "Outline", ""),
+    ("past", "Past Performance", "3"),
+    ("people", "Key Personnel", "2"),
+    ("focus", "Focus Documents", ""),
+];
+const COLUMNS: &str = "M2 3h12v10H2ZM6 3v10m4-10v10";
+const CHEVRON_DOWN: &str = "m4.5 6.5 3.5 3.5 3.5-3.5";
+
 fn documents(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static) -> View {
-    let wide = move || content_width() >= 650.0;
-    let add = move || {
-        button("Add Section", ButtonVariant::Outline)
-            .size(ButtonSize::Small)
-            .radius(8.0)
-            .icon_start(icon(PLUS, false))
-            .on_press(move || state.added.update(|amount| *amount += 1))
-    };
-    let tabs = Tabs::new(TabsList::new("Document views").triggers([
-        TabsTrigger::new("outline", "Outline"),
-        TabsTrigger::new("past", "Past Performance 3"),
-        TabsTrigger::new("people", "Key Personnel 2"),
-        TabsTrigger::new("focus", "Focus Documents"),
-    ]))
-    .default_value("outline")
-    .content(TabsContent::new("outline", move || document_table(state)).keep_mounted())
-    .content(TabsContent::new("past", empty_document_panel))
-    .content(TabsContent::new("people", empty_document_panel))
-    .content(TabsContent::new("focus", empty_document_panel));
+    let wide = move || content_width() >= 896.0;
+    let selected = signal(Some(SharedString::from("outline")));
+    let panels: [ElementRef; 4] = std::array::from_fn(|_| element_ref());
+    let add_ref = element_ref();
+    let owner = Owner::current();
     view()
         .test_id("blocks-dashboard-documents")
-        .relative()
-        .gap_2()
-        .child(when(
-            move || !wide(),
-            move || view().items_end().child(add()),
-        ))
-        .child(tabs)
-        .child(when(wide, move || {
-            view().absolute().top(px(1.0)).right(px(0.0)).child(add())
+        .child(dynamic(move || {
+            let columns = empty_button()
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Small)
+                .radius(8.0)
+                .accessibility_label("Customize Columns")
+                .icon_start(icon(COLUMNS, false))
+                .icon_end(icon(CHEVRON_DOWN, false))
+                .child(
+                    text(move || {
+                        if wide() {
+                            "Customize Columns"
+                        } else {
+                            "Columns"
+                        }
+                    })
+                    .font_family(GEIST)
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM),
+                )
+                .surface();
+            let DataTableParts {
+                columns,
+                table,
+                pagination,
+                ..
+            } = document_table(state).columns_trigger(columns).into_parts();
+            let outline = move || selected.with(|value| value.as_deref() == Some("outline"));
+            let add = empty_button()
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Small)
+                .radius(8.0)
+                .accessibility_label("Add Section")
+                .icon_start(icon(PLUS, false))
+                .child(when(wide, || {
+                    text("Add Section")
+                        .font_family(GEIST)
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                }))
+                .on_press(move || {
+                    state.added.update(|amount| *amount += 1);
+                    owner.run(|| {
+                        spawn(async move {
+                            next_frame().await;
+                            add_ref.focus();
+                        });
+                    });
+                })
+                .element_ref(&add_ref);
+            view()
+                .gap_6()
+                .child(
+                    view()
+                        .test_id("blocks-dashboard-document-toolbar")
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(when(wide, move || document_tabs(selected, panels)))
+                        .child(when(move || !wide(), move || compact_documents(selected)))
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_2()
+                                .child(columns)
+                                .child(add),
+                        ),
+                )
+                .child(
+                    view()
+                        .role(AccessibilityRole::TabPanel)
+                        .label("Outline")
+                        .element_ref(&panels[0])
+                        .accessibility_elements_hidden(move || !outline())
+                        .style_when(move || !outline(), |style| style.hidden())
+                        .gap_4()
+                        .child(table)
+                        .child(pagination),
+                )
+                .children(DOCUMENT_VIEWS.into_iter().enumerate().skip(1).map(
+                    |(index, (id, label, _))| {
+                        when(
+                            move || selected.with(|value| value.as_deref() == Some(id)),
+                            move || {
+                                view()
+                                    .role(AccessibilityRole::TabPanel)
+                                    .label(label)
+                                    .element_ref(&panels[index])
+                                    .child(
+                                        view()
+                                            .test_id("blocks-dashboard-empty-document-view")
+                                            .label("Empty document view")
+                                            .w_full()
+                                            .aspect_ratio(16.0 / 9.0)
+                                            .rounded(px(8.0))
+                                            .border(px(1.0))
+                                            .border_color(border())
+                                            .border_dashed(),
+                                    )
+                            },
+                        )
+                    },
+                ))
         }))
 }
 
-fn empty_document_panel() -> View {
-    view()
-        .test_id("blocks-dashboard-empty-document-view")
-        .label("Empty document view")
-        .w_full()
-        .aspect_ratio(16.0 / 9.0)
-        .rounded(px(8.0))
-        .border(px(1.0))
-        .border_color(border())
-        .border_dashed()
-}
-
-fn document_table(state: Dashboard) -> impl IntoElement {
-    dynamic(move || {
-        let count = state.added.get();
-        let extras = (1..=count).rev().map(|number| {
-            serde_json::json!({
-                "header": format!("Untitled section {number}"), "type": "Narrative",
-                "status": "In Process", "target": "0", "limit": "0", "reviewer": "Unassigned"
-            })
-        });
-        let rows = extras.chain(RECORDS.iter().cloned()).collect();
-        DataTable::new(
-            "Dashboard documents",
-            rows,
-            vec![
-                DataTableColumn::new("Header", 152.0, |row: &Value| {
-                    text(field(row, "header").to_owned()).text_sm().truncate()
-                })
-                .flexible()
-                .always_visible()
-                .sortable(compare_titles),
-                DataTableColumn::new("Section Type", 135.0, |row: &Value| table_tag(row, "type")),
-                DataTableColumn::new("Status", 124.0, |row: &Value| table_tag(row, "status")),
-                DataTableColumn::new("Target", 65.0, |row: &Value| {
-                    text(field(row, "target").to_owned()).text_sm()
-                })
-                .align_end(),
-                DataTableColumn::new("Limit", 65.0, |row: &Value| {
-                    text(field(row, "limit").to_owned()).text_sm()
-                })
-                .align_end(),
-                DataTableColumn::new("Reviewer", 156.0, |row: &Value| {
-                    text(field(row, "reviewer").to_owned()).text_sm().truncate()
+fn document_tabs(
+    selected: Signal<Option<SharedString>>,
+    panels: [ElementRef; 4],
+) -> impl IntoElement {
+    tabs()
+        .accessibility_label("Document views")
+        .orientation(Axis::Horizontal)
+        .flex_row()
+        .items_center()
+        .rounded(px(10.0))
+        .bg(secondary())
+        .p(px(3.0))
+        .h(px(36.0))
+        .children(
+            DOCUMENT_VIEWS
+                .into_iter()
+                .enumerate()
+                .map(|(index, (id, label, count))| {
+                    let active = move || selected.with(|value| value.as_deref() == Some(id));
+                    let panel = panels[index];
+                    let label_for_accessibility = if count.is_empty() {
+                        label.to_owned()
+                    } else {
+                        format!("{label} {count}")
+                    };
+                    tab()
+                        .accessibility_label(label_for_accessibility)
+                        .accessibility_controls(move || active().then_some(panel))
+                        .selected(active)
+                        .on_press(move || selected.set(Some(id.into())))
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .h(px(30.0))
+                        .px_2()
+                        .rounded(px(7.0))
+                        .text_color(move || if active() { foreground() } else { muted() })
+                        .style_when(active, |style| style.bg(paper()))
+                        .focus_visible(|style| style.ring(px(2.0)).ring_color(border()))
+                        .child(
+                            text(label)
+                                .font_family(GEIST)
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child((!count.is_empty()).then(|| {
+                            view()
+                                .size(px(20.0))
+                                .rounded_full()
+                                .bg(muted().opacity(0.25))
+                                .items_center()
+                                .justify_center()
+                                .child(text(count).font_family(GEIST).text_xs())
+                        }))
                 }),
-            ],
         )
-        .labels(DataTableLabels {
-            columns: "Customize Columns",
-            ..Default::default()
-        })
-    })
 }
 
+fn compact_documents(selected: Signal<Option<SharedString>>) -> View {
+    let content = DOCUMENT_VIEWS
+        .into_iter()
+        .fold(SelectContent::new(), |content, (id, label, _)| {
+            content.item(SelectItem::new(id, label))
+        });
+    view().flex_1().min_w(px(0.0)).max_w(px(168.0)).child(
+        Select::new(
+            "Document views",
+            SelectTrigger::new(SelectValue::new("Outline")),
+            content,
+        )
+        .value(selected),
+    )
+}
+
+fn document_table(state: Dashboard) -> DataTable<Value> {
+    let count = state.added.get();
+    let extras = (1..=count).rev().map(|number| {
+        serde_json::json!({
+            "header": format!("Untitled section {number}"), "type": "Narrative",
+            "status": "In Process", "target": "0", "limit": "0", "reviewer": "Unassigned"
+        })
+    });
+    let rows = extras.chain(RECORDS.iter().cloned()).collect();
+    DataTable::new(
+        "Dashboard documents",
+        rows,
+        vec![
+            DataTableColumn::new("Header", 152.0, |row: &Value| {
+                text(field(row, "header").to_owned()).text_sm().truncate()
+            })
+            .flexible()
+            .always_visible()
+            .sortable(compare_titles),
+            DataTableColumn::new("Section Type", 135.0, |row: &Value| table_tag(row, "type")),
+            DataTableColumn::new("Status", 124.0, |row: &Value| table_tag(row, "status")),
+            DataTableColumn::new("Target", 65.0, |row: &Value| {
+                text(field(row, "target").to_owned()).text_sm()
+            })
+            .align_end(),
+            DataTableColumn::new("Limit", 65.0, |row: &Value| {
+                text(field(row, "limit").to_owned()).text_sm()
+            })
+            .align_end(),
+            DataTableColumn::new("Reviewer", 156.0, |row: &Value| {
+                text(field(row, "reviewer").to_owned()).text_sm().truncate()
+            }),
+        ],
+    )
+}
 fn field<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get(key).and_then(Value::as_str).unwrap_or_default()
 }

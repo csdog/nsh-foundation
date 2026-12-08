@@ -116,6 +116,16 @@ pub struct DataTable<T> {
     page_size: usize,
     direction: LayoutDirection,
     labels: DataTableLabels,
+    columns_trigger: Option<AnyElement>,
+}
+
+/// The rendered parts of one DataTable. Custom layouts can place the controls
+/// alongside their own toolbar while retaining the same table state.
+pub struct DataTableParts {
+    pub filter: Option<AnyElement>,
+    pub columns: AnyElement,
+    pub table: View,
+    pub pagination: View,
 }
 
 impl<T> DataTable<T> {
@@ -128,6 +138,7 @@ impl<T> DataTable<T> {
             page_size: 10,
             direction: LayoutDirection::Ltr,
             labels: DataTableLabels::default(),
+            columns_trigger: None,
         }
     }
 
@@ -150,10 +161,16 @@ impl<T> DataTable<T> {
         self.labels = labels;
         self
     }
+
+    /// Replace the columns menu trigger while keeping the menu and column state.
+    pub fn columns_trigger(mut self, trigger: impl IntoElement) -> Self {
+        self.columns_trigger = Some(trigger.into_element());
+        self
+    }
 }
 
-impl<T: 'static> IntoElement for DataTable<T> {
-    fn into_element(self) -> AnyElement {
+impl<T: 'static> DataTable<T> {
+    pub fn into_parts(self) -> DataTableParts {
         let Self {
             name,
             rows,
@@ -162,6 +179,7 @@ impl<T: 'static> IntoElement for DataTable<T> {
             page_size,
             direction,
             labels,
+            columns_trigger,
         } = self;
         let rows = Rc::new(rows);
         let columns = Rc::new(columns);
@@ -363,12 +381,13 @@ impl<T: 'static> IntoElement for DataTable<T> {
             .align(Align::End)
             .offset(px(4.0))
             .popup_class("w-44 p-1 rounded-2xl border bg-popover text-popover-foreground shadow-lg")
-            .trigger(
+            .trigger(columns_trigger.unwrap_or_else(|| {
                 Button::new(labels.columns)
                     .variant(ButtonVariant::Outline)
                     .icon_end(text("⌄").accessibility_elements_hidden(true))
-                    .surface(),
-            )
+                    .surface()
+                    .into_element()
+            }))
             .children(
                 columns
                     .iter()
@@ -407,6 +426,99 @@ impl<T: 'static> IntoElement for DataTable<T> {
                     }),
             );
 
+        let filter = filter.map(|(label, _)| {
+            input()
+                .label(label)
+                .placeholder(label)
+                .value(move || query.get())
+                .flex_1()
+                .min_w(px(0.0))
+                .max_w(px(384.0))
+                .h(px(36.0))
+                .px_3()
+                .rounded(px(10.0))
+                .border(px(1.0))
+                .border_color(move || theme().input)
+                .text_color(move || theme().foreground)
+                .on_change(move |value: &str| {
+                    query.set(value.to_owned());
+                    page.set(0);
+                })
+                .into_element()
+        });
+        let table = view()
+            .w_full()
+            .rounded(px(10.0))
+            .border(px(1.0))
+            .border_color(move || theme().border)
+            .overflow_hidden()
+            .test_id("data-table-clip")
+            .child(
+                scroll()
+                    .horizontal()
+                    .w_full()
+                    .test_id("data-table-viewport")
+                    .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+                    .child(
+                        table()
+                            .accessibility_label(name)
+                            .direction(direction)
+                            .w(table_width)
+                            .child(table_header().child(header))
+                            .child(body),
+                    ),
+            );
+        let pagination = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                text(move || {
+                    filtered.with(|all| {
+                        let count =
+                            selected.with(|set| all.iter().filter(|id| set.contains(id)).count());
+                        (labels.selection_count)(count, all.len())
+                    })
+                })
+                .text_sm()
+                .text_color(move || theme().muted_foreground),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(
+                        Button::new(labels.previous)
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Small)
+                            .disabled(move || page.get() == 0)
+                            .on_press(move || page.update(|page| *page = page.saturating_sub(1))),
+                    )
+                    .child(
+                        Button::new(labels.next)
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Small)
+                            .disabled(move || {
+                                (page.get() + 1) * page_size >= filtered.with(Vec::len)
+                            })
+                            .on_press(move || page.update(|page| *page += 1)),
+                    ),
+            );
+        DataTableParts {
+            filter,
+            columns: column_menu.into_element(),
+            table,
+            pagination,
+        }
+    }
+}
+
+impl<T: 'static> IntoElement for DataTable<T> {
+    fn into_element(self) -> AnyElement {
+        let direction = self.direction;
+        let parts = self.into_parts();
         view()
             .w_full()
             .direction(direction)
@@ -417,95 +529,11 @@ impl<T: 'static> IntoElement for DataTable<T> {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(filter.map(|(label, _)| {
-                        input()
-                            .label(label)
-                            .placeholder(label)
-                            .value(move || query.get())
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .max_w(px(384.0))
-                            .h(px(36.0))
-                            .px_3()
-                            .rounded(px(10.0))
-                            .border(px(1.0))
-                            .border_color(move || theme().input)
-                            .text_color(move || theme().foreground)
-                            .on_change(move |value: &str| {
-                                query.set(value.to_owned());
-                                page.set(0);
-                            })
-                    }))
-                    .child(column_menu),
+                    .child(parts.filter)
+                    .child(parts.columns),
             )
-            .child(
-                view()
-                    .w_full()
-                    .rounded(px(10.0))
-                    .border(px(1.0))
-                    .border_color(move || theme().border)
-                    .overflow_hidden()
-                    .test_id("data-table-clip")
-                    .child(
-                        scroll()
-                            .horizontal()
-                            .w_full()
-                            .test_id("data-table-viewport")
-                            .on_layout(move |bounds: &Bounds<Points>| {
-                                width.set(bounds.size.width.0)
-                            })
-                            .child(
-                                table()
-                                    .accessibility_label(name)
-                                    .direction(direction)
-                                    .w(table_width)
-                                    .child(table_header().child(header))
-                                    .child(body),
-                            ),
-                    ),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        text(move || {
-                            filtered.with(|all| {
-                                let count = selected
-                                    .with(|set| all.iter().filter(|id| set.contains(id)).count());
-                                (labels.selection_count)(count, all.len())
-                            })
-                        })
-                        .text_sm()
-                        .text_color(move || theme().muted_foreground),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .child(
-                                Button::new(labels.previous)
-                                    .variant(ButtonVariant::Outline)
-                                    .size(ButtonSize::Small)
-                                    .disabled(move || page.get() == 0)
-                                    .on_press(move || {
-                                        page.update(|page| *page = page.saturating_sub(1))
-                                    }),
-                            )
-                            .child(
-                                Button::new(labels.next)
-                                    .variant(ButtonVariant::Outline)
-                                    .size(ButtonSize::Small)
-                                    .disabled(move || {
-                                        (page.get() + 1) * page_size >= filtered.with(Vec::len)
-                                    })
-                                    .on_press(move || page.update(|page| *page += 1)),
-                            ),
-                    ),
-            )
+            .child(parts.table)
+            .child(parts.pagination)
             .into_element()
     }
 }

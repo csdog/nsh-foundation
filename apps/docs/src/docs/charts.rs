@@ -1041,19 +1041,6 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
             .map(|row| u32::from(row[series]))
             .sum::<u32>()
     });
-    let rows = DAILY_VISITORS
-        .iter()
-        .enumerate()
-        .map(|(index, points)| {
-            let (month, day) = match index {
-                0..30 => ("Apr", index + 1),
-                30..61 => ("May", index - 29),
-                _ => ("Jun", index - 60),
-            };
-            ChartRow::new(format!("{month} {day}, 2024"), points.map(f64::from))
-                .tick(format!("{month} {day}"))
-        })
-        .collect();
     let bar_chart = kind == ChartKind::Bar;
     let series = ChartConfig::new([
         ChartSeries::new("desktop", "Desktop", move || {
@@ -1064,6 +1051,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         }),
     ]);
     let desktop = || window().width.0 >= 640.0;
+    let desktop_chart = computed(desktop);
     let controls = view().style_with(|style| style.flex_row()).children(
         ["Desktop", "Mobile"]
             .into_iter()
@@ -1119,7 +1107,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                         text(format_value(f64::from(totals[index])))
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
-                            .line_height(px(20.0))
+                            .line_height(px(18.0))
                             .style_when(desktop, |style| {
                                 style.text_size(px(30.0)).line_height(px(32.0))
                             }),
@@ -1129,6 +1117,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
     let header = view()
         .style_with(|style| style.border_b(px(1.0)).border_color(theme().border))
         .style_when(desktop, |style| style.flex_row())
+        .style_when(move || !desktop(), |style| style.gap(px(8.0)))
         .child(
             view()
                 .style_with(|style| {
@@ -1141,7 +1130,13 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                         .gap(px(3.0))
                 })
                 .style_when(desktop, |style| style.py(px(0.0)))
-                .child(text(title).text_base().font_weight(FontWeight::SEMIBOLD))
+                .style_when(move || !desktop(), |style| style.gap(px(4.0)))
+                .child(
+                    text(title)
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .style_when(move || !desktop(), |style| style.line_height(px(16.0))),
+                )
                 .child(
                     text("Showing total visitors for the last 3 months")
                         .text_sm()
@@ -1152,23 +1147,51 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
     Card::new()
         .spacing(0.0)
         .content(CardContent::new(
-            view().child(header).child(
-                view()
-                    .style_with(|style| style.px(px(8.0)).py(px(24.0)))
-                    .style_when(desktop, |style| style.px(px(24.0)))
-                    .child(
-                        ChartContainer::new(plot_name, series, rows)
-                            .kind(kind)
-                            .active_series(move || Some(selected.get()))
-                            .height(250.0)
-                            .grid()
-                            .axis(18)
-                            .tooltip(ChartIndicator::Dot),
-                    ),
-            ),
+            view()
+                .style_when(
+                    move || !desktop(),
+                    move |style| {
+                        style
+                            .px(px(1.0))
+                            .pt(px(1.0))
+                            .pb(px(if bar_chart { 1.0 } else { 17.0 }))
+                    },
+                )
+                .child(header)
+                .child(
+                    view()
+                        .style_with(|style| style.px(px(24.0)).py(px(24.0)))
+                        .style_when(move || !desktop(), |style| style.px(px(20.0)).pb(px(4.0)))
+                        .child(dynamic(move || {
+                            let rows = DAILY_VISITORS
+                                .iter()
+                                .enumerate()
+                                .map(|(index, points)| {
+                                    let (month, day) = match index {
+                                        0..30 => ("Apr", index + 1),
+                                        30..61 => ("May", index - 29),
+                                        _ => ("Jun", index - 60),
+                                    };
+                                    ChartRow::new(
+                                        format!("{month} {day}, 2024"),
+                                        points.map(f64::from),
+                                    )
+                                    .tick(format!("{month} {day}"))
+                                })
+                                .collect();
+                            // The compact reference chart reserves 30 of its 250px for the axis.
+                            ChartContainer::new(plot_name, series.clone(), rows)
+                                .kind(kind)
+                                .active_series(move || Some(selected.get()))
+                                .height(if desktop_chart.get() { 250.0 } else { 220.0 })
+                                .grid()
+                                .axis(18)
+                                .tooltip(ChartIndicator::Dot)
+                        })),
+                ),
         ))
         .surface()
-        .min_h(move || px(if desktop() { 424.0 } else { 440.0 }))
+        .style_when(desktop, |style| style.min_h(px(424.0)))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1684,7 +1707,13 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
             .child(center_value.map(|value| view_center(move || format_value(f64::from(value))))),
         None,
     )
-    .min_h(px(431.0))
+    .min_h(|| {
+        px(if window().width.0 >= 768.0 {
+            431.0
+        } else {
+            430.0
+        })
+    })
 }
 
 #[cfg(test)]
