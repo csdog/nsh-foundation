@@ -3,14 +3,15 @@
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
     dialog::{Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger},
+    dropdown_menu::dropdown_menu_separator,
     progress::{Progress, ProgressIndicator, ProgressTrack},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     slider::Slider,
 };
-use nsh_base::{Theme, menu, menu_item};
+use nsh_base::{Theme, menu, menu_item, table, table_body, table_cell, table_row};
 use nsh_core::{
     Hsla,
-    canvas::LineCap,
+    canvas::{LineCap, LineJoin},
     element::{LayoutDirection, announce_for_accessibility, input},
     prelude::*,
 };
@@ -81,7 +82,7 @@ pub(super) struct DashboardState {
     goal_amount: Signal<String>,
     goal: Signal<Option<(String, f64)>>,
     transactions_expanded: Signal<bool>,
-    transaction_detail: Signal<&'static str>,
+    transaction_detail: Signal<String>,
     release_title: Signal<String>,
     release_draft: Signal<String>,
     finance: FinanceState,
@@ -99,7 +100,7 @@ impl DashboardState {
             goal_amount: signal(String::new()),
             goal: signal(None),
             transactions_expanded: signal(false),
-            transaction_detail: signal(""),
+            transaction_detail: signal(String::new()),
             release_title: signal(String::new()),
             release_draft: signal(String::new()),
             finance: FinanceState::new(),
@@ -116,7 +117,7 @@ impl DashboardState {
         self.goal_amount.set(String::new());
         self.goal.set(None);
         self.transactions_expanded.set(false);
-        self.transaction_detail.set("");
+        self.transaction_detail.set(String::new());
         self.release_title.set(String::new());
         self.release_draft.set(String::new());
         self.finance.reset();
@@ -793,137 +794,213 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
 fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let expanded = state.transactions_expanded;
     let detail = state.transaction_detail;
-    let tx = [
-        ("Blue Bottle Coffee", "Food & Drink", "-$6.50"),
-        ("Whole Foods Market", "Groceries", "-$142.30"),
-        ("Stripe Payout", "Income", "+$4,200.00"),
-        ("Uber Technologies", "Transport", "-$24.10"),
-        ("Netflix Subscription", "Entertainment", "-$19.99"),
+    let transactions = [
+        (
+            "Blue Bottle Coffee",
+            "Food & Drink",
+            "Today, 10:24 AM",
+            "-$6.50",
+            "M10 2v2m4-2v2m4-2v2 M6 7h12v4a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z M18 8h2a2 2 0 1 1 0 4h-2 M4 20h16",
+        ),
+        (
+            "Whole Foods Market",
+            "Groceries",
+            "Yesterday",
+            "-$142.30",
+            "M2 3h2l2.4 11h12.2l2-7H5 M8 20h.01M18 20h.01",
+        ),
+        (
+            "Stripe Payout",
+            "Income",
+            "Oct 12",
+            "+$4,200.00",
+            "M4 5h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M21 9h-5a3 3 0 0 0 0 6h5 M16 12h.01",
+        ),
+        (
+            "Uber Technologies",
+            "Transport",
+            "Oct 11",
+            "-$24.10",
+            "M5 17H3v-5l2-2 2-4h10l2 4 2 2v5h-2 M5 17h14 M5 17v2m14-2v2 M5 10h14 M7 14h.01M17 14h.01",
+        ),
+        (
+            "Netflix Subscription",
+            "Entertainment",
+            "Oct 10",
+            "-$19.99",
+            "M4 7h16a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M8 3l4 4 4-4",
+        ),
     ];
-    let header = style.section_header("Recent Transactions", "Your latest account activity.");
+    let border = style.color(style.palette.border);
+    let background = style.color(style.palette.muted);
+    let ink = style.color(style.palette.foreground);
+    let radius = px((style.button_radius.0 - 2.0).max(0.0));
+    let inset = px((style.specimen.padding - 1.0).max(0.0));
+    let body = px(14.0 * style.scale);
+    let line = px(20.0 * style.scale);
+    let scale = style.scale;
+    let tone = style.menu;
+    let direction = style.direction;
+    let rows = transactions.into_iter().enumerate().map(|(index, (name, category, date, amount, icon))| {
+        let action = |label, status| {
+            menu_item()
+                .min_h(px(32.0))
+                .px_2()
+                .rounded(px(8.0))
+                .text_color(tone.foreground)
+                .hover(move |s| s.bg(tone.accent).text_color(tone.accent_foreground))
+                .focus(move |s| s.bg(tone.accent).text_color(tone.accent_foreground))
+                .accessibility_label(label)
+                    .on_select(move || {
+                        let message = format!("{status}: {name}");
+                        announce_for_accessibility(message.clone());
+                        detail.set(message);
+                    })
+                .child(text(label).text_sm())
+        };
+        table_row()
+            .items_center()
+            .min_h(px(if index == 0 || index == 4 { 56.5 } else { 57.0 }))
+            .when(index != 4, |row| row.border_b(px(1.0)).border_color(border))
+            .child(
+                table_cell().w(px(56.0)).flex_shrink_0().px_2().child(
+                    view()
+                        .size(px(40.0))
+                        .rounded(radius)
+                        .bg(background)
+                        .items_center()
+                        .justify_center()
+                        .accessibility_elements_hidden(true)
+                        .child(
+                            canvas(Painter::new().scale(16.0 / 24.0, 16.0 / 24.0)
+                                .stroke_style(ink).line_width(2.0)
+                                .line_cap(LineCap::Round).line_join(LineJoin::Round)
+                                .stroke_svg(icon))
+                                .size(px(16.0)),
+                        ),
+                ),
+            )
+            .child(
+                table_cell().min_w(px(0.0)).flex_1().flex_grow(0.4093).child(
+                    view()
+                        .px_2()
+                        .child(text(name).text_size(body).line_height(line).truncate().font_weight(FontWeight::MEDIUM))
+                        .child(style.muted(category).line_height(line).truncate()),
+                ),
+            )
+            .child(
+                table_cell().min_w(px(0.0)).flex_1().flex_grow(0.3352).child(
+                    view().px_2().child(style.muted(date).line_height(line).truncate()),
+                ),
+            )
+            .child(
+                table_cell().min_w(px(0.0)).flex_1().flex_grow(0.2555).child(
+                    view().px_2().items_end().child(
+                        text(amount)
+                            .text_size(body)
+                            .line_height(line)
+                            .tabular_nums()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(amount.starts_with('+'), |value| value.text_color(rgb(0x00bc7d))),
+                    ),
+                ),
+            )
+            .child(
+                table_cell().w(px(44.0)).flex_shrink_0().px_2().child(
+                    menu()
+                        .direction(direction)
+                        .align(Align::End)
+                        .offset(px(4.0))
+                        .margin(px(8.0))
+                        .popup_class(tone.popup_class())
+                        .popup_starting_class("opacity-0")
+                        .popup_ending_class("opacity-0")
+                        .trigger(
+                            Button::new("")
+                                .icon_start(
+                                    canvas(Painter::new().fill_style(ink)
+                                        .fill_svg("M4 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0m5 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0m5 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0"))
+                                        .size(px(16.0)),
+                                )
+                                .accessibility_label(format!("Actions for {name}"))
+                                .variant(ButtonVariant::Ghost)
+                                .size(ButtonSize::IconSmall)
+                                .style_with(|button| button.size(px(28.0)))
+                                .surface(),
+                        )
+                        .child(action("View details", "Transaction details"))
+                        .child(action("Add note", "Note preview"))
+                        .child(action("Categorize", "Category preview"))
+                        .child(dropdown_menu_separator())
+                        .child(action("Dispute", "Dispute preview")),
+                ),
+            )
+    });
     style
         .card("create-transactions-card")
         .child(
             view()
                 .flex_row()
                 .items_start()
-                .gap_2()
-                .child(header.flex_1().min_w(px(0.0)))
+                .gap_1()
+                .px(inset)
+                .pt(inset)
+                .pb(px(style.specimen.padding))
                 .child(
                     view()
-                        .pt(px(style.specimen.padding))
-                        .pr(px(style.specimen.padding))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
                         .child(
-                            Button::new(move || {
-                                if expanded.get() {
-                                    "View Less"
-                                } else {
-                                    "View All"
-                                }
-                            })
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Small)
-                            .on_press(move || expanded.update(|value| *value = !*value))
-                            .accessibility_state(move || {
-                                AccessibilityState {
-                                    expanded: Some(expanded.get()),
-                                    ..Default::default()
-                                }
-                            }),
+                            style
+                                .title("Recent Transactions")
+                                .line_height(px(22.0 * scale)),
+                        )
+                        .child(
+                            style
+                                .muted("Your latest account activity.")
+                                .line_height(line),
                         ),
+                )
+                .child(
+                    Button::new(move || {
+                        if expanded.get() {
+                            "View Less"
+                        } else {
+                            "View All"
+                        }
+                    })
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Small)
+                    .style_with(move |button| {
+                        button
+                            .h(px(28.0))
+                            .px(px(10.0))
+                            .text_size(px(12.8 * scale))
+                            .rounded(radius)
+                    })
+                    .on_press(move || expanded.update(|value| *value = !*value))
+                    .accessibility_state(move || AccessibilityState {
+                        expanded: Some(expanded.get()),
+                        ..Default::default()
+                    }),
                 ),
         )
         .child(
             view()
-                .px(px(style.specimen.padding))
-                .pb(px(style.specimen.padding))
-                .children(tx.into_iter().map(|(name, category, amount)| {
-                    let border = style.color(style.palette.border);
-                    let muted = style.color(style.palette.muted_foreground);
-                    let background = style.color(style.palette.muted);
-                    let radius = style.button_radius;
-                    let tone = style.menu;
-                    let direction = style.direction;
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .py_2()
-                        .border_b(px(1.0))
-                        .border_color(border)
-                        .child(
-                            view()
-                                .size(px(38.0))
-                                .flex_shrink_0()
-                                .rounded(radius)
-                                .bg(background)
-                                .items_center()
-                                .justify_center()
-                                .accessibility_elements_hidden(true)
-                                .child(text("□").text_sm()),
-                        )
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .child(
-                                    text(name)
-                                        .text_sm()
-                                        .truncate()
-                                        .font_weight(FontWeight::MEDIUM),
-                                )
-                                .child(text(category).text_sm().text_color(muted).truncate()),
-                        )
-                        .child(
-                            text(amount)
-                                .text_sm()
-                                .tabular_nums()
-                                .font_weight(FontWeight::SEMIBOLD),
-                        )
-                        .child(
-                            menu()
-                                .direction(direction)
-                                .align(Align::End)
-                                .offset(px(4.0))
-                                .margin(px(8.0))
-                                .popup_class(tone.popup_class())
-                                .popup_starting_class("opacity-0")
-                                .popup_ending_class("opacity-0")
-                                .trigger(
-                                    Button::new("…")
-                                        .accessibility_label(format!("Actions for {name}"))
-                                        .variant(ButtonVariant::Ghost)
-                                        .size(ButtonSize::IconSmall)
-                                        .surface(),
-                                )
-                                .child(
-                                    menu_item()
-                                        .min_h(px(32.0))
-                                        .px_2()
-                                        .rounded(px(8.0))
-                                        .text_color(tone.foreground)
-                                        .hover(move |s| {
-                                            s.bg(tone.accent).text_color(tone.accent_foreground)
-                                        })
-                                        .focus(move |s| {
-                                            s.bg(tone.accent).text_color(tone.accent_foreground)
-                                        })
-                                        .accessibility_label("View details")
-                                        .on_select(move || detail.set(name))
-                                        .child(text("View details").text_sm()),
-                                ),
-                        )
-                }))
+                .px(inset)
+                .pb(inset)
+                .child(
+                    table()
+                        .accessibility_label(Some(SharedString::from("Recent transactions")))
+                        .child(table_body().children(rows)),
+                )
                 .child(when(expanded, || {
                     text("Showing all 5 transactions").text_sm().pt_2()
                 }))
                 .child(when(
-                    move || !detail.get().is_empty(),
-                    move || {
-                        text(move || format!("Transaction details: {}", detail.get()))
-                            .text_sm()
-                            .pt_2()
-                    },
+                    move || detail.with(|value| !value.is_empty()),
+                    move || text(move || detail.get()).text_sm().pt_2(),
                 )),
         )
 }
@@ -1007,25 +1084,82 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
 
 fn claimable_balance(style: &DashboardStyle<'_>) -> View {
     let border = style.color(style.palette.border);
-    style.card("create-balance-card")
+    let wash = style.color(style.palette.muted).opacity(0.5);
+    let padding = px(style.specimen.padding);
+    let inset = px((padding.0 - 1.0).max(0.0));
+    let size = px(14.0 * style.scale);
+    let line = px(20.0 * style.scale);
+    let pair = |label, amount, weight| {
+        view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(style.muted(label).text_size(size).line_height(line))
+            .child(
+                text(amount)
+                    .text_size(size)
+                    .line_height(line)
+                    .font_weight(weight)
+                    .tabular_nums(),
+            )
+    };
+    style
+        .card("create-balance-card")
         .child(
-            view().p(px(style.specimen.padding)).items_start().gap_2()
-                .child(style.muted("Claimable Balance"))
-                .child(text("$0.00").font_family(style.heading.to_owned()).text_size(px(48.0 * style.scale))
-                    .font_weight(FontWeight::MEDIUM).tabular_nums())
-                .child(view().flex_row().items_center().gap_1().px_2().py(px(1.0)).rounded_full().border(px(1.0))
-                    .border_color(border).child(view().size(px(8.0)).rounded_full().bg(rgb(0xeab308)))
-                    .child(text("Pending Setup").text_xs())),
+            view()
+                .px(inset)
+                .pt(inset)
+                .pb(padding)
+                .items_start()
+                .gap_1()
+                .child(style.muted("Claimable Balance").line_height(line))
+                .child(
+                    text("$0.00")
+                        .font_family(style.heading.to_owned())
+                        .text_size(px(48.0 * style.scale))
+                        .line_height(px(66.0 * style.scale))
+                        .font_weight(FontWeight::MEDIUM)
+                        .tabular_nums(),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py(px(1.0))
+                        .rounded_full()
+                        .border(px(1.0))
+                        .border_color(border)
+                        .child(view().size(px(8.0)).rounded_full().bg(rgb(0xf0b100)))
+                        .child(
+                            text("Pending Setup")
+                                .text_size(px(12.0 * style.scale))
+                                .line_height(px(16.0 * style.scale))
+                                .font_weight(FontWeight::MEDIUM),
+                        ),
+                ),
         )
         .child(
-            view().px(px(style.specimen.padding)).pb(px(style.specimen.padding))
-                .child(view().gap_3().p_3().rounded(style.card_radius).bg(style.color(style.palette.muted))
-                    .child(style.pair("Net Royalties", "$0.00"))
-                    .child(style.pair("Processing Fee", "-$0.00"))
+            view().px(inset).pb(padding).child(
+                view()
+                    .gap_3()
+                    .px(px(13.0))
+                    .py(px(11.0))
+                    .rounded(style.button_radius)
+                    .bg(wash)
+                    .child(pair("Net Royalties", "$0.00", FontWeight::MEDIUM))
+                    .child(pair("Processing Fee", "-$0.00", FontWeight::MEDIUM))
                     .child(view().w_full().h(px(1.0)).bg(border))
-                    .child(style.pair("Total Ready to Claim", "$0.00 USD"))),
+                    .child(pair("Total Ready to Claim", "$0.00 USD", FontWeight::SEMIBOLD)),
+            ),
         )
-        .child(style.footer().child(style.muted(
-            "Once your bank is connected, balances over $10.00 are automatically eligible for monthly distribution on the 15th of each month.",
-        )))
+        .child(
+            style.footer().px(inset).pb(inset).bg(wash).child(
+                style.muted(
+                    "Once your bank is connected, balances over $10.00 are automatically eligible for monthly distribution on the 15th of each month.",
+                ).line_height(line),
+            ),
+        )
 }

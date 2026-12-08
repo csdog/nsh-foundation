@@ -12,7 +12,8 @@ use components::{
 };
 use nsh_base::plot::{Curve, Scale, area as area_mark, plot};
 use nsh_core::{
-    LiveRegion,
+    BlendMode, LiveRegion, SvgPaint,
+    canvas::{LineCap, LineJoin},
     element::{ClipboardWrite, RowAccessor, Rows, StyleRefinement, pick_files, set_clipboard},
     file_dialog::FileFilter,
     picker::{FilePickRequest, PickedFile},
@@ -42,6 +43,8 @@ struct ShippingDraft {
     country: Signal<Option<SharedString>>,
     is_default: Signal<bool>,
 }
+
+const INVITE_EMAILS: [&str; 3] = ["alex@example.com", "sam@example.com", ""];
 
 #[derive(Clone, Copy)]
 struct InviteDraft {
@@ -86,7 +89,7 @@ impl Drafts {
                 is_default: signal(true),
             },
             invite: InviteDraft {
-                emails: std::array::from_fn(|_| signal(String::new())),
+                emails: INVITE_EMAILS.map(|email| signal(email.to_owned())),
                 roles: std::array::from_fn(|_| signal(None)),
                 added: signal(false),
             },
@@ -123,11 +126,11 @@ impl Drafts {
             self.feedback.text,
             self.profile.name,
             self.profile.bio,
-        ]
-        .into_iter()
-        .chain(self.invite.emails)
-        {
+        ] {
             value.set(String::new());
+        }
+        for (value, email) in self.invite.emails.into_iter().zip(INVITE_EMAILS) {
+            value.set(email.to_owned());
         }
         for selected in [
             self.shipping.state,
@@ -692,38 +695,78 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
         )
 }
 
+fn line_icon(path: &'static str) -> CanvasView {
+    canvas(
+        Painter::new()
+            .stroke_style_from_view(SvgPaint::CurrentColor)
+            .line_width(1.4)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .stroke_svg(path),
+    )
+    .size(px(16.0))
+    .flex_shrink_0()
+    .accessibility_elements_hidden(true)
+}
+
 pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
     frame(style, "create-observability-card", if compact { 407.0 } else { 398.0 })
-        .child(observability_image(style, compact))
-        .child(body(style).gap_1()
-            .child(title(style, "Observability Plus is replacing Monitoring",
-                "Switch to the improved way to explore your data, with natural language. Monitoring will no longer be available on the Pro plan in November, 2025"))
-            .child(status(message)))
-        .child(footer(style)
-            .child(action(style, "Create Query +", message, "Query preview opened."))
-            .child(Badge::new("Warning").variant(BadgeVariant::Secondary)))
+        .child(observability_image(style))
+        .child(
+            body(style)
+                .gap_1()
+                .child(
+                    style
+                        .heading("Observability Plus is replacing Monitoring", 16.0)
+                        .line_height(px(22.0 * style.scale)),
+                )
+                .child(
+                    style
+                        .muted("Switch to the improved way to explore your data, with natural language. Monitoring will no longer be available on the Pro plan in November, 2025")
+                        .line_height(px(20.0 * style.scale)),
+                )
+                .child(status(message)),
+        )
+        .child(
+            footer(style)
+                .child(
+                    style
+                        .button("Create Query", ButtonVariant::Default)
+                        .icon_end(line_icon("M8 3v10M3 8h10"))
+                        .on_press(move || message.set("Query preview opened.")),
+                )
+                .child(Badge::new("Warning").variant(BadgeVariant::Secondary)),
+        )
 }
 
-fn observability_image(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+fn observability_image(style: &ShowcaseStyle<'_>) -> View {
     // Photo by mymind. Source: https://images.unsplash.com/photo-1604076850742-4c7221f3101b
     // License: https://unsplash.com/license. Bundled in preview size and grayscale.
     view()
         .relative()
         .w_full()
-        .h(px(if compact { 182.0 } else { 215.0 }))
+        .aspect_ratio(16.0 / 9.0)
+        .flex_shrink_0()
         .child(
             image(asset!("create-observability.jpg"))
-                .label("Abstract photograph by mymind")
+                .label("Photo by mymind on Unsplash")
                 .w_full()
                 .h_full()
-                .object_fit(ResizeMode::Cover),
+                .object_fit(ResizeMode::Cover)
+                // Match the source photo's 60% luminance using the prepared grayscale asset.
+                .contrast(1.18)
+                .brightness(1.01),
         )
         .child(
             view()
                 .absolute()
                 .inset_0()
-                .bg(style.color(style.palette.primary).opacity(0.05)),
+                .bg(style.color(style.palette.primary))
+                .opacity(0.5)
+                .mix_blend_mode(BlendMode::Color)
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true),
         )
 }
 
@@ -867,8 +910,9 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let draft = drafts.invite;
     let message = signal("");
-    let placeholder = "https://app.co/invite/x8f2k";
-    let reviewer = |index: usize, name, role| {
+    const INVITE_URL: &str = "https://app.co/invite/x8f2k";
+    let invite_link = element_ref();
+    let reviewer = |index: usize, role| {
         let email = draft.emails[index];
         view()
             .flex_row()
@@ -877,18 +921,19 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
             .child(
                 input()
                     .label("Email address")
-                    .placeholder(name)
+                    .keyboard_type(KeyboardType::Email)
+                    .placeholder(if index == 2 { "name@example.com" } else { "" })
                     .value(email)
                     .on_change(move |value: &str| email.set(value.to_owned()))
                     .flex_1()
                     .min_w(px(0.0))
                     .style_with(style.input_style()),
             )
-            .child(view().w(px(92.0)).flex_shrink_0().child(select(
+            .child(view().w(px(96.0)).flex_shrink_0().child(select(
                 style,
                 "Invite role",
                 role,
-                &["Editor", "Viewer"],
+                &["Admin", "Editor", "Viewer"],
                 draft.roles[index],
             )))
     };
@@ -899,15 +944,29 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
             body(style)
                 .when(nova, |body| body.pb(px(style.specimen.padding - 1.0)))
                 .gap_3()
-                .child(title(style, "Invite Team", "Add members to your workspace"))
-                .child(reviewer(0, "alex@example.com", "Editor"))
-                .child(reviewer(1, "sam@example.com", "Viewer"))
                 .child(
-                    reviewer(2, "name@example.com", "Viewer")
+                    view()
+                        .gap_1()
+                        .child(
+                            style
+                                .heading("Invite Team", 16.0)
+                                .line_height(px(22.0 * style.scale)),
+                        )
+                        .child(
+                            style
+                                .muted("Add members to your workspace")
+                                .line_height(px(20.0 * style.scale)),
+                        ),
+                )
+                .child(reviewer(0, "Editor"))
+                .child(reviewer(1, "Viewer"))
+                .child(
+                    reviewer(2, "Viewer")
                         .style_when(move || !draft.added.get(), |style| style.hidden()),
                 )
                 .child(
-                    outline_button(style, "+  Add another")
+                    outline_button(style, "Add another")
+                        .icon_start(line_icon("M8 3v10M3 8h10"))
                         .on_press(move || draft.added.set(true))
                         .w_full(),
                 )
@@ -915,20 +974,40 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                 .child(
                     view()
                         .gap_2()
-                        .child(label(style, "Or share invite link").font_weight(FontWeight::MEDIUM))
+                        .child(
+                            Label::render(
+                                label(style, "Or share invite link")
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .line_height(px(14.0 * style.scale)),
+                            )
+                            .for_control(invite_link.clone()),
+                        )
                         .child(
                             outline(style)
+                                .h(px(32.0))
                                 .flex_row()
                                 .items_center()
-                                .justify_between()
-                                .px_2()
-                                .child(label(style, placeholder).truncate())
+                                .style_with(style.input_style())
                                 .child(
-                                    style
-                                        .button("▢", ButtonVariant::Ghost)
-                                        .accessibility_label("Copy invite link")
+                                    input()
+                                        .label("Or share invite link")
+                                        .element_ref(&invite_link)
+                                        .value(INVITE_URL)
+                                        .readonly(true)
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .h_full()
+                                        .style_with(|input| {
+                                            input.border(px(0.0)).bg(AdaptiveColor::TRANSPARENT)
+                                        }),
+                                )
+                                .child(
+                                    Button::new("Copy invite link")
+                                        .variant(ButtonVariant::Ghost)
+                                        .size(ButtonSize::IconExtraSmall)
+                                        .icon_start(line_icon("M6 5h7v9H6z M3 11V2h7"))
                                         .on_press(move || {
-                                            copy_text(placeholder, message, "Invite link copied.");
+                                            copy_text(INVITE_URL, message, "Invite link copied.");
                                         }),
                                 ),
                         ),

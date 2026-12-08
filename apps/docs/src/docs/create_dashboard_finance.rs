@@ -252,14 +252,69 @@ impl Finance<'_, '_> {
         } else {
             hsla(0.0, 0.0, 0.0, 0.0)
         };
-        input()
+        let ring = style.color(style.palette.ring);
+        nsh_core::element::input()
             .label(label)
             .value(value)
+            .w_full()
+            .min_w(px(0.0))
+            .px(px(10.0))
             .h(px(style.specimen.button_height))
             .rounded(style.button_radius)
+            .border(px(1.0))
             .border_color(border)
             .bg(fill)
+            .text_color(style.color(style.palette.foreground))
+            .placeholder_color(style.color(style.palette.muted_foreground))
+            .text_size(|| px(if window().width.0 < 768.0 { 16.0 } else { 14.0 }))
+            .when(
+                style.direction == nsh_core::element::LayoutDirection::Rtl,
+                |field| field.text_right(),
+            )
+            .focus_visible(move |s| {
+                s.border_color(ring)
+                    .ring(px(3.0))
+                    .ring_color(ring.opacity(0.3))
+            })
             .on_change(move |text: &str| value.set(text.to_owned()))
+    }
+
+    fn input_group(&self, icon: impl IntoElement, field: Input, gap: f32) -> View {
+        let style = self.0;
+        let border = style.color(style.palette.input);
+        let ring = style.color(style.palette.ring);
+        let transparent = hsla(0.0, 0.0, 0.0, 0.0);
+        let fill = if style.dark {
+            border.opacity(0.3)
+        } else {
+            transparent
+        };
+        view()
+            .h(px(style.specimen.button_height))
+            .min_w(px(0.0))
+            .flex_row()
+            .items_center()
+            .pl(px(8.0))
+            .pr(px(9.0))
+            .gap(px(gap))
+            .rounded(style.button_radius)
+            .border(px(1.0))
+            .border_color(border)
+            .bg(fill)
+            .focus_within(move |s| {
+                s.border_color(ring)
+                    .ring(px(3.0))
+                    .ring_color(ring.opacity(0.3))
+            })
+            .child(icon)
+            .child(
+                field
+                    .border(px(0.0))
+                    .bg(transparent)
+                    .px(px(0.0))
+                    .flex_1()
+                    .focus_visible(|s| s.ring(px(0.0))),
+            )
     }
 
     fn picker(
@@ -1468,9 +1523,9 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn release_catalog(&self) -> View {
+        let style = self.0;
         let search = self.1.catalog_query;
         let selection = self.1.catalog_category;
-        let highlight = self.0.color(self.0.palette.secondary);
         let data = [
             (
                 "VOO",
@@ -1501,39 +1556,82 @@ impl Finance<'_, '_> {
                 "$15,136.59",
             ),
         ];
-        let fill = self.0.color(self.0.palette.muted);
-        let radius = self.0.button_radius;
+        let fill = style.color(style.palette.muted);
+        let muted = style.color(style.palette.muted_foreground);
+        let radius = style.button_radius;
+        let border = style.color(style.palette.border);
+        let ring = style.color(style.palette.ring);
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let height = px(style.specimen.button_height);
+        let scale = style.scale;
+        let title_size = px(style.specimen.body_size * scale);
+        let caption_size = px(12.0 * scale);
+
         self.shell("create-release-catalog-card", 408.0, 408.0)
-            .p(px(self.0.specimen.padding))
-            .gap_3()
+            .p(inset)
+            .gap(padding)
             .child(
                 view()
                     .flex_row()
                     .items_center()
-                    .gap_1()
+                    .justify_between()
+                    .gap_3()
                     .child(
-                        input()
-                            .label("Search holdings or tickers")
-                            .placeholder("Search holdings or tickers...")
-                            .value(search)
-                            .flex_1()
-                            .rounded(radius)
-                            .on_change(move |value: &str| search.set(value.to_owned())),
+                        self.input_group(
+                            Self::line_icon(
+                                "M20 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0z M21 21l-4.3-4.3",
+                                16.0,
+                            )
+                            .text_color(muted),
+                            self.outlined_input("Search holdings or tickers", search)
+                                .placeholder("Search holdings or tickers..."),
+                            0.0,
+                        )
+                        .max_w(px(384.0))
+                        .flex_1(),
                     )
-                    .children(["Stocks", "ETFs", "REITs"].into_iter().map(|name| {
-                        self.outline(name)
-                            .size(ButtonSize::Small)
-                            .on_press(move || selection.set(name))
-                            .style_when(move || selection.get() == name, |s| s.bg(highlight))
-                            .accessibility_state(move || AccessibilityState {
-                                selected: selection.get() == name,
-                                ..Default::default()
-                            })
-                    })),
+                    .child(
+                        view().flex_row().gap_1().children(
+                            [("Stocks", 67.58), ("ETFs", 55.38), ("REITs", 58.98)]
+                                .into_iter()
+                                .map(|(name, width)| {
+                                    let selected = move || selection.get() == name;
+                                    view()
+                                        .role(AccessibilityRole::Button)
+                                        .label(name)
+                                        .focusable(true)
+                                        .accessibility_state(move || AccessibilityState {
+                                            pressed: Some(if selected() {
+                                                CheckboxState::True
+                                            } else {
+                                                CheckboxState::False
+                                            }),
+                                            ..Default::default()
+                                        })
+                                        .on_press(move || selection.set(name))
+                                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                                        .flex_shrink_0()
+                                        .w(px(width))
+                                        .h(height)
+                                        .rounded(radius)
+                                        .border(px(1.0))
+                                        .border_color(border)
+                                        .items_center()
+                                        .justify_center()
+                                        .style_when(selected, move |s| s.bg(fill))
+                                        .child(
+                                            text(name)
+                                                .text_size(title_size)
+                                                .font_weight(FontWeight::MEDIUM),
+                                        )
+                                }),
+                        ),
+                    ),
             )
             .child(dynamic(move || {
                 let query = search.get().to_lowercase();
-                view().gap_2().children(
+                view().gap(padding).children(
                     data.into_iter()
                         .filter(|(code, name, _, _, _)| {
                             code.to_lowercase().contains(&query)
@@ -1541,36 +1639,87 @@ impl Finance<'_, '_> {
                         })
                         .map(|(code, name, class, shares, amount)| {
                             view()
-                                .min_h(px(69.0))
+                                .min_h(px(70.0))
                                 .flex_row()
                                 .items_center()
-                                .gap_3()
-                                .p_2()
+                                .gap(px(10.0))
+                                .px(px(13.0))
+                                .py(px(11.0))
                                 .rounded(radius)
-                                .bg(fill)
+                                .bg(fill.opacity(0.5))
                                 .child(
                                     view()
                                         .size(px(48.0))
-                                        .rounded(radius)
+                                        .flex_shrink_0()
+                                        .rounded(px((radius.0 - 2.0).max(0.0)))
+                                        .border(px(1.0))
+                                        .border_color(border)
                                         .items_center()
                                         .justify_center()
                                         .child(
-                                            text(code).text_sm().font_weight(FontWeight::SEMIBOLD),
+                                            text(code)
+                                                .text_size(title_size)
+                                                .font_weight(FontWeight::SEMIBOLD),
                                         ),
                                 )
                                 .child(
                                     view()
                                         .flex_1()
                                         .min_w(px(0.0))
-                                        .child(text(name).text_sm().font_weight(FontWeight::MEDIUM))
-                                        .child(text(shares).text_xs()),
+                                        .gap_1()
+                                        .child(
+                                            text(name)
+                                                .text_size(title_size)
+                                                .line_height(px(19.25 * scale))
+                                                .font_weight(FontWeight::MEDIUM),
+                                        )
+                                        .child(
+                                            text(shares)
+                                                .text_size(caption_size)
+                                                .line_height(px(18.0 * scale))
+                                                .letter_spacing(px(0.6))
+                                                .text_color(muted),
+                                        ),
                                 )
-                                .child(Badge::new(class).variant(BadgeVariant::Outline))
                                 .child(
                                     view()
-                                        .items_end()
-                                        .child(text("VALUE").text_xs())
-                                        .child(text(amount).text_sm().tabular_nums()),
+                                        .flex_row()
+                                        .flex_shrink_0()
+                                        .items_center()
+                                        .gap_6()
+                                        .child(
+                                            view()
+                                                .h(px(20.0))
+                                                .px_2()
+                                                .rounded_full()
+                                                .border(px(1.0))
+                                                .border_color(border)
+                                                .justify_center()
+                                                .child(
+                                                    text(class)
+                                                        .text_size(caption_size)
+                                                        .font_weight(FontWeight::MEDIUM),
+                                                ),
+                                        )
+                                        .child(
+                                            view()
+                                                .items_end()
+                                                .gap(px(2.0))
+                                                .child(
+                                                    text("VALUE")
+                                                        .text_size(caption_size)
+                                                        .line_height(px(16.0))
+                                                        .letter_spacing(px(0.6))
+                                                        .text_color(muted),
+                                                )
+                                                .child(
+                                                    text(amount)
+                                                        .text_size(title_size)
+                                                        .line_height(px(20.0))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .tabular_nums(),
+                                                ),
+                                        ),
                                 )
                         }),
                 )
@@ -1857,46 +2006,189 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn transfer_funds(&self) -> View {
-        let from = self.1.from_account;
-        let to = self.1.to_account;
-        self.panel(
-            "create-transfer-funds-card",
-            (533.0, 533.0),
-            "Transfer Funds",
-            "Move funds between your linked accounts.",
-        )
-        .child(
-            self.body()
-                .flex_1()
-                .justify_between()
-                .child(self.field("Transfer Amount", self.1.transfer_amount, "$0.00"))
-                .child(self.picker(
-                    "From Account",
-                    from,
-                    &[
-                        ("checking", "Checking (...4829)"),
-                        ("brokerage", "Brokerage (...2841)"),
-                    ],
-                ))
-                .child(self.picker(
-                    "To Account",
-                    to,
-                    &[
-                        ("savings", "Savings (...1024)"),
-                        ("brokerage", "Brokerage (...2841)"),
-                    ],
-                ))
+        const FROM: &[(&str, &str)] = &[
+            ("checking", "Main Checking (··8402) — $12,450.00"),
+            ("brokerage", "Business (··7731) — $8,920.00"),
+        ];
+        const TO: &[(&str, &str)] = &[
+            ("savings", "High Yield Savings (··1192) — $42,100.00"),
+            ("brokerage", "Investment (··3349) — $18,200.00"),
+        ];
+        let style = self.0;
+        let closed = signal(false);
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let body_size = px(style.specimen.body_size * scale);
+        let line = px(20.0 * scale);
+        let border = style.color(style.palette.input);
+        let ring = style.color(style.palette.ring);
+        let muted = style.color(style.palette.muted_foreground);
+        let muted_surface = style.color(style.palette.muted);
+        let fill = if style.dark {
+            border.opacity(0.3)
+        } else {
+            hsla(0.0, 0.0, 0.0, 0.0)
+        };
+        let radius = style.button_radius;
+        let height = px(style.specimen.button_height);
+        let label = |value| {
+            text(value)
+                .text_size(body_size)
+                .line_height(px(14.0 * scale))
+                .font_weight(FontWeight::MEDIUM)
+        };
+        let account = |title: &'static str,
+                       selected: Signal<Option<SharedString>>,
+                       choices: &'static [(&'static str, &'static str)]| {
+            let trigger = view()
+                .h(height)
+                .px(px(10.0))
+                .items_center()
+                .flex_row()
+                .gap(px(14.0))
+                .border(px(1.0))
+                .border_color(border)
+                .rounded(radius)
+                .bg(fill)
+                .focus_visible(move |s| {
+                    s.border_color(ring)
+                        .ring(px(3.0))
+                        .ring_color(ring.opacity(0.3))
+                })
                 .child(
-                    self.tile()
-                        .p_3()
-                        .gap_2()
-                        .child(self.0.pair("Estimated arrival", "1–2 business days"))
-                        .child(self.0.pair("Processing fee", "$0.00"))
-                        .child(self.line())
-                        .child(self.0.pair("Total transfer", "$1,200.00")),
+                    text(move || {
+                        selected.with(|selected| {
+                            choices
+                                .iter()
+                                .find(|&&(key, _)| selected.as_deref() == Some(key))
+                                .map_or(title, |&(_, value)| value)
+                        })
+                    })
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .text_size(body_size)
+                    .line_height(line)
+                    .truncate(),
                 )
-                .child(self.action("Confirm Transfer", "Transfer preview confirmed")),
-        )
+                .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
+            let options = choices.iter().fold(
+                SelectContent::new()
+                    .classes(style.menu.popup_class(), style.menu.select_row_class()),
+                |options, &(key, value)| options.item(SelectItem::new(key, value)),
+            );
+            view().gap_2().child(label(title)).child(
+                Select::new(
+                    title,
+                    SelectTrigger::new(SelectValue::new(title)).surface(trigger),
+                    options,
+                )
+                .value(selected),
+            )
+        };
+        let summary = |name, value, total| {
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(if total {
+                    label(name).line_height(line)
+                } else {
+                    style.muted(name).line_height(line)
+                })
+                .child(
+                    text(value)
+                        .text_size(body_size)
+                        .line_height(line)
+                        .tabular_nums()
+                        .font_weight(if total {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        }),
+                )
+        };
+
+        self.shell("create-transfer-funds-card", 533.0, 533.0)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
+                    .flex_row()
+                    .items_start()
+                    .gap_1()
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(style.title("Transfer Funds").line_height(px(22.0 * scale)))
+                            .child(
+                                style
+                                    .muted("Move money between your connected accounts.")
+                                    .line_height(line),
+                            ),
+                    )
+                    .child(
+                        Button::new("Close transfer funds")
+                            .accessibility_label("Close transfer funds")
+                            .size(ButtonSize::IconSmall)
+                            .variant(ButtonVariant::Ghost)
+                            .style_with(move |s| {
+                                s.size(px(28.0))
+                                    .rounded(px((radius.0 - 2.0).max(0.0)))
+                                    .bg(muted_surface)
+                            })
+                            .icon_start(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0))
+                            .on_press(move || closed.set(true)),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .pb(padding)
+                    .gap(px(20.0))
+                    .child(
+                        view().gap_2().child(label("Amount to Transfer")).child(
+                            self.input_group(
+                                style.muted("$").line_height(line),
+                                self.outlined_input("Amount to Transfer", self.1.transfer_amount)
+                                    .placeholder("0.00"),
+                                1.0,
+                            ),
+                        ),
+                    )
+                    .child(account("From Account", self.1.from_account, FROM))
+                    .child(account("To Account", self.1.to_account, TO))
+                    .child(
+                        self.tile()
+                            .px(px(13.0))
+                            .py(px(11.0))
+                            .gap_3()
+                            .bg(muted_surface.opacity(0.5))
+                            .child(summary("Estimated arrival", "Today, Apr 14", false))
+                            .child(self.line())
+                            .child(summary("Transaction fee", "$0.00", false))
+                            .child(self.line())
+                            .child(summary("Total amount", "$1,200.00", true)),
+                    ),
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .gap_2()
+                    .bg(muted_surface.opacity(0.5))
+                    .child(self.action("Confirm Transfer", "Transfer preview confirmed"))
+                    .child(when(closed, || {
+                        text("This preview keeps the transfer form open.")
+                            .text_xs()
+                            .accessibility_live_region(|| LiveRegion::Polite)
+                    })),
+            )
     }
 
     pub(super) fn cover_art(&self) -> View {
@@ -2491,17 +2783,7 @@ impl Finance<'_, '_> {
                         .line_height(px(14.0 * style.scale))
                         .font_weight(FontWeight::MEDIUM),
                 )
-                .child(
-                    input()
-                        .label(label)
-                        .placeholder(placeholder)
-                        .value(value)
-                        .rounded(style.button_radius)
-                        .h(px(style.specimen.button_height))
-                        .border_color(outline)
-                        .bg(fill)
-                        .on_change(move |text: &str| value.set(text.to_owned())),
-                )
+                .child(self.outlined_input(label, value).placeholder(placeholder))
         };
 
         self.shell("create-new-milestone-card", 347.0, 347.0)
