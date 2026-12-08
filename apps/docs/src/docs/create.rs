@@ -637,6 +637,10 @@ pub(super) fn page() -> View {
                 .flex_shrink_0()
                 .border_t(px(1.0))
                 .border_color(create_dock_rule())
+                .style_when(
+                    || !create_is_compact(),
+                    |bar| bar.border_color(create_dock_footer_rule()),
+                )
                 .style_when(create_is_compact, |bar| bar.flex_row().items_center())
                 .child(
                     view()
@@ -669,7 +673,11 @@ pub(super) fn page() -> View {
                         .style_when(create_is_compact, |style| style.pl(px(8.0)))
                         .style_when(
                             || !create_is_compact(),
-                            |style| style.border_t(px(1.0)).border_color(create_dock_rule()),
+                            |style| {
+                                style
+                                    .border_t(px(1.0))
+                                    .border_color(create_dock_footer_rule())
+                            },
                         )
                         .child(DialogTrigger::render(export, create_export_trigger())),
                 ),
@@ -886,6 +894,10 @@ fn create_dock_rule() -> AdaptiveColor {
     AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x2c2c2c))
 }
 
+fn create_dock_footer_rule() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x343434))
+}
+
 fn create_design_background() -> AdaptiveColor {
     AdaptiveColor::new(rgb(0x2e2e2e), rgb(0x161616))
 }
@@ -902,6 +914,10 @@ fn create_dock_button_style(
         .rounded(px(10.0))
         .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
         .border_color(AdaptiveColor::new(rgb(0x474747), rgb(0x3f3f3f)))
+        .style_when(
+            || !create_is_compact(),
+            |button| button.border_color(AdaptiveColor::new(rgb(0x494949), rgb(0x3f3f3f))),
+        )
         .text_color(rgb(0xf5f5f5))
 }
 
@@ -950,13 +966,22 @@ fn create_export_trigger() -> View {
         .focusable(true)
         .label("Get code")
         .flex_shrink_0()
-        .h(|| px(if create_is_compact() { 40.0 } else { 30.0 }))
+        .h(|| px(if create_is_compact() { 40.0 } else { 32.0 }))
         .px(px(8.0))
         .items_center()
         .justify_center()
         .bg(rgb(0xe5e5e5))
         .text_color(rgb(0x171717))
         .rounded(px(10.0))
+        .style_when(
+            || !create_is_compact(),
+            |button| {
+                button
+                    .rounded(px(11.0))
+                    .border(px(1.0))
+                    .border_color(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
+            },
+        )
         .hover(|style| style.bg(rgb(0xd4d4d4)))
         .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
         .child(

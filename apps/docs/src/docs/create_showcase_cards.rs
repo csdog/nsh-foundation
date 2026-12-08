@@ -521,8 +521,33 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let radius = px((style.button_radius.0 - 2.0).max(0.0));
     let small_height = px((style.specimen.button_height - 4.0).max(24.0));
     let small_text = px(style.specimen.button_size * scale * (12.8 / 14.0));
+    let primary = style.color(style.palette.primary);
+    let on_primary = style.color(style.palette.primary_foreground);
     let tone = style.menu;
     let border = style.color(style.palette.border);
+    let create_codespace = button()
+        .accessibility_label("Create Codespace")
+        .size(ButtonSize::Small)
+        .style_with(move |button| {
+            button
+                .h(small_height)
+                .rounded(radius)
+                .px(px(10.0 * scale))
+                .bg(primary)
+                .border_color(card)
+        })
+        .child(
+            label(style, "Create Codespace")
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(small_text)
+                .line_height(px(18.2857 * scale))
+                .text_color(on_primary),
+        );
+    let create_codespace = if style.pointer {
+        create_codespace.pointer_cursor()
+    } else {
+        create_codespace
+    };
     let divider = || {
         view()
             .self_stretch()
@@ -598,7 +623,12 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         .flex_1()
                         .min_w(px(0.0))
                         .gap_1()
-                        .child(label(style, "Codespaces").font_weight(FontWeight::MEDIUM).line_height(px(19.25 * scale)))
+                        .child(
+                            label(style, "Codespaces")
+                                .font_weight(FontWeight::MEDIUM)
+                                .line_height(px(19.25 * scale))
+                                .when(compact, |title| title.translate_y(px(scale))),
+                        )
                         .child(style.muted("Your workspaces in the cloud").line_height(px(21.0 * scale))),
                 )
                 .child(
@@ -658,9 +688,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         .items_center()
                         .gap(px(10.0))
                         .child(
-                            style.button("Create Codespace", ButtonVariant::Default)
-                                .size(ButtonSize::Small)
-                                .style_with(move |button| button.h(small_height).rounded(radius).text_size(small_text))
+                            create_codespace
                                 .on_press(move || status_message.set("Codespace preview created.")),
                         )
                         .child(
@@ -674,6 +702,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                     style.muted("Learn more about codespaces")
                                         .text_size(px(12.0 * scale))
                                         .line_height(px(16.0 * scale))
+                                        .translate_y(px(-scale))
                                         .underline()
                                         .underline_offset(px(4.0)),
                                 ),

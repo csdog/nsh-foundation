@@ -3947,6 +3947,7 @@ impl Finance<'_, '_> {
 
     pub(super) fn social_links(&self) -> View {
         let style = self.0;
+        let desktop = dashboard_desktop();
         let saved = signal(false);
         let state = self.1;
         let padding = px(style.specimen.padding);
@@ -3958,6 +3959,16 @@ impl Finance<'_, '_> {
         let radius = style.button_radius;
         let height = px(style.specimen.button_height);
         let full_buttons = padding.0 == 32.0;
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let desktop_baseline = px(if nova_default && desktop { 1.0 } else { 0.0 });
+        let mobile_baseline = px(if nova_default && !desktop { -1.0 } else { 0.0 });
+        let footer = style.color(style.palette.muted).opacity(0.5);
+        let edge_color = if nova_default {
+            style.color(style.palette.card).blend(footer)
+        } else {
+            hsla(0.0, 0.0, 0.0, 0.0)
+        };
+        let button_text_inset = px(if nova_default { 2.0 } else { 0.0 });
         let inline = px(if style.direction == LayoutDirection::Rtl {
             -1.0
         } else {
@@ -3992,10 +4003,12 @@ impl Finance<'_, '_> {
         self.shell("create-social-links-card", 411.0, 411.0)
             .gap(padding)
             .child(
-                view()
-                    .px(inset)
-                    .pt(inset)
-                    .child(style.title("Social Links").line_height(px(22.0 * scale))),
+                view().px(inset).pt(inset).child(
+                    style
+                        .title("Social Links")
+                        .line_height(px(22.0 * scale))
+                        .translate_y(desktop_baseline),
+                ),
             )
             .child(
                 view()
@@ -4008,22 +4021,28 @@ impl Finance<'_, '_> {
                                 text(label)
                                     .text_size(px(style.specimen.body_size * scale))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .line_height(px(14.0 * scale)),
+                                    .line_height(px(14.0 * scale))
+                                    .translate_y(mobile_baseline),
                             )
-                            .child(self.input_group(
-                                Self::line_icon(icon, 16.0).text_color(muted),
-                                self.outlined_input(label, value).placeholder(placeholder),
-                                6.0,
-                            ))
+                            .child(
+                                self.input_group(
+                                    Self::line_icon(icon, 16.0)
+                                        .text_color(muted)
+                                        .translate_y(desktop_baseline),
+                                    self.outlined_input(label, value).placeholder(placeholder),
+                                    6.0,
+                                ),
+                            )
                     })),
             )
             .child(
                 style
                     .footer()
                     .px(inset)
-                    .pb(inset)
+                    .pt(px(padding.0 + desktop_baseline.0))
+                    .pb(px((inset.0 - desktop_baseline.0).max(0.0)))
                     .gap_2()
-                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .bg(footer)
                     .child(
                         view()
                             .flex_row()
@@ -4039,6 +4058,8 @@ impl Finance<'_, '_> {
                                             .h(height)
                                             .rounded(radius)
                                             .bg(secondary)
+                                            .border_color(edge_color)
+                                            .pb(button_text_inset)
                                             .text_color(secondary_foreground);
                                         if full_buttons { s.flex_1() } else { s }
                                     })
@@ -4051,7 +4072,10 @@ impl Finance<'_, '_> {
                                 style
                                     .button("Save Changes")
                                     .style_with(move |s| {
-                                        let s = s.w(px(118.02));
+                                        let s = s
+                                            .w(px(118.02))
+                                            .border_color(edge_color)
+                                            .pb(button_text_inset);
                                         if full_buttons { s.flex_1() } else { s }
                                     })
                                     .on_press(move || saved.set(true)),
