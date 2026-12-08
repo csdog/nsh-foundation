@@ -1,6 +1,7 @@
 //! Shared shell for documentation and workspace Sidebar block previews.
 
 mod documentation;
+mod workspace;
 
 pub(super) mod inbox;
 pub(super) mod projects;
@@ -572,7 +573,9 @@ pub(super) enum Layout {
     Floating,
     CollapsibleSubmenus,
     Workspace,
+    InsetWorkspace,
     Right,
+    WorkspaceHeader,
 }
 
 impl Layout {
@@ -584,7 +587,9 @@ impl Layout {
             "sidebar-04" => Some(Self::Floating),
             "sidebar-05" => Some(Self::CollapsibleSubmenus),
             "sidebar-07" => Some(Self::Workspace),
+            "sidebar-08" => Some(Self::InsetWorkspace),
             "sidebar-14" => Some(Self::Right),
+            "sidebar-16" => Some(Self::WorkspaceHeader),
             _ => None,
         }
     }
@@ -609,6 +614,30 @@ impl Layout {
     }
 }
 
+fn tiles(
+    compact: impl Fn() -> bool + Copy + 'static,
+    desktop_height: impl Fn() -> Points + Copy + 'static,
+) -> View {
+    view()
+        .gap_4()
+        .style_with(move |style| {
+            if compact() {
+                style
+            } else {
+                style.flex_row().h(desktop_height())
+            }
+        })
+        .children((0..3).map(move |_| {
+            view()
+                .style_with(placeholder_style)
+                .style_when(
+                    move || !compact(),
+                    |style| style.flex_1().min_w(px(0.0)).h_full(),
+                )
+                .style_when(compact, |style| style.w_full().aspect_ratio(16.0 / 9.0))
+        }))
+}
+
 pub(super) fn preview(layout: Layout, size: Signal<Option<f32>>) -> View {
     surface(layout, move || preview_width(size), || 930.0)
 }
@@ -618,6 +647,9 @@ pub(super) fn surface(
     width: impl Fn() -> f32 + Copy + 'static,
     height: impl Fn() -> f32 + Copy + 'static,
 ) -> View {
+    if matches!(layout, Layout::InsetWorkspace | Layout::WorkspaceHeader) {
+        return workspace::preview(layout == Layout::WorkspaceHeader, width, height);
+    }
     let state = SidebarPreview::new();
     let docs = documentation::Documentation::new(layout);
     let workspace = layout == Layout::Workspace;
@@ -772,28 +804,7 @@ pub(super) fn surface(
                                     864.0
                                 })
                             })
-                            .child(
-                                view()
-                                    .gap_4()
-                                    .style_with(move |style| {
-                                        if compact() {
-                                            style
-                                        } else {
-                                            style.flex_row().h(desktop_tiles_height())
-                                        }
-                                    })
-                                    .children((0..3).map(move |_| {
-                                        view()
-                                            .style_with(placeholder_style)
-                                            .style_when(
-                                                move || !compact(),
-                                                |style| style.flex_1().min_w(px(0.0)).h_full(),
-                                            )
-                                            .style_when(compact, |style| {
-                                                style.w_full().aspect_ratio(16.0 / 9.0)
-                                            })
-                                    })),
-                            )
+                            .child(tiles(compact, desktop_tiles_height))
                             .child(
                                 view()
                                     .style_with(placeholder_style)
