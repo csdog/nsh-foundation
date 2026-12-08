@@ -916,6 +916,27 @@ fn environment_variables(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> Vie
     let mono_size = px(12.0 * style.scale);
     let mono_line = px(16.0 * style.scale);
     let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let nova_default = style.is_nova_at_default_zoom();
+    let edit = style.button("Edit", ButtonVariant::Outline);
+    let deploy = style.button("Deploy", ButtonVariant::Default);
+    let (edit, deploy) = if nova_default {
+        let card = style.color(style.palette.card);
+        let footer_edge = card.blend(footer_fill);
+        let edit_fill = if style.dark {
+            footer_edge.blend(style.color(style.palette.input).opacity(0.3))
+        } else {
+            card
+        };
+        let edit_border = style.color(style.palette.input);
+        (
+            edit.style_with(move |button| {
+                button.px(px(10.0)).bg(edit_fill).border_color(edit_border)
+            }),
+            deploy.style_with(move |button| button.px(px(10.0)).border_color(footer_edge)),
+        )
+    } else {
+        (edit, deploy)
+    };
     style
         .card_surface("create-environment-variables", 0.0)
         .overflow_hidden()
@@ -939,6 +960,7 @@ fn environment_variables(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> Vie
                         ["DATABASE_URL", "NEXT_PUBLIC_API", "STRIPE_SECRET"]
                             .into_iter()
                             .map(|name| {
+                                let public = name == "NEXT_PUBLIC_API";
                                 view()
                                     .flex_row()
                                     .items_center()
@@ -959,7 +981,7 @@ fn environment_variables(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> Vie
                                     )
                                     .child(
                                         text(move || {
-                                            if name == "NEXT_PUBLIC_API" {
+                                            if public {
                                                 state.environment.get()
                                             } else {
                                                 "••••••••".to_owned()
@@ -969,6 +991,9 @@ fn environment_variables(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> Vie
                                         .truncate()
                                         .font_family("monospace")
                                         .text_size(mono_size)
+                                        .when(nova_default && !public, |mask| {
+                                            mask.text_size(px(10.0)).letter_spacing(px(1.2))
+                                        })
                                         .line_height(mono_line)
                                         .text_color(muted),
                                     )
@@ -987,16 +1012,11 @@ fn environment_variables(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> Vie
         .child(
             cards::footer(style)
                 .style_with(move |footer| footer.bg(footer_fill))
-                .child(DialogTrigger::render(
-                    dialog,
-                    style.button("Edit", ButtonVariant::Outline).surface(),
-                ))
+                .child(DialogTrigger::render(dialog, edit.surface()))
                 .child(
-                    style
-                        .button("Deploy", ButtonVariant::Default)
-                        .on_press(move || {
-                            state.environment_status.set("Deployment preview ready.")
-                        }),
+                    deploy.on_press(move || {
+                        state.environment_status.set("Deployment preview ready.")
+                    }),
                 ),
         )
         .child(

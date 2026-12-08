@@ -195,10 +195,6 @@ impl Finance<'_, '_> {
             .style_with(move |s| s.rounded(radius).h(px(height)).border_color(border))
     }
 
-    fn action(&self, label: &'static str, response: &'static str) -> View {
-        self.action_with_button(self.0.button(label), response)
-    }
-
     fn action_with_button(&self, button: Button, response: &'static str) -> View {
         let message = signal("");
         view()
@@ -1691,6 +1687,15 @@ impl Finance<'_, '_> {
         let scale = style.scale;
         let text_size = px(style.specimen.body_size * scale);
         let line = px(20.0 * scale);
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let breadcrumb_baseline = px(if nova_default { -1.0 } else { 0.0 });
+        let breadcrumb_inset = px(if !nova_default {
+            0.0
+        } else if style.direction == LayoutDirection::Rtl {
+            1.0
+        } else {
+            -1.0
+        });
         let fill = style.color(style.palette.muted).opacity(0.5);
         let muted = style.color(style.palette.muted_foreground);
         let ring = style.color(style.palette.ring);
@@ -1699,22 +1704,26 @@ impl Finance<'_, '_> {
             (
                 "Change transfer limit",
                 "Adjust how much you can send from your balance.",
-                "M3 17a9 9 0 1 1 18 0M12 15l4-5",
+                "m12 14 4-4 M3.34 19a10 10 0 1 1 17.32 0",
+                -1.0,
             ),
             (
                 "Scheduled transfers",
                 "Set up a transfer to send at a later date.",
-                "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M16 3v4M8 3v4M3 10h18",
+                "M8 2v3 M16 2v3 M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M3 9h18",
+                0.0,
             ),
             (
                 "Direct Debits",
                 "Set up and manage regular payments.",
-                "m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14-1v3a2 2 0 0 1-2 2H3",
+                "m17 2 4 4-4 4 M3 11v-1a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3",
+                -1.0,
             ),
             (
                 "Recurring card payments",
                 "Manage your repeated card transactions.",
-                "M20 7a8 8 0 0 0-13-1L4 9m16-6v4h-4M4 17a8 8 0 0 0 13 1l3-3M4 21v-4h4",
+                "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5",
+                -1.0,
             ),
         ];
         let breadcrumb_separator = || Self::line_icon("m9 18 6-6-6-6", 14.0).text_color(muted);
@@ -1735,7 +1744,12 @@ impl Finance<'_, '_> {
                             .focusable(true)
                             .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
                             .on_press(move || active.set("Home"))
-                            .child(style.muted("Home").line_height(line)),
+                            .child(
+                                style
+                                    .muted("Home")
+                                    .line_height(line)
+                                    .translate_y(breadcrumb_baseline),
+                            ),
                     )
                     .child(breadcrumb_separator())
                     .child(
@@ -1755,7 +1769,8 @@ impl Finance<'_, '_> {
                                     .style_with(|s| s.size(px(28.0)))
                                     .icon_start(
                                         Self::line_icon("M5 12h.01m7 0h.01m7 0h.01", 16.0)
-                                            .text_color(muted),
+                                            .text_color(muted)
+                                            .translate_x(breadcrumb_inset),
                                     )
                                     .surface(),
                             )
@@ -1775,44 +1790,60 @@ impl Finance<'_, '_> {
                             })),
                     )
                     .child(breadcrumb_separator())
-                    .child(text("Payments").text_size(text_size).line_height(line)),
+                    .child(
+                        text("Payments")
+                            .text_size(text_size)
+                            .line_height(line)
+                            .translate_x(breadcrumb_inset)
+                            .translate_y(breadcrumb_baseline),
+                    ),
             )
-            .children(rows.into_iter().map(|(title, description, path)| {
-                self.tile()
-                    .role(AccessibilityRole::Button)
-                    .label(title)
-                    .accessibility_description(description)
-                    .focusable(true)
-                    .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
-                    .on_press(move || active.set(title))
-                    .bg(fill)
-                    .flex_row()
-                    .items_center()
-                    .px(px(13.0))
-                    .pt(px(11.0))
-                    .pb(px(10.25))
-                    .gap(px(10.0))
-                    .child(
-                        view()
-                            .self_start()
-                            .mt(px(2.0))
-                            .child(Self::line_icon(path, 16.0)),
-                    )
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .gap_1()
+            .children(
+                rows.into_iter()
+                    .map(|(title, description, path, baseline)| {
+                        self.tile()
+                            .role(AccessibilityRole::Button)
+                            .label(title)
+                            .accessibility_description(description)
+                            .focusable(true)
+                            .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                            .on_press(move || active.set(title))
+                            .bg(fill)
+                            .flex_row()
+                            .items_center()
+                            .px(px(13.0))
+                            .pt(px(11.0))
+                            .pb(px(10.25))
+                            .gap(px(10.0))
                             .child(
-                                text(title)
-                                    .text_size(text_size)
-                                    .line_height(px(19.25 * scale))
-                                    .font_weight(FontWeight::MEDIUM),
+                                view()
+                                    .self_start()
+                                    .mt(px(2.0))
+                                    .child(Self::line_icon(path, 16.0)),
                             )
-                            .child(style.muted(description).line_height(px(21.0 * scale))),
-                    )
-                    .child(Self::line_icon("m9 18 6-6-6-6", 16.0).text_color(muted))
-            }))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .gap_1()
+                                    .child(
+                                        text(title)
+                                            .text_size(text_size)
+                                            .line_height(px(19.25 * scale))
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        style
+                                            .muted(description)
+                                            .line_height(px(21.0 * scale))
+                                            .when(nova_default, |copy| {
+                                                copy.translate_y(px(baseline))
+                                            }),
+                                    ),
+                            )
+                            .child(Self::line_icon("m9 18 6-6-6-6", 16.0).text_color(muted))
+                    }),
+            )
             .child(when(
                 move || !active.get().is_empty(),
                 move || {
@@ -2655,6 +2686,8 @@ impl Finance<'_, '_> {
         let ring = style.color(style.palette.ring);
         let muted = style.color(style.palette.muted_foreground);
         let muted_surface = style.color(style.palette.muted);
+        let footer = muted_surface.opacity(0.5);
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
         let fill = if style.dark {
             border.opacity(0.3)
         } else {
@@ -2731,6 +2764,13 @@ impl Finance<'_, '_> {
         } else {
             1.0
         });
+        let confirm = style.button("Confirm Transfer");
+        let confirm = if nova_default {
+            let edge = style.color(style.palette.card).blend(footer);
+            confirm.style_with(move |button| button.border_color(edge).pb(px(2.0)))
+        } else {
+            confirm
+        };
         let summary = |name, value: &'static str, total| {
             view()
                 .flex_row()
@@ -2750,9 +2790,10 @@ impl Finance<'_, '_> {
                         .text_size(body_size)
                         .line_height(line)
                         .translate_y(text_baseline)
-                        .style_when(value.starts_with('$'), |s| {
-                            s.tabular_nums().translate_x(amount_alignment)
+                        .style_when(nova_default || value.starts_with('$'), |s| {
+                            s.translate_x(amount_alignment)
                         })
+                        .style_when(value.starts_with('$'), |s| s.tabular_nums())
                         .font_weight(if total {
                             FontWeight::SEMIBOLD
                         } else {
@@ -2833,8 +2874,8 @@ impl Finance<'_, '_> {
                     .px(inset)
                     .pb(inset)
                     .gap_2()
-                    .bg(muted_surface.opacity(0.5))
-                    .child(self.action("Confirm Transfer", "Transfer preview confirmed"))
+                    .bg(footer)
+                    .child(self.action_with_button(confirm, "Transfer preview confirmed"))
                     .child(when(closed, || {
                         text("This preview keeps the transfer form open.")
                             .text_xs()

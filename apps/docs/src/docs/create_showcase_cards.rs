@@ -2805,33 +2805,37 @@ pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
                         ),
                 )
                 .child(
-                    view().flex_row().gap(px(8.0 * scale)).children(
-                        [
-                            ("2h 10m", "Deep"),
-                            ("3h 48m", "Light"),
-                            ("1h 26m", "REM"),
-                            ("84", "Score"),
-                        ]
-                        .into_iter()
-                        .map(|(value, name)| {
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .items_center()
-                                .child(
-                                    label(style, value)
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .line_height(px(20.0 * scale))
-                                        .tabular_nums(),
-                                )
-                                .child(
-                                    style
-                                        .muted(name)
-                                        .text_size(px(12.0 * scale))
-                                        .line_height(px(16.0 * scale)),
-                                )
-                        }),
-                    ),
+                    view()
+                        .flex_row()
+                        .gap(px(8.0 * scale))
+                        .translate_y(px(-scale))
+                        .children(
+                            [
+                                ("2h 10m", "Deep"),
+                                ("3h 48m", "Light"),
+                                ("1h 26m", "REM"),
+                                ("84", "Score"),
+                            ]
+                            .into_iter()
+                            .map(|(value, name)| {
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .items_center()
+                                    .child(
+                                        label(style, value)
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .line_height(px(20.0 * scale))
+                                            .tabular_nums(),
+                                    )
+                                    .child(
+                                        style
+                                            .muted(name)
+                                            .text_size(px(12.0 * scale))
+                                            .line_height(px(16.0 * scale)),
+                                    )
+                            }),
+                        ),
                 )
                 .child(status(message)),
         )
@@ -2966,6 +2970,8 @@ pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
     let track = style.color(style.palette.muted);
     let border = style.color(style.palette.border);
     let inset = px(16.0 * scale);
+    let footer_fill = track.opacity(0.5);
+    let button_edge = style.color(style.palette.card).blend(footer_fill);
     frame(style, "create-weekly-fitness-summary", 259.0)
         .child(chart_heading(
             style,
@@ -3023,12 +3029,16 @@ pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
                 .child(status(message)),
         )
         .child(
-            footer(style).p(inset).bg(track.opacity(0.5)).child(
+            footer(style).p(inset).bg(footer_fill).child(
                 style
                     .button("View details", ButtonVariant::Default)
-                    .style_with(move |button| button.h(px(32.0 * scale)))
-                    .on_press(move || message.set("Weekly summary selected."))
-                    .w_full(),
+                    .style_with(move |button| {
+                        button
+                            .h(px(32.0 * scale))
+                            .w_full()
+                            .border_color(button_edge)
+                    })
+                    .on_press(move || message.set("Weekly summary selected.")),
             ),
         )
 }
