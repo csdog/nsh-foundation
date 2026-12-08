@@ -92,11 +92,23 @@ fn nav_item(projects: Projects, label: &'static str, path: &'static str) -> View
         })
 }
 
-fn emoji_item(projects: Projects, label: &'static str, emoji: &'static str) -> View {
+fn emoji_item(
+    projects: Projects,
+    label: &'static str,
+    emoji: &'static str,
+    has_actions: bool,
+) -> View {
     row()
         .accessibility_label(label)
+        .style_with(move |style| {
+            if has_actions {
+                style.pr(px(32.0))
+            } else {
+                style
+            }
+        })
         .child(text(emoji).w(px(16.0)).flex_shrink_0().text_sm())
-        .child(text_line(label))
+        .child(text_line(label).flex_1().min_w(px(0.0)))
         .on_press(move || select(projects, label))
 }
 
@@ -111,8 +123,8 @@ fn teams(projects: Projects) -> DropdownMenu {
                 .rounded(px(6.0))
                 .items_center()
                 .justify_center()
-                .bg(foreground())
-                .text_color(background())
+                .bg(AdaptiveColor::new(rgb(0x171717), rgb(BLUE)))
+                .text_color(rgb(0xffffff))
                 .child(dynamic(move || {
                     mark(if team.get() == 1 {
                         super::WAVE
@@ -147,8 +159,9 @@ fn workspace(projects: Projects, index: usize, workspace: Workspace) -> View {
         .child(
             row()
                 .accessibility_label(workspace.label)
+                .style_with(|style| style.pr(px(32.0)))
                 .child(text(workspace.emoji).w(px(16.0)).flex_shrink_0().text_sm())
-                .child(text_line(workspace.label))
+                .child(text_line(workspace.label).flex_1().min_w(px(0.0)))
                 .on_press(move || {
                     projects
                         .workspaces
@@ -163,7 +176,7 @@ fn workspace(projects: Projects, index: usize, workspace: Workspace) -> View {
             sublist().children(
                 workspace
                     .pages
-                    .map(|(label, emoji)| emoji_item(projects, label, emoji)),
+                    .map(|(label, emoji)| emoji_item(projects, label, emoji, false)),
             )
         }))
 }
@@ -176,6 +189,8 @@ fn left(projects: Projects, compact: bool) -> View {
         .w(px(256.0))
         .h_full()
         .flex_shrink_0()
+        .border_r(px(1.0))
+        .border_color(border())
         .bg(sidebar_fill())
         .when(compact, |panel| {
             panel
@@ -209,8 +224,9 @@ fn left(projects: Projects, compact: bool) -> View {
                             view()
                                 .gap_1()
                                 .children(
-                                    FAVORITES
-                                        .map(|(label, emoji)| emoji_item(projects, label, emoji)),
+                                    FAVORITES.map(|(label, emoji)| {
+                                        emoji_item(projects, label, emoji, true)
+                                    }),
                                 )
                                 .child(
                                     row()
@@ -223,12 +239,21 @@ fn left(projects: Projects, compact: bool) -> View {
                     )
                     .child(
                         view().p_2().child(group_label("Workspaces")).child(
-                            view().gap_1().children(
-                                WORKSPACES
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(move |(i, item)| workspace(projects, i, item)),
-                            ),
+                            view()
+                                .gap_1()
+                                .children(
+                                    WORKSPACES
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(move |(i, item)| workspace(projects, i, item)),
+                                )
+                                .child(
+                                    row()
+                                        .accessibility_label("More workspaces")
+                                        .child(mark(MORE))
+                                        .child(text_line("More").text_color(muted()))
+                                        .on_press(move || select(projects, "Workspaces")),
+                                ),
                         ),
                     )
                     .child(
@@ -265,22 +290,30 @@ fn calendar_panel() -> View {
                 .default_value(initial)
                 .previous_accessibility_label("Previous month")
                 .next_accessibility_label("Next month")
-                .header_class("h-[32px] mb-3")
+                .header_class("h-[32px] mb-4")
+                .month_class("w-[231px] gap-2")
                 .row_class("gap-0")
-                .item_class("w-[33px] h-[33px] rounded-lg text-sm aria-selected:bg-[#1847e6] aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground")
+                .item_class("items-center justify-center rounded-lg text-sm aria-selected:bg-[#1847e6] aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground")
                 .render_item(|entry: &CalendarEntry| {
-                    let value = match entry.kind {
-                        CalendarItemKind::Weekday => WEEKDAYS.get(entry.value as usize).unwrap_or(&"").to_string(),
-                        CalendarItemKind::MonthToggle => {
-                            let month = MONTHS.get(entry.month.saturating_sub(1) as usize).unwrap_or(&"");
-                            month.to_string()
-                        }
-                        CalendarItemKind::Previous => "‹".into(),
-                        CalendarItemKind::Next => "›".into(),
-                        _ => entry.value.to_string(),
-                    };
-                    text(value).text_sm()
-                        .when(entry.kind == CalendarItemKind::Weekday, |text| text.text_xs().text_color(muted()))
+                    use CalendarItemKind::*;
+                    let center = || view().items_center().justify_center();
+                    match entry.kind {
+                        Weekday => center().h(px(18.28125)).child(
+                            text(WEEKDAYS.get(entry.value as usize).copied().unwrap_or_default())
+                                .text_xs().line_height(px(16.0)).text_color(muted())
+                        ),
+                        MonthToggle => view().w(px(99.0)).h(px(32.0)).justify_center().child(
+                            text(MONTHS.get(entry.month.saturating_sub(1) as usize).copied().unwrap_or_default())
+                                .text_right().text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap()
+                        ),
+                        YearToggle => view().w(px(68.0)).h(px(32.0)).pl_1().justify_center().child(
+                            text(entry.year.to_string()).text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap()
+                        ),
+                        Previous | Next => center().size(px(32.0)).child(
+                            toolbar_icon(if entry.kind == Previous { "m15 18-6-6 6-6" } else { "m9 18 6-6-6-6" })
+                        ),
+                        _ => center().h(px(33.0)).child(text(entry.value.to_string()).text_sm()),
+                    }
                 }),
         )
 }
