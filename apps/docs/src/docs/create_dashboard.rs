@@ -1,7 +1,7 @@
 //! Interactive Create dashboard specimens using the preview's selected theme.
 
 use components::{
-    button::{Button, ButtonSize, ButtonVariant},
+    button::{Button, ButtonSize, ButtonVariant, button},
     dialog::{Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger},
     dropdown_menu::dropdown_menu_separator,
     progress::{Progress, ProgressIndicator, ProgressTrack},
@@ -670,6 +670,13 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let background = style.color(style.palette.muted).opacity(0.5);
     let radius = style.button_radius;
     let scale = style.scale;
+    let baseline = px(-scale);
+    let outline = style.color(style.palette.input);
+    let button_fill = if style.dark {
+        outline.opacity(0.3)
+    } else {
+        style.color(style.palette.background)
+    };
     let padding = px(style.specimen.padding);
     let inset = px((padding.0 - 1.0).max(0.0));
     style
@@ -691,12 +698,14 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                         .child(
                             style
                                 .muted("Active milestones for 2024")
-                                .line_height(px(20.0 * scale)),
+                                .line_height(px(20.0 * scale))
+                                .translate_y(baseline),
                         ),
                 )
                 .child(DialogTrigger::render(
                     dialog,
-                    Button::new("New Goal")
+                    button()
+                        .accessibility_label("New Goal")
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Small)
                         .style_with(move |button| {
@@ -704,8 +713,16 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                 .h(px(28.0))
                                 .rounded(px((radius.0 - 2.0).max(0.0)))
                                 .px(px(10.0))
-                                .text_size(px(12.8 * scale))
+                                .bg(button_fill)
+                                .border_color(outline)
                         })
+                        .child(
+                            text("New Goal")
+                                .font_family(style.body.to_owned())
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(12.8 * scale))
+                                .line_height(px(18.2857 * scale)),
+                        )
                         .surface(),
                 )),
         )
@@ -734,6 +751,7 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_size(px(12.0 * scale))
                                         .line_height(px(18.0 * scale))
+                                        .translate_y(baseline)
                                         .letter_spacing(px(0.6 * scale)),
                                 )
                                 .child(
@@ -754,6 +772,7 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                 .child(
                                     view()
                                         .mt(px(-2.0))
+                                        .translate_y(baseline)
                                         .flex_row()
                                         .justify_between()
                                         .child(
@@ -792,7 +811,8 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
             style.footer().px(inset).pb(inset).bg(background).child(
                 style
                     .muted("You have not met your targets for this year.")
-                    .line_height(px(20.0 * scale)),
+                    .line_height(px(20.0 * scale))
+                    .translate_y(baseline),
             ),
         )
         .child(

@@ -342,13 +342,6 @@ pub(super) fn footer(style: &ShowcaseStyle<'_>) -> View {
         })
 }
 
-fn title(style: &ShowcaseStyle<'_>, name: &'static str, detail: &'static str) -> View {
-    view()
-        .gap(px(4.0))
-        .child(style.heading(name, 16.0))
-        .child((!detail.is_empty()).then(|| style.muted(detail)))
-}
-
 fn label(style: &ShowcaseStyle<'_>, name: impl Into<SharedString>) -> Text {
     let name: SharedString = name.into();
     text(name)
@@ -369,28 +362,6 @@ fn outline(style: &ShowcaseStyle<'_>) -> View {
         .rounded(px(style.card_radius.0.min(10.0)))
         .border(px(1.0))
         .border_color(style.color(style.palette.border))
-}
-
-fn area(
-    style: &ShowcaseStyle<'_>,
-    name: &'static str,
-    placeholder: &'static str,
-    height: f32,
-    draft: Signal<String>,
-) -> View {
-    view()
-        .gap_2()
-        .child(label(style, name).font_weight(FontWeight::MEDIUM))
-        .child(
-            textarea()
-                .label(name)
-                .placeholder(placeholder)
-                .value(draft)
-                .on_change(move |value: &str| draft.set(value.to_owned()))
-                .h(px(height))
-                .w_full()
-                .style_with(style.input_style()),
-        )
 }
 
 fn select(
@@ -473,21 +444,6 @@ fn outlined_select(
         )
         .child(line_icon("m4.5 6.5 3.5 3.5 3.5-3.5").text_color(muted));
     select_with_surface(style, name, fallback, choices, value, surface)
-}
-
-fn select_field(
-    style: &ShowcaseStyle<'_>,
-    name: &'static str,
-    placeholder: &'static str,
-    choices: &[&'static str],
-    value: Signal<Option<SharedString>>,
-) -> View {
-    view()
-        .flex_1()
-        .min_w(px(0.0))
-        .gap_2()
-        .child(label(style, name).font_weight(FontWeight::MEDIUM))
-        .child(select(style, name, placeholder, choices, value))
 }
 
 fn status(message: Signal<&'static str>) -> impl IntoElement {
@@ -2411,36 +2367,82 @@ pub(super) fn contributors(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 }
 
 pub(super) fn feedback(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    const TOPICS: [&str; 12] = [
+        "Select a topic",
+        "AI",
+        "Accounts and Access Controls",
+        "Billing",
+        "CDN (Firewall, Caching)",
+        "CI/CD (Builds, Deployments, Environment Variables)",
+        "Dashboard Interface (Navigation, UI Issues)",
+        "Domains",
+        "Frameworks",
+        "Marketplace and Integrations",
+        "Observability (Observability, Logs, Monitoring)",
+        "Storage",
+    ];
+
     let draft = drafts.feedback;
     let message = signal("");
+    let feedback = element_ref();
+    let scale = style.scale;
+    let inset = px(style.specimen.padding);
+    let muted = style.color(style.palette.muted_foreground);
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let field_label = |name| {
+        label(style, name)
+            .font_weight(FontWeight::MEDIUM)
+            .line_height(px(14.0 * scale))
+            .translate_y(px(-scale))
+    };
     frame(style, "create-feedback-form", 257.0)
         .child(
-            body(style)
-                .when(style.is_nova_at_default_zoom(), |body| {
-                    body.pb(px(style.specimen.padding - 2.0))
-                })
-                .child(select_field(
-                    style,
-                    "Topic",
-                    "Select a topic",
-                    &["AI", "Accounts and Access Controls", "Billing", "Other"],
-                    draft.topic,
-                ))
-                .child(area(
-                    style,
-                    "Feedback",
-                    "Your feedback helps us improve…",
-                    64.0,
-                    draft.text,
-                ))
+            view()
+                .w_full()
+                .p(inset)
+                .gap(px(20.0 * scale))
+                .child(
+                    view()
+                        .gap(px(8.0 * scale))
+                        .child(field_label("Topic"))
+                        .child(outlined_select(
+                            style,
+                            "Topic",
+                            TOPICS[0],
+                            &TOPICS,
+                            draft.topic,
+                        )),
+                )
+                .child(
+                    view()
+                        .gap(px(8.0 * scale))
+                        .child(Label::render(field_label("Feedback")).for_control(feedback))
+                        .child(
+                            textarea()
+                                .label("Feedback")
+                                .element_ref(&feedback)
+                                .placeholder("Your feedback helps us improve...")
+                                .placeholder_color(muted)
+                                .value(draft.text)
+                                .on_change(move |value: &str| draft.text.set(value.to_owned()))
+                                .h(px(64.0 * scale))
+                                .min_h(px(64.0 * scale))
+                                .py(px(6.0 * scale))
+                                .w_full()
+                                .style_with(style.input_style()),
+                        ),
+                )
                 .child(status(message)),
         )
-        .child(footer(style).child(action(
-            style,
-            "Submit",
-            message,
-            "Feedback saved in this preview.",
-        )))
+        .child(
+            footer(style).p(inset).bg(footer_fill).child(
+                action(style, "Submit", message, "Feedback saved in this preview.")
+                    .px(px(10.0 * scale))
+                    .pb(px(2.0 * scale))
+                    .border_color(AdaptiveColor::TRANSPARENT.light)
+                    .when(style.style_name == "Sera", |button| button.w_full()),
+            ),
+        )
 }
 
 pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
@@ -2576,24 +2578,60 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
 
 pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
     let message = signal("");
+    let scale = style.scale;
+    let inset = px(style.specimen.padding);
+    let border = style.color(style.palette.input);
+    let button_fill = if style.dark {
+        border.opacity(0.3)
+    } else {
+        style.color(style.palette.card)
+    };
+    let ink = style.color(style.palette.card_foreground);
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
     let colors = [
         style.palette.chart_1,
         style.palette.chart_2,
         style.palette.chart_3,
     ]
     .map(|token| style.color(token));
-    frame(style, "create-sleep-report", 331.0)
+    let mut details = button()
+        .accessibility_label("Details")
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Small)
+        .style_with(move |button| {
+            button
+                .h(px(28.0 * scale))
+                .px(px(10.0 * scale))
+                .rounded(button_radius)
+                .border_color(border)
+                .bg(button_fill)
+        })
         .child(
-            body(style)
-                .gap_3()
-                .pb(px((style.specimen.padding - 4.0).max(0.0)))
-                .child(title(style, "Sleep Report", "Last night · 7h 24m"))
+            label(style, "Details")
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(12.8 * scale))
+                .line_height(px(18.2857 * scale))
+                .text_color(ink),
+        );
+    if style.pointer {
+        details = details.pointer_cursor();
+    }
+    frame(style, "create-sleep-report", 331.0)
+        .child(chart_heading(style, "Sleep Report", "Last night · 7h 24m"))
+        .child(
+            view()
+                .w_full()
+                .px(inset)
+                .pb(inset)
+                .gap(px(12.0 * scale))
                 .child(
                     view()
-                        .h(px(128.0))
-                        .mt(px(8.0))
+                        .h(px(128.0 * scale))
                         .flex_row()
                         .items_end()
+                        .role(AccessibilityRole::Image)
+                        .label("Sleep stages by hour")
                         .children(
                             [
                                 [0.0, 30.0, 0.0],
@@ -2608,27 +2646,26 @@ pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
                             ]
                             .into_iter()
                             .map(|stages| {
-                                view()
-                                    .flex_1()
-                                    .items_center()
-                                    .child(view().w(px(16.0)).children(
+                                view().flex_1().min_w(px(0.0)).items_center().child(
+                                    view().w(px(16.0 * scale)).children(
                                         stages.into_iter().zip(colors).enumerate().rev().map(
                                             |(stage, (minutes, color))| {
                                                 view()
-                                                    .h(px(minutes * (128.0 / 60.0)))
+                                                    .h(px(minutes * (128.0 / 60.0) * scale))
                                                     .w_full()
                                                     .bg(color)
                                                     .when(stage == 2, |segment| {
-                                                        segment.rounded_t(px(2.0))
+                                                        segment.rounded_t(px(2.0 * scale))
                                                     })
                                             },
                                         ),
-                                    ))
+                                    ),
+                                )
                             }),
                         ),
                 )
                 .child(
-                    view().flex_row().gap_2().children(
+                    view().flex_row().gap(px(8.0 * scale)).children(
                         [
                             ("2h 10m", "Deep"),
                             ("3h 48m", "Light"),
@@ -2639,10 +2676,20 @@ pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
                         .map(|(value, name)| {
                             view()
                                 .flex_1()
+                                .min_w(px(0.0))
                                 .items_center()
-                                .gap(px(1.0))
-                                .child(label(style, value).font_weight(FontWeight::MEDIUM))
-                                .child(style.muted(name).text_size(px(12.0 * style.scale)))
+                                .child(
+                                    label(style, value)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .line_height(px(20.0 * scale))
+                                        .tabular_nums(),
+                                )
+                                .child(
+                                    style
+                                        .muted(name)
+                                        .text_size(px(12.0 * scale))
+                                        .line_height(px(16.0 * scale)),
+                                )
                         }),
                     ),
                 )
@@ -2650,9 +2697,11 @@ pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
         )
         .child(
             footer(style)
+                .p(inset)
+                .bg(footer_fill)
                 .child(Badge::new("Good").variant(BadgeVariant::Outline))
                 .child(
-                    outline_button(style, "Details")
+                    details
                         .on_press(move || message.set("Deep 2h 10m · Light 3h 48m · REM 1h 26m")),
                 ),
         )

@@ -2231,6 +2231,13 @@ impl Finance<'_, '_> {
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
         let scale = style.scale;
+        let rtl = style.direction == LayoutDirection::Rtl;
+        let text_baseline = px(-1.0);
+        let button_bias = if dashboard_desktop() {
+            if rtl { -1.0 } else { 1.0 }
+        } else {
+            0.0
+        };
         let message = signal("");
         let ring = style.color(style.palette.ring);
         let label = |name| {
@@ -2250,7 +2257,8 @@ impl Finance<'_, '_> {
                     .child(
                         style
                             .muted("Update your credentials or re-authenticate.")
-                            .line_height(px(20.0 * scale)),
+                            .line_height(px(20.0 * scale))
+                            .translate_y(text_baseline),
                     ),
             )
             .child(
@@ -2261,7 +2269,7 @@ impl Finance<'_, '_> {
                     .child(
                         view()
                             .gap_2()
-                            .child(label("Email Address"))
+                            .child(label("Email Address").translate_y(text_baseline))
                             .child(
                                 self.outlined_input("Email Address", self.1.account_email)
                                     .keyboard_type(KeyboardType::Email)
@@ -2276,7 +2284,7 @@ impl Finance<'_, '_> {
                                     .flex_row()
                                     .items_center()
                                     .justify_between()
-                                    .child(label("Current Password"))
+                                    .child(label("Current Password").translate_y(text_baseline))
                                     .child(
                                         view()
                                             .role(AccessibilityRole::Link)
@@ -2292,13 +2300,18 @@ impl Finance<'_, '_> {
                                                     .text_size(px(12.0 * scale))
                                                     .line_height(px(16.0 * scale))
                                                     .letter_spacing(px(0.6))
-                                                    .font_weight(FontWeight::MEDIUM),
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .translate_x(px(if rtl { -1.0 } else { 1.0 }))
+                                                    .translate_y(text_baseline),
                                             ),
                                     ),
                             )
                             .child(
                                 self.outlined_input("Current Password", self.1.account_password)
                                     .placeholder("Password")
+                                    .pt(px(2.0))
+                                    .when(rtl, |field| field.pr(px(12.0)))
+                                    .when(!rtl, |field| field.pl(px(12.0)))
                                     .letter_spacing(|| {
                                         px(if window().width.0 < 768.0 { 3.4 } else { 3.0 })
                                     })
@@ -2316,6 +2329,12 @@ impl Finance<'_, '_> {
                     .child(
                         style
                             .button("Update Security")
+                            .style_with(move |button| {
+                                button
+                                    .pl(px(11.0 + button_bias))
+                                    .pr(px(11.0 - button_bias))
+                                    .pb(px(2.0))
+                            })
                             .icon_start(Self::line_icon("M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z M8 11V7a4 4 0 0 1 8 0v4 M12 15v2", 16.0))
                             .on_press(move || message.set("Demo security settings updated"))
                             .w_full(),
@@ -2352,6 +2371,7 @@ impl Finance<'_, '_> {
                                         style
                                             .muted("Archive account and remove catalog")
                                             .line_height(px(21.0 * scale))
+                                            .translate_y(text_baseline)
                                             .truncate(),
                                     ),
                             )
@@ -3869,6 +3889,7 @@ impl Finance<'_, '_> {
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
         let scale = style.scale;
+        let text_baseline = px(-1.0);
         let text_size = px(style.specimen.body_size * scale);
         let primary = style.color(style.palette.primary);
         let primary_foreground = style.color(style.palette.primary_foreground);
@@ -3910,7 +3931,8 @@ impl Finance<'_, '_> {
                     .child(
                         style
                             .muted("Choose what you want to be notified about.")
-                            .line_height(px(20.0 * scale)),
+                            .line_height(px(20.0 * scale))
+                            .translate_y(text_baseline),
                     ),
             )
             .child(
@@ -3955,6 +3977,7 @@ impl Finance<'_, '_> {
                                     view()
                                         .size(px(16.0))
                                         .mt(px(1.0))
+                                        .translate_y(text_baseline)
                                         .flex_shrink_0()
                                         .rounded(px(4.0))
                                         .border(px(1.0))
@@ -3989,7 +4012,8 @@ impl Finance<'_, '_> {
                                             text(name)
                                                 .text_size(text_size)
                                                 .line_height(px(14.0 * scale))
-                                                .font_weight(FontWeight::MEDIUM),
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .translate_y(text_baseline),
                                         )
                                         .child(description.map(|detail| {
                                             style.muted(detail).line_height(px(21.0 * scale))
@@ -4002,7 +4026,8 @@ impl Finance<'_, '_> {
                 style
                     .footer()
                     .px(inset)
-                    .pb(inset)
+                    .pt(inset)
+                    .pb(padding)
                     .bg(style.color(style.palette.muted).opacity(0.5))
                     .child(self.action("Save Preferences", "Notification preferences saved")),
             )
