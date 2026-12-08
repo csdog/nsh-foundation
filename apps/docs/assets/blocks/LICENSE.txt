@@ -1,4 +1,5 @@
 Block thumbnails from https://ui.shadcn.com/blocks, resized for local responsive previews.
+The auth cover is rendered from https://ui.shadcn.com/placeholder.svg.
 
 MIT License
 

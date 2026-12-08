@@ -185,23 +185,22 @@ pub(crate) fn page(
         if let Some(address) = app_url().await
             && let Ok(url) = url::Url::parse(&address)
         {
-            preview.set(url.query_pairs().find_map(|(name, value)| {
-                match (name.as_ref(), value.as_ref()) {
-                    ("preview", "login-01") => Some(false),
-                    ("preview", "signup-01") => Some(true),
-                    _ => None,
-                }
-            }));
+            preview.set(
+                url.query_pairs()
+                    .filter(|(name, _)| name == "preview")
+                    .find_map(|(_, id)| auth_card::AuthExample::from_id(&id)),
+            );
         }
     });
     view().flex_1().min_h(px(0.0)).child(dynamic(move || {
-        if let Some(signup) = preview.get() {
+        if let Some(example) = preview.get() {
             return scroll()
                 .flex_1()
                 .min_h(px(0.0))
                 .scrollbar(false)
                 .child(
-                    auth_card::preview(signup, || window().width.0)
+                    example
+                        .preview(|| window().width.0)
                         .min_h(|| window().height)
                         .test_id("blocks-auth-fixture"),
                 )
@@ -854,8 +853,8 @@ fn example_card(block: Block) -> View {
 }
 
 fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
-    if matches!(block.id, "login-01" | "signup-01") {
-        auth_card::preview(block.id == "signup-01", move || preview_width(size)).h_full()
+    if let Some(example) = auth_card::AuthExample::from_id(block.id) {
+        example.preview(move || preview_width(size)).h_full()
     } else if block.id.starts_with("login-") || block.id.starts_with("signup-") {
         auth_preview(block, size)
     } else if block.id == "dashboard-01" {
@@ -882,7 +881,7 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
 fn auth_preview(block: Block, size: Signal<Option<f32>>) -> View {
     let signup = block.id.starts_with("signup-");
     let only_email = block.id == "login-05";
-    let split = block.id.ends_with("-02") || block.id.ends_with("-04");
+    let split = block.id.ends_with("-04");
     let muted_backdrop = block.id.ends_with("-03");
     let email = signal(String::new());
     let name = signal(String::new());

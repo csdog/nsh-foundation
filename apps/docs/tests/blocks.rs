@@ -7,25 +7,53 @@ use nsh_testing::Headless;
 
 #[test]
 fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
-    let address = "https://foundation.test/blocks/signup?preview=signup-01";
-    let mut config = EngineConfig::new(Root::of::<App>());
-    config.viewport = Size::new(px(390.0), px(844.0));
-    let mut app = Headless::start_at_page(config, address).unwrap();
-    app.first_render().unwrap();
-    app.wait_for("id:blocks-auth-fixture").unwrap();
-    assert_eq!(app.screen().count("id:blocks-gallery"), Ok(0));
+    for (id, provider) in [("signup-01", "Google"), ("signup-02", "GitHub")] {
+        let address = format!("https://foundation.test/blocks/signup?preview={id}");
+        let mut config = EngineConfig::new(Root::of::<App>());
+        config.viewport = Size::new(px(390.0), px(844.0));
+        let mut app = Headless::start_at_page(config, &address).unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:blocks-auth-fixture").unwrap();
+        assert_eq!(app.screen().count("id:blocks-gallery"), Ok(0));
 
-    app.type_text("label:Full Name", "Preview Name").unwrap();
-    app.type_text("label:Email", "preview@example.test")
-        .unwrap();
-    app.type_text("label:Password", "example only").unwrap();
-    app.type_text("label:Confirm Password", "example only")
-        .unwrap();
-    app.press("role:button[Create Account]").unwrap();
-    app.wait_for("Demo complete. No credentials were sent.")
-        .unwrap();
-    assert_eq!(app.browser().url(), Some(address));
-    assert!(app.screen().opened_urls().is_empty());
+        app.type_text("label:Full Name", "Preview Name").unwrap();
+        app.type_text("label:Email", "preview@example.test")
+            .unwrap();
+        app.type_text("label:Password", "example only").unwrap();
+        app.type_text("label:Confirm Password", "example only")
+            .unwrap();
+        app.press("role:button[Create Account]").unwrap();
+        app.wait_for("Demo complete. No credentials were sent.")
+            .unwrap();
+        app.press(&format!("role:button[Sign up with {provider}]"))
+            .unwrap();
+        app.wait_for(&format!("This preview does not connect to {provider}."))
+            .unwrap();
+        assert_eq!(app.browser().url(), Some(address.as_str()));
+        assert!(app.screen().opened_urls().is_empty());
+    }
+}
+
+#[test]
+fn split_auth_preview_keeps_its_cover_in_the_right_half() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/blocks/login?preview=login-02",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-auth-cover").unwrap();
+    let cover = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|node| node.test_id.as_deref() == Some("blocks-auth-cover"))
+        .unwrap()
+        .bounds;
+    assert_eq!(cover.origin.x, px(720.0));
+    assert_eq!(cover.size.width, px(720.0));
 }
 
 #[test]
