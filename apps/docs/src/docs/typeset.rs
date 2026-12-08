@@ -273,7 +273,23 @@ fn frame_style(style: StyleRefinement) -> StyleRefinement {
 
 fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
     let label = LABELS[index];
-    let marker = ["↔", "Aa", "Aa", "Aa", "Tₜ", "↕", "↕"][index];
+    let marker = match index {
+        1..=3 => text("Aa")
+            .text_size(px(16.0))
+            .font_family(move || font(&selected_font(settings, index)))
+            .whitespace_nowrap()
+            .into_element(),
+        _ => icon(
+            match index {
+                0 => "M2 8h12M4 6 2 8l2 2M12 6l2 2-2 2",
+                4 => "M2 7V5h8v2M6 5v8M5 13h2M10 10V9h4v1M12 9v5M11 14h2",
+                5 => "M3 2.5h10M3 13.5h10M5.25 11.2l2.5-5.6 2.5 5.6M6.3 9h2.9",
+                _ => "M3 2h10M3 14h10M8 4.5v7M6 6.5l2-2 2 2M6 9.5l2 2 2-2",
+            },
+            false,
+        )
+        .into_element(),
+    };
     let surface = view()
         .h(px(if mobile { 62.0 } else { 52.0 }))
         .w_full()
@@ -293,24 +309,29 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
                 .gap_1()
                 .child(text(label).text_xs().text_color(rgb(0xa1a1a1)))
                 .child(
-                    text(move || selected(settings, index))
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(0xf5f5f5))
-                        .truncate(),
+                    text(move || {
+                        if index == 1 {
+                            selected_font(settings, index)
+                        } else {
+                            selected(settings, index)
+                        }
+                    })
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(0xf5f5f5))
+                    .truncate(),
                 )
                 .accessibility_elements_hidden(true),
         )
         .child(
-            text(marker)
-                .text_size(px(15.0))
-                .font_family(move || match index {
-                    1..=3 => font(&selected_font(settings, index)),
-                    _ => UI_FONT,
-                })
+            view()
+                .size(px(16.0))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
                 .text_color(rgb(0xf5f5f5))
-                .whitespace_nowrap()
-                .accessibility_elements_hidden(true),
+                .accessibility_elements_hidden(true)
+                .child(marker),
         );
     let content = OPTIONS[index]
         .iter()
@@ -355,7 +376,16 @@ fn desktop_controls(settings: Settings, menu: Dialog, shuffle: impl Fn() + 'stat
         .style_with(dark_panel)
         .w(px(192.0))
         .self_start()
-        .child(panel_button("Menu", 36.0, move || menu.open.set(true)))
+        .child(
+            panel_button("Menu", 36.0, move || menu.open.set(true))
+                .justify_between()
+                .px(px(10.0))
+                .child(
+                    view()
+                        .accessibility_elements_hidden(true)
+                        .child(icon("M2 5h12M2 11h12", false)),
+                ),
+        )
         .child(rail_rule(12.0, 13.0))
         .child(picker(0, settings, false))
         .child(rail_rule(14.0, 15.0))

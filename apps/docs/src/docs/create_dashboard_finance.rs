@@ -289,6 +289,7 @@ impl Finance<'_, '_> {
         label: &'static str,
         selected: Signal<Option<SharedString>>,
         values: &[(&'static str, &'static str)],
+        label_baseline: Points,
     ) -> View {
         let style = self.0;
         let size = px(style.specimen.body_size * style.scale);
@@ -327,7 +328,8 @@ impl Finance<'_, '_> {
                 text(label)
                     .text_size(size)
                     .line_height(px(14.0 * style.scale))
-                    .font_weight(FontWeight::MEDIUM),
+                    .font_weight(FontWeight::MEDIUM)
+                    .translate_y(label_baseline),
             )
             .child(
                 Select::new(
@@ -3933,6 +3935,11 @@ impl Finance<'_, '_> {
         let ticker = self.1.ticker;
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
+        let caption_baseline = px(if style.specimen.uses_card_ring && style.scale == 1.0 {
+            -1.0
+        } else {
+            0.0
+        });
         self.shell("create-stock-performance-card", 381.0, 381.0)
             .gap(padding)
             .child(
@@ -3948,7 +3955,8 @@ impl Finance<'_, '_> {
                     .child(
                         style
                             .muted("6-month price history.")
-                            .line_height(px(20.0 * style.scale)),
+                            .line_height(px(20.0 * style.scale))
+                            .translate_y(caption_baseline),
                     ),
             )
             .child(
@@ -3968,6 +3976,7 @@ impl Finance<'_, '_> {
                             ("AMZN", "AMZN"),
                             ("TSLA", "TSLA"),
                         ],
+                        caption_baseline,
                     ))
                     .child(self.line())
                     .child(self.stock_chart(ticker)),

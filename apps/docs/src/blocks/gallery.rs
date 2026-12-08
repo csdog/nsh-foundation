@@ -219,7 +219,7 @@ pub(crate) fn page(
                                     let examples = category().examples();
                                     let mut cards = view()
                                         .test_id("blocks-examples")
-                                        .gap(|| px(if narrow() { 44.0 } else { 102.0 }));
+                                        .gap(|| px(if narrow() { 48.0 } else { 102.0 }));
                                     for &block in examples {
                                         cards = cards.child(example_card(block));
                                     }
@@ -519,8 +519,11 @@ fn example_card(block: Block) -> View {
                         .on_press(move || {
                             let _ = open_url(block.upstream);
                         })
-                        .style_with(frame_style)
-                        .h(|| px(surface_width() * 0.625))
+                        .style_with(|style| frame_style(style).rounded(px(12.0)))
+                        .h(|| {
+                            let border_width = FRAME_BORDER * 2.0;
+                            px((surface_width() - border_width).max(0.0) * 0.625 + border_width)
+                        })
                         .child(when(
                             move || !block.id.starts_with("signup-"),
                             move || {
