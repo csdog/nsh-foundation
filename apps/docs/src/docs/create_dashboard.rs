@@ -381,6 +381,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     );
     let field_border = style.color(style.palette.border);
     let ring = style.color(style.palette.ring);
+    let rail = style.color(style.palette.muted);
     let foreground = style.color(style.palette.foreground);
     let muted = style.color(style.palette.muted_foreground);
     let radius = style.button_radius;
@@ -510,6 +511,10 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                 .step(50.0)
                                 .large_step(500.0)
                                 .labels(["Minimum Payout Amount"])
+                                .track_style_with(move |track| track.bg(rail))
+                                .thumb_style_with(move |thumb| {
+                                    thumb.scale(0.75).shadow_none().ring_color(ring)
+                                })
                                 .surface()
                                 .mt(px(-4.0))
                                 .h(px(20.0)),
@@ -577,6 +582,11 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                 .child(
                     style
                         .button("Save Threshold")
+                        .style_with(|button| {
+                            button
+                                .border(px(1.0))
+                                .border_color(AdaptiveColor::TRANSPARENT.light)
+                        })
                         .on_press(move || {
                             let currency = currency.get_untracked();
                             let currency = Currency::selected(currency.as_deref());
@@ -1086,7 +1096,6 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
     let border = style.color(style.palette.border);
     let wash = style.color(style.palette.muted).opacity(0.5);
     let padding = px(style.specimen.padding);
-    let inset = px((padding.0 - 1.0).max(0.0));
     let size = px(14.0 * style.scale);
     let line = px(20.0 * style.scale);
     let pair = |label, amount, weight| {
@@ -1106,10 +1115,13 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
     };
     style
         .card("create-balance-card")
+        .border(px(0.0))
+        .ring(px(1.0))
+        .ring_color(style.color(style.palette.foreground).opacity(0.10))
         .child(
             view()
-                .px(inset)
-                .pt(inset)
+                .px(padding)
+                .pt(padding)
                 .pb(padding)
                 .items_start()
                 .gap_1()
@@ -1142,7 +1154,7 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
                 ),
         )
         .child(
-            view().px(inset).pb(padding).child(
+            view().px(padding).pb(padding).child(
                 view()
                     .gap_3()
                     .px(px(13.0))
@@ -1156,7 +1168,7 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
             ),
         )
         .child(
-            style.footer().px(inset).pb(inset).bg(wash).child(
+            style.footer().bg(wash).child(
                 style.muted(
                     "Once your bank is connected, balances over $10.00 are automatically eligible for monthly distribution on the 15th of each month.",
                 ).line_height(line),

@@ -699,51 +699,83 @@ fn environment_variables(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> Vie
     let border = style.color(style.palette.border);
     let muted = style.color(style.palette.muted_foreground);
     let radius = px(style.button_radius.0.min(8.0));
+    let padding = px(style.specimen.padding);
+    let gap = px(style.specimen.gap);
+    let line = px(20.0 * style.scale);
+    let mono_size = px(12.0 * style.scale);
+    let mono_line = px(16.0 * style.scale);
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
     style
-        .card("create-environment-variables")
-        .gap(px(style.specimen.gap))
+        .card_surface("create-environment-variables", 0.0)
+        .overflow_hidden()
         .child(
             view()
-                .gap(px(4.0))
-                .child(style.heading("Environment Variables", 16.0))
-                .child(style.muted("Production · 8 variables")),
+                .flex_1()
+                .p(padding)
+                .gap(gap)
+                .child(
+                    view()
+                        .gap_1()
+                        .child(
+                            style
+                                .heading("Environment Variables", 16.0)
+                                .line_height(px(22.0 * style.scale)),
+                        )
+                        .child(style.muted("Production · 8 variables").line_height(line)),
+                )
+                .child(
+                    view().gap_2().children(
+                        ["DATABASE_URL", "NEXT_PUBLIC_API", "STRIPE_SECRET"]
+                            .into_iter()
+                            .map(|name| {
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .px(px(10.0))
+                                    .py_2()
+                                    .rounded(radius)
+                                    .ring(px(1.0))
+                                    .ring_color(border)
+                                    .child(
+                                        text(name)
+                                            .font_family("monospace")
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_size(mono_size)
+                                            .line_height(mono_line)
+                                            .whitespace_nowrap(),
+                                    )
+                                    .child(
+                                        text(move || {
+                                            if name == "NEXT_PUBLIC_API" {
+                                                state.environment.get()
+                                            } else {
+                                                "••••••••".to_owned()
+                                            }
+                                        })
+                                        .min_w(px(0.0))
+                                        .truncate()
+                                        .font_family("monospace")
+                                        .text_size(mono_size)
+                                        .line_height(mono_line)
+                                        .text_color(muted),
+                                    )
+                            }),
+                    ),
+                )
+                .child(when(
+                    move || !state.environment_status.get().is_empty(),
+                    move || {
+                        text(move || state.environment_status.get())
+                            .text_sm()
+                            .accessibility_live_region(|| LiveRegion::Polite)
+                    },
+                )),
         )
         .child(
-            view().gap_2().children(
-                ["DATABASE_URL", "NEXT_PUBLIC_API", "STRIPE_SECRET"]
-                    .into_iter()
-                    .map(|name| {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .px_2()
-                            .py_2()
-                            .rounded(radius)
-                            .border(px(1.0))
-                            .border_color(border)
-                            .child(text(name).text_xs())
-                            .child(
-                                text(move || {
-                                    if name == "NEXT_PUBLIC_API" {
-                                        state.environment.get()
-                                    } else {
-                                        "••••••••".to_owned()
-                                    }
-                                })
-                                .min_w(px(0.0))
-                                .truncate()
-                                .text_xs()
-                                .text_color(muted),
-                            )
-                    }),
-            ),
-        )
-        .child(
-            view()
-                .flex_row()
-                .justify_between()
+            cards::footer(style)
+                .style_with(move |footer| footer.bg(footer_fill))
                 .child(DialogTrigger::render(
                     dialog,
                     style.button("Edit", ButtonVariant::Outline).surface(),
@@ -756,14 +788,6 @@ fn environment_variables(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> Vie
                         }),
                 ),
         )
-        .child(when(
-            move || !state.environment_status.get().is_empty(),
-            move || {
-                text(move || state.environment_status.get())
-                    .text_sm()
-                    .accessibility_live_region(|| LiveRegion::Polite)
-            },
-        ))
         .child(
             DialogContent::new(
                 dialog,

@@ -12,7 +12,10 @@ use components::{
     spinner::Spinner,
     switch::Switch,
 };
-use nsh_base::{CalendarEntry, CalendarItemKind, calendar, menu, menu_item, radio, radio_group};
+use nsh_base::{
+    CalendarEntry, CalendarItemKind, SliderValue, calendar, menu, menu_item, radio, radio_group,
+    slider,
+};
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
     LiveRegion, SvgPaint,
@@ -632,31 +635,202 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn preferences(&self) -> View {
+        let style = self.0;
         let selected = self.1.preferences_currency;
         let public = self.1.public_statistics;
         let email = self.1.email_notifications;
-        let saved = signal(false);
-        self.panel("create-preferences-card", (405.0, 405.0), "Preferences",
-            "Manage your account settings and notifications.")
-            .child(self.body().flex_1().justify_between()
-                .child(self.picker("Default Currency", selected, &CURRENCIES.map(|item| (item.code, item.label))))
-                .child(self.line())
-                .child(view().flex_row().items_center().gap_3()
-                    .child(self.description("Public Statistics", "Allow others to see your total stream count and listening activity").flex_1())
-                    .child(Switch::new("Public Statistics").checked(public).on_change(move |value| public.set(value))))
-                .child(self.line())
-                .child(view().flex_row().items_center().gap_3()
-                    .child(self.description("Email Notifications", "Monthly royalty reports and distribution updates").flex_1())
-                    .child(Switch::new("Email Notifications").checked(email).on_change(move |value| email.set(value)))))
-            .child(self.0.footer().flex_row().justify_between()
-                .child(self.outline("Reset").on_press(move || {
-                    selected.set(Some(SharedString::from("USD")));
-                    public.set(true);
-                    email.set(true);
-                    saved.set(false);
-                }))
-                .child(self.0.button("Save Preferences").on_press(move || saved.set(true))))
-            .child(when(move || saved.get(), || text("Preferences saved").text_xs()))
+        let notice = signal("");
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let size = px(style.specimen.body_size * scale);
+        let line = px(20.0 * scale);
+        let border = style.color(style.palette.input);
+        let ring = style.color(style.palette.ring);
+        let muted = style.color(style.palette.muted_foreground);
+        let muted_surface = style.color(style.palette.muted);
+        let radius = style.button_radius;
+        let clear = hsla(0.0, 0.0, 0.0, 0.0);
+        let fill = if style.dark {
+            border.opacity(0.3)
+        } else {
+            clear
+        };
+        let reset_fill = if style.dark {
+            fill
+        } else {
+            style.color(style.palette.background)
+        };
+        let label = |name| {
+            text(name)
+                .text_size(size)
+                .line_height(px(14.0 * scale))
+                .font_weight(FontWeight::MEDIUM)
+        };
+        let separator = || {
+            if padding.0 == 32.0 {
+                view().h(px(20.0))
+            } else {
+                view().h(px(28.0)).justify_center().child(self.line())
+            }
+        };
+        let setting = |title, detail, checked: Signal<bool>| {
+            view()
+                .flex_row()
+                .items_start()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(2.0))
+                        .child(label(title))
+                        .child(style.muted(detail).line_height(px(21.0 * scale))),
+                )
+                .child(
+                    Switch::new(title)
+                        .description(detail)
+                        .checked(checked)
+                        .on_change(move |value| checked.set(value)),
+                )
+        };
+        let options = CURRENCIES.iter().fold(
+            SelectContent::new().classes(style.menu.popup_class(), style.menu.select_row_class()),
+            |options, currency| options.item(SelectItem::new(currency.code, currency.label)),
+        );
+        let trigger = view()
+            .h(px(style.specimen.button_height))
+            .px(px(10.0))
+            .items_center()
+            .flex_row()
+            .gap(px(14.0))
+            .border(px(1.0))
+            .border_color(border)
+            .rounded(radius)
+            .bg(fill)
+            .focus_visible(move |s| {
+                s.border_color(ring)
+                    .ring(px(3.0))
+                    .ring_color(ring.opacity(0.3))
+            })
+            .child(
+                text(move || {
+                    selected.with(|code| {
+                        CURRENCIES
+                            .iter()
+                            .find(|currency| Some(currency.code) == code.as_deref())
+                            .map_or("Choose a currency", |currency| currency.label)
+                    })
+                })
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(size)
+                .line_height(line)
+                .truncate(),
+            )
+            .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
+        self.shell("create-preferences-card", 405.0, 405.0)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
+                    .flex_row()
+                    .items_start()
+                    .gap_1()
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(style.title("Preferences").line_height(px(22.0 * scale)))
+                            .child(
+                                style
+                                    .muted("Manage your account settings and notifications.")
+                                    .line_height(line),
+                            ),
+                    )
+                    .child(
+                        Button::new("Close preferences")
+                            .accessibility_label("Close preferences")
+                            .size(ButtonSize::IconSmall)
+                            .variant(ButtonVariant::Ghost)
+                            .style_with(move |s| {
+                                s.size(px(28.0))
+                                    .rounded(px((radius.0 - 2.0).max(0.0)))
+                                    .bg(muted_surface)
+                            })
+                            .icon_start(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0))
+                            .on_press(move || notice.set("This preview keeps preferences open.")),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .pb(padding)
+                    .child(
+                        view().gap_2().child(label("Default Currency")).child(
+                            Select::new(
+                                "Default Currency",
+                                SelectTrigger::new(SelectValue::new("Default Currency"))
+                                    .surface(trigger),
+                                options,
+                            )
+                            .value(selected),
+                        ),
+                    )
+                    .child(separator())
+                    .child(setting(
+                        "Public Statistics",
+                        "Allow others to see your total stream count and listening activity",
+                        public,
+                    ))
+                    .child(separator())
+                    .child(setting(
+                        "Email Notifications",
+                        "Monthly royalty reports and distribution updates",
+                        email,
+                    )),
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .gap_2()
+                    .bg(muted_surface.opacity(0.5))
+                    .child(
+                        view()
+                            .flex_row()
+                            .justify_between()
+                            .child(
+                                self.outline("Reset")
+                                    .style_with(move |s| {
+                                        s.w(px(59.64)).bg(reset_fill).border_color(border)
+                                    })
+                                    .on_press(move || {
+                                        selected.set(Some(SharedString::from("USD")));
+                                        public.set(true);
+                                        email.set(true);
+                                        notice.set("");
+                                    }),
+                            )
+                            .child(
+                                style
+                                    .button("Save Preferences")
+                                    .style_with(|s| s.px(px(10.0)))
+                                    .on_press(move || notice.set("Preferences saved")),
+                            ),
+                    )
+                    .child(when(
+                        move || !notice.get().is_empty(),
+                        move || {
+                            text(move || notice.get())
+                                .text_xs()
+                                .accessibility_live_region(|| LiveRegion::Polite)
+                        },
+                    )),
+            )
     }
 
     pub(super) fn savings_progress(&self) -> View {
@@ -740,26 +914,69 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn kitchen_island(&self) -> View {
+        let style = self.0;
         let enabled = self.1.kitchen_enabled;
         let sliders = self.1.kitchen_values;
         let scene = self.1.kitchen_scene;
-        let highlight = self.0.color(self.0.palette.secondary);
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let size = px(style.specimen.body_size * scale);
+        let line = px(20.0 * scale);
+        let radius = style.button_radius;
+        let border = style.color(style.palette.border);
+        let muted = style.color(style.palette.muted);
+        let primary = style.color(style.palette.primary);
+        let ring = style.color(style.palette.ring);
+        let disabled = move || !enabled.get();
+        let rail_class = format!("h-1 rounded-full bg-[{}]", muted.to_hex());
+        let range_class = format!("rounded-full bg-[{}]", primary.to_hex());
+        let thumb_class = format!(
+            "size-3 rounded-full border border-[{}] bg-[#ffffff] focus-visible:ring-2 focus-visible:ring-[{}] disabled:opacity-50",
+            primary.opacity(0.35).to_hex(),
+            ring.to_hex(),
+        );
         let scenes = [
-            ("Cooking", [90.0, 70.0, 30.0, 0.0]),
-            ("Dining", [50.0, 40.0, 20.0, 60.0]),
-            ("Nightlight", [15.0, 20.0, 0.0, 80.0]),
-            ("Focus", [100.0, 85.0, 0.0, 0.0]),
+            ("Cooking", 77.64, [90.0, 70.0, 30.0, 0.0]),
+            ("Dining", 64.69, [50.0, 40.0, 20.0, 60.0]),
+            ("Nightlight", 86.91, [15.0, 20.0, 0.0, 80.0]),
+            ("Focus", 62.25, [100.0, 85.0, 0.0, 0.0]),
         ];
+        let controls = [
+            (
+                "Brightness",
+                "M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0z",
+            ),
+            (
+                "Color Temp",
+                "M14 14.76V4a2 2 0 1 0-4 0v10.76a4 4 0 1 0 4 0z M12 12v5",
+            ),
+            (
+                "Volume",
+                "M11 5 6 9H3v6h3l5 4V5z M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12",
+            ),
+            (
+                "Fade",
+                "M10 2h4m4 4 2-2m-8 5v4m8 1a8 8 0 1 1-16 0 8 8 0 1 1 16 0z",
+            ),
+        ];
+
         self.shell("create-kitchen-island-card", 337.0, 373.0)
             .child(
                 view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
                     .flex_row()
-                    .items_center()
-                    .pr_4()
+                    .items_start()
+                    .gap_1()
                     .child(
-                        self.0
-                            .section_header("Kitchen Island", "Hue Color Ambient")
-                            .flex_1(),
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(style.title("Kitchen Island").line_height(px(22.0 * scale)))
+                            .child(style.muted("Hue Color Ambient").line_height(line)),
                     )
                     .child(
                         Switch::new("Kitchen Island power")
@@ -768,49 +985,106 @@ impl Finance<'_, '_> {
                     ),
             )
             .child(
-                self.body()
-                    .child(view().flex_row().flex_wrap().gap_1().children(
-                        scenes.into_iter().enumerate().map(|(i, (label, values))| {
-                            self.outline(label)
-                                .size(ButtonSize::ExtraSmall)
-                                .disabled(move || !enabled.get())
-                                .on_press(move || {
-                                    scene.set(i);
-                                    for (slider, value) in sliders.into_iter().zip(values) {
-                                        slider.set([value]);
-                                    }
-                                })
-                                .style_when(move || scene.get() == i, |s| s.bg(highlight))
-                                .accessibility_state(move || AccessibilityState {
-                                    selected: scene.get() == i,
-                                    ..Default::default()
-                                })
-                        }),
-                    ))
-                    .children(
-                        ["Brightness", "Color Temp", "Volume", "Fade"]
-                            .into_iter()
-                            .zip(sliders)
-                            .map(|(label, value)| {
-                                view()
+                view()
+                    .px(inset)
+                    .pb(inset)
+                    .gap(padding)
+                    .child(
+                        view().flex_row().flex_wrap().gap_1().children(
+                            scenes
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (label, width, values))| {
+                                    let selected = move || scene.get() == i;
+                                    view()
+                                        .role(AccessibilityRole::Button)
+                                        .label(label)
+                                        .focusable(enabled)
+                                        .disabled(disabled)
+                                        .accessibility_state(move || AccessibilityState {
+                                            pressed: Some(if selected() {
+                                                CheckboxState::True
+                                            } else {
+                                                CheckboxState::False
+                                            }),
+                                            disabled: disabled(),
+                                            ..Default::default()
+                                        })
+                                        .on_press(move || {
+                                            scene.set(i);
+                                            for (slider, value) in sliders.into_iter().zip(values) {
+                                                slider.set([value]);
+                                            }
+                                        })
+                                        .style_when(selected, move |s| s.bg(muted))
+                                        .style_when(disabled, |s| s.opacity(0.5))
+                                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                                        .w(px(width))
+                                        .h(px(style.specimen.button_height))
+                                        .flex_shrink_0()
+                                        .rounded(radius)
+                                        .border(px(1.0))
+                                        .border_color(border)
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            text(label)
+                                                .text_size(size)
+                                                .line_height(line)
+                                                .font_weight(FontWeight::MEDIUM),
+                                        )
+                                }),
+                        ),
+                    )
+                    .child(
+                        view()
+                            .gap(px(10.0))
+                            .children(controls.into_iter().zip(sliders).map(
+                                |((label, path), value)| {
+                                    view()
                                     .flex_row()
                                     .items_center()
-                                    .gap_2()
-                                    .min_h(px(41.0))
-                                    .px_2()
+                                    .gap(px(10.0))
+                                    .min_h(px(41.25))
+                                    .px(px(12.0))
+                                    .py(px(6.0))
                                     .border(px(1.0))
-                                    .rounded(self.0.button_radius)
-                                    .border_color(self.0.color(self.0.palette.border))
-                                    .child(text(label).w(px(92.0)).text_sm())
+                                    .rounded(radius)
+                                    .border_color(border)
+                                    .child(Self::line_icon(path, 16.0))
                                     .child(
                                         view().flex_1().min_w(px(0.0)).child(
-                                            Slider::new([0.0])
-                                                .value(value)
-                                                .labels([label])
-                                                .disabled(move || !enabled.get()),
+                                            text(label)
+                                                .text_size(size)
+                                                .line_height(px(19.25 * scale))
+                                                .font_weight(FontWeight::MEDIUM),
                                         ),
                                     )
-                            }),
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .style_when(disabled, |s| s.opacity(0.5))
+                                            .child(
+                                                slider()
+                                                    .value(move || {
+                                                        Some(SliderValue::Single(value.get()[0]))
+                                                    })
+                                                    .on_change(move |next: &SliderValue| {
+                                                        value.set([next.end()])
+                                                    })
+                                                    .accessibility_label(label)
+                                                    .disabled(disabled)
+                                                    .track_class(
+                                                        "h-6 min-w-0 w-full px-1.5 justify-center",
+                                                    )
+                                                    .indicator_class(rail_class.clone())
+                                                    .range_class(range_class.clone())
+                                                    .thumb_class(thumb_class.clone()),
+                                            ),
+                                    )
+                                },
+                            )),
                     ),
             )
     }

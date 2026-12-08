@@ -2,7 +2,10 @@
 
 use std::rc::Rc;
 
-use nsh_core::{AccessibilityActionDef, AccessibilityValue, keymap::Keystroke, prelude::*};
+use nsh_core::{
+    AccessibilityActionDef, AccessibilityValue, element::StyleRefinement, keymap::Keystroke,
+    prelude::*,
+};
 
 use crate::theme::theme;
 
@@ -29,11 +32,14 @@ pub struct Slider<const N: usize> {
     direction: Option<Reactive<Direction>>,
     disabled: Reactive<bool>,
     labels: Option<[SharedString; N]>,
+    track_style: Option<PartStyle>,
+    thumb_style: Option<PartStyle>,
     on_change: Option<ValueHandler<N>>,
     on_commit: Option<ValueHandler<N>>,
 }
 
 type ValueHandler<const N: usize> = Rc<dyn Fn([f64; N])>;
+type PartStyle = Rc<dyn Fn(StyleRefinement) -> StyleRefinement>;
 
 impl<const N: usize> Slider<N> {
     pub fn new(values: [f64; N]) -> Self {
@@ -48,6 +54,8 @@ impl<const N: usize> Slider<N> {
             direction: None,
             disabled: false.into_reactive(),
             labels: None,
+            track_style: None,
+            thumb_style: None,
             on_change: None,
             on_commit: None,
         }
@@ -95,6 +103,24 @@ impl<const N: usize> Slider<N> {
     /// Accessible names, in the same order as the values.
     pub fn labels(mut self, labels: [impl Into<SharedString>; N]) -> Self {
         self.labels = Some(labels.map(Into::into));
+        self
+    }
+
+    /// Refine the appearance of the painted track.
+    pub fn track_style_with(
+        mut self,
+        style: impl Fn(StyleRefinement) -> StyleRefinement + 'static,
+    ) -> Self {
+        self.track_style = Some(Rc::new(style));
+        self
+    }
+
+    /// Refine the painted thumb while preserving its responder and keyboard behavior.
+    pub fn thumb_style_with(
+        mut self,
+        style: impl Fn(StyleRefinement) -> StyleRefinement + 'static,
+    ) -> Self {
+        self.thumb_style = Some(Rc::new(style));
         self
     }
 
@@ -186,6 +212,11 @@ impl<const N: usize> Slider<N> {
             .pointer_events(PointerEvents::None)
             .test_id("slider-track")
             .child(fill);
+        let rail = if let Some(style) = self.track_style {
+            rail.style_with(move |track| style(track))
+        } else {
+            rail
+        };
         let labels = self.labels.unwrap_or_else(|| {
             std::array::from_fn(|index| {
                 if N == 1 {
@@ -198,7 +229,7 @@ impl<const N: usize> Slider<N> {
         let thumbs = labels
             .into_iter()
             .enumerate()
-            .map(|(index, label)| thumb(state.clone(), index, label));
+            .map(|(index, label)| thumb(state.clone(), index, label, self.thumb_style.clone()));
         responder(root, state.clone(), None)
             .on_layout(move |frame: &Bounds<Points>| {
                 length.set(if horizontal {
@@ -562,7 +593,12 @@ fn responder<const N: usize>(surface: View, state: Rc<State<N>>, thumb: Option<u
         .on_responder_terminate(move |_: &ResponderEvent| state.drag_end(false))
 }
 
-fn thumb<const N: usize>(state: Rc<State<N>>, index: usize, label: SharedString) -> View {
+fn thumb<const N: usize>(
+    state: Rc<State<N>>,
+    index: usize,
+    label: SharedString,
+    appearance: Option<PartStyle>,
+) -> View {
     let disabled = state.disabled;
     let track = state.track;
     let range = state.range;
@@ -646,5 +682,10 @@ fn thumb<const N: usize>(state: Rc<State<N>>, index: usize, label: SharedString)
             }
         })
         .test_id("slider-thumb");
+    let surface = if let Some(style) = appearance {
+        surface.style_with(move |thumb| style(thumb))
+    } else {
+        surface
+    };
     responder(surface, state, Some(index))
 }

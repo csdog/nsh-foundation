@@ -10,7 +10,10 @@ use components::{
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     textarea::textarea,
 };
-use nsh_base::plot::{Curve, Scale, area as area_mark, plot};
+use nsh_base::{
+    plot::{Curve, Scale, area as area_mark, plot},
+    table, table_body, table_cell, table_head, table_header, table_row,
+};
 use nsh_core::{
     BlendMode, LiveRegion, SvgPaint,
     canvas::{LineCap, LineJoin},
@@ -623,75 +626,140 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
     let message = signal("");
     let rows = [
-        ["Item", "Qty", "Rate", "Amount"],
         ["Design System License", "1", "$499.00", "$499.00"],
         ["Priority Support", "12", "$99.00", "$1,188.00"],
         ["Custom Components", "3", "$250.00", "$750.00"],
+        ["", "", "Subtotal", "$2,437.00"],
+        ["", "", "Tax", "$0.00"],
+        ["", "", "Total Due", "$2,437.00"],
     ];
+    let scale = style.scale;
+    let widths = [170.19, 39.88, 74.14, 86.98].map(|width| px(width * scale));
+    let table_width = px(widths.iter().map(|width| width.0).sum());
+    let border = style.color(style.palette.border);
+    let table_text = |copy, numeric| {
+        label(style, copy)
+            .text_size(px(14.0 * scale))
+            .line_height(px(20.0 * scale))
+            .whitespace_nowrap()
+            .when(numeric, |text| text.tabular_nums())
+    };
+    let header = table_header().child(
+        table_row()
+            .min_h(px(40.0 * scale))
+            .items_center()
+            .border_b(px(1.0))
+            .border_color(border)
+            .children(
+                ["Item", "Qty", "Rate", "Amount"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(column, name)| {
+                        table_head()
+                            .w(widths[column])
+                            .flex_shrink_0()
+                            .px_2()
+                            .when(column == 0, |cell| cell.flex_grow(1.0))
+                            .when(column != 0, |cell| cell.items_end())
+                            .child(table_text(name, false).font_weight(FontWeight::MEDIUM))
+                    }),
+            ),
+    );
+    let invoices = table_body().children(rows.into_iter().enumerate().map(|(index, row)| {
+        table_row()
+            .min_h(px(if index == 5 { 36.5 } else { 37.0 } * scale))
+            .items_center()
+            .when(index != 5, |row| row.border_b(px(1.0)).border_color(border))
+            .children(row.into_iter().enumerate().map(|(column, value)| {
+                table_cell()
+                    .w(widths[column])
+                    .flex_shrink_0()
+                    .pr_2()
+                    .when(index < 3 || column != 2, |cell| cell.pl_2())
+                    .when(column == 0, |cell| cell.flex_grow(1.0))
+                    .when(column != 0, |cell| cell.items_end())
+                    .child(table_text(value, column == 3 || (index < 3 && column != 0)))
+            }))
+    }));
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let ring = style.color(style.palette.ring);
+    let button_height = px((style.specimen.button_height - 4.0).max(24.0));
+    let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
+    let font = px(style.specimen.button_size * scale * (12.8 / 14.0));
+    let button_style = move |button: StyleRefinement| {
+        button
+            .h(button_height)
+            .rounded(button_radius)
+            .text_size(font)
+    };
+
     frame(style, "create-invoice", 417.0)
         .child(
             body(style)
                 .child(
                     view()
                         .flex_row()
+                        .items_start()
                         .justify_between()
-                        .child(title(style, "Invoice #INV-2847", "Due March 30, 2026"))
+                        .gap_1()
+                        .child(
+                            view()
+                                .min_w(px(0.0))
+                                .flex_1()
+                                .gap_1()
+                                .child(
+                                    style
+                                        .heading("Invoice #INV-2847", 16.0)
+                                        .line_height(px(22.0 * scale)),
+                                )
+                                .child(
+                                    style
+                                        .muted("Due March 30, 2026")
+                                        .line_height(px(20.0 * scale)),
+                                ),
+                        )
                         .child(Badge::new("Pending").variant(BadgeVariant::Secondary)),
                 )
                 .child(
-                    view().children(rows.into_iter().enumerate().map(|(index, values)| {
-                        view()
-                            .gap(px(7.0))
-                            .py(px(7.0))
-                            .child(view().flex_row().items_center().gap_2().children(
-                                values.into_iter().enumerate().map(|(column, value)| {
-                                    let value = label(style, value).text_size(px(12.0)).truncate();
-                                    if column == 0 {
-                                        value.flex_1().min_w(px(0.0))
-                                    } else {
-                                        value.text_right().w(px(if column == 1 {
-                                            26.0
-                                        } else {
-                                            62.0
-                                        }))
-                                    }
-                                }),
-                            ))
-                            .child((index < 3).then(|| line(style)))
-                    })),
-                )
-                .child(
-                    view().gap_2().children(
-                        [
-                            ("Subtotal", "$2,437.00"),
-                            ("Tax", "$0.00"),
-                            ("Total Due", "$2,437.00"),
-                        ]
-                        .into_iter()
-                        .map(|(name, value)| {
-                            view()
-                                .flex_row()
-                                .justify_end()
-                                .gap_4()
-                                .child(label(style, name))
-                                .child(label(style, value).w(px(74.0)).text_right())
-                        }),
-                    ),
+                    scroll()
+                        .test_id("create-invoice-table-scroll")
+                        .role(AccessibilityRole::Region)
+                        .label("Invoice line items")
+                        .focusable(true)
+                        .focus_visible(move |frame| frame.ring(px(2.0)).ring_color(ring))
+                        .horizontal()
+                        .direction(style.direction)
+                        .scrollbar(false)
+                        .w_full()
+                        .min_h(px(261.5 * scale))
+                        .flex_shrink_0()
+                        .child(
+                            table()
+                                .accessibility_label("Invoice items")
+                                .w_full()
+                                .min_w(table_width)
+                                .child(header)
+                                .child(invoices),
+                        ),
                 )
                 .child(status(message)),
         )
         .child(
             footer(style)
+                .style_with(move |footer| footer.bg(footer_fill))
                 .child(
                     outline_button(style, "Download PDF")
+                        .size(ButtonSize::Small)
+                        .style_with(button_style)
                         .on_press(move || message.set("Invoice export is a preview.")),
                 )
-                .child(action(
-                    style,
-                    "Pay Now",
-                    message,
-                    "Payment preview selected.",
-                )),
+                .child(
+                    style
+                        .button("Pay Now", ButtonVariant::Default)
+                        .size(ButtonSize::Small)
+                        .style_with(button_style)
+                        .on_press(move || message.set("Payment preview selected.")),
+                ),
         )
 }
 
