@@ -6,6 +6,33 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[test]
+fn settings_dialog_preview_uses_local_navigation_and_can_be_reopened() {
+    let address = "https://foundation.test/blocks/sidebar?preview=sidebar-13";
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, address).unwrap();
+    app.first_render().unwrap();
+    let dialog = "role:dialog[Settings]";
+    app.wait_for(dialog).unwrap();
+    assert_eq!(app.screen().count("id:blocks-gallery"), Ok(0));
+    app.press("role:button[Notifications]").unwrap();
+    assert_eq!(
+        app.screen()
+            .texts()
+            .into_iter()
+            .filter(|text| *text == "Notifications")
+            .count(),
+        2
+    );
+    app.press("role:button[Close]").unwrap();
+    assert_eq!(app.screen().count(dialog), Ok(0));
+    app.press("role:button[Open Dialog]").unwrap();
+    app.wait_for(dialog).unwrap();
+    assert_eq!(app.browser().url(), Some(address));
+    assert!(app.screen().opened_urls().is_empty());
+}
+
+#[test]
 fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
     for (id, provider) in [
         ("signup-01", Some("Google")),
