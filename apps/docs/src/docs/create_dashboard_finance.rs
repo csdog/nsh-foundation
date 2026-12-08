@@ -3,7 +3,7 @@
 use components::{
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonSize, ButtonVariant},
-    calendar::{Calendar, Date},
+    calendar::{Date, local_today},
     checkbox::{Checkbox, CheckboxState},
     input::input,
     progress::{Progress, ProgressIndicator, ProgressTrack},
@@ -12,12 +12,12 @@ use components::{
     spinner::Spinner,
     switch::Switch,
 };
-use nsh_base::{menu, menu_item, radio, radio_group};
+use nsh_base::{CalendarEntry, CalendarItemKind, calendar, menu, menu_item, radio, radio_group};
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
     LiveRegion, SvgPaint,
     canvas::{LineCap, LineJoin},
-    element::pick_files,
+    element::{LayoutDirection, pick_files},
     geometry::relative,
     picker::FilePickRequest,
     prelude::*,
@@ -82,7 +82,7 @@ impl FinanceState {
             account_holder: signal("Synthetic Horizons Music LLC".to_owned()),
             receiving_method: signal(Some("bank".into())),
             iban: signal(String::new()),
-            payment_date: signal(Date::default()),
+            payment_date: signal(local_today().into()),
             shade_position: signal([50.0]),
             ticker: signal(Some("VOO".into())),
             milestone_name: signal(String::new()),
@@ -118,7 +118,7 @@ impl FinanceState {
             .set("Synthetic Horizons Music LLC".to_owned());
         self.receiving_method.set(Some("bank".into()));
         self.iban.set(String::new());
-        self.payment_date.set(Date::default());
+        self.payment_date.set(local_today().into());
         self.shade_position.set([50.0]);
         self.ticker.set(Some("VOO".into()));
         self.milestone_name.set(String::new());
@@ -267,10 +267,9 @@ impl Finance<'_, '_> {
             .text_color(style.color(style.palette.foreground))
             .placeholder_color(style.color(style.palette.muted_foreground))
             .text_size(|| px(if window().width.0 < 768.0 { 16.0 } else { 14.0 }))
-            .when(
-                style.direction == nsh_core::element::LayoutDirection::Rtl,
-                |field| field.text_right(),
-            )
+            .when(style.direction == LayoutDirection::Rtl, |field| {
+                field.text_right()
+            })
             .focus_visible(move |s| {
                 s.border_color(ring)
                     .ring(px(3.0))
@@ -411,7 +410,7 @@ impl Finance<'_, '_> {
                     .child(
                         view()
                             .size(px(194.0))
-                            .rounded(px(12.0))
+                            .rounded(px(14.0))
                             .bg(rgb(0xffffff))
                             .border(px(1.0))
                             .border_color(border)
@@ -460,7 +459,10 @@ impl Finance<'_, '_> {
                             .style_with(move |s| {
                                 s.h(height).rounded(radius).bg(secondary).text_color(foreground)
                             })
-                            .on_press(move || used.set(true))
+                            .on_press(move || {
+                                used.set(true);
+                                announce_for_accessibility("Demo QR code acknowledged.");
+                            })
                             .w_full(),
                     ),
             )
@@ -994,6 +996,7 @@ impl Finance<'_, '_> {
         let tab_radius = px((radius.0 - 2.0).max(0.0));
         let font_size = px(style.specimen.body_size * style.scale);
         let line = px(20.0 * style.scale);
+        let rtl = style.direction == LayoutDirection::Rtl;
         let foreground = style.color(style.palette.foreground);
         let muted = style.color(style.palette.muted_foreground);
         let border = style.color(style.palette.border);
@@ -1052,6 +1055,8 @@ impl Finance<'_, '_> {
                                         })
                                         .flex_1()
                                         .h(px(25.0))
+                                        .border(px(1.0))
+                                        .border_color(hsla(0.0, 0.0, 0.0, 0.0))
                                         .rounded(tab_radius)
                                         .items_center()
                                         .justify_center()
@@ -1059,7 +1064,6 @@ impl Finance<'_, '_> {
                                         .focus_visible(move |s| s.ring(px(2.0)).ring_color(input))
                                         .style_when(selected, move |s| {
                                             s.bg(tab_fill)
-                                                .border(px(1.0))
                                                 .border_color(active_border)
                                                 .text_color(foreground)
                                         })
@@ -1124,7 +1128,8 @@ impl Finance<'_, '_> {
                                             .child(
                                                 view()
                                                     .size(px(16.0))
-                                                    .mt(px(2.0))
+                                                    .when(rtl, |icon| icon.ml(px(1.0)))
+                                                    .when(!rtl, |icon| icon.mr(px(1.0)))
                                                     .flex_shrink_0()
                                                     .text_color(muted)
                                                     .accessibility_elements_hidden(true)
@@ -2620,49 +2625,208 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn upcoming_payments(&self) -> View {
-        self.panel(
-            "create-upcoming-payments-card",
-            (707.9531, 658.3125),
-            "Upcoming Payments",
-            "Select a date to view scheduled payments.",
-        )
-        .child(
-            self.body()
-                .gap_4()
-                .flex_1()
-                .child(
-                    view()
-                        .w_full()
-                        .items_center()
-                        .p_2()
-                        .rounded(self.0.button_radius)
-                        .border(px(1.0))
-                        .border_color(self.0.color(self.0.palette.border))
-                        .child(
-                            Calendar::new()
-                                .value(self.1.payment_date)
-                                .cell_size(if dashboard_desktop() { 38.0 } else { 32.0 }),
-                        ),
-                )
-                .children(
-                    [
-                        ("Netflix Subscription", "Apr 15, 2024", "$19.99"),
-                        ("Rent Payment", "Apr 1, 2024", "$2,400.00"),
-                        ("Auto Insurance", "Apr 22, 2024", "$186.00"),
-                    ]
-                    .into_iter()
-                    .map(|(label, hint, value)| {
-                        self.tile()
-                            .min_h(px(64.0))
-                            .p_3()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(self.description(label, hint).flex_1())
-                            .child(Badge::new(value).variant(BadgeVariant::Secondary))
-                    }),
-                ),
-        )
+        let style = self.0;
+        let date = self.1.payment_date;
+        let desktop = dashboard_desktop();
+        let rtl = style.direction == LayoutDirection::Rtl;
+        let scale = style.scale;
+        let inset = px((style.specimen.padding - 1.0).max(0.0));
+        let border = style.color(style.palette.border);
+        let muted = style.color(style.palette.muted_foreground);
+        let secondary = style.color(style.palette.secondary);
+        let secondary_foreground = style.color(style.palette.secondary_foreground);
+        let primary = style.color(style.palette.primary);
+        let primary_foreground = style.color(style.palette.primary_foreground);
+        let ring = style.color(style.palette.ring);
+        let font = style.body.to_owned();
+        let radius = style.button_radius;
+        let calendar_classes = format!(
+            "min-w-0 items-center justify-center rounded-lg hover:bg-[{}] focus-visible:ring-2 focus-visible:ring-[{}] selected:bg-[{}] selected:text-[{}] disabled:opacity-40",
+            secondary.to_hex(),
+            ring.to_hex(),
+            primary.to_hex(),
+            primary_foreground.to_hex(),
+        );
+        self.shell("create-upcoming-payments-card", 707.9531, 658.3125)
+            .gap(px(style.specimen.padding))
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .gap_1()
+                    .child(
+                        style
+                            .title("Upcoming Payments")
+                            .line_height(px(22.0 * scale)),
+                    )
+                    .child(
+                        style
+                            .muted("Select a date to view scheduled payments.")
+                            .line_height(px(20.0 * scale)),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .pb(inset)
+                    .gap_4()
+                    .child(
+                        view()
+                            .px(px(20.0))
+                            .py(px(18.0))
+                            .rounded(radius)
+                            .border(px(1.0))
+                            .border_color(border)
+                            .child(
+                                calendar()
+                                    .value(move || date.get())
+                                    .on_change(move |value: &Date| date.set(*value))
+                                    .previous_accessibility_label("Previous month")
+                                    .next_accessibility_label("Next month")
+                                    .header_class("mb-4")
+                                    .month_class("gap-2")
+                                    .item_class(calendar_classes)
+                                    .render_item(move |entry: &CalendarEntry| {
+                                        let nav_height = if desktop { 40.0 } else { 32.0 };
+                                        let day_height = if desktop { 42.98 } else { 34.66 };
+                                        let caption = |label: String| {
+                                            text(label)
+                                                .font_family(font.clone())
+                                                .text_size(px(14.0 * scale))
+                                                .line_height(px(20.0 * scale))
+                                        };
+                                        let (height, content) = match entry.kind {
+                                            CalendarItemKind::Previous | CalendarItemKind::Next => {
+                                                let previous =
+                                                    entry.kind == CalendarItemKind::Previous;
+                                                let path = if previous != rtl {
+                                                    "m15 18-6-6 6-6"
+                                                } else {
+                                                    "m9 18 6-6-6-6"
+                                                };
+                                                (
+                                                    nav_height,
+                                                    Self::line_icon(path, 16.0).into_element(),
+                                                )
+                                            }
+                                            CalendarItemKind::Weekday => {
+                                                let label =
+                                                    ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+                                                        [entry.value.clamp(0, 6) as usize];
+                                                (
+                                                    18.28,
+                                                    caption(label.to_owned())
+                                                        .text_size(px(12.6 * scale))
+                                                        .text_color(muted)
+                                                        .into_element(),
+                                                )
+                                            }
+                                            CalendarItemKind::MonthToggle
+                                            | CalendarItemKind::Month => {
+                                                let month = [
+                                                    "January",
+                                                    "February",
+                                                    "March",
+                                                    "April",
+                                                    "May",
+                                                    "June",
+                                                    "July",
+                                                    "August",
+                                                    "September",
+                                                    "October",
+                                                    "November",
+                                                    "December",
+                                                ]
+                                                    [entry.value.clamp(1, 12) as usize - 1];
+                                                (
+                                                    nav_height,
+                                                    caption(month.to_owned())
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .into_element(),
+                                                )
+                                            }
+                                            CalendarItemKind::Day => (
+                                                day_height,
+                                                caption(entry.value.to_string())
+                                                    .when(entry.outside, |day| {
+                                                        day.text_color(muted)
+                                                    })
+                                                    .into_element(),
+                                            ),
+                                            _ => (
+                                                nav_height,
+                                                caption(entry.value.to_string())
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .into_element(),
+                                            ),
+                                        };
+                                        view()
+                                            .h(px(height))
+                                            .min_w(px(
+                                                if matches!(
+                                                    entry.kind,
+                                                    CalendarItemKind::Previous
+                                                        | CalendarItemKind::Next
+                                                ) {
+                                                    nav_height
+                                                } else {
+                                                    0.0
+                                                },
+                                            ))
+                                            .items_center()
+                                            .justify_center()
+                                            .child(content)
+                                    }),
+                            ),
+                    )
+                    .children(
+                        [
+                            ("Netflix Subscription", "Apr 15, 2024", "$19.99"),
+                            ("Rent Payment", "Apr 1, 2024", "$2,400.00"),
+                            ("Auto Insurance", "Apr 22, 2024", "$186.00"),
+                        ]
+                        .into_iter()
+                        .map(|(label, hint, value)| {
+                            view()
+                                .rounded(radius)
+                                .bg(style.color(style.palette.muted).opacity(0.5))
+                                .px(px(13.0))
+                                .pt(px(11.0))
+                                .pb(px(10.25))
+                                .flex_row()
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .gap_1()
+                                        .child(
+                                            text(label)
+                                                .text_size(px(14.0 * scale))
+                                                .line_height(px(19.25 * scale))
+                                                .font_weight(FontWeight::MEDIUM),
+                                        )
+                                        .child(style.muted(hint).line_height(px(21.0 * scale))),
+                                )
+                                .child(
+                                    view()
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .bg(secondary)
+                                        .text_color(secondary_foreground)
+                                        .px(px(9.0))
+                                        .py(px(2.0))
+                                        .child(
+                                            text(value)
+                                                .text_size(px(12.0 * scale))
+                                                .line_height(px(16.0 * scale))
+                                                .font_weight(FontWeight::MEDIUM),
+                                        ),
+                                )
+                        }),
+                    ),
+            )
     }
 
     pub(super) fn roller_shades(&self) -> View {

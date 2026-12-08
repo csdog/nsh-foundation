@@ -1085,49 +1085,47 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             .child(
                 view()
                     .gap_1()
-                    .child(style.heading("Ship faster & safer with Vercel Agent", 16.0))
+                    .child(
+                        style
+                            .heading("Ship faster & safer with Vercel Agent", 16.0)
+                            .line_height(px(22.0 * style.scale)),
+                    )
                     .child(description),
             )
-            .child(
+            .child(view().children(features.into_iter().map(|feature| {
                 view()
-                    .pt(px(8.0))
-                    .gap(px(18.0))
-                    .children(features.into_iter().map(|feature| {
-                        view()
-                            .flex_row()
-                            .items_start()
-                            .gap_2()
-                            .child(
-                                view()
-                                    .size(px(16.0))
-                                    .flex_shrink_0()
-                                    .mt(px(4.0))
-                                    .rounded_full()
-                                    .bg(primary)
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        canvas(
-                                            Painter::new()
-                                                .stroke_style(on_primary)
-                                                .line_width(1.3)
-                                                .stroke_svg("M2 5l2 2 4-4"),
-                                        )
-                                        .size(px(10.0)),
-                                    ),
-                            )
-                            .child(
-                                feature
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .line_height(px(22.75 * style.scale)),
-                            )
-                    })),
-            )
+                    .flex_row()
+                    .items_start()
+                    .gap_2()
+                    .px(px(1.0))
+                    .py(px(9.0))
+                    .child(
+                        canvas(
+                            Painter::new()
+                                .scale(20.0 / 24.0, 20.0 / 24.0)
+                                .fill_style(primary)
+                                .fill_svg("M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z")
+                                .stroke_style(on_primary)
+                                .line_width(2.0)
+                                .line_cap(LineCap::Round)
+                                .line_join(LineJoin::Round)
+                                .stroke_svg("m9 12 2 2 4-4"),
+                        )
+                        .size(px(20.0))
+                        .flex_shrink_0()
+                        .accessibility_elements_hidden(true),
+                    )
+                    .child(
+                        feature
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .line_height(px(22.75 * style.scale)),
+                    )
+            })))
             .child(
                 outline(style)
-                    .mt(px(6.0))
-                    .p_3()
+                    .px(px(10.0))
+                    .py_2()
                     .child(
                         style
                             .muted("Pro teams get $100 in Vercel Agent trial credit for 2 weeks after activation.")
@@ -1138,6 +1136,10 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     )
     .child(
         footer(style)
+            .style_with({
+                let background = style.color(style.palette.muted).opacity(0.5);
+                move |footer| footer.bg(background)
+            })
             .justify_end()
             .child(
                 (!sera).then(|| outline_button(style, "Cancel").on_press(move || message.set(""))),
@@ -1327,31 +1329,83 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
 
 pub(super) fn empty_team(style: &ShowcaseStyle<'_>) -> View {
     let message = signal("");
+    let backdrop = style.color(style.palette.card);
+    let circle = style.color(style.palette.muted);
+    let right_to_left = style.direction == super::LayoutDirection::Rtl;
+    let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
+    let button_height = px((style.specimen.button_height - 4.0).max(24.0));
+    let button_text = px(style.specimen.button_size * style.scale * (12.8 / 14.0));
     frame(style, "create-no-team-members", 256.0).child(
         body(style).child(
             outline(style)
+                .min_h(px(224.0))
                 .flex_1()
+                .rounded(style.card_radius)
+                .border_dashed()
+                .p_3()
                 .items_center()
                 .justify_center()
-                .gap_3()
+                .gap_4()
                 .child(
                     view()
-                        .flex_row()
-                        .children(["CN", "LR", "ER"].map(|name| initials(style, name))),
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex_row()
+                                .mb_2()
+                                .accessibility_elements_hidden(true)
+                                .children(["CN", "LR", "ER"].into_iter().enumerate().map(
+                                    |(index, name)| {
+                                        view()
+                                            .size(px(40.0))
+                                            .rounded_full()
+                                            .flex_shrink_0()
+                                            .ring(px(2.0))
+                                            .ring_color(backdrop)
+                                            .bg(circle)
+                                            .items_center()
+                                            .justify_center()
+                                            .when(index != 0, |avatar| {
+                                                if right_to_left {
+                                                    avatar.mr(px(-8.0))
+                                                } else {
+                                                    avatar.ml(px(-8.0))
+                                                }
+                                            })
+                                            .child(
+                                                style
+                                                    .muted(name)
+                                                    .line_height(px(20.0 * style.scale)),
+                                            )
+                                    },
+                                )),
+                        )
+                        .child(
+                            label(style, "No Team Members")
+                                .font_weight(FontWeight::MEDIUM)
+                                .line_height(px(20.0 * style.scale)),
+                        )
+                        .child(
+                            style
+                                .muted("Invite your team to collaborate on this project.")
+                                .text_center()
+                                .line_height(px(22.75 * style.scale))
+                                .max_w(px(190.0)),
+                        ),
                 )
-                .child(label(style, "No Team Members").font_weight(FontWeight::MEDIUM))
                 .child(
                     style
-                        .muted("Invite your team to collaborate on this project.")
-                        .text_center()
-                        .max_w(px(190.0)),
+                        .button("Invite Members", ButtonVariant::Default)
+                        .size(ButtonSize::Small)
+                        .style_with(move |button| {
+                            button
+                                .h(button_height)
+                                .rounded(button_radius)
+                                .text_size(button_text)
+                        })
+                        .on_press(move || message.set("Invitation preview selected.")),
                 )
-                .child(action(
-                    style,
-                    "Invite Members",
-                    message,
-                    "Invitation preview selected.",
-                ))
                 .child(status(message)),
         ),
     )

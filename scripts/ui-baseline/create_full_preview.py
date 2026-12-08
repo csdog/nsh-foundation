@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from datetime import datetime
 import hashlib
 from io import BytesIO
 import json
@@ -233,7 +234,9 @@ async def check(page, origin, root, out, scene, profile, theme, expected):
 
 async def run(args, origin):
     root = args.reference.resolve()
-    coverage = json.loads((root / "coverage.json").read_text())["captures"]
+    manifest = json.loads((root / "coverage.json").read_text())
+    coverage = manifest["captures"]
+    captured_at = datetime.fromisoformat(manifest["capturedAt"])
     report = {}
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(executable_path=args.chromium)
@@ -253,6 +256,7 @@ async def run(args, origin):
                             is_mobile=phone,
                             reduced_motion="reduce",
                             service_workers="block",
+                            timezone_id="UTC",
                         )
                         try:
                             async def local_request(route):
@@ -262,6 +266,7 @@ async def run(args, origin):
                                     await route.abort()
                             await context.route("**/*", local_request)
                             page = await context.new_page()
+                            await page.clock.set_fixed_time(captured_at)
                             result = await check(
                                 page, origin, root, args.out, scene, profile, theme,
                                 coverage[scene][f"{profile}-{theme}"],
