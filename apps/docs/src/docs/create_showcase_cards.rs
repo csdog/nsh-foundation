@@ -2566,6 +2566,7 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
     let fill = style.color(style.palette.muted);
     let foreground = style.color(style.palette.foreground);
     let footer_fill = fill.opacity(0.5);
+    let button_edge = style.color(style.palette.card).blend(footer_fill);
     let ring = style.color(style.palette.ring);
     let radius = style.button_radius;
     let scale = style.scale;
@@ -2676,15 +2677,12 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
             footer(style)
                 .style_with(move |footer| footer.bg(footer_fill))
                 .child(
-                    action(
-                        style,
-                        "Book Appointment",
-                        message,
-                        "Appointment selected in this preview.",
-                    )
-                    .w_full()
-                    .pb(px(scale))
-                    .border_color(AdaptiveColor::TRANSPARENT.light),
+                    style
+                        .button("Book Appointment", ButtonVariant::Default)
+                        .style_with(move |button| {
+                            button.w_full().pb(px(scale)).border_color(button_edge)
+                        })
+                        .on_press(move || message.set("Appointment selected in this preview.")),
                 ),
         )
 }

@@ -447,7 +447,7 @@ pub(super) fn page() -> View {
     let design_controls = move |compact: bool| {
         let mut controls = view()
             .px_3()
-            .gap(px(if compact { 10.0 } else { 13.0 }))
+            .gap(px(if compact { 10.0 } else { 11.0 }))
             .when(compact, |view| view.flex_row().items_center())
             .when(!compact, |view| view.py_3());
         for field in Field::CONTROLS {
@@ -457,7 +457,15 @@ pub(super) fn page() -> View {
                     Field::BaseColor | Field::Heading | Field::IconLibrary | Field::MenuColor
                 )
             {
-                controls = controls.child(view().h(px(1.0)).flex_shrink_0().bg(create_dock_rule()));
+                controls = controls.child(
+                    view()
+                        .h(px(1.0))
+                        .flex_shrink_0()
+                        .mx(px(-12.0))
+                        .mt(px(3.0))
+                        .mb(px(2.0))
+                        .bg(create_design_rule()),
+                );
             }
             let picker_row = move |preset| {
                 preset_picker(field, config, preset)
@@ -585,15 +593,21 @@ pub(super) fn page() -> View {
         .rounded(px(18.0))
         .overflow_hidden()
         .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x161616)))
+        .style_when(
+            || !create_is_compact(),
+            |style| style.bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d))),
+        )
         .text_color(rgb(0xf5f5f5))
         .child(when(
             move || !compact.get(),
             move || {
                 view()
                     .flex_shrink_0()
-                    .p_3()
+                    .px_3()
+                    .py(px(11.0))
+                    .bg(create_design_background())
                     .border_b(px(1.0))
-                    .border_color(create_dock_rule())
+                    .border_color(create_design_rule())
                     .child(create_menu_trigger(menu))
             },
         ))
@@ -611,7 +625,10 @@ pub(super) fn page() -> View {
                     .mb_3()
                     .flex_shrink_0()
             } else {
-                viewport.flex_1().min_h(px(0.0))
+                viewport
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .bg(create_design_background())
             };
             viewport.child(design_controls(compact))
         }))
@@ -869,6 +886,14 @@ fn create_dock_rule() -> AdaptiveColor {
     AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x2c2c2c))
 }
 
+fn create_design_background() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x2e2e2e), rgb(0x161616))
+}
+
+fn create_design_rule() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x424242), rgb(0x2c2c2c))
+}
+
 fn create_dock_button_style(
     style: nsh_core::element::StyleRefinement,
 ) -> nsh_core::element::StyleRefinement {
@@ -894,6 +919,14 @@ fn create_menu_trigger(menu: Dialog) -> DialogTrigger {
             .border(px(1.0))
             .bg(AdaptiveColor::new(rgb(0x2c2c2c), rgb(0x161616)))
             .border_color(AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c)))
+            .style_when(
+                || !create_is_compact(),
+                |style| {
+                    style
+                        .bg(create_design_background())
+                        .border_color(create_design_rule())
+                },
+            )
             .hover(|style| style.bg(rgb(0x383838)))
             .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
             .justify_between()
@@ -1152,7 +1185,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
     view()
         .test_id("select-trigger")
         .w_full()
-        .h(|| px(if create_is_compact() { 60.0 } else { 52.0 }))
+        .h(|| px(if create_is_compact() { 60.0 } else { 54.0 }))
         .px(px(10.0))
         .flex_row()
         .items_center()
@@ -1161,6 +1194,14 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         .border(px(1.0))
         .border_color(AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c)))
         .bg(AdaptiveColor::new(rgb(0x2c2c2c), rgb(0x161616)))
+        .style_when(
+            || !create_is_compact(),
+            |style| {
+                style
+                    .bg(create_design_background())
+                    .border_color(create_design_rule())
+            },
+        )
         .text_color(rgb(0xf5f5f5))
         .focus_visible(|style| style.border_color(rgb(0xa3a3a3)).ring(px(2.0)))
         .child(

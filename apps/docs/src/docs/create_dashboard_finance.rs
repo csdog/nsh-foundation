@@ -3215,6 +3215,15 @@ impl Finance<'_, '_> {
         let inset = px((padding.0 - 1.0).max(0.0));
         let scale = style.scale;
         let line = px(20.0 * scale);
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let text_baseline = px(if nova_default { -1.0 } else { 0.0 });
+        let battery_readout_x = px(if !nova_default {
+            0.0
+        } else if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        });
         let bar_color = style.color(style.palette.chart_2);
         let foreground = style.color(style.palette.foreground);
         let muted = style.color(style.palette.muted_foreground);
@@ -3228,14 +3237,20 @@ impl Finance<'_, '_> {
                 .flex_1()
                 .min_w(px(0.0))
                 .gap(px(2.0))
-                .child(style.muted(label).line_height(line))
+                .child(
+                    style
+                        .muted(label)
+                        .line_height(line)
+                        .translate_y(text_baseline),
+                )
                 .child(
                     text(value)
                         .text_size(px(18.0 * scale))
                         .line_height(px(28.0 * scale))
                         .text_color(color)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .tabular_nums(),
+                        .tabular_nums()
+                        .translate_y(text_baseline),
                 )
         };
 
@@ -3247,7 +3262,12 @@ impl Finance<'_, '_> {
                     .pt(inset)
                     .gap_1()
                     .child(style.title("Power Usage").line_height(px(22.0 * scale)))
-                    .child(style.muted("Whole Home").line_height(line)),
+                    .child(
+                        style
+                            .muted("Whole Home")
+                            .line_height(line)
+                            .translate_y(text_baseline),
+                    ),
             )
             .child(
                 view()
@@ -3311,7 +3331,12 @@ impl Finance<'_, '_> {
                     .pb(inset)
                     .gap_1()
                     .bg(style.color(style.palette.muted).opacity(0.5))
-                    .child(style.muted("Battery Level").line_height(line))
+                    .child(
+                        style
+                            .muted("Battery Level")
+                            .line_height(line)
+                            .translate_y(text_baseline),
+                    )
                     .child(
                         view()
                             .flex_row()
@@ -3323,7 +3348,9 @@ impl Finance<'_, '_> {
                                     .text_size(px(style.specimen.body_size * scale))
                                     .line_height(line)
                                     .font_weight(FontWeight::MEDIUM)
-                                    .tabular_nums(),
+                                    .tabular_nums()
+                                    .translate_x(battery_readout_x)
+                                    .translate_y(text_baseline),
                             ),
                     ),
             )
