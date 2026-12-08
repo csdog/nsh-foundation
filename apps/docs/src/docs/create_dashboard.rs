@@ -1083,7 +1083,13 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                     .line_height(px(22.75 * style.scale))
                     .text_center()),
         )
-        .child(DialogTrigger::render(dialog, style.button("Create Release").surface()))
+        .child(DialogTrigger::render(
+            dialog,
+            style
+                .button("Create Release")
+                .style_with(|button| button.px(px(10.0)))
+                .surface(),
+        ))
         .child(when(move || !draft.get().is_empty(), move || {
             text(move || format!("Release draft: {}", draft.get())).text_sm().pt_4()
         }))

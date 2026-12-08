@@ -588,30 +588,62 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn syncing_state(&self) -> View {
+        let style = self.0;
+        let scale = style.scale;
         let cancelled = signal(false);
         self.shell("create-syncing-state-card", 233.5, 233.5)
             .items_center()
             .justify_center()
-            .p_4()
-            .gap_4()
-            .child(Spinner::new().size(20.0))
+            .p(px((style.specimen.padding - 1.0).max(0.0)))
+            .gap(px(style.specimen.padding))
             .child(
-                text(move || {
-                    if cancelled.get() {
-                        "Sync paused"
-                    } else {
-                        "Syncing your accounts"
-                    }
-                })
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM),
+                self.tile()
+                    .size(px(32.0))
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .child(when(move || !cancelled.get(), || Spinner::new().decorative())),
             )
             .child(
-                self.0
-                    .muted("We're pulling in your latest transactions and balances.")
-                    .text_center(),
+                view()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(move || {
+                            if cancelled.get() {
+                                "Sync paused"
+                            } else {
+                                "Syncing your accounts"
+                            }
+                        })
+                        .font_family(style.body.to_owned())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(style.specimen.body_size * scale))
+                        .line_height(px(20.0 * scale))
+                        .text_center()
+                        .accessibility_live_region(|| LiveRegion::Polite),
+                    )
+                    .child(
+                        text(move || {
+                            if cancelled.get() {
+                                "The preview stopped syncing your transactions."
+                            } else {
+                                "We're pulling in your latest transactions. This usually takes a few seconds."
+                            }
+                        })
+                        .font_family(style.body.to_owned())
+                        .text_color(style.color(style.palette.muted_foreground))
+                        .text_size(px(style.specimen.body_size * scale))
+                        .line_height(px(22.75 * scale))
+                        .text_center()
+                        .text_pretty(),
+                    ),
             )
-            .child(self.outline("Cancel").on_press(move || cancelled.set(true)))
+            .child(
+                self.outline("Cancel")
+                    .style_with(|s| s.px(px(10.0)))
+                    .on_press(move || cancelled.set(true)),
+            )
     }
 
     pub(super) fn preferences(&self) -> View {
@@ -641,7 +673,6 @@ impl Finance<'_, '_> {
         } else {
             1.0
         };
-        let optical_x = px(inline);
         let text_baseline = px(-1.0);
         let primary = style.color(style.palette.primary);
         let primary_foreground = style.color(style.palette.primary_foreground);
@@ -678,7 +709,6 @@ impl Finance<'_, '_> {
         };
         let label = |name| {
             text(name)
-                .translate_x(optical_x)
                 .translate_y(text_baseline)
                 .text_size(size)
                 .line_height(px(14.0 * scale))
@@ -702,12 +732,7 @@ impl Finance<'_, '_> {
                         .min_w(px(0.0))
                         .gap(px(2.0))
                         .child(label(title))
-                        .child(
-                            style
-                                .muted(detail)
-                                .line_height(px(21.0 * scale))
-                                .translate_x(optical_x),
-                        ),
+                        .child(style.muted(detail).line_height(px(21.0 * scale))),
                 )
                 .child(
                     switch()
@@ -760,7 +785,6 @@ impl Finance<'_, '_> {
                 .min_w(px(0.0))
                 .text_size(size)
                 .line_height(line)
-                .translate_x(optical_x)
                 .translate_y(text_baseline)
                 .truncate(),
             )
@@ -783,21 +807,18 @@ impl Finance<'_, '_> {
                                 style
                                     .title("Preferences")
                                     .line_height(px(22.0 * scale))
-                                    .translate_x(optical_x)
                                     .translate_y(text_baseline),
                             )
                             .child(
                                 style
                                     .muted("Manage your account settings and notifications.")
                                     .line_height(line)
-                                    .translate_x(optical_x)
                                     .translate_y(text_baseline),
                             ),
                     )
                     .child(
                         view()
                             .size(px(28.0))
-                            .translate_x(optical_x)
                             .rounded(px((radius.0 - 2.0).max(0.0)))
                             .bg(muted_surface)
                             .items_center()
@@ -845,7 +866,6 @@ impl Finance<'_, '_> {
                         view()
                             .flex_row()
                             .justify_between()
-                            .translate_x(optical_x)
                             .child(
                                 self.outline("Reset")
                                     .style_with(move |s| {
@@ -2476,7 +2496,8 @@ impl Finance<'_, '_> {
                     .min_w(px(0.0))
                     .text_size(body_size)
                     .line_height(line)
-                    .truncate(),
+                    .overflow_hidden()
+                    .whitespace_nowrap(),
                 )
                 .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
             let options = choices.iter().fold(
@@ -2563,7 +2584,7 @@ impl Finance<'_, '_> {
                                 style.muted("$").line_height(line),
                                 self.outlined_input("Amount to Transfer", self.1.transfer_amount)
                                     .placeholder("0.00"),
-                                1.0,
+                                7.0,
                             ),
                         ),
                     )
@@ -3625,12 +3646,10 @@ impl Finance<'_, '_> {
         self.shell("create-social-links-card", 411.0, 411.0)
             .gap(padding)
             .child(
-                view().px(inset).pt(inset).child(
-                    style
-                        .title("Social Links")
-                        .line_height(px(22.0 * scale))
-                        .translate_y(px(1.0)),
-                ),
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .child(style.title("Social Links").line_height(px(22.0 * scale))),
             )
             .child(
                 view()
@@ -3645,14 +3664,11 @@ impl Finance<'_, '_> {
                                     .font_weight(FontWeight::MEDIUM)
                                     .line_height(px(14.0 * scale)),
                             )
-                            .child(
-                                self.input_group(
-                                    Self::line_icon(icon, 16.0).text_color(muted),
-                                    self.outlined_input(label, value).placeholder(placeholder),
-                                    6.0,
-                                )
-                                .translate_y(px(1.0)),
-                            )
+                            .child(self.input_group(
+                                Self::line_icon(icon, 16.0).text_color(muted),
+                                self.outlined_input(label, value).placeholder(placeholder),
+                                6.0,
+                            ))
                     })),
             )
             .child(

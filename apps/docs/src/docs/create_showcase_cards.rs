@@ -499,16 +499,6 @@ fn outline_button(style: &ShowcaseStyle<'_>, name: &'static str) -> Button {
     style.button(name, ButtonVariant::Outline)
 }
 
-fn initials(style: &ShowcaseStyle<'_>, name: &'static str) -> View {
-    outline(style)
-        .size(px(28.0))
-        .rounded_full()
-        .items_center()
-        .justify_center()
-        .bg(style.color(style.palette.muted))
-        .child(label(style, name).text_xs())
-}
-
 pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let local = signal(false);
     let status_message = signal("");
@@ -1968,32 +1958,80 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
 }
 
 pub(super) fn contributors(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    const CONTRIBUTORS: [&str; 16] = [
+        "shadcn",
+        "vercel",
+        "nextjs",
+        "tailwindlabs",
+        "typescript-lang",
+        "eslint",
+        "prettier",
+        "babel",
+        "webpack",
+        "rollup",
+        "parcel",
+        "vite",
+        "react",
+        "vue",
+        "angular",
+        "solid",
+    ];
     let expanded = signal(false);
+    let scale = style.scale;
+    let fill = style.color(style.palette.muted);
     let muted = style.color(style.palette.muted_foreground);
+    let border = style.color(style.palette.border);
+    let ring = style.color(style.palette.ring);
+    let inset = px(16.0 * scale);
     frame(
         style,
         "create-contributors",
         if compact { 236.0 } else { 196.0 },
     )
     .child(
-        body(style)
+        view()
+            .w_full()
+            .p(inset)
+            .gap(inset)
             .child(
                 view()
                     .flex_row()
                     .items_center()
-                    .gap_2()
-                    .child(style.heading("Contributors", 16.0))
+                    .h(px(23.0 * scale))
+                    .gap(px(4.0 * scale))
+                    .child(
+                        style
+                            .heading("Contributors", 16.0)
+                            .line_height(px(22.0 * scale)),
+                    )
                     .child(Badge::new("312").variant(BadgeVariant::Secondary)),
             )
             .child(
-                view().flex_row().flex_wrap().gap_2().children(
-                    [
-                        "s", "v", "n", "t", "t", "e", "p", "b", "w", "r", "p", "v", "r", "v", "a",
-                        "s",
-                    ]
-                    .into_iter()
-                    .map(|name| initials(style, name)),
-                ),
+                view()
+                    .w_full()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(8.0 * scale))
+                    .children(CONTRIBUTORS.map(|name| {
+                        view()
+                            .role(AccessibilityRole::Image)
+                            .label(name)
+                            .size(px(32.0 * scale))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .ring(px(1.0))
+                            .ring_color(border.opacity(0.5))
+                            .items_center()
+                            .justify_center()
+                            .bg(fill)
+                            .child(
+                                label(style, &name[..1])
+                                    .accessibility_elements_hidden(true)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(muted)
+                                    .line_height(px(20.0 * scale)),
+                            )
+                    })),
             )
             .child(when(
                 move || expanded.get(),
@@ -2005,10 +2043,24 @@ pub(super) fn contributors(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             )),
     )
     .child(
-        footer(style).child(
-            style
-                .button("+ 810 contributors", ButtonVariant::Ghost)
-                .on_press(move || expanded.update(|expanded| *expanded = !*expanded)),
+        footer(style).p(inset).bg(fill.opacity(0.5)).child(
+            view()
+                .role(AccessibilityRole::Button)
+                .label("+ 810 contributors")
+                .focusable(true)
+                .cursor_pointer()
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(expanded.get()),
+                    ..Default::default()
+                })
+                .focus_visible(move |style| style.rounded(px(2.0)).ring(px(2.0)).ring_color(ring))
+                .on_press(move || expanded.update(|expanded| *expanded = !*expanded))
+                .child(
+                    label(style, "+ 810 contributors")
+                        .line_height(px(20.0 * scale))
+                        .underline()
+                        .underline_offset(px(4.0 * scale)),
+                ),
         ),
     )
 }
@@ -2358,19 +2410,25 @@ pub(super) fn profile(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
 
 pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
     let message = signal("");
+    let scale = style.scale;
     let fill = style.color(style.palette.chart_3);
     let track = style.color(style.palette.muted);
+    let border = style.color(style.palette.border);
+    let inset = px(16.0 * scale);
     frame(style, "create-weekly-fitness-summary", 259.0)
+        .child(chart_heading(
+            style,
+            "Weekly Fitness Summary",
+            "Calories and workout load by day",
+        ))
         .child(
-            body(style)
-                .gap_3()
-                .child(title(
-                    style,
-                    "Weekly Fitness Summary",
-                    "Calories and workout load by day",
-                ))
+            view()
+                .w_full()
+                .px(inset)
+                .pb(inset)
+                .gap(px(4.0 * scale))
                 .child(
-                    view().mt(px(7.0)).flex_row().gap(px(6.0)).children(
+                    view().w_full().flex_row().gap(px(6.0 * scale)).children(
                         [
                             ("M", 84.0),
                             ("T", 52.0),
@@ -2382,25 +2440,29 @@ pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
                         ]
                         .into_iter()
                         .map(|(day, load)| {
-                            outline(style)
+                            view()
                                 .flex_1()
+                                .min_w(px(0.0))
                                 .items_center()
-                                .rounded(px(8.0))
-                                .p(px(5.0))
-                                .gap_1()
-                                .child(style.muted(day))
+                                .rounded(px(8.0 * scale))
+                                .ring(px(1.0))
+                                .ring_color(border)
+                                .p(px(6.0 * scale))
+                                .gap(px(4.0 * scale))
+                                .child(style.muted(day).line_height(px(20.0 * scale)))
                                 .child(
                                     view()
                                         .w_full()
-                                        .h(px(64.0))
+                                        .h(px(64.0 * scale))
                                         .justify_end()
-                                        .rounded(px(6.0))
+                                        .overflow_hidden()
+                                        .rounded(px(6.0 * scale))
                                         .bg(track)
                                         .child(
                                             view()
-                                                .h(px(load * 0.64))
+                                                .h(percentage(load / 100.0))
                                                 .w_full()
-                                                .rounded(px(6.0))
+                                                .rounded(px(6.0 * scale))
                                                 .bg(fill),
                                         ),
                                 )
@@ -2410,8 +2472,13 @@ pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
                 .child(status(message)),
         )
         .child(
-            footer(style)
-                .child(action(style, "View details", message, "Weekly summary selected.").w_full()),
+            footer(style).p(inset).bg(track.opacity(0.5)).child(
+                style
+                    .button("View details", ButtonVariant::Default)
+                    .style_with(move |button| button.h(px(32.0 * scale)))
+                    .on_press(move || message.set("Weekly summary selected."))
+                    .w_full(),
+            ),
         )
 }
 
