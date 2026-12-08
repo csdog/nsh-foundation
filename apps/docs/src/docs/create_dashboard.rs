@@ -409,11 +409,14 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let inset = px((padding.0 - 1.0).max(0.0));
     let scale = style.scale;
     let text_baseline = px(-1.0);
-    let (note_size, note_line) = if dashboard_desktop() {
-        (14.0, 20.0)
+    let desktop = dashboard_desktop();
+    let compact_alignment = !desktop && style.specimen.uses_card_ring && scale == 1.0;
+    let inline_end = px(if style.direction == LayoutDirection::Rtl {
+        -1.0
     } else {
-        (16.0, 24.0)
-    };
+        1.0
+    });
+    let (note_size, note_line) = if desktop { (14.0, 20.0) } else { (16.0, 24.0) };
     let field_fill = if style.dark {
         style.color(style.palette.input).opacity(0.3)
     } else {
@@ -535,6 +538,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                     .whitespace_nowrap()
                                     .tabular_nums()
                                     .translate_y(text_baseline)
+                                    .when(compact_alignment, |value| value.translate_x(inline_end))
                                     .font_weight(FontWeight::SEMIBOLD),
                                 ),
                         )
@@ -571,6 +575,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                     .text_size(px(14.0 * scale))
                                     .line_height(px(21.0 * scale))
                                     .pt(px(2.0))
+                                    .when(compact_alignment, |value| value.translate_x(inline_end))
                                     .text_color(muted),
                                 ),
                         ),
@@ -618,10 +623,15 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                         .button("Save Threshold")
                         .style_with(move |button| {
                             // Keep the button's hit area while matching the inset paint.
-                            button
+                            let button = button
                                 .border(px(1.0))
                                 .pb(px(2.0))
-                                .border_color(button_edge)
+                                .border_color(button_edge);
+                            if compact_alignment {
+                                button.ps(px(13.0)).pe(px(11.0))
+                            } else {
+                                button
+                            }
                         })
                         .on_press(move || {
                             let currency = currency.get_untracked();

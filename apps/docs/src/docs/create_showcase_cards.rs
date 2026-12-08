@@ -230,15 +230,21 @@ fn file_button(
         PreviewPicker::Attachment => ("Attach File", ButtonVariant::Outline),
         PreviewPicker::Upload => ("Browse Files", ButtonVariant::Default),
     };
+    let scale = style.scale;
     let mut button = style.button(name, variant);
     if matches!(picker, PreviewPicker::Attachment) {
-        let scale = style.scale;
         let fill = if style.dark {
             style.color(style.palette.input).opacity(0.3)
         } else {
             style.color(style.palette.card)
         };
         button = button.style_with(move |button| button.px(px(10.0 * scale)).bg(fill));
+    } else {
+        button = button.style_with(move |button| {
+            button
+                .px(px(10.0 * scale))
+                .border_color(AdaptiveColor::TRANSPARENT.light)
+        });
     }
     button.disabled(pending).on_press(move || {
         if pending.get_untracked() {
@@ -2383,6 +2389,7 @@ pub(super) fn contributors(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .items_center()
                     .h(px(23.0 * scale))
                     .gap(px(4.0 * scale))
+                    .translate_y(px(-scale))
                     .child(
                         style
                             .heading("Contributors", 16.0)
@@ -2396,6 +2403,7 @@ pub(super) fn contributors(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .flex_row()
                     .flex_wrap()
                     .gap(px(8.0 * scale))
+                    .translate_y(px(-scale))
                     .children(CONTRIBUTORS.map(|name| {
                         view()
                             .role(AccessibilityRole::Image)
@@ -2403,15 +2411,14 @@ pub(super) fn contributors(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                             .size(px(32.0 * scale))
                             .flex_shrink_0()
                             .rounded_full()
-                            .ring(px(1.0))
-                            .ring_color(border.opacity(0.5))
+                            .border(px(1.0))
+                            .border_color(border)
                             .items_center()
                             .justify_center()
                             .bg(fill)
                             .child(
                                 label(style, &name[..1])
                                     .accessibility_elements_hidden(true)
-                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(muted)
                                     .line_height(px(20.0 * scale)),
                             )
@@ -2442,6 +2449,7 @@ pub(super) fn contributors(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .child(
                     label(style, "+ 810 contributors")
                         .line_height(px(20.0 * scale))
+                        .translate_y(px(-scale))
                         .underline()
                         .underline_offset(px(4.0 * scale)),
                 ),
@@ -2987,7 +2995,12 @@ pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                 view()
                     .gap_1()
                     .child(style.heading("File Upload", 16.0).line_height(px(22.0 * scale)))
-                    .child(style.muted("Drag and drop or browse").line_height(px(20.0 * scale))),
+                    .child(
+                        style
+                            .muted("Drag and drop or browse")
+                            .line_height(px(20.0 * scale))
+                            .translate_y(px(-scale)),
+                    ),
             )
             .child(
                 outline(style)
@@ -3016,8 +3029,18 @@ pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                         "M4.5 10.5a3.2 3.2 0 1 1 .3-6.4A4 4 0 0 1 12 5a2.8 2.8 0 0 1 .2 5.5M8 14V7.5M5.7 9.8 8 7.5l2.3 2.3",
                                     )),
                             )
-                            .child(label(style, "Upload files").font_weight(FontWeight::MEDIUM).line_height(px(20.0 * scale)))
-                            .child(style.muted("PNG, JPG, PDF up to 10MB").line_height(px(22.75 * scale))),
+                            .child(
+                                label(style, "Upload files")
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .line_height(px(20.0 * scale))
+                                    .translate_y(px(-scale)),
+                            )
+                            .child(
+                                style
+                                    .muted("PNG, JPG, PDF up to 10MB")
+                                    .line_height(px(22.75 * scale))
+                                    .translate_y(px(-scale)),
+                            ),
                     )
                     .child(file_button(
                         style,

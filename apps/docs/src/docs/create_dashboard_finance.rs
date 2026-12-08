@@ -2307,7 +2307,8 @@ impl Finance<'_, '_> {
         let message = signal("");
         let ring = style.color(style.palette.ring);
         let footer = style.color(style.palette.muted).opacity(0.5);
-        let button_edge = if style.specimen.uses_card_ring && scale == 1.0 {
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let button_edge = if nova_default {
             style.color(style.palette.card).blend(footer)
         } else {
             hsla(0.0, 0.0, 0.0, 0.0)
@@ -2408,12 +2409,15 @@ impl Finance<'_, '_> {
                                     .pb(px(2.0))
                                     .border_color(button_edge)
                             })
-                            .icon_start(Self::line_icon(
-                                "M12 15a1 1 0 1 1 0 2a1 1 0 1 1 0-2z \
-                                 M5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z \
-                                 M7 10V7a5 5 0 0 1 10 0v3",
-                                16.0,
-                            ))
+                            .icon_start(
+                                Self::line_icon(
+                                    "M12 15a1 1 0 1 1 0 2a1 1 0 1 1 0-2z \
+                                     M5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z \
+                                     M7 10V7a5 5 0 0 1 10 0v3",
+                                    16.0,
+                                )
+                                .when(nova_default, |icon| icon.translate_y(px(1.0))),
+                            )
                             .on_press(move || message.set("Demo security settings updated"))
                             .w_full(),
                     )
@@ -3008,6 +3012,14 @@ impl Finance<'_, '_> {
         let muted = style.color(style.palette.muted);
         let ring = style.color(style.palette.ring);
         let transparent = hsla(0.0, 0.0, 0.0, 0.0);
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let text_baseline = px(if nova_default { -1.0 } else { 0.0 });
+        let footer = muted.opacity(0.5);
+        let button_edge = if nova_default {
+            style.color(style.palette.card).blend(footer)
+        } else {
+            transparent
+        };
         let radio_fill = if style.dark {
             input_border.opacity(0.3)
         } else {
@@ -3077,7 +3089,13 @@ impl Finance<'_, '_> {
                                 .gap(px(2.0))
                                 .child(label(name).line_height(px(19.25 * scale)))
                                 .child(
-                                    style.muted(detail).line_height(px(21.0 * scale)).truncate(),
+                                    style
+                                        .muted(detail)
+                                        .line_height(px(21.0 * scale))
+                                        .truncate()
+                                        .when(side_by_side || key == "bank", |copy| {
+                                            copy.translate_y(text_baseline)
+                                        }),
                                 ),
                         )
                 }),
@@ -3096,7 +3114,12 @@ impl Finance<'_, '_> {
                             .flex_1()
                             .min_w(px(0.0))
                             .gap_1()
-                            .child(style.muted("Payout Preferences").line_height(line))
+                            .child(
+                                style
+                                    .muted("Payout Preferences")
+                                    .line_height(line)
+                                    .translate_y(text_baseline),
+                            )
                             .child(
                                 style
                                     .title("Receiving Method")
@@ -3119,22 +3142,32 @@ impl Finance<'_, '_> {
                     .pb(padding)
                     .gap(px(20.0))
                     .child(
-                        view().gap_2().child(label("Account Holder Name")).child(
-                            self.outlined_input("Account Holder Name", self.1.account_holder)
-                                .placeholder("Account holder"),
-                        ),
+                        view()
+                            .gap_2()
+                            .child(label("Account Holder Name").translate_y(text_baseline))
+                            .child(
+                                self.outlined_input("Account Holder Name", self.1.account_holder)
+                                    .placeholder("Account holder"),
+                            ),
                     )
                     .child(
                         view()
                             .gap(px(6.0))
-                            .child(label("Receiving Method").line_height(line))
+                            .child(
+                                label("Receiving Method")
+                                    .line_height(line)
+                                    .translate_y(text_baseline),
+                            )
                             .child(methods),
                     )
                     .child(
-                        view().gap_2().child(label("IBAN / Account Number")).child(
-                            self.outlined_input("IBAN / Account Number", self.1.iban)
-                                .placeholder("DE89 3704 0044 ...."),
-                        ),
+                        view()
+                            .gap_2()
+                            .child(label("IBAN / Account Number").translate_y(text_baseline))
+                            .child(
+                                self.outlined_input("IBAN / Account Number", self.1.iban)
+                                    .placeholder("DE89 3704 0044 ...."),
+                            ),
                     ),
             )
             .child(
@@ -3143,10 +3176,17 @@ impl Finance<'_, '_> {
                     .px(inset)
                     .pb(inset)
                     .gap_2()
-                    .bg(muted.opacity(0.5))
+                    .bg(footer)
                     .child(
                         style
                             .button("Save Payout Settings")
+                            .style_with(move |button| {
+                                button.border_color(button_edge).pb(px(if nova_default {
+                                    2.0
+                                } else {
+                                    0.0
+                                }))
+                            })
                             .disabled(true)
                             .surface()
                             .w_full(),
