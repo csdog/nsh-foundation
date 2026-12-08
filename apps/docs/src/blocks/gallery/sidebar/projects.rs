@@ -9,14 +9,18 @@ use nsh_core::{
 };
 
 use super::{
-    CHEVRON, CHEVRON_DOWN, COMMAND, MORE, SidebarPreview, TEAMS, TOGGLE, account_menu, background,
-    border, foreground, group_label, highlight, mark, nav_button, sidebar_fill, sublist, text_line,
+    CHEVRON, CHEVRON_DOWN, MORE, SidebarPreview, TEAMS, TOGGLE, account_menu, background, border,
+    foreground, group_label, highlight, mark, nav_button, sidebar_fill, sublist, text_line,
 };
 use crate::blocks::gallery::{GEIST, muted, toolbar_icon};
 
 const PROJECT: &str = "Project Management & Task Tracking";
 const BLUE: u32 = 0x1847e6;
 const PLUS: &str = "M12 5v14M5 12h14";
+const TEAM_COMMAND: &str =
+    "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3";
+const TEAM_WAVE: &str = "M2 10v3m4-9v16m4-12v8m4-14v20m4-15v10m4-7v4";
+const EMOJI_WIDTH: f32 = 17.0;
 const MAIN: [(&str, &str); 4] = [
     (
         "Search",
@@ -107,7 +111,7 @@ fn emoji_item(
                 style
             }
         })
-        .child(text(emoji).w(px(16.0)).flex_shrink_0().text_sm())
+        .child(text(emoji).w(px(EMOJI_WIDTH)).flex_shrink_0().text_sm())
         .child(text_line(label).flex_1().min_w(px(0.0)))
         .on_press(move || select(projects, label))
 }
@@ -126,12 +130,12 @@ fn teams(projects: Projects) -> DropdownMenu {
                 .bg(AdaptiveColor::new(rgb(0x171717), rgb(BLUE)))
                 .text_color(rgb(0xffffff))
                 .child(dynamic(move || {
-                    mark(if team.get() == 1 {
-                        super::WAVE
+                    toolbar_icon(if team.get() == 1 {
+                        TEAM_WAVE
                     } else {
-                        COMMAND
+                        TEAM_COMMAND
                     })
-                    .size(px(12.0))
+                    .scale(0.75)
                 })),
         )
         .child(text_line(move || TEAMS[team.get()].0).font_weight(FontWeight::MEDIUM))
@@ -160,7 +164,12 @@ fn workspace(projects: Projects, index: usize, workspace: Workspace) -> View {
             row()
                 .accessibility_label(workspace.label)
                 .style_with(|style| style.pr(px(32.0)))
-                .child(text(workspace.emoji).w(px(16.0)).flex_shrink_0().text_sm())
+                .child(
+                    text(workspace.emoji)
+                        .w(px(EMOJI_WIDTH))
+                        .flex_shrink_0()
+                        .text_sm(),
+                )
                 .child(text_line(workspace.label).flex_1().min_w(px(0.0)))
                 .on_press(move || {
                     projects
@@ -312,6 +321,9 @@ fn calendar_panel() -> View {
                         Previous | Next => center().size(px(32.0)).child(
                             toolbar_icon(if entry.kind == Previous { "m15 18-6-6 6-6" } else { "m9 18 6-6-6-6" })
                         ),
+                        Day => center().h(px(33.0)).child(
+                            text(entry.value.to_string()).text_sm().translate_y(px(-7.0))
+                        ),
                         _ => center().h(px(33.0)).child(text(entry.value.to_string()).text_sm()),
                     }
                 }),
@@ -414,7 +426,7 @@ fn right(projects: Projects) -> View {
                 view()
                     .gap_2()
                     .py_2()
-                    .child(calendar_panel())
+                    .child(calendar_panel().mb(px(8.0)))
                     .children(CALENDARS.into_iter().enumerate().map(
                         move |(index, (title, items))| {
                             view()
