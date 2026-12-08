@@ -17,7 +17,7 @@ use nsh_base::{
     menu, menu_item, menu_separator,
     plot::{
         BandScale, BarCornerRadii, Curve, PlotAccessibilityValue, Scale, TickFormat,
-        TooltipPlacement, area as area_mark, bar, grid, plot, plot_axis,
+        TooltipPlacement, area as area_mark, bar, plot, plot_axis,
     },
     tab, table, table_body, table_cell, table_head, table_header, table_row, tabs,
 };
@@ -1202,6 +1202,34 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         };
         measured.clamp(66.0 * scale, 180.0 * scale)
     };
+    let plot_height = move || chart_height() - 66.0 * scale;
+    // Match the reference's 3px dashes and gaps at 320, 160, and zero.
+    let dashed_grid = canvas(move || {
+        let width = width.get();
+        let height = plot_height();
+        let painter = Painter::new()
+            .stroke_color(border)
+            .line_width(1.0)
+            .line_dash(&[px(3.0 * scale), px(3.0 * scale)])
+            .begin_path();
+        if width <= 0.0 || height < 1.0 {
+            return painter;
+        }
+        let center = (height / 2.0).floor() + 0.5;
+        [0.5, center, height - 0.5]
+            .into_iter()
+            .fold(painter, |painter, y| {
+                painter.move_to(0.0, y).line_to(width, y)
+            })
+            .stroke()
+    })
+    .absolute()
+    .top_0()
+    .left_0()
+    .w_full()
+    .h_full()
+    .pointer_events(PointerEvents::None)
+    .accessibility_elements_hidden(true);
     let mut bands = BandScale::default();
     bands.padding_inner = percentage(0.2);
     bands.padding_outer = percentage(0.1);
@@ -1238,7 +1266,7 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         })
         .on_hover_change(move |index: &Option<u32>| hovered.set(*index))
         .w_full()
-        .h(move || px(chart_height() - 66.0 * scale))
+        .h(move || px(plot_height()))
         .flex_shrink_0()
         .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
         .tooltip_placement(TooltipPlacement::Pointer)
@@ -1257,12 +1285,7 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .direction(direction),
             )
         }))
-        .child(
-            grid()
-                .y(vec![0.0, 160.0, 320.0])
-                .stroke_width(px(1.0))
-                .stroke_color(border),
-        )
+        .child(dashed_grid)
         .child(
             bar()
                 .value(RowAccessor::key("desktop"))

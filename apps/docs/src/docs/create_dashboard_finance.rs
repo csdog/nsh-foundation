@@ -2,7 +2,7 @@
 
 use components::{
     badge::{Badge, BadgeVariant},
-    button::{Button, ButtonSize, ButtonVariant},
+    button::{Button, ButtonSize, ButtonVariant, button},
     calendar::{Date, local_today},
     checkbox::CheckboxState,
     progress::{Progress, ProgressIndicator, ProgressTrack},
@@ -701,6 +701,9 @@ impl Finance<'_, '_> {
                         })
                         .font_family(style.body.to_owned())
                         .text_color(style.color(style.palette.muted_foreground))
+                        .style_when(move || !cancelled.get(), move |s| {
+                            s.max_w(px(280.0 * scale))
+                        })
                         .text_size(px(style.specimen.body_size * scale))
                         .line_height(px(22.75 * scale))
                         .text_center()
@@ -2382,6 +2385,17 @@ impl Finance<'_, '_> {
         let inset = px((style.specimen.padding - 1.0).max(0.0));
         let scale = style.scale;
         let chart_color = style.color(style.palette.chart_2);
+        let input_border = style.color(style.palette.input);
+        let dark = style.dark;
+        let bar_offset = px(if dashboard_desktop() {
+            if style.direction == LayoutDirection::Rtl {
+                1.0
+            } else {
+                -1.0
+            }
+        } else {
+            0.0
+        });
         let value = |label| {
             style
                 .title(label)
@@ -2389,6 +2403,7 @@ impl Finance<'_, '_> {
                 .line_height(px(33.0 * scale))
         };
         let description = |label| style.muted(label).line_height(px(20.0 * scale));
+        let caption = |label| description(label).translate_y(px(-1.0));
         let payment_height = px((style.specimen.button_height - 4.0).max(24.0));
         let payment_radius = px((style.button_radius.0 - 2.0).max(0.0));
         view()
@@ -2410,9 +2425,9 @@ impl Finance<'_, '_> {
                             .min_h(px(129.0))
                             .flex_1()
                             .p(inset)
-                            .child(description("Card Balance"))
+                            .child(caption("Card Balance"))
                             .child(value("US$12.94").tabular_nums())
-                            .child(description("US$11,337.06 Available").tabular_nums()),
+                            .child(caption("US$11,337.06 Available").tabular_nums()),
                     )
                     .child(
                         style
@@ -2427,18 +2442,29 @@ impl Finance<'_, '_> {
                             .child(
                                 view()
                                     .gap_1()
-                                    .child(description("Payment Due"))
+                                    .child(caption("Payment Due"))
                                     .child(value("1 Apr")),
                             )
                             .child(
-                                self.outline("Pay Early")
+                                button()
+                                    .accessibility_label("Pay Early")
+                                    .variant(ButtonVariant::Outline)
                                     .size(ButtonSize::Small)
                                     .style_with(move |s| {
                                         s.h(payment_height)
                                             .rounded(payment_radius)
-                                            .text_size(px(12.8 * scale))
+                                            .border_color(input_border)
                                     })
+                                    .child(
+                                        text("Pay Early")
+                                            .font_family(style.body.to_owned())
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_size(px(12.8 * scale))
+                                            .line_height(px(18.2857 * scale))
+                                            .truncate(),
+                                    )
                                     .surface()
+                                    .style_when(dark, move |s| s.bg(input_border.opacity(0.3)))
                                     .w_full(),
                             ),
                     ),
@@ -2453,6 +2479,7 @@ impl Finance<'_, '_> {
                             .flex_row()
                             .items_center()
                             .justify_between()
+                            .translate_y(px(-1.0))
                             .child(description("Yearly Activity"))
                             .child(
                                 view()
@@ -2476,7 +2503,7 @@ impl Finance<'_, '_> {
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .items_center()
-                                .gap(px(5.0))
+                                .gap(px(7.0))
                                 .role(AccessibilityRole::Image)
                                 .label(format!("{month}: {amount}"))
                                 .child(
@@ -2489,6 +2516,7 @@ impl Finance<'_, '_> {
                                             view()
                                                 .w(relative(0.79))
                                                 .h(px(amount * 46.0 / 80.0))
+                                                .translate_x(bar_offset)
                                                 .rounded_t(px(3.0))
                                                 .bg(chart_color),
                                         ),

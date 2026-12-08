@@ -826,35 +826,35 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
             "Food & Drink",
             "Today, 10:24 AM",
             "-$6.50",
-            "M10 2v2m4-2v2m4-2v2 M6 7h12v4a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z M18 8h2a2 2 0 1 1 0 4h-2 M4 20h16",
+            "M10 2v2 M14 2v2 M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1 M6 2v2",
         ),
         (
             "Whole Foods Market",
             "Groceries",
             "Yesterday",
             "-$142.30",
-            "M2 3h2l2.4 11h12.2l2-7H5 M8 20h.01M18 20h.01",
+            "M7 21a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M18 21a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12",
         ),
         (
             "Stripe Payout",
             "Income",
             "Oct 12",
             "+$4,200.00",
-            "M4 5h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M21 9h-5a3 3 0 0 0 0 6h5 M16 12h.01",
+            "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1 M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
         ),
         (
             "Uber Technologies",
             "Transport",
             "Oct 11",
             "-$24.10",
-            "M5 17H3v-5l2-2 2-4h10l2 4 2 2v5h-2 M5 17h14 M5 17v2m14-2v2 M5 10h14 M7 14h.01M17 14h.01",
+            "M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2 M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M9 17h6 M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
         ),
         (
             "Netflix Subscription",
             "Entertainment",
             "Oct 10",
             "-$19.99",
-            "M4 7h16a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M8 3l4 4 4-4",
+            "M4 7h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M17 2l-5 5-5-5",
         ),
     ];
     let border = style.color(style.palette.border);
@@ -865,6 +865,7 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
     let body = px(14.0 * style.scale);
     let line = px(20.0 * style.scale);
     let scale = style.scale;
+    let text_baseline = px(-1.0);
     let tone = style.menu;
     let direction = style.direction;
     let rows = transactions.into_iter().enumerate().map(|(index, (name, category, date, amount, icon))| {
@@ -910,18 +911,19 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
                 table_cell().min_w(px(0.0)).flex_1().flex_grow(0.4093).child(
                     view()
                         .px_2()
+                        .translate_y(text_baseline)
                         .child(text(name).text_size(body).line_height(line).truncate().font_weight(FontWeight::MEDIUM))
                         .child(style.muted(category).line_height(line).truncate()),
                 ),
             )
             .child(
                 table_cell().min_w(px(0.0)).flex_1().flex_grow(0.3352).child(
-                    view().px_2().child(style.muted(date).line_height(line).truncate()),
+                    view().px_2().translate_y(text_baseline).child(style.muted(date).line_height(line).truncate()),
                 ),
             )
             .child(
                 table_cell().min_w(px(0.0)).flex_1().flex_grow(0.2555).child(
-                    view().px_2().items_end().child(
+                    view().px_2().items_end().translate_y(text_baseline).child(
                         text(amount)
                             .text_size(body)
                             .line_height(line)
@@ -944,8 +946,8 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
                         .trigger(
                             Button::new("")
                                 .icon_start(
-                                    canvas(Painter::new().fill_style(ink)
-                                        .fill_svg("M4 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0m5 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0m5 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0"))
+                                    canvas(Painter::new().scale(16.0 / 24.0, 16.0 / 24.0).fill_style(ink)
+                                        .fill_svg("M3 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M17 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0"))
                                         .size(px(16.0)),
                                 )
                                 .accessibility_label(format!("Actions for {name}"))
@@ -985,7 +987,8 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
                         .child(
                             style
                                 .muted("Your latest account activity.")
-                                .line_height(line),
+                                .line_height(line)
+                                .translate_y(text_baseline),
                         ),
                 )
                 .child(
