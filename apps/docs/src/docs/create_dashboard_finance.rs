@@ -1344,6 +1344,7 @@ impl Finance<'_, '_> {
             .test_id("create-sidebar-nav-card")
             .w_full()
             .flex_shrink_0()
+            .when(dashboard_desktop(), |card| card.translate_x(px(-start)))
             .flex_row()
             .gap_6()
             .child(rail(
@@ -1482,6 +1483,7 @@ impl Finance<'_, '_> {
         };
 
         self.shell("create-faq-card", 375.0, 435.0)
+            .when(dashboard_desktop(), |card| card.translate_x(px(-optical_x)))
             .justify_between()
             .child(
                 view()

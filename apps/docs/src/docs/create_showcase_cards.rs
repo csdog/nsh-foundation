@@ -6,7 +6,6 @@ use components::{
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonSize, ButtonVariant, button},
     chart::{ChartIndicator, ChartSeries, ChartTooltipContent, ChartTooltipRow, format_value},
-    checkbox::{Checkbox, CheckboxState},
     input::input,
     label::Label,
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
@@ -443,6 +442,39 @@ fn select_with_surface(
     .value(value)
 }
 
+fn outlined_select(
+    style: &ShowcaseStyle<'_>,
+    name: &'static str,
+    fallback: &'static str,
+    choices: &[&'static str],
+    value: Signal<Option<SharedString>>,
+) -> Select {
+    let scale = style.scale;
+    let ring = style.color(style.palette.ring);
+    let muted = style.color(style.palette.muted_foreground);
+    let surface = view()
+        .w_full()
+        .h(px(32.0 * scale))
+        .flex_row()
+        .items_center()
+        .px(px(10.0 * scale))
+        .gap(px(4.0 * scale))
+        .border(px(1.0))
+        .style_with(style.input_style())
+        .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
+        .child(
+            text(move || value.get().unwrap_or_else(|| fallback.into()))
+                .font_family(style.body.to_owned())
+                .text_size(px(14.0 * scale))
+                .line_height(px(20.0 * scale))
+                .flex_1()
+                .min_w(px(0.0))
+                .truncate(),
+        )
+        .child(line_icon("m4.5 6.5 3.5 3.5 3.5-3.5").text_color(muted));
+    select_with_surface(style, name, fallback, choices, value, surface)
+}
+
 fn select_field(
     style: &ShowcaseStyle<'_>,
     name: &'static str,
@@ -633,6 +665,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             view()
                 .p_4()
                 .items_center()
+                .translate_y(px(-scale))
                 .gap_4()
                 .child(
                     view()
@@ -689,6 +722,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         .child(
             style.muted("Codespace usage for this repository is paid for by ")
                 .p(px(6.0))
+                .translate_y(px(-2.0 * scale))
                 .text_size(px(12.0 * scale))
                 .line_height(px(16.0 * scale))
                 .child(text("shadcn").font_weight(FontWeight::MEDIUM))
@@ -1022,6 +1056,34 @@ fn observability_image(style: &ShowcaseStyle<'_>) -> View {
         )
 }
 
+fn preview_check_mark(style: &ShowcaseStyle<'_>, checked: Signal<bool>) -> View {
+    let primary = style.color(style.palette.primary);
+    let foreground = style.color(style.palette.primary_foreground);
+    let border = style.color(style.palette.input);
+    let ring = style.color(style.palette.ring);
+    let fill = if style.dark {
+        border.opacity(0.3)
+    } else {
+        AdaptiveColor::TRANSPARENT.light
+    };
+    view()
+        .size(px(16.0))
+        .rounded(px(4.0))
+        .border(px(1.0))
+        .border_color(move || if checked.get() { primary } else { border })
+        .bg(move || if checked.get() { primary } else { fill })
+        .group_focus_visible(move |mark| mark.ring(px(2.0)).ring_color(ring))
+        .accessibility_elements_hidden(true)
+        .child(when(
+            move || checked.get(),
+            move || {
+                line_icon("m3 7 3.5 3.5 6-6")
+                    .size(px(14.0))
+                    .text_color(foreground)
+            },
+        ))
+}
+
 pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     const DEFAULT_ADDRESS: &str = "Save as default address";
 
@@ -1034,11 +1096,51 @@ pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let button_height = px((style.specimen.button_height - 4.0).max(24.0));
     let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
     let button_font = px(style.specimen.button_size * scale * (12.8 / 14.0));
-    let small_button = move |button: StyleRefinement| {
-        button
-            .h(button_height)
-            .rounded(button_radius)
-            .text_size(button_font)
+    let small_button = |name, variant| {
+        let primary = variant == ButtonVariant::Default;
+        let (background, foreground, border) = if primary {
+            (
+                style.color(style.palette.primary),
+                style.color(style.palette.primary_foreground),
+                AdaptiveColor::TRANSPARENT.light,
+            )
+        } else {
+            let border = style.color(style.palette.input);
+            let background = if style.dark {
+                border.opacity(0.3)
+            } else {
+                style.color(style.palette.card)
+            };
+            (
+                background,
+                style.color(style.palette.card_foreground),
+                border,
+            )
+        };
+        let control = button()
+            .accessibility_label(name)
+            .variant(variant)
+            .size(ButtonSize::Small)
+            .style_with(move |button| {
+                button
+                    .h(button_height)
+                    .rounded(button_radius)
+                    .px(px(10.0 * scale))
+                    .bg(background)
+                    .border_color(border)
+            })
+            .child(
+                label(style, name)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(button_font)
+                    .line_height(px(18.2857 * scale))
+                    .text_color(foreground),
+            );
+        if style.pointer {
+            control.pointer_cursor()
+        } else {
+            control
+        }
     };
     let field_label = |name| {
         label(style, name)
@@ -1069,7 +1171,7 @@ pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
             .min_w(px(0.0))
             .gap_2()
             .child(field_label(name))
-            .child(select(style, name, fallback, choices, value))
+            .child(outlined_select(style, name, fallback, choices, value))
     };
 
     frame(style, "create-shipping-address", 467.0)
@@ -1120,23 +1222,22 @@ pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    Checkbox::new(DEFAULT_ADDRESS)
-                                        .icon_only()
-                                        .checked(move || {
-                                            if draft.is_default.get() {
-                                                CheckboxState::True
-                                            } else {
-                                                CheckboxState::False
-                                            }
+                                    nsh_base::checkbox()
+                                        .accessibility_label(DEFAULT_ADDRESS)
+                                        .checked(draft.is_default)
+                                        .on_change(move |checked: &bool| {
+                                            draft.is_default.set(*checked)
                                         })
-                                        .on_change(move |checked| draft.is_default.set(checked))
-                                        .surface()
-                                        .element_ref(&mark),
+                                        .element_ref(&mark)
+                                        .group()
+                                        .hit_slop(nsh_core::geometry::Edges::all(px(6.0)))
+                                        .indicator(preview_check_mark(style, draft.is_default)),
                                 )
                                 .child(
                                     Label::render(
                                         label(style, DEFAULT_ADDRESS)
                                             .line_height(px(14.0 * scale))
+                                            .translate_y(px(-scale))
                                             .selectable(false),
                                     )
                                     .for_control(mark)
@@ -1152,16 +1253,11 @@ pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
             footer(style)
                 .style_with(move |footer| footer.bg(footer_fill))
                 .child(
-                    outline_button(style, "Cancel")
-                        .size(ButtonSize::Small)
-                        .style_with(small_button)
+                    small_button("Cancel", ButtonVariant::Outline)
                         .on_press(move || message.set("")),
                 )
                 .child(
-                    style
-                        .button("Save Address", ButtonVariant::Default)
-                        .size(ButtonSize::Small)
-                        .style_with(small_button)
+                    small_button("Save Address", ButtonVariant::Default)
                         .on_press(move || message.set("Address saved for this preview.")),
                 ),
         )
@@ -2095,7 +2191,6 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let control_height = px(32.0 * scale);
     let muted = style.color(style.palette.muted_foreground);
     let fill = style.color(style.palette.muted);
-    let ring = style.color(style.palette.ring);
     let title = element_ref();
     let steps = element_ref();
     let sera = style.style_name == "Sera";
@@ -2108,34 +2203,12 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                    default: &'static str,
                    options: &[&'static str],
                    value: Signal<Option<SharedString>>| {
-        let surface = view()
-            .w_full()
-            .h(control_height)
-            .flex_row()
-            .items_center()
-            .px(px(10.0 * scale))
-            .gap(px(4.0 * scale))
-            .border(px(1.0))
-            .style_with(style.input_style())
-            .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
-            .child(
-                text(move || value.get().unwrap_or_else(|| default.into()))
-                    .font_family(style.body.to_owned())
-                    .text_size(px(14.0 * scale))
-                    .line_height(px(20.0 * scale))
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .truncate(),
-            )
-            .child(line_icon("m4.5 6.5 3.5 3.5 3.5-3.5").text_color(muted));
         view()
             .flex_1()
             .min_w(px(0.0))
             .gap(field_gap)
             .child(field_label(name))
-            .child(select_with_surface(
-                style, name, default, options, value, surface,
-            ))
+            .child(outlined_select(style, name, default, options, value))
     };
     frame(style, "create-report-bug", 425.0)
         .child(chart_heading(
@@ -2979,7 +3052,7 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
                         .on_press(move || selected.set(Some((name, total))))
                         .flex_row()
                         .items_center()
-                        .gap(px(9.0))
+                        .gap(px(8.0))
                         .px(px(1.0))
                         .child(
                             canvas(painter)
@@ -3414,16 +3487,7 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let private = signal(false);
     let checkbox = element_ref();
     let scale = style.scale;
-    let primary = style.color(style.palette.primary);
-    let on_primary = style.color(style.palette.primary_foreground);
-    let input_border = style.color(style.palette.input);
-    let ring = style.color(style.palette.ring);
     let wash = style.color(style.palette.muted).opacity(0.5);
-    let fill = if style.dark {
-        input_border.opacity(0.3)
-    } else {
-        AdaptiveColor::TRANSPARENT.light
-    };
     frame(
         style,
         "create-contributions-activity",
@@ -3462,26 +3526,7 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                             .flex_shrink_0()
                             .group()
                             .hit_slop(nsh_core::geometry::Edges::all(px(6.0)))
-                            .indicator(
-                                view()
-                                    .size(px(16.0))
-                                    .rounded(px(4.0))
-                                    .border(px(1.0))
-                                    .border_color(move || {
-                                        if private.get() { primary } else { input_border }
-                                    })
-                                    .bg(move || if private.get() { primary } else { fill })
-                                    .group_focus_visible(move |mark| {
-                                        mark.ring(px(2.0)).ring_color(ring)
-                                    })
-                                    .accessibility_elements_hidden(true)
-                                    .child(when(
-                                        move || private.get(),
-                                        move || {
-                                            line_icon("m3.5 7.5 3 3 6-6").text_color(on_primary)
-                                        },
-                                    )),
-                            ),
+                            .indicator(preview_check_mark(style, private)),
                     )
                     .child(
                         view()

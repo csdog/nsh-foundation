@@ -158,6 +158,7 @@ pub(super) struct DashboardStyle<'a> {
     pub card_radius: Points,
     pub button_radius: Points,
     pub body: &'a str,
+    pub body_name: &'a str,
     pub heading: &'a str,
     pub icon_library: &'a str,
     pub direction: LayoutDirection,
@@ -268,6 +269,7 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
     let gap = canvas.gap;
     let track = canvas.track;
     let compact = canvas.compact;
+    let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
     let finance = Finance(&style, state.finance);
     let column = |width: Points| view().w(width).flex_shrink_0().p(px(4.0)).gap(gap);
     let split = || view().flex_row().items_start().gap(gap);
@@ -305,7 +307,11 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                         241.5
                     })))
                     .child(finance.qr_connect())
-                    .child(finance.dividend_income())
+                    .child(
+                        finance.dividend_income().when(nova_default && !compact, |card| {
+                            card.mt(px(-1.0))
+                        }),
+                    )
                     .child(finance.index_investing())
                     .child(finance.syncing_state()),
             )
@@ -354,7 +360,11 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                         "Set Up Payouts",
                     ))
                     .child(finance.upcoming_payments())
-                    .child(finance.roller_shades()),
+                    .child(
+                        finance.roller_shades().when(nova_default && compact, |card| {
+                            card.mt(px(-1.0))
+                        }),
+                    ),
             )
             .child(
                 column(track)
@@ -1048,8 +1058,17 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let dialog = Dialog::new(signal(false));
     let name = state.release_title;
     let draft = state.release_draft;
+    let desktop = dashboard_desktop();
+    let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
     let ink = style.color(style.palette.foreground);
     let caption_width = px(293.0 * style.scale);
+    // Native Shell's pretty wrapping avoids short last lines. The reference
+    // also distributes words across the earlier lines on compact Nova.
+    let caption = if !desktop && nova_default && style.body_name == "Inter" {
+        "Upload your first master to\nstart reaching listeners on\nSpotify, Apple Music, and more."
+    } else {
+        "Upload your first master to start reaching listeners on Spotify, Apple Music, and more."
+    };
     let icon = Painter::new().scale(16.0 / 24.0, 16.0 / 24.0);
     let icon = match style.icon_library {
         "remixicon" => icon
@@ -1071,12 +1090,11 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
             .line_cap(LineCap::Round)
             .stroke_svg("M12 5v14M5 12h14"),
     };
-    style.card("create-distribute-card")
+    style
+        .card("create-distribute-card")
         .items_center()
         .p(px(style.specimen.padding + 15.0))
-        .when(!dashboard_desktop(), |card| {
-            card.pb(px(style.specimen.padding + 14.0))
-        })
+        .when(!desktop, |card| card.pb(px(style.specimen.padding + 14.0)))
         .child(
             view()
                 .size(px(32.0))
@@ -1094,39 +1112,68 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                 .pt_6()
                 .pb_4()
                 .gap_2()
-                .child(style.title("Distribute Track")
-                    .text_size(px(14.0 * style.scale))
-                    .line_height(px(20.0 * style.scale)))
-                .child(style.muted("Upload your first master to start reaching listeners on Spotify, Apple Music, and more.")
-                    .w_full()
-                    .when(dashboard_desktop(), |caption| caption.max_w(caption_width))
-                    .line_height(px(22.75 * style.scale))
-                    .text_center()),
+                .when(nova_default, |block| block.translate_y(px(-1.0)))
+                .child(
+                    style
+                        .title("Distribute Track")
+                        .text_size(px(14.0 * style.scale))
+                        .when(nova_default, |title| title.letter_spacing(px(-0.35)))
+                        .line_height(px(20.0 * style.scale)),
+                )
+                .child(
+                    style
+                        .muted(caption)
+                        .w_full()
+                        .when(desktop, |caption| caption.max_w(caption_width))
+                        .line_height(px(22.75 * style.scale))
+                        .text_center(),
+                ),
         )
         .child(DialogTrigger::render(
             dialog,
             style
                 .button("Create Release")
-                .style_with(|button| button.px(px(10.0)))
+                .style_with(move |button| button.px(px(if nova_default { 9.0 } else { 10.0 })))
                 .surface(),
         ))
-        .child(when(move || !draft.get().is_empty(), move || {
-            text(move || format!("Release draft: {}", draft.get())).text_sm().pt_4()
-        }))
-        .child(DialogContent::new(dialog, DialogHeader::new(DialogTitle::new("Create Release"))).body(move || {
-            view().gap_3().p_4()
-                .child(input().label("Release title").placeholder("Release title").value(name)
-                    .on_change(move |value: &str| name.set(value.to_owned())))
-                .child(Button::new("Create Draft").disabled(move || name.with(|value| value.trim().is_empty()))
-                    .on_press(move || {
-                        let value = name.get_untracked();
-                        if !value.trim().is_empty() {
-                            draft.set(value.trim().to_owned());
-                            name.set(String::new());
-                            dialog.close();
-                        }
-                    }))
-        }))
+        .child(when(
+            move || !draft.get().is_empty(),
+            move || {
+                text(move || format!("Release draft: {}", draft.get()))
+                    .text_sm()
+                    .pt_4()
+            },
+        ))
+        .child(
+            DialogContent::new(
+                dialog,
+                DialogHeader::new(DialogTitle::new("Create Release")),
+            )
+            .body(move || {
+                view()
+                    .gap_3()
+                    .p_4()
+                    .child(
+                        input()
+                            .label("Release title")
+                            .placeholder("Release title")
+                            .value(name)
+                            .on_change(move |value: &str| name.set(value.to_owned())),
+                    )
+                    .child(
+                        Button::new("Create Draft")
+                            .disabled(move || name.with(|value| value.trim().is_empty()))
+                            .on_press(move || {
+                                let value = name.get_untracked();
+                                if !value.trim().is_empty() {
+                                    draft.set(value.trim().to_owned());
+                                    name.set(String::new());
+                                    dialog.close();
+                                }
+                            }),
+                    )
+            }),
+        )
 }
 
 fn claimable_balance(style: &DashboardStyle<'_>) -> View {

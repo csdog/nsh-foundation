@@ -1299,6 +1299,7 @@ fn preview(
                 card_radius,
                 button_radius,
                 body: &body,
+                body_name: config.preset.choice(Field::Font).1,
                 heading: &heading_font,
                 icon_library: icon_library.0,
                 direction,
