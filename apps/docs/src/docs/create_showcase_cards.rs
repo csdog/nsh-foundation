@@ -1827,34 +1827,50 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
             .unwrap_or(2)
     };
     let share = move || (BROWSERS[selected()].1 / total * 100.0).round();
-    let trigger = view()
-        .h(px(20.0 * scale))
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .border(px(1.0))
-        .border_color(border)
-        .px(px(8.0 * scale))
-        .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
-        .child(
-            text(move || BROWSERS[selected()].0)
-                .font_family(style.body.to_owned())
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(12.0 * scale))
-                .line_height(px(16.0 * scale)),
-        );
+    let badge_label = || {
+        text(move || BROWSERS[selected()].0)
+            .font_family(style.body.to_owned())
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(12.0 * scale))
+            .line_height(px(16.0 * scale))
+            .whitespace_nowrap()
+    };
+    let badge = || {
+        view()
+            .h(px(20.0 * scale))
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border(px(1.0))
+            .border_color(border)
+            .px(px(8.0 * scale))
+            .child(badge_label())
+    };
     let options = LEGEND_ORDER.into_iter().fold(
         SelectContent::new().classes(style.menu.popup_class(), style.menu.select_row_class()),
         |list, index| list.item(SelectItem::new(BROWSERS[index].0, BROWSERS[index].0)),
     );
     let picker = Select::new(
         "Browser",
-        SelectTrigger::new(SelectValue::new("Firefox")).surface(trigger),
+        SelectTrigger::new(SelectValue::new("Firefox"))
+            .surface(badge().focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))),
         options,
     )
     .value(selection);
+    // The Select wrapper fills its parent. Size that parent from the selected label and font.
+    let picker = view()
+        .relative()
+        .flex_shrink_0()
+        .translate_y(px(scale))
+        .child(
+            badge()
+                .opacity(0.0)
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true),
+        )
+        .child(view().absolute().inset_0().child(picker));
 
-    let mut graph = Painter::new().line_width(5.8 * scale);
+    let mut graph = Painter::new().line_width(10.8 * scale);
     let center = 61.0 * scale;
     let mut angle = 0.0;
     for ((_, visitors), color) in BROWSERS.into_iter().zip(colors) {
@@ -1862,7 +1878,7 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
         graph = graph
             .begin_path()
             .stroke_style(color)
-            .arc_counterclockwise(center, center, 55.4 * scale, angle - 0.045, next + 0.045)
+            .arc_counterclockwise(center, center, 55.4 * scale, angle, next)
             .stroke();
         angle = next;
     }
@@ -1875,7 +1891,7 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
                 .flex_shrink_0()
                 .items_center()
                 .pt(px(20.0 * scale))
-                .gap(px(3.0 * scale))
+                .gap(px(28.0 * scale))
                 .child(
                     view()
                         .relative()
@@ -1893,6 +1909,7 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
                         .child(
                             view()
                                 .items_center()
+                                .translate_y(px(4.0 * scale))
                                 .child(
                                     style
                                         .heading(format!("{total}"), 24.0)
@@ -1946,6 +1963,7 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
                         .w_full()
                         .flex_row()
                         .justify_between()
+                        .translate_y(px(-scale))
                         .child(
                             text(move || BROWSERS[selected()].0)
                                 .font_family(style.body.to_owned())

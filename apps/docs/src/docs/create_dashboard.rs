@@ -171,6 +171,7 @@ impl DashboardStyle<'_> {
     }
 
     fn card(&self, id: &'static str) -> View {
+        let background = self.color(self.palette.card);
         view()
             .test_id(id)
             .w_full()
@@ -178,8 +179,17 @@ impl DashboardStyle<'_> {
             .overflow_hidden()
             .rounded(self.card_radius)
             .border(px(1.0))
-            .border_color(self.color(self.palette.border))
-            .bg(self.color(self.palette.card))
+            .border_color(if self.specimen.uses_card_ring {
+                // Keep the established content inset while painting Nova's outline outside.
+                background
+            } else {
+                self.color(self.palette.border)
+            })
+            .when(self.specimen.uses_card_ring, |card| {
+                card.ring(px(1.0))
+                    .ring_color(self.color(self.palette.foreground).opacity(0.10))
+            })
+            .bg(background)
             .text_color(self.color(self.palette.card_foreground))
     }
 

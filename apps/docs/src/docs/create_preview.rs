@@ -10,6 +10,7 @@ use super::create_canvas::preview_is_compact;
 
 pub(super) struct PreviewStyle {
     pub narrow_canvas: bool,
+    pub uses_card_ring: bool,
     pub padding: f32,
     pub gap: f32,
     pub card_radius: f32,
@@ -36,6 +37,7 @@ impl PreviewStyle {
             };
         Self {
             narrow_canvas: matches!(style, "lyra" | "mira"),
+            uses_card_ring: style == "nova",
             padding,
             gap,
             card_radius,

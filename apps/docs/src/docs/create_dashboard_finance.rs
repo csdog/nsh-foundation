@@ -2558,21 +2558,29 @@ impl Finance<'_, '_> {
         };
         let radius = style.button_radius;
         let height = px(style.specimen.button_height);
+        let (select_left, select_right) = if style.direction == LayoutDirection::Rtl {
+            (px(8.0), px(10.0))
+        } else {
+            (px(10.0), px(8.0))
+        };
+        let text_baseline = px(-1.0);
         let label = |value| {
             text(value)
                 .text_size(body_size)
                 .line_height(px(14.0 * scale))
                 .font_weight(FontWeight::MEDIUM)
+                .translate_y(text_baseline)
         };
         let account = |title: &'static str,
                        selected: Signal<Option<SharedString>>,
                        choices: &'static [(&'static str, &'static str)]| {
             let trigger = view()
                 .h(height)
-                .px(px(10.0))
+                .pl(select_left)
+                .pr(select_right)
                 .items_center()
                 .flex_row()
-                .gap(px(14.0))
+                .gap(px(6.0))
                 .border(px(1.0))
                 .border_color(border)
                 .rounded(radius)
@@ -2595,6 +2603,7 @@ impl Finance<'_, '_> {
                     .min_w(px(0.0))
                     .text_size(body_size)
                     .line_height(line)
+                    .translate_y(text_baseline)
                     .overflow_hidden()
                     .whitespace_nowrap(),
                 )
@@ -2613,7 +2622,7 @@ impl Finance<'_, '_> {
                 .value(selected),
             )
         };
-        let summary = |name, value, total| {
+        let summary = |name, value: &'static str, total| {
             view()
                 .flex_row()
                 .items_center()
@@ -2622,13 +2631,17 @@ impl Finance<'_, '_> {
                 .child(if total {
                     label(name).line_height(line)
                 } else {
-                    style.muted(name).line_height(line)
+                    style
+                        .muted(name)
+                        .line_height(line)
+                        .translate_y(text_baseline)
                 })
                 .child(
                     text(value)
                         .text_size(body_size)
                         .line_height(line)
-                        .tabular_nums()
+                        .translate_y(text_baseline)
+                        .style_when(value.starts_with('$'), |s| s.tabular_nums())
                         .font_weight(if total {
                             FontWeight::SEMIBOLD
                         } else {
@@ -2655,7 +2668,8 @@ impl Finance<'_, '_> {
                             .child(
                                 style
                                     .muted("Move money between your connected accounts.")
-                                    .line_height(line),
+                                    .line_height(line)
+                                    .translate_y(text_baseline),
                             ),
                     )
                     .child(
