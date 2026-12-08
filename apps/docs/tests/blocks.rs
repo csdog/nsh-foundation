@@ -6,6 +6,29 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[test]
+fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
+    let address = "https://foundation.test/blocks/signup?preview=signup-01";
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(390.0), px(844.0));
+    let mut app = Headless::start_at_page(config, address).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-auth-fixture").unwrap();
+    assert_eq!(app.screen().count("id:blocks-gallery"), Ok(0));
+
+    app.type_text("label:Full Name", "Preview Name").unwrap();
+    app.type_text("label:Email", "preview@example.test")
+        .unwrap();
+    app.type_text("label:Password", "example only").unwrap();
+    app.type_text("label:Confirm Password", "example only")
+        .unwrap();
+    app.press("role:button[Create Account]").unwrap();
+    app.wait_for("Demo complete. No credentials were sent.")
+        .unwrap();
+    assert_eq!(app.browser().url(), Some(address));
+    assert!(app.screen().opened_urls().is_empty());
+}
+
+#[test]
 fn mobile_blocks_chat_keeps_drafts_and_messages_in_their_own_threads() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(320.0), px(620.0));

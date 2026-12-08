@@ -1,3 +1,4 @@
+mod auth_card;
 mod dashboard;
 mod sidebar;
 
@@ -7,9 +8,9 @@ use components::{
 };
 
 use nsh_core::{
-    AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint,
+    AccessibilityCurrent, AutoFill, Checked, RevealOptions, ScrollAlignment, SvgPaint,
     canvas::{LineCap, LineJoin},
-    element::{ClipboardWrite, ImageSrc, StyleRefinement, set_clipboard},
+    element::{ClipboardWrite, ImageSrc, StyleRefinement, app_url, set_clipboard},
     prelude::*,
 };
 
@@ -172,6 +173,53 @@ fn button(label: &'static str, variant: ButtonVariant) -> Button {
 }
 
 pub(crate) fn page(
+    category: impl Fn() -> Category + Copy + 'static,
+    select: impl Fn(Category) + Copy + 'static,
+    open_relay: impl Fn() + Copy + 'static,
+    open_docs: impl Fn() + Copy + 'static,
+    toggle_theme: impl Fn() + Copy + 'static,
+    open_create: impl Fn() + Copy + 'static,
+) -> View {
+    let preview = signal(None);
+    spawn(async move {
+        if let Some(address) = app_url().await
+            && let Ok(url) = url::Url::parse(&address)
+        {
+            preview.set(url.query_pairs().find_map(|(name, value)| {
+                match (name.as_ref(), value.as_ref()) {
+                    ("preview", "login-01") => Some(false),
+                    ("preview", "signup-01") => Some(true),
+                    _ => None,
+                }
+            }));
+        }
+    });
+    view().flex_1().min_h(px(0.0)).child(dynamic(move || {
+        if let Some(signup) = preview.get() {
+            return scroll()
+                .flex_1()
+                .min_h(px(0.0))
+                .scrollbar(false)
+                .child(
+                    auth_card::preview(signup, || window().width.0)
+                        .min_h(|| window().height)
+                        .test_id("blocks-auth-fixture"),
+                )
+                .into_element();
+        }
+        gallery(
+            category,
+            select,
+            open_relay,
+            open_docs,
+            toggle_theme,
+            open_create,
+        )
+        .into_element()
+    }))
+}
+
+fn gallery(
     category: impl Fn() -> Category + Copy + 'static,
     select: impl Fn(Category) + Copy + 'static,
     open_relay: impl Fn() + Copy + 'static,
@@ -806,7 +854,9 @@ fn example_card(block: Block) -> View {
 }
 
 fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
-    if block.id.starts_with("login-") || block.id.starts_with("signup-") {
+    if matches!(block.id, "login-01" | "signup-01") {
+        auth_card::preview(block.id == "signup-01", move || preview_width(size)).h_full()
+    } else if block.id.starts_with("login-") || block.id.starts_with("signup-") {
         auth_preview(block, size)
     } else if block.id == "dashboard-01" {
         dashboard::preview(size)
@@ -946,6 +996,7 @@ fn auth_input(
         .child(
             input()
                 .masked(masked)
+                .auto_fill(AutoFill::Off)
                 .auto_correct(false)
                 .auto_capitalize(AutoCapitalize::None)
                 .label(label)

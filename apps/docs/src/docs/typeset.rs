@@ -1365,7 +1365,14 @@ pub(super) fn page() -> View {
                             view()
                                 .w_full()
                                 .h(|| px((window().height.0 - 120.0).clamp(0.0, 744.0)))
-                                .style_with(frame_style)
+                                // The export pane outline does not add to the content inset.
+                                .style_with(|style| {
+                                    frame_style(style)
+                                        .border(px(0.0))
+                                        .ring_inset()
+                                        .ring(px(1.0))
+                                        .ring_color(|| theme().border)
+                                })
                                 .overflow_hidden()
                                 .child(
                                     scroll()
