@@ -38,6 +38,7 @@ const OPTIONS: [&[&str]; 7] = [
 ];
 const UI_FONT: &str = "Foundation Preview 11";
 const MONO_FONT: &str = "Foundation Preview 12";
+const TYPESET_CSS: &str = include_str!("../../../../references/typeset/typeset.css");
 
 static SAMPLE_DATA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../references/typeset/samples.json"))
@@ -129,7 +130,7 @@ fn picker(index: usize, settings: Settings) -> Select {
     let label = LABELS[index];
     let marker = ["↔", "Aa", "Aa", "Aa", "Tₜ", "↕", "↕"][index];
     let surface = view()
-        .h(px(54.0))
+        .h(px(52.0))
         .w_full()
         .px(px(10.0))
         .flex_row()
@@ -175,19 +176,53 @@ fn picker(index: usize, settings: Settings) -> Select {
     .value(settings[index])
 }
 
-fn panel_button(label: &'static str, action: impl Fn() + 'static) -> View {
+fn panel_button(label: &'static str, height: f32, action: impl Fn() + 'static) -> View {
     Button::new(label)
         .variant(ButtonVariant::Outline)
-        .style_with(|button| {
+        .style_with(move |button| {
             button
                 .w_full()
-                .h(px(34.0))
+                .h(px(height))
                 .bg(rgb(0x2c2c2c))
                 .border_color(rgb(0x454545))
                 .text_color(rgb(0xf5f5f5))
                 .rounded(px(10.0))
         })
         .on_press(action)
+}
+
+fn rail_rule(before: f32, after: f32) -> View {
+    view()
+        .h(px(1.0))
+        .flex_shrink_0()
+        .mx(px(-12.0))
+        .mt(px(before))
+        .mb(px(after))
+        .bg(rgb(0x454545))
+}
+
+fn desktop_controls(settings: Settings, menu: Dialog, shuffle: impl Fn() + 'static) -> View {
+    view()
+        .style_with(dark_panel)
+        .w(px(192.0))
+        .self_start()
+        .child(panel_button("Menu", 36.0, move || menu.open.set(true)))
+        .child(rail_rule(12.0, 13.0))
+        .child(picker(0, settings))
+        .child(rail_rule(14.0, 15.0))
+        .child(
+            view()
+                .gap(px(13.0))
+                .children((1..4).map(move |index| picker(index, settings))),
+        )
+        .child(rail_rule(14.0, 15.0))
+        .child(
+            view()
+                .gap(px(13.0))
+                .children((4..7).map(move |index| picker(index, settings))),
+        )
+        .child(rail_rule(12.0, 13.0))
+        .child(panel_button("Shuffle", 32.0, shuffle))
 }
 
 fn inline(runs: &'static Value, typography: Typography) -> Text {
@@ -198,7 +233,7 @@ fn inline(runs: &'static Value, typography: Typography) -> Text {
     for run in runs.as_array().into_iter().flatten() {
         let content = run[1].as_str().unwrap_or_default();
         let span = match run[0].as_str().unwrap_or_default() {
-            "bold" => text(content).font_weight(FontWeight::BOLD),
+            "bold" => text(content).font_weight(FontWeight::SEMIBOLD),
             "code" => text(content)
                 .font_family(typography.mono)
                 .text_size(px(typography.size * 0.9))
@@ -216,18 +251,18 @@ fn sample_block(block: &'static Value, typography: Typography) -> View {
     let tag = block["tag"].as_str().unwrap_or_default();
     match tag {
         "h1" | "h2" | "h3" => {
-            let size = typography.size
-                * match tag {
-                    "h1" => 1.75,
-                    "h2" => 1.3,
-                    _ => 1.1,
-                };
+            let (ratio, leading) = match tag {
+                "h1" => (1.75, 1.3),
+                "h2" => (1.25, 1.4),
+                _ => (1.125, 1.45),
+            };
+            let size = typography.size * ratio;
             view().child(
                 inline(&block["runs"], typography)
                     .font_family(typography.heading)
                     .text_size(px(size))
-                    .line_height(px(size * 1.2))
-                    .font_weight(FontWeight::BOLD),
+                    .line_height(px(size * leading))
+                    .font_weight(FontWeight::SEMIBOLD),
             )
         }
         "ul" | "ol" => view().gap(px(6.0)).children(
@@ -335,55 +370,188 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
         )
 }
 
-fn export_css(settings: Settings) -> String {
+fn export_css(settings: Settings, sample: &str, next: bool) -> String {
     let typography = Typography::read(settings);
+    let font_value = |index| {
+        let face = selected(settings, index);
+        if next {
+            format!("var(--font-{})", font_slug(&face))
+        } else {
+            format!("\"{face} Variable\"")
+        }
+    };
     format!(
-        ".typeset {{\n  --typeset-font-heading: \"{}\";\n  --typeset-font-body: \"{}\";\n  --typeset-font-mono: \"{}\";\n  --typeset-size: {}px;\n  --typeset-leading: {};\n  --typeset-flow: {}em;\n  max-width: {};\n}}",
-        selected(settings, 1),
-        selected(settings, 2),
-        selected(settings, 3),
+        ".typeset-{sample} {{\n  --typeset-font-body: {};\n  --typeset-font-heading: {};\n  --typeset-font-mono: {};\n  --typeset-size: {}px;\n  --typeset-leading: {};\n  --typeset-flow: {}em;\n  max-width: {};\n}}",
+        font_value(2),
+        font_value(1),
+        font_value(3),
         typography.size,
         typography.leading,
         typography.flow,
         if typography.measure == 240.0 {
-            "none".into()
+            "none".to_owned()
         } else {
             format!("{}ch", typography.measure)
         },
     )
 }
 
-fn export_body(settings: Settings, prompt: Signal<bool>) -> View {
+fn font_slug(face: &str) -> String {
+    face.to_ascii_lowercase().replace(' ', "-")
+}
+
+fn font_setup(settings: Settings, next: bool) -> (String, String) {
+    let mut faces = vec![selected(settings, 2), selected(settings, 3)];
+    let heading = selected(settings, 1);
+    if !faces.contains(&heading) {
+        faces.push(heading);
+    }
+    if next {
+        let imports = faces
+            .iter()
+            .map(|face| face.replace(' ', "_"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut snippet =
+            format!("// app/layout.tsx\nimport {{ {imports} }} from \"next/font/google\"\n");
+        let mut classes = Vec::new();
+        for face in faces {
+            let slug = font_slug(&face);
+            let binding = slug.replace('-', "_");
+            snippet.push_str(&format!(
+                "\nconst {binding} = {}({{\n  subsets: [\"latin\"],\n  variable: \"--font-{slug}\",\n}})\n",
+                face.replace(' ', "_"),
+            ));
+            classes.push(format!("${{{binding}.variable}}"));
+        }
+        snippet.push_str(&format!("\n<html className={{`{}`}}>", classes.join(" ")));
+        (snippet, String::new())
+    } else {
+        let packages: Vec<_> = faces
+            .iter()
+            .map(|face| format!("@fontsource-variable/{}", font_slug(face)))
+            .collect();
+        let imports = packages
+            .iter()
+            .map(|package| format!("@import \"{package}\";"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        (
+            format!("pnpm add {}", packages.join(" ")),
+            format!("/* globals.css */\n{imports}"),
+        )
+    }
+}
+
+fn copy_export(label: &'static str, value: impl Fn() -> String + 'static) -> View {
     let copied = signal(false);
-    view().gap_4().font_family(UI_FONT)
-        .child(view().flex_row().gap_1()
-            .child(Button::new("Docs").variant(ButtonVariant::Secondary).size(ButtonSize::Small).on_press(move || prompt.set(false)))
-            .child(Button::new("Prompt").variant(ButtonVariant::Ghost).size(ButtonSize::Small).on_press(move || prompt.set(true))))
+    Button::new(move || if copied.get() { "Copied" } else { label })
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Small)
+        .style_with(|button| button.self_start())
+        .on_press(move || {
+            let value = value();
+            spawn(async move {
+                copied.set(set_clipboard(value).await != nsh_core::element::ClipboardWrite::Failed);
+            });
+        })
+}
+
+fn export_tab(label: &'static str, is_prompt: bool, prompt: Signal<bool>) -> View {
+    Button::new(label)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Small)
+        .style_with(move |style| {
+            style.rounded(px(9.0)).h(px(26.0)).px(px(10.0)).bg(move || {
+                if prompt.get() == is_prompt {
+                    theme().card
+                } else {
+                    theme().muted
+                }
+            })
+        })
+        .on_press(move || prompt.set(is_prompt))
+        .accessibility_state(move || AccessibilityState {
+            pressed: Some(if prompt.get() == is_prompt {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+}
+
+fn export_body(
+    settings: Settings,
+    scene: Signal<usize>,
+    prompt: Signal<bool>,
+    framework: Signal<Option<SharedString>>,
+) -> View {
+    use components::select::SelectTriggerSize;
+    let frameworks = [
+        "Next.js",
+        "Vite",
+        "TanStack Start",
+        "Laravel",
+        "React Router",
+        "Astro",
+    ];
+    let choices = frameworks
+        .into_iter()
+        .fold(SelectContent::new(), |list, name| {
+            list.item(SelectItem::new(name, name))
+        });
+    let selector = Select::new(
+        "Framework",
+        SelectTrigger::new(SelectValue::new("Next.js")).size(SelectTriggerSize::Small),
+        choices,
+    )
+    .value(framework);
+    view().min_h(px(0.0)).font_family(UI_FONT)
+        .child(view().flex_row().justify_between().items_center().px_4().py_3()
+            .border_b(px(1.0)).border_color(|| theme().border)
+            .child(view().flex_row().gap(px(2.0)).p(px(3.0)).rounded(px(12.0))
+                .bg(|| theme().muted)
+                .child(export_tab("Docs", false, prompt))
+                .child(export_tab("Prompt", true, prompt)))
+            .child(view().w(px(86.0)).child(selector)))
         .child(dynamic(move || {
-            let css = export_css(settings);
+            let name = framework.get().unwrap_or("Next.js".into());
+            let next = name.as_ref() == "Next.js";
+            let sample = SAMPLES[scene.get()].0;
+            let stylesheet = export_css(settings, sample, next);
+            let (setup, imports) = font_setup(settings, next);
+            let wrapper = format!("<div className=\"typeset typeset-{sample}\">\n  {{content}}\n</div>");
+            let imports_line = "@import \"tailwindcss\";\n@import \"./typeset.css\";";
             if prompt.get() {
-                return view().gap_3().child(text("Use these typography settings for my content.").text_sm())
-                    .child(snippet(css, MONO_FONT));
+                let instructions = format!("Install shadcn/typeset in this {name} project.\n\nCreate typeset.css using the shadcn stylesheet, then import it.\n\n{imports_line}\n\nLoad the selected fonts.\n\n{setup}\n{imports}\n\nAdd this preset to your CSS.\n\n{stylesheet}\n\nWrap the selected content with the preset.\n\n{wrapper}\n\nDocs: https://ui.shadcn.com/docs/typeset");
+                return view().p_6().gap_3()
+                    .child(text("Copy the prompt to apply these typography settings to your project.").text_sm())
+                    .child(snippet(instructions.clone(), MONO_FONT))
+                    .child(copy_export("Copy Prompt", move || instructions.clone()));
             }
-            view().gap_4()
-                .child(text("1. Create typeset.css").text_sm().font_weight(FontWeight::SEMIBOLD))
-                .child(text("Copy the stylesheet into a typeset.css file next to your main CSS file, then import it.").text_sm()
-                    .text_color(|| theme().muted_foreground))
-                .child(Button::new(move || if copied.get() {"Copied"} else {"Copy typeset.css"})
-                    .variant(ButtonVariant::Outline).size(ButtonSize::Small).on_press(move || {
-                        let stylesheet = export_css(settings);
-                        spawn(async move {
-                            copied.set(set_clipboard(stylesheet).await != nsh_core::element::ClipboardWrite::Failed);
-                        });
-                    }))
-                .child(snippet("@import \"tailwindcss\";\n@import \"./typeset.css\";", MONO_FONT))
-                .child(text("2. Add the fonts").text_sm().font_weight(FontWeight::SEMIBOLD))
-                .child(text("Load the fonts in your root layout.").text_sm().text_color(|| theme().muted_foreground))
-                .child(snippet("import { Geist, Geist_Mono } from \"next/font/google\"", MONO_FONT))
-                .child(text("3. Create your custom typeset").text_sm().font_weight(FontWeight::SEMIBOLD))
-                .child(snippet(css, MONO_FONT))
-                .child(text("4. Wrap your content").text_sm().font_weight(FontWeight::SEMIBOLD))
-                .child(snippet("<div className=\"typeset\">{content}</div>", MONO_FONT))
+            view().p_6().gap(px(24.0))
+                .child(view().gap(px(12.0))
+                    .child(text("1. Create typeset.css").text_sm().font_weight(FontWeight::SEMIBOLD))
+                    .child(text("Copy the stylesheet into a typeset.css file next to your main CSS file, then import it:")
+                        .text_sm().text_color(|| theme().muted_foreground))
+                    .child(copy_export("Copy typeset.css", || TYPESET_CSS.to_owned()))
+                    .child(snippet(imports_line, MONO_FONT)))
+                .child(view().gap(px(12.0))
+                    .child(text("2. Add the fonts").text_sm().font_weight(FontWeight::SEMIBOLD))
+                    .child(next.then(|| text("Load the fonts with next/font in your root layout:")
+                        .text_sm().text_color(|| theme().muted_foreground)))
+                    .child(snippet(setup, MONO_FONT))
+                    .child((!next).then(|| view().gap(px(12.0))
+                        .child(text("Then import them in your CSS file:").text_sm()
+                            .text_color(|| theme().muted_foreground))
+                        .child(snippet(imports, MONO_FONT)))))
+                .child(view().gap(px(12.0))
+                    .child(text("3. Create your custom typeset").text_sm().font_weight(FontWeight::SEMIBOLD))
+                    .child(snippet(format!("/* globals.css */\n{imports_line}\n\n{stylesheet}"), MONO_FONT)))
+                .child(view().gap(px(12.0))
+                    .child(text("4. Wrap your content").text_sm().font_weight(FontWeight::SEMIBOLD))
+                    .child(snippet(wrapper, MONO_FONT)))
         }))
 }
 
@@ -397,7 +565,10 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
         .test_id("typeset-preview")
         .child(dynamic(move || {
             let i = scene.get();
-            let typo = Typography::read(settings);
+            let mut typo = Typography::read(settings);
+            if mobile {
+                typo.size *= 1.125;
+            }
             let blocks = SAMPLE_DATA[SAMPLES[i].0]
                 .as_array()
                 .expect("bundled Typeset scene");
@@ -409,17 +580,31 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                     view()
                         .w_full()
                         .px(px(if mobile { 24.0 } else { 32.0 }))
-                        .pt(px(if mobile { 32.0 } else { 94.0 }))
+                        .pt(px(if mobile { 36.0 } else { 100.0 }))
                         .pb(px(80.0))
                         .items_center()
                         .child(
                             view()
                                 .w_full()
                                 .max_w(px(typo.measure * typo.size * 0.46))
-                                .gap(px(typo.size * typo.flow))
-                                .children(
-                                    blocks.iter().map(move |block| sample_block(block, typo)),
-                                ),
+                                .children(blocks.iter().enumerate().map(move |(index, block)| {
+                                    let gap = if index == 0 {
+                                        0.0
+                                    } else if matches!(
+                                        blocks[index - 1]["tag"].as_str(),
+                                        Some("h1" | "h2" | "h3")
+                                    ) {
+                                        typo.size
+                                    } else {
+                                        let factor = match block["tag"].as_str() {
+                                            Some("h2") => 1.4,
+                                            Some("pre") => 1.0 / 0.875,
+                                            _ => 1.0,
+                                        };
+                                        typo.size * typo.flow * factor
+                                    };
+                                    sample_block(block, typo).mt(px(gap))
+                                })),
                         ),
                 )
         }))
@@ -510,6 +695,7 @@ pub(super) fn page() -> View {
     let get_code = Dialog::new(signal(false));
     let menu = Dialog::new(signal(false));
     let prompt = signal(false);
+    let framework = signal(Some(SharedString::from("Next.js")));
     let shuffle = move || {
         let seed = nsh_core::time::unix_ms().to_bits();
         for (index, field) in settings.into_iter().enumerate() {
@@ -529,49 +715,48 @@ pub(super) fn page() -> View {
             if standalone.get() {
                 return preview(scene, settings, mobile, true);
             }
-            let controls = view()
-                .style_with(dark_panel)
-                .gap_3()
-                .when(!mobile, |panel| panel.w(px(192.0)).self_start())
-                .child((!mobile).then(|| panel_button("Menu", move || menu.open.set(true))))
-                .child(if mobile {
-                    scroll()
-                        .horizontal()
-                        .w_full()
-                        .h(px(62.0))
-                        .scrollbar(false)
-                        .child(view().flex_row().gap_2().w(px(7.0 * 112.0 - 8.0)).children(
-                            (1..7).chain(std::iter::once(0)).map(move |index| {
-                                view()
-                                    .w(px(104.0))
-                                    .flex_shrink_0()
-                                    .child(picker(index, settings))
-                            }),
-                        ))
-                        .into_element()
-                } else {
-                    view()
-                        .gap_2()
-                        .children((0..7).map(move |index| picker(index, settings)))
-                        .into_element()
-                })
-                .child(if mobile {
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child(panel_button("Get Code", move || get_code.open.set(true)).flex_1())
-                        .child(panel_button("Shuffle", shuffle).flex_1())
-                } else {
-                    panel_button("Shuffle", shuffle)
-                });
+            let controls = if mobile {
+                view()
+                    .style_with(dark_panel)
+                    .h(px(152.0))
+                    .flex_shrink_0()
+                    .gap(px(16.0))
+                    .child(
+                        scroll()
+                            .horizontal()
+                            .w_full()
+                            .h(px(64.0))
+                            .scrollbar(false)
+                            .child(view().flex_row().gap_2().w(px(7.0 * 112.0 - 8.0)).children(
+                                (1..7).chain(std::iter::once(0)).map(move |index| {
+                                    view()
+                                        .w(px(104.0))
+                                        .flex_shrink_0()
+                                        .child(picker(index, settings))
+                                }),
+                            )),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                panel_button("Get Code", 38.0, move || get_code.open.set(true))
+                                    .flex_1(),
+                            )
+                            .child(panel_button("Shuffle", 38.0, shuffle).flex_1()),
+                    )
+            } else {
+                desktop_controls(settings, menu, shuffle)
+            };
             let content = preview(scene, settings, mobile, false);
             let layout = view()
                 .flex_1()
                 .min_h(px(0.0))
                 .gap(px(if mobile { 16.0 } else { 24.0 }))
                 .px(px(if mobile { 16.0 } else { 24.0 }))
-                .pt(px(6.0))
-                .pb(px(16.0));
+                .pt(px(if mobile { 2.0 } else { 12.0 }))
+                .pb(px(if mobile { 15.0 } else { 24.0 }));
             if mobile {
                 layout.child(content).child(controls)
             } else {
@@ -579,15 +764,33 @@ pub(super) fn page() -> View {
                     view()
                         .w(px(352.0))
                         .flex_shrink_0()
-                        .style_with(frame_style)
-                        .overflow_hidden()
-                        .child(scroll().flex_1().child(export_body(settings, prompt).p_5())),
+                        .gap_3()
+                        .self_start()
+                        .child(
+                            view()
+                                .w_full()
+                                .h(|| px((window().height.0 - 120.0).clamp(0.0, 744.0)))
+                                .style_with(frame_style)
+                                .overflow_hidden()
+                                .child(
+                                    scroll()
+                                        .flex_1()
+                                        .child(export_body(settings, scene, prompt, framework)),
+                                ),
+                        )
+                        .child(
+                            Button::new("Read the docs")
+                                .variant(ButtonVariant::Link)
+                                .size(ButtonSize::Small)
+                                .href("https://ui.shadcn.com/docs/typeset")
+                                .self_start(),
+                        ),
                 )
             }
         }))
         .child(
             DialogContent::new(get_code, DialogHeader::new(DialogTitle::new("Get Code")))
-                .scrollable(move || export_body(settings, prompt)),
+                .scrollable(move || export_body(settings, scene, prompt, framework)),
         )
         .child(
             DialogContent::new(

@@ -1,10 +1,10 @@
 use components::{
-    button::{Button, ButtonSize, ButtonVariant},
+    button::{Button, ButtonSize, ButtonVariant, button as empty_button},
     input::input,
 };
 
 use nsh_core::{
-    AccessibilityCurrent, Checked,
+    AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment,
     element::{ClipboardWrite, ImageSrc, StyleRefinement, set_clipboard},
     prelude::*,
 };
@@ -55,7 +55,7 @@ macro_rules! example {
             id: $id,
             description: $desc,
             upstream: concat!("https://ui.shadcn.com/view/new-york-v4/", $id),
-            registry: concat!("https://ui.shadcn.com/r/", $id, ".json"),
+            registry: concat!("https://ui.shadcn.com/r/styles/new-york-v4/", $id, ".json"),
             light_image: concat!("asset:/@docs/blocks/", $id, "-light.png"),
             dark_image: concat!("asset:/@docs/blocks/", $id, "-dark.png"),
         }
@@ -111,6 +111,9 @@ const FEATURED: [Block; 5] = [
     LOGINS[3],
 ];
 
+const GEIST: &str = "Foundation Preview 11";
+const GEIST_MONO: &str = "Foundation Preview 12";
+
 fn narrow() -> bool {
     window().width.0 < 768.0
 }
@@ -164,6 +167,7 @@ pub(crate) fn page(
     open_create: impl Fn() + Copy + 'static,
 ) -> View {
     let gallery_scroll = element_ref();
+    let categories = element_ref();
 
     view()
         .test_id("blocks-gallery")
@@ -187,11 +191,11 @@ pub(crate) fn page(
                     view()
                         .items_center()
                         .w_full()
-                        .child(hero(gallery_scroll, open_docs))
+                        .child(hero(categories, open_docs))
                         .child(
                             view()
                                 .w(|| px(surface_width()))
-                                .child(category_bar(category, select, gallery_scroll))
+                                .child(category_bar(category, select, categories))
                                 .child(dynamic(move || {
                                     let examples = category().examples();
                                     let mut cards = view()
@@ -306,14 +310,15 @@ fn header(
         ))
 }
 
-fn hero(scroll_ref: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
+fn hero(categories: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
     view()
         .test_id("blocks-hero")
         .items_center()
         .w_full()
-        .px(px(24.0))
+        .px(|| px(if narrow() { 32.0 } else { 24.0 }))
+        .min_h(|| px(if narrow() { 298.0 } else { 382.8 }))
         .pt(|| px(if narrow() { 32.0 } else { 80.0 }))
-        .pb(|| px(if narrow() { 30.0 } else { 84.0 }))
+        .pb(|| px(if narrow() { 32.0 } else { 80.0 }))
         .child(
             button("Trace, Code Block and AI Elements →", ButtonVariant::Secondary)
                 .size(ButtonSize::ExtraSmall)
@@ -322,66 +327,101 @@ fn hero(scroll_ref: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
         )
         .child(
             text("Building Blocks for the Web")
-                .mt_2()
-                .max_w(|| px(if narrow() { 290.0 } else { 905.0 }))
+                .mt(|| px(if narrow() { 8.0 } else { 16.0 }))
+                .max_w(|| px(if narrow() { 280.0 } else { 768.0 }))
+                .role(AccessibilityRole::Header)
+                .font_family(GEIST)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_center()
-                .text_size(|| px(if narrow() { 32.0 } else { 48.0 }))
-                .line_height(|| px(if narrow() { 36.0 } else { 58.0 })),
+                .text_size(|| px(if narrow() { 30.0 } else { 48.0 }))
+                .letter_spacing(|| px(if narrow() { -0.75 } else { -2.4 }))
+                .line_height(|| px(if narrow() { 36.0 } else { 52.8 })),
         )
         .child(
             text("Clean, modern building blocks. Copy and paste into your apps. Works with all React frameworks. Open Source. Free forever.")
-                .mt_2()
+                .mt(|| px(if narrow() { 8.0 } else { 16.0 }))
                 .max_w(px(540.0))
+                .font_family(GEIST)
                 .text_center()
                 .text_size(|| px(if narrow() { 16.0 } else { 18.0 }))
-                .line_height(|| px(if narrow() { 24.0 } else { 27.0 })),
+                .line_height(|| px(if narrow() { 24.0 } else { 28.0 })),
         )
         .child(
             view()
-                .mt_5()
+                .mt(|| px(if narrow() { 16.0 } else { 24.0 }))
                 .flex_row()
                 .items_center()
-                .gap_3()
+                .gap_2()
                 .child(
-                    button("Browse Blocks", ButtonVariant::Default).on_press(move || {
-                        scroll_ref.scroll_to(point(px(0.0), px(if narrow() { 306.0 } else { 384.0 })), !reduce_motion());
-                    }),
+                    button("Browse Blocks", ButtonVariant::Default)
+                        .style_with(|style| style.h(px(35.0)).px(px(12.0)))
+                        .on_press(move || reveal_categories(categories)),
                 )
-                .child(button("View Components", ButtonVariant::Secondary).on_press(open_docs)),
+                .child(
+                    button("View Components", ButtonVariant::Secondary)
+                        .style_with(|style| style.h(px(35.0)).px(px(12.0)))
+                        .on_press(open_docs),
+                ),
         )
+}
+
+fn reveal_categories(categories: ElementRef) {
+    categories.reveal(
+        RevealOptions::default()
+            .vertical(ScrollAlignment::Start)
+            .animated(!reduce_motion()),
+    );
 }
 
 fn category_bar(
     category: impl Fn() -> Category + Copy + 'static,
     select: impl Fn(Category) + Copy + 'static,
-    scroll_ref: ElementRef,
+    categories: ElementRef,
 ) -> View {
     let mut row = view()
+        .element_ref(&categories)
         .test_id("blocks-categories")
         .role(AccessibilityRole::Navigation)
         .label("Block categories")
         .flex_row()
         .justify_between()
         .items_center()
+        .mt(px(12.0))
         .min_h(px(40.0))
-        .mb(|| px(if narrow() { 12.0 } else { 54.0 }));
+        .mb(|| px(if narrow() { 8.0 } else { 68.0 }));
 
-    let mut options = view().flex_row().gap_2();
+    let mut options = view().flex_row().style_when(narrow, |style| {
+        style.flex_1().min_w(px(0.0)).justify_between()
+    });
     for item in Category::ALL {
         options = options.child(
-            button(item.label(), ButtonVariant::Ghost)
-                .style_with(move |style| {
-                    style
-                        .px(|| px(if narrow() { 8.0 } else { 16.0 }))
-                        .text_size(|| px(if narrow() { 16.0 } else { 15.0 }))
+            empty_button()
+                .variant(ButtonVariant::Ghost)
+                .radius(999.0)
+                .accessibility_label(item.label())
+                .child(
+                    text(item.label())
+                        .font_family(GEIST)
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(move || {
                             if category() == item {
                                 foreground()
                             } else {
                                 muted()
                             }
-                        })
+                        }),
+                )
+                .style_with(|style| {
+                    style.h(px(28.0)).px(|| {
+                        let padding = if narrow() {
+                            // Fit eight horizontal insets around the four measured labels.
+                            ((surface_width() - 232.0) / 8.0).clamp(2.0, 16.0)
+                        } else {
+                            16.0
+                        };
+                        px(padding)
+                    })
                 })
                 .on_press(move || select(item))
                 .accessibility_state(move || AccessibilityState {
@@ -396,7 +436,7 @@ fn category_bar(
         move || {
             button("Browse all blocks", ButtonVariant::Secondary).on_press(move || {
                 select(Category::Sidebar);
-                scroll_ref.scroll_to(point(px(0.0), px(384.0)), !reduce_motion());
+                reveal_categories(categories);
             })
         },
     ))
@@ -434,11 +474,20 @@ fn example_card(block: Block) -> View {
                         .flex_row()
                         .justify_between()
                         .gap_2()
-                        .child(text(block.description).text_sm().truncate().min_w(px(0.0)))
+                        .child(
+                            text(block.description)
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .font_family(GEIST)
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .truncate(),
+                        )
                         .child(
                             text(block.id)
+                                .test_id("block-mobile-slug")
                                 .text_xs()
-                                .font_family("monospace")
+                                .font_family(GEIST_MONO)
                                 .text_color(muted())
                                 .flex_shrink_0(),
                         ),

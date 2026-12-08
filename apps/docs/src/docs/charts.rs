@@ -1,15 +1,22 @@
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
     card::{Card, CardContent, CardDescription, CardHeader, CardTitle},
-    chart::{ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartRow, ChartSeries},
+    chart::{
+        ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent, ChartRow,
+        ChartSeries, ChartTooltipContent, ChartTooltipRow, format_value,
+    },
 };
 use nsh_base::{
-    plot::{Scale, SliceClass, arc, pie, plot, radial_grid, radial_line},
+    plot::{
+        AreaY0, AxisPlacement, BandScale, BarCornerRadii, ColorScale, Curve, OrdinalScale,
+        PlotAccessibilityValue, Scale, SliceClass, TickFormat, TooltipPlacement, arc, area, bar,
+        grid, pie, plot, plot_axis, radial_grid, radial_line,
+    },
     theme,
 };
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, Checked,
-    element::{RowAccessor, Rows},
+    element::{RowAccessor, RowText, Rows},
     prelude::*,
 };
 
@@ -88,7 +95,7 @@ pub(super) fn page(
                 view()
                     .w_full()
                     .max_w(px(1440.0))
-                    .style_with(|style| style.px(px(20.0)).pb(px(48.0)).gap(px(20.0)))
+                    .style_with(|style| style.px(px(24.0)).pb(px(48.0)).gap(px(20.0)))
                     .style_when(
                         || window().width.0 >= 768.0,
                         |style| style.px(px(52.0)).gap(px(28.0)),
@@ -114,10 +121,10 @@ pub(super) fn page(
 
 fn hero(docs: impl Fn() + 'static) -> View {
     view()
-        .style_with(|style| style.items_center().pt(px(54.0)).pb(px(38.0)).gap(px(16.0)))
+        .style_with(|style| style.items_center().pt(px(54.0)).pb(px(30.0)).gap(px(16.0)))
         .style_when(
             || window().width.0 >= 768.0,
-            |style| style.pt(px(104.0)).pb(px(72.0)),
+            |style| style.pt(px(120.0)).pb(px(120.0)),
         )
         .child(
             text("Beautiful Charts & Graphs")
@@ -176,17 +183,37 @@ fn examples(category: Category) -> View {
     let (featured, cards) = match category {
         Category::Area => (
             Some(interactive("Area Chart - Interactive", Area)),
-            vec![
-                cartesian_card("Area Chart", Area, Dot, false),
-                cartesian_card("Area Chart - Legend", Area, Dot, true),
-            ],
+            [
+                ("Area Chart", AreaSpec::Natural),
+                ("Area Chart - Linear", AreaSpec::Linear),
+                ("Area Chart - Step", AreaSpec::Step),
+                ("Area Chart - Legend", AreaSpec::Legend),
+                ("Area Chart - Stacked", AreaSpec::Stacked),
+                ("Area Chart - Stacked Expanded", AreaSpec::Expanded),
+                ("Area Chart - Icons", AreaSpec::Icons),
+                ("Area Chart - Gradient", AreaSpec::Gradient),
+                ("Area Chart - Axes", AreaSpec::Axes),
+            ]
+            .into_iter()
+            .map(|(title, example)| area_example(title, example))
+            .collect(),
         ),
         Category::Bar => (
             Some(crate::examples::chart_examples::interactive_card().surface()),
-            vec![
-                cartesian_card("Bar Chart", Bar, Dot, false),
-                cartesian_card("Bar Chart - Multiple", Bar, Dot, true),
-            ],
+            [
+                ("Bar Chart", BarSpec::Default),
+                ("Bar Chart - Horizontal", BarSpec::Horizontal),
+                ("Bar Chart - Multiple", BarSpec::Multiple),
+                ("Bar Chart - Stacked + Legend", BarSpec::Stacked),
+                ("Bar Chart - Label", BarSpec::Label),
+                ("Bar Chart - Custom Label", BarSpec::CustomLabel),
+                ("Bar Chart - Mixed", BarSpec::Mixed),
+                ("Bar Chart - Active", BarSpec::Active),
+                ("Bar Chart - Negative", BarSpec::Negative),
+            ]
+            .into_iter()
+            .map(|(title, example)| bar_example(title, example))
+            .collect(),
         ),
         Category::Line => (
             Some(interactive("Line Chart - Interactive", LineChart)),
@@ -229,26 +256,32 @@ fn examples(category: Category) -> View {
         ),
     };
 
+    let uses_manifest_spacing = matches!(category, Category::Area | Category::Bar);
     view()
         .test_id("chart-examples")
         .style_with(|style| style.gap(px(17.0)))
-        .child(featured)
+        .child(featured.map(|card| {
+            view()
+                .when(uses_manifest_spacing, |slot| slot.min_h(px(527.0)))
+                .child(card)
+        }))
         .child(
             view()
-                .style_with(|style| style.flex_row().flex_wrap().gap(px(16.0)))
+                .style_with(|style| style.flex_row().flex_wrap().gap(px(38.0)))
                 .children(cards.into_iter().map(|card| {
                     view()
                         .w(|| {
                             let width = window().width.0.min(1440.0);
                             if width >= 1100.0 {
-                                px((width - 104.0 - 34.0) / 3.0)
+                                px((width - 104.0 - 76.0) / 3.0)
                             } else if width >= 768.0 {
-                                px((width - 104.0 - 18.0) / 2.0)
+                                px((width - 104.0 - 38.0) / 2.0)
                             } else {
-                                px((width - 40.0).max(0.0))
+                                px((width - 48.0).max(0.0))
                             }
                         })
                         .style_with(|style| style.min_w(px(0.0)))
+                        .when(uses_manifest_spacing, |slot| slot.min_h(px(506.0)))
                         .child(card)
                 })),
         )
@@ -273,6 +306,493 @@ const MONTHLY: [(&str, &str, f64, f64); 6] = [
     ("May", "May", 209.0, 130.0),
     ("June", "Jun", 214.0, 140.0),
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AreaSpec {
+    Natural,
+    Linear,
+    Step,
+    Legend,
+    Stacked,
+    Expanded,
+    Icons,
+    Gradient,
+    Axes,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BarSpec {
+    Default,
+    Horizontal,
+    Multiple,
+    Stacked,
+    Label,
+    CustomLabel,
+    Mixed,
+    Active,
+    Negative,
+}
+
+type Values = (&'static str, &'static str, [f64; 3]);
+
+const BROWSERS: [Values; 5] = [
+    ("Chrome", "Chrome", [275.0, 0.0, 0.0]),
+    ("Safari", "Safari", [200.0, 0.0, 0.0]),
+    ("Firefox", "Firefox", [187.0, 0.0, 0.0]),
+    ("Edge", "Edge", [173.0, 0.0, 0.0]),
+    ("Other", "Other", [90.0, 0.0, 0.0]),
+];
+
+fn monthly_values() -> [Values; 6] {
+    MONTHLY
+        .map(|(name, abbreviation, desktop, mobile)| (name, abbreviation, [desktop, mobile, 0.0]))
+}
+
+fn series_color(index: usize) -> AdaptiveColor {
+    let theme = theme();
+    [
+        theme.chart_1,
+        theme.chart_2,
+        theme.chart_3,
+        theme.chart_4,
+        theme.chart_5,
+    ][index]
+}
+
+struct ChartShape {
+    horizontal: bool,
+    axes: bool,
+    row_labels: bool,
+    bounds: [f64; 2],
+    indicator: ChartIndicator,
+    icons: bool,
+    palette: Option<OrdinalScale>,
+}
+
+fn detailed_chart(
+    title: &'static str,
+    rows: Vec<Values>,
+    series: Vec<ChartSeries>,
+    shape: ChartShape,
+    marks: Vec<AnyElement>,
+) -> impl IntoElement {
+    let hovered = signal(None::<u32>);
+    let rows = std::rc::Rc::new(rows);
+    let accessibility_rows = rows.clone();
+    let tick_rows = rows.clone();
+    let tooltip_rows = rows.clone();
+    let series_count = series.len();
+    let axis_labels = TickFormat::from_fn(move |value, _| {
+        tick_rows
+            .get(value as usize)
+            .map_or_else(SharedString::default, |row| row.1.into())
+    });
+    let linear = Scale::Linear {
+        domain: Some(shape.bounds),
+        reverse: false,
+    };
+    let bands = Scale::Band(BandScale::default());
+    let (x_scale, y_scale) = if shape.horizontal {
+        (linear, bands)
+    } else {
+        (bands, linear)
+    };
+    let axis = if shape.horizontal {
+        AxisPlacement::Left
+    } else {
+        AxisPlacement::Bottom
+    };
+    let data = Rows::from_columns(
+        rows.len(),
+        (0..series_count).map(|column| {
+            (
+                ["first", "second", "third"][column].into(),
+                rows.iter().map(|row| row.2[column]).collect(),
+            )
+        }),
+    );
+    plot()
+        .w_full()
+        .h(|| {
+            px(if window().width.0 >= 768.0 {
+                248.0
+            } else {
+                204.0
+            })
+        })
+        .data(data)
+        .x_scale(x_scale)
+        .y_scale(y_scale)
+        .accessibility_label(title)
+        .accessibility_value(move || {
+            let row = accessibility_rows.get(hovered.get()? as usize)?;
+            let values = row.2[..series_count]
+                .iter()
+                .map(|value| format_value(*value))
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(PlotAccessibilityValue {
+                text: Some(format!("{}, {values}", row.0).into()),
+                ..Default::default()
+            })
+        })
+        .on_hover_change(move |index: &Option<u32>| hovered.set(*index))
+        .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
+        .tooltip_placement(TooltipPlacement::Pointer)
+        .tooltip_offset(px(8.0))
+        .tooltip_content(dynamic(move || {
+            let row = tooltip_rows.get(hovered.get()? as usize)?;
+            if shape.icons {
+                return Some(icon_tooltip(row));
+            }
+            let entries = series
+                .iter()
+                .enumerate()
+                .map(|(index, series)| ChartTooltipRow::new(series.clone(), row.2[index]))
+                .collect();
+            Some(
+                ChartTooltipContent::new(row.0, entries)
+                    .indicator(shape.indicator)
+                    .surface(),
+            )
+        }))
+        .when(!shape.horizontal, |plot| {
+            plot.child(
+                grid()
+                    .ticks(4)
+                    .stroke_width(px(1.0))
+                    .stroke_color(|| theme().border),
+            )
+        })
+        .when(shape.row_labels, |plot| {
+            plot.child(plot_axis().placement(axis).format(axis_labels).label_class(
+                if shape.horizontal {
+                    "pr-2 text-xs text-muted-foreground"
+                } else {
+                    "pt-2 text-xs text-muted-foreground"
+                },
+            ))
+        })
+        .when(shape.axes, |plot| {
+            plot.child(
+                plot_axis()
+                    .placement(AxisPlacement::Left)
+                    .ticks(4)
+                    .label_class("pr-2 text-xs text-muted-foreground"),
+            )
+        })
+        .map(|plot| match shape.palette {
+            Some(palette) => plot.color_scale(ColorScale::Ordinal(palette)),
+            None => plot,
+        })
+        .children(marks)
+}
+
+fn icon_tooltip(row: &Values) -> View {
+    view()
+        .test_id("chart-tooltip-content")
+        .style_with(|style| {
+            style
+                .px(px(10.0))
+                .py(px(7.0))
+                .gap(px(5.0))
+                .rounded(px(8.0))
+                .border(px(1.0))
+                .border_color(theme().border)
+                .bg(theme().background)
+        })
+        .child(text(row.0).text_xs().font_weight(FontWeight::MEDIUM))
+        .children(
+            [("↘", "Desktop"), ("↗", "Mobile")]
+                .into_iter()
+                .enumerate()
+                .map(|(index, (icon, label))| {
+                    view()
+                        .style_with(|style| style.flex_row().items_center().gap(px(6.0)))
+                        .child(text(icon).text_sm().accessibility_elements_hidden(true))
+                        .child(text(label).text_xs())
+                        .child(text(format_value(row.2[index])).text_xs().tabular_nums())
+                }),
+        )
+}
+
+fn manifest_card(
+    title: &'static str,
+    description: &'static str,
+    period: &'static str,
+    body: impl IntoElement,
+    legend: Option<ChartConfig>,
+) -> View {
+    card(
+        title,
+        description,
+        view()
+            .style_with(|style| style.gap(px(14.0)))
+            .child(body)
+            .child(legend.map(ChartLegendContent::new))
+            .child(
+                view()
+                    .style_with(|style| style.gap(px(5.0)))
+                    .child(
+                        text("Trending up by 5.2% this month ↗")
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM),
+                    )
+                    .child(
+                        text(period)
+                            .text_sm()
+                            .text_color(|| theme().muted_foreground),
+                    ),
+            ),
+    )
+    .min_h(|| {
+        px(if window().width.0 >= 768.0 {
+            389.0
+        } else {
+            345.0
+        })
+    })
+}
+
+fn area_example(title: &'static str, example: AreaSpec) -> View {
+    let single = matches!(
+        example,
+        AreaSpec::Natural | AreaSpec::Linear | AreaSpec::Step
+    );
+    let expanded = example == AreaSpec::Expanded;
+    let curve = match example {
+        AreaSpec::Linear => Curve::Linear,
+        AreaSpec::Step => Curve::StepAfter,
+        _ => Curve::Natural,
+    };
+    let mut rows = monthly_values();
+    if expanded {
+        for (row, other) in rows
+            .iter_mut()
+            .zip([45.0, 100.0, 150.0, 50.0, 100.0, 160.0])
+        {
+            row.2[2] = other;
+        }
+    }
+    let count = if single {
+        1
+    } else if expanded {
+        3
+    } else {
+        2
+    };
+    let series: Vec<_> = ["Desktop", "Mobile", "Other"]
+        .into_iter()
+        .take(count)
+        .enumerate()
+        .map(|(index, label)| {
+            ChartSeries::new(["first", "second", "third"][index], label, move || {
+                series_color(index)
+            })
+        })
+        .collect();
+    let legend = matches!(example, AreaSpec::Legend | AreaSpec::Icons)
+        .then(|| ChartConfig::new(series.clone()));
+    let colors = (0..count).rev();
+    let marks = colors
+        .map(|index| {
+            let edge = move |row: usize, first: usize| {
+                let values = rows[row].2;
+                let total = values[first..count].iter().sum::<f64>();
+                if expanded {
+                    total * 100.0 / values.iter().sum::<f64>()
+                } else {
+                    total
+                }
+            };
+            let mut mark = area()
+                .curve(curve)
+                .y0(Some(AreaY0::from(RowAccessor::from_fn(move |row| {
+                    edge(row, index + 1)
+                }))))
+                .y1(RowAccessor::from_fn(move |row| edge(row, index)))
+                .stroke_color(move || series_color(index))
+                .stroke_width(px(1.0));
+            if example == AreaSpec::Gradient {
+                mark = mark.background_class(if index == 0 {
+                    "bg-linear-to-b from-chart-1/80 to-chart-1/10"
+                } else {
+                    "bg-linear-to-b from-chart-2/80 to-chart-2/10"
+                });
+            } else {
+                mark = mark.fill_color(move || series_color(index).opacity(0.4));
+            }
+            mark.into_element()
+        })
+        .collect::<Vec<_>>();
+    let bounds = if expanded {
+        [0.0, 100.0]
+    } else if single {
+        [0.0, 320.0]
+    } else {
+        [0.0, 520.0]
+    };
+    manifest_card(
+        title,
+        "Showing total visitors for the last 6 months",
+        "January - June 2024",
+        detailed_chart(
+            title,
+            rows.to_vec(),
+            series,
+            ChartShape {
+                horizontal: false,
+                axes: example == AreaSpec::Axes,
+                row_labels: true,
+                bounds,
+                indicator: ChartIndicator::Line,
+                icons: example == AreaSpec::Icons,
+                palette: None,
+            },
+            marks,
+        ),
+        legend,
+    )
+}
+
+fn bar_example(title: &'static str, example: BarSpec) -> View {
+    let horizontal = matches!(
+        example,
+        BarSpec::Horizontal | BarSpec::CustomLabel | BarSpec::Mixed
+    );
+    let paired = matches!(example, BarSpec::Multiple | BarSpec::Stacked);
+    let browsers = matches!(example, BarSpec::Mixed | BarSpec::Active);
+    let negative = example == BarSpec::Negative;
+    let mut rows = if browsers {
+        BROWSERS.to_vec()
+    } else {
+        monthly_values().to_vec()
+    };
+    if example == BarSpec::Active {
+        rows[0].2[0] = 187.0;
+        rows[2].2[0] = 275.0;
+    }
+    if negative {
+        for (row, value) in rows
+            .iter_mut()
+            .zip([186.0, 205.0, -207.0, 173.0, -209.0, 214.0])
+        {
+            row.2[0] = value;
+        }
+    }
+    let mut series = vec![ChartSeries::new(
+        "first",
+        if browsers || negative {
+            "Visitors"
+        } else {
+            "Desktop"
+        },
+        || series_color(0),
+    )];
+    if paired {
+        series.push(ChartSeries::new("second", "Mobile", || series_color(1)));
+    }
+    let labels = rows.clone();
+    let mut primary = bar()
+        .value(RowAccessor::key("first"))
+        .corner_radii(BarCornerRadii::all(px(if paired { 4.0 } else { 6.0 })));
+    let palette = if browsers || negative {
+        primary = primary.color(RowText::from_fn({
+            let rows = rows.clone();
+            move |index| {
+                if negative {
+                    if rows[index].2[0] < 0.0 {
+                        "negative".into()
+                    } else {
+                        "positive".into()
+                    }
+                } else {
+                    rows[index].0.into()
+                }
+            }
+        }));
+        let color = |index| {
+            let color = series_color(index);
+            if dark() { color.dark } else { color.light }
+        };
+        if negative {
+            Some(OrdinalScale::new(
+                ["positive", "negative"],
+                [color(0), color(1)],
+            ))
+        } else {
+            Some(OrdinalScale::new(
+                rows.iter().map(|row| row.0),
+                (0..rows.len()).map(|index| {
+                    if example == BarSpec::Active && index == 2 {
+                        color(index).opacity(0.8)
+                    } else {
+                        color(index)
+                    }
+                }),
+            ))
+        }
+    } else {
+        primary =
+            primary.fill_color(move || series_color(usize::from(example == BarSpec::CustomLabel)));
+        None
+    };
+    primary = match example {
+        BarSpec::Label | BarSpec::CustomLabel => primary
+            .label(RowText::from_fn(move |index| {
+                format_value(labels[index].2[0]).into()
+            }))
+            .label_class("text-xs text-foreground"),
+        BarSpec::Negative => primary
+            .label(RowText::from_fn(move |index| labels[index].1.into()))
+            .label_class("text-xs text-foreground"),
+        BarSpec::Active => primary.inactive_opacity(Some(percentage(0.45))),
+        BarSpec::Stacked => primary.stack("visitors"),
+        _ => primary,
+    };
+    let mut marks = vec![primary.into_element()];
+    if paired {
+        let secondary = bar()
+            .value(RowAccessor::key("second"))
+            .corner_radii(BarCornerRadii::all(px(4.0)))
+            .fill_color(|| series_color(1))
+            .when(example == BarSpec::Stacked, |bar| bar.stack("visitors"));
+        marks.push(secondary.into_element());
+    }
+    let legend = (example == BarSpec::Stacked).then(|| ChartConfig::new(series.clone()));
+    let bounds = if negative {
+        [-250.0, 250.0]
+    } else if example == BarSpec::Stacked {
+        [0.0, 520.0]
+    } else {
+        [0.0, 340.0]
+    };
+    manifest_card(
+        title,
+        "January - June 2024",
+        "Showing total visitors for the last 6 months",
+        detailed_chart(
+            title,
+            rows,
+            series,
+            ChartShape {
+                horizontal,
+                axes: false,
+                row_labels: !negative,
+                bounds,
+                indicator: if negative {
+                    ChartIndicator::Hidden
+                } else {
+                    ChartIndicator::Dot
+                },
+                icons: false,
+                palette,
+            },
+            marks,
+        ),
+        legend,
+    )
+}
 
 fn cartesian(title: &'static str, kind: ChartKind, both: bool) -> ChartContainer {
     let mut series = vec![ChartSeries::new("desktop", "Desktop", || theme().chart_1)];
