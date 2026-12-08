@@ -1058,48 +1058,141 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn card_overview(&self) -> View {
-        self.shell("create-card-overview-card", 281.0, 281.0)
-            .p(px(self.0.specimen.padding))
-            .gap_2()
+        const MONTHS: [(&str, f32); 12] = [
+            ("Jan", 40.0),
+            ("Feb", 55.0),
+            ("Mar", 35.0),
+            ("Apr", 60.0),
+            ("May", 45.0),
+            ("Jun", 50.0),
+            ("Jul", 65.0),
+            ("Aug", 40.0),
+            ("Sep", 55.0),
+            ("Oct", 70.0),
+            ("Nov", 45.0),
+            ("Dec", 80.0),
+        ];
+        let style = self.0;
+        let inset = px((style.specimen.padding - 1.0).max(0.0));
+        let scale = style.scale;
+        let chart_color = style.color(style.palette.chart_2);
+        let value = |label| {
+            style
+                .title(label)
+                .text_size(px(24.0 * scale))
+                .line_height(px(33.0 * scale))
+        };
+        let description = |label| style.muted(label).line_height(px(20.0 * scale));
+        let payment_height = px((style.specimen.button_height - 4.0).max(24.0));
+        let payment_radius = px((style.button_radius.0 - 2.0).max(0.0));
+        view()
+            .test_id("create-card-overview-card")
+            .w_full()
+            .min_h(px(281.0))
+            .flex_shrink_0()
+            .gap_3()
             .child(
                 view()
                     .flex_row()
-                    .gap_2()
+                    .items_stretch()
+                    .gap_3()
                     .child(
-                        self.tile()
+                        style
+                            .card("create-card-overview-balance")
+                            .w(px(0.0))
+                            .min_w(px(0.0))
+                            .min_h(px(129.0))
                             .flex_1()
-                            .p_3()
-                            .gap_1()
-                            .child(self.0.muted("Card Balance"))
-                            .child(
-                                text("US$12.94")
-                                    .text_2xl()
-                                    .tabular_nums()
-                                    .font_weight(FontWeight::SEMIBOLD),
-                            )
-                            .child(self.0.muted("US$0.00 available")),
+                            .p(inset)
+                            .child(description("Card Balance"))
+                            .child(value("US$12.94").tabular_nums())
+                            .child(description("US$11,337.06 Available").tabular_nums()),
                     )
                     .child(
-                        self.tile()
+                        style
+                            .card("create-card-overview-payment")
+                            .w(px(0.0))
+                            .min_w(px(0.0))
+                            .min_h(px(129.0))
                             .flex_1()
-                            .p_3()
-                            .gap_1()
-                            .child(self.0.muted("Payment Due"))
-                            .child(text("1 Apr").text_2xl())
-                            .child(self.outline("Pay Now").size(ButtonSize::Small)),
+                            .p(inset)
+                            .gap_3()
+                            .justify_between()
+                            .child(
+                                view()
+                                    .gap_1()
+                                    .child(description("Payment Due"))
+                                    .child(value("1 Apr")),
+                            )
+                            .child(
+                                self.outline("Pay Early")
+                                    .size(ButtonSize::Small)
+                                    .style_with(move |s| {
+                                        s.h(payment_height)
+                                            .rounded(payment_radius)
+                                            .text_size(px(12.8 * scale))
+                                    })
+                                    .surface()
+                                    .w_full(),
+                            ),
                     ),
             )
             .child(
-                self.tile()
-                    .flex_1()
-                    .p_3()
+                style
+                    .card("create-card-overview-activity")
+                    .p(inset)
                     .gap_2()
-                    .child(self.0.pair("Yearly Activity", "+US$0.25 Daily Cash"))
-                    .child(self.bar_row(
-                        &[
-                            24.0, 25.0, 22.0, 35.0, 17.0, 39.0, 28.0, 26.0, 32.0, 49.0, 43.0, 51.0,
-                        ],
-                        70.0,
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(description("Yearly Activity"))
+                            .child(
+                                view()
+                                    .h(px(20.0))
+                                    .px_2()
+                                    .rounded_full()
+                                    .justify_center()
+                                    .bg(style.color(style.palette.secondary))
+                                    .text_color(style.color(style.palette.secondary_foreground))
+                                    .child(
+                                        text("+US$0.25 Daily Cash")
+                                            .text_size(px(12.0 * scale))
+                                            .line_height(px(16.0))
+                                            .font_weight(FontWeight::MEDIUM),
+                                    ),
+                            ),
+                    )
+                    .child(view().h(px(80.0)).flex_row().items_start().children(
+                        MONTHS.into_iter().map(|(month, amount)| {
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .items_center()
+                                .gap(px(5.0))
+                                .role(AccessibilityRole::Image)
+                                .label(format!("{month}: {amount}"))
+                                .child(
+                                    view()
+                                        .h(px(50.0))
+                                        .w_full()
+                                        .items_center()
+                                        .justify_end()
+                                        .child(
+                                            view()
+                                                .w(relative(0.79))
+                                                .h(px(amount * 46.0 / 80.0))
+                                                .rounded_t(px(3.0))
+                                                .bg(chart_color),
+                                        ),
+                                )
+                                .child(
+                                    description(&month[..1])
+                                        .text_size(px(10.0 * scale))
+                                        .line_height(px(14.0)),
+                                )
+                        }),
                     )),
             )
     }
@@ -1501,43 +1594,97 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn new_milestone(&self) -> View {
-        self.panel(
-            "create-new-milestone-card",
-            (347.0, 347.0),
-            "Set a new milestone",
-            "Define your next financial goal.",
-        )
-        .child(
-            self.body()
-                .child(self.field(
-                    "Goal Name",
-                    self.1.milestone_name,
-                    "e.g. New Car, Home Downpayment",
-                ))
-                .child(
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child(view().flex_1().child(self.field(
-                            "Target Amount",
-                            self.1.milestone_amount,
-                            "$0.00",
-                        )))
-                        .child(view().flex_1().child(self.field(
-                            "Target Date",
-                            self.1.milestone_date,
-                            "Month and year",
-                        ))),
-                ),
-        )
-        .child(
-            self.0
-                .footer()
-                .flex_1()
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let outline = style.color(style.palette.input);
+        let fill = if style.dark {
+            outline.opacity(0.3)
+        } else {
+            hsla(0.0, 0.0, 0.0, 0.0)
+        };
+        let field = |label, value: Signal<String>, placeholder| {
+            view()
                 .gap_2()
-                .child(self.action("Create Goal", "Goal preview created"))
-                .child(self.outline("Cancel").surface().w_full()),
-        )
+                .child(
+                    text(label)
+                        .text_size(px(style.specimen.body_size * style.scale))
+                        .line_height(px(14.0 * style.scale))
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    input()
+                        .label(label)
+                        .placeholder(placeholder)
+                        .value(value)
+                        .rounded(style.button_radius)
+                        .h(px(style.specimen.button_height))
+                        .border_color(outline)
+                        .bg(fill)
+                        .on_change(move |text: &str| value.set(text.to_owned())),
+                )
+        };
+
+        self.shell("create-new-milestone-card", 347.0, 347.0)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
+                    .gap_1()
+                    .child(
+                        style
+                            .title("Set a new milestone")
+                            .line_height(px(22.0 * style.scale)),
+                    )
+                    .child(
+                        style
+                            .muted("Define your financial target and we'll help you pace your savings.")
+                            .line_height(px(20.0 * style.scale)),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .pb(padding)
+                    .gap(px(20.0))
+                    .child(field(
+                        "Goal Name",
+                        self.1.milestone_name,
+                        "e.g. New Car, Home Downpayment",
+                    ))
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_3()
+                            .child(view().flex_1().min_w(px(0.0)).child(field(
+                                "Target Amount",
+                                self.1.milestone_amount,
+                                "",
+                            )))
+                            .child(view().flex_1().min_w(px(0.0)).child(field(
+                                "Target Date",
+                                self.1.milestone_date,
+                                "",
+                            ))),
+                    ),
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .gap_2()
+                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .child(self.action("Create Goal", "Goal preview created"))
+                    .child(
+                        self.outline("Cancel")
+                            .surface()
+                            .w_full()
+                            .border_color(outline)
+                            .bg(fill),
+                    ),
+            )
     }
 
     pub(super) fn social_links(&self) -> View {

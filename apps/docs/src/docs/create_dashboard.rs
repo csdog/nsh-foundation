@@ -260,7 +260,7 @@ impl DashboardStyle<'_> {
 }
 
 fn dashboard_desktop() -> bool {
-    window().width.0 >= 1032.0
+    !super::create_canvas::preview_is_compact()
 }
 
 pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> View {

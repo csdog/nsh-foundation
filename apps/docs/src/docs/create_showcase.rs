@@ -299,20 +299,82 @@ fn style_overview(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         ("--chart-5", style.palette.chart_5),
     ];
     let border = style.color(style.palette.border);
-    let corner = px(style.card_radius.0.min(8.0));
-    style.card("create-style-overview").gap(px(style.specimen.gap + if compact { 0.0 } else { 8.0 }))
-        .child(view().gap(px(4.0))
-            .child(style.heading(format!("{} - {}", style.style_name, style.heading_name), 24.0))
-            .child(style.muted("Designers love packing quirky glyphs into test phrases. This is a preview of the typography styles.")))
-        .children(swatches.chunks(6).map(|row| {
-            view().flex_row().justify_between().gap_3().children(row.iter().copied().map(|(name, token)| {
-                view().min_w(px(0.0)).flex_1().items_center().gap_2()
-                    .child(view().w_full().h(px(if compact { 38.0 } else { 47.0 }))
-                        .rounded(corner).border(px(1.0)).border_color(border).bg(style.color(token))
-                        .accessibility_description(name))
-                    .child((!compact).then(|| text(name).text_size(px(10.0)).min_w(px(0.0)).truncate()))
-            }))
+    let corner = style.button_radius;
+    let sera = style.style_name == "Sera";
+    let small_heading = sera || style.specimen.narrow_canvas;
+    let heading_size = if small_heading { 18.0 } else { 24.0 };
+    let overview_line = if small_heading { 20.0 } else { 24.0 };
+    let description = "Designers love packing quirky glyphs into test phrases. This is a preview of the typography styles.";
+    let title = format!("{} - {}", style.style_name, style.heading_name);
+    style
+        .card("create-style-overview")
+        .gap(px(if style.specimen.narrow_canvas {
+            16.0
+        } else {
+            24.0
         }))
+        .child(
+            view()
+                .gap_1()
+                .child(
+                    style
+                        .heading(
+                            if sera { title.to_uppercase() } else { title },
+                            heading_size,
+                        )
+                        .line_height(px((if small_heading { 28.0 } else { 32.0 }) * style.scale))
+                        .when(sera, |heading| {
+                            heading
+                                .letter_spacing(px(0.45))
+                                .font_weight(FontWeight::SEMIBOLD)
+                        }),
+                )
+                .child(
+                    style
+                        .muted(description)
+                        .text_size(px((if small_heading { 14.0 } else { 16.0 }) * style.scale))
+                        .line_height(px(overview_line * style.scale))
+                        .number_of_lines(2),
+                ),
+        )
+        .child(view().gap_3().children(swatches.chunks(6).map(|row| {
+            view()
+                .flex_row()
+                .gap_3()
+                .children(row.iter().copied().map(|(name, token)| {
+                    let fill = style.color(token);
+                    let outlines = if style.dark {
+                        fill.l < border.l
+                    } else {
+                        fill.l > border.l
+                    };
+                    view()
+                        .min_w(px(0.0))
+                        .flex_1()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            view()
+                                .w_full()
+                                .aspect_ratio(1.0)
+                                .rounded(corner)
+                                .bg(fill)
+                                .when(outlines, |swatch| {
+                                    swatch.border(px(1.0)).border_color(border)
+                                })
+                                .accessibility_description(name),
+                        )
+                        .child((!compact).then(|| {
+                            text(name)
+                                .font_family("monospace")
+                                .text_size(px(9.6))
+                                .line_height(px(14.4))
+                                .max_w(px(56.0))
+                                .min_w(px(0.0))
+                                .truncate()
+                        }))
+                }))
+        })))
 }
 
 fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
@@ -326,10 +388,14 @@ fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
     style.card_surface("create-typography-specimen", 0.0)
         .child(view().flex_1().p(px(style.specimen.padding)).gap_2()
             .child(text(format!("{} - {}", heading, style.body_name).to_uppercase())
-                .text_xs().text_color(style.color(style.palette.muted_foreground)))
-            .child(style.heading("Designing with rhythm and hierarchy.", 24.0))
-            .child(style.muted("A strong body style keeps long-form content readable and balances the visual weight of headings."))
-            .child(style.muted("Thoughtful spacing and cadence help paragraphs scan quickly without feeling dense."))
+                .font_family(style.body.to_owned()).font_weight(FontWeight::MEDIUM)
+                .text_xs().line_height(px(16.0)).text_color(style.color(style.palette.muted_foreground)))
+            .child(style.heading("Designing with rhythm and hierarchy.", 24.0)
+                .line_height(px(32.0 * style.scale)))
+            .child(style.muted("A strong body style keeps long-form content readable and balances the visual weight of headings.")
+                .line_height(px(22.75 * style.scale)))
+            .child(style.muted("Thoughtful spacing and cadence help paragraphs scan quickly without feeling dense.")
+                .line_height(px(22.75 * style.scale)))
             .child(when(move || !state.feedback_status.get().is_empty(), move || {
                 text(move || state.feedback_status.get()).text_sm().accessibility_live_region(|| LiveRegion::Polite)
             })))

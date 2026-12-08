@@ -1354,41 +1354,49 @@ pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
         .child(
             body(style)
                 .gap_3()
+                .pb(px((style.specimen.padding - 4.0).max(0.0)))
                 .child(title(style, "Sleep Report", "Last night · 7h 24m"))
                 .child(
                     view()
-                        .h(px(130.0))
+                        .h(px(128.0))
+                        .mt(px(8.0))
                         .flex_row()
                         .items_end()
-                        .justify_between()
-                        .gap_3()
                         .children(
                             [
-                                (22., 42., 0.),
-                                (19., 45., 0.),
-                                (24., 60., 22.),
-                                (32., 37., 37.),
-                                (14., 57., 55.),
-                                (21., 43., 41.),
-                                (32., 53., 21.),
-                                (9., 66., 44.),
-                                (1., 47., 47.),
+                                [0.0, 30.0, 0.0],
+                                [20.0, 10.0, 0.0],
+                                [40.0, 0.0, 10.0],
+                                [30.0, 5.0, 15.0],
+                                [10.0, 20.0, 30.0],
+                                [25.0, 10.0, 20.0],
+                                [15.0, 25.0, 10.0],
+                                [5.0, 35.0, 15.0],
+                                [0.0, 20.0, 25.0],
                             ]
                             .into_iter()
-                            .map(|(first, second, third)| {
+                            .map(|stages| {
                                 view()
                                     .flex_1()
-                                    .max_w(px(16.0))
-                                    .overflow_hidden()
-                                    .rounded(px(2.0))
-                                    .children([third, second, first].into_iter().zip(colors).map(
-                                        |(height, color)| view().h(px(height)).w_full().bg(color),
+                                    .items_center()
+                                    .child(view().w(px(16.0)).children(
+                                        stages.into_iter().zip(colors).enumerate().rev().map(
+                                            |(stage, (minutes, color))| {
+                                                view()
+                                                    .h(px(minutes * (128.0 / 60.0)))
+                                                    .w_full()
+                                                    .bg(color)
+                                                    .when(stage == 2, |segment| {
+                                                        segment.rounded_t(px(2.0))
+                                                    })
+                                            },
+                                        ),
                                     ))
                             }),
                         ),
                 )
                 .child(
-                    view().flex_row().justify_between().children(
+                    view().flex_row().gap_2().children(
                         [
                             ("2h 10m", "Deep"),
                             ("3h 48m", "Light"),
@@ -1398,10 +1406,11 @@ pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
                         .into_iter()
                         .map(|(value, name)| {
                             view()
+                                .flex_1()
                                 .items_center()
-                                .gap_1()
-                                .child(label(style, value))
-                                .child(style.muted(name))
+                                .gap(px(1.0))
+                                .child(label(style, value).font_weight(FontWeight::MEDIUM))
+                                .child(style.muted(name).text_size(px(12.0 * style.scale)))
                         }),
                     ),
                 )
@@ -1409,7 +1418,7 @@ pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
         )
         .child(
             footer(style)
-                .child(Badge::new("Good").variant(BadgeVariant::Secondary))
+                .child(Badge::new("Good").variant(BadgeVariant::Outline))
                 .child(
                     outline_button(style, "Details")
                         .on_press(move || message.set("Deep 2h 10m · Light 3h 48m · REM 1h 26m")),
@@ -1438,7 +1447,8 @@ pub(super) fn profile(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
 
 pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
     let message = signal("");
-    let fill = style.color(style.palette.chart_2);
+    let fill = style.color(style.palette.chart_3);
+    let track = style.color(style.palette.muted);
     frame(style, "create-weekly-fitness-summary", 259.0)
         .child(
             body(style)
@@ -1449,28 +1459,39 @@ pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
                     "Calories and workout load by day",
                 ))
                 .child(
-                    view().flex_row().justify_between().gap_2().children(
+                    view().mt(px(7.0)).flex_row().gap(px(6.0)).children(
                         [
-                            ("M", 55.0),
-                            ("T", 34.0),
-                            ("W", 48.0),
-                            ("T", 43.0),
-                            ("F", 60.0),
-                            ("S", 31.0),
-                            ("S", 40.0),
+                            ("M", 84.0),
+                            ("T", 52.0),
+                            ("W", 73.0),
+                            ("T", 66.0),
+                            ("F", 91.0),
+                            ("S", 48.0),
+                            ("S", 61.0),
                         ]
                         .into_iter()
-                        .map(|(day, height)| {
+                        .map(|(day, load)| {
                             outline(style)
                                 .flex_1()
                                 .items_center()
-                                .p_1()
+                                .rounded(px(8.0))
+                                .p(px(5.0))
                                 .gap_1()
                                 .child(style.muted(day))
                                 .child(
-                                    view().flex_1().w_full().h(px(62.0)).justify_end().child(
-                                        view().h(px(height)).w_full().rounded(px(5.0)).bg(fill),
-                                    ),
+                                    view()
+                                        .w_full()
+                                        .h(px(64.0))
+                                        .justify_end()
+                                        .rounded(px(6.0))
+                                        .bg(track)
+                                        .child(
+                                            view()
+                                                .h(px(load * 0.64))
+                                                .w_full()
+                                                .rounded(px(6.0))
+                                                .bg(fill),
+                                        ),
                                 )
                         }),
                     ),
