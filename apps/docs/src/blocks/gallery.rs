@@ -232,75 +232,75 @@ pub(crate) fn page(
                                 .test_id("blocks-gallery-footer")
                                 .w_full()
                                 .items_center()
-                                .style_when(|| !narrow(), |footer| footer.py(px(42.0)))
+                                .pt(move || {
+                                    px(if !narrow() && category() != Category::Featured {
+                                        46.0
+                                    } else {
+                                        0.0
+                                    })
+                                })
                                 .child(when(
                                     move || category() == Category::Featured,
                                     move || {
-                                        dynamic(move || {
-                                            let browse = if narrow() {
-                                                button("Browse more blocks", ButtonVariant::Outline)
-                                                    .size(ButtonSize::Large)
-                                                    .radius(8.0)
-                                                    .style_with(|style| {
-                                                        style
-                                                            .font_family(GEIST)
-                                                            .bg(AdaptiveColor::new(
-                                                                rgb(0xffffff),
-                                                                rgb(0x191919),
-                                                            ))
-                                                            .border_color(border())
-                                                            .shadow_xs()
-                                                    })
-                                            } else {
+                                        view()
+                                            .w_full()
+                                            .items_center()
+                                            .style_when(narrow, |row| {
+                                                row.mt(px(48.0)).py(px(24.0)).bg(
+                                                    AdaptiveColor::new(
+                                                        rgb(0xfcfcfc),
+                                                        rgb(0x0f0f0f),
+                                                    ),
+                                                )
+                                            })
+                                            .style_when(
+                                                || !narrow(),
+                                                |row| row.h(px(226.0)).pt(px(118.0)),
+                                            )
+                                            .child(
                                                 button(
                                                     "Browse more blocks",
-                                                    ButtonVariant::Secondary,
+                                                    ButtonVariant::Outline,
                                                 )
-                                            };
-                                            view()
-                                                .items_center()
-                                                .style_when(narrow, |row| {
-                                                    row.w_full().mt(px(48.0)).py(px(24.0)).bg(
-                                                        AdaptiveColor::new(
-                                                            rgb(0xfcfcfc),
-                                                            rgb(0x0f0f0f),
-                                                        ),
-                                                    )
+                                                .size(ButtonSize::Large)
+                                                .radius(8.0)
+                                                .style_with(|style| {
+                                                    style
+                                                        .font_family(GEIST)
+                                                        .bg(AdaptiveColor::new(
+                                                            rgb(0xffffff),
+                                                            rgb(0x191919),
+                                                        ))
+                                                        .border_color(border())
+                                                        .shadow_xs()
                                                 })
-                                                .child(browse.on_press(move || {
+                                                .on_press(move || {
                                                     select(Category::Sidebar);
                                                     gallery_scroll
                                                         .scroll_to(point(px(0.0), px(0.0)), false);
-                                                }))
-                                        })
+                                                }),
+                                            )
                                     },
                                 ))
                                 .child(
                                     view()
                                         .test_id("blocks-relay-footer")
+                                        .w_full()
                                         .items_center()
-                                        .style_when(narrow, |row| {
-                                            row.w_full().h(px(56.0)).justify_center().bg(
-                                                AdaptiveColor::new(rgb(0xfcfcfc), rgb(0x0f0f0f)),
-                                            )
-                                        })
-                                        .child(dynamic(move || {
-                                            let relay =
-                                                button("Relay chat demo", ButtonVariant::Ghost);
-                                            let relay = if narrow() {
-                                                relay.size(ButtonSize::ExtraSmall).style_with(
-                                                    |style| {
-                                                        style
-                                                            .h(px(44.0))
-                                                            .font_family(GEIST)
-                                                            .text_color(muted())
-                                                    },
-                                                )
-                                            } else {
-                                                relay
-                                            };
-                                            relay.on_press(open_relay)
-                                        })),
+                                        .justify_center()
+                                        .h(|| px(if narrow() { 56.0 } else { 96.0 }))
+                                        .bg(AdaptiveColor::new(rgb(0xfcfcfc), rgb(0x0f0f0f)))
+                                        .child(
+                                            button("Relay chat demo", ButtonVariant::Ghost)
+                                                .size(ButtonSize::ExtraSmall)
+                                                .style_with(|style| {
+                                                    style
+                                                        .h(px(44.0))
+                                                        .font_family(GEIST)
+                                                        .text_color(muted())
+                                                })
+                                                .on_press(open_relay),
+                                        ),
                                 ),
                         ),
                 ),

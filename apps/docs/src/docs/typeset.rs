@@ -1350,7 +1350,7 @@ pub(super) fn page() -> View {
                 .min_h(px(0.0))
                 .gap(px(if mobile { 16.0 } else { 24.0 }))
                 .px(px(if mobile { 16.0 } else { 24.0 }))
-                .pt(px(if mobile { 2.0 } else { 12.0 }))
+                .pt(px(if mobile { 1.0 } else { 12.0 }))
                 .pb(px(if mobile { 15.0 } else { 24.0 }));
             if mobile {
                 layout.child(content).child(controls)
