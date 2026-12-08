@@ -12,7 +12,7 @@ use nsh_base::{
         AreaY0, AxisPlacement, BandScale, BarCornerRadii, ColorScale, Curve, DotRadius,
         OrdinalScale, PlotAccessibilityValue, PlotText, PlotTextAlign, Scale, TickFormat,
         TooltipPlacement, arc, area, bar, dot, grid, line, pie, plot, plot_axis, plot_label,
-        radial_grid, radial_line,
+        radial_grid,
     },
     theme,
 };
@@ -22,6 +22,8 @@ use nsh_core::{
     element::{RowAccessor, RowText, Rows},
     prelude::*,
 };
+
+mod detail;
 
 pub(super) const CHARTS_PATH: &str = "/charts/area";
 
@@ -181,7 +183,6 @@ fn category_link(
 }
 
 fn examples(category: Category) -> View {
-    use ChartIndicator::{Dot, Hidden, Line};
     use ChartKind::{Area, Bar};
     let (featured, cards) = match category {
         Category::Area => (
@@ -262,14 +263,7 @@ fn examples(category: Category) -> View {
             .map(|(title, example)| pie_example(title, example))
             .collect(),
         ),
-        Category::Radar => (
-            None,
-            vec![
-                radar_card("Radar Chart", false, false),
-                radar_card("Radar Chart - Dots", true, false),
-                radar_card("Radar Chart - Grid Circle", true, true),
-            ],
-        ),
+        Category::Radar => (None, detail::radar_examples()),
         Category::Radial => (
             None,
             [
@@ -284,28 +278,13 @@ fn examples(category: Category) -> View {
             .map(|(title, example)| radial_example(title, example))
             .collect(),
         ),
-        Category::Tooltip => (
-            None,
-            vec![
-                cartesian_card("Tooltip - Default", Bar, Dot, true),
-                cartesian_card("Tooltip - Line Indicator", Bar, Line, true),
-                cartesian_card("Tooltip - No Indicator", Bar, Hidden, true),
-            ],
-        ),
+        Category::Tooltip => (None, detail::tooltip_examples()),
     };
 
-    let uses_manifest_spacing = matches!(
-        category,
-        Category::Area | Category::Bar | Category::Line | Category::Pie | Category::Radial
-    );
     view()
         .test_id("chart-examples")
         .style_with(|style| style.gap(px(17.0)))
-        .child(featured.map(|card| {
-            view()
-                .when(uses_manifest_spacing, |slot| slot.min_h(px(527.0)))
-                .child(card)
-        }))
+        .child(featured.map(|card| view().min_h(px(527.0)).child(card)))
         .child(
             view()
                 .style_with(|style| style.flex_row().flex_wrap().gap(px(38.0)))
@@ -322,7 +301,7 @@ fn examples(category: Category) -> View {
                             }
                         })
                         .style_with(|style| style.min_w(px(0.0)))
-                        .when(uses_manifest_spacing, |slot| slot.min_h(px(506.0)))
+                        .min_h(px(506.0))
                         .child(card)
                 })),
         )
@@ -561,14 +540,15 @@ fn icon_tooltip(row: &Values) -> View {
 
 fn trend_icon(rising: bool) -> CanvasView {
     let path = if rising {
-        r#"<svg viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8m-5 0h5v5"/></svg>"#
+        "M16 7h6v6 M22 7l-8.5 8.5-5-5L2 17"
     } else {
-        r#"<svg viewBox="0 0 24 24"><path d="m3 7 6 6 4-4 8 8m-5 0h5v-5"/></svg>"#
+        "M16 17h6v-6 M22 17l-8.5-8.5-5 5L2 7"
     };
     canvas(
         Painter::new()
+            .scale(16.0 / 24.0, 16.0 / 24.0)
             .stroke_style_from_view(SvgPaint::CurrentColor)
-            .line_width(1.5)
+            .line_width(2.0)
             .line_cap(LineCap::Round)
             .line_join(LineJoin::Round)
             .stroke_svg(path),
@@ -881,22 +861,6 @@ fn cartesian(title: &'static str, kind: ChartKind, both: bool) -> ChartContainer
     .kind(kind)
     .grid()
     .axis(6)
-}
-
-fn cartesian_card(
-    title: &'static str,
-    kind: ChartKind,
-    indicator: ChartIndicator,
-    both: bool,
-) -> View {
-    let chart = cartesian(title, kind, both)
-        .height(216.0)
-        .tooltip(indicator);
-    card(
-        title,
-        "January - June 2024",
-        if both { chart.legend() } else { chart },
-    )
 }
 
 fn interactive(title: &'static str, kind: ChartKind) -> View {
@@ -1583,43 +1547,6 @@ const DAILY_VISITORS: [[u16; 2]; 91] = [
     [103, 160],
     [446, 400],
 ];
-
-fn radar_card(title: &'static str, dots: bool, circular: bool) -> View {
-    let chart = plot()
-        .w_full()
-        .h(px(212.0))
-        .accessibility_label(title)
-        .data(Rows::from_columns(
-            MONTHLY.len(),
-            [(
-                "visitors".into(),
-                MONTHLY.map(|(_, _, desktop, _)| desktop).to_vec(),
-            )],
-        ))
-        .y_scale(Scale::Linear {
-            domain: Some([0.0, 320.0]),
-            reverse: false,
-        })
-        .child(
-            radial_grid()
-                .rings(vec![80.0, 160.0, 240.0, 320.0])
-                .outer_radius(px(94.0))
-                .circular(circular)
-                .spokes(true)
-                .stroke_color(|| theme().border),
-        )
-        .child(
-            radial_line()
-                .radius(RowAccessor::key("visitors"))
-                .outer_radius(px(94.0))
-                .closed(true)
-                .dot(dots)
-                .fill_color(|| series_color(0).opacity(0.24))
-                .stroke_color(|| series_color(0))
-                .stroke_width(px(2.0)),
-        );
-    card(title, "Showing total visitors for the last 6 months", chart)
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RadialSpec {

@@ -606,6 +606,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let cloud = view()
         .role(AccessibilityRole::Region)
         .label("Codespaces workspace")
+        .accessibility_elements_hidden(local)
         .style_when(local, |panel| panel.hidden())
         .child(
             view()
@@ -719,6 +720,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let local_panel = view()
         .role(AccessibilityRole::Region)
         .label("Local workspace")
+        .accessibility_elements_hidden(move || !local.get())
         .style_when(move || !local.get(), |panel| panel.hidden())
         .gap_2()
         .child(
@@ -1023,6 +1025,7 @@ pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
     let scale = style.scale;
     let wash = style.color(style.palette.muted).opacity(0.5);
+    let button_edge = style.color(style.palette.card).blend(wash);
     frame(style, "create-observability-card", if compact { 407.0 } else { 398.0 })
         .child(observability_image(style))
         .child(
@@ -1053,7 +1056,7 @@ pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                 .pl(px(10.0 * scale))
                                 .pr(px(8.0 * scale))
                                 .gap(px(6.0 * scale))
-                                .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                                .border_color(button_edge)
                         })
                         .on_press(move || message.set("Query preview opened."))
                         .translate_y(px(-1.0 * scale)),
@@ -1068,7 +1071,7 @@ pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 
 fn observability_image(style: &ShowcaseStyle<'_>) -> View {
     // Photo by mymind. Source: https://images.unsplash.com/photo-1604076850742-4c7221f3101b
-    // License: https://unsplash.com/license. Bundled in preview size and grayscale.
+    // License: https://unsplash.com/license.
     view()
         .relative()
         .w_full()
@@ -1080,9 +1083,8 @@ fn observability_image(style: &ShowcaseStyle<'_>) -> View {
                 .w_full()
                 .h_full()
                 .object_fit(ResizeMode::Cover)
-                // Match the source photo's 60% luminance using the prepared grayscale asset.
-                .contrast(1.18)
-                .brightness(0.995),
+                .grayscale(1.0)
+                .brightness(0.6),
         )
         .child(
             view()
@@ -1562,6 +1564,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let ring = style.color(style.palette.ring);
     let muted = style.color(style.palette.muted_foreground);
     let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let button_edge = style.color(style.palette.card).blend(footer_fill);
     let outline_fill = if style.dark {
         style.color(style.palette.input).opacity(0.3)
     } else {
@@ -1652,6 +1655,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                         .child(reviewer(1, "Viewer"))
                         .child(
                             reviewer(2, "Viewer")
+                                .accessibility_elements_hidden(move || !draft.added.get())
                                 .style_when(move || !draft.added.get(), |style| style.hidden()),
                         ),
                 )
@@ -1720,14 +1724,10 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
             footer(style)
                 .style_with(move |footer| footer.bg(footer_fill))
                 .child(
-                    action(
-                        style,
-                        "Send Invites",
-                        message,
-                        "Invitations prepared for this preview.",
-                    )
-                    .w_full()
-                    .border_color(AdaptiveColor::TRANSPARENT.light),
+                    style
+                        .button("Send Invites", ButtonVariant::Default)
+                        .style_with(move |button| button.w_full().border_color(button_edge))
+                        .on_press(move || message.set("Invitations prepared for this preview.")),
                 ),
         )
 }
@@ -3801,6 +3801,7 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let checkbox = element_ref();
     let scale = style.scale;
     let wash = style.color(style.palette.muted).opacity(0.5);
+    let button_edge = style.color(style.palette.card).blend(wash);
     frame(
         style,
         "create-contributions-activity",
@@ -3866,16 +3867,16 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     )
     .child(
         footer(style).bg(wash).child(
-            action(
-                style,
-                "Save Changes",
-                message,
-                "Activity preferences saved for this preview.",
-            )
-            .px(px(10.0 * scale))
-            .pb(px(2.0 * scale))
-            .border_color(AdaptiveColor::TRANSPARENT.light)
-            .when(style.style_name == "Sera", |button| button.w_full()),
+            style
+                .button("Save Changes", ButtonVariant::Default)
+                .style_with(move |button| {
+                    button
+                        .px(px(10.0 * scale))
+                        .pb(px(2.0 * scale))
+                        .border_color(button_edge)
+                })
+                .on_press(move || message.set("Activity preferences saved for this preview."))
+                .when(style.style_name == "Sera", |button| button.w_full()),
         ),
     )
 }

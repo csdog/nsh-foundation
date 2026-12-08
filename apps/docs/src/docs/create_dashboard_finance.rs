@@ -7,6 +7,7 @@ use components::{
     checkbox::CheckboxState,
     progress::{Progress, ProgressIndicator, ProgressTrack},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
+    skeleton::Skeleton,
     spinner::Spinner,
     switch::Switch,
 };
@@ -2151,7 +2152,10 @@ impl Finance<'_, '_> {
         let scale = style.scale;
         let title_size = px(style.specimen.body_size * scale);
         let caption_size = px(12.0 * scale);
+        let font = style.body.to_owned();
         let text_baseline = px(-1.0);
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let caption_baseline = if nova_default { text_baseline } else { px(0.0) };
         let inline_end = px(if style.direction == LayoutDirection::Rtl {
             -1.0
         } else {
@@ -2179,6 +2183,7 @@ impl Finance<'_, '_> {
                             0.0,
                         )
                         .max_w(px(384.0))
+                        .pr(px(0.0))
                         .flex_1(),
                     )
                     .child(
@@ -2199,7 +2204,12 @@ impl Finance<'_, '_> {
                                             }),
                                             ..Default::default()
                                         })
-                                        .on_press(move || selection.set(name))
+                                        .on_press(move || {
+                                            selection.update(|selected| {
+                                                *selected =
+                                                    if *selected == name { "" } else { name }
+                                            })
+                                        })
                                         .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
                                         .flex_shrink_0()
                                         .w(px(width))
@@ -2221,101 +2231,109 @@ impl Finance<'_, '_> {
                     ),
             )
             .child(dynamic(move || {
-                let query = search.get().to_lowercase();
-                view().gap(padding).children(
-                    data.into_iter()
-                        .filter(|(code, name, _, _, _)| {
-                            code.to_lowercase().contains(&query)
-                                || name.to_lowercase().contains(&query)
-                        })
-                        .map(|(code, name, class, shares, amount)| {
-                            view()
-                                .min_h(px(70.0))
-                                .flex_row()
-                                .items_center()
-                                .gap(px(10.0))
-                                .px(px(13.0))
-                                .py(px(11.0))
-                                .rounded(radius)
-                                .bg(fill.opacity(0.5))
-                                .child(
-                                    view()
-                                        .size(px(48.0))
-                                        .flex_shrink_0()
-                                        .rounded(px((radius.0 - 2.0).max(0.0)))
-                                        .border(px(1.0))
-                                        .border_color(border)
-                                        .items_center()
-                                        .justify_center()
-                                        .child(
-                                            text(code)
-                                                .text_size(title_size)
-                                                .font_weight(FontWeight::SEMIBOLD),
-                                        ),
-                                )
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .gap_1()
-                                        .child(
-                                            text(name)
-                                                .text_size(title_size)
-                                                .line_height(px(19.25 * scale))
-                                                .font_weight(FontWeight::MEDIUM),
-                                        )
-                                        .child(
-                                            text(shares)
-                                                .text_size(caption_size)
-                                                .line_height(px(18.0 * scale))
-                                                .letter_spacing(px(0.6))
-                                                .text_color(muted),
-                                        ),
-                                )
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .flex_shrink_0()
-                                        .items_center()
-                                        .gap_6()
-                                        .translate_x(inline_end)
-                                        .translate_y(text_baseline)
-                                        .child(
-                                            view()
-                                                .h(px(20.0))
-                                                .px_2()
-                                                .rounded_full()
-                                                .border(px(1.0))
-                                                .border_color(border)
-                                                .justify_center()
-                                                .child(
-                                                    text(class)
-                                                        .text_size(caption_size)
-                                                        .font_weight(FontWeight::MEDIUM),
-                                                ),
-                                        )
-                                        .child(
-                                            view()
-                                                .items_end()
-                                                .gap(px(2.0))
-                                                .child(
-                                                    text("VALUE")
-                                                        .text_size(caption_size)
-                                                        .line_height(px(16.0))
-                                                        .letter_spacing(px(0.6))
-                                                        .text_color(muted),
-                                                )
-                                                .child(
-                                                    text(amount)
-                                                        .text_size(title_size)
-                                                        .line_height(px(20.0))
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .tabular_nums(),
-                                                ),
-                                        ),
-                                )
-                        }),
-                )
+                let query = search.with(|query| query.trim().to_lowercase());
+                let holdings = data.into_iter().filter(|(code, name, _, _, _)| {
+                    code.to_lowercase().contains(&query) || name.to_lowercase().contains(&query)
+                });
+                if holdings.clone().next().is_none() {
+                    return view().child(
+                        text("No holdings match your search.")
+                            .font_family(font.clone())
+                            .text_size(title_size)
+                            .text_color(muted)
+                            .accessibility_live_region(|| LiveRegion::Polite),
+                    );
+                }
+                view()
+                    .gap(padding)
+                    .children(holdings.map(|(code, name, class, shares, amount)| {
+                        view()
+                            .min_h(px(70.0))
+                            .flex_row()
+                            .items_center()
+                            .gap(px(10.0))
+                            .px(px(13.0))
+                            .py(px(11.0))
+                            .rounded(radius)
+                            .bg(fill.opacity(0.5))
+                            .child(
+                                view()
+                                    .size(px(48.0))
+                                    .flex_shrink_0()
+                                    .rounded(px((radius.0 - 2.0).max(0.0)))
+                                    .border(px(1.0))
+                                    .border_color(border)
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        text(code)
+                                            .text_size(title_size)
+                                            .font_weight(FontWeight::SEMIBOLD),
+                                    ),
+                            )
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .gap_1()
+                                    .child(
+                                        text(name)
+                                            .text_size(title_size)
+                                            .line_height(px(19.25 * scale))
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        text(shares)
+                                            .text_size(caption_size)
+                                            .line_height(px(18.0 * scale))
+                                            .letter_spacing(px(0.6))
+                                            .text_color(muted)
+                                            .translate_y(caption_baseline),
+                                    ),
+                            )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap_6()
+                                    .translate_x(inline_end)
+                                    .translate_y(text_baseline)
+                                    .child(
+                                        view()
+                                            .h(px(20.0))
+                                            .px_2()
+                                            .rounded_full()
+                                            .border(px(1.0))
+                                            .border_color(border)
+                                            .justify_center()
+                                            .child(
+                                                text(class)
+                                                    .text_size(caption_size)
+                                                    .font_weight(FontWeight::MEDIUM),
+                                            ),
+                                    )
+                                    .child(
+                                        view()
+                                            .items_end()
+                                            .gap(px(2.0))
+                                            .child(
+                                                text("VALUE")
+                                                    .text_size(caption_size)
+                                                    .line_height(px(16.0))
+                                                    .letter_spacing(px(0.6))
+                                                    .text_color(muted),
+                                            )
+                                            .child(
+                                                text(amount)
+                                                    .text_size(title_size)
+                                                    .line_height(px(20.0))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .tabular_nums(),
+                                            ),
+                                    ),
+                            )
+                    }))
             }))
     }
 
@@ -3009,19 +3027,42 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn loading_card(&self) -> View {
-        let bar = |h: f32| self.tile().w_full().h(px(h));
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let radius = px((style.button_radius.0 - 2.0).max(0.0));
+        let placeholder = |height| {
+            Skeleton::new()
+                .surface()
+                .test_id("create-loading-placeholder")
+                .rounded(radius)
+                .h(px(height))
+                .bg(style.color(style.palette.muted))
+                .flex_shrink_0()
+        };
         self.shell("create-loading-card", 348.0, 348.0)
-            .p(px(self.0.specimen.padding))
-            .gap_3()
-            .child(bar(182.0))
-            .child(bar(12.0).w(relative(0.75)))
-            .child(bar(12.0).w(relative(0.48)))
+            .p(inset)
+            .gap(padding)
+            .child(
+                view()
+                    .gap_1()
+                    .child(placeholder(20.0).w(px(128.0)))
+                    .child(placeholder(16.0).w(px(192.0))),
+            )
+            .child(placeholder(128.0).w_full().rounded(style.button_radius))
+            .child(
+                view()
+                    .gap_2()
+                    .child(placeholder(16.0).w_full())
+                    .child(placeholder(16.0).w(relative(0.75)))
+                    .child(placeholder(16.0).w(relative(0.5))),
+            )
             .child(
                 view()
                     .flex_row()
-                    .gap_3()
-                    .child(bar(34.0).flex_1())
-                    .child(bar(34.0).flex_1()),
+                    .gap_2()
+                    .child(placeholder(36.0).flex_1())
+                    .child(placeholder(36.0).flex_1()),
             )
     }
 
@@ -3481,7 +3522,7 @@ impl Finance<'_, '_> {
         let radius = style.button_radius;
         let caption_baseline = px(if desktop { 0.0 } else { -1.0 });
         let calendar_classes = format!(
-            "min-w-0 items-center justify-center rounded-lg hover:bg-[{}] focus-visible:ring-2 focus-visible:ring-[{}] selected:bg-[{}] selected:text-[{}] disabled:opacity-40",
+            "min-w-0 items-stretch justify-center rounded-lg hover:bg-[{}] focus-visible:ring-2 focus-visible:ring-[{}] selected:bg-[{}] selected:text-[{}] disabled:opacity-40",
             secondary.to_hex(),
             ring.to_hex(),
             primary.to_hex(),
@@ -3554,6 +3595,7 @@ impl Finance<'_, '_> {
                                                 };
                                                 let padding = px((nav_height - 16.0) / 2.0);
                                                 return view()
+                                                    .self_stretch()
                                                     .w_full()
                                                     .min_w(px(nav_height))
                                                     .h(px(nav_height))

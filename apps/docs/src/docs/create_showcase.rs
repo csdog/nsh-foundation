@@ -2,7 +2,7 @@
 
 use components::{
     badge::{Badge, BadgeVariant},
-    button::{Button, ButtonSize, ButtonVariant},
+    button::{Button, ButtonSize, ButtonVariant, button as empty_button},
     button_group::ButtonGroup,
     dialog::{
         Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader,
@@ -615,6 +615,7 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
     let on_primary = style.color(style.palette.primary_foreground);
     let muted_color = style.color(style.palette.muted);
     let background = style.color(style.palette.background);
+    let card_fill = style.color(style.palette.card);
     let (outline_fill, outline_border) = if style.dark {
         let input = style.color(style.palette.input);
         (input.opacity(0.3), input)
@@ -648,10 +649,10 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
     let button = |label, variant| {
         style.button(label, variant).style_with(move |button| {
             let button = button.px(px(10.0));
-            if variant == ButtonVariant::Outline {
-                button.bg(outline_fill).border_color(outline_border)
-            } else {
-                button.border_color(clear)
+            match variant {
+                ButtonVariant::Outline => button.bg(outline_fill).border_color(outline_border),
+                ButtonVariant::Default | ButtonVariant::Secondary => button.border_color(card_fill),
+                _ => button.border_color(clear),
             }
         })
     };
@@ -864,12 +865,17 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
                             .child(text("Two-factor authentication").text_size(px(14.0 * scale))
                                 .line_height(px(19.25 * scale)).font_weight(FontWeight::MEDIUM))
                             .child(style.muted("Verify via email or phone number.").line_height(px(21.0 * scale))))
-                        .child((!compact).then(|| Button::new(move || if state.enabled.get() { "Enabled" } else { "Enable" })
+                        .child((!compact).then(|| {
+                            let label = move || if state.enabled.get() { "Enabled" } else { "Enable" };
+                            empty_button()
+                            .accessibility_label(label)
                             .variant(ButtonVariant::Secondary).size(ButtonSize::Small)
                             .style_with(move |s| s.rounded(px((radius.0 - 2.0).max(0.0))).px(px(10.0))
-                                .text_size(px(12.8 * scale)).bg(muted_color).text_color(secondary_ink))
+                                .bg(muted_color).text_color(secondary_ink).border_color(card_fill))
+                            .child(text(label).font_weight(FontWeight::MEDIUM).text_size(px(12.0 * scale)).line_height(px(16.0 * scale)))
                             .on_press(move || state.enabled.update(|value| *value = !*value))
-                            .accessibility_state(move || AccessibilityState { pressed: Some(if state.enabled.get() { Checked::True } else { Checked::False }), ..Default::default() }))),
+                            .accessibility_state(move || AccessibilityState { pressed: Some(if state.enabled.get() { Checked::True } else { Checked::False }), ..Default::default() })
+                        })),
                 )
         )
         .child(view().relative().h(px(4.0)).child(slider))
