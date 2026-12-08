@@ -405,8 +405,9 @@ impl Finance<'_, '_> {
                     let top = y.into_iter().fold(200.0, f32::min);
                     let gradient =
                         CanvasGradient::linear(point(px(0.0), px(top)), point(px(0.0), px(200.0)))
-                            .add_color_stop(percentage(0.0), tone.opacity(0.3))
-                            .add_color_stop(percentage(1.0), tone.opacity(0.05));
+                            // The reference composites its 0.3 / 0.05 stops at 0.6 area opacity.
+                            .add_color_stop(percentage(0.0), tone.opacity(0.18))
+                            .add_color_stop(percentage(1.0), tone.opacity(0.03));
                     Painter::new()
                         .stroke_color(grid)
                         .line_dash(&[px(3.0), px(3.0)])
@@ -2863,6 +2864,8 @@ impl Finance<'_, '_> {
         } else {
             transparent
         };
+        let selected_fill = primary.opacity(if style.dark { 0.1 } else { 0.05 });
+        let selected_border = primary.opacity(if style.dark { 0.2 } else { 0.3 });
         let side_by_side = dashboard_desktop() && padding.0 < 32.0;
         let methods = radio_group()
             .accessibility_label("Receiving Method")
@@ -2889,19 +2892,13 @@ impl Finance<'_, '_> {
                         .gap_2()
                         .px(px(10.0))
                         .pt(px(10.0))
-                        .pb(px(7.25))
+                        .pb(px(9.25))
                         .rounded(radius)
                         .border(px(1.0))
-                        .border_color(move || {
-                            if selected() {
-                                primary.opacity(0.3)
-                            } else {
-                                border
-                            }
-                        })
+                        .border_color(move || if selected() { selected_border } else { border })
                         .bg(move || {
                             if selected() {
-                                primary.opacity(0.05)
+                                selected_fill
                             } else {
                                 transparent
                             }
@@ -2928,7 +2925,7 @@ impl Finance<'_, '_> {
                         .child(
                             view()
                                 .min_w(px(0.0))
-                                .gap_1()
+                                .gap(px(2.0))
                                 .child(label(name).line_height(px(19.25 * scale)))
                                 .child(
                                     style.muted(detail).line_height(px(21.0 * scale)).truncate(),

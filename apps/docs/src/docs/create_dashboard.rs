@@ -1036,6 +1036,7 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let name = state.release_title;
     let draft = state.release_draft;
     let ink = style.color(style.palette.foreground);
+    let caption_width = px(293.0 * style.scale);
     let icon = Painter::new().scale(16.0 / 24.0, 16.0 / 24.0);
     let icon = match style.icon_library {
         "remixicon" => icon
@@ -1085,6 +1086,7 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                     .line_height(px(20.0 * style.scale)))
                 .child(style.muted("Upload your first master to start reaching listeners on Spotify, Apple Music, and more.")
                     .w_full()
+                    .when(dashboard_desktop(), |caption| caption.max_w(caption_width))
                     .line_height(px(22.75 * style.scale))
                     .text_center()),
         )
