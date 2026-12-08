@@ -1000,13 +1000,14 @@ impl Finance<'_, '_> {
         let saved = style.color(style.palette.chart_2);
         let remaining = style.color(style.palette.chart_1);
         let inset = px((style.specimen.padding - 1.0).max(0.0));
+        let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
         let start = if style.direction == LayoutDirection::Rtl {
             -1.0
         } else {
             1.0
         };
-        let chart_x = px(start);
-        let footer_value_x = px(if dashboard_desktop() {
+        let chart_x = px(if nova_default { 0.0 } else { start });
+        let footer_value_x = px(if dashboard_desktop() || nova_default {
             start
         } else {
             start * 2.0
@@ -3510,6 +3511,8 @@ impl Finance<'_, '_> {
         let desktop = dashboard_desktop();
         let rtl = style.direction == LayoutDirection::Rtl;
         let scale = style.scale;
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let inline_end = px(if rtl { -1.0 } else { 1.0 });
         let inset = px((style.specimen.padding - 1.0).max(0.0));
         let border = style.color(style.palette.border);
         let muted = style.color(style.palette.muted_foreground);
@@ -3521,6 +3524,11 @@ impl Finance<'_, '_> {
         let font = style.body.to_owned();
         let radius = style.button_radius;
         let caption_baseline = px(if desktop { 0.0 } else { -1.0 });
+        let caption_offset = if nova_default && !desktop {
+            inline_end
+        } else {
+            px(0.0)
+        };
         let calendar_classes = format!(
             "min-w-0 items-stretch justify-center rounded-lg hover:bg-[{}] focus-visible:ring-2 focus-visible:ring-[{}] selected:bg-[{}] selected:text-[{}] disabled:opacity-40",
             secondary.to_hex(),
@@ -3603,7 +3611,12 @@ impl Finance<'_, '_> {
                                                     .justify_center()
                                                     .when(previous, |item| item.items_start())
                                                     .when(!previous, |item| item.items_end())
-                                                    .child(Self::line_icon(path, 16.0));
+                                                    .child(
+                                                        Self::line_icon(path, 16.0).when(
+                                                            nova_default && desktop,
+                                                            |icon| icon.translate_y(px(1.0)),
+                                                        ),
+                                                    );
                                             }
                                             CalendarItemKind::Weekday => {
                                                 let label =
@@ -3614,6 +3627,9 @@ impl Finance<'_, '_> {
                                                     caption(label.to_owned())
                                                         .text_size(px(12.6 * scale))
                                                         .text_color(muted)
+                                                        .when(nova_default && !desktop, |item| {
+                                                            item.translate_y(px(-1.0))
+                                                        })
                                                         .into_element(),
                                                 )
                                             }
@@ -3642,7 +3658,9 @@ impl Finance<'_, '_> {
                                                             entry.kind
                                                                 == CalendarItemKind::MonthToggle,
                                                             |month| {
-                                                                month.translate_y(caption_baseline)
+                                                                month
+                                                                    .translate_y(caption_baseline)
+                                                                    .translate_x(caption_offset)
                                                             },
                                                         )
                                                         .into_element(),
@@ -3663,7 +3681,10 @@ impl Finance<'_, '_> {
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .when(
                                                         entry.kind == CalendarItemKind::YearToggle,
-                                                        |year| year.translate_y(caption_baseline),
+                                                        |year| {
+                                                            year.translate_y(caption_baseline)
+                                                                .translate_x(caption_offset)
+                                                        },
                                                     )
                                                     .into_element(),
                                             ),
@@ -3716,6 +3737,9 @@ impl Finance<'_, '_> {
                                         .text_color(secondary_foreground)
                                         .px(px(9.0))
                                         .py(px(2.0))
+                                        .when(nova_default, |badge| {
+                                            badge.translate_x(inline_end).translate_y(px(-1.0))
+                                        })
                                         .child(
                                             text(value)
                                                 .text_size(px(12.0 * scale))

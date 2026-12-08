@@ -337,6 +337,9 @@ fn inline(runs: &'static Value, typography: Typography) -> Text {
             "code" => text(content)
                 .font_family(typography.mono)
                 .text_size(px(typography.size * 0.85))
+                .px(px(typography.size * 0.85 * 0.3))
+                .py(px(typography.size * 0.85 * 0.125))
+                .rounded(px(typography.size * 0.85 * 0.35))
                 .bg(|| theme().muted),
             "emphasis" => text(content).italic(),
             "link" => text(content).underline(),
@@ -345,6 +348,25 @@ fn inline(runs: &'static Value, typography: Typography) -> Text {
         line = line.child(span);
     }
     line
+}
+
+// The native text box encloses the last line at a whole point. Keep that
+// paint area while advancing the article by its fractional line height.
+fn rhythm_text(text: Text, line_height: f32, margin: Signal<Points>) -> Text {
+    text.on_text_layout(move |geometry| {
+        let height = geometry.lines().len() as f32 * line_height;
+        let adjustment = px(height - height.ceil());
+        if margin.get_untracked() != adjustment {
+            margin.set(adjustment);
+        }
+    })
+}
+
+fn text_block(text: Text, line_height: f32) -> View {
+    let margin = signal(px(0.0));
+    view()
+        .mb(move || margin.get())
+        .child(rhythm_text(text, line_height, margin))
 }
 
 fn heading_metrics(tag: &str) -> Option<(f32, f32)> {
@@ -358,14 +380,16 @@ fn heading_metrics(tag: &str) -> Option<(f32, f32)> {
 
 fn sample_block(block: &'static Value, typography: Typography, content_width: f32) -> View {
     let tag = block["tag"].as_str().unwrap_or_default();
+    let line_height = typography.size * typography.leading;
     if let Some((ratio, leading)) = heading_metrics(tag) {
         let size = typography.size * ratio;
-        return view().child(
+        return text_block(
             inline(&block["runs"], typography)
                 .font_family(typography.heading)
                 .text_size(px(size))
                 .line_height(px(size * leading))
                 .font_weight(FontWeight::SEMIBOLD),
+            size * leading,
         );
     }
     match tag {
@@ -376,6 +400,7 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
                 .flatten()
                 .enumerate()
                 .map(move |(index, item)| {
+                    let margin = signal(px(0.0));
                     let mark = if tag == "ol" {
                         format!("{}.", index + 1)
                     } else {
@@ -384,6 +409,7 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
                     view()
                         .flex_row()
                         .items_start()
+                        .mb(move || margin.get())
                         .gap(px(typography.size * 0.4))
                         .child(
                             text(mark)
@@ -394,23 +420,19 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
                                 .line_height(px(typography.size * typography.leading))
                                 .text_color(|| theme().muted_foreground),
                         )
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .child(inline(item, typography)),
-                        )
+                        .child(view().flex_1().min_w(px(0.0)).child(rhythm_text(
+                            inline(item, typography),
+                            line_height,
+                            margin,
+                        )))
                 }),
         ),
         "pre" => {
             let size = typography.size * 0.875;
-            code_surface(
-                block["plain"].as_str().unwrap_or_default(),
-                typography.mono,
-                size,
-                size * 1.5,
-                [size, size * 0.75],
-            )
+            let code = block["plain"].as_str().unwrap_or_default();
+            let height = (code.split('\n').count() as f32 + 1.0) * size * 1.5;
+            code_surface(code, typography.mono, size, size * 1.5, [size, size * 0.75])
+                .mb(px(height - height.ceil()))
         }
         "hr" => view().h(px(1.0)).bg(|| theme().border),
         "blockquote" => view()
@@ -448,7 +470,7 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
                         .text_color(|| theme().muted_foreground),
                 )
         }
-        _ => view().child(inline(&block["runs"], typography)),
+        _ => text_block(inline(&block["runs"], typography), line_height),
     }
 }
 

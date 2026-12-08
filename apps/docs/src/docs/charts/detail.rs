@@ -1,5 +1,9 @@
-use components::chart::{
-    ChartConfig, ChartIndicator, ChartSeries, ChartTooltipContent, ChartTooltipRow, format_value,
+use components::{
+    card::{Card, CardContent},
+    chart::{
+        ChartConfig, ChartIndicator, ChartLegendContent, ChartSeries, ChartTooltipContent,
+        ChartTooltipRow, format_value,
+    },
 };
 use nsh_base::{
     plot::{
@@ -16,7 +20,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::{card, manifest_card, monthly_values, series_color};
+use super::{monthly_values, series_color, trend_icon};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Radar {
@@ -106,6 +110,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         320.0
     };
     let hovered = signal(None::<u32>);
+    let radius = 96.0;
     let series = [
         ChartSeries::new("desktop", "Desktop", || series_color(0)),
         ChartSeries::new("mobile", "Mobile", || series_color(1)),
@@ -125,7 +130,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 } else {
                     "mobile"
                 }))
-                .outer_radius(px(95.0))
+                .outer_radius(px(radius))
                 .closed(true)
                 .dot(dots)
                 .dot_style(move |style| style.size(px(7.0)).rounded_full().bg(series_color(index)))
@@ -150,9 +155,14 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         .flat_map(|(index, row)| {
             let angle = std::f64::consts::TAU * index as f64 / rows.len() as f64;
             let x = 50.0 + 42.0 * angle.sin();
-            let y = domain * (0.48 + 0.45 * angle.cos());
+            let y = domain * (0.525 + 0.435 * angle.cos());
+            let align = match index {
+                1 | 2 => PlotTextAlign::Left,
+                4 | 5 => PlotTextAlign::Right,
+                _ => PlotTextAlign::Center,
+            };
             let month = PlotText::new(row.0, x, y)
-                .align(PlotTextAlign::Center)
+                .align(align)
                 .class("text-xs text-muted-foreground");
             if example == Radar::Labels {
                 vec![
@@ -161,7 +171,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                         x,
                         y + domain * 0.055,
                     )
-                    .align(PlotTextAlign::Center)
+                    .align(align)
                     .class("text-xs font-medium text-foreground"),
                     month,
                 ]
@@ -235,7 +245,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         .when(example == Radar::FilledCircles, |chart| {
             chart.child(
                 arc()
-                    .outer_radius(px(95.0))
+                    .outer_radius(px(radius))
                     .fill_color(|| series_color(0).opacity(0.18)),
             )
         })
@@ -243,7 +253,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
             chart.child(
                 radial_line()
                     .radius(RowAccessor::key("grid"))
-                    .outer_radius(px(95.0))
+                    .outer_radius(px(radius))
                     .closed(true)
                     .fill_color(|| series_color(0).opacity(0.18))
                     .stroke_color(AdaptiveColor::TRANSPARENT),
@@ -257,7 +267,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                     } else {
                         (1..=4).map(|step| domain * f64::from(step) / 4.0).collect()
                     })
-                    .outer_radius(px(95.0))
+                    .outer_radius(px(radius))
                     .circular(circle)
                     .spokes(spokes)
                     .stroke_width(px(1.0))
@@ -266,14 +276,68 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         })
         .children(marks)
         .child(plot_label().texts(labels));
-    manifest_card(
-        title,
-        "Showing total visitors for the last 6 months",
-        "January - June 2024",
-        view().items_center().child(chart),
-        legend,
+    let shorter_heading = matches!(example, Radar::Dots | Radar::Legend);
+    let heading = detail_heading(title, "Showing total visitors for the last 6 months");
+    let body = view()
+        .items_center()
+        .mt(px(if shorter_heading { 24.0 } else { 40.0 }))
+        .child(chart);
+    let footer = view()
+        .style_with(|style| style.items_center().mt(px(24.0)).pb(px(25.0)))
+        .child(legend.map(ChartLegendContent::new))
+        .child(
+            view()
+                .style_with(|style| style.items_center().gap(px(8.0)))
+                .child(
+                    view()
+                        .style_with(|style| style.flex_row().items_center().gap(px(8.0)))
+                        .child(
+                            text("Trending up by 5.2% this month")
+                                .text_sm()
+                                .line_height(px(14.0))
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(trend_icon(true)),
+                )
+                .child(
+                    text("January - June 2024")
+                        .text_sm()
+                        .line_height(px(14.0))
+                        .text_color(|| theme().muted_foreground),
+                ),
+        );
+    detail_card(heading.child(body).child(footer))
+        .min_h(move || px(if example == Radar::Dots { 431.0 } else { 447.0 }))
+}
+
+fn detail_heading(title: &'static str, description: &'static str) -> View {
+    view().child(
+        view()
+            .style_with(|style| style.pt(px(25.0)).px(px(25.0)).gap(px(8.0)))
+            .child(
+                text(title)
+                    .role(AccessibilityRole::Header)
+                    .text_base()
+                    .line_height(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                text(description)
+                    .text_sm()
+                    .line_height(px(20.0))
+                    .text_color(|| theme().muted_foreground),
+            ),
     )
-    .min_h(move || px(if example == Radar::Dots { 431.0 } else { 447.0 }))
+}
+
+fn detail_card(body: impl IntoElement) -> View {
+    Card::new()
+        .spacing(0.0)
+        .content(CardContent::new(
+            view().font_family("Foundation Preview 11").child(body),
+        ))
+        .surface()
+        .rounded(px(16.0))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -351,7 +415,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
     let hovered = signal(None::<u32>);
     let mut band = BandScale::default();
     band.padding_inner = percentage(0.2);
-    band.padding_outer = percentage(0.15);
+    band.padding_outer = percentage(0.1);
     let mut running_corners = BarCornerRadii::default();
     running_corners.bottom_left = px(4.0);
     running_corners.bottom_right = px(4.0);
@@ -362,9 +426,9 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
         .w_full()
         .h(|| {
             px(if window().width.0 >= 768.0 {
-                172.0
+                168.0
             } else {
-                128.0
+                124.0
             })
         })
         .data(Rows::from_columns(
@@ -382,7 +446,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
         ))
         .x_scale(Scale::Band(band))
         .y_scale(Scale::Linear {
-            domain: Some([0.0, 990.0]),
+            domain: Some([0.0, 1000.0]),
             reverse: false,
         })
         .accessibility_label(title)
@@ -419,7 +483,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                         .get(value as usize)
                         .map_or_else(SharedString::default, |row| row.0.into())
                 }))
-                .label_class("pt-2 text-xs text-muted-foreground"),
+                .label_class("pt-3 text-xs text-muted-foreground"),
         )
         .child(
             bar()
@@ -435,25 +499,39 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                 .corner_radii(swimming_corners)
                 .fill_color(|| series_color(1)),
         );
-    card(
-        title,
-        description,
-        view().relative().child(chart).child(when(
+    let preview = view()
+        .style_with(|style| style.relative().mt(px(24.0)).mx(px(25.0)))
+        .child(
+            view()
+                .style_with(|style| style.px(px(5.0)).pt(px(5.0)))
+                .child(chart),
+        )
+        .child(when(
             move || hovered.get().is_none(),
             move || {
+                let (wide, narrow) = match example {
+                    Tooltip::NoLabel | Tooltip::Icons | Tooltip::Formatter => (116.5, 30.5),
+                    Tooltip::Advanced => (7.5, 5.0),
+                    _ => (30.5, 8.5),
+                };
                 view()
-                    .style_with(|style| style.absolute().top(px(30.0)).left(px(110.0)))
+                    .style_with(move |style| {
+                        style
+                            .absolute()
+                            .top(px(wide))
+                            .left(percentage(0.25))
+                            .ml(px(12.5))
+                    })
                     .style_when(
                         || window().width.0 < 768.0,
-                        |style| style.top(px(18.0)).left(px(74.0)),
+                        move |style| style.top(px(narrow)),
                     )
                     .pointer_events(PointerEvents::None)
                     .accessibility_elements_hidden(true)
                     .child(tooltip_surface(example, 1))
             },
-        )),
-    )
-    .min_h(|| {
+        ));
+    detail_card(detail_heading(title, description).child(preview)).min_h(|| {
         px(if window().width.0 >= 768.0 {
             327.0
         } else {
@@ -470,9 +548,13 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
     ) {
         let mut tooltip = view()
             .test_id("chart-tooltip-content")
-            .style_with(|style| {
+            .style_with(move |style| {
                 style
-                    .min_w(px(132.0))
+                    .min_w(px(match example {
+                        Tooltip::Advanced => 180.0,
+                        Tooltip::Formatter => 152.0,
+                        _ => 128.0,
+                    }))
                     .px(px(10.0))
                     .py(px(6.0))
                     .gap(px(4.0))
