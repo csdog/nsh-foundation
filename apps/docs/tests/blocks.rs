@@ -6,6 +6,26 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[test]
+fn inbox_sidebar_filters_samples_and_folders_without_navigating() {
+    let address = "https://foundation.test/blocks/sidebar?preview=sidebar-09";
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, address).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-inbox-fixture").unwrap();
+    app.wait_for("Meeting Tomorrow").unwrap();
+    app.type_text("label:Search messages", "budget").unwrap();
+    app.wait_for("Re: Question about Budget").unwrap();
+    assert!(!app.shows("Meeting Tomorrow"));
+    app.press("role:button[Toggle sidebar]").unwrap();
+    assert_eq!(app.screen().count("id:blocks-inbox-message-list"), Ok(0));
+    app.press("role:button[Sent]").unwrap();
+    app.wait_for("Re: Question about Budget").unwrap();
+    assert_eq!(app.browser().url(), Some(address));
+    assert!(app.screen().opened_urls().is_empty());
+}
+
+#[test]
 fn settings_dialog_preview_uses_local_navigation_and_can_be_reopened() {
     let address = "https://foundation.test/blocks/sidebar?preview=sidebar-13";
     let mut config = EngineConfig::new(Root::of::<App>());

@@ -173,15 +173,16 @@ fn button(label: &'static str, variant: ButtonVariant) -> Button {
 #[derive(Clone, Copy, PartialEq)]
 enum StandalonePreview {
     Auth(auth_card::AuthExample),
+    Inbox,
     Settings,
 }
 
 impl StandalonePreview {
     fn from_id(id: &str) -> Option<Self> {
-        if id == "sidebar-13" {
-            Some(Self::Settings)
-        } else {
-            auth_card::AuthExample::from_id(id).map(Self::Auth)
+        match id {
+            "sidebar-09" => Some(Self::Inbox),
+            "sidebar-13" => Some(Self::Settings),
+            _ => auth_card::AuthExample::from_id(id).map(Self::Auth),
         }
     }
 }
@@ -219,6 +220,10 @@ pub(crate) fn page(
                             .min_h(|| window().height)
                             .test_id("blocks-auth-fixture"),
                     )
+                    .into_element();
+            }
+            Some(StandalonePreview::Inbox) => {
+                return sidebar::inbox::preview(|| window().width.0, || window().height.0)
                     .into_element();
             }
             Some(StandalonePreview::Settings) => {
@@ -880,6 +885,8 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
         dashboard::preview(size)
     } else if block.id == "sidebar-13" {
         settings_dialog::preview(move || preview_width(size), || 930.0)
+    } else if block.id == "sidebar-09" {
+        sidebar::inbox::preview(move || preview_width(size), || 930.0)
     } else if matches!(block.id, "sidebar-03" | "sidebar-07") {
         sidebar::preview(block.id == "sidebar-07", size)
     } else {

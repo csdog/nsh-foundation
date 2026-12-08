@@ -1,5 +1,7 @@
 //! Native previews for the New York v4 Sidebar 03 and Sidebar 07 sample layouts.
 
+pub(super) mod inbox;
+
 use components::{
     button::{Button, ButtonVariant, button},
     dropdown_menu::{
@@ -180,6 +182,20 @@ struct SidebarPreview {
 }
 
 impl SidebarPreview {
+    fn new() -> Self {
+        Self {
+            compact_open: signal(false),
+            parent: signal("Build Your Application"),
+            current: signal("Data Fetching"),
+            desktop_open: signal(true),
+            expanded: signal([true, false, false, false]),
+            team: signal(0),
+            trigger: element_ref(),
+            close: element_ref(),
+            owner: Owner::current(),
+        }
+    }
+
     fn focus(self, reference: ElementRef) {
         self.owner.run(|| {
             spawn(async move {
@@ -496,17 +512,7 @@ fn placeholder_style(style: StyleRefinement) -> StyleRefinement {
 }
 
 pub(super) fn preview(workspace: bool, size: Signal<Option<f32>>) -> View {
-    let state = SidebarPreview {
-        compact_open: signal(false),
-        parent: signal("Build Your Application"),
-        current: signal("Data Fetching"),
-        desktop_open: signal(true),
-        expanded: signal([true, false, false, false]),
-        team: signal(0),
-        trigger: element_ref(),
-        close: element_ref(),
-        owner: Owner::current(),
-    };
+    let state = SidebarPreview::new();
     let width = move || preview_width(size);
     let compact = move || width() < 768.0;
     effect(move || {
