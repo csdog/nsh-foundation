@@ -273,6 +273,7 @@ fn frame_style(style: StyleRefinement) -> StyleRefinement {
 
 fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
     let label = LABELS[index];
+    let font_marker = (1..=3).contains(&index);
     let marker = match index {
         1..=3 => text("Aa")
             .text_size(px(16.0))
@@ -329,6 +330,10 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
+                .when(font_marker, |mark| {
+                    mark.me(px(if mobile { 4.0 } else { -2.0 }))
+                        .translate_y(px(-1.0))
+                })
                 .text_color(rgb(0xf5f5f5))
                 .accessibility_elements_hidden(true)
                 .child(marker),

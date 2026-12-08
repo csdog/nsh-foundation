@@ -497,7 +497,7 @@ fn resolved_series_color(index: usize) -> Hsla {
 }
 
 struct ChartShape {
-    standard_bar: bool,
+    bar: Option<BarSpec>,
     horizontal: bool,
     continuous: bool,
     axes: bool,
@@ -534,9 +534,17 @@ fn detailed_chart(
         Scale::Point { reverse: false }
     } else {
         let mut bands = BandScale::default();
-        if shape.standard_bar {
-            bands.padding_inner = percentage(0.22);
-            bands.padding_outer = percentage(0.11);
+        if let Some(example) = shape.bar {
+            let padding = if example == BarSpec::Default {
+                0.22
+            } else {
+                0.2
+            };
+            bands.padding_inner = percentage(padding);
+            bands.padding_outer = percentage(padding / 2.0);
+            if example == BarSpec::Multiple {
+                bands.group_padding = percentage(0.16);
+            }
         }
         Scale::Band(bands)
     };
@@ -562,7 +570,7 @@ fn detailed_chart(
     plot()
         .w_full()
         .style_with(move |style| {
-            if shape.standard_bar {
+            if shape.bar.is_some() {
                 style.h_full()
             } else {
                 style.h(px(if window().width.0 >= 768.0 {
@@ -608,16 +616,23 @@ fn detailed_chart(
                     .surface(),
             )
         }))
-        .when(!shape.horizontal, |plot| {
-            let lines = grid().ticks(4).stroke_width(px(1.0));
-            plot.child(if shape.standard_bar {
-                lines
-                    .y(vec![0.0, 80.0, 160.0, 240.0, 320.0])
-                    .stroke_color(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d)))
-            } else {
-                lines.stroke_color(|| theme().border)
-            })
-        })
+        .when(
+            !shape.horizontal || shape.bar == Some(BarSpec::CustomLabel),
+            |plot| {
+                let lines = grid().ticks(4).stroke_width(px(1.0));
+                plot.child(if let Some(example) = shape.bar {
+                    let lines =
+                        lines.stroke_color(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d)));
+                    if example == BarSpec::CustomLabel {
+                        lines.x(vec![0.0, 80.0, 160.0, 240.0, 320.0])
+                    } else {
+                        lines.y(move || bar_grid_ticks(example, window().width.0 >= 768.0))
+                    }
+                } else {
+                    lines.stroke_color(|| theme().border)
+                })
+            },
+        )
         .when(shape.row_labels, |plot| {
             plot.child(plot_axis().placement(axis).format(axis_labels).label_class(
                 if shape.horizontal {
@@ -824,7 +839,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             rows.to_vec(),
             series,
             ChartShape {
-                standard_bar: false,
+                bar: None,
                 horizontal: false,
                 continuous: false,
                 axes: example == AreaSpec::Axes,
@@ -878,9 +893,22 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         series.push(ChartSeries::new("second", "Mobile", || series_color(1)));
     }
     let labels = rows.clone();
-    let mut primary = bar()
-        .value(RowAccessor::key("first"))
-        .corner_radii(BarCornerRadii::all(px(if paired { 4.0 } else { 6.0 })));
+    let corners = match example {
+        BarSpec::Stacked => {
+            let mut radii = BarCornerRadii::default();
+            radii.bottom_left = px(4.0);
+            radii.bottom_right = px(4.0);
+            radii
+        }
+        BarSpec::Negative => BarCornerRadii::default(),
+        _ => BarCornerRadii::all(px(match example {
+            BarSpec::Active => 8.0,
+            BarSpec::Horizontal | BarSpec::Mixed => 5.0,
+            BarSpec::Default => 6.0,
+            _ => 4.0,
+        })),
+    };
+    let mut primary = bar().value(RowAccessor::key("first")).corner_radii(corners);
     let palette = if browsers || negative {
         primary = primary.color(RowText::from_fn({
             let rows = rows.clone();
@@ -933,33 +961,56 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
     };
     let mut marks = vec![primary.into_element()];
     if paired {
+        let corners = if example == BarSpec::Stacked {
+            let mut radii = BarCornerRadii::default();
+            radii.top_left = px(4.0);
+            radii.top_right = px(4.0);
+            radii
+        } else {
+            BarCornerRadii::all(px(4.0))
+        };
         let secondary = bar()
             .value(RowAccessor::key("second"))
-            .corner_radii(BarCornerRadii::all(px(4.0)))
+            .corner_radii(corners)
             .fill_color(|| series_color(1))
             .when(example == BarSpec::Stacked, |bar| bar.stack("visitors"));
         marks.push(secondary.into_element());
     }
+    if example == BarSpec::CustomLabel {
+        let months = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                PlotText::new(row.1, 0.0, index as f64)
+                    .class("pl-2 -translate-y-1/2 text-xs text-background")
+            })
+            .collect::<Vec<_>>();
+        // The x scale starts at the physical left edge even in RTL.
+        marks.push(
+            plot_label()
+                .direction(LayoutDirection::Ltr)
+                .texts(months)
+                .into_element(),
+        );
+    }
     let legend = (example == BarSpec::Stacked).then(|| ChartConfig::new(series.clone()));
-    let bounds = if negative {
-        [-250.0, 250.0]
-    } else if example == BarSpec::Stacked {
-        [0.0, 520.0]
-    } else if example == BarSpec::Default {
-        [0.0, 320.0]
-    } else {
-        [0.0, 340.0]
+    let bounds = match example {
+        BarSpec::Negative => [-300.0, 300.0],
+        BarSpec::Stacked => [0.0, 600.0],
+        BarSpec::Active => [0.0, 280.0],
+        BarSpec::Mixed => [0.0, 280.0],
+        _ => [0.0, 320.0],
     };
     let chart = detailed_chart(
         title,
         rows,
         series,
         ChartShape {
-            standard_bar: example == BarSpec::Default,
+            bar: Some(example),
             horizontal,
             continuous: false,
             axes: false,
-            row_labels: !negative,
+            row_labels: !negative && example != BarSpec::CustomLabel,
             bounds,
             indicator: if negative {
                 ChartIndicator::Hidden
@@ -971,19 +1022,40 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         },
         marks,
     );
-    if example == BarSpec::Default {
-        return standard_bar_card(title, chart);
-    }
-    manifest_card(
-        title,
-        "January - June 2024",
-        "Showing total visitors for the last 6 months",
-        chart,
-        legend,
-    )
+    bar_card(title, example, chart, legend)
 }
 
-fn standard_bar_card(title: &'static str, plot: impl IntoElement) -> View {
+fn bar_grid_ticks(example: BarSpec, desktop: bool) -> Vec<f64> {
+    let ticks: &[f64] = match (example, desktop) {
+        (BarSpec::Stacked, true) => &[0.0, 150.0, 300.0, 600.0],
+        (BarSpec::Stacked, false) => &[0.0, 300.0, 600.0],
+        (BarSpec::Negative, _) => &[-300.0, -150.0, 0.0, 150.0, 300.0],
+        (BarSpec::Active, true) => &[0.0, 70.0, 140.0, 210.0, 280.0],
+        (BarSpec::Active, false) => &[0.0, 70.0, 140.0, 280.0],
+        (BarSpec::Label, false) => &[0.0, 160.0, 320.0],
+        (BarSpec::Multiple, false) => &[0.0, 80.0, 160.0, 320.0],
+        _ => &[0.0, 80.0, 160.0, 240.0, 320.0],
+    };
+    ticks.to_vec()
+}
+
+fn bar_card(
+    title: &'static str,
+    example: BarSpec,
+    plot: impl IntoElement,
+    legend: Option<ChartConfig>,
+) -> View {
+    // The chart's outer frame is 16:9. Its axes, value labels, and legend
+    // reserve different insets inside that frame.
+    let [left, top, right, bottom] = match example {
+        BarSpec::Horizontal => [40.0, 0.0, 0.0, 0.0],
+        BarSpec::Mixed => [60.0, 0.0, 0.0, 0.0],
+        BarSpec::CustomLabel => [0.0, 0.0, 16.0, 0.0],
+        BarSpec::Label => [0.0, 20.0, 0.0, 30.0],
+        BarSpec::Negative => [5.0, 5.0, 5.0, 5.0],
+        BarSpec::Stacked => [5.0, 5.0, 5.0, 62.0],
+        _ => [5.0, 5.0, 5.0, 34.0],
+    };
     Card::new()
         .spacing(0.0)
         .content(CardContent::new(
@@ -1009,14 +1081,26 @@ fn standard_bar_card(title: &'static str, plot: impl IntoElement) -> View {
                         ),
                 )
                 .child(
-                    view().w_full().aspect_ratio(16.0 / 9.0).child(
-                        view()
-                            .size_full()
-                            .px(px(5.0))
-                            .pt(px(5.0))
-                            .pb(px(34.0))
-                            .child(plot),
-                    ),
+                    view()
+                        .relative()
+                        .w_full()
+                        .aspect_ratio(16.0 / 9.0)
+                        .child(
+                            view()
+                                .size_full()
+                                .pl(px(left))
+                                .pt(px(top))
+                                .pr(px(right))
+                                .pb(px(bottom))
+                                .child(plot),
+                        )
+                        .child(legend.map(|config| {
+                            view()
+                                .absolute()
+                                .w_full()
+                                .bottom(px(0.0))
+                                .child(ChartLegendContent::new(config))
+                        })),
                 )
                 .child(
                     view().gap_2().child(trend_caption().h(px(14.0))).child(
@@ -1206,7 +1290,7 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
             rows,
             series,
             ChartShape {
-                standard_bar: false,
+                bar: None,
                 horizontal: false,
                 continuous: true,
                 axes: false,
