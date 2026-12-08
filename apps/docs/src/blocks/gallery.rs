@@ -176,7 +176,7 @@ enum StandalonePreview {
     Sidebar(sidebar::Layout),
     Inbox,
     Settings,
-    Projects,
+    Projects(sidebar::projects::Layout),
 }
 
 impl StandalonePreview {
@@ -184,9 +184,9 @@ impl StandalonePreview {
         match id {
             "sidebar-09" => Some(Self::Inbox),
             "sidebar-13" => Some(Self::Settings),
-            "sidebar-15" => Some(Self::Projects),
-            _ => sidebar::Layout::from_id(id)
-                .map(Self::Sidebar)
+            _ => sidebar::projects::Layout::from_id(id)
+                .map(Self::Projects)
+                .or_else(|| sidebar::Layout::from_id(id).map(Self::Sidebar))
                 .or_else(|| auth_card::AuthExample::from_id(id).map(Self::Auth)),
         }
     }
@@ -239,9 +239,13 @@ pub(crate) fn page(
                 return settings_dialog::preview(|| window().width.0, || window().height.0)
                     .into_element();
             }
-            Some(StandalonePreview::Projects) => {
-                return sidebar::projects::preview(|| window().width.0, || window().height.0)
-                    .into_element();
+            Some(StandalonePreview::Projects(layout)) => {
+                return sidebar::projects::preview(
+                    layout,
+                    || window().width.0,
+                    || window().height.0,
+                )
+                .into_element();
             }
             None => {}
         }
@@ -900,8 +904,8 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
         settings_dialog::preview(move || preview_width(size), || 930.0)
     } else if block.id == "sidebar-09" {
         sidebar::inbox::preview(move || preview_width(size), || 930.0)
-    } else if block.id == "sidebar-15" {
-        sidebar::projects::preview(move || preview_width(size), || 930.0)
+    } else if let Some(layout) = sidebar::projects::Layout::from_id(block.id) {
+        sidebar::projects::preview(layout, move || preview_width(size), || 930.0)
     } else if let Some(layout) = sidebar::Layout::from_id(block.id) {
         sidebar::preview(layout, size)
     } else {

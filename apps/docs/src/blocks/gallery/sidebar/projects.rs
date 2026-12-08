@@ -1,6 +1,9 @@
+mod page_actions;
+
 use chrono::NaiveDate;
 use components::dropdown_menu::{
     DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, dropdown_menu_label,
+    dropdown_menu_separator,
 };
 use nsh_base::{CalendarEntry, CalendarItemKind, calendar};
 use nsh_core::{
@@ -10,7 +13,8 @@ use nsh_core::{
 
 use super::{
     CHEVRON, CHEVRON_DOWN, MORE, SidebarPreview, TEAMS, TOGGLE, account_menu, background, border,
-    foreground, group_label, highlight, mark, nav_button, sidebar_fill, sublist, text_line,
+    foreground, group_label, highlight, mark, nav_button, placeholder_style, sidebar_fill, sublist,
+    text_line,
 };
 use crate::blocks::gallery::{GEIST, muted, toolbar_icon};
 
@@ -66,6 +70,7 @@ struct Projects {
     sidebar: SidebarPreview,
     title: Signal<&'static str>,
     workspaces: Signal<[bool; 5]>,
+    favorites: Signal<[bool; FAVORITES.len()]>,
     calendar_groups: Signal<[bool; 3]>,
     calendars: Signal<[[bool; 3]; 3]>,
     extra_calendar: Signal<bool>,
@@ -190,12 +195,73 @@ fn workspace(projects: Projects, index: usize, workspace: Workspace) -> View {
         }))
 }
 
-fn left(projects: Projects, compact: bool) -> View {
+fn close_sidebar(state: SidebarPreview) -> View {
+    row()
+        .accessibility_label("Close sidebar")
+        .child(text_line("Close sidebar"))
+        .on_press(move || state.close_compact())
+        .element_ref(&state.close)
+}
+
+fn favorite(projects: Projects, index: usize, compact: bool) -> View {
+    let (label, emoji) = FAVORITES[index];
+    let hovered = signal(false);
+    let focused = signal(false);
+    let open = signal(false);
+    let more = row()
+        .accessibility_label(format!("More actions for {label}"))
+        .style_with(|style| style.size(px(20.0)).px_0().justify_center())
+        .child(mark(MORE))
+        .surface()
+        .on_focus(move || focused.set(true))
+        .on_blur(move || focused.set(false))
+        .opacity(move || {
+            if compact || hovered.get() || focused.get() || open.get() {
+                1.0_f32
+            } else {
+                0.0
+            }
+        });
+    let remove = move || projects.favorites.update(|items| items[index] = false);
+    let actions = DropdownMenu::new(
+        DropdownMenuTrigger::render(more),
+        DropdownMenuContent::new()
+            .width(224)
+            .placement(if compact {
+                Placement::Bottom
+            } else {
+                Placement::Right
+            })
+            .child(DropdownMenuItem::new("Remove from Favorites").on_select(remove))
+            .child(dropdown_menu_separator())
+            .child(DropdownMenuItem::new("Copy Link"))
+            .child(DropdownMenuItem::new("Open in New Tab"))
+            .child(dropdown_menu_separator())
+            .child(
+                DropdownMenuItem::new("Delete")
+                    .destructive()
+                    .on_select(remove),
+            ),
+    )
+    .open(open);
+    view()
+        .relative()
+        .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+        .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+        .child(emoji_item(projects, label, emoji, true))
+        .child(view().absolute().right(px(5.0)).top(px(6.0)).child(actions))
+}
+
+fn left(projects: Projects, compact: bool, show_actions: bool) -> View {
     view()
         .test_id("blocks-projects-navigation")
         .role(AccessibilityRole::Navigation)
         .label("Workspace navigation")
-        .w(px(256.0))
+        .w(px(if compact && show_actions {
+            288.0
+        } else {
+            256.0
+        }))
         .h_full()
         .flex_shrink_0()
         .border_r(px(1.0))
@@ -210,19 +276,27 @@ fn left(projects: Projects, compact: bool) -> View {
                     }
                 })
         })
-        .child(compact.then(|| {
-            row()
-                .accessibility_label("Close sidebar")
-                .child(text_line("Close sidebar"))
-                .on_press(move || projects.sidebar.close_compact())
-                .element_ref(&projects.sidebar.close)
-        }))
+        .child(compact.then(|| close_sidebar(projects.sidebar)))
         .child(
-            view().p_2().gap_2().child(teams(projects)).child(
-                view()
-                    .gap_1()
-                    .children(MAIN.map(|(label, path)| nav_item(projects, label, path))),
-            ),
+            view()
+                .p_2()
+                .gap_2()
+                .child(teams(projects))
+                .child(view().gap_1().children(MAIN.map(|(label, path)| {
+                    let item = nav_item(projects, label, path);
+                    item.when(show_actions && label == "Inbox", |item| {
+                        item.relative().child(
+                            view()
+                                .absolute()
+                                .right_1()
+                                .top(px(6.0))
+                                .size(px(20.0))
+                                .items_center()
+                                .justify_center()
+                                .child(text_line("10").text_xs().line_height(px(16.0))),
+                        )
+                    })
+                }))),
         )
         .child(
             scroll().flex_1().min_h(px(0.0)).scrollbar(false).child(
@@ -232,11 +306,19 @@ fn left(projects: Projects, compact: bool) -> View {
                         view().p_2().child(group_label("Favorites")).child(
                             view()
                                 .gap_1()
-                                .children(
-                                    FAVORITES.map(|(label, emoji)| {
-                                        emoji_item(projects, label, emoji, true)
-                                    }),
-                                )
+                                .children(FAVORITES.into_iter().enumerate().map(
+                                    move |(index, (label, emoji))| {
+                                        if show_actions {
+                                            when(
+                                                move || projects.favorites.get()[index],
+                                                move || favorite(projects, index, compact),
+                                            )
+                                            .into_element()
+                                        } else {
+                                            emoji_item(projects, label, emoji, true).into_element()
+                                        }
+                                    },
+                                ))
                                 .child(
                                     row()
                                         .accessibility_label("More favorites")
@@ -274,7 +356,7 @@ fn left(projects: Projects, compact: bool) -> View {
         )
 }
 
-fn calendar_panel() -> View {
+fn calendar_panel(agenda: bool) -> View {
     const WEEKDAYS: [&str; 7] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
     const MONTHS: [&str; 12] = [
         "January",
@@ -292,7 +374,16 @@ fn calendar_panel() -> View {
     ];
     // The example uses the same fixed civil date as the visual reference.
     let initial = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap_or_default();
-    view().test_id("blocks-projects-calendar").w_full().items_center().p_3()
+    let selected = if agenda {
+        "items-center justify-center rounded-lg text-sm aria-selected:bg-[#171717] dark:aria-selected:bg-[#1447e6] aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground"
+    } else {
+        "items-center justify-center rounded-lg text-sm aria-selected:bg-[#1847e6] aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground"
+    };
+    view()
+        .test_id("blocks-projects-calendar")
+        .w_full()
+        .items_center()
+        .p_3()
         .bg(background())
         .child(
             calendar()
@@ -302,29 +393,62 @@ fn calendar_panel() -> View {
                 .header_class("h-[32px] mb-4")
                 .month_class("w-[231px] gap-2")
                 .row_class("gap-0")
-                .item_class("items-center justify-center rounded-lg text-sm aria-selected:bg-[#1847e6] aria-selected:text-white focus-visible:ring-2 data-outside:text-muted-foreground")
+                .item_class(selected)
                 .render_item(|entry: &CalendarEntry| {
                     use CalendarItemKind::*;
                     let center = || view().items_center().justify_center();
                     match entry.kind {
                         Weekday => center().h(px(18.28125)).child(
-                            text(WEEKDAYS.get(entry.value as usize).copied().unwrap_or_default())
-                                .text_xs().line_height(px(16.0)).text_color(muted())
+                            text(
+                                WEEKDAYS
+                                    .get(entry.value as usize)
+                                    .copied()
+                                    .unwrap_or_default(),
+                            )
+                            .text_xs()
+                            .line_height(px(16.0))
+                            .text_color(muted()),
                         ),
                         MonthToggle => view().w(px(99.0)).h(px(32.0)).justify_center().child(
-                            text(MONTHS.get(entry.month.saturating_sub(1) as usize).copied().unwrap_or_default())
-                                .text_right().text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap()
+                            text(
+                                MONTHS
+                                    .get(entry.month.saturating_sub(1) as usize)
+                                    .copied()
+                                    .unwrap_or_default(),
+                            )
+                            .text_right()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .whitespace_nowrap(),
                         ),
-                        YearToggle => view().w(px(68.0)).h(px(32.0)).pl_1().justify_center().child(
-                            text(entry.year.to_string()).text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap()
-                        ),
-                        Previous | Next => center().size(px(32.0)).child(
-                            toolbar_icon(if entry.kind == Previous { "m15 18-6-6 6-6" } else { "m9 18 6-6-6-6" })
-                        ),
+                        YearToggle => view()
+                            .w(px(68.0))
+                            .h(px(32.0))
+                            .pl_1()
+                            .justify_center()
+                            .child(
+                                text(entry.year.to_string())
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .whitespace_nowrap(),
+                            ),
+                        Previous | Next => {
+                            center()
+                                .size(px(32.0))
+                                .child(toolbar_icon(if entry.kind == Previous {
+                                    "m15 18-6-6 6-6"
+                                } else {
+                                    "m9 18 6-6-6-6"
+                                }))
+                        }
                         Day => center().h(px(33.0)).child(
-                            text(entry.value.to_string()).text_sm().translate_y(px(-7.0))
+                            text(entry.value.to_string())
+                                .text_sm()
+                                .translate_y(px(-7.0)),
                         ),
-                        _ => center().h(px(33.0)).child(text(entry.value.to_string()).text_sm()),
+                        _ => center()
+                            .h(px(33.0))
+                            .child(text(entry.value.to_string()).text_sm()),
                     }
                 }),
         )
@@ -335,8 +459,14 @@ fn calendar_group(
     group: usize,
     title: &'static str,
     items: &'static [&'static str],
+    agenda: bool,
 ) -> View {
     let open = move || projects.calendar_groups.get()[group];
+    let checked_color = if agenda {
+        AdaptiveColor::new(rgb(0x171717), rgb(0x1447e6))
+    } else {
+        rgb(BLUE).into()
+    };
     view()
         .px_2()
         .child(
@@ -376,8 +506,8 @@ fn calendar_group(
                                     .items_center()
                                     .justify_center()
                                     .text_color(rgb(0xffffff))
-                                    .style_when(checked, |style| {
-                                        style.bg(rgb(BLUE)).border_color(rgb(BLUE))
+                                    .style_when(checked, move |style| {
+                                        style.bg(checked_color).border_color(checked_color)
                                     })
                                     .child(when(checked, || {
                                         toolbar_icon("m5 12 4 4L19 6").size(px(12.0)).into_element()
@@ -403,15 +533,35 @@ fn calendar_group(
         }))
 }
 
-fn right(projects: Projects) -> View {
+fn calendar_navigation(projects: Projects, agenda: bool, compact: bool) -> View {
     view()
-        .test_id("blocks-projects-right")
-        .w(px(256.0))
+        .test_id(if agenda {
+            "blocks-agenda-navigation"
+        } else {
+            "blocks-projects-right"
+        })
+        .w(px(if compact { 288.0 } else { 256.0 }))
         .h_full()
         .flex_shrink_0()
-        .border_l(px(1.0))
+        .when(agenda, |panel| {
+            panel
+                .role(AccessibilityRole::Navigation)
+                .label("Calendar navigation")
+                .border_r(px(1.0))
+        })
+        .when(!agenda, |panel| panel.border_l(px(1.0)))
         .border_color(border())
         .bg(sidebar_fill())
+        .when(compact, |panel| {
+            panel
+                .capture_keys(KeyCapture::keys(Keystroke::parse("escape", os())))
+                .on_key_down(move |event: &KeyEvent| {
+                    if event.key.as_ref() == "Escape" {
+                        projects.sidebar.close_compact();
+                    }
+                })
+        })
+        .child(compact.then(|| close_sidebar(projects.sidebar)))
         .child(
             view()
                 .h(px(64.0))
@@ -426,16 +576,17 @@ fn right(projects: Projects) -> View {
                 view()
                     .gap_2()
                     .py_2()
-                    .child(calendar_panel().mb(px(8.0)))
+                    .child(calendar_panel(agenda).mb(px(8.0)))
                     .children(CALENDARS.into_iter().enumerate().map(
                         move |(index, (title, items))| {
                             view()
                                 .border_t(px(1.0))
                                 .border_color(border())
                                 .pt_2()
-                                .child(calendar_group(projects, index, title, items))
+                                .child(calendar_group(projects, index, title, items, agenda))
                         },
                     ))
+                    .child(agenda.then(|| view().h(px(1.0)).w_full().bg(border())))
                     .child(when(projects.extra_calendar, || {
                         view().px_4().child(text_line("Untitled calendar"))
                     })),
@@ -452,20 +603,115 @@ fn right(projects: Projects) -> View {
         )
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::blocks::gallery) enum Layout {
+    PageActions,
+    Calendar,
+    Split,
+}
+
+impl Layout {
+    pub(in crate::blocks::gallery) fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "sidebar-10" => Some(Self::PageActions),
+            "sidebar-12" => Some(Self::Calendar),
+            "sidebar-15" => Some(Self::Split),
+            _ => None,
+        }
+    }
+}
+
+fn project_content(
+    variant: Layout,
+    nav_visible: impl Fn() -> bool + Copy + 'static,
+    compact: impl Fn() -> bool + Copy + 'static,
+    width: impl Fn() -> f32 + Copy + 'static,
+    height: impl Fn() -> f32 + Copy + 'static,
+) -> impl IntoElement {
+    if variant == Layout::PageActions {
+        return view()
+            .test_id("blocks-projects-content")
+            .flex_1()
+            .min_h(px(0.0))
+            .items_center()
+            .px_4()
+            .py(px(40.0))
+            .gap_4()
+            .child(
+                view()
+                    .w_full()
+                    .max_w(px(768.0))
+                    .flex_shrink_0()
+                    .h(move || {
+                        let inner = (height() - 136.0).max(0.0);
+                        px((inner - 16.0).max(0.0) * 96.0 / (inner + 96.0))
+                    })
+                    .style_with(placeholder_style),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .max_w(px(768.0))
+                    .flex_1()
+                    .style_with(placeholder_style),
+            )
+            .into_element();
+    }
+    let scroll = scroll()
+        .flex_1()
+        .min_h(px(0.0))
+        .scrollbar(false)
+        .test_id("blocks-projects-content");
+    if variant == Layout::Calendar {
+        scroll
+            .child(view().p_4().gap_4().child(dynamic(move || {
+                let columns = if compact() { 1 } else { 5 };
+                let available = width() - if nav_visible() { 256.0 } else { 0.0 } - 32.0;
+                let tile_size =
+                    px(((available - 16.0 * (columns - 1) as f32) / columns as f32).max(0.0));
+                view().gap_4().children((0..20 / columns).map(move |_| {
+                    view()
+                        .flex_row()
+                        .gap_4()
+                        .children((0..columns).map(move |_| {
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .h(tile_size)
+                                .style_with(placeholder_style)
+                        }))
+                }))
+            })))
+            .into_element()
+    } else {
+        scroll
+            .child(view().items_center().p_4().gap_4().children(
+                [view().h(px(96.0)), view().h(move || px(height()))].map(|tile| {
+                    tile.w_full()
+                        .max_w(px(768.0))
+                        .rounded(px(14.0))
+                        .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x181818)))
+                }),
+            ))
+            .into_element()
+    }
+}
+
 pub(in crate::blocks::gallery) fn preview(
+    variant: Layout,
     width: impl Fn() -> f32 + Copy + 'static,
     height: impl Fn() -> f32 + Copy + 'static,
 ) -> View {
+    let agenda = variant == Layout::Calendar;
+    let show_actions = variant == Layout::PageActions;
+    let actions = page_actions::PageActions::new(show_actions);
     let projects = Projects {
         sidebar: SidebarPreview::new(),
-        title: signal(PROJECT),
+        title: signal(if agenda { "October 2024" } else { PROJECT }),
         workspaces: signal([false; 5]),
+        favorites: signal([true; FAVORITES.len()]),
         calendar_groups: signal([true, false, false]),
-        calendars: signal([
-            [true, true, false],
-            [true, true, false],
-            [true, true, false],
-        ]),
+        calendars: signal([[true, true, false]; 3]),
         extra_calendar: signal(false),
     };
     projects.sidebar.current.set("Home");
@@ -476,6 +722,14 @@ pub(in crate::blocks::gallery) fn preview(
         }
     });
     let overlay = move || compact() && projects.sidebar.compact_open.get();
+    let nav_visible = move || !compact() && projects.sidebar.desktop_open.get();
+    let navigation = move |compact| {
+        if agenda {
+            calendar_navigation(projects, true, compact)
+        } else {
+            left(projects, compact, show_actions)
+        }
+    };
     view()
         .test_id("blocks-projects-fixture")
         .w_full()
@@ -486,10 +740,7 @@ pub(in crate::blocks::gallery) fn preview(
         .font_family(GEIST)
         .bg(background())
         .text_color(foreground())
-        .child(when(
-            move || !compact() && projects.sidebar.desktop_open.get(),
-            move || left(projects, false),
-        ))
+        .child(when(nav_visible, move || navigation(false)))
         .child(
             view()
                 .flex_1()
@@ -497,18 +748,21 @@ pub(in crate::blocks::gallery) fn preview(
                 .accessibility_elements_hidden(overlay)
                 .child(
                     view()
-                        .h(px(56.0))
+                        .test_id("blocks-projects-header")
+                        .h(px(if agenda { 64.0 } else { 56.0 }))
                         .flex_shrink_0()
                         .flex_row()
                         .items_center()
                         .px_3()
                         .gap_2()
+                        .when(agenda, |view| view.border_b(px(1.0)).border_color(border()))
                         .child(
                             nav_button()
                                 .accessibility_label("Toggle sidebar")
                                 .child(mark(TOGGLE))
                                 .style_with(|style| style.size(px(28.0)).px_0().justify_center())
                                 .on_press(move || {
+                                    actions.open.set(false);
                                     if compact() {
                                         projects.sidebar.compact_open.set(true);
                                         projects.sidebar.focus(projects.sidebar.close);
@@ -527,36 +781,57 @@ pub(in crate::blocks::gallery) fn preview(
                                     ..Default::default()
                                 }),
                         )
-                        .child(view().w(px(1.0)).h(px(16.0)).mr_2().bg(border()))
                         .child(
+                            view()
+                                .w(px(1.0))
+                                .h(px(16.0))
+                                .mr_2()
+                                .flex_shrink_0()
+                                .bg(border()),
+                        )
+                        .child(if show_actions {
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(
+                                    text_line(move || projects.title.get())
+                                        .min_w(px(0.0))
+                                        .style_when(compact, move |style| {
+                                            style.max_w(px((width() - 173.0).max(0.0)))
+                                        })
+                                        .test_id("blocks-projects-current-page"),
+                                )
+                                .into_element()
+                        } else {
                             text_line(move || projects.title.get())
                                 .min_w(px(0.0))
-                                .test_id("blocks-projects-current-page"),
-                        ),
+                                .test_id("blocks-projects-current-page")
+                                .into_element()
+                        })
+                        .child(show_actions.then(|| actions.controls(projects, compact, overlay))),
                 )
-                .child(
-                    scroll()
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .scrollbar(false)
-                        .test_id("blocks-projects-content")
-                        .child(view().items_center().p_4().gap_4().children(
-                            [view().h(px(96.0)), view().h(move || px(height()))].map(|tile| {
-                                tile.w_full()
-                                    .max_w(px(768.0))
-                                    .rounded(px(14.0))
-                                    .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x181818)))
-                            }),
-                        )),
-                ),
+                .child(project_content(
+                    variant,
+                    nav_visible,
+                    compact,
+                    width,
+                    height,
+                )),
         )
-        .child(when(move || width() >= 1024.0, move || right(projects)))
+        .child(when(
+            move || variant == Layout::Split && width() >= 1024.0,
+            move || calendar_navigation(projects, false, false),
+        ))
+        .child(when(
+            move || show_actions && actions.open.get(),
+            move || actions.panel(projects, width, height),
+        ))
         .child(when(overlay, move || {
             view()
                 .absolute()
                 .inset_0()
                 .flex_row()
-                .child(left(projects, true))
+                .child(navigation(true))
                 .child(
                     view()
                         .flex_1()
