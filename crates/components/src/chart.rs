@@ -79,6 +79,18 @@ pub struct ChartContainer {
     tooltip: Option<ChartIndicator>,
     legend: bool,
     rtl: bool,
+    plot_options: ChartPlotOptions,
+}
+
+/// Overrides for charts with prescribed scales or axis ticks.
+#[derive(Default)]
+pub struct ChartPlotOptions {
+    pub band: Option<Reactive<BandScale>>,
+    pub value_domain: Option<[f64; 2]>,
+    pub axis_values: Option<Reactive<Option<Vec<f64>>>>,
+    pub grid_values: Option<Vec<f64>>,
+    pub grid_color: Option<AdaptiveColor>,
+    pub bar_radius: Option<Points>,
 }
 
 impl ChartContainer {
@@ -95,6 +107,7 @@ impl ChartContainer {
             tooltip: None,
             legend: false,
             rtl: false,
+            plot_options: ChartPlotOptions::default(),
         }
     }
 
@@ -134,6 +147,11 @@ impl ChartContainer {
         self
     }
 
+    pub fn plot_options(mut self, options: ChartPlotOptions) -> Self {
+        self.plot_options = options;
+        self
+    }
+
     /// Selects a single series. None shows all configured series.
     pub fn active_series(mut self, index: impl IntoReactive<Option<usize>>) -> Self {
         self.active_series = index.into_reactive();
@@ -164,17 +182,30 @@ impl ChartContainer {
         } else {
             LayoutDirection::Ltr
         };
-        let mut band = BandScale::default();
-        band.padding_inner = percentage(if rows.len() > 12 { 0.18 } else { 0.25 });
-        band.padding_outer = percentage(0.15);
-        band.group_padding = percentage(0.12);
-        band.reverse = self.rtl;
+        let band = self.plot_options.band.unwrap_or_else(|| {
+            let mut band = BandScale::default();
+            band.padding_inner = percentage(if rows.len() > 12 { 0.18 } else { 0.25 });
+            band.padding_outer = percentage(0.15);
+            band.group_padding = percentage(0.12);
+            Reactive::Static(band)
+        });
+        let rtl = self.rtl;
 
         let hover_row = rows.clone();
         let accessible = self.config.0.clone();
         let mut plot = plot()
             .data(data)
-            .x_scale(Scale::Band(band))
+            .x_scale(move || {
+                let mut band = band.get();
+                band.reverse = rtl;
+                Scale::Band(band)
+            })
+            .when_some(self.plot_options.value_domain, |plot, domain| {
+                plot.y_scale(Scale::Linear {
+                    domain: Some(domain),
+                    reverse: false,
+                })
+            })
             .accessibility_label(self.name)
             .accessibility_value(move || {
                 let row = hover_row.get(hovered.get()? as usize)?;
@@ -204,14 +235,23 @@ impl ChartContainer {
                 plot.child(
                     grid()
                         .ticks(4)
+                        .when_some(self.plot_options.grid_values, |grid, values| grid.y(values))
                         .stroke_width(px(1.0))
-                        .stroke_color(move || theme().border),
+                        .stroke_color(move || {
+                            self.plot_options
+                                .grid_color
+                                .unwrap_or_else(|| theme().border)
+                        }),
                 )
             });
 
         let marks = self.config.0.clone();
         let kind = self.kind;
-        let radius = BarCornerRadii::all(px(if rows.len() > 12 { 1.0 } else { 4.0 }));
+        let radius = BarCornerRadii::all(
+            self.plot_options
+                .bar_radius
+                .unwrap_or_else(|| px(if rows.len() > 12 { 1.0 } else { 4.0 })),
+        );
         // Keep the viewport and keyboard focus while changing the visible marks.
         plot = plot.child(dynamic(move || {
             let selection = selected();
@@ -254,6 +294,9 @@ impl ChartContainer {
                         } else {
                             ticks
                         }
+                    })
+                    .when_some(self.plot_options.axis_values, |axis, values| {
+                        axis.tick_values(values)
                     })
                     .format(TickFormat::from_fn(move |value, _| {
                         tick_data

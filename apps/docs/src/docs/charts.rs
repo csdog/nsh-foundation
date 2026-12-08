@@ -2,8 +2,9 @@ use components::{
     button::{Button, ButtonSize, ButtonVariant},
     card::{Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle},
     chart::{
-        ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent, ChartRow,
-        ChartSeries, ChartTooltipContent, ChartTooltipRow, format_value,
+        ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent,
+        ChartPlotOptions, ChartRow, ChartSeries, ChartTooltipContent, ChartTooltipRow,
+        format_value,
     },
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
@@ -1324,7 +1325,6 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         }),
     ]);
     let desktop = || window().width.0 >= 640.0;
-    let desktop_chart = computed(desktop);
     let controls = view().style_with(|style| style.flex_row()).children(
         ["Desktop", "Mobile"]
             .into_iter()
@@ -1380,9 +1380,10 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                         text(format_value(f64::from(totals[index])))
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
+                            .whitespace_nowrap()
                             .line_height(px(18.0))
                             .style_when(desktop, |style| {
-                                style.text_size(px(30.0)).line_height(px(32.0))
+                                style.text_size(px(30.0)).line_height(px(30.0))
                             }),
                     )
             }),
@@ -1400,15 +1401,14 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                         .px(px(24.0))
                         .pt(px(16.0))
                         .pb(px(12.0))
-                        .gap(px(3.0))
+                        .gap(px(4.0))
                 })
                 .style_when(desktop, |style| style.py(px(0.0)))
-                .style_when(move || !desktop(), |style| style.gap(px(4.0)))
                 .child(
                     text(title)
                         .text_base()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .style_when(move || !desktop(), |style| style.line_height(px(16.0))),
+                        .line_height(px(16.0)),
                 )
                 .child(
                     text("Showing total visitors for the last 3 months")
@@ -1421,6 +1421,8 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         .spacing(0.0)
         .content(CardContent::new(
             view()
+                .font_family("Foundation Preview 11")
+                .style_when(desktop, |style| style.p(px(1.0)))
                 .style_when(
                     move || !desktop(),
                     move |style| {
@@ -1433,9 +1435,11 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                 .child(header)
                 .child(
                     view()
-                        .style_with(|style| style.px(px(24.0)).py(px(24.0)))
-                        .style_when(move || !desktop(), |style| style.px(px(20.0)).pb(px(4.0)))
-                        .child(dynamic(move || {
+                        .style_with(|style| style.px(px(20.0)).pt(px(24.0)).pb(px(4.0)))
+                        .style_when(desktop, |style| {
+                            style.px(px(36.0)).pt(px(48.0)).pb(px(29.0))
+                        })
+                        .child({
                             let rows = DAILY_VISITORS
                                 .iter()
                                 .enumerate()
@@ -1452,19 +1456,67 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                     .tick(format!("{month} {day}"))
                                 })
                                 .collect();
-                            // The compact reference chart reserves 30 of its 250px for the axis.
-                            ChartContainer::new(plot_name, series.clone(), rows)
+                            // The reference chart reserves 30 of its 250px for the axis.
+                            ChartContainer::new(plot_name, series, rows)
                                 .kind(kind)
                                 .active_series(move || Some(selected.get()))
-                                .height(if desktop_chart.get() { 250.0 } else { 220.0 })
+                                .height(220.0)
                                 .grid()
                                 .axis(18)
+                                .plot_options(daily_plot_options(bar_chart))
                                 .tooltip(ChartIndicator::Dot)
-                        })),
+                        }),
                 ),
         ))
         .surface()
+        .rounded(px(14.0))
         .style_when(desktop, |style| style.min_h(px(424.0)))
+}
+
+fn daily_tick_values(bar_chart: bool) -> Option<Vec<f64>> {
+    let width = window().width.0;
+    let axis_rows: &[u32] = if width >= 1360.0 {
+        if bar_chart {
+            &[
+                1, 6, 11, 16, 21, 26, 31, 36, 41, 47, 53, 59, 64, 69, 74, 79, 84, 90,
+            ]
+        } else {
+            &[
+                2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 53, 59, 64, 69, 74, 79, 84, 90,
+            ]
+        }
+    } else if (380.0..=420.0).contains(&width) {
+        if bar_chart {
+            &[5, 25, 46, 67, 90]
+        } else {
+            &[6, 26, 47, 67, 90]
+        }
+    } else {
+        &[]
+    };
+    (!axis_rows.is_empty()).then(|| axis_rows.iter().copied().map(f64::from).collect())
+}
+
+fn daily_plot_options(bar_chart: bool) -> ChartPlotOptions {
+    let band = move || {
+        let mut band = BandScale::default();
+        let padding = if bar_chart && window().width.0 < 640.0 {
+            0.39
+        } else {
+            0.2
+        };
+        band.padding_inner = percentage(padding);
+        band.padding_outer = percentage(padding / 2.0);
+        band
+    };
+    ChartPlotOptions {
+        band: Some(band.into_reactive()),
+        value_domain: Some([0.0, 600.0]),
+        axis_values: Some((move || daily_tick_values(bar_chart)).into_reactive()),
+        grid_values: Some(vec![0.0, 150.0, 300.0, 450.0, 600.0]),
+        grid_color: Some(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d))),
+        bar_radius: Some(px(0.0)),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

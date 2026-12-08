@@ -946,7 +946,6 @@ fn export_body(
     prompt: Signal<bool>,
     framework: Signal<Option<SharedString>>,
 ) -> View {
-    use components::select::SelectTriggerSize;
     let frameworks = [
         "Next.js",
         "Vite",
@@ -960,9 +959,39 @@ fn export_body(
         .fold(SelectContent::new(), |list, name| {
             list.item(SelectItem::new(name, name))
         });
+    let selected_framework = move || framework.get().unwrap_or_else(|| "Next.js".into());
+    let framework_trigger = view()
+        .h(px(28.0))
+        .w_full()
+        .px(px(10.0))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .rounded(px(8.0))
+        .border(px(1.0))
+        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x383838)))
+        .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x141414)))
+        .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
+        .child(
+            text(selected_framework)
+                .min_w(px(0.0))
+                .text_sm()
+                .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
+                .truncate()
+                .accessibility_elements_hidden(true),
+        )
+        .child(
+            view()
+                .size(px(12.0))
+                .flex_shrink_0()
+                .text_color(|| theme().muted_foreground)
+                .child(icon("m2 4 4 4 4-4", false).size(px(12.0)))
+                .accessibility_elements_hidden(true),
+        );
     let selector = Select::new(
         "Framework",
-        SelectTrigger::new(SelectValue::new("Next.js")).size(SelectTriggerSize::Small),
+        SelectTrigger::new(SelectValue::new("Next.js")).surface(framework_trigger),
         choices,
     )
     .value(framework);
@@ -973,7 +1002,11 @@ fn export_body(
                 .bg(|| theme().muted)
                 .child(export_tab("Docs", false, prompt))
                 .child(export_tab("Prompt", true, prompt)))
-            .child(view().w(px(86.0)).child(selector)))
+            .child(view().min_w(px(0.0)).w(move || px(match selected_framework().as_ref() {
+                "TanStack Start" => 136.0,
+                "React Router" => 128.0,
+                _ => 86.0,
+            })).child(selector)))
         .child(dynamic(move || {
             let name = framework.get().unwrap_or("Next.js".into());
             let next = name.as_ref() == "Next.js";

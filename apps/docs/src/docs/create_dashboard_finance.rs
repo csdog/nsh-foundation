@@ -549,6 +549,7 @@ impl Finance<'_, '_> {
         ];
         let style = self.0;
         let desktop = dashboard_desktop();
+        let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
         let rtl = style.direction == LayoutDirection::Rtl;
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
@@ -598,7 +599,7 @@ impl Finance<'_, '_> {
                     .pb(inset)
                     .when(!desktop, |holdings| holdings.translate_y(px(-1.0)))
                     .gap(padding)
-                    .children(holdings.into_iter().map(|(name, shares, amount, bars)| {
+                    .children(holdings.into_iter().enumerate().map(|(index, (name, shares, amount, bars))| {
                         let chart_height = if name == "Vanguard VIG" { 26.08 } else { 32.0 };
                         let amount_width = if amount.contains(',') { 71.0 } else { 58.16 };
                         self.tile()
@@ -623,7 +624,11 @@ impl Finance<'_, '_> {
                                     .flex_shrink_0()
                                     .justify_end()
                                     .px(px(3.0))
-                                    .child(self.bar_row(&bars, chart_height))
+                                    .child(self.bar_row(&bars, chart_height).when(nova_default, |chart| {
+                                        chart
+                                            .translate_x(px(if rtl { -1.0 } else { 1.0 }))
+                                            .when(index < 2, |chart| chart.translate_y(px(1.0)))
+                                    }))
                             }))
                             .child(desktop.then(|| {
                                 text(amount)
