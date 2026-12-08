@@ -63,6 +63,8 @@ pub(super) fn contribution_history(
     let color = |token: AdaptiveColor| if dark { token.dark } else { token.light };
     let muted = color(palette.muted_foreground);
     let bar = color(palette.chart_2);
+    let footer = color(palette.muted).opacity(0.5);
+    let button_edge = color(palette.card).blend(footer);
     let nova_default = style.uses_card_ring && scale == 1.0;
     let stats = [
         ("UPCOMING", "May 25, 2024", "$1,000 scheduled"),
@@ -109,7 +111,7 @@ pub(super) fn contribution_history(
                             ("Jan", 127.0),
                             ("Feb", 104.0),
                             ("Mar", 150.0),
-                            ("Apr", 87.0),
+                            ("Apr", 86.0),
                             ("May", 162.0),
                         ]
                         .into_iter()
@@ -120,7 +122,7 @@ pub(super) fn contribution_history(
                                 .gap_2()
                                 .child(
                                     view()
-                                        .w_full()
+                                        .w(relative(0.8))
                                         .max_w(px(40.0))
                                         .h(px(height))
                                         .rounded_t(px(radius.0.min(6.0)))
@@ -143,6 +145,7 @@ pub(super) fn contribution_history(
                             view()
                                 .flex_1()
                                 .p_3()
+                                .when(nova_default, |tile| tile.px(px(13.0)))
                                 .gap_1()
                                 .rounded(button_radius)
                                 .bg(color(palette.muted).opacity(0.5))
@@ -168,7 +171,7 @@ pub(super) fn contribution_history(
                 .p(px(style.padding))
                 .border_t(px(1.0))
                 .border_color(color(palette.border))
-                .bg(color(palette.muted).opacity(0.5))
+                .bg(footer)
                 .child(
                     Button::new("View Full Report")
                         .on_press(move || show_report.update(|open| *open = !*open))
@@ -180,7 +183,16 @@ pub(super) fn contribution_history(
                         .h(px(style.button_height))
                         .rounded(button_radius)
                         .bg(color(palette.primary))
-                        .text_color(color(palette.primary_foreground)),
+                        .text_color(color(palette.primary_foreground))
+                        .when(nova_default, |button| {
+                            // Match the inset fill without shrinking the report button's hit area.
+                            button.style_with(move |surface| {
+                                surface
+                                    .border(px(1.0))
+                                    .border_color(button_edge)
+                                    .pb(px(2.0))
+                            })
+                        }),
                 ),
         )
 }

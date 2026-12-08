@@ -995,7 +995,7 @@ impl Finance<'_, '_> {
         } else {
             start * 2.0
         });
-        let statistic = |label, value| {
+        let statistic = |label, value: &'static str| {
             view()
                 .flex_row()
                 .w_full()
@@ -1015,7 +1015,7 @@ impl Finance<'_, '_> {
                         .translate_y(px(-1.0))
                         .text_size(px(style.specimen.body_size * style.scale))
                         .line_height(px(20.0 * style.scale))
-                        .tabular_nums()
+                        .style_when(value.starts_with('$'), |s| s.tabular_nums())
                         .font_weight(FontWeight::SEMIBOLD),
                 )
         };
@@ -2665,6 +2665,11 @@ impl Finance<'_, '_> {
                 .value(selected),
             )
         };
+        let amount_alignment = px(if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        });
         let summary = |name, value: &'static str, total| {
             view()
                 .flex_row()
@@ -2684,7 +2689,9 @@ impl Finance<'_, '_> {
                         .text_size(body_size)
                         .line_height(line)
                         .translate_y(text_baseline)
-                        .style_when(value.starts_with('$'), |s| s.tabular_nums())
+                        .style_when(value.starts_with('$'), |s| {
+                            s.tabular_nums().translate_x(amount_alignment)
+                        })
                         .font_weight(if total {
                             FontWeight::SEMIBOLD
                         } else {

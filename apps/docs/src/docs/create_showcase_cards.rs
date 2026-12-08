@@ -796,12 +796,20 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
     let widths = [170.19, 39.88, 74.14, 86.98].map(|width| px(width * scale));
     let table_width = px(widths.iter().map(|width| width.0).sum());
     let border = style.color(style.palette.border);
-    let table_text = |copy, numeric| {
+    let rtl = style.direction == super::LayoutDirection::Rtl;
+    // Smaller tracks and wider fonts need intrinsic text boxes to keep the end inset.
+    let align_in_cell = scale >= 1.0 && style.body == super::Preset::default().preview_font(false);
+    let table_text = |copy, column, numeric| {
         label(style, copy)
             .text_size(px(14.0 * scale))
             .line_height(px(20.0 * scale))
             .whitespace_nowrap()
             .when(numeric, |text| text.tabular_nums())
+            .when(column != 0 && align_in_cell, |text| {
+                text.w_full()
+                    .when(rtl, |text| text.text_left())
+                    .when(!rtl, |text| text.text_right())
+            })
     };
     let header = table_header().child(
         table_row()
@@ -819,9 +827,9 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
                             .flex_shrink_0()
                             .px_2()
                             .when(column == 0, |cell| cell.flex_grow(1.0))
-                            .when(column != 0, |cell| cell.items_end())
+                            .when(column != 0 && !align_in_cell, |cell| cell.items_end())
                             .child(
-                                table_text(name, false)
+                                table_text(name, column, false)
                                     .font_weight(FontWeight::MEDIUM)
                                     .translate_y(px(-scale)),
                             )
@@ -840,8 +848,12 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
                     .pr_2()
                     .when(index < 3 || column != 2, |cell| cell.pl_2())
                     .when(column == 0, |cell| cell.flex_grow(1.0))
-                    .when(column != 0, |cell| cell.items_end())
-                    .child(table_text(value, column == 3 || (index < 3 && column != 0)))
+                    .when(column != 0 && !align_in_cell, |cell| cell.items_end())
+                    .child(table_text(
+                        value,
+                        column,
+                        column == 3 || (index < 3 && column != 0),
+                    ))
             }))
     }));
     let footer_fill = style.color(style.palette.muted).opacity(0.5);
