@@ -63,6 +63,7 @@ pub(super) fn contribution_history(
     let color = |token: AdaptiveColor| if dark { token.dark } else { token.light };
     let muted = color(palette.muted_foreground);
     let bar = color(palette.chart_2);
+    let nova_default = style.uses_card_ring && scale == 1.0;
     let stats = [
         ("UPCOMING", "May 25, 2024", "$1,000 scheduled"),
         ("AUTO-SAVE PLAN", "Accelerated", "Recurring weekly"),
@@ -85,13 +86,15 @@ pub(super) fn contribution_history(
                     text("Contribution History")
                         .font_family(heading.to_owned())
                         .text_size(px(16.0 * scale))
-                        .font_weight(FontWeight::MEDIUM),
+                        .font_weight(FontWeight::MEDIUM)
+                        .when(nova_default, |title| title.translate_y(px(1.0))),
                 )
                 .child(
                     text("Last 6 months of activity")
                         .font_family(body.to_owned())
                         .text_size(px(style.body_size * scale))
-                        .text_color(muted),
+                        .text_color(muted)
+                        .when(nova_default, |description| description.translate_y(px(3.0))),
                 ),
         )
         .child(
@@ -123,7 +126,12 @@ pub(super) fn contribution_history(
                                         .rounded_t(px(radius.0.min(6.0)))
                                         .bg(bar),
                                 )
-                                .child(text(month).text_xs().text_color(muted))
+                                .child(
+                                    text(month)
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .when(nova_default, |label| label.translate_y(px(2.0))),
+                                )
                         }),
                     ),
                 )
@@ -141,7 +149,9 @@ pub(super) fn contribution_history(
                                 .child(
                                     text(label)
                                         .text_xs()
-                                        .letter_spacing(px(0.42))
+                                        .letter_spacing(px(0.6))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .when(nova_default, |label| label.translate_y(px(-1.0)))
                                         .text_color(muted),
                                 )
                                 .child(text(value).text_lg().font_weight(FontWeight::SEMIBOLD))

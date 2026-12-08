@@ -3653,13 +3653,15 @@ impl Finance<'_, '_> {
 
     pub(super) fn new_milestone(&self) -> View {
         let style = self.0;
+        let desktop = dashboard_desktop();
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
         let outline = style.color(style.palette.input);
-        let fill = if style.dark {
+        let foreground = style.color(style.palette.foreground);
+        let cancel_fill = if style.dark {
             outline.opacity(0.3)
         } else {
-            hsla(0.0, 0.0, 0.0, 0.0)
+            style.color(style.palette.background)
         };
         let field = |label, value: Signal<String>, placeholder| {
             view()
@@ -3674,6 +3676,7 @@ impl Finance<'_, '_> {
         };
 
         self.shell("create-new-milestone-card", 347.0, 347.0)
+            .when(desktop, |card| card.translate_y(px(-1.0)))
             .child(
                 view()
                     .px(inset)
@@ -3722,15 +3725,20 @@ impl Finance<'_, '_> {
                     .footer()
                     .px(inset)
                     .pb(inset)
+                    .when(!desktop, |footer| footer.pt(inset).pb(padding))
                     .gap_2()
                     .bg(style.color(style.palette.muted).opacity(0.5))
                     .child(self.action("Create Goal", "Goal preview created"))
                     .child(
                         self.outline("Cancel")
+                            .style_with(move |button| {
+                                button
+                                    .bg(cancel_fill)
+                                    .border_color(outline)
+                                    .text_color(foreground)
+                            })
                             .surface()
-                            .w_full()
-                            .border_color(outline)
-                            .bg(fill),
+                            .w_full(),
                     ),
             )
     }

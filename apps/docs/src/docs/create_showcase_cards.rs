@@ -2475,6 +2475,7 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
                     label(style, time)
                         .font_weight(FontWeight::MEDIUM)
                         .line_height(line)
+                        .translate_y(px(-scale))
                         .whitespace_nowrap(),
                 )
                 .style(move |control| {
@@ -2505,7 +2506,12 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
                                 .heading("Book Appointment", 16.0)
                                 .line_height(px(22.0 * scale)),
                         )
-                        .child(style.muted("Dr. Sarah Chen · Cardiology").line_height(line)),
+                        .child(
+                            style
+                                .muted("Dr. Sarah Chen · Cardiology")
+                                .line_height(line)
+                                .translate_y(px(-scale)),
+                        ),
                 )
                 .child(
                     view()
@@ -2513,7 +2519,8 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
                         .child(
                             label(style, AVAILABLE)
                                 .font_weight(FontWeight::MEDIUM)
-                                .line_height(px(14.0 * scale)),
+                                .line_height(px(14.0 * scale))
+                                .translate_y(px(-scale)),
                         )
                         .child(
                             scroll()
@@ -2538,12 +2545,14 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
                         .child(
                             label(style, "New patient?")
                                 .font_weight(FontWeight::MEDIUM)
-                                .line_height(line),
+                                .line_height(line)
+                                .translate_y(px(-scale)),
                         )
                         .child(
                             style
                                 .muted("Please arrive 15 minutes early.")
-                                .line_height(line),
+                                .line_height(line)
+                                .translate_y(px(-scale)),
                         ),
                 )
                 .child(status(message)),
@@ -2558,7 +2567,9 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
                         message,
                         "Appointment selected in this preview.",
                     )
-                    .w_full(),
+                    .w_full()
+                    .pb(px(scale))
+                    .border_color(AdaptiveColor::TRANSPARENT.light),
                 ),
         )
 }
@@ -3269,13 +3280,19 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
     let primary_text = style.color(style.palette.primary_foreground);
     let card = style.color(style.palette.card);
     let foreground = style.color(style.palette.card_foreground);
-    let border = style.color(style.palette.border);
+    let input_border = style.color(style.palette.input);
+    let outline_fill = if style.dark {
+        input_border.opacity(0.3)
+    } else {
+        card
+    };
     let idle = style.color(style.palette.muted_foreground).opacity(0.2);
     let footer_fill = style.color(style.palette.muted).opacity(0.5);
     let button_height = px((style.specimen.button_height - 4.0).max(24.0));
     let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
     let button_font = px(style.specimen.button_size * style.scale * (12.8 / 14.0));
     let button_line = px(18.2857 * style.scale);
+    let scale = style.scale;
     let right_to_left = style.direction == super::LayoutDirection::Rtl;
     let toggle = |off, on, active: Signal<bool>, highlight: bool| {
         let label = move || if active.get() { on } else { off };
@@ -3288,18 +3305,19 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(button_font)
                     .line_height(button_line)
+                    .translate_y(px(-scale))
                     .whitespace_nowrap(),
             )
             .style_with(move |button| {
                 button
                     .h(button_height)
                     .rounded(button_radius)
-                    .px(px(9.0))
+                    .px(px(10.0 * scale))
                     .bg(move || {
                         if highlight && active.get() {
                             primary
                         } else {
-                            card
+                            outline_fill
                         }
                     })
                     .text_color(move || {
@@ -3311,9 +3329,9 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
                     })
                     .border_color(move || {
                         if highlight && active.get() {
-                            primary
+                            AdaptiveColor::TRANSPARENT.light
                         } else {
-                            border
+                            input_border
                         }
                     })
             })
@@ -3328,7 +3346,8 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
                         .child(
                             style
                                 .muted("Real-time microphone input visualization with audio reactivity")
-                                .line_height(px(20.0 * style.scale)),
+                                .line_height(px(20.0 * scale))
+                                .translate_y(px(-scale)),
                         ),
                 )
                 .child(
@@ -3374,9 +3393,9 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
                 .style_with(move |footer| {
                     let footer = footer.bg(footer_fill);
                     if right_to_left {
-                        footer.pl(px(1.0))
+                        footer.pl_0()
                     } else {
-                        footer.pr(px(1.0))
+                        footer.pr_0()
                     }
                 })
                 .justify_start()

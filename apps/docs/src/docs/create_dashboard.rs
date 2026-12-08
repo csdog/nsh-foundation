@@ -313,7 +313,11 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                         }),
                     )
                     .child(finance.index_investing())
-                    .child(finance.syncing_state()),
+                    .child(
+                        finance.syncing_state().when(nova_default && compact, |card| {
+                            card.translate_y(px(-1.0))
+                        }),
+                    ),
             )
             .child(
                 column(track)
@@ -351,14 +355,17 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                 column(track)
                     .child(finance.receiving_method())
                     .child(finance.power_usage())
-                    .child(finance.empty(
-                        "create-empty-connect-bank-card",
-                        (241.5, 264.25),
-                        "Connect Bank",
-                        "Link your payout method to receive monthly royalty distributions automatically.",
-                        "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 10h20",
-                        "Set Up Payouts",
-                    ))
+                    .child(
+                        finance.empty(
+                            "create-empty-connect-bank-card",
+                            (241.5, 264.25),
+                            "Connect Bank",
+                            "Link your payout method to receive monthly royalty distributions automatically.",
+                            "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 10h20",
+                            "Set Up Payouts",
+                        )
+                        .when(nova_default && compact, |card| card.translate_y(px(-1.0))),
+                    )
                     .child(finance.upcoming_payments())
                     .child(
                         finance.roller_shades().when(nova_default && compact, |card| {
@@ -378,7 +385,11 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                         "View Catalog",
                     ))
                     .child(finance.new_milestone())
-                    .child(finance.social_links())
+                    .child(
+                        finance.social_links().when(nova_default && !compact, |card| {
+                            card.translate_y(px(-1.0))
+                        }),
+                    )
                     .child(finance.notification_settings()),
             ),
     )
