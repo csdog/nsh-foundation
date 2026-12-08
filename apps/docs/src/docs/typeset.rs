@@ -669,6 +669,7 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
             let height = (code.split('\n').count() as f32 + 1.0) * size * 1.5;
             code_surface(code, typography.mono, size, size * 1.5, [size, size * 0.75])
                 .rounded(px(11.0))
+                .bg(|| theme().muted)
                 .mb(px(height - height.ceil()))
         }
         "hr" => view().h(px(1.0)).bg(|| theme().border),
@@ -793,7 +794,8 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
 
 fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
     code_surface(value, face, 14.0, 22.75, [12.0, 12.0])
-        .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x1a1a1a)))
+        .bg(AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x1b1b1b)))
+        .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
 }
 
 fn code_surface(
@@ -808,7 +810,6 @@ fn code_surface(
         .min_w(px(0.0))
         .overflow_hidden()
         .rounded(px(10.0))
-        .bg(|| theme().muted)
         .child(
             scroll()
                 .horizontal()

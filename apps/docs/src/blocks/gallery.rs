@@ -526,6 +526,42 @@ fn frame_style(style: StyleRefinement) -> StyleRefinement {
         .bg(background())
 }
 
+fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View {
+    button(label, ButtonVariant::Ghost)
+        .size(ButtonSize::ExtraSmall)
+        .radius(8.0)
+        .style_with(move |style| {
+            style
+                .w(px(62.0))
+                .h(px(24.0))
+                .font_family(GEIST)
+                .text_size(px(12.0))
+                .bg(move || {
+                    if show_code.get() == code {
+                        AdaptiveColor::new(rgb(0xffffff), rgb(0x2f2f2f))
+                    } else {
+                        AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626))
+                    }
+                })
+                .text_color(move || {
+                    if show_code.get() == code {
+                        foreground()
+                    } else {
+                        muted()
+                    }
+                })
+        })
+        .on_press(move || show_code.set(code))
+        .accessibility_state(move || AccessibilityState {
+            pressed: Some(if show_code.get() == code {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+}
+
 fn example_card(block: Block) -> View {
     let show_code = signal(false);
     let copied = signal(false);
@@ -623,9 +659,12 @@ fn example_card(block: Block) -> View {
                 }
 
                 view()
-                    .gap_4()
+                    .gap_2()
                     .child(
                         view()
+                            .test_id("blocks-example-toolbar")
+                            .h(px(32.0))
+                            .translate_y(px(-8.0))
                             .flex_row()
                             .items_center()
                             .justify_between()
@@ -635,36 +674,28 @@ fn example_card(block: Block) -> View {
                                 view()
                                     .flex_row()
                                     .items_center()
-                                    .gap_2()
+                                    .gap_4()
                                     .min_w(px(0.0))
                                     .child(
-                                        button("Preview", ButtonVariant::Secondary)
-                                            .size(ButtonSize::ExtraSmall)
-                                            .on_press(move || show_code.set(false))
-                                            .accessibility_state(move || AccessibilityState {
-                                                pressed: Some(if !show_code.get() {
-                                                    Checked::True
-                                                } else {
-                                                    Checked::False
-                                                }),
-                                                ..Default::default()
-                                            }),
+                                        view()
+                                            .flex_row()
+                                            .flex_shrink_0()
+                                            .p_1()
+                                            .rounded(px(12.0))
+                                            .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
+                                            .child(preview_tab("Preview", false, show_code))
+                                            .child(preview_tab("Code", true, show_code)),
                                     )
                                     .child(
-                                        button("Code", ButtonVariant::Ghost)
-                                            .size(ButtonSize::ExtraSmall)
-                                            .on_press(move || show_code.set(true))
-                                            .accessibility_state(move || AccessibilityState {
-                                                pressed: Some(if show_code.get() {
-                                                    Checked::True
-                                                } else {
-                                                    Checked::False
-                                                }),
-                                                ..Default::default()
-                                            }),
+                                        view().w(px(1.0)).h(px(16.0)).flex_shrink_0().bg(border()),
                                     )
                                     .child(
-                                        text(block.description).text_sm().truncate().min_w(px(0.0)),
+                                        text(block.description)
+                                            .font_family(GEIST)
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_sm()
+                                            .truncate()
+                                            .min_w(px(0.0)),
                                     ),
                             )
                             .child(

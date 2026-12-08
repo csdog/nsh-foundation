@@ -500,7 +500,6 @@ fn resolved_series_color(index: usize) -> Hsla {
 struct ChartShape {
     bar: Option<BarSpec>,
     horizontal: bool,
-    continuous: bool,
     axes: bool,
     row_labels: bool,
     bounds: [f64; 2],
@@ -531,23 +530,21 @@ fn detailed_chart(
         domain: Some(shape.bounds),
         reverse: false,
     };
-    let categories = if shape.continuous {
-        Scale::Point { reverse: false }
-    } else {
+    let categories = if let Some(example) = shape.bar {
         let mut bands = BandScale::default();
-        if let Some(example) = shape.bar {
-            let padding = if example == BarSpec::Default {
-                0.22
-            } else {
-                0.2
-            };
-            bands.padding_inner = percentage(padding);
-            bands.padding_outer = percentage(padding / 2.0);
-            if example == BarSpec::Multiple {
-                bands.group_padding = percentage(0.16);
-            }
+        let padding = if example == BarSpec::Default {
+            0.22
+        } else {
+            0.2
+        };
+        bands.padding_inner = percentage(padding);
+        bands.padding_outer = percentage(padding / 2.0);
+        if example == BarSpec::Multiple {
+            bands.group_padding = percentage(0.16);
         }
         Scale::Band(bands)
+    } else {
+        Scale::Point { reverse: false }
     };
     let (x_scale, y_scale) = if shape.horizontal {
         (linear, categories)
@@ -570,17 +567,7 @@ fn detailed_chart(
     );
     plot()
         .w_full()
-        .style_with(move |style| {
-            if shape.bar.is_some() {
-                style.h_full()
-            } else {
-                style.h(px(if window().width.0 >= 768.0 {
-                    248.0
-                } else {
-                    204.0
-                }))
-            }
-        })
+        .h_full()
         .data(data)
         .x_scale(x_scale)
         .y_scale(y_scale)
@@ -620,17 +607,24 @@ fn detailed_chart(
         .when(
             !shape.horizontal || shape.bar == Some(BarSpec::CustomLabel),
             |plot| {
-                let lines = grid().ticks(4).stroke_width(px(1.0));
+                let lines = grid()
+                    .stroke_width(px(1.0))
+                    .stroke_color(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d)));
                 plot.child(if let Some(example) = shape.bar {
-                    let lines =
-                        lines.stroke_color(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d)));
                     if example == BarSpec::CustomLabel {
                         lines.x(vec![0.0, 80.0, 160.0, 240.0, 320.0])
                     } else {
                         lines.y(move || bar_grid_ticks(example, window().width.0 >= 768.0))
                     }
                 } else {
-                    lines.stroke_color(|| theme().border)
+                    let max = shape.bounds[1];
+                    lines.y(move || {
+                        if window().width.0 >= 768.0 {
+                            vec![0.0, max * 0.25, max * 0.5, max * 0.75, max]
+                        } else {
+                            vec![0.0, max * 0.25, max * 0.5, max]
+                        }
+                    })
                 })
             },
         )
@@ -647,7 +641,7 @@ fn detailed_chart(
             plot.child(
                 plot_axis()
                     .placement(AxisPlacement::Left)
-                    .ticks(4)
+                    .tick_values(vec![0.0, shape.bounds[1] * 0.5, shape.bounds[1]])
                     .label_class("pr-2 text-xs text-muted-foreground"),
             )
         })
@@ -815,11 +809,12 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
                 mark = mark.background_style(move |style| {
                     style
                         .bg_linear_to_b()
-                        .gradient_from(color.opacity(0.8))
-                        .gradient_to(color.opacity(0.1))
+                        .gradient_from(color.opacity(0.32))
+                        .gradient_to(color.opacity(0.04))
                 });
             } else {
-                mark = mark.fill_color(move || series_color(index).opacity(0.4));
+                let opacity = if expanded && index == 2 { 0.1 } else { 0.4 };
+                mark = mark.fill_color(move || series_color(index).opacity(opacity));
             }
             mark.into_element()
         })
@@ -829,12 +824,27 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
     } else if single {
         [0.0, 320.0]
     } else {
-        [0.0, 520.0]
+        [0.0, 600.0]
     };
-    manifest_card(
+    let insets = [
+        if example == AreaSpec::Axes {
+            40.0
+        } else {
+            12.0
+        },
+        if expanded { 12.0 } else { 0.0 },
+        12.0,
+        if legend.is_some() { 58.0 } else { 30.0 },
+    ];
+    cartesian_card(
         title,
-        "Showing total visitors for the last 6 months",
+        if expanded {
+            "Showing total visitors for the last 6months"
+        } else {
+            "Showing total visitors for the last 6 months"
+        },
         "January - June 2024",
+        insets,
         detailed_chart(
             title,
             rows.to_vec(),
@@ -842,7 +852,6 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             ChartShape {
                 bar: None,
                 horizontal: false,
-                continuous: false,
                 axes: example == AreaSpec::Axes,
                 row_labels: true,
                 bounds,
@@ -1009,7 +1018,6 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         ChartShape {
             bar: Some(example),
             horizontal,
-            continuous: false,
             axes: false,
             row_labels: !negative && example != BarSpec::CustomLabel,
             bounds,
@@ -1057,6 +1065,24 @@ fn bar_card(
         BarSpec::Stacked => [5.0, 5.0, 5.0, 62.0],
         _ => [5.0, 5.0, 5.0, 34.0],
     };
+    cartesian_card(
+        title,
+        "January - June 2024",
+        "Showing total visitors for the last 6 months",
+        [left, top, right, bottom],
+        plot,
+        legend,
+    )
+}
+
+fn cartesian_card(
+    title: &'static str,
+    description: &'static str,
+    period: &'static str,
+    [left, top, right, bottom]: [f32; 4],
+    plot: impl IntoElement,
+    legend: Option<ChartConfig>,
+) -> View {
     Card::new()
         .spacing(0.0)
         .content(CardContent::new(
@@ -1075,7 +1101,7 @@ fn bar_card(
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
-                            text("January - June 2024")
+                            text(description)
                                 .text_sm()
                                 .line_height(px(20.0))
                                 .text_color(|| theme().muted_foreground),
@@ -1105,7 +1131,7 @@ fn bar_card(
                 )
                 .child(
                     view().gap_2().child(trend_caption().h(px(14.0))).child(
-                        text("Showing total visitors for the last 6 months")
+                        text(period)
                             .text_sm()
                             .line_height(px(16.0))
                             .text_color(|| theme().muted_foreground),
@@ -1282,10 +1308,16 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
         }
         _ => None,
     };
-    manifest_card(
+    let insets = match example {
+        LineSpec::ColorDots | LineSpec::CustomLabel => [24.0, 24.0, 24.0, 0.0],
+        LineSpec::Label => [12.0, 20.0, 12.0, 30.0],
+        _ => [12.0, 0.0, 12.0, 30.0],
+    };
+    cartesian_card(
         title,
         "January - June 2024",
         "Showing total visitors for the last 6 months",
+        insets,
         detailed_chart(
             title,
             rows,
@@ -1293,10 +1325,9 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
             ChartShape {
                 bar: None,
                 horizontal: false,
-                continuous: true,
                 axes: false,
                 row_labels: !browser_data,
-                bounds: [0.0, 350.0],
+                bounds: [0.0, if browser_data { 280.0 } else { 320.0 }],
                 indicator: ChartIndicator::Dot,
                 icons: false,
                 palette,
