@@ -270,3 +270,129 @@ fn page_link(
             ..Default::default()
         })
 }
+
+pub(super) fn dropdown_sections(state: SidebarPreview, compact: bool) -> View {
+    view()
+        .p_2()
+        .gap_1()
+        .children(DOCS.iter().take(4).map(move |&(title, pages)| {
+            let open = signal(false);
+            DropdownMenu::new(
+                DropdownMenuTrigger::render(
+                    nav_button()
+                        .accessibility_label(title)
+                        .style_with(|style| style.rounded(px(8.0)))
+                        .child(text_line(title).flex_1())
+                        .child(mark(super::MORE))
+                        .surface()
+                        .style_when(move || open.get(), |style| style.bg(super::highlight())),
+                ),
+                DropdownMenuContent::new()
+                    .width(224)
+                    .placement(if compact {
+                        Placement::Bottom
+                    } else {
+                        Placement::Right
+                    })
+                    .align(if compact { Align::End } else { Align::Start })
+                    .children(pages.iter().map(move |&page| {
+                        DropdownMenuItem::new(page).on_select(move || state.select(title, page))
+                    })),
+            )
+            .open(open)
+        }))
+}
+
+pub(super) fn newsletter() -> View {
+    use crate::examples::input_examples::valid_email;
+
+    let email = signal(String::new());
+    let feedback = signal(None::<&'static str>);
+    let submit = move || {
+        let message = if email.with(|address| valid_email(address)) {
+            email.set(String::new());
+            "Email accepted for this preview."
+        } else {
+            "Enter a valid email address."
+        };
+        feedback.set(Some(message));
+        announce_for_accessibility(message);
+    };
+    view().p_3().child(
+        view()
+            .test_id("blocks-sidebar-newsletter")
+            .rounded(px(14.0))
+            .border(px(1.0))
+            .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
+            .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x171717)))
+            .p_4()
+            .gap_2()
+            .child(
+                view()
+                    .gap_2()
+                    .child(
+                        text_line("Subscribe to our newsletter").font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        text("Opt-in to receive updates and news about the sidebar.")
+                            .font_family(GEIST)
+                            .text_sm()
+                            .line_height(px(20.0))
+                            .text_color(muted()),
+                    ),
+            )
+            .child(
+                view()
+                    .gap(px(10.0))
+                    .child(
+                        input()
+                            .label("Email")
+                            .placeholder("Email")
+                            .keyboard_type(KeyboardType::Email)
+                            .value(move || email.get())
+                            .on_change(move |value: &str| {
+                                email.set(value.to_owned());
+                                feedback.set(None);
+                            })
+                            .on_submit(move |_: &str| submit())
+                            .style_with(|style| {
+                                style
+                                    .h(px(32.0))
+                                    .rounded(px(8.0))
+                                    .px(px(12.0))
+                                    .text_sm()
+                                    .font_family(GEIST)
+                                    .text_color(foreground())
+                                    .placeholder_color(muted())
+                                    .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x424242)))
+                                    .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x212121)))
+                            }),
+                    )
+                    .child(
+                        super::super::button(
+                            "Subscribe",
+                            components::button::ButtonVariant::Default,
+                        )
+                        .style_with(|style| {
+                            style
+                                .h(px(32.0))
+                                .w_full()
+                                .rounded(px(8.0))
+                                .bg(AdaptiveColor::new(rgb(0x171717), rgb(0x1447e6)))
+                                .text_color(rgb(0xfafafa))
+                        })
+                        .on_press(submit),
+                    ),
+            )
+            .child(when(
+                move || feedback.get().is_some(),
+                move || {
+                    text(move || feedback.get().unwrap_or_default())
+                        .font_family(GEIST)
+                        .text_sm()
+                        .line_height(px(20.0))
+                        .test_id("blocks-sidebar-newsletter-feedback")
+                },
+            )),
+    )
+}

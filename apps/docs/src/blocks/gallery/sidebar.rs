@@ -1,6 +1,7 @@
 //! Shared shell for documentation and workspace Sidebar block previews.
 
 mod documentation;
+mod file_tree;
 mod workspace;
 
 pub(super) mod inbox;
@@ -447,6 +448,7 @@ fn navigation(
     state: SidebarPreview,
     layout: Layout,
     docs: documentation::Documentation,
+    files: Option<file_tree::FileTree>,
     icons_only: bool,
     compact: bool,
 ) -> View {
@@ -505,6 +507,27 @@ fn navigation(
                 ),
             )
             .child(view().p_2().child(account_menu(state, icons_only, compact)))
+    } else if let Some(files) = files {
+        panel.child(
+            scroll()
+                .w_full()
+                .flex_1()
+                .min_h(px(0.0))
+                .scrollbar(false)
+                .child(files.navigation(state)),
+        )
+    } else if layout == Layout::DropdownSections {
+        panel
+            .child(docs.header(layout, compact))
+            .child(
+                scroll()
+                    .w_full()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .scrollbar(false)
+                    .child(documentation::dropdown_sections(state, compact)),
+            )
+            .child(documentation::newsletter())
     } else if matches!(layout, Layout::Floating | Layout::Right) {
         let panel = panel
             .child((layout == Layout::Floating).then(|| docs.header(layout, compact)))
@@ -572,8 +595,10 @@ pub(super) enum Layout {
     Submenus,
     Floating,
     CollapsibleSubmenus,
+    DropdownSections,
     Workspace,
     InsetWorkspace,
+    FileTree,
     Right,
     WorkspaceHeader,
 }
@@ -586,8 +611,10 @@ impl Layout {
             "sidebar-03" => Some(Self::Submenus),
             "sidebar-04" => Some(Self::Floating),
             "sidebar-05" => Some(Self::CollapsibleSubmenus),
+            "sidebar-06" => Some(Self::DropdownSections),
             "sidebar-07" => Some(Self::Workspace),
             "sidebar-08" => Some(Self::InsetWorkspace),
+            "sidebar-11" => Some(Self::FileTree),
             "sidebar-14" => Some(Self::Right),
             "sidebar-16" => Some(Self::WorkspaceHeader),
             _ => None,
@@ -602,7 +629,13 @@ impl Layout {
     }
 
     fn navigation_width(self, icons_only: bool, compact: bool) -> f32 {
-        if compact && (self.has_search() || matches!(self, Self::Floating | Self::Right)) {
+        if compact
+            && (self.has_search()
+                || matches!(
+                    self,
+                    Self::Floating | Self::Right | Self::DropdownSections | Self::FileTree
+                ))
+        {
             288.0
         } else if icons_only {
             48.0
@@ -652,6 +685,11 @@ pub(super) fn surface(
     }
     let state = SidebarPreview::new();
     let docs = documentation::Documentation::new(layout);
+    let files = (layout == Layout::FileTree).then(file_tree::FileTree::new);
+    if files.is_some() {
+        state.parent.set("components/ui");
+        state.current.set("button.tsx");
+    }
     let workspace = layout == Layout::Workspace;
     let right = layout == Layout::Right;
     let inset = matches!(layout, Layout::Floating | Layout::Workspace);
@@ -695,7 +733,7 @@ pub(super) fn surface(
     let desktop_navigation = move || {
         when(
             move || !compact() && (workspace || state.desktop_open.get()),
-            move || dynamic(move || navigation(state, layout, docs, icons_only(), false)),
+            move || dynamic(move || navigation(state, layout, docs, files, icons_only(), false)),
         )
     };
     let toggle = move || {
@@ -752,16 +790,22 @@ pub(super) fn surface(
                         .child(when(
                             move || !compact(),
                             move || {
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .when(right, |row| row.gap(px(10.0)))
-                                    .min_w(px(0.0))
-                                    .child(
-                                        text_line(move || state.parent.get()).text_color(muted()),
-                                    )
-                                    .child(mark(CHEVRON).text_color(muted()))
+                                if files.is_some() {
+                                    file_tree::breadcrumb(state).into_element()
+                                } else {
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .when(right, |row| row.gap(px(10.0)))
+                                        .min_w(px(0.0))
+                                        .child(
+                                            text_line(move || state.parent.get())
+                                                .text_color(muted()),
+                                        )
+                                        .child(mark(CHEVRON).text_color(muted()))
+                                        .into_element()
+                                }
                             },
                         ))
                         .child(
@@ -795,7 +839,13 @@ pub(super) fn surface(
                                     (width() - 32.0).max(0.0) * 27.0 / 16.0
                                         + if inset { 908.0 } else { 924.0 }
                                 } else if layout.has_search()
-                                    || matches!(layout, Layout::Floating | Layout::Right)
+                                    || matches!(
+                                        layout,
+                                        Layout::Floating
+                                            | Layout::Right
+                                            | Layout::DropdownSections
+                                            | Layout::FileTree
+                                    )
                                 {
                                     (height() - 64.0).max(0.0)
                                 } else if icons_only() {
@@ -821,7 +871,7 @@ pub(super) fn surface(
                 .inset_0()
                 .flex_row()
                 .when(right, |overlay| overlay.flex_row_reverse())
-                .child(navigation(state, layout, docs, false, true))
+                .child(navigation(state, layout, docs, files, false, true))
                 .child(
                     view()
                         .flex_1()
