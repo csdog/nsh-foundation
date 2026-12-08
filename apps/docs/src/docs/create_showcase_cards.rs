@@ -6,6 +6,7 @@ use components::{
     chart::{ChartConfig, ChartContainer, ChartIndicator, ChartRow, ChartSeries},
     checkbox::{Checkbox, CheckboxState},
     input::input,
+    label::Label,
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     textarea::textarea,
 };
@@ -1979,14 +1980,88 @@ pub(super) fn visitors(style: &ShowcaseStyle<'_>) -> View {
 }
 
 pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    const PRIVATE_PROFILE: &str = "Make profile private and hide activity";
+    const DESCRIPTION: &str = "Enabling this will hide your contributions and activity from your GitHub profile and from social features like followers, stars, feeds, leaderboards and releases.";
+
     let message = signal("");
-    frame(style, "create-contributions-activity", if compact { 279.0 } else { 259.0 })
-        .child(body(style)
-            .child(title(style, "Contributions & Activity", "Manage your contributions and activity visibility."))
-            .child(Checkbox::new("Make profile private and hide activity")
-                .description("Enabling this will hide your contributions and activity from your GitHub profile and from social features like followers, stars, feeds, leaderboards and releases."))
-            .child(status(message)))
-        .child(footer(style).child(action(style, "Save Changes", message, "Activity preferences saved for this preview.")))
+    let private = signal(false);
+    let checkbox = element_ref();
+    frame(
+        style,
+        "create-contributions-activity",
+        if compact { 279.0 } else { 259.0 },
+    )
+    .child(
+        body(style)
+            .child(
+                view()
+                    .gap_1()
+                    .child(
+                        style
+                            .heading("Contributions & Activity", 16.0)
+                            .line_height(px(22.0 * style.scale)),
+                    )
+                    .child(
+                        style
+                            .muted("Manage your contributions and activity visibility.")
+                            .line_height(px(20.0 * style.scale)),
+                    ),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap_2()
+                    .child(
+                        Checkbox::new(PRIVATE_PROFILE)
+                            .description(DESCRIPTION)
+                            .icon_only()
+                            .checked(move || {
+                                if private.get() {
+                                    CheckboxState::True
+                                } else {
+                                    CheckboxState::False
+                                }
+                            })
+                            .on_change(move |checked| private.set(checked))
+                            .surface()
+                            .element_ref(&checkbox)
+                            .mt(px(1.0))
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(
+                                Label::render(
+                                    label(style, PRIVATE_PROFILE)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .line_height(px(14.0 * style.scale))
+                                        .selectable(false),
+                                )
+                                .for_control(checkbox)
+                                .on_activate(move || private.update(|value| *value = !*value))
+                                .surface()
+                                .test_id("create-private-profile-label"),
+                            )
+                            .child(style.muted(DESCRIPTION).line_height(px(21.0 * style.scale))),
+                    ),
+            )
+            .child(status(message)),
+    )
+    .child(
+        footer(style).child(
+            action(
+                style,
+                "Save Changes",
+                message,
+                "Activity preferences saved for this preview.",
+            )
+            .when(style.style_name == "Sera", |button| button.w_full()),
+        ),
+    )
 }
 
 pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {

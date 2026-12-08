@@ -381,14 +381,28 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let field_border = style.color(style.palette.border);
     let ring = style.color(style.palette.ring);
     let foreground = style.color(style.palette.foreground);
-    let panel = style.color(style.palette.card);
     let muted = style.color(style.palette.muted_foreground);
     let radius = style.button_radius;
+    let padding = px(style.specimen.padding);
+    let inset = px((padding.0 - 1.0).max(0.0));
+    let scale = style.scale;
+    let field_fill = if style.dark {
+        style.color(style.palette.input).opacity(0.3)
+    } else {
+        AdaptiveColor::TRANSPARENT.light
+    };
+    let field_label = |label| {
+        text(label)
+            .text_size(px(14.0 * scale))
+            .line_height(px(14.0 * scale))
+            .font_weight(FontWeight::MEDIUM)
+    };
     let choice_trigger = SelectTrigger::new(SelectValue::new("Preferred Currency")).surface(
         view()
             .h(px(style.specimen.button_height))
             .w_full()
-            .px_2()
+            .pl(px(10.0))
+            .pr_2()
             .gap_2()
             .flex_row()
             .items_center()
@@ -396,54 +410,69 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
             .rounded(radius)
             .border(px(1.0))
             .border_color(field_border)
-            .bg(panel)
+            .bg(field_fill)
             .text_color(foreground)
-            .child(text(move || selected_currency().label).text_sm().truncate())
             .child(
-                text("⌄")
-                    .text_sm()
-                    .text_color(muted)
-                    .accessibility_elements_hidden(true),
+                text(move || selected_currency().label)
+                    .text_size(px(14.0 * scale))
+                    .line_height(px(20.0 * scale))
+                    .truncate(),
+            )
+            .child(
+                canvas(
+                    Painter::new()
+                        .stroke_style(muted)
+                        .line_width(1.4)
+                        .line_cap(LineCap::Round)
+                        .stroke_svg("M4.5 6.5 8 10l3.5-3.5"),
+                )
+                .size(px(16.0))
+                .flex_shrink_0()
+                .accessibility_elements_hidden(true),
             ),
     );
     style
         .card("create-payout-card")
         .child(
             view()
-                .p(px(style.specimen.padding))
+                .px(inset)
+                .pt(inset)
+                .pb(padding)
                 .flex_row()
                 .items_start()
-                .gap_2()
+                .gap_1()
                 .child(
                     view()
                         .flex_1()
                         .min_w(px(0.0))
                         .gap(px(4.0))
-                        .child(style.title("Payout Threshold"))
+                        .child(style.title("Payout Threshold").line_height(px(22.0 * scale)))
                         .child(style.muted(
                             "Set the minimum balance required before a payout is triggered.",
-                        )),
+                        ).line_height(px(20.0 * scale))),
                 )
                 .child(
                     view()
-                        .size(px(26.0))
-                        .rounded(style.button_radius)
+                        .size(px(28.0))
+                        .flex_shrink_0()
+                        .rounded(px((radius.0 - 2.0).max(0.0)))
                         .bg(style.color(style.palette.muted))
                         .items_center()
                         .justify_center()
                         .accessibility_elements_hidden(true)
-                        .child(text("×").text_base()),
+                        .child(canvas(Painter::new().stroke_style(foreground).line_width(1.4)
+                            .line_cap(LineCap::Round).stroke_svg("M4 4l8 8m0-8-8 8")).size(px(16.0))),
                 ),
         )
         .child(
             view()
-                .px(px(style.specimen.padding))
-                .pb(px(style.specimen.padding))
-                .gap(px(17.0))
+                .px(inset)
+                .pb(padding)
+                .gap(px(20.0))
                 .child(
                     view()
-                        .gap_1()
-                        .child(text("Preferred Currency").text_sm())
+                        .gap_2()
+                        .child(field_label("Preferred Currency"))
                         .child(
                             Select::new("Preferred Currency", choice_trigger, choices)
                                 .value(currency),
@@ -451,14 +480,13 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                 )
                 .child(
                     view()
-                        .gap_1()
                         .child(
                             view()
                                 .flex_row()
-                                .items_end()
+                                .items_baseline()
                                 .justify_between()
                                 .gap_2()
-                                .child(text("Minimum Payout Amount").text_sm())
+                                .child(field_label("Minimum Payout Amount"))
                                 .child(
                                     text(move || {
                                         let currency = selected_currency();
@@ -468,7 +496,8 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                             currency.amount(amount.get()[0])
                                         )
                                     })
-                                    .text_2xl()
+                                    .text_size(px(24.0 * scale))
+                                    .line_height(px(32.0 * scale))
                                     .tabular_nums()
                                     .font_weight(FontWeight::SEMIBOLD),
                                 ),
@@ -481,28 +510,33 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                 .large_step(500.0)
                                 .labels(["Minimum Payout Amount"])
                                 .surface()
+                                .mt(px(-4.0))
                                 .h(px(20.0)),
                         )
                         .child(
                             view()
                                 .flex_row()
                                 .justify_between()
+                                .pt(px(2.0))
                                 .child(
                                     text(move || format!("{}50 (MIN)", selected_currency().symbol))
-                                        .text_sm()
+                                        .text_size(px(14.0 * scale))
+                                        .line_height(px(21.0 * scale))
                                         .text_color(muted),
                                 )
                                 .child(
                                     text(move || {
                                         format!("{}10,000 (MAX)", selected_currency().symbol)
                                     })
-                                    .text_sm()
+                                    .text_size(px(14.0 * scale))
+                                    .line_height(px(21.0 * scale))
+                                    .pt(px(2.0))
                                     .text_color(muted),
                                 ),
                         ),
                 )
                 .child(
-                    view().gap_1().child(text("Notes").text_sm()).child(
+                    view().gap_2().child(field_label("Notes")).child(
                         input()
                             .multiline(true)
                             .label("Notes")
@@ -514,12 +548,12 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                             .h(px(100.0))
                             .px(px(10.0))
                             .py_2()
-                            .text_sm()
-                            .line_height(px(20.0))
+                            .text_size(px(14.0 * scale))
+                            .line_height(px(20.0 * scale))
                             .rounded(radius)
                             .border(px(1.0))
                             .border_color(field_border)
-                            .bg(panel)
+                            .bg(field_fill)
                             .text_color(foreground)
                             .placeholder_color(muted)
                             .direction(style.direction)
@@ -535,6 +569,9 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
         .child(
             style
                 .footer()
+                .px(inset)
+                .pb(inset)
+                .bg(style.color(style.palette.muted).opacity(0.5))
                 .gap_2()
                 .child(
                     style
@@ -920,6 +957,9 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     style.card("create-distribute-card")
         .items_center()
         .p(px(style.specimen.padding + 15.0))
+        .when(!dashboard_desktop(), |card| {
+            card.pb(px(style.specimen.padding + 14.0))
+        })
         .child(
             view()
                 .size(px(32.0))

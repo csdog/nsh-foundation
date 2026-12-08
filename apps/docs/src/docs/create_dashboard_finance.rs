@@ -7,12 +7,12 @@ use components::{
     checkbox::{Checkbox, CheckboxState},
     input::input,
     progress::{Progress, ProgressIndicator, ProgressTrack},
-    radio_group::{RadioGroup, RadioGroupItem},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     slider::Slider,
     spinner::Spinner,
     switch::Switch,
 };
+use nsh_base::{menu, menu_item, radio, radio_group};
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
     LiveRegion, SvgPaint,
@@ -183,16 +183,6 @@ impl Finance<'_, '_> {
             .w_full()
             .h(px(1.0))
             .bg(self.0.color(self.0.palette.border))
-    }
-
-    fn glyph(&self, glyph: &'static str) -> View {
-        self.tile()
-            .size(px(28.0))
-            .flex_shrink_0()
-            .justify_center()
-            .items_center()
-            .accessibility_elements_hidden(true)
-            .child(text(glyph).text_sm())
     }
 
     fn line_icon(path: &str, size: f32) -> CanvasView {
@@ -1119,61 +1109,142 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn payments(&self) -> View {
-        let active = signal(0usize);
-        let values = [
+        let style = self.0;
+        let active = signal("");
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let text_size = px(style.specimen.body_size * scale);
+        let line = px(20.0 * scale);
+        let fill = style.color(style.palette.muted).opacity(0.5);
+        let muted = style.color(style.palette.muted_foreground);
+        let ring = style.color(style.palette.ring);
+        let navigation = style.menu;
+        let rows = [
             (
                 "Change transfer limit",
-                "Set a daily or per-transfer limit.",
-                "⇄",
+                "Adjust how much you can send from your balance.",
+                "M3 17a9 9 0 1 1 18 0M12 15l4-5",
             ),
             (
                 "Scheduled transfers",
                 "Set up a transfer to send at a later date.",
-                "▦",
+                "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M16 3v4M8 3v4M3 10h18",
             ),
-            ("Direct Debits", "Set up and manage regular payments.", "▤"),
             (
-                "Manage payment accounts",
-                "Add or remove payment methods.",
-                "▱",
+                "Direct Debits",
+                "Set up and manage regular payments.",
+                "m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14-1v3a2 2 0 0 1-2 2H3",
+            ),
+            (
+                "Recurring card payments",
+                "Manage your repeated card transactions.",
+                "M20 7a8 8 0 0 0-13-1L4 9m16-6v4h-4M4 17a8 8 0 0 0 13 1l3-3M4 21v-4h4",
             ),
         ];
+        let breadcrumb_separator = || Self::line_icon("m9 18 6-6-6-6", 14.0).text_color(muted);
         self.shell("create-payments-card", 431.0, 473.0)
-            .gap_3()
+            .px(inset)
+            .pt(inset)
+            .pb(inset)
+            .gap(padding)
             .child(
                 view()
-                    .px_4()
-                    .pt_4()
                     .flex_row()
-                    .gap_2()
-                    .child(self.0.muted("Home / Payments and transfers")),
-            )
-            .child(
-                self.body().children(values.into_iter().enumerate().map(
-                    |(i, (title, hint, icon))| {
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(
                         view()
-                            .flex_row()
-                            .gap_2()
-                            .items_center()
-                            .p_2()
-                            .rounded(self.0.button_radius)
-                            .border(px(1.0))
-                            .border_color(self.0.color(self.0.palette.border))
-                            .child(self.glyph(icon))
-                            .child(self.description(title, hint).flex_1())
-                            .child(
-                                Button::new("›")
-                                    .accessibility_label(title)
-                                    .size(ButtonSize::IconSmall)
+                            .role(AccessibilityRole::Button)
+                            .label("Home")
+                            .focusable(true)
+                            .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                            .on_press(move || active.set("Home"))
+                            .child(style.muted("Home").line_height(line)),
+                    )
+                    .child(breadcrumb_separator())
+                    .child(
+                        menu()
+                            .direction(style.direction)
+                            .align(Align::Start)
+                            .offset(px(4.0))
+                            .margin(px(8.0))
+                            .popup_class(navigation.popup_class())
+                            .popup_starting_class("opacity-0")
+                            .popup_ending_class("opacity-0")
+                            .trigger(
+                                Button::new("Account options")
+                                    .accessibility_label("Account options")
                                     .variant(ButtonVariant::Ghost)
-                                    .on_press(move || active.set(i + 1)),
+                                    .size(ButtonSize::IconSmall)
+                                    .style_with(|s| s.size(px(28.0)))
+                                    .icon_start(
+                                        Self::line_icon("M5 12h.01m7 0h.01m7 0h.01", 16.0)
+                                            .text_color(muted),
+                                    )
+                                    .surface(),
                             )
-                    },
-                )),
+                            .children(["Profile", "Statements", "Documents"].map(|item| {
+                                menu_item()
+                                    .accessibility_label(item)
+                                    .min_h(px(32.0))
+                                    .px_2()
+                                    .rounded(px(8.0))
+                                    .text_color(navigation.foreground)
+                                    .focus(move |s| {
+                                        s.bg(navigation.accent)
+                                            .text_color(navigation.accent_foreground)
+                                    })
+                                    .on_select(move || active.set(item))
+                                    .child(text(item).text_sm())
+                            })),
+                    )
+                    .child(breadcrumb_separator())
+                    .child(text("Payments").text_size(text_size).line_height(line)),
             )
+            .children(rows.into_iter().map(|(title, description, path)| {
+                self.tile()
+                    .role(AccessibilityRole::Button)
+                    .label(title)
+                    .accessibility_description(description)
+                    .focusable(true)
+                    .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                    .on_press(move || active.set(title))
+                    .bg(fill)
+                    .flex_row()
+                    .items_center()
+                    .px(px(13.0))
+                    .pt(px(11.0))
+                    .pb(px(10.25))
+                    .gap(px(10.0))
+                    .child(
+                        view()
+                            .self_start()
+                            .mt(px(2.0))
+                            .child(Self::line_icon(path, 16.0)),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(
+                                text(title)
+                                    .text_size(text_size)
+                                    .line_height(px(19.25 * scale))
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(style.muted(description).line_height(px(21.0 * scale))),
+                    )
+                    .child(Self::line_icon("m9 18 6-6-6-6", 16.0).text_color(muted))
+            }))
             .child(when(
-                move || active.get() != 0,
-                move || text(move || values[active.get() - 1].0).text_xs(),
+                move || !active.get().is_empty(),
+                move || {
+                    text(move || active.get())
+                        .text_xs()
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                },
             ))
     }
 
@@ -1974,52 +2045,182 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn receiving_method(&self) -> View {
-        self.panel(
-            "create-receiving-method-card",
-            (397.25, 473.5),
-            "Receiving Method",
-            "Payout Preferences",
-        )
-        .child(
-            self.body()
-                .gap_2()
-                .flex_1()
-                .justify_between()
-                .child(self.field(
-                    "Account Holder Name",
-                    self.1.account_holder,
-                    "Account holder",
-                ))
-                .child(
-                    view()
+        let style = self.0;
+        let selection = self.1.receiving_method;
+        let closed = signal(false);
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let text_size = px(style.specimen.body_size * scale);
+        let line = px(20.0 * scale);
+        let label = |name| {
+            text(name)
+                .text_size(text_size)
+                .line_height(px(14.0 * scale))
+                .font_weight(FontWeight::MEDIUM)
+        };
+        let radius = style.button_radius;
+        let close_radius = px((radius.0 - 2.0).max(0.0));
+        let primary = style.color(style.palette.primary);
+        let primary_foreground = style.color(style.palette.primary_foreground);
+        let border = style.color(style.palette.border);
+        let input_border = style.color(style.palette.input);
+        let muted = style.color(style.palette.muted);
+        let ring = style.color(style.palette.ring);
+        let transparent = hsla(0.0, 0.0, 0.0, 0.0);
+        let radio_fill = if style.dark {
+            input_border.opacity(0.3)
+        } else {
+            transparent
+        };
+        let side_by_side = dashboard_desktop() && padding.0 < 32.0;
+        let methods = radio_group()
+            .accessibility_label("Receiving Method")
+            .when(side_by_side, |group| group.flex_row())
+            .gap_3()
+            .children(
+                [
+                    ("bank", "Bank Transfer", "SWIFT / IBAN"),
+                    ("paypal", "PayPal", "Instant Payout"),
+                ]
+                .into_iter()
+                .map(|(key, name, detail)| {
+                    let selected = move || selection.with(|value| value.as_deref() == Some(key));
+                    radio()
+                        .accessibility_label(name)
+                        .accessibility_description(detail)
+                        .checked(selected)
+                        .on_change(move |_: &bool| selection.set(Some(key.into())))
+                        .when(side_by_side, |item| item.flex_1())
+                        .min_w(px(0.0))
+                        .min_h(px(64.25))
+                        .flex_row()
+                        .items_start()
                         .gap_2()
+                        .px(px(10.0))
+                        .pt(px(10.0))
+                        .pb(px(7.25))
+                        .rounded(radius)
+                        .border(px(1.0))
+                        .border_color(move || {
+                            if selected() {
+                                primary.opacity(0.3)
+                            } else {
+                                border
+                            }
+                        })
+                        .bg(move || {
+                            if selected() {
+                                primary.opacity(0.05)
+                            } else {
+                                transparent
+                            }
+                        })
+                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
                         .child(
-                            text("Receiving Method")
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM),
+                            view()
+                                .size(px(16.0))
+                                .mt(px(1.0))
+                                .flex_shrink_0()
+                                .rounded_full()
+                                .border(px(1.0))
+                                .border_color(
+                                    move || if selected() { primary } else { input_border },
+                                )
+                                .bg(move || if selected() { primary } else { radio_fill })
+                                .items_center()
+                                .justify_center()
+                                .accessibility_elements_hidden(true)
+                                .child(when(selected, move || {
+                                    view().size(px(8.0)).rounded_full().bg(primary_foreground)
+                                })),
                         )
                         .child(
-                            RadioGroup::new("Receiving Method")
-                                .value(self.1.receiving_method)
-                                .item(
-                                    RadioGroupItem::new("bank", "Bank Transfer")
-                                        .description("SWIFT / IBAN"),
-                                )
-                                .item(
-                                    RadioGroupItem::new("paypal", "PayPal")
-                                        .description("Instant Payout"),
+                            view()
+                                .min_w(px(0.0))
+                                .gap_1()
+                                .child(label(name).line_height(px(19.25 * scale)))
+                                .child(
+                                    style.muted(detail).line_height(px(21.0 * scale)).truncate(),
                                 ),
+                        )
+                }),
+            );
+        self.shell("create-receiving-method-card", 397.25, 473.5)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
+                    .flex_row()
+                    .items_start()
+                    .gap_1()
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(style.muted("Payout Preferences").line_height(line))
+                            .child(
+                                style
+                                    .title("Receiving Method")
+                                    .line_height(px(22.0 * scale)),
+                            ),
+                    )
+                    .child(
+                        Button::new("Close receiving method")
+                            .accessibility_label("Close receiving method")
+                            .size(ButtonSize::IconSmall)
+                            .variant(ButtonVariant::Ghost)
+                            .style_with(move |s| s.size(px(28.0)).rounded(close_radius).bg(muted))
+                            .icon_start(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0))
+                            .on_press(move || closed.set(true)),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .pb(padding)
+                    .gap(px(20.0))
+                    .child(
+                        view().gap_2().child(label("Account Holder Name")).child(
+                            self.outlined_input("Account Holder Name", self.1.account_holder)
+                                .placeholder("Account holder"),
                         ),
-                )
-                .child(self.field("IBAN / Account Number", self.1.iban, "DE89 3704 0044 ...."))
-                .child(
-                    self.0
-                        .button("Save Payout Settings")
-                        .disabled(true)
-                        .surface()
-                        .w_full(),
-                ),
-        )
+                    )
+                    .child(
+                        view()
+                            .gap(px(6.0))
+                            .child(label("Receiving Method").line_height(line))
+                            .child(methods),
+                    )
+                    .child(
+                        view().gap_2().child(label("IBAN / Account Number")).child(
+                            self.outlined_input("IBAN / Account Number", self.1.iban)
+                                .placeholder("DE89 3704 0044 ...."),
+                        ),
+                    ),
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .gap_2()
+                    .bg(muted.opacity(0.5))
+                    .child(
+                        style
+                            .button("Save Payout Settings")
+                            .disabled(true)
+                            .surface()
+                            .w_full(),
+                    )
+                    .child(when(closed, || {
+                        text("This preview keeps payout settings open.")
+                            .text_xs()
+                            .accessibility_live_region(|| LiveRegion::Polite)
+                    })),
+            )
     }
 
     pub(super) fn power_usage(&self) -> View {

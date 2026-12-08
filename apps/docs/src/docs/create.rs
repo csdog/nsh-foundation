@@ -754,10 +754,15 @@ pub(super) fn page() -> View {
                 .style_when(
                     move || config.get().preview == "placeholder",
                     |style| {
+                        let background = AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a));
                         style
+                            .bg(background)
                             .bg_linear_to_b()
-                            .gradient_from(AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a)))
-                            .gradient_to(AdaptiveColor::new(rgb(0xfcfcfc), rgb(0x0f0f0f)))
+                            .gradient_from(background)
+                            .gradient_to(AdaptiveColor::new(
+                                rgb(0xf8f8f8).opacity(0.4),
+                                rgb(0x161616).opacity(0.4),
+                            ))
                     },
                 )
                 .px(move || px(if compact.get() { 16.0 } else { 24.0 }))
