@@ -1976,6 +1976,11 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
     const LEGEND_ORDER: [usize; 4] = [0, 3, 2, 1];
 
     let scale = style.scale;
+    let inline_end = if style.direction == super::LayoutDirection::Rtl {
+        -scale
+    } else {
+        scale
+    };
     let colors = [
         style.palette.chart_1,
         style.palette.chart_2,
@@ -2034,7 +2039,7 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
     let picker = view()
         .relative()
         .flex_shrink_0()
-        .translate_y(px(scale))
+        .translate_x(px(inline_end))
         .child(
             badge()
                 .opacity(0.0)
@@ -2102,7 +2107,7 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
                         .flex_row()
                         .items_center()
                         .justify_center()
-                        .gap(px(12.0 * scale))
+                        .gap(px(16.0 * scale))
                         .h(px(28.0 * scale))
                         .children(LEGEND_ORDER.map(|index| {
                             view()
@@ -3266,6 +3271,11 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
     let ring = style.color(style.palette.ring);
     let selected = signal(None::<(&'static str, &'static str)>);
     let scale = style.scale;
+    let inline_end = if style.direction == super::LayoutDirection::Rtl {
+        -scale
+    } else {
+        scale
+    };
     frame(style, "create-usage-card", 295.25).child(
         body(style)
             .gap_4()
@@ -3326,6 +3336,7 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
                                 .text_size(px(12.0 * scale))
                                 .line_height(px(16.0 * scale))
                                 .whitespace_nowrap()
+                                .translate_x(px(inline_end))
                                 .font_weight(FontWeight::MEDIUM)
                                 .tabular_nums()
                                 .flex_shrink_0(),

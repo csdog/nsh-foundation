@@ -1866,74 +1866,59 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn front_door(&self) -> View {
-        let stripe = self.0.color(self.0.palette.border);
-        let stripes = (0..40).fold(
-            Painter::new()
-                .stroke_style_from_view(SvgPaint::Color(stripe.into()))
-                .line_width(1.0),
-            |painter, line| {
-                let x = line as f32 * 15.6;
-                painter
-                    .begin_path()
-                    .move_to(x, 0.0)
-                    .line_to(x - 230.0, 230.0)
-                    .stroke()
-            },
+        let style = self.0;
+        let stripe = style.color(style.palette.border).to_hex();
+        let stripes = format!(
+            "bg-[repeating-linear-gradient(45deg,transparent_0px,transparent_10px,{stripe}_10px,{stripe}_11px)]"
         );
+        let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
+        let muted = style.color(style.palette.muted_foreground);
         self.shell("create-front-door-card", 290.0, 257.0)
             .child(
                 view()
                     .flex_row()
                     .items_start()
-                    .pr_4()
+                    .pe(px(16.0))
+                    .when(nova_default, |header| header.min_h(px(77.0)))
                     .child(
-                        self.0
-                            .section_header("Front Door", "Smart Lock Pro")
-                            .flex_1(),
+                        style.section_header("Front Door", "Smart Lock Pro").flex_1(),
                     )
                     .child(
                         view()
                             .flex_row()
                             .items_center()
-                            .gap_1()
+                            .gap(px(6.0))
                             .pt_4()
-                            .child(self.0.muted("Locked"))
+                            .child(style.muted("Locked"))
                             .child(
-                                canvas(
-                                    Painter::new()
-                                        .stroke_style_from_view(SvgPaint::CurrentColor)
-                                        .line_width(1.2)
-                                        .stroke_svg("M3 7h10v6H3z M5 7V5a3 3 0 0 1 6 0v2"),
+                                Self::line_icon(
+                                    "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M7 11V7a5 5 0 0 1 10 0v4",
+                                    16.0,
                                 )
-                                .size(px(16.0))
-                                .accessibility_elements_hidden(true),
+                                .text_color(muted),
                             ),
                     ),
             )
             .child(
-                self.body().flex_1().child(
-                    self.tile()
-                        .relative()
-                        .w_full()
-                        .flex_1()
-                        .min_h(px(130.0))
-                        .overflow_hidden()
-                        .child(
-                            canvas(stripes)
-                                .absolute()
-                                .inset_0()
-                                .w_full()
-                                .h_full()
-                                .accessibility_elements_hidden(true),
-                        )
-                        .child(
-                            view()
-                                .absolute()
-                                .top_2()
-                                .right_2()
-                                .child(Badge::new("Live").variant(BadgeVariant::Destructive)),
-                        ),
-                ),
+                self.body()
+                    .when(nova_default, |body| body.px(px(style.specimen.padding - 1.0)))
+                    .flex_1()
+                    .child(
+                        self.tile()
+                            .relative()
+                            .w_full()
+                            .flex_1()
+                            .min_h(px(130.0))
+                            .overflow_hidden()
+                            .app_class(Some(SharedString::from(stripes)))
+                            .child(
+                                view()
+                                    .absolute()
+                                    .top_2()
+                                    .right_2()
+                                    .child(Badge::new("Live").variant(BadgeVariant::Destructive)),
+                            ),
+                    ),
             )
     }
 

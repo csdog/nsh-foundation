@@ -151,9 +151,9 @@ impl ShowcaseStyle<'_> {
     }
 
     fn input_style(&self) -> impl Fn(StyleRefinement) -> StyleRefinement + 'static {
-        let border = self.color(self.palette.border);
+        let border = self.color(self.palette.input);
         let fill = if self.dark {
-            self.color(self.palette.input).opacity(0.30)
+            border.opacity(0.30)
         } else {
             AdaptiveColor::TRANSPARENT.light
         };
@@ -447,9 +447,10 @@ fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
     };
     let sera = style.style_name == "Sera";
     let scale = style.scale;
-    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let nova_default = style.is_nova_at_default_zoom();
+    let outline_border = style.color(style.palette.input);
     let outline_fill = if style.dark {
-        style.color(style.palette.input).opacity(0.3)
+        outline_border.opacity(0.3)
     } else {
         style.color(style.palette.background)
     };
@@ -478,9 +479,13 @@ fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
             .child(when(move || !state.feedback_status.get().is_empty(), move || {
                 text(move || state.feedback_status.get()).text_sm().accessibility_live_region(|| LiveRegion::Polite)
             })))
-        .child(cards::footer(style).style_with(move |footer| footer.bg(footer_fill)).child(DialogTrigger::render(
-            dialog, style.button("Share Feedback", ButtonVariant::Outline)
-                .style_with(move |button| button.bg(outline_fill)).surface().w_full())))
+        .child(cards::footer(style)
+            .when(nova_default, |footer| footer.mt(px(-1.0)).pb(px(17.0)))
+            .child(DialogTrigger::render(
+                dialog, style.button("Share Feedback", ButtonVariant::Outline)
+                    .style_with(move |button| button.bg(outline_fill).border_color(outline_border)
+                        .pb(px(if nova_default { 2.0 } else { 0.0 })))
+                    .surface().w_full())))
         .child(DialogContent::new(dialog, DialogHeader::new(DialogTitle::new("Share Feedback"))
             .description(DialogDescription::new("Let us know how we can improve your experience.")))
             .scrollable(move || {
