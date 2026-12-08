@@ -743,8 +743,16 @@ impl Finance<'_, '_> {
         let ring = style.color(style.palette.ring);
         let muted = style.color(style.palette.muted_foreground);
         let muted_surface = style.color(style.palette.muted);
+        let footer = muted_surface.opacity(0.5);
         let radius = style.button_radius;
         let clear = hsla(0.0, 0.0, 0.0, 0.0);
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let footer_text_inset = px(if nova_default { 2.0 } else { 0.0 });
+        let save_edge = if nova_default {
+            style.color(style.palette.card).blend(footer)
+        } else {
+            clear
+        };
         let fill = if style.dark {
             border.opacity(0.3)
         } else {
@@ -841,7 +849,8 @@ impl Finance<'_, '_> {
         );
         let trigger = view()
             .h(px(style.specimen.button_height))
-            .px(px(10.0))
+            .ps(px(10.0))
+            .pe(px(8.0))
             .items_center()
             .flex_row()
             .gap(px(14.0))
@@ -885,12 +894,7 @@ impl Finance<'_, '_> {
                             .flex_1()
                             .min_w(px(0.0))
                             .gap_1()
-                            .child(
-                                style
-                                    .title("Preferences")
-                                    .line_height(px(22.0 * scale))
-                                    .translate_y(text_baseline),
-                            )
+                            .child(style.title("Preferences").line_height(px(22.0 * scale)))
                             .child(
                                 style
                                     .muted("Manage your account settings and notifications.")
@@ -943,7 +947,7 @@ impl Finance<'_, '_> {
                     .px(inset)
                     .pb(inset)
                     .gap_2()
-                    .bg(muted_surface.opacity(0.5))
+                    .bg(footer)
                     .child(
                         view()
                             .flex_row()
@@ -951,7 +955,10 @@ impl Finance<'_, '_> {
                             .child(
                                 self.outline("Reset")
                                     .style_with(move |s| {
-                                        s.w(px(59.64)).bg(reset_fill).border_color(border)
+                                        s.w(px(59.64))
+                                            .bg(reset_fill)
+                                            .border_color(border)
+                                            .pb(footer_text_inset)
                                     })
                                     .on_press(move || {
                                         selected.set(Some(SharedString::from("USD")));
@@ -963,7 +970,9 @@ impl Finance<'_, '_> {
                             .child(
                                 style
                                     .button("Save Preferences")
-                                    .style_with(|s| s.px(px(10.0)))
+                                    .style_with(move |s| {
+                                        s.px(px(10.0)).pb(footer_text_inset).border_color(save_edge)
+                                    })
                                     .on_press(move || notice.set("Preferences saved")),
                             ),
                     )
@@ -1932,8 +1941,8 @@ impl Finance<'_, '_> {
             .flex_row()
             .items_center()
             .justify_between()
-            .pl(px(10.0))
-            .pr(px(9.0))
+            .ps(px(10.0))
+            .pe(px(9.0))
             .gap_2()
             .border(px(1.0))
             .border_color(border)

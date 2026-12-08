@@ -3243,32 +3243,75 @@ pub(super) fn shortcuts(style: &ShowcaseStyle<'_>) -> View {
         ("Save", "S"),
         ("Toggle Sidebar", "B"),
     ];
+    let scale = style.scale;
+    let key_size = px(20.0 * scale);
+    let key_radius = px((style.button_radius.0 - 4.0).max(0.0));
+    let key_fill = style.color(style.palette.muted);
+    let key_color = style.color(style.palette.muted_foreground);
+    let keycap = |key: &'static str| {
+        view()
+            .min_w(key_size)
+            .min_h(key_size)
+            .px(px(4.0 * scale))
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .rounded(key_radius)
+            .bg(key_fill)
+            .pointer_events(PointerEvents::None)
+            .child(
+                label(style, key)
+                    .text_size(px(12.0 * scale))
+                    .line_height(px(16.0 * scale))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(key_color)
+                    .selectable(false)
+                    .when(key == "⌘", |key| {
+                        key.optional_label(Reactive::Static(Some("Command".into())))
+                    }),
+            )
+    };
     frame(style, "create-shortcuts", 297.0).child(
         body(style)
-            .gap_2()
-            .child(style.heading("Shortcuts", 16.0))
-            .children(rows.into_iter().enumerate().map(|(index, (command, key))| {
+            .p(px(style.specimen.padding * scale))
+            .gap(px(12.0 * scale))
+            .child(
+                style
+                    .heading("Shortcuts", 14.0)
+                    .line_height(px(20.0 * scale)),
+            )
+            .child(
                 view()
-                    .flex_1()
-                    .justify_center()
-                    .gap_2()
-                    .child((index > 0).then(|| line(style)))
-                    .child(
-                        view()
-                            .flex_1()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .child(style.muted(command))
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .gap_1()
-                                    .child(Badge::new("⌘").variant(BadgeVariant::Secondary))
-                                    .child(Badge::new(key).variant(BadgeVariant::Secondary)),
-                            ),
-                    )
-            })),
+                    .gap(px(16.0 * scale))
+                    .children(
+                        rows.into_iter()
+                            .enumerate()
+                            .flat_map(|(index, (command, key))| {
+                                [
+                                    (index > 0).then(|| line(style).h(px(scale))),
+                                    Some(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap(px(8.0 * scale))
+                                            .child(
+                                                style.muted(command).line_height(px(19.25 * scale)),
+                                            )
+                                            .child(
+                                                view()
+                                                    .flex_row()
+                                                    .gap(px(4.0 * scale))
+                                                    .child(keycap("⌘"))
+                                                    .child(keycap(key)),
+                                            ),
+                                    ),
+                                ]
+                                .into_iter()
+                                .flatten()
+                            }),
+                    ),
+            ),
     )
 }
 

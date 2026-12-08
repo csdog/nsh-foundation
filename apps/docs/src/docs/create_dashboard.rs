@@ -1083,6 +1083,8 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let desktop = dashboard_desktop();
     let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
     let ink = style.color(style.palette.foreground);
+    let button_edge = style.color(style.palette.card);
+    let rtl = style.direction == LayoutDirection::Rtl;
     let caption_width = px(293.0 * style.scale);
     // Native Shell's pretty wrapping avoids short last lines. The reference
     // also distributes words across the earlier lines on compact Nova.
@@ -1155,7 +1157,22 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
             dialog,
             style
                 .button("Create Release")
-                .style_with(move |button| button.px(px(if nova_default { 9.0 } else { 10.0 })))
+                .style_with(move |button| {
+                    if !nova_default {
+                        return button.px(px(10.0));
+                    }
+                    // Inset the fill while retaining the full-size trigger.
+                    let button = button
+                        .border_color(button_edge)
+                        .pl(px(if rtl { 8.0 } else { 10.0 }))
+                        .pr(px(if rtl { 10.0 } else { 8.0 }))
+                        .pb(px(2.0));
+                    if desktop {
+                        button
+                    } else {
+                        button.border_t(px(0.0)).border_b(px(2.0))
+                    }
+                })
                 .surface(),
         ))
         .child(when(
