@@ -22,7 +22,7 @@ use nsh_base::{
 };
 use nsh_core::{
     BlendMode, LiveRegion, SvgPaint,
-    canvas::{LineCap, LineJoin},
+    canvas::{CanvasGradient, Composite, LineCap, LineJoin},
     element::{ClipboardWrite, RowAccessor, Rows, pick_files, set_clipboard},
     file_dialog::FileFilter,
     geometry::Axis,
@@ -1456,8 +1456,8 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         .w_full()
         .flex_shrink_0()
         .h(move || px(chart_height()))
-        .pt(px(8.0 * scale))
-        .gap(px(30.0 * scale))
+        .pt(px((if compact { 6.0 } else { 7.0 }) * scale))
+        .gap(px((if compact { 32.0 } else { 31.0 }) * scale))
         .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
         .child(chart)
         .child(
@@ -1554,6 +1554,7 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 
 pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     const INVITE_URL: &str = "https://app.co/invite/x8f2k";
+    const COPY: &str = "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2";
 
     let draft = drafts.invite;
     let message = signal("");
@@ -1701,6 +1702,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                         .flex_1()
                                         .min_w(px(0.0))
                                         .h_full()
+                                        .when(compact, |input| input.pt(px(2.0 * scale)))
                                         .focus_visible(|input| input.ring(px(0.0)))
                                         .style_with(|input| {
                                             input.border(px(0.0)).bg(AdaptiveColor::TRANSPARENT)
@@ -1711,7 +1713,20 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                         .variant(ButtonVariant::Ghost)
                                         .size(ButtonSize::IconExtraSmall)
                                         .style_with(|button| button.rounded(px(7.0)))
-                                        .icon_start(line_icon("M6 5h7v9H6z M3 11V2h7"))
+                                        .icon_start(
+                                            canvas(
+                                                Painter::new()
+                                                    .scale(16.0 / 24.0, 16.0 / 24.0)
+                                                    .stroke_style_from_view(SvgPaint::CurrentColor)
+                                                    .line_width(2.0)
+                                                    .line_cap(LineCap::Round)
+                                                    .line_join(LineJoin::Round)
+                                                    .stroke_svg(COPY),
+                                            )
+                                            .size(px(16.0))
+                                            .text_color(muted)
+                                            .accessibility_elements_hidden(true),
+                                        )
                                         .on_press(move || {
                                             copy_text(INVITE_URL, message, "Invite link copied.");
                                         }),
@@ -3496,13 +3511,20 @@ pub(super) fn anomaly(style: &ShowcaseStyle<'_>) -> View {
     )
 }
 
-fn sample_waveform(width: f32, time: f32, scrolling: bool) -> Painter {
+fn sample_waveform(width: f32, time: f32, scrolling: bool, offset: f32) -> Painter {
     const STEP: f32 = 5.0;
     const BAR_WIDTH: f32 = 3.0;
     const HEIGHT: f32 = 80.0;
     let count = (width / STEP).floor() as usize;
-    let half = (count / 2).max(1) as f32;
-    (0..count).fold(Painter::new(), |painter, index| {
+    if count == 0 {
+        return Painter::new();
+    }
+    let half = if scrolling {
+        count as f32 / 2.0
+    } else {
+        (count / 2).max(1) as f32
+    };
+    let wave = |index: usize| {
         let index = index as f32;
         let position = (index - half) / half;
         let (x, wave) = if scrolling {
@@ -3522,20 +3544,38 @@ fn sample_waveform(width: f32, time: f32, scrolling: bool) -> Painter {
         };
         let value = ((0.2 + wave) * (1.0 - position.abs() * 0.4)).clamp(0.05, 1.0);
         let height = (value * HEIGHT * 0.8).max(4.0);
-        let midpoint = x + BAR_WIDTH / 2.0;
-        let fade = (midpoint.min(width - midpoint) / 24.0).clamp(0.0, 1.0);
+        (x, height, 0.4 + value * 0.6)
+    };
+    let waveform = (0..count).fold(Painter::new(), |painter, index| {
+        let (x, height, opacity) = wave(index);
         painter
             .begin_path()
-            .fill_style(rgb(0x808080).opacity((0.4 + value * 0.6) * fade))
+            .fill_style(rgb(0x808080).opacity(opacity))
             .round_rect(
                 Bounds::new(
-                    Point::new(px(x), px((HEIGHT - height) / 2.0)),
+                    Point::new(px(x + offset), px((HEIGHT - height) / 2.0)),
                     Size::new(px(BAR_WIDTH), px(height)),
                 ),
                 px(1.5),
             )
             .fill()
-    })
+    });
+    let fade = (24.0 / width).min(0.3);
+    let opaque = rgb(0xffffff);
+    let clear = opaque.opacity(0.0);
+    let mask = CanvasGradient::linear(point(px(0.0), px(0.0)), point(px(width), px(0.0)))
+        .add_color_stop(percentage(0.0), opaque)
+        .add_color_stop(percentage(fade), clear)
+        .add_color_stop(percentage(1.0 - fade), clear)
+        .add_color_stop(percentage(1.0), opaque);
+    // The reference fades the painted waveform using its last bar's opacity.
+    waveform
+        .composite(Composite::DestinationOut)
+        .global_alpha(wave(count - 1).2)
+        .fill_style(mask)
+        .fill_rect(px(0.0), px(0.0), px(width), px(HEIGHT))
+        .composite(Composite::SourceOver)
+        .global_alpha(1.0)
 }
 
 pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
@@ -3565,11 +3605,10 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
         })));
     });
     // Use fixed phases of the reference waveform for repeatable preview frames.
-    let phase = if super::super::create_canvas::preview_is_compact() {
-        3.76
-    } else {
-        3.19
-    };
+    let compact = super::super::create_canvas::preview_is_compact();
+    let phase = if compact { 3.76 } else { 3.19 };
+    // Match the fractional canvas origin in the two reference layouts.
+    let offset = if compact { 0.30 } else { 0.25 };
     let primary = style.color(style.palette.primary);
     let primary_text = style.color(style.palette.primary_foreground);
     let card = style.color(style.palette.card);
@@ -3669,7 +3708,7 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
                             move || {
                                 canvas(move || {
                                     let phase = phase + elapsed.get() + if listening.get() { 1.7 } else { 0.0 };
-                                    sample_waveform(width.get(), phase, scrolling.get())
+                                    sample_waveform(width.get(), phase, scrolling.get(), offset)
                                 })
                                 .w_full()
                                 .h(px(80.0))

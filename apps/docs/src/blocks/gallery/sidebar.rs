@@ -1,0 +1,682 @@
+//! Native previews for the New York v4 Sidebar 03 and Sidebar 07 sample layouts.
+
+use components::{
+    button::{Button, ButtonVariant, button},
+    dropdown_menu::{
+        DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+        dropdown_menu_label, dropdown_menu_separator,
+    },
+};
+use nsh_core::{
+    AccessibilityCurrent,
+    element::{ImageSrc, LayoutDirection, StyleRefinement, reactive::Owner},
+    keyboard::KeyCapture,
+    keymap::Keystroke,
+    prelude::*,
+};
+
+use super::{GEIST, background, border, foreground, muted, surface_width};
+use crate::examples::toggle_examples::icon;
+
+const TOGGLE: &str = "M3 2.7h10c.8 0 1.3.5 1.3 1.3v8c0 .8-.5 1.3-1.3 1.3H3c-.8 0-1.3-.5-1.3-1.3V4c0-.8.5-1.3 1.3-1.3Zm3 0v10.6";
+const LOGO: &str =
+    "M6.2 5 7 3h2l.8 2M4 5h8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z";
+const WAVE: &str = "M1.5 8h2l1.5-4.5L8 13l2.5-10L12 8h2.5";
+const COMMAND: &str = "M5.5 5.5H4a1.5 1.5 0 1 1 1.5-1.5V12a1.5 1.5 0 1 1-1.5-1.5h8a1.5 1.5 0 1 1-1.5 1.5V4A1.5 1.5 0 1 1 12 5.5Z";
+const CHEVRON: &str = "M6.5 4.5 10 8l-3.5 3.5";
+const CHEVRON_DOWN: &str = "M4.5 6.5 8 10l3.5-3.5";
+const CHEVRONS: &str = "m5 6 3-3 3 3m-6 4 3 3 3-3";
+const TERMINAL: &str = "M3.3 2.7h9.4c.9 0 1.3.4 1.3 1.3v8c0 .9-.4 1.3-1.3 1.3H3.3c-.9 0-1.3-.4-1.3-1.3V4c0-.9.4-1.3 1.3-1.3ZM5 5.5 7.2 8 5 10.5m4 0h2";
+const BOT: &str = "M8 4V2m-1 0h1M4 5h8l1 1v6H3V6l1-1ZM1.5 8.7H3m10 0h1.5m-8.7-.2v1m4.4-1v1";
+const BOOK: &str =
+    "M8 5c-2-2-4.5-2-6-1.5v8.5c2.3-.4 4.3-.2 6 1V5Zm0 0c2-2 4.5-2 6-1.5v8.5c-2.3-.4-4.3-.2-6 1";
+const SETTINGS: &str = "M2 5h5m3 0h4M2 11h8m2 0h2M7 3v4m5 2v4";
+const FRAME: &str = "M3.5 1.5v13m9-13v13m-11-11h13m-13 9h13";
+const PIE: &str = "M9 1.8v5h5A5.4 5.4 0 0 0 9 1.8Zm-2.1 2A5.5 5.5 0 1 0 12.5 9H7V3.8Z";
+const MAP: &str = "m2 4 4-1.5 4 1.5 4-1.5v9l-4 1.5-4-1.5L2 13V4Zm4-1.5v9m4-7.5v9";
+const MORE: &str = "M3.5 8h.2m4.2 0h.2m4.2 0h.2";
+
+const DOCS: &[(&str, &[&str])] = &[
+    ("Getting Started", &["Installation", "Project Structure"]),
+    (
+        "Build Your Application",
+        &[
+            "Routing",
+            "Data Fetching",
+            "Rendering",
+            "Caching",
+            "Styling",
+            "Optimizing",
+            "Configuring",
+            "Testing",
+            "Authentication",
+            "Deploying",
+            "Upgrading",
+            "Examples",
+        ],
+    ),
+    (
+        "API Reference",
+        &[
+            "Components",
+            "File Conventions",
+            "Functions",
+            "next.config.js Options",
+            "CLI",
+            "Edge Runtime",
+        ],
+    ),
+    (
+        "Architecture",
+        &[
+            "Accessibility",
+            "Fast Refresh",
+            "Next.js Compiler",
+            "Supported Browsers",
+            "Turbopack",
+        ],
+    ),
+    ("Community", &["Contribution Guide"]),
+];
+const PLATFORM: [(&str, &str, &[&str]); 4] = [
+    ("Playground", TERMINAL, &["History", "Starred", "Settings"]),
+    ("Models", BOT, &["Genesis", "Explorer", "Quantum"]),
+    (
+        "Documentation",
+        BOOK,
+        &["Introduction", "Get Started", "Tutorials", "Changelog"],
+    ),
+    (
+        "Settings",
+        SETTINGS,
+        &["General", "Team", "Billing", "Limits"],
+    ),
+];
+const PROJECTS: [(&str, &str); 3] = [
+    ("Design Engineering", FRAME),
+    ("Sales & Marketing", PIE),
+    ("Travel", MAP),
+];
+const TEAMS: [(&str, &str, &str); 3] = [
+    ("Acme Inc", "Enterprise", LOGO),
+    ("Acme Corp.", "Startup", WAVE),
+    ("Evil Corp.", "Free", COMMAND),
+];
+
+fn sidebar_fill() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717))
+}
+
+fn highlight() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0xf2f2f2), rgb(0x262626))
+}
+
+fn text_line(label: impl IntoReactive<SharedString>) -> Text {
+    text(label)
+        .font_family(GEIST)
+        .text_sm()
+        .line_height(px(20.0))
+        .truncate()
+}
+
+fn nav_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .w_full()
+        .h(px(32.0))
+        .min_w(px(0.0))
+        .border(px(0.0))
+        .px_2()
+        .gap_2()
+        .rounded(px(6.0))
+        .justify_start()
+        .text_color(foreground())
+}
+
+fn nav_button() -> Button {
+    button().variant(ButtonVariant::Ghost).style_with(nav_style)
+}
+
+fn mark(path: &'static str) -> CanvasView {
+    icon(path, false)
+        .flex_shrink_0()
+        .accessibility_elements_hidden(true)
+}
+
+fn badge(path: &'static str) -> View {
+    view()
+        .size(px(32.0))
+        .flex_shrink_0()
+        .rounded(px(8.0))
+        .items_center()
+        .justify_center()
+        .bg(foreground())
+        .text_color(background())
+        .child(mark(path))
+}
+
+fn identity(name: &'static str, subtitle: &'static str) -> View {
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .child(
+            text_line(name)
+                .font_weight(FontWeight::MEDIUM)
+                .line_height(px(17.5)),
+        )
+        .child(text_line(subtitle).text_xs().line_height(px(16.0)))
+}
+
+#[derive(Clone, Copy)]
+struct SidebarPreview {
+    compact_open: Signal<bool>,
+    parent: Signal<&'static str>,
+    current: Signal<&'static str>,
+    desktop_open: Signal<bool>,
+    expanded: Signal<[bool; 4]>,
+    team: Signal<usize>,
+    trigger: ElementRef,
+    close: ElementRef,
+    owner: Owner,
+}
+
+impl SidebarPreview {
+    fn focus(self, reference: ElementRef) {
+        self.owner.run(|| {
+            spawn(async move {
+                next_frame().await;
+                reference.focus();
+            });
+        });
+    }
+
+    fn close_compact(self) {
+        self.compact_open.set(false);
+        self.focus(self.trigger);
+    }
+
+    fn select(self, parent: &'static str, current: &'static str) {
+        self.parent.set(parent);
+        self.current.set(current);
+        if self.compact_open.get_untracked() {
+            self.close_compact();
+        }
+    }
+}
+
+fn leaf(state: SidebarPreview, parent: &'static str, title: &'static str) -> View {
+    let active = move || state.parent.get() == parent && state.current.get() == title;
+    nav_button()
+        .accessibility_label(title)
+        .style_with(|style| style.h(px(28.0)))
+        .child(text_line(title))
+        .on_press(move || state.select(parent, title))
+        .style_when(active, |style| style.bg(highlight()))
+        .accessibility_state(move || AccessibilityState {
+            current: active().then_some(AccessibilityCurrent::Page),
+            ..Default::default()
+        })
+}
+
+fn sublist() -> View {
+    view()
+        .ml(px(14.0))
+        .mr(px(16.0))
+        .px(px(10.0))
+        .py(px(2.0))
+        .gap_1()
+        .border_l(px(1.0))
+        .border_color(border())
+}
+
+fn docs_sections(state: SidebarPreview) -> View {
+    view()
+        .p_2()
+        .gap_1()
+        .children(DOCS.iter().map(move |&(title, pages)| {
+            view()
+                .child(
+                    view()
+                        .h(px(32.0))
+                        .justify_center()
+                        .px_2()
+                        .child(text_line(title).font_weight(FontWeight::MEDIUM)),
+                )
+                .child(sublist().children(pages.iter().map(move |&page| leaf(state, title, page))))
+        }))
+}
+
+fn group_label(label: &'static str) -> View {
+    view().h(px(32.0)).justify_center().px_2().child(
+        text_line(label)
+            .text_xs()
+            .line_height(px(16.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(muted()),
+    )
+}
+
+fn platform(state: SidebarPreview, icons_only: bool) -> View {
+    view()
+        .p_2()
+        .child((!icons_only).then(|| group_label("Platform")))
+        .child(
+            view()
+                .gap_1()
+                .children(PLATFORM.into_iter().enumerate().map(
+                    move |(index, (title, path, pages))| {
+                        let expanded =
+                            move || !icons_only && state.expanded.with(|groups| groups[index]);
+                        let heading = nav_button().accessibility_label(title).child(mark(path));
+                        let heading = if icons_only {
+                            heading
+                        } else {
+                            heading
+                                .child(text_line(title).flex_1())
+                                .child(dynamic(move || {
+                                    mark(if expanded() { CHEVRON_DOWN } else { CHEVRON })
+                                }))
+                        };
+                        let heading = heading
+                            .on_press(move || {
+                                if icons_only {
+                                    state.expanded.update(|groups| groups[index] = true);
+                                    state.desktop_open.set(true);
+                                    state.focus(state.trigger);
+                                } else {
+                                    state
+                                        .expanded
+                                        .update(|groups| groups[index] = !groups[index]);
+                                }
+                            })
+                            .accessibility_state(move || AccessibilityState {
+                                expanded: Some(expanded()),
+                                ..Default::default()
+                            });
+                        view().child(heading).child(when(expanded, move || {
+                            sublist()
+                                .children(pages.iter().map(move |&page| leaf(state, title, page)))
+                        }))
+                    },
+                )),
+        )
+}
+
+fn project_rows(state: SidebarPreview) -> View {
+    view().p_2().child(group_label("Projects")).child(
+        view()
+            .gap_1()
+            .children(PROJECTS.into_iter().map(move |(title, path)| {
+                nav_button()
+                    .accessibility_label(title)
+                    .child(mark(path))
+                    .child(text_line(title))
+                    .on_press(move || state.select("Projects", title))
+                    .style_when(
+                        move || state.parent.get() == "Projects" && state.current.get() == title,
+                        |style| style.bg(highlight()),
+                    )
+            }))
+            .child(
+                view()
+                    .h(px(32.0))
+                    .px_2()
+                    .gap_2()
+                    .flex_row()
+                    .items_center()
+                    .text_color(muted())
+                    .child(mark(MORE))
+                    .child(text_line("More")),
+            ),
+    )
+}
+
+fn team_menu(state: SidebarPreview, icons_only: bool, compact: bool) -> DropdownMenu {
+    let trigger = nav_button()
+        .accessibility_label("Switch team")
+        .style_with(move |style| {
+            if icons_only {
+                style.h(px(32.0)).px(px(0.0))
+            } else {
+                style.h(px(48.0))
+            }
+        })
+        .child(dynamic(move || badge(TEAMS[state.team.get()].2)));
+    let trigger = if icons_only {
+        trigger
+    } else {
+        trigger
+            .child(dynamic(move || {
+                let (name, plan, _) = TEAMS[state.team.get()];
+                identity(name, plan)
+            }))
+            .child(mark(CHEVRONS))
+    };
+    DropdownMenu::new(
+        DropdownMenuTrigger::render(trigger.surface()),
+        DropdownMenuContent::new()
+            .width(224)
+            .placement(if compact {
+                Placement::Bottom
+            } else {
+                Placement::Right
+            })
+            .child(dropdown_menu_label("Teams", LayoutDirection::Ltr))
+            .children(
+                TEAMS
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(index, (name, _, _))| {
+                        DropdownMenuItem::new(name).on_select(move || state.team.set(index))
+                    }),
+            ),
+    )
+}
+
+fn account_menu(state: SidebarPreview, icons_only: bool, compact: bool) -> DropdownMenu {
+    let trigger = nav_button()
+        .accessibility_label("shadcn account menu")
+        .style_with(move |style| {
+            if icons_only {
+                style.h(px(32.0)).px(px(0.0))
+            } else {
+                style.h(px(48.0))
+            }
+        })
+        .child(
+            image(ImageSrc::from("asset:/@docs/avatar-shadcn.jpg"))
+                .size(px(32.0))
+                .rounded(px(8.0))
+                .flex_shrink_0()
+                .accessibility_elements_hidden(true),
+        );
+    let trigger = if icons_only {
+        trigger
+    } else {
+        trigger
+            .child(identity("shadcn", "m@example.com"))
+            .child(mark(CHEVRONS))
+    };
+    let action =
+        move |title| DropdownMenuItem::new(title).on_select(move || state.select("Account", title));
+    DropdownMenu::new(
+        DropdownMenuTrigger::render(trigger.surface()),
+        DropdownMenuContent::new()
+            .width(224)
+            .align(Align::End)
+            .placement(if compact {
+                Placement::Bottom
+            } else {
+                Placement::Right
+            })
+            .child(dropdown_menu_label(
+                "shadcn · m@example.com",
+                LayoutDirection::Ltr,
+            ))
+            .child(dropdown_menu_separator())
+            .child(action("Upgrade to Pro"))
+            .child(dropdown_menu_separator())
+            .child(action("Account"))
+            .child(action("Billing"))
+            .child(action("Notifications"))
+            .child(dropdown_menu_separator())
+            .child(action("Log out")),
+    )
+}
+
+fn navigation(state: SidebarPreview, workspace: bool, icons_only: bool, compact: bool) -> View {
+    let panel = view()
+        .role(AccessibilityRole::Navigation)
+        .label(if workspace {
+            "Workspace sidebar"
+        } else {
+            "Documentation sidebar"
+        })
+        .test_id("blocks-sidebar-navigation")
+        .w(px(if icons_only { 48.0 } else { 256.0 }))
+        .h_full()
+        .flex_shrink_0()
+        .min_h(px(0.0))
+        .border_r(px(1.0))
+        .border_color(border())
+        .bg(sidebar_fill())
+        .when(compact, |panel| {
+            panel.capture_keys(KeyCapture::keys(Keystroke::parse("escape", os())))
+        })
+        .on_key_down(move |event: &KeyEvent| {
+            if compact && event.key.as_ref() == "Escape" {
+                state.close_compact();
+            }
+        })
+        .child(compact.then(|| {
+            nav_button()
+                .accessibility_label("Close sidebar")
+                .child(text_line("Close sidebar"))
+                .on_press(move || state.close_compact())
+                .element_ref(&state.close)
+        }));
+    if workspace {
+        panel
+            .child(view().p_2().child(team_menu(state, icons_only, compact)))
+            .child(
+                scroll().w_full().flex_1().min_h(px(0.0)).child(
+                    view()
+                        .child(platform(state, icons_only))
+                        .child((!icons_only).then(|| project_rows(state))),
+                ),
+            )
+            .child(view().p_2().child(account_menu(state, icons_only, compact)))
+    } else {
+        panel
+            .child(
+                view().p_2().child(
+                    view()
+                        .h(px(48.0))
+                        .px_2()
+                        .gap_2()
+                        .flex_row()
+                        .items_center()
+                        .child(badge(LOGO))
+                        .child(identity("Documentation", "v1.0.0")),
+                ),
+            )
+            .child(
+                scroll()
+                    .w_full()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(docs_sections(state)),
+            )
+    }
+}
+
+fn placeholder_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .rounded(px(12.0))
+        .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x181818)))
+}
+
+pub(super) fn preview(workspace: bool, size: Signal<Option<f32>>) -> View {
+    let state = SidebarPreview {
+        compact_open: signal(false),
+        parent: signal("Build Your Application"),
+        current: signal("Data Fetching"),
+        desktop_open: signal(true),
+        expanded: signal([true, false, false, false]),
+        team: signal(0),
+        trigger: element_ref(),
+        close: element_ref(),
+        owner: Owner::current(),
+    };
+    let width = move || size.get().unwrap_or(surface_width()).min(surface_width());
+    let compact = move || width() < 768.0;
+    effect(move || {
+        if !compact() {
+            state.compact_open.set(false);
+        }
+    });
+    let sheet_open = move || compact() && state.compact_open.get();
+    let icons_only = move || workspace && !state.desktop_open.get();
+    let desktop_tiles_height = move || {
+        let navigation_width = if icons_only() {
+            48.0
+        } else if state.desktop_open.get() {
+            256.0
+        } else {
+            0.0
+        };
+        // Subtract the content padding and the two gaps before sizing the tiles.
+        px((width() - navigation_width - 64.0).max(0.0) * 3.0 / 16.0)
+    };
+    let visible = move || {
+        if compact() {
+            sheet_open()
+        } else {
+            state.desktop_open.get()
+        }
+    };
+    let press = move || {
+        if compact() {
+            if sheet_open() {
+                state.close_compact();
+            } else {
+                state.compact_open.set(true);
+                state.focus(state.close);
+            }
+        } else {
+            state.desktop_open.update(|open| *open = !*open);
+        }
+    };
+
+    view()
+        .test_id("blocks-native-sidebar")
+        .relative()
+        .size_full()
+        .flex_row()
+        .min_h(px(0.0))
+        .bg(background())
+        .text_color(foreground())
+        .font_family(GEIST)
+        .child(when(
+            move || !compact() && (workspace || state.desktop_open.get()),
+            move || dynamic(move || navigation(state, workspace, icons_only(), false)),
+        ))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .accessibility_elements_hidden(sheet_open)
+                .child(
+                    view()
+                        .test_id("blocks-sidebar-header")
+                        .h(move || {
+                            px(if !compact() && icons_only() {
+                                48.0
+                            } else {
+                                64.0
+                            })
+                        })
+                        .flex_shrink_0()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .when(!workspace, |style| {
+                            style.border_b(px(1.0)).border_color(border())
+                        })
+                        .child(
+                            nav_button()
+                                .accessibility_label("Toggle sidebar")
+                                .style_with(|style| style.size(px(28.0)).px_0().justify_center())
+                                .child(mark(TOGGLE))
+                                .on_press(press)
+                                .element_ref(&state.trigger)
+                                .focusable(move || !sheet_open())
+                                .accessibility_state(move || AccessibilityState {
+                                    expanded: Some(visible()),
+                                    ..Default::default()
+                                }),
+                        )
+                        .child(view().w(px(1.0)).h(px(16.0)).mr_2().bg(border()))
+                        .child(when(
+                            move || !compact(),
+                            move || {
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w(px(0.0))
+                                    .child(
+                                        text_line(move || state.parent.get()).text_color(muted()),
+                                    )
+                                    .child(mark(CHEVRON).text_color(muted()))
+                            },
+                        ))
+                        .child(
+                            text_line(move || state.current.get())
+                                .test_id("blocks-sidebar-current-page"),
+                        ),
+                )
+                .child(
+                    scroll().w_full().flex_1().min_h(px(0.0)).child(
+                        view()
+                            .test_id("blocks-sidebar-content")
+                            .gap_4()
+                            .px_4()
+                            .pb_4()
+                            .when(!workspace, |content| content.pt_4())
+                            .min_h(move || {
+                                px(if compact() {
+                                    (width() - 32.0).max(0.0) * 27.0 / 16.0
+                                        + if workspace { 908.0 } else { 924.0 }
+                                } else if icons_only() {
+                                    880.0
+                                } else {
+                                    864.0
+                                })
+                            })
+                            .child(
+                                view()
+                                    .gap_4()
+                                    .style_with(move |style| {
+                                        if compact() {
+                                            style
+                                        } else {
+                                            style.flex_row().h(desktop_tiles_height())
+                                        }
+                                    })
+                                    .children((0..3).map(move |_| {
+                                        view()
+                                            .style_with(placeholder_style)
+                                            .style_when(
+                                                move || !compact(),
+                                                |style| style.flex_1().min_w(px(0.0)).h_full(),
+                                            )
+                                            .style_when(compact, |style| {
+                                                style.w_full().aspect_ratio(16.0 / 9.0)
+                                            })
+                                    })),
+                            )
+                            .child(
+                                view()
+                                    .style_with(placeholder_style)
+                                    .flex_1()
+                                    .min_h(move || if compact() { px(844.0) } else { px(1.0) }),
+                            ),
+                    ),
+                ),
+        )
+        .child(when(sheet_open, move || {
+            view()
+                .absolute()
+                .inset_0()
+                .flex_row()
+                .child(navigation(state, workspace, false, true))
+                .child(
+                    view()
+                        .flex_1()
+                        .bg(rgb(0x000000).opacity(0.45))
+                        .on_press(move || state.close_compact()),
+                )
+        }))
+}

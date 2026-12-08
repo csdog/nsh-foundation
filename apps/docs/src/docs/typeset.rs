@@ -9,7 +9,7 @@ use components::{
 };
 use nsh_base::{table, table_body, table_cell, table_head, table_header, table_row, theme};
 use nsh_core::{
-    Checked,
+    AccessibilityState, Checked, WebElement,
     element::{StyleRefinement, app_url, set_clipboard},
     prelude::*,
 };
@@ -314,10 +314,15 @@ fn mobile_controls(settings: Settings, get_code: Dialog, shuffle: impl Fn() + 's
 }
 
 fn inline(runs: &'static Value, typography: Typography) -> Text {
+    inline_with_prefix(runs, typography, None)
+}
+
+fn inline_with_prefix(runs: &'static Value, typography: Typography, prefix: Option<View>) -> Text {
     let mut line = text("")
         .font_family(typography.body)
         .text_size(px(typography.size))
-        .line_height(px(typography.size * typography.leading));
+        .line_height(px(typography.size * typography.leading))
+        .child(prefix);
     let mut space = true;
     for run in runs.as_array().into_iter().flatten() {
         let mut content = String::new();
@@ -378,6 +383,111 @@ fn heading_metrics(tag: &str) -> Option<(f32, f32)> {
     }
 }
 
+fn task_checkbox(item: &'static Value, typography: Typography) -> View {
+    let checked = item["checked"].as_bool().unwrap_or(false);
+    let state = if checked {
+        Checked::True
+    } else {
+        Checked::False
+    };
+    view()
+        .align_text_bottom()
+        .w(px(13.0 + typography.size * 0.75))
+        .h(px(13.0))
+        .child(
+            view()
+                .size(px(13.0))
+                .items_center()
+                .justify_center()
+                .rounded(px(2.0))
+                .border(px(1.0))
+                .border_color(AdaptiveColor::new(rgb(0xc6c6c6), rgb(0x747474)))
+                .bg(if checked {
+                    AdaptiveColor::new(rgb(0xd0d0d0), rgb(0x595959))
+                } else {
+                    AdaptiveColor::new(rgb(0xf4f4f4), rgb(0x303030))
+                })
+                .role(AccessibilityRole::Checkbox)
+                .disabled(true)
+                .label(item["label"].as_str().unwrap_or("Action item"))
+                .accessibility_state(move || AccessibilityState {
+                    checked: Some(state),
+                    disabled: true,
+                    ..Default::default()
+                })
+                .child(checked.then(|| icon("M4 8l3 3 5-6", false).size(px(11.0)))),
+        )
+}
+
+fn list_marker(index: usize, typography: Typography, depth: usize, ordered: bool) -> View {
+    let size = typography.size;
+    let line_height = size * typography.leading;
+    let mark = view().absolute().accessibility_elements_hidden(true);
+    if ordered {
+        return mark.left(px(0.0)).top(px(0.0)).child(
+            text(format!("{}.", index + 1))
+                .font_family(typography.body)
+                .text_size(px(size))
+                .w(px(size * 1.5))
+                .text_right()
+                .line_height(px(line_height))
+                .text_color(|| theme().muted_foreground),
+        );
+    }
+    let diameter = size * 0.35;
+    mark.left(px(size * 0.4))
+        .top(px((line_height - diameter) * 0.5))
+        .size(px(diameter))
+        .when(depth < 2, |mark| mark.rounded_full())
+        .when(depth == 1, |mark| {
+            mark.border(px(1.0))
+                .border_color(|| theme().muted_foreground)
+        })
+        .when(depth != 1, |mark| mark.bg(|| theme().muted_foreground))
+}
+
+fn sample_list(block: &'static Value, typography: Typography, depth: usize) -> View {
+    let ordered = block["tag"] == "ol";
+    let tasks = block["task_list"].as_bool().unwrap_or(false);
+    let row_gap = px(typography.size * 0.5);
+    view()
+        .web_element(if ordered {
+            WebElement::Ol
+        } else {
+            WebElement::Ul
+        })
+        .role(AccessibilityRole::List)
+        .gap(row_gap)
+        .children(
+            block["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .map(move |(index, item)| {
+                    let runs = if item.is_array() { item } else { &item["runs"] };
+                    let line = inline_with_prefix(
+                        runs,
+                        typography,
+                        tasks.then(|| task_checkbox(item, typography)),
+                    );
+                    view()
+                        .web_element(WebElement::Li)
+                        .relative()
+                        .min_w(px(0.0))
+                        .pl(px(typography.size * if tasks { 0.65 } else { 1.9 }))
+                        .gap(row_gap)
+                        .child(text_block(line, typography.size * typography.leading))
+                        .child(
+                            item["nested"]
+                                .is_object()
+                                .then(|| sample_list(&item["nested"], typography, depth + 1)),
+                        )
+                        .child((!tasks).then(|| list_marker(index, typography, depth, ordered)))
+                }),
+        )
+}
+
 fn sample_block(block: &'static Value, typography: Typography, content_width: f32) -> View {
     let tag = block["tag"].as_str().unwrap_or_default();
     let line_height = typography.size * typography.leading;
@@ -393,40 +503,7 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
         );
     }
     match tag {
-        "ul" | "ol" => view().gap(px(typography.size * 0.5)).children(
-            block["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .map(move |(index, item)| {
-                    let margin = signal(px(0.0));
-                    let mark = if tag == "ol" {
-                        format!("{}.", index + 1)
-                    } else {
-                        "•".to_owned()
-                    };
-                    view()
-                        .flex_row()
-                        .items_start()
-                        .mb(move || margin.get())
-                        .gap(px(typography.size * 0.4))
-                        .child(
-                            text(mark)
-                                .font_family(typography.body)
-                                .text_size(px(typography.size))
-                                .w(px(typography.size * 1.5))
-                                .text_right()
-                                .line_height(px(typography.size * typography.leading))
-                                .text_color(|| theme().muted_foreground),
-                        )
-                        .child(view().flex_1().min_w(px(0.0)).child(rhythm_text(
-                            inline(item, typography),
-                            line_height,
-                            margin,
-                        )))
-                }),
-        ),
+        "ul" | "ol" => sample_list(block, typography, 0),
         "pre" => {
             let size = typography.size * 0.875;
             let code = block["plain"].as_str().unwrap_or_default();
@@ -847,7 +924,9 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                     } else {
                                         let previous =
                                             blocks[index - 1]["tag"].as_str().unwrap_or_default();
-                                        let flow = if heading_metrics(previous).is_some() {
+                                        let flow = if heading_metrics(previous).is_some()
+                                            && matches!(tag, "p" | "h1" | "h2" | "h3")
+                                        {
                                             font_ratio
                                         } else {
                                             typo.flow

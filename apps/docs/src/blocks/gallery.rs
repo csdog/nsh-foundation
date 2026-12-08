@@ -1,4 +1,5 @@
 mod dashboard;
+mod sidebar;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant, button as empty_button},
@@ -672,7 +673,7 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
     } else if block.id == "dashboard-01" {
         dashboard::preview(size)
     } else if matches!(block.id, "sidebar-03" | "sidebar-07") {
-        sidebar_preview(block.id == "sidebar-07")
+        sidebar::preview(block.id == "sidebar-07", size)
     } else {
         view().w_full().h_full().child(
             image(move || {
@@ -688,139 +689,6 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
             .label(block.description),
         )
     }
-}
-
-fn sidebar_preview(collapses_to_icons: bool) -> View {
-    let open = signal(true);
-    let group_open = signal(true);
-    let selected = signal("Building Your Application");
-    let group = move || {
-        let mut group = view().gap_1().pl_4();
-        for item in [
-            "Fetching Data",
-            "Rendering",
-            "Caching",
-            "Styling",
-            "Optimizing",
-        ] {
-            group = group.child(sidebar_item(item, selected));
-        }
-        group
-    };
-    let navigation = move || {
-        view()
-            .role(AccessibilityRole::Navigation)
-            .label("Preview sidebar")
-            .h_full()
-            .w(move || px(if open.get() { 255.0 } else { 49.0 }))
-            .flex_shrink_0()
-            .gap_2()
-            .overflow_hidden()
-            .p_2()
-            .border_r(px(1.0))
-            .border_color(border())
-            .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x18181b)))
-            .child(
-                text(move || if open.get() { "Acme Inc." } else { "A" })
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .p_2(),
-            )
-            .child(when(
-                move || open.get(),
-                move || {
-                    view()
-                        .gap_2()
-                        .child(text("Platform").text_xs().text_color(muted()).pl_2())
-                        .child(sidebar_item("Getting Started", selected))
-                        .child(
-                            button("Building Your Application", ButtonVariant::Ghost)
-                                .radius(6.0)
-                                .style_with(|style| style.justify_start())
-                                .on_press(move || {
-                                    selected.set("Building Your Application");
-                                    group_open.update(|open| *open = !*open);
-                                })
-                                .accessibility_state(move || AccessibilityState {
-                                    expanded: Some(group_open.get()),
-                                    ..Default::default()
-                                }),
-                        )
-                        .child(when(move || group_open.get(), group))
-                        .child(sidebar_item("API Reference", selected))
-                        .child(sidebar_item("Architecture", selected))
-                },
-            ))
-    };
-    view()
-        .w_full()
-        .h_full()
-        .flex_row()
-        .bg(background())
-        .child(when(move || open.get() || collapses_to_icons, navigation))
-        .child(
-            view()
-                .min_w(px(0.0))
-                .flex_1()
-                .h_full()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .px_4()
-                        .h(px(64.0))
-                        .child(
-                            button("◫", ButtonVariant::Ghost)
-                                .accessibility_label("Toggle sidebar")
-                                .on_press(move || open.update(|value| *value = !*value))
-                                .accessibility_state(move || AccessibilityState {
-                                    expanded: Some(open.get()),
-                                    ..Default::default()
-                                }),
-                        )
-                        .child(text(move || selected.get()).text_sm().truncate()),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .gap_4()
-                        .p_4()
-                        .child(
-                            view()
-                                .h(px(180.0))
-                                .flex_row()
-                                .gap_4()
-                                .child(view().flex_1().rounded(px(12.0)).bg(secondary()))
-                                .child(view().flex_1().rounded(px(12.0)).bg(secondary()))
-                                .child(view().flex_1().rounded(px(12.0)).bg(secondary())),
-                        )
-                        .child(view().flex_1().rounded(px(12.0)).bg(secondary())),
-                ),
-        )
-}
-
-fn sidebar_item(label: &'static str, selected: Signal<&'static str>) -> View {
-    button(label, ButtonVariant::Ghost)
-        .radius(6.0)
-        .size(ButtonSize::Small)
-        .style_with(move |style| {
-            style.justify_start().bg(move || {
-                if selected.get() == label {
-                    secondary()
-                } else {
-                    AdaptiveColor::TRANSPARENT
-                }
-            })
-        })
-        .on_press(move || selected.set(label))
-        .accessibility_state(move || AccessibilityState {
-            pressed: Some(if selected.get() == label {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            ..Default::default()
-        })
 }
 
 fn auth_preview(block: Block, size: Signal<Option<f32>>) -> View {
