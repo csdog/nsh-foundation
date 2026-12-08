@@ -64,6 +64,8 @@ class Case:
 
     @property
     def component(self):
+        if self.path == "/blocks/relay":
+            return "blocks"
         return self.path.rsplit("/", 1)[1]
 
     @property
@@ -86,7 +88,7 @@ def cases():
         route = next(case for case in components if case.name == name)
         components.append(Case(state, route.path, route.label, route.ready, state, name == "drawer"))
     return sorted(components + [
-        Case("blocks", "/blocks", "", "blocks-chat", full_page=True),
+        Case("blocks", "/blocks/relay", "", "blocks-chat", full_page=True),
         Case("create", "/create", "", "create-scroll", full_page=True),
         Case("installation", "/docs/installation", "", "installation-scroll", full_page=True),
     ], key=lambda case: case.name)
@@ -96,7 +98,7 @@ class LocalGallery(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         candidate = Path(super().translate_path(path))
         html = candidate.with_suffix(".html")
-        return str(html if not candidate.exists() and html.is_file() else candidate)
+        return str(html if not candidate.is_file() and html.is_file() else candidate)
 
     def log_message(self, *_):
         pass

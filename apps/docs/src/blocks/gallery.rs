@@ -1,0 +1,904 @@
+use components::{
+    button::{Button, ButtonSize, ButtonVariant},
+    input::input,
+};
+
+use nsh_core::{
+    AccessibilityCurrent, Checked,
+    element::{ClipboardWrite, ImageSrc, StyleRefinement, set_clipboard},
+    prelude::*,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Category {
+    Featured,
+    Sidebar,
+    Login,
+    Signup,
+}
+
+impl Category {
+    const ALL: [Self; 4] = [Self::Featured, Self::Sidebar, Self::Login, Self::Signup];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Featured => "Featured",
+            Self::Sidebar => "Sidebar",
+            Self::Login => "Login",
+            Self::Signup => "Signup",
+        }
+    }
+
+    fn examples(self) -> &'static [Block] {
+        match self {
+            Self::Featured => &FEATURED,
+            Self::Sidebar => &SIDEBARS,
+            Self::Login => &LOGINS,
+            Self::Signup => &SIGNUPS,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Block {
+    id: &'static str,
+    description: &'static str,
+    upstream: &'static str,
+    registry: &'static str,
+    light_image: &'static str,
+    dark_image: &'static str,
+}
+
+macro_rules! example {
+    ($id:literal, $desc:literal) => {
+        Block {
+            id: $id,
+            description: $desc,
+            upstream: concat!("https://ui.shadcn.com/view/new-york-v4/", $id),
+            registry: concat!("https://ui.shadcn.com/r/", $id, ".json"),
+            light_image: concat!("asset:/@docs/blocks/", $id, "-light.png"),
+            dark_image: concat!("asset:/@docs/blocks/", $id, "-dark.png"),
+        }
+    };
+}
+
+const SIDEBARS: [Block; 16] = [
+    example!(
+        "sidebar-01",
+        "A simple sidebar with navigation grouped by section"
+    ),
+    example!("sidebar-02", "A sidebar with collapsible sections"),
+    example!("sidebar-03", "A sidebar with submenus"),
+    example!("sidebar-04", "A floating sidebar with submenus"),
+    example!("sidebar-05", "A sidebar with collapsible submenus"),
+    example!("sidebar-06", "A sidebar with submenus as dropdowns"),
+    example!("sidebar-07", "A sidebar that collapses to icons"),
+    example!("sidebar-08", "An inset sidebar with secondary navigation"),
+    example!("sidebar-09", "Collapsible nested sidebars"),
+    example!("sidebar-10", "A sidebar in a popover"),
+    example!("sidebar-11", "A sidebar with a collapsible file tree"),
+    example!("sidebar-12", "A sidebar with a calendar"),
+    example!("sidebar-13", "A sidebar in a dialog"),
+    example!("sidebar-14", "A sidebar on the right"),
+    example!("sidebar-15", "A left and right sidebar"),
+    example!("sidebar-16", "A sidebar with a sticky site header"),
+];
+
+const LOGINS: [Block; 5] = [
+    example!("login-01", "A simple login form"),
+    example!("login-02", "A two column login page with a cover image"),
+    example!("login-03", "A login page with a muted background color"),
+    example!("login-04", "A login page with form and image"),
+    example!("login-05", "A simple email-only login page"),
+];
+
+const SIGNUPS: [Block; 5] = [
+    example!("signup-01", "A simple signup form"),
+    example!("signup-02", "A two column signup page with a cover image"),
+    example!("signup-03", "A signup page with a muted background color"),
+    example!("signup-04", "A signup page with form and image"),
+    example!("signup-05", "A simple signup form with social providers"),
+];
+
+const FEATURED: [Block; 5] = [
+    example!(
+        "dashboard-01",
+        "A dashboard with sidebar, charts and data table"
+    ),
+    SIDEBARS[6],
+    SIDEBARS[2],
+    LOGINS[2],
+    LOGINS[3],
+];
+
+fn narrow() -> bool {
+    window().width.0 < 768.0
+}
+
+fn surface_width() -> f32 {
+    (window().width.0 - if narrow() { 48.0 } else { 104.0 }).clamp(0.0, 1336.0)
+}
+
+fn background() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a))
+}
+
+fn foreground() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x0a0a0a), rgb(0xfafafa))
+}
+
+fn muted() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x737373), rgb(0xa3a3a3))
+}
+
+fn secondary() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0xf2f2f2), rgb(0x262626))
+}
+
+fn border() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x292929))
+}
+
+fn button(label: &'static str, variant: ButtonVariant) -> Button {
+    Button::new(label)
+        .variant(variant)
+        .radius(999.0)
+        .style_with(move |style| {
+            let style = style.text_size(px(14.0));
+            match variant {
+                ButtonVariant::Default => style
+                    .bg(AdaptiveColor::new(rgb(0x080808), rgb(0xfafafa)))
+                    .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x080808))),
+                ButtonVariant::Secondary => style.bg(secondary()).text_color(foreground()),
+                _ => style.text_color(foreground()),
+            }
+        })
+}
+
+pub(crate) fn page(
+    category: impl Fn() -> Category + Copy + 'static,
+    select: impl Fn(Category) + Copy + 'static,
+    open_relay: impl Fn() + Copy + 'static,
+    open_docs: impl Fn() + Copy + 'static,
+    toggle_theme: impl Fn() + Copy + 'static,
+    open_create: impl Fn() + Copy + 'static,
+) -> View {
+    let gallery_scroll = element_ref();
+
+    view()
+        .test_id("blocks-gallery")
+        .flex_1()
+        .min_h(px(0.0))
+        .bg(background())
+        .text_color(foreground())
+        .child(header(
+            select,
+            open_relay,
+            open_docs,
+            toggle_theme,
+            open_create,
+        ))
+        .child(
+            scroll()
+                .element_ref(&gallery_scroll)
+                .flex_1()
+                .min_h(px(0.0))
+                .child(
+                    view()
+                        .items_center()
+                        .w_full()
+                        .child(hero(gallery_scroll, open_docs))
+                        .child(
+                            view()
+                                .w(|| px(surface_width()))
+                                .child(category_bar(category, select, gallery_scroll))
+                                .child(dynamic(move || {
+                                    let examples = category().examples();
+                                    let mut cards = view()
+                                        .test_id("blocks-examples")
+                                        .gap(|| px(if narrow() { 44.0 } else { 96.0 }));
+                                    for &block in examples {
+                                        cards = cards.child(example_card(block));
+                                    }
+                                    cards
+                                })),
+                        )
+                        .child(
+                            view()
+                                .py(px(42.0))
+                                .items_center()
+                                .child(when(
+                                    move || category() == Category::Featured,
+                                    move || {
+                                        button("Browse more blocks", ButtonVariant::Secondary)
+                                            .on_press(move || {
+                                                select(Category::Sidebar);
+                                                gallery_scroll
+                                                    .scroll_to(point(px(0.0), px(0.0)), false);
+                                            })
+                                    },
+                                ))
+                                .child(
+                                    button("Relay chat demo", ButtonVariant::Ghost)
+                                        .on_press(open_relay),
+                                ),
+                        ),
+                ),
+        )
+}
+
+fn header(
+    select: impl Fn(Category) + Copy + 'static,
+    open_relay: impl Fn() + Copy + 'static,
+    open_docs: impl Fn() + Copy + 'static,
+    toggle_theme: impl Fn() + Copy + 'static,
+    open_create: impl Fn() + Copy + 'static,
+) -> View {
+    let menu = signal(false);
+
+    view()
+        .flex_shrink_0()
+        .child(
+            view()
+                .h(|| px(if narrow() { 56.0 } else { 64.0 }))
+                .px(|| px(if narrow() { 16.0 } else { 24.0 }))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(when(narrow, move || {
+                    button("Menu", ButtonVariant::Ghost)
+                        .on_press(move || menu.update(|open| *open = !*open))
+                        .accessibility_state(move || AccessibilityState {
+                            expanded: Some(menu.get()),
+                            ..Default::default()
+                        })
+                }))
+                .child(when(
+                    || !narrow(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .child(button("Home", ButtonVariant::Ghost).on_press(open_docs))
+                            .child(button("Docs", ButtonVariant::Ghost).on_press(open_docs))
+                            .child(button("Components", ButtonVariant::Ghost).on_press(open_docs))
+                            .child(
+                                button("Blocks", ButtonVariant::Ghost)
+                                    .on_press(move || select(Category::Featured)),
+                            )
+                            .child(button("Relay", ButtonVariant::Ghost).on_press(open_relay))
+                            .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
+                    },
+                ))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            button("GitHub", ButtonVariant::Ghost)
+                                .href("https://github.com/csdog/nsh-foundation"),
+                        )
+                        .child(
+                            button("◐", ButtonVariant::Ghost)
+                                .accessibility_label("Theme")
+                                .on_press(toggle_theme),
+                        )
+                        .child(button("+ New", ButtonVariant::Default).on_press(open_create)),
+                ),
+        )
+        .child(when(
+            move || narrow() && menu.get(),
+            move || {
+                view()
+                    .role(AccessibilityRole::Navigation)
+                    .label("Documentation")
+                    .px_4()
+                    .pb_3()
+                    .child(button("Components", ButtonVariant::Ghost).on_press(open_docs))
+                    .child(button("Blocks", ButtonVariant::Ghost).on_press(move || {
+                        menu.set(false);
+                        select(Category::Featured);
+                    }))
+                    .child(button("Relay chat demo", ButtonVariant::Ghost).on_press(open_relay))
+                    .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
+            },
+        ))
+}
+
+fn hero(scroll_ref: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
+    view()
+        .test_id("blocks-hero")
+        .items_center()
+        .w_full()
+        .px(px(24.0))
+        .pt(|| px(if narrow() { 32.0 } else { 80.0 }))
+        .pb(|| px(if narrow() { 30.0 } else { 84.0 }))
+        .child(
+            button("Trace, Code Block and AI Elements →", ButtonVariant::Secondary)
+                .size(ButtonSize::ExtraSmall)
+                .style_with(|style| style.h(px(22.0)).text_size(px(12.0)))
+                .on_press(open_docs),
+        )
+        .child(
+            text("Building Blocks for the Web")
+                .mt_2()
+                .max_w(|| px(if narrow() { 290.0 } else { 905.0 }))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_center()
+                .text_size(|| px(if narrow() { 32.0 } else { 48.0 }))
+                .line_height(|| px(if narrow() { 36.0 } else { 58.0 })),
+        )
+        .child(
+            text("Clean, modern building blocks. Copy and paste into your apps. Works with all React frameworks. Open Source. Free forever.")
+                .mt_2()
+                .max_w(px(540.0))
+                .text_center()
+                .text_size(|| px(if narrow() { 16.0 } else { 18.0 }))
+                .line_height(|| px(if narrow() { 24.0 } else { 27.0 })),
+        )
+        .child(
+            view()
+                .mt_5()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(
+                    button("Browse Blocks", ButtonVariant::Default).on_press(move || {
+                        scroll_ref.scroll_to(point(px(0.0), px(if narrow() { 306.0 } else { 384.0 })), !reduce_motion());
+                    }),
+                )
+                .child(button("View Components", ButtonVariant::Secondary).on_press(open_docs)),
+        )
+}
+
+fn category_bar(
+    category: impl Fn() -> Category + Copy + 'static,
+    select: impl Fn(Category) + Copy + 'static,
+    scroll_ref: ElementRef,
+) -> View {
+    let mut row = view()
+        .test_id("blocks-categories")
+        .role(AccessibilityRole::Navigation)
+        .label("Block categories")
+        .flex_row()
+        .justify_between()
+        .items_center()
+        .min_h(px(40.0))
+        .mb(|| px(if narrow() { 12.0 } else { 54.0 }));
+
+    let mut options = view().flex_row().gap_2();
+    for item in Category::ALL {
+        options = options.child(
+            button(item.label(), ButtonVariant::Ghost)
+                .style_with(move |style| {
+                    style
+                        .px(|| px(if narrow() { 8.0 } else { 16.0 }))
+                        .text_size(|| px(if narrow() { 16.0 } else { 15.0 }))
+                        .text_color(move || {
+                            if category() == item {
+                                foreground()
+                            } else {
+                                muted()
+                            }
+                        })
+                })
+                .on_press(move || select(item))
+                .accessibility_state(move || AccessibilityState {
+                    current: (category() == item).then_some(AccessibilityCurrent::Page),
+                    ..Default::default()
+                }),
+        );
+    }
+    row = row.child(options);
+    row.child(when(
+        move || !narrow() && category() == Category::Featured,
+        move || {
+            button("Browse all blocks", ButtonVariant::Secondary).on_press(move || {
+                select(Category::Sidebar);
+                scroll_ref.scroll_to(point(px(0.0), px(384.0)), !reduce_motion());
+            })
+        },
+    ))
+}
+
+fn frame_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .border(px(1.0))
+        .border_color(border())
+        .rounded(px(16.0))
+        .overflow_hidden()
+        .bg(background())
+}
+
+fn example_card(block: Block) -> View {
+    let show_code = signal(false);
+    let copied = signal(false);
+    let size = signal(None::<f32>);
+    let preview_height = if block.id == "dashboard-01" {
+        1000.0
+    } else {
+        930.0
+    };
+    let install = format!("npx shadcn add {}", block.id);
+
+    view()
+        .test_id(block.id)
+        .gap_2()
+        .child(when(narrow, move || {
+            view()
+                .gap_2()
+                .child(
+                    view()
+                        .px_2()
+                        .flex_row()
+                        .justify_between()
+                        .gap_2()
+                        .child(text(block.description).text_sm().truncate().min_w(px(0.0)))
+                        .child(
+                            text(block.id)
+                                .text_xs()
+                                .font_family("monospace")
+                                .text_color(muted())
+                                .flex_shrink_0(),
+                        ),
+                )
+                .child(
+                    view()
+                        .role(AccessibilityRole::Link)
+                        .label(block.description)
+                        .focusable(true)
+                        .on_press(move || {
+                            let _ = open_url(block.upstream);
+                        })
+                        .style_with(frame_style)
+                        .h(|| px(surface_width() * 0.625))
+                        .child(when(
+                            move || !block.id.starts_with("signup-"),
+                            move || {
+                                image(move || {
+                                    ImageSrc::from(if dark() {
+                                        block.dark_image
+                                    } else {
+                                        block.light_image
+                                    })
+                                })
+                                .w_full()
+                                .h_full()
+                                .accessibility_elements_hidden(true)
+                            },
+                        )),
+                )
+        }))
+        .child(when(
+            || !narrow(),
+            move || {
+                let install = install.clone();
+                let mut tools = view().flex_row().gap_1().items_center();
+                for (label, width) in [
+                    ("Desktop", None),
+                    ("Tablet", Some(768.0)),
+                    ("Phone", Some(390.0)),
+                ] {
+                    tools = tools.child(
+                        button(label, ButtonVariant::Ghost)
+                            .size(ButtonSize::ExtraSmall)
+                            .on_press(move || size.set(width))
+                            .accessibility_state(move || AccessibilityState {
+                                pressed: Some(if size.get() == width {
+                                    Checked::True
+                                } else {
+                                    Checked::False
+                                }),
+                                ..Default::default()
+                            }),
+                    );
+                }
+
+                view()
+                    .gap_4()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .px_2()
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w(px(0.0))
+                                    .child(
+                                        button("Preview", ButtonVariant::Secondary)
+                                            .size(ButtonSize::ExtraSmall)
+                                            .on_press(move || show_code.set(false))
+                                            .accessibility_state(move || AccessibilityState {
+                                                pressed: Some(if !show_code.get() {
+                                                    Checked::True
+                                                } else {
+                                                    Checked::False
+                                                }),
+                                                ..Default::default()
+                                            }),
+                                    )
+                                    .child(
+                                        button("Code", ButtonVariant::Ghost)
+                                            .size(ButtonSize::ExtraSmall)
+                                            .on_press(move || show_code.set(true))
+                                            .accessibility_state(move || AccessibilityState {
+                                                pressed: Some(if show_code.get() {
+                                                    Checked::True
+                                                } else {
+                                                    Checked::False
+                                                }),
+                                                ..Default::default()
+                                            }),
+                                    )
+                                    .child(
+                                        text(block.description).text_sm().truncate().min_w(px(0.0)),
+                                    ),
+                            )
+                            .child(
+                                tools
+                                    .child(
+                                        Button::new(move || {
+                                            SharedString::from(if copied.get() {
+                                                "Copied".to_owned()
+                                            } else {
+                                                install.clone()
+                                            })
+                                        })
+                                        .variant(ButtonVariant::Outline)
+                                        .size(ButtonSize::ExtraSmall)
+                                        .on_press(
+                                            move || {
+                                                let copy = set_clipboard(format!(
+                                                    "npx shadcn add {}",
+                                                    block.id
+                                                ));
+                                                spawn(async move {
+                                                    copied
+                                                        .set(copy.await != ClipboardWrite::Failed);
+                                                });
+                                            },
+                                        ),
+                                    )
+                                    .child(
+                                        button("Open preview", ButtonVariant::Default)
+                                            .size(ButtonSize::ExtraSmall)
+                                            .href(block.upstream),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .style_with(frame_style)
+                            .justify_center()
+                            .items_center()
+                            .h(px(preview_height))
+                            .child(when(
+                                move || show_code.get(),
+                                move || {
+                                    view()
+                                        .items_center()
+                                        .gap_3()
+                                        .child(
+                                            text(format!("npx shadcn add {}", block.id))
+                                                .font_family("monospace"),
+                                        )
+                                        .child(
+                                            button("View registry source", ButtonVariant::Outline)
+                                                .href(block.registry),
+                                        )
+                                },
+                            ))
+                            .child(when(
+                                move || !show_code.get(),
+                                move || {
+                                    view()
+                                        .items_center()
+                                        .justify_center()
+                                        .w(move || {
+                                            px(size
+                                                .get()
+                                                .unwrap_or(surface_width())
+                                                .min(surface_width()))
+                                        })
+                                        .h_full()
+                                        .child(live_preview(block, size))
+                                },
+                            )),
+                    )
+            },
+        ))
+}
+
+fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
+    if block.id.starts_with("login-") || block.id.starts_with("signup-") {
+        auth_preview(block, size)
+    } else if matches!(block.id, "sidebar-03" | "sidebar-07") {
+        sidebar_preview(block.id == "sidebar-07")
+    } else {
+        view().w_full().h_full().child(
+            image(move || {
+                ImageSrc::from(if dark() {
+                    block.dark_image
+                } else {
+                    block.light_image
+                })
+            })
+            .w_full()
+            .h(move || px(size.get().unwrap_or(surface_width()).min(surface_width()) * 0.625))
+            .role(AccessibilityRole::Image)
+            .label(block.description),
+        )
+    }
+}
+
+fn sidebar_preview(collapses_to_icons: bool) -> View {
+    let open = signal(true);
+    let group_open = signal(true);
+    let selected = signal("Building Your Application");
+    let group = move || {
+        let mut group = view().gap_1().pl_4();
+        for item in [
+            "Fetching Data",
+            "Rendering",
+            "Caching",
+            "Styling",
+            "Optimizing",
+        ] {
+            group = group.child(sidebar_item(item, selected));
+        }
+        group
+    };
+    let navigation = move || {
+        view()
+            .role(AccessibilityRole::Navigation)
+            .label("Preview sidebar")
+            .h_full()
+            .w(move || px(if open.get() { 255.0 } else { 49.0 }))
+            .flex_shrink_0()
+            .gap_2()
+            .overflow_hidden()
+            .p_2()
+            .border_r(px(1.0))
+            .border_color(border())
+            .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x18181b)))
+            .child(
+                text(move || if open.get() { "Acme Inc." } else { "A" })
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .p_2(),
+            )
+            .child(when(
+                move || open.get(),
+                move || {
+                    view()
+                        .gap_2()
+                        .child(text("Platform").text_xs().text_color(muted()).pl_2())
+                        .child(sidebar_item("Getting Started", selected))
+                        .child(
+                            button("Building Your Application", ButtonVariant::Ghost)
+                                .radius(6.0)
+                                .style_with(|style| style.justify_start())
+                                .on_press(move || {
+                                    selected.set("Building Your Application");
+                                    group_open.update(|open| *open = !*open);
+                                })
+                                .accessibility_state(move || AccessibilityState {
+                                    expanded: Some(group_open.get()),
+                                    ..Default::default()
+                                }),
+                        )
+                        .child(when(move || group_open.get(), group))
+                        .child(sidebar_item("API Reference", selected))
+                        .child(sidebar_item("Architecture", selected))
+                },
+            ))
+    };
+    view()
+        .w_full()
+        .h_full()
+        .flex_row()
+        .bg(background())
+        .child(when(move || open.get() || collapses_to_icons, navigation))
+        .child(
+            view()
+                .min_w(px(0.0))
+                .flex_1()
+                .h_full()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .px_4()
+                        .h(px(64.0))
+                        .child(
+                            button("◫", ButtonVariant::Ghost)
+                                .accessibility_label("Toggle sidebar")
+                                .on_press(move || open.update(|value| *value = !*value))
+                                .accessibility_state(move || AccessibilityState {
+                                    expanded: Some(open.get()),
+                                    ..Default::default()
+                                }),
+                        )
+                        .child(text(move || selected.get()).text_sm().truncate()),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .gap_4()
+                        .p_4()
+                        .child(
+                            view()
+                                .h(px(180.0))
+                                .flex_row()
+                                .gap_4()
+                                .child(view().flex_1().rounded(px(12.0)).bg(secondary()))
+                                .child(view().flex_1().rounded(px(12.0)).bg(secondary()))
+                                .child(view().flex_1().rounded(px(12.0)).bg(secondary())),
+                        )
+                        .child(view().flex_1().rounded(px(12.0)).bg(secondary())),
+                ),
+        )
+}
+
+fn sidebar_item(label: &'static str, selected: Signal<&'static str>) -> View {
+    button(label, ButtonVariant::Ghost)
+        .radius(6.0)
+        .size(ButtonSize::Small)
+        .style_with(move |style| {
+            style.justify_start().bg(move || {
+                if selected.get() == label {
+                    secondary()
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            })
+        })
+        .on_press(move || selected.set(label))
+        .accessibility_state(move || AccessibilityState {
+            pressed: Some(if selected.get() == label {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+}
+
+fn auth_preview(block: Block, size: Signal<Option<f32>>) -> View {
+    let signup = block.id.starts_with("signup-");
+    let only_email = block.id == "login-05";
+    let split = block.id.ends_with("-02") || block.id.ends_with("-04");
+    let muted_backdrop = block.id.ends_with("-03");
+    let email = signal(String::new());
+    let name = signal(String::new());
+    let password = signal(String::new());
+    let confirm = signal(String::new());
+    let status = signal("");
+    let valid = move || {
+        email.with(|value| value.trim().contains('@'))
+            && (only_email || password.with(|value| !value.is_empty()))
+            && (!signup
+                || (name.with(|value| !value.trim().is_empty()) && password.get() == confirm.get()))
+    };
+    let submit = move || {
+        if valid() {
+            password.set(String::new());
+            confirm.set(String::new());
+            status.set("Demo complete. No credentials were sent.");
+        }
+    };
+    let form = view()
+        .w_full()
+        .max_w(px(350.0))
+        .px_4()
+        .gap_4()
+        .child(
+            view()
+                .gap_1()
+                .child(
+                    text(if signup {
+                        "Create your account"
+                    } else {
+                        "Login to your account"
+                    })
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    text(if signup {
+                        "Enter your information below to create your account"
+                    } else {
+                        "Enter your email below to login to your account"
+                    })
+                    .text_sm()
+                    .text_color(muted()),
+                ),
+        )
+        .child(signup.then(|| auth_input("Full Name", "John Doe", name, false)))
+        .child(auth_input("Email", "m@example.com", email, false))
+        .child((!only_email).then(|| auth_input("Password", "", password, true)))
+        .child(signup.then(|| auth_input("Confirm Password", "", confirm, true)))
+        .child(
+            button(
+                if signup { "Create Account" } else { "Login" },
+                ButtonVariant::Default,
+            )
+            .radius(8.0)
+            .disabled(move || !valid())
+            .on_press(submit),
+        )
+        .child(
+            button(
+                if signup {
+                    "Sign up with GitHub"
+                } else {
+                    "Login with GitHub"
+                },
+                ButtonVariant::Outline,
+            )
+            .radius(8.0)
+            .on_press(move || status.set("This preview does not connect to GitHub.")),
+        )
+        .child(when(
+            move || !status.get().is_empty(),
+            move || text(move || status.get()).text_sm(),
+        ));
+
+    view()
+        .w_full()
+        .h_full()
+        .flex_row()
+        .items_center()
+        .bg(if muted_backdrop {
+            secondary()
+        } else {
+            background()
+        })
+        .child(view().flex_1().items_center().justify_center().child(form))
+        .child(when(
+            move || split && size.get().unwrap_or(surface_width()) >= 768.0,
+            || {
+                view()
+                    .flex_1()
+                    .h_full()
+                    .items_center()
+                    .justify_center()
+                    .bg(secondary())
+                    .child(text("◯").text_size(px(48.0)).text_color(muted()))
+            },
+        ))
+}
+
+fn auth_input(
+    label: &'static str,
+    placeholder: &'static str,
+    value: Signal<String>,
+    masked: bool,
+) -> View {
+    view()
+        .gap_2()
+        .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
+        .child(
+            input()
+                .masked(masked)
+                .auto_correct(false)
+                .auto_capitalize(AutoCapitalize::None)
+                .label(label)
+                .placeholder(placeholder)
+                .value(value)
+                .on_change(move |next: &str| value.set(next.into()))
+                .style_with(|style| {
+                    style
+                        .h(px(36.0))
+                        .rounded(px(8.0))
+                        .bg(background())
+                        .border_color(border())
+                }),
+        )
+}

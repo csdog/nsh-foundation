@@ -1,7 +1,12 @@
-use crate::tsx_examples::{self, TsxExample};
+use crate::{
+    blocks::gallery::{self as blocks_gallery, Category as BlocksCategory},
+    tsx_examples::{self, TsxExample},
+};
 
+mod charts;
 mod create;
 mod install;
+mod typeset;
 use nsh_base::{PopoverEvent, popover, theme};
 use nsh_core::{
     RevealOptions, ScrollAlignment, SvgPaint,
@@ -75,7 +80,10 @@ const TSX_RESPONSIVE: &str = include_str!("../../../references/drawer-tsx/drawer
 pub(crate) enum DocsPage {
     #[default]
     Drawer,
-    Blocks,
+    Blocks(BlocksCategory),
+    Relay,
+    Charts(charts::Category),
+    Typeset,
     Create,
     Installation,
     Accordion,
@@ -174,7 +182,13 @@ impl DocsPage {
 
     fn path(self) -> &'static str {
         match self {
-            Self::Blocks => return BLOCKS_PATH,
+            Self::Blocks(BlocksCategory::Featured) => return BLOCKS_PATH,
+            Self::Blocks(BlocksCategory::Sidebar) => return BLOCKS_SIDEBAR_PATH,
+            Self::Blocks(BlocksCategory::Login) => return BLOCKS_LOGIN_PATH,
+            Self::Blocks(BlocksCategory::Signup) => return BLOCKS_SIGNUP_PATH,
+            Self::Relay => return BLOCKS_RELAY_PATH,
+            Self::Charts(category) => return category.path(),
+            Self::Typeset => return TYPESET_PATH,
             Self::Create => return CREATE_PATH,
             Self::Installation => return INSTALLATION_PATH,
             _ => (),
@@ -188,7 +202,15 @@ impl DocsPage {
     fn from_path(path: &str) -> Option<Self> {
         match path.trim_end_matches('/') {
             "" | COMPONENTS_PATH | DRAWER_PATH => Some(Self::Drawer),
-            BLOCKS_PATH => Some(Self::Blocks),
+            BLOCKS_PATH => Some(Self::Blocks(BlocksCategory::Featured)),
+            BLOCKS_SIDEBAR_PATH => Some(Self::Blocks(BlocksCategory::Sidebar)),
+            BLOCKS_LOGIN_PATH => Some(Self::Blocks(BlocksCategory::Login)),
+            BLOCKS_SIGNUP_PATH => Some(Self::Blocks(BlocksCategory::Signup)),
+            BLOCKS_RELAY_PATH => Some(Self::Relay),
+            path if CHART_ROUTES.contains(&path) => {
+                charts::Category::from_path(path).map(Self::Charts)
+            }
+            TYPESET_PATH => Some(Self::Typeset),
             CREATE_PATH => Some(Self::Create),
             INSTALLATION_PATH => Some(Self::Installation),
             path => COMPONENTS
@@ -198,6 +220,17 @@ impl DocsPage {
         }
     }
 }
+
+const CHART_ROUTES: &[&str] = &[
+    CHARTS_ROOT_PATH,
+    CHARTS_AREA_PATH,
+    CHARTS_BAR_PATH,
+    CHARTS_LINE_PATH,
+    CHARTS_PIE_PATH,
+    CHARTS_RADAR_PATH,
+    CHARTS_RADIAL_PATH,
+    CHARTS_TOOLTIP_PATH,
+];
 
 /// Reads both relative addresses and absolute URLs supplied by the Web host.
 fn docs_location(url: &str) -> (DocsPage, Option<String>) {
@@ -212,7 +245,7 @@ fn docs_location(url: &str) -> (DocsPage, Option<String>) {
     let path = address.split_once('?').map_or(address, |(path, _)| path);
     if path.is_empty() || path == "/" {
         let legacy_path = if fragment == "blocks" {
-            BLOCKS_PATH.to_owned()
+            BLOCKS_RELAY_PATH.to_owned()
         } else {
             format!("{COMPONENTS_PATH}/{fragment}")
         };
@@ -292,12 +325,31 @@ pub(crate) fn page() -> View {
     view()
         .flex_1()
         .child(when(
-            move || page.get().is_some_and(|page| page != DocsPage::Blocks),
+            move || {
+                page.get()
+                    .is_some_and(|page| !matches!(page, DocsPage::Blocks(_) | DocsPage::Relay))
+            },
             move || docs_layout(page, navigate, toggle_theme, sidebar_offset),
         ))
         .child(when(
-            move || page.get() == Some(DocsPage::Blocks),
+            move || page.get() == Some(DocsPage::Relay),
             move || crate::blocks::page(move || navigate(DocsPage::Drawer), toggle_theme),
+        ))
+        .child(when(
+            move || matches!(page.get(), Some(DocsPage::Blocks(_))),
+            move || {
+                blocks_gallery::page(
+                    move || match page.get() {
+                        Some(DocsPage::Blocks(category)) => category,
+                        _ => BlocksCategory::Featured,
+                    },
+                    move |category| navigate(DocsPage::Blocks(category)),
+                    move || navigate(DocsPage::Relay),
+                    move || navigate(DocsPage::Drawer),
+                    toggle_theme,
+                    move || navigate(DocsPage::Create),
+                )
+            },
         ))
 }
 
@@ -316,12 +368,35 @@ fn docs_layout(
     let search_open = signal(false);
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
     let is_create = move || page.get() == Some(DocsPage::Create);
+    let is_editorial = move || {
+        matches!(
+            page.get(),
+            Some(DocsPage::Create | DocsPage::Charts(_) | DocsPage::Typeset)
+        )
+    };
     let mut articles = view()
         .flex_1()
         .min_h(px(0.0))
         .min_w(px(0.0))
         .child(when(is_drawer, move || drawer_page(sections, non_modal)))
         .child(when(is_create, create::page))
+        .child(when(
+            move || matches!(page.get(), Some(DocsPage::Charts(_))),
+            move || {
+                charts::page(
+                    move || match page.get() {
+                        Some(DocsPage::Charts(category)) => category,
+                        _ => charts::Category::Area,
+                    },
+                    move |category| navigate(DocsPage::Charts(category)),
+                    move || navigate(DocsPage::Chart),
+                )
+            },
+        ))
+        .child(when(
+            move || page.get() == Some(DocsPage::Typeset),
+            typeset::page,
+        ))
         .child(when(
             move || page.get() == Some(DocsPage::Installation),
             create::installation,
@@ -351,8 +426,7 @@ fn docs_layout(
                     move || mobile_navigation(current, navigate, |_| None),
                     || None,
                     move || navigate(DocsPage::Drawer),
-                    move || navigate(DocsPage::Blocks),
-                    move || navigate(DocsPage::Create),
+                    navigate,
                     toggle_theme,
                     search_open,
                 )
@@ -364,7 +438,7 @@ fn docs_layout(
                 .min_h(px(0.0))
                 .flex_row()
                 .child(when(
-                    move || desktop_navigation() && !is_create(),
+                    move || desktop_navigation() && !is_editorial(),
                     move || sidebar(page, navigate, sidebar_offset),
                 ))
                 .child(articles),
@@ -3615,13 +3689,13 @@ fn docs_header(
     mobile_menu: impl Fn() -> AnyElement + Copy + 'static,
     desktop_sections: impl Fn() -> Option<AnyElement> + Copy + 'static,
     open_components: impl Fn() + Copy + 'static,
-    open_blocks: impl Fn() + Copy + 'static,
-    open_create: impl Fn() + Copy + 'static,
+    navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + 'static,
     search_open: Signal<bool>,
 ) -> View {
     use crate::examples::toggle_examples::icon;
 
+    let open_create = move || navigate(DocsPage::Create);
     view()
         .flex_row()
         .items_center()
@@ -3652,7 +3726,15 @@ fn docs_header(
                         .flex_row()
                         .gap_1()
                         .child(button("Components", Variant::Ghost, open_components))
-                        .child(button("Blocks", Variant::Ghost, open_blocks))
+                        .child(button("Blocks", Variant::Ghost, move || {
+                            navigate(DocsPage::Blocks(BlocksCategory::Featured))
+                        }))
+                        .child(button("Charts", Variant::Ghost, move || {
+                            navigate(DocsPage::Charts(charts::Category::Area))
+                        }))
+                        .child(button("Typeset", Variant::Ghost, move || {
+                            navigate(DocsPage::Typeset)
+                        }))
                 })),
         )
         .child(
@@ -3802,10 +3884,25 @@ fn mobile_navigation(
                     .child(
                         button("Blocks", Variant::Ghost, move || {
                             open.set(false);
-                            navigate(DocsPage::Blocks);
+                            navigate(DocsPage::Blocks(BlocksCategory::Featured));
                         })
                         .items_start()
                         .h(px(44.0)),
+                    )
+                    .children(
+                        [
+                            ("Charts", DocsPage::Charts(charts::Category::Area)),
+                            ("Typeset", DocsPage::Typeset),
+                        ]
+                        .into_iter()
+                        .map(move |(label, target)| {
+                            button(label, Variant::Ghost, move || {
+                                open.set(false);
+                                navigate(target);
+                            })
+                            .items_start()
+                            .h(px(44.0))
+                        }),
                     )
                     .child(installation_link(
                         move || Some(page),
@@ -4110,8 +4207,7 @@ fn drawer_header(
             })
         },
         move || go(5),
-        move || navigate(DocsPage::Blocks),
-        move || navigate(DocsPage::Create),
+        navigate,
         toggle_theme,
         search_open,
     )

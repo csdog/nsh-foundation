@@ -1,3 +1,5 @@
+pub(crate) mod gallery;
+
 use std::time::Duration;
 
 use components::{

@@ -2,6 +2,19 @@ docs_routes! {
     COMPONENTS_PATH = "/docs/components";
     DRAWER_PATH = "/docs/components/drawer";
     BLOCKS_PATH = "/blocks";
+    BLOCKS_SIDEBAR_PATH = "/blocks/sidebar";
+    BLOCKS_LOGIN_PATH = "/blocks/login";
+    BLOCKS_SIGNUP_PATH = "/blocks/signup";
+    BLOCKS_RELAY_PATH = "/blocks/relay";
+    CHARTS_ROOT_PATH = "/charts";
+    CHARTS_AREA_PATH = "/charts/area";
+    CHARTS_BAR_PATH = "/charts/bar";
+    CHARTS_LINE_PATH = "/charts/line";
+    CHARTS_PIE_PATH = "/charts/pie";
+    CHARTS_RADAR_PATH = "/charts/radar";
+    CHARTS_RADIAL_PATH = "/charts/radial";
+    CHARTS_TOOLTIP_PATH = "/charts/tooltip";
+    TYPESET_PATH = "/typeset";
     CREATE_PATH = "/create";
     INSTALLATION_PATH = "/docs/installation";
     (
