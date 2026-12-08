@@ -1,3 +1,5 @@
+mod dashboard;
+
 use components::{
     button::{Button, ButtonSize, ButtonVariant, button as empty_button},
     input::input,
@@ -328,7 +330,7 @@ fn hero(categories: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
         .child(
             text("Building Blocks for the Web")
                 .mt(|| px(if narrow() { 8.0 } else { 16.0 }))
-                .max_w(|| px(if narrow() { 280.0 } else { 768.0 }))
+                .max_w(|| px(if narrow() { 240.0 } else { 768.0 }))
                 .role(AccessibilityRole::Header)
                 .font_family(GEIST)
                 .font_weight(FontWeight::SEMIBOLD)
@@ -667,6 +669,8 @@ fn example_card(block: Block) -> View {
 fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
     if block.id.starts_with("login-") || block.id.starts_with("signup-") {
         auth_preview(block, size)
+    } else if block.id == "dashboard-01" {
+        dashboard::preview(size)
     } else if matches!(block.id, "sidebar-03" | "sidebar-07") {
         sidebar_preview(block.id == "sidebar-07")
     } else {

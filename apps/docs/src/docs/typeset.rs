@@ -26,6 +26,9 @@ const SAMPLES: [(&str, &str); 5] = [
 const LABELS: [&str; 7] = [
     "Measure", "Heading", "Body", "Mono", "Size", "Leading", "Flow",
 ];
+const QUERY_KEYS: [&str; 7] = [
+    "measure", "heading", "body", "mono", "size", "leading", "flow",
+];
 const FONTS: &[&str] = &["Geist", "Inter", "Lora", "Manrope", "Playfair Display"];
 const OPTIONS: [&[&str]; 7] = [
     &["80ch", "65ch", "50ch", "Full width"],
@@ -39,6 +42,8 @@ const OPTIONS: [&[&str]; 7] = [
 const UI_FONT: &str = "Foundation Preview 11";
 const MONO_FONT: &str = "Foundation Preview 12";
 const TYPESET_CSS: &str = include_str!("../../../../references/typeset/typeset.css");
+const CHAT_QUESTION: &str =
+    "My Next.js dev server takes forever to start. How do I figure out what's actually slow?";
 
 static SAMPLE_DATA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../references/typeset/samples.json"))
@@ -49,6 +54,19 @@ type Settings = [Signal<Option<SharedString>>; 7];
 
 fn selected(settings: Settings, index: usize) -> SharedString {
     settings[index].get().unwrap_or(OPTIONS[index][0].into())
+}
+
+fn preview_query(settings: Settings, scene: usize) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("item", SAMPLES[scene].0);
+    query.append_pair("display", "preview");
+    for (index, key) in QUERY_KEYS.into_iter().enumerate() {
+        let value = selected(settings, index);
+        if value.as_ref() != OPTIONS[index][0] {
+            query.append_pair(key, &value);
+        }
+    }
+    query.finish()
 }
 
 fn font(font: &str) -> &'static str {
@@ -110,10 +128,18 @@ impl Typography {
 
 fn dark_panel(style: StyleRefinement) -> StyleRefinement {
     style
-        .bg(rgb(0x2c2c2c))
+        .bg(control_background())
         .text_color(rgb(0xf5f5f5))
         .rounded(px(18.0))
         .p_3()
+}
+
+fn control_background() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x2e2e2e), rgb(0x161616))
+}
+
+fn control_border() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c))
 }
 
 fn frame_style(style: StyleRefinement) -> StyleRefinement {
@@ -123,7 +149,7 @@ fn frame_style(style: StyleRefinement) -> StyleRefinement {
         .rounded(px(18.0))
         .border(px(1.0))
         .border_color(|| theme().border)
-        .bg(|| theme().card)
+        .bg(|| theme().background)
 }
 
 fn picker(index: usize, settings: Settings) -> Select {
@@ -138,8 +164,8 @@ fn picker(index: usize, settings: Settings) -> Select {
         .gap_1()
         .rounded(px(12.0))
         .border(px(1.0))
-        .border_color(rgb(0x454545))
-        .bg(rgb(0x2c2c2c))
+        .border_color(control_border())
+        .bg(control_background())
         .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
         .child(
             view()
@@ -183,8 +209,8 @@ fn panel_button(label: &'static str, height: f32, action: impl Fn() + 'static) -
             button
                 .w_full()
                 .h(px(height))
-                .bg(rgb(0x2c2c2c))
-                .border_color(rgb(0x454545))
+                .bg(control_background())
+                .border_color(control_border())
                 .text_color(rgb(0xf5f5f5))
                 .rounded(px(10.0))
         })
@@ -198,7 +224,7 @@ fn rail_rule(before: f32, after: f32) -> View {
         .mx(px(-12.0))
         .mt(px(before))
         .mb(px(after))
-        .bg(rgb(0x454545))
+        .bg(control_border())
 }
 
 fn desktop_controls(settings: Settings, menu: Dialog, shuffle: impl Fn() + 'static) -> View {
@@ -565,10 +591,21 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
         .test_id("typeset-preview")
         .child(dynamic(move || {
             let i = scene.get();
+            let chat = SAMPLES[i].0 == "chat";
             let mut typo = Typography::read(settings);
+            let question_size = typo.size;
             if mobile {
                 typo.size *= 1.125;
             }
+            let measure = typo.measure * typo.size * 0.4625;
+            let horizontal_inset = if standalone {
+                48.0
+            } else if mobile {
+                80.0
+            } else {
+                688.0
+            };
+            let content_width = measure.min((window().width.0 - horizontal_inset).max(0.0));
             let blocks = SAMPLE_DATA[SAMPLES[i].0]
                 .as_array()
                 .expect("bundled Typeset scene");
@@ -579,14 +616,36 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                 .child(
                     view()
                         .w_full()
-                        .px(px(if mobile { 24.0 } else { 32.0 }))
-                        .pt(px(if mobile { 36.0 } else { 100.0 }))
+                        .px(px(23.0))
+                        .pt(px(match (mobile, chat) {
+                            (true, true) => 31.0,
+                            (true, false) => 36.0,
+                            (false, true) => 95.0,
+                            (false, false) => 100.0,
+                        }))
                         .pb(px(80.0))
                         .items_center()
                         .child(
                             view()
                                 .w_full()
-                                .max_w(px(typo.measure * typo.size * 0.46))
+                                .max_w(px(measure))
+                                .child(chat.then(|| {
+                                    view()
+                                        .w(px(content_width * 0.65))
+                                        .self_end()
+                                        .mb(px(40.0))
+                                        .px(px(16.0))
+                                        .py(px(10.0))
+                                        .rounded(px(22.0))
+                                        .bg(|| theme().muted)
+                                        .test_id("typeset-chat-question")
+                                        .child(
+                                            text(CHAT_QUESTION)
+                                                .font_family(UI_FONT)
+                                                .text_size(px(question_size))
+                                                .line_height(px(question_size * 1.5)),
+                                        )
+                                }))
                                 .children(blocks.iter().enumerate().map(move |(index, block)| {
                                     let gap = if index == 0 {
                                         0.0
@@ -622,7 +681,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                         .flex_row()
                         .p_1()
                         .gap_1()
-                        .bg(rgb(0x2c2c2c))
+                        .bg(control_background())
                         .rounded_full()
                         .children(SAMPLES.iter().enumerate().map(move |(index, &(_, label))| {
                             button()
@@ -632,9 +691,9 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                 .style_with(move |button| {
                                     button.text_color(rgb(0xf5f5f5)).bg(move || {
                                         if scene.get() == index {
-                                            rgb(0x555555)
+                                            control_border()
                                         } else {
-                                            rgb(0x2c2c2c)
+                                            control_background()
                                         }
                                     })
                                 })
@@ -656,7 +715,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                         .size(ButtonSize::ExtraSmall)
                         .style_with(|button| {
                             button
-                                .bg(rgb(0x2c2c2c))
+                                .bg(control_background())
                                 .text_color(rgb(0xf5f5f5))
                                 .rounded_full()
                         })
@@ -664,8 +723,8 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                         .on_press(move || {
                             if let Some(origin) = origin.get_untracked() {
                                 let _ = open_url(format!(
-                                    "{origin}/typeset?item={}&display=preview",
-                                    SAMPLES[scene.get_untracked()].0
+                                    "{origin}/typeset?{}",
+                                    preview_query(settings, scene.get_untracked()),
                                 ));
                             }
                         }),
@@ -688,6 +747,12 @@ pub(super) fn page() -> View {
                     scene.set(index);
                 } else if key == "display" && value == "preview" {
                     standalone.set(true);
+                } else if let Some(index) =
+                    QUERY_KEYS.iter().position(|candidate| *candidate == key)
+                    && let Some(choice) =
+                        OPTIONS[index].iter().find(|candidate| **candidate == value)
+                {
+                    settings[index].set(Some((*choice).into()));
                 }
             }
         }

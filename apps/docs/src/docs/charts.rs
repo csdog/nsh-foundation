@@ -1,16 +1,18 @@
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
-    card::{Card, CardContent, CardDescription, CardHeader, CardTitle},
+    card::{Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle},
     chart::{
         ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent, ChartRow,
         ChartSeries, ChartTooltipContent, ChartTooltipRow, format_value,
     },
+    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
 use nsh_base::{
     plot::{
-        AreaY0, AxisPlacement, BandScale, BarCornerRadii, ColorScale, Curve, OrdinalScale,
-        PlotAccessibilityValue, Scale, SliceClass, TickFormat, TooltipPlacement, arc, area, bar,
-        grid, pie, plot, plot_axis, radial_grid, radial_line,
+        AreaY0, AxisPlacement, BandScale, BarCornerRadii, ColorScale, Curve, DotRadius,
+        OrdinalScale, PlotAccessibilityValue, PlotText, PlotTextAlign, Scale, SliceClass,
+        TickFormat, TooltipPlacement, arc, area, bar, dot, grid, line, pie, plot, plot_axis,
+        plot_label, radial_grid, radial_line,
     },
     theme,
 };
@@ -179,7 +181,7 @@ fn category_link(
 
 fn examples(category: Category) -> View {
     use ChartIndicator::{Dot, Hidden, Line};
-    use ChartKind::{Area, Bar, Line as LineChart};
+    use ChartKind::{Area, Bar};
     let (featured, cards) = match category {
         Category::Area => (
             Some(interactive("Area Chart - Interactive", Area)),
@@ -216,19 +218,40 @@ fn examples(category: Category) -> View {
             .collect(),
         ),
         Category::Line => (
-            Some(interactive("Line Chart - Interactive", LineChart)),
-            vec![
-                cartesian_card("Line Chart", LineChart, Dot, false),
-                cartesian_card("Line Chart - Multiple", LineChart, Dot, true),
-            ],
+            Some(line_interactive()),
+            [
+                ("Line Chart", LineSpec::Natural),
+                ("Line Chart - Linear", LineSpec::Linear),
+                ("Line Chart - Step", LineSpec::Step),
+                ("Line Chart - Multiple", LineSpec::Multiple),
+                ("Line Chart - Dots", LineSpec::Dots),
+                ("Line Chart - Custom Dots", LineSpec::CustomDots),
+                ("Line Chart - Dots Colors", LineSpec::ColorDots),
+                ("Line Chart - Label", LineSpec::Label),
+                ("Line Chart - Custom Label", LineSpec::CustomLabel),
+            ]
+            .into_iter()
+            .map(|(title, example)| line_example(title, example))
+            .collect(),
         ),
         Category::Pie => (
             None,
-            vec![
-                pie_card("Pie Chart", false, false),
-                pie_card("Pie Chart - Donut", true, false),
-                pie_card("Pie Chart - Donut Active", true, true),
-            ],
+            [
+                ("Pie Chart", PieSpec::Simple),
+                ("Pie Chart - Separator None", PieSpec::NoSeparator),
+                ("Pie Chart - Label", PieSpec::Label),
+                ("Pie Chart - Custom Label", PieSpec::CustomLabel),
+                ("Pie Chart - Label List", PieSpec::LabelList),
+                ("Pie Chart - Legend", PieSpec::Legend),
+                ("Pie Chart - Donut", PieSpec::Donut),
+                ("Pie Chart - Donut Active", PieSpec::Active),
+                ("Pie Chart - Donut with Text", PieSpec::CenterText),
+                ("Pie Chart - Stacked", PieSpec::Stacked),
+                ("Pie Chart - Interactive", PieSpec::Interactive),
+            ]
+            .into_iter()
+            .map(|(title, example)| pie_example(title, example))
+            .collect(),
         ),
         Category::Radar => (
             None,
@@ -256,7 +279,10 @@ fn examples(category: Category) -> View {
         ),
     };
 
-    let uses_manifest_spacing = matches!(category, Category::Area | Category::Bar);
+    let uses_manifest_spacing = matches!(
+        category,
+        Category::Area | Category::Bar | Category::Line | Category::Pie
+    );
     view()
         .test_id("chart-examples")
         .style_with(|style| style.gap(px(17.0)))
@@ -361,6 +387,7 @@ fn series_color(index: usize) -> AdaptiveColor {
 
 struct ChartShape {
     horizontal: bool,
+    continuous: bool,
     axes: bool,
     row_labels: bool,
     bounds: [f64; 2],
@@ -391,11 +418,15 @@ fn detailed_chart(
         domain: Some(shape.bounds),
         reverse: false,
     };
-    let bands = Scale::Band(BandScale::default());
-    let (x_scale, y_scale) = if shape.horizontal {
-        (linear, bands)
+    let categories = if shape.continuous {
+        Scale::Point { reverse: false }
     } else {
-        (bands, linear)
+        Scale::Band(BandScale::default())
+    };
+    let (x_scale, y_scale) = if shape.horizontal {
+        (linear, categories)
+    } else {
+        (categories, linear)
     };
     let axis = if shape.horizontal {
         AxisPlacement::Left
@@ -642,6 +673,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             series,
             ChartShape {
                 horizontal: false,
+                continuous: false,
                 axes: example == AreaSpec::Axes,
                 row_labels: true,
                 bounds,
@@ -711,23 +743,19 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
                 }
             }
         }));
-        let color = |index| {
-            let color = series_color(index);
-            if dark() { color.dark } else { color.light }
-        };
         if negative {
             Some(OrdinalScale::new(
                 ["positive", "negative"],
-                [color(0), color(1)],
+                [resolved_series_color(0), resolved_series_color(1)],
             ))
         } else {
             Some(OrdinalScale::new(
                 rows.iter().map(|row| row.0),
                 (0..rows.len()).map(|index| {
                     if example == BarSpec::Active && index == 2 {
-                        color(index).opacity(0.8)
+                        resolved_series_color(index).opacity(0.8)
                     } else {
-                        color(index)
+                        resolved_series_color(index)
                     }
                 }),
             ))
@@ -777,6 +805,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             series,
             ChartShape {
                 horizontal,
+                continuous: false,
                 axes: false,
                 row_labels: !negative,
                 bounds,
@@ -873,36 +902,592 @@ fn interactive(title: &'static str, kind: ChartKind) -> View {
     )
 }
 
-fn pie_card(title: &'static str, donut: bool, hover: bool) -> View {
-    const VISITORS: [f64; 5] = [275.0, 200.0, 187.0, 173.0, 90.0];
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineSpec {
+    Natural,
+    Linear,
+    Step,
+    Multiple,
+    Dots,
+    CustomDots,
+    ColorDots,
+    Label,
+    CustomLabel,
+}
+
+fn resolved_series_color(index: usize) -> Hsla {
+    let color = series_color(index);
+    if dark() { color.dark } else { color.light }
+}
+
+fn line_example(title: &'static str, example: LineSpec) -> View {
+    let browser_data = matches!(example, LineSpec::ColorDots | LineSpec::CustomLabel);
+    let rows = if browser_data {
+        BROWSERS.to_vec()
+    } else {
+        monthly_values().to_vec()
+    };
+    let curve = match example {
+        LineSpec::Linear => Curve::Linear,
+        LineSpec::Step => Curve::StepAfter,
+        _ => Curve::Natural,
+    };
+    let mut series = vec![ChartSeries::new(
+        "first",
+        if browser_data { "Visitors" } else { "Desktop" },
+        move || series_color(usize::from(browser_data)),
+    )];
+    let curve_mark = line()
+        .y(RowAccessor::key("first"))
+        .curve(curve)
+        .stroke_width(px(2.0))
+        .stroke_color(move || series_color(usize::from(browser_data)))
+        .when(
+            matches!(example, LineSpec::Dots | LineSpec::Label),
+            |line| line.dot(true).dot_class("size-2 rounded-full bg-chart-1"),
+        );
+    let mut marks = vec![curve_mark.into_element()];
+    let palette = match example {
+        LineSpec::Multiple => {
+            series.push(ChartSeries::new("second", "Mobile", || series_color(1)));
+            marks.push(
+                line()
+                    .y(RowAccessor::key("second"))
+                    .curve(curve)
+                    .stroke_width(px(2.0))
+                    .stroke_color(|| series_color(1))
+                    .into_element(),
+            );
+            None
+        }
+        LineSpec::CustomDots => {
+            marks.push(
+                dot()
+                    .value(RowAccessor::key("first"))
+                    .r(DotRadius::from(px(6.0)))
+                    .fill_color(|| series_color(1))
+                    .stroke_color(|| theme().background)
+                    .stroke_width(px(2.0))
+                    .into_element(),
+            );
+            None
+        }
+        LineSpec::ColorDots => {
+            marks.push(
+                dot()
+                    .value(RowAccessor::key("first"))
+                    .r(DotRadius::from(px(6.0)))
+                    .color(RowText::from_fn(|index| BROWSERS[index].0.into()))
+                    .stroke_color(|| theme().background)
+                    .stroke_width(px(2.0))
+                    .into_element(),
+            );
+            Some(OrdinalScale::new(
+                BROWSERS.map(|row| row.0),
+                (0..BROWSERS.len()).map(resolved_series_color),
+            ))
+        }
+        LineSpec::Label | LineSpec::CustomLabel => {
+            let labels = rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| {
+                    let text = if example == LineSpec::Label {
+                        format_value(row.2[0])
+                    } else {
+                        row.0.to_owned()
+                    };
+                    PlotText::new(text, index as f64, row.2[0] + 14.0)
+                        .align(PlotTextAlign::Center)
+                        .class("-translate-y-full text-xs text-foreground")
+                })
+                .collect::<Vec<_>>();
+            marks.push(plot_label().texts(labels).into_element());
+            None
+        }
+        _ => None,
+    };
+    manifest_card(
+        title,
+        "January - June 2024",
+        "Showing total visitors for the last 6 months",
+        detailed_chart(
+            title,
+            rows,
+            series,
+            ChartShape {
+                horizontal: false,
+                continuous: true,
+                axes: false,
+                row_labels: !browser_data,
+                bounds: [0.0, 350.0],
+                indicator: ChartIndicator::Dot,
+                icons: false,
+                palette,
+            },
+            marks,
+        ),
+        None,
+    )
+}
+
+fn line_interactive() -> View {
+    let selected = signal(0usize);
+    let totals = std::array::from_fn::<_, 2, _>(|series| {
+        LINE_DAILY
+            .iter()
+            .map(|row| u32::from(row[series]))
+            .sum::<u32>()
+    });
+    let rows = LINE_DAILY
+        .iter()
+        .enumerate()
+        .map(|(index, points)| {
+            let (month, day) = match index {
+                0..30 => ("Apr", index + 1),
+                30..61 => ("May", index - 29),
+                _ => ("Jun", index - 60),
+            };
+            ChartRow::new(format!("{month} {day}, 2024"), points.map(f64::from))
+                .tick(format!("{month} {day}"))
+        })
+        .collect();
+    let series = ChartConfig::new([
+        ChartSeries::new("desktop", "Desktop", || series_color(0)),
+        ChartSeries::new("mobile", "Mobile", || series_color(1)),
+    ]);
+    let controls = view()
+        .style_with(|style| style.flex_row().flex_wrap().gap(px(8.0)))
+        .children(
+            ["Desktop", "Mobile"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    Button::new(format!(
+                        "{label} {}",
+                        format_value(f64::from(totals[index]))
+                    ))
+                    .accessibility_label(label)
+                    .size(ButtonSize::Small)
+                    .variant(ButtonVariant::Outline)
+                    .on_press(move || selected.set(index))
+                    .accessibility_state(move || AccessibilityState {
+                        pressed: Some(if selected.get() == index {
+                            Checked::True
+                        } else {
+                            Checked::False
+                        }),
+                        ..Default::default()
+                    })
+                    .style_when(
+                        move || selected.get() == index,
+                        |style| style.bg(theme().muted),
+                    )
+                }),
+        );
+    card(
+        "Line Chart - Interactive",
+        "Showing total visitors for the last 3 months",
+        view()
+            .style_with(|style| style.gap(px(16.0)))
+            .child(controls)
+            .child(
+                ChartContainer::new("Line Chart - Interactive", series, rows)
+                    .kind(ChartKind::Line)
+                    .active_series(move || Some(selected.get()))
+                    .height(248.0)
+                    .grid()
+                    .axis(9)
+                    .tooltip(ChartIndicator::Dot),
+            ),
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PieSpec {
+    Simple,
+    NoSeparator,
+    Label,
+    CustomLabel,
+    LabelList,
+    Legend,
+    Donut,
+    Active,
+    CenterText,
+    Stacked,
+    Interactive,
+}
+
+fn browser_legend() -> ChartConfig {
+    ChartConfig::new(BROWSERS.into_iter().enumerate().map(|(index, row)| {
+        ChartSeries::new(
+            ["chrome", "safari", "firefox", "edge", "other"][index],
+            row.0,
+            move || series_color(index),
+        )
+    }))
+}
+
+fn pie_angle(values: [f64; 5], index: usize) -> Radians {
+    let fraction = values[..index].iter().sum::<f64>() / values.iter().sum::<f64>();
+    Radians(std::f32::consts::TAU * fraction as f32)
+}
+
+fn pie_example(title: &'static str, example: PieSpec) -> View {
+    let months = ["January", "February", "March", "April", "May"];
+    let show_months = matches!(example, PieSpec::Interactive | PieSpec::Stacked);
+    let selected = signal(Some(SharedString::from(months[0])));
+    let month_index = move || {
+        selected
+            .get()
+            .and_then(|value| months.iter().position(|month| *month == value.as_ref()))
+            .unwrap_or(0)
+    };
+    let names = if show_months {
+        months
+    } else {
+        BROWSERS.map(|row| row.0)
+    };
+    let values = if show_months {
+        [186.0, 305.0, 237.0, 173.0, 209.0]
+    } else if example == PieSpec::CenterText {
+        [275.0, 200.0, 287.0, 173.0, 190.0]
+    } else {
+        BROWSERS.map(|row| row.2[0])
+    };
+    let total = values.iter().sum::<f64>();
+    let radius = if matches!(example, PieSpec::Label | PieSpec::CustomLabel) {
+        78.0
+    } else {
+        98.0
+    };
+    let hole = if matches!(
+        example,
+        PieSpec::Donut | PieSpec::Active | PieSpec::CenterText | PieSpec::Interactive
+    ) {
+        60.0
+    } else {
+        0.0
+    };
+    let slices = || {
+        SliceClass::from_fn(|index| {
+            [
+                "fill-chart-1",
+                "fill-chart-2",
+                "fill-chart-3",
+                "fill-chart-4",
+                "fill-chart-5",
+            ][index % 5]
+                .into()
+        })
+    };
+    let hovered = signal(None::<u32>);
     let chart = plot()
         .w_full()
-        .h(px(212.0))
-        .accessibility_label(title)
+        .h(px(250.0))
         .data(Rows::from_columns(
-            VISITORS.len(),
-            [("visitors".into(), VISITORS.to_vec())],
+            values.len(),
+            [
+                ("visitors".into(), values.to_vec()),
+                ("mobile".into(), vec![80.0, 200.0, 120.0, 190.0, 130.0]),
+            ],
         ))
+        .x_scale(Scale::Linear {
+            domain: Some([0.0, 100.0]),
+            reverse: false,
+        })
+        .y_scale(Scale::Linear {
+            domain: Some([0.0, 100.0]),
+            reverse: false,
+        })
+        .accessibility_label(title)
+        .accessibility_value(move || {
+            let index = hovered.get()? as usize;
+            Some(PlotAccessibilityValue {
+                text: Some(
+                    format!("{}, {} visitors", names[index], format_value(values[index])).into(),
+                ),
+                ..Default::default()
+            })
+        })
+        .on_hover_change(move |index: &Option<u32>| hovered.set(*index))
+        .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
+        .tooltip_placement(TooltipPlacement::Pointer)
+        .tooltip_offset(px(8.0))
+        .tooltip_content(dynamic(move || {
+            let index = hovered.get()? as usize;
+            let entries = if example == PieSpec::Stacked {
+                vec![
+                    ChartTooltipRow::new(
+                        ChartSeries::new("desktop", "Desktop", move || series_color(index)),
+                        values[index],
+                    ),
+                    ChartTooltipRow::new(
+                        ChartSeries::new("mobile", "Mobile", move || series_color(index)),
+                        [80.0, 200.0, 120.0, 190.0, 130.0][index],
+                    ),
+                ]
+            } else {
+                vec![ChartTooltipRow::new(
+                    ChartSeries::new("visitors", "Visitors", move || series_color(index)),
+                    values[index],
+                )]
+            };
+            Some(ChartTooltipContent::new(names[index], entries).surface())
+        }))
         .child(
             pie()
                 .value(RowAccessor::key("visitors"))
-                .inner_radius(px(if donut { 55.0 } else { 0.0 }))
-                .outer_radius(px(96.0))
-                .pad_angle(Radians(0.02))
-                .hover_lift(px(if hover { 9.0 } else { 0.0 }))
-                .slice_class(SliceClass::from_fn(|index| {
-                    [
-                        "fill-chart-1",
-                        "fill-chart-2",
-                        "fill-chart-3",
-                        "fill-chart-4",
-                        "fill-chart-5",
-                    ][index % 5]
-                        .into()
-                })),
-        );
-    card(title, "January - June 2024", chart)
+                .slice_class(slices())
+                .pad_angle(Radians(if example == PieSpec::NoSeparator {
+                    0.0
+                } else {
+                    0.02
+                }))
+                .inner_radius(px(hole))
+                .outer_radius(px(if example == PieSpec::Stacked {
+                    60.0
+                } else {
+                    radius
+                }))
+                .when(
+                    matches!(example, PieSpec::Label | PieSpec::CustomLabel),
+                    |pie| {
+                        pie.label(RowText::from_fn(move |index| {
+                            if example == PieSpec::Label {
+                                format_value(values[index]).into()
+                            } else {
+                                format!("{} {}", names[index], format_value(values[index])).into()
+                            }
+                        }))
+                        .label_class("text-xs text-foreground")
+                        .label_gap(px(8.0))
+                    },
+                ),
+        )
+        .when(example == PieSpec::Stacked, |chart| {
+            chart.child(
+                pie()
+                    .value(RowAccessor::key("mobile"))
+                    .slice_class(slices())
+                    .pad_angle(Radians(0.02))
+                    .inner_radius(px(70.0))
+                    .outer_radius(px(90.0)),
+            )
+        })
+        .when(
+            matches!(example, PieSpec::Active | PieSpec::Interactive),
+            |chart| {
+                let active = move || {
+                    if example == PieSpec::Interactive {
+                        month_index()
+                    } else {
+                        2
+                    }
+                };
+                chart.child(
+                    arc()
+                        .start_angle(move || Radians(pie_angle(values, active()).0 + 0.01))
+                        .end_angle(move || Radians(pie_angle(values, active() + 1).0 - 0.01))
+                        .inner_radius(px(hole))
+                        .outer_radius(px(radius + 9.0))
+                        .fill_color(move || series_color(active())),
+                )
+            },
+        )
+        .when(example == PieSpec::LabelList, |chart| {
+            chart.child(
+                plot_label().texts(
+                    (0..values.len())
+                        .map(|index| {
+                            let angle =
+                                (pie_angle(values, index).0 + pie_angle(values, index + 1).0) * 0.5;
+                            PlotText::new(
+                                names[index],
+                                50.0 + 22.0 * f64::from(angle.sin()),
+                                53.0 + 22.0 * f64::from(angle.cos()),
+                            )
+                            .align(PlotTextAlign::Center)
+                            .class("text-xs text-background")
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            )
+        });
+
+    let mut header = CardHeader::new()
+        .title(CardTitle::new(title))
+        .description(CardDescription::new("January - June 2024"));
+    if example == PieSpec::Interactive {
+        let options = months
+            .into_iter()
+            .fold(SelectContent::new(), |menu, month| {
+                menu.item(SelectItem::new(month, month))
+            });
+        header = header.action(CardAction::new(
+            Select::new(
+                "Select month",
+                SelectTrigger::new(SelectValue::new("January")),
+                options,
+            )
+            .value(selected),
+        ));
+    }
+    let content = view().style_with(|style| style.gap(px(14.0))).child(
+        view()
+            .style_with(|style| style.relative().items_center().justify_center())
+            .child(chart)
+            .when(
+                matches!(example, PieSpec::CenterText | PieSpec::Interactive),
+                |view| {
+                    view.child(view_center(move || {
+                        format_value(if example == PieSpec::Interactive {
+                            values[month_index()]
+                        } else {
+                            total
+                        })
+                    }))
+                },
+            ),
+    );
+    let content = if example == PieSpec::Legend {
+        content.child(ChartLegendContent::new(browser_legend()))
+    } else {
+        content.child(
+            view()
+                .style_with(|style| style.items_center().gap(px(5.0)))
+                .child(
+                    text("Trending up by 5.2% this month ↗")
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    text("Showing total visitors for the last 6 months")
+                        .text_sm()
+                        .text_color(|| theme().muted_foreground),
+                ),
+        )
+    };
+    Card::new()
+        .header(header)
+        .content(CardContent::new(content))
+        .surface()
+        .min_h(px(match example {
+            PieSpec::Legend => 419.0,
+            PieSpec::Interactive => 459.0,
+            _ => 431.0,
+        }))
 }
+
+fn view_center(value: impl Fn() -> String + 'static) -> View {
+    view()
+        .style_with(|style| style.absolute().items_center())
+        .pointer_events(PointerEvents::None)
+        .child(
+            text(move || SharedString::from(value()))
+                .text_2xl()
+                .font_weight(FontWeight::BOLD),
+        )
+        .child(
+            text("Visitors")
+                .text_sm()
+                .text_color(|| theme().muted_foreground),
+        )
+}
+
+const LINE_DAILY: [[u16; 2]; 91] = [
+    [222, 150],
+    [97, 180],
+    [167, 120],
+    [242, 260],
+    [373, 290],
+    [301, 340],
+    [245, 180],
+    [409, 320],
+    [59, 110],
+    [261, 190],
+    [327, 350],
+    [292, 210],
+    [342, 380],
+    [137, 220],
+    [120, 170],
+    [138, 190],
+    [446, 360],
+    [364, 410],
+    [243, 180],
+    [89, 150],
+    [137, 200],
+    [224, 170],
+    [138, 230],
+    [387, 290],
+    [215, 250],
+    [75, 130],
+    [383, 420],
+    [122, 180],
+    [315, 240],
+    [454, 380],
+    [165, 220],
+    [293, 310],
+    [247, 190],
+    [385, 420],
+    [481, 390],
+    [498, 520],
+    [388, 300],
+    [149, 210],
+    [227, 180],
+    [293, 330],
+    [335, 270],
+    [197, 240],
+    [197, 160],
+    [448, 490],
+    [473, 380],
+    [338, 400],
+    [499, 420],
+    [315, 350],
+    [235, 180],
+    [177, 230],
+    [82, 140],
+    [81, 120],
+    [252, 290],
+    [294, 220],
+    [201, 250],
+    [213, 170],
+    [420, 460],
+    [233, 190],
+    [78, 130],
+    [340, 280],
+    [178, 230],
+    [178, 200],
+    [470, 410],
+    [103, 160],
+    [439, 380],
+    [88, 140],
+    [294, 250],
+    [323, 370],
+    [385, 320],
+    [438, 480],
+    [155, 200],
+    [92, 150],
+    [492, 420],
+    [81, 130],
+    [426, 380],
+    [307, 350],
+    [371, 310],
+    [475, 520],
+    [107, 170],
+    [341, 290],
+    [408, 450],
+    [169, 210],
+    [317, 270],
+    [480, 530],
+    [132, 180],
+    [141, 190],
+    [434, 380],
+    [448, 490],
+    [149, 200],
+    [103, 160],
+    [446, 400],
+];
 
 fn radar_card(title: &'static str, dots: bool, circular: bool) -> View {
     let chart = plot()

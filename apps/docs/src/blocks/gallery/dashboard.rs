@@ -1,0 +1,664 @@
+//! Native dashboard using the sample figures and records from shadcn/ui's
+//! New York v4 Dashboard block, distributed under the MIT license.
+//! https://ui.shadcn.com/r/styles/new-york-v4/dashboard-01.json
+
+use std::{cmp::Ordering, sync::LazyLock};
+
+use components::{
+    button::{ButtonSize, ButtonVariant},
+    chart::{ChartSeries, ChartTooltipContent, ChartTooltipRow},
+    data_table::{DataTable, DataTableColumn, DataTableLabels},
+};
+use nsh_base::plot::{
+    AreaY0, AxisPlacement, BandScale, Curve, PlotAccessibilityValue, Scale, TickFormat,
+    TooltipPlacement, area, grid, plot, plot_axis,
+};
+use nsh_core::{
+    Checked,
+    element::{RowAccessor, Rows, StyleRefinement},
+    prelude::*,
+};
+use serde_json::Value;
+
+use super::{GEIST, border, button, foreground, muted, secondary, surface_width};
+use crate::examples::toggle_examples::icon;
+
+const PANELS: [(&str, &str, &str, &str, &str); 4] = [
+    (
+        "Total Revenue",
+        "$1,250.00",
+        "+12.5%",
+        "Trending up this month",
+        "Visitors for the last 6 months",
+    ),
+    (
+        "New Customers",
+        "1,234",
+        "-20%",
+        "Down 20% this period",
+        "Acquisition needs attention",
+    ),
+    (
+        "Active Accounts",
+        "45,678",
+        "+12.5%",
+        "Strong user retention",
+        "Engagement exceed targets",
+    ),
+    (
+        "Growth Rate",
+        "4.5%",
+        "+4.5%",
+        "Steady performance increase",
+        "Meets growth projections",
+    ),
+];
+const VISITORS: [(&str, f64, f64); 91] = include!("dashboard_visitors.in");
+static RECORDS: LazyLock<Vec<Value>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("dashboard_rows.json")).expect("bundled dashboard records")
+});
+
+const LOGO: &str = "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM4 5c2-2 6-2 8 0";
+const SIDEBAR: &str = "M3 3h10v10H3ZM6.5 3v10";
+const HOME: &str = "M3 10a5 5 0 0 1 10 0v2H3Zm5 0 2.7-3";
+const LIST: &str = "M6 4h7M6 8h7M6 12h7M3 4h1M3 8h1M3 12h1";
+const CHART: &str = "M3 12h10M4 11V7m4 4V4m4 7V6";
+const FOLDER: &str = "M2.5 5h4L8 6.5h5.5v6H2.5Z";
+const PEOPLE: &str = "M8 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm-4 6v-1a4 4 0 0 1 8 0v1M13 7a2 2 0 0 0 0-4m.5 6c1 .5 1.5 1.5 1.5 3";
+const DATABASE: &str = "M12.5 4.5c0 1.1-2 2-4.5 2s-4.5-.9-4.5-2 2-2 4.5-2 4.5.9 4.5 2ZM3.5 4.5v7c0 1.1 2 2 4.5 2s4.5-.9 4.5-2v-7M3.5 8c0 1.1 2 2 4.5 2s4.5-.9 4.5-2";
+const FILE: &str = "M4 2.5h5l3 3v8H4Zm5 0v3h3M6 8h4m-4 2.5h4";
+const SEARCH: &str = "M10.5 10.5l3 3m-2-6a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z";
+const MORE: &str = "M3 8h1m3.5 0h1m3.5 0h1";
+const PLUS: &str = "M3 8h10M8 3v10";
+const MAIL: &str = "M2.5 4.5h11v7h-11Zm0 .5L8 9l5.5-4";
+const GEAR: &str = "M8 3v1m0 8v1M3 8h1m8 0h1M4.4 4.4l.7.7m5.8 5.8.7.7m0-7.2-.7.7m-5.8 5.8-.7.7M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z";
+const HELP: &str =
+    "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM6.5 6a1.5 1.5 0 1 1 2.2 1.3C8 7.7 8 8 8 9m0 2v.2";
+
+fn sidebar_tint() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x171717))
+}
+
+fn paper() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0xffffff), rgb(0x171717))
+}
+
+fn card_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .bg(paper())
+        .rounded(px(16.0))
+        .border(px(1.0))
+        .border_color(border())
+}
+
+fn heading(value: &'static str) -> Text {
+    text(value)
+        .font_family(GEIST)
+        .text_base()
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+#[derive(Clone, Copy)]
+struct Dashboard {
+    desktop_open: Signal<bool>,
+    compact_open: Signal<bool>,
+    section: Signal<&'static str>,
+    days: Signal<usize>,
+    added: Signal<usize>,
+}
+
+pub(super) fn preview(size: Signal<Option<f32>>) -> View {
+    let state = Dashboard {
+        desktop_open: signal(true),
+        compact_open: signal(false),
+        section: signal("Documents"),
+        days: signal(91),
+        added: signal(0),
+    };
+    let wide = move || size.get().unwrap_or(surface_width()) >= 768.0;
+    let side = move || {
+        if wide() {
+            state.desktop_open.get()
+        } else {
+            state.compact_open.get()
+        }
+    };
+    let content_width = move || {
+        let outer = size.get().unwrap_or(surface_width()).min(surface_width());
+        (outer - 8.0 - if wide() && side() { 288.0 } else { 8.0 }).max(0.0)
+    };
+    view()
+        .test_id("blocks-native-dashboard")
+        .w_full()
+        .h_full()
+        .relative()
+        .flex_row()
+        .pr(px(8.0))
+        .py(px(8.0))
+        .bg(sidebar_tint())
+        .text_color(foreground())
+        .child(when(move || wide() && side(), move || sidebar(state)))
+        .child(
+            view()
+                .style_when(move || !(wide() && side()), |style| style.ml(px(8.0)))
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .rounded(px(16.0))
+                .bg(paper())
+                .overflow_hidden()
+                .child(
+                    view()
+                        .h(px(48.0))
+                        .flex_shrink_0()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .px(px(24.0))
+                        .border_b(px(1.0))
+                        .border_color(border())
+                        .child(
+                            button("", ButtonVariant::Ghost)
+                                .size(ButtonSize::Icon)
+                                .radius(8.0)
+                                .icon_start(icon(SIDEBAR, false))
+                                .accessibility_label("Toggle dashboard sidebar")
+                                .on_press(move || {
+                                    if wide() {
+                                        state.desktop_open.update(|open| *open = !*open);
+                                    } else {
+                                        state.compact_open.update(|open| *open = !*open);
+                                    }
+                                })
+                                .accessibility_state(move || AccessibilityState {
+                                    expanded: Some(side()),
+                                    ..Default::default()
+                                }),
+                        )
+                        .child(view().w(px(1.0)).h(px(16.0)).bg(border()))
+                        .child(
+                            text(move || state.section.get())
+                                .test_id("blocks-dashboard-current-section")
+                                .font_family(GEIST)
+                                .text_base()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(view().flex_1())
+                        .child(
+                            button("GitHub", ButtonVariant::Ghost)
+                                .size(ButtonSize::Small)
+                                .radius(8.0)
+                                .href("https://github.com/shadcn-ui/ui/tree/main/apps/v4/app/(examples)/dashboard"),
+                        ),
+                )
+                .child(
+                    scroll()
+                        .w_full()
+                        .min_h(px(0.0))
+                        .flex_1()
+                        .child(
+                            view()
+                                .gap(px(24.0))
+                                .p(px(24.0))
+                                .child(statistics(content_width))
+                                .child(visitors(state, content_width))
+                                .child(documents(state)),
+                        ),
+                ),
+        )
+        .child(when(move || !wide() && side(), move || {
+            view()
+                .absolute()
+                .left(px(0.0))
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .bg(sidebar_tint())
+                .border_r(px(1.0))
+                .border_color(border())
+                .child(
+                    button("Close sidebar", ButtonVariant::Ghost)
+                        .on_press(move || state.compact_open.set(false)),
+                )
+                .child(sidebar(state).flex_1())
+        }))
+}
+
+fn sidebar(state: Dashboard) -> View {
+    view()
+        .role(AccessibilityRole::Navigation)
+        .label("Dashboard sidebar")
+        .w(px(288.0))
+        .flex_shrink_0()
+        .h_full()
+        .p_3()
+        .gap_4()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .h(px(30.0))
+                .child(icon(LOGO, false))
+                .child(heading("Acme Inc.")),
+        )
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(
+                    button("Quick Create", ButtonVariant::Default)
+                        .radius(8.0)
+                        .icon_start(icon(PLUS, false))
+                        .style_with(|style| style.flex_1().justify_start())
+                        .on_press(move || state.added.update(|amount| *amount += 1)),
+                )
+                .child(
+                    button("", ButtonVariant::Outline)
+                        .size(ButtonSize::Icon)
+                        .radius(8.0)
+                        .icon_start(icon(MAIL, false))
+                        .accessibility_label("Inbox")
+                        .on_press(move || state.section.set("Inbox")),
+                ),
+        )
+        .child(
+            view().gap_1().children(
+                [
+                    ("Dashboard", HOME),
+                    ("Lifecycle", LIST),
+                    ("Analytics", CHART),
+                    ("Projects", FOLDER),
+                    ("Team", PEOPLE),
+                ]
+                .into_iter()
+                .map(|(name, path)| nav_action(state, name, path)),
+            ),
+        )
+        .child(
+            view()
+                .gap_1()
+                .pt_3()
+                .child(
+                    text("Documents")
+                        .font_family(GEIST)
+                        .text_xs()
+                        .text_color(muted())
+                        .px_3(),
+                )
+                .children(
+                    [
+                        ("Data Library", DATABASE),
+                        ("Reports", FILE),
+                        ("Word Assistant", FILE),
+                        ("More", MORE),
+                    ]
+                    .into_iter()
+                    .map(|(name, path)| nav_action(state, name, path)),
+                ),
+        )
+        .child(view().flex_1())
+        .child(
+            view().gap_1().children(
+                [("Settings", GEAR), ("Get Help", HELP), ("Search", SEARCH)]
+                    .into_iter()
+                    .map(|(name, path)| nav_action(state, name, path)),
+            ),
+        )
+        .child(
+            view()
+                .h(px(47.0))
+                .px_3()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    image(nsh_core::element::ImageSrc::from(
+                        "asset:/@docs/avatar-shadcn.jpg",
+                    ))
+                    .size(px(32.0))
+                    .rounded(px(8.0))
+                    .accessibility_elements_hidden(true),
+                )
+                .child(
+                    view()
+                        .child(text("shadcn").font_family(GEIST).text_sm())
+                        .child(
+                            text("m@example.com")
+                                .font_family(GEIST)
+                                .text_xs()
+                                .text_color(muted()),
+                        ),
+                ),
+        )
+}
+
+fn nav_action(state: Dashboard, name: &'static str, path: &'static str) -> View {
+    button(name, ButtonVariant::Ghost)
+        .size(ButtonSize::Small)
+        .radius(8.0)
+        .icon_start(icon(path, false))
+        .style_with(move |style| {
+            style.justify_start().bg(move || {
+                if state.section.get() == name {
+                    secondary()
+                } else {
+                    AdaptiveColor::TRANSPARENT
+                }
+            })
+        })
+        .on_press(move || state.section.set(name))
+}
+
+fn statistics(content_width: impl Fn() -> f32 + Copy + 'static) -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .gap(px(16.0))
+        .children(PANELS.map(|(label, number, trend, note, caption)| {
+            view()
+                .style_with(card_style)
+                .style_when(
+                    || !dark(),
+                    |style| {
+                        style
+                            .bg_linear_to_b()
+                            .gradient_from(rgb(0xffffff))
+                            .gradient_to(rgb(0xededed))
+                    },
+                )
+                .min_h(px(200.0))
+                .w(move || {
+                    let available = (content_width() - 48.0).max(0.0);
+                    let columns = if available >= 860.0 {
+                        4.0
+                    } else if available >= 520.0 {
+                        2.0
+                    } else {
+                        1.0
+                    };
+                    px((available - (columns - 1.0) * 16.0) / columns)
+                })
+                .p(px(24.0))
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            text(label)
+                                .font_family(GEIST)
+                                .text_sm()
+                                .text_color(muted())
+                                .flex_1(),
+                        )
+                        .child(
+                            text(format!(
+                                "{} {trend}",
+                                if trend.starts_with('-') { "↘" } else { "↗" }
+                            ))
+                            .font_family(GEIST)
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .border(px(1.0))
+                            .border_color(border())
+                            .rounded_full()
+                            .px_2()
+                            .flex_shrink_0(),
+                        ),
+                )
+                .child(
+                    text(number)
+                        .font_family(GEIST)
+                        .text_2xl()
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(view().flex_1().min_h(px(7.0)))
+                .child(
+                    text(note)
+                        .font_family(GEIST)
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    text(caption)
+                        .font_family(GEIST)
+                        .text_sm()
+                        .text_color(muted()),
+                )
+        }))
+}
+
+fn visitors(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static) -> View {
+    let periods = [
+        ("Last 3 months", 91),
+        ("Last 30 days", 31),
+        ("Last 7 days", 8),
+    ];
+    view()
+        .test_id("blocks-dashboard-visitors")
+        .style_with(card_style)
+        .p(px(24.0))
+        .gap(px(24.0))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view().gap_1().child(heading("Total Visitors")).child(
+                        text(move || match state.days.get() {
+                            31 => "Total for the last 30 days",
+                            8 => "Total for the last 7 days",
+                            _ => "Total for the last 3 months",
+                        })
+                        .font_family(GEIST)
+                        .text_sm()
+                        .text_color(muted()),
+                    ),
+                )
+                .child(view().flex_row().flex_wrap().gap_1().children(periods.map(
+                    |(label, days)| {
+                        button(label, ButtonVariant::Outline)
+                            .size(ButtonSize::Small)
+                            .radius(8.0)
+                            .style_with(move |style| {
+                                style.bg(move || {
+                                    if state.days.get() == days {
+                                        secondary()
+                                    } else {
+                                        paper()
+                                    }
+                                })
+                            })
+                            .on_press(move || state.days.set(days))
+                            .accessibility_state(move || AccessibilityState {
+                                pressed: Some(if state.days.get() == days {
+                                    Checked::True
+                                } else {
+                                    Checked::False
+                                }),
+                                ..Default::default()
+                            })
+                    },
+                ))),
+        )
+        .child(dynamic(move || {
+            visitor_chart(state.days.get(), content_width())
+        }))
+}
+
+fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
+    let samples = &VISITORS[VISITORS.len() - days..];
+    let hovered = signal(None::<u32>);
+    let tone = AdaptiveColor::new(rgb(0x252525), rgb(0xcfcfcf));
+    let groups = if width < 640.0 { 4 } else { 14 };
+    let step = days.div_ceil(groups);
+    let ticks: Vec<_> = (0..days.saturating_sub(1))
+        .step_by(step)
+        .map(|day| day as f64)
+        .chain(std::iter::once((days - 1) as f64))
+        .collect();
+    let plot_data = Rows::from_columns(
+        days,
+        [
+            ("mobile".into(), samples.iter().map(|row| row.2).collect()),
+            ("desktop".into(), samples.iter().map(|row| row.1).collect()),
+        ],
+    );
+    let mobile = area()
+        .curve(Curve::Natural)
+        .y1(RowAccessor::from_fn(move |row| samples[row].2))
+        .stroke_color(tone)
+        .stroke_width(px(1.0))
+        .background_class("bg-linear-to-b from-foreground/55 to-foreground/5");
+    let desktop = area()
+        .curve(Curve::Natural)
+        .y0(Some(AreaY0::from(RowAccessor::from_fn(move |row| {
+            samples[row].2
+        }))))
+        .y1(RowAccessor::from_fn(move |row| {
+            samples[row].1 + samples[row].2
+        }))
+        .stroke_color(tone)
+        .stroke_width(px(1.0))
+        .background_class("bg-linear-to-b from-foreground/90 to-foreground/5");
+    plot()
+        .w_full()
+        .h(px(250.0))
+        .data(plot_data)
+        .x_scale(Scale::Band(BandScale::default()))
+        .y_scale(Scale::Linear {
+            domain: Some([0.0, 1100.0]),
+            reverse: false,
+        })
+        .accessibility_label("Total visitors by day")
+        .accessibility_value(move || {
+            let (date, desktop, mobile) = *samples.get(hovered.get()? as usize)?;
+            Some(PlotAccessibilityValue {
+                text: Some(format!("{date}, Desktop {desktop}, Mobile {mobile}").into()),
+                ..Default::default()
+            })
+        })
+        .on_hover_change(move |row: &Option<u32>| hovered.set(*row))
+        .tooltip_placement(TooltipPlacement::Pointer)
+        .tooltip_content(dynamic(move || {
+            let (date, desktop, mobile) = *samples.get(hovered.get()? as usize)?;
+            Some(
+                ChartTooltipContent::new(
+                    date,
+                    vec![
+                        ChartTooltipRow::new(ChartSeries::new("desktop", "Desktop", tone), desktop),
+                        ChartTooltipRow::new(
+                            ChartSeries::new("mobile", "Mobile", tone.opacity(0.65)),
+                            mobile,
+                        ),
+                    ],
+                )
+                .surface(),
+            )
+        }))
+        .child(grid().ticks(4).stroke_width(px(1.0)).stroke_color(border()))
+        .child(
+            plot_axis()
+                .placement(AxisPlacement::Bottom)
+                .tick_values(Some(ticks))
+                .format(TickFormat::from_fn(move |value, _| {
+                    samples[value as usize].0.into()
+                }))
+                .label_class("pt-2 text-xs text-muted-foreground"),
+        )
+        .child(mobile)
+        .child(desktop)
+}
+
+fn documents(state: Dashboard) -> View {
+    view()
+        .test_id("blocks-dashboard-documents")
+        .gap_4()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .justify_between()
+                .items_center()
+                .gap_2()
+                .child(heading("Outline"))
+                .child(
+                    button("Add Section", ButtonVariant::Outline)
+                        .radius(8.0)
+                        .icon_start(icon(PLUS, false))
+                        .on_press(move || state.added.update(|amount| *amount += 1)),
+                ),
+        )
+        .child(dynamic(move || {
+            let count = state.added.get();
+            let extras = (1..=count).rev().map(|number| {
+                serde_json::json!({
+                    "header": format!("Untitled section {number}"), "type": "Narrative",
+                    "status": "In Process", "target": "0", "limit": "0", "reviewer": "Unassigned"
+                })
+            });
+            let rows = extras.chain(RECORDS.iter().cloned()).collect();
+            DataTable::new(
+                "Dashboard documents",
+                rows,
+                vec![
+                    DataTableColumn::new("Header", 152.0, |row: &Value| {
+                        text(field(row, "header").to_owned()).text_sm().truncate()
+                    })
+                    .flexible()
+                    .always_visible()
+                    .sortable(compare_titles),
+                    DataTableColumn::new("Section Type", 135.0, |row: &Value| {
+                        table_tag(row, "type")
+                    }),
+                    DataTableColumn::new("Status", 124.0, |row: &Value| table_tag(row, "status")),
+                    DataTableColumn::new("Target", 65.0, |row: &Value| {
+                        text(field(row, "target").to_owned()).text_sm()
+                    })
+                    .align_end(),
+                    DataTableColumn::new("Limit", 65.0, |row: &Value| {
+                        text(field(row, "limit").to_owned()).text_sm()
+                    })
+                    .align_end(),
+                    DataTableColumn::new("Reviewer", 156.0, |row: &Value| {
+                        text(field(row, "reviewer").to_owned()).text_sm().truncate()
+                    }),
+                ],
+            )
+            .labels(DataTableLabels {
+                columns: "Customize Columns",
+                ..Default::default()
+            })
+        }))
+}
+
+fn field<'a>(row: &'a Value, key: &str) -> &'a str {
+    row.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn compare_titles(left: &Value, right: &Value) -> Ordering {
+    field(left, "header").cmp(field(right, "header"))
+}
+
+fn table_tag(row: &Value, key: &str) -> Text {
+    let text_value = field(row, key);
+    text(if key == "status" {
+        format!(
+            "{} {text_value}",
+            if text_value == "Done" { "✓" } else { "◌" }
+        )
+    } else {
+        text_value.to_owned()
+    })
+    .text_xs()
+    .text_color(muted())
+    .px_2()
+    .rounded_full()
+    .border(px(1.0))
+    .border_color(border())
+}
