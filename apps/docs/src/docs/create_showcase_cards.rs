@@ -23,7 +23,7 @@ use nsh_base::{
 use nsh_core::{
     BlendMode, LiveRegion, SvgPaint,
     canvas::{LineCap, LineJoin},
-    element::{ClipboardWrite, RowAccessor, Rows, StyleRefinement, pick_files, set_clipboard},
+    element::{ClipboardWrite, RowAccessor, Rows, pick_files, set_clipboard},
     file_dialog::FileFilter,
     geometry::Axis,
     keymap::Keystroke,
@@ -332,20 +332,17 @@ fn body(style: &ShowcaseStyle<'_>) -> View {
 
 pub(super) fn footer(style: &ShowcaseStyle<'_>) -> View {
     let border = style.color(style.palette.border);
-    let background = style.color(style.palette.muted).opacity(0.35);
+    let background = style.color(style.palette.muted).opacity(0.5);
     view()
         .w_full()
         .flex_row()
         .items_center()
         .justify_between()
         .gap_2()
-        .style_with(move |style: StyleRefinement| {
-            style
-                .p_4()
-                .border_t(px(1.0))
-                .border_color(border)
-                .bg(background)
-        })
+        .p_4()
+        .border_t(px(1.0))
+        .border_color(border)
+        .bg(background)
 }
 
 fn label(style: &ShowcaseStyle<'_>, name: impl Into<SharedString>) -> Text {
@@ -1742,6 +1739,8 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let foreground = style.color(style.palette.card_foreground);
     let primary = style.color(style.palette.primary);
     let on_primary = style.color(style.palette.primary_foreground);
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let button_edge = style.color(style.palette.card).blend(footer_fill);
     let outline_fill = if style.dark {
         style.color(style.palette.input).opacity(0.3)
     } else {
@@ -1878,28 +1877,28 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     )
     .child(
         footer(style)
-            .style_with({
-                let background = style.color(style.palette.muted).opacity(0.5);
-                move |footer| footer.bg(background).pb(px(17.0))
-            })
+            .style_with(move |footer| footer.bg(footer_fill).pt(px(17.0)).pb(px(16.0)))
             .justify_end()
             .child(
                 (!sera).then(|| {
                     outline_button(style, "Cancel")
-                        .style_with(move |button| button.px(px(10.0)).bg(outline_fill))
+                        .style_with(move |button| {
+                            button.px(px(10.0)).pb(px(2.0 * scale)).bg(outline_fill)
+                        })
                         .on_press(move || message.set(""))
                 }),
             )
             .child(
-                action(
-                    style,
-                    "Enable with $100 credits",
-                    message,
-                    "Agent activation is a preview.",
-                )
-                .px(px(10.0))
-                .border_color(AdaptiveColor::TRANSPARENT.light)
-                .when(sera, |button| button.w_full()),
+                style
+                    .button("Enable with $100 credits", ButtonVariant::Default)
+                    .style_with(move |button| {
+                        button
+                            .px(px(10.0))
+                            .pb(px(2.0 * scale))
+                            .border_color(button_edge)
+                    })
+                    .on_press(move || message.set("Agent activation is a preview."))
+                    .when(sera, |button| button.w_full()),
             ),
     )
 }
@@ -2284,7 +2283,8 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let field_gap = px(8.0 * scale);
     let control_height = px(32.0 * scale);
     let muted = style.color(style.palette.muted_foreground);
-    let fill = style.color(style.palette.muted);
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let button_edge = style.color(style.palette.card).blend(footer_fill);
     let title = element_ref();
     let steps = element_ref();
     let sera = style.style_name == "Sera";
@@ -2373,8 +2373,7 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
         .child(
             footer(style)
                 .justify_end()
-                .p(inset)
-                .bg(fill.opacity(0.5))
+                .style_with(move |footer| footer.p(inset).bg(footer_fill))
                 .child(
                     file_button(
                         style,
@@ -2390,7 +2389,8 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                         .style_with(move |button| {
                             button
                                 .px(px(10.0 * scale))
-                                .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                                .pb(px(2.0 * scale))
+                                .border_color(button_edge)
                         })
                         .on_press(move || message.set("Bug report saved in this preview."))
                         .when(sera, |submit| submit.flex_1()),

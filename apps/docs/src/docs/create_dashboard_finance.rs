@@ -638,6 +638,10 @@ impl Finance<'_, '_> {
         let style = self.0;
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
+        let desktop = dashboard_desktop();
+        let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
+        let title_baseline = px(if nova_default && desktop { 1.0 } else { 0.0 });
+        let body_baseline = px(if nova_default && !desktop { -1.0 } else { 0.0 });
         self.shell("create-index-investing-card", 242.5, 265.25)
             .px(inset)
             .pt(inset)
@@ -645,11 +649,17 @@ impl Finance<'_, '_> {
             .child(
                 view()
                     .gap_1()
-                    .child(style.title("Dollar-Cost Averaging").line_height(px(22.0 * style.scale)))
+                    .child(
+                        style
+                            .title("Dollar-Cost Averaging")
+                            .line_height(px(22.0 * style.scale))
+                            .translate_y(title_baseline),
+                    )
                     .child(
                         style
                             .muted("A strategy for building wealth over time.")
-                            .line_height(px(20.0 * style.scale)),
+                            .line_height(px(20.0 * style.scale))
+                            .translate_y(body_baseline),
                     ),
             )
             .child(
@@ -657,6 +667,7 @@ impl Finance<'_, '_> {
                     .muted("")
                     .mt(px(padding.0 + 12.0))
                     .line_height(px(22.75 * style.scale))
+                    .translate_y(body_baseline)
                     .child(text("Over time").underline().underline_offset(px(4.0)))
                     .child(text(", this smooths out the average cost of your investments. When prices drop, your fixed amount buys more shares. When prices rise, you buy fewer. The result is a lower average cost per share compared to lump-sum investing during volatile periods.")),
             )
@@ -1710,7 +1721,7 @@ impl Finance<'_, '_> {
             (
                 "Scheduled transfers",
                 "Set up a transfer to send at a later date.",
-                "M8 2v3 M16 2v3 M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M3 9h18",
+                "M8 2v4 M16 2v4 M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M3 10h18",
                 0.0,
             ),
             (
