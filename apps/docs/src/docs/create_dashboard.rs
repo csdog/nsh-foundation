@@ -388,6 +388,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let padding = px(style.specimen.padding);
     let inset = px((padding.0 - 1.0).max(0.0));
     let scale = style.scale;
+    let text_baseline = px(-1.0);
     let (note_size, note_line) = if dashboard_desktop() {
         (14.0, 20.0)
     } else {
@@ -403,6 +404,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
             .text_size(px(14.0 * scale))
             .line_height(px(14.0 * scale))
             .font_weight(FontWeight::MEDIUM)
+            .translate_y(text_baseline)
     };
     let choice_trigger = SelectTrigger::new(SelectValue::new("Preferred Currency")).surface(
         view()
@@ -423,6 +425,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                 text(move || selected_currency().label)
                     .text_size(px(14.0 * scale))
                     .line_height(px(20.0 * scale))
+                    .translate_y(text_baseline)
                     .truncate(),
             )
             .child(
@@ -456,7 +459,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                         .child(style.title("Payout Threshold").line_height(px(22.0 * scale)))
                         .child(style.muted(
                             "Set the minimum balance required before a payout is triggered.",
-                        ).line_height(px(20.0 * scale))),
+                        ).line_height(px(20.0 * scale)).translate_y(text_baseline)),
                 )
                 .child(
                     view()
@@ -512,6 +515,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                     .flex_shrink_0()
                                     .whitespace_nowrap()
                                     .tabular_nums()
+                                    .translate_y(text_baseline)
                                     .font_weight(FontWeight::SEMIBOLD),
                                 ),
                         )
@@ -596,6 +600,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                         .style_with(|button| {
                             button
                                 .border(px(1.0))
+                                .pb(px(2.0))
                                 .border_color(AdaptiveColor::TRANSPARENT.light)
                         })
                         .on_press(move || {

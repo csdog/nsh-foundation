@@ -17,9 +17,9 @@ use nsh_base::{
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
     Checked, LiveRegion, SvgPaint,
-    canvas::{LineCap, LineJoin},
+    canvas::{CanvasGradient, LineCap, LineJoin},
     element::{LayoutDirection, pick_files},
-    geometry::{Axis, relative},
+    geometry::{Axis, point, relative},
     picker::FilePickRequest,
     prelude::*,
 };
@@ -149,17 +149,6 @@ impl Finance<'_, '_> {
         self.0
             .card(id)
             .min_h(move || px(if dashboard_desktop() { desktop } else { phone }))
-    }
-
-    fn panel(
-        &self,
-        id: &'static str,
-        height: (f32, f32),
-        title: &'static str,
-        hint: &'static str,
-    ) -> View {
-        self.shell(id, height.0, height.1)
-            .child(self.0.section_header(title, hint))
     }
 
     fn body(&self) -> View {
@@ -305,6 +294,32 @@ impl Finance<'_, '_> {
         selected: Signal<Option<SharedString>>,
         values: &[(&'static str, &'static str)],
     ) -> View {
+        let style = self.0;
+        let size = px(style.specimen.body_size * style.scale);
+        let border = style.color(style.palette.input);
+        let ring = style.color(style.palette.ring);
+        let muted = style.color(style.palette.muted_foreground);
+        let surface = view()
+            .h(px(style.specimen.button_height))
+            .rounded(style.button_radius)
+            .border(px(1.0))
+            .border_color(border)
+            .style_when(style.dark, move |s| s.bg(border.opacity(0.3)))
+            .px(px(10.0))
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .focus_visible(move |s| {
+                s.border_color(ring)
+                    .ring(px(3.0))
+                    .ring_color(ring.opacity(0.3))
+            })
+            .child(
+                text(move || selected.get().unwrap_or_else(|| label.into()))
+                    .text_size(|| px(if window().width.0 < 768.0 { 16.0 } else { 14.0 }))
+                    .line_height(px(20.0 * style.scale)),
+            )
+            .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
         let mut content =
             SelectContent::new().classes(self.0.menu.popup_class(), self.0.menu.select_row_class());
         for &(value, title) in values {
@@ -312,10 +327,19 @@ impl Finance<'_, '_> {
         }
         view()
             .gap_2()
-            .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
             .child(
-                Select::new(label, SelectTrigger::new(SelectValue::new(label)), content)
-                    .value(selected),
+                text(label)
+                    .text_size(size)
+                    .line_height(px(14.0 * style.scale))
+                    .font_weight(FontWeight::MEDIUM),
+            )
+            .child(
+                Select::new(
+                    label,
+                    SelectTrigger::new(SelectValue::new(label)).surface(surface),
+                    content,
+                )
+                .value(selected),
             )
     }
 
@@ -336,33 +360,76 @@ impl Finance<'_, '_> {
             }))
     }
 
-    fn graph(&self, values: &'static [f32], height: f32) -> View {
+    fn stock_chart(&self, ticker: Signal<Option<SharedString>>) -> View {
         let tone = self.0.color(self.0.palette.chart_1);
-        let max = values.iter().copied().fold(1.0, f32::max);
-        let points = values
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                let x = 300.0 * i as f32 / (values.len() - 1) as f32;
-                let y = height - height * (v / max) * 0.65;
-                format!("{x:.2} {y:.2}")
-            })
-            .collect::<Vec<_>>()
-            .join(" L");
-        let line = format!("M{points}");
-        let shade = format!("{line} L300 {height} H0 Z");
-        view().w_full().h(px(height)).overflow_hidden().child(
-            canvas(
-                Painter::new()
-                    .fill_style_from_view(SvgPaint::Color(tone.opacity(0.12).into()))
-                    .fill_svg(&shade)
-                    .stroke_style_from_view(SvgPaint::Color(tone.into()))
-                    .line_width(1.5)
-                    .stroke_svg(&line),
-            )
+        let grid = self.0.color(self.0.palette.border).opacity(0.5);
+        let width = signal(0.0_f32);
+        view()
             .w_full()
-            .h_full(),
-        )
+            .h(px(200.0))
+            .flex_shrink_0()
+            .overflow_hidden()
+            .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+            .child(
+                canvas(move || {
+                    let width = width.get();
+                    let (values, ceiling) = ticker.with(|selected| match selected.as_deref() {
+                        Some("VOO") => ([412.0, 438.0, 395.0, 450.0, 420.0, 462.0], 600.0),
+                        Some("AAPL") => ([185.0, 210.0, 172.0, 198.0, 178.0, 215.0], 220.0),
+                        _ => ([100.0, 118.0, 95.0, 125.0, 108.0, 130.0], 140.0),
+                    });
+                    let y = values.map(|price| 200.0_f32 - 192.0 * price / ceiling);
+                    let step = width / 5.0;
+                    let mut curve = format!("M0 {}", y[0]);
+                    // The demo's alternating prices have horizontal tangents at each interior extremum.
+                    for (index, pair) in y.windows(2).enumerate() {
+                        let x = index as f32 * step;
+                        let [start, end] = [pair[0], pair[1]];
+                        let first_control_y = if index == 0 {
+                            (start + end) / 2.0
+                        } else {
+                            start
+                        };
+                        let last_control_y = if index == 4 { (start + end) / 2.0 } else { end };
+                        curve.push_str(&format!(
+                            " C{} {first_control_y} {} {last_control_y} {} {end}",
+                            x + step / 3.0,
+                            x + 2.0 * step / 3.0,
+                            x + step,
+                        ));
+                    }
+                    let shade = format!("{curve} L{width} 200 H0 Z");
+                    let grid_path = [8, 56, 104, 152, 200]
+                        .map(|y| format!("M0 {y} H{width}"))
+                        .join(" ");
+                    let top = y.into_iter().fold(200.0, f32::min);
+                    let gradient =
+                        CanvasGradient::linear(point(px(0.0), px(top)), point(px(0.0), px(200.0)))
+                            .add_color_stop(percentage(0.0), tone.opacity(0.3))
+                            .add_color_stop(percentage(1.0), tone.opacity(0.05));
+                    Painter::new()
+                        .stroke_color(grid)
+                        .line_dash(&[px(3.0), px(3.0)])
+                        .line_width(1.0)
+                        .stroke_svg(&grid_path)
+                        .fill_style(gradient)
+                        .fill_svg(&shade)
+                        .line_dash(&[])
+                        .stroke_color(tone)
+                        .line_width(2.0)
+                        .stroke_svg(&curve)
+                })
+                .w_full()
+                .h_full()
+                .test_id("create-stock-chart")
+                .role(AccessibilityRole::Image)
+                .label(move || {
+                    format!(
+                        "Six-month price history for {}",
+                        ticker.get().as_deref().unwrap_or("the selected ticker")
+                    )
+                }),
+            )
     }
 
     fn progress(&self, amount: f32, label: &'static str) -> Progress {
@@ -3091,7 +3158,7 @@ impl Finance<'_, '_> {
         // Preserve the reference's balanced line breaks within narrower native text layouts.
         let hint_width = match (id, dashboard_desktop()) {
             ("create-empty-connect-bank-card", true) => 284.0,
-            ("create-empty-connect-bank-card", false) => 188.0,
+            ("create-empty-connect-bank-card", false) => 179.0,
             _ => 252.0,
         };
         let selected = signal(false);
@@ -3480,49 +3547,49 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn stock_performance(&self) -> View {
+        let style = self.0;
         let ticker = self.1.ticker;
-        let graphs = [
-            self.graph(&[412.0, 438.0, 395.0, 450.0, 420.0, 462.0], 190.0),
-            self.graph(&[185.0, 210.0, 172.0, 198.0, 178.0, 215.0], 190.0),
-            self.graph(&[100.0, 118.0, 95.0, 125.0, 108.0, 130.0], 190.0),
-        ];
-        let [voo, apple, default] = graphs;
-        self.panel(
-            "create-stock-performance-card",
-            (381.0, 381.0),
-            "Stock Performance",
-            "6-month price history.",
-        )
-        .child(
-            self.body()
-                .flex_1()
-                .child(self.picker(
-                    "Ticker",
-                    ticker,
-                    &[
-                        ("VOO", "VOO"),
-                        ("VIG", "VIG"),
-                        ("AAPL", "AAPL"),
-                        ("MSFT", "MSFT"),
-                        ("GOOGL", "GOOGL"),
-                        ("AMZN", "AMZN"),
-                        ("TSLA", "TSLA"),
-                    ],
-                ))
-                .child(self.line())
-                .child(voo.style_when(
-                    move || ticker.with(|v| v.as_deref() != Some("VOO")),
-                    |s| s.hidden(),
-                ))
-                .child(apple.style_when(
-                    move || ticker.with(|v| v.as_deref() != Some("AAPL")),
-                    |s| s.hidden(),
-                ))
-                .child(default.style_when(
-                    move || ticker.with(|v| matches!(v.as_deref(), Some("VOO" | "AAPL"))),
-                    |s| s.hidden(),
-                )),
-        )
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        self.shell("create-stock-performance-card", 381.0, 381.0)
+            .gap(padding)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .gap_1()
+                    .child(
+                        style
+                            .title("Stock Performance")
+                            .line_height(px(22.0 * style.scale)),
+                    )
+                    .child(
+                        style
+                            .muted("6-month price history.")
+                            .line_height(px(20.0 * style.scale)),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .pb(inset)
+                    .gap(padding)
+                    .child(self.picker(
+                        "Ticker",
+                        ticker,
+                        &[
+                            ("VOO", "VOO"),
+                            ("VIG", "VIG"),
+                            ("AAPL", "AAPL"),
+                            ("MSFT", "MSFT"),
+                            ("GOOGL", "GOOGL"),
+                            ("AMZN", "AMZN"),
+                            ("TSLA", "TSLA"),
+                        ],
+                    ))
+                    .child(self.line())
+                    .child(self.stock_chart(ticker)),
+            )
     }
 
     pub(super) fn new_milestone(&self) -> View {

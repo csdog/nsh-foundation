@@ -231,31 +231,37 @@ fn file_button(
         PreviewPicker::Attachment => ("Attach File", ButtonVariant::Outline),
         PreviewPicker::Upload => ("Browse Files", ButtonVariant::Default),
     };
-    style
-        .button(name, variant)
-        .disabled(pending)
-        .on_press(move || {
-            if pending.get_untracked() {
-                return;
+    let mut button = style.button(name, variant);
+    if matches!(picker, PreviewPicker::Attachment) {
+        let scale = style.scale;
+        let fill = if style.dark {
+            style.color(style.palette.input).opacity(0.3)
+        } else {
+            style.color(style.palette.card)
+        };
+        button = button.style_with(move |button| button.px(px(10.0 * scale)).bg(fill));
+    }
+    button.disabled(pending).on_press(move || {
+        if pending.get_untracked() {
+            return;
+        }
+        pending.set(true);
+        // Previews need only the chooser's filenames and sizes.
+        // Inspect one extra entry to reject oversized batches before truncation.
+        let requested = if limit > 1 { limit + 1 } else { limit };
+        let mut request = FilePickRequest::new(limit > 1, requested).max_size(0);
+        if matches!(picker, PreviewPicker::Upload) {
+            request = request.filter(FileFilter::new("Documents and images", UPLOAD_EXTENSIONS));
+        }
+        let chosen = pick_files(request);
+        spawn(async move {
+            let files = chosen.await;
+            pending.set(false);
+            if !files.is_empty() {
+                result.set(picker.status(&files));
             }
-            pending.set(true);
-            // Previews need only the chooser's filenames and sizes.
-            // Inspect one extra entry to reject oversized batches before truncation.
-            let requested = if limit > 1 { limit + 1 } else { limit };
-            let mut request = FilePickRequest::new(limit > 1, requested).max_size(0);
-            if matches!(picker, PreviewPicker::Upload) {
-                request =
-                    request.filter(FileFilter::new("Documents and images", UPLOAD_EXTENSIONS));
-            }
-            let chosen = pick_files(request);
-            spawn(async move {
-                let files = chosen.await;
-                pending.set(false);
-                if !files.is_empty() {
-                    result.set(picker.status(&files));
-                }
-            });
-        })
+        });
+    })
 }
 
 #[cfg(test)]
@@ -366,28 +372,6 @@ fn outline(style: &ShowcaseStyle<'_>) -> View {
         .border_color(style.color(style.palette.border))
 }
 
-fn field(
-    style: &ShowcaseStyle<'_>,
-    name: &'static str,
-    placeholder: &'static str,
-    draft: Signal<String>,
-) -> View {
-    view()
-        .flex_1()
-        .min_w(px(0.0))
-        .gap_2()
-        .child(label(style, name).font_weight(FontWeight::MEDIUM))
-        .child(
-            input()
-                .label(name)
-                .placeholder(placeholder)
-                .value(draft)
-                .on_change(move |value: &str| draft.set(value.to_owned()))
-                .w_full()
-                .style_with(style.input_style()),
-        )
-}
-
 fn area(
     style: &ShowcaseStyle<'_>,
     name: &'static str,
@@ -417,10 +401,6 @@ fn select(
     choices: &[&'static str],
     value: Signal<Option<SharedString>>,
 ) -> Select {
-    let content = choices.iter().copied().fold(
-        SelectContent::new().classes(style.menu.popup_class(), style.menu.select_row_class()),
-        |content, option| content.item(SelectItem::new(option, option)),
-    );
     let ring = style.color(style.palette.ring);
     let surface = view()
         .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
@@ -440,6 +420,21 @@ fn select(
                 .truncate(),
         )
         .child(text("⌄").text_sm().accessibility_elements_hidden(true));
+    select_with_surface(style, name, fallback, choices, value, surface)
+}
+
+fn select_with_surface(
+    style: &ShowcaseStyle<'_>,
+    name: &'static str,
+    fallback: &'static str,
+    choices: &[&'static str],
+    value: Signal<Option<SharedString>>,
+    surface: View,
+) -> Select {
+    let content = choices.iter().copied().fold(
+        SelectContent::new().classes(style.menu.popup_class(), style.menu.select_row_class()),
+        |content, option| content.item(SelectItem::new(option, option)),
+    );
     Select::new(
         name,
         SelectTrigger::new(SelectValue::new(fallback)).surface(surface),
@@ -953,6 +948,8 @@ fn line_icon(path: &'static str) -> CanvasView {
 
 pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
+    let scale = style.scale;
+    let wash = style.color(style.palette.muted).opacity(0.5);
     frame(style, "create-observability-card", if compact { 407.0 } else { 398.0 })
         .child(observability_image(style))
         .child(
@@ -972,13 +969,26 @@ pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         )
         .child(
             footer(style)
+                .bg(wash)
                 .child(
                     style
                         .button("Create Query", ButtonVariant::Default)
                         .icon_end(line_icon("M8 3v10M3 8h10"))
-                        .on_press(move || message.set("Query preview opened.")),
+                        .style_with(move |button| {
+                            button
+                                .pl(px(10.0 * scale))
+                                .pr(px(8.0 * scale))
+                                .gap(px(6.0 * scale))
+                                .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                        })
+                        .on_press(move || message.set("Query preview opened."))
+                        .translate_y(px(-1.0 * scale)),
                 )
-                .child(Badge::new("Warning").variant(BadgeVariant::Secondary)),
+                .child(
+                    view()
+                        .translate_y(px(-1.0 * scale))
+                        .child(Badge::new("Warning").variant(BadgeVariant::Secondary)),
+                ),
         )
 }
 
@@ -998,7 +1008,7 @@ fn observability_image(style: &ShowcaseStyle<'_>) -> View {
                 .object_fit(ResizeMode::Cover)
                 // Match the source photo's 60% luminance using the prepared grayscale asset.
                 .contrast(1.18)
-                .brightness(1.01),
+                .brightness(0.995),
         )
         .child(
             view()
@@ -1902,59 +1912,143 @@ pub(super) fn empty_team(style: &ShowcaseStyle<'_>) -> View {
 pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let draft = drafts.report;
     let message = draft.status;
+    let scale = style.scale;
+    let inset = px(16.0 * scale);
+    let field_gap = px(8.0 * scale);
+    let control_height = px(32.0 * scale);
+    let muted = style.color(style.palette.muted_foreground);
+    let fill = style.color(style.palette.muted);
+    let ring = style.color(style.palette.ring);
+    let title = element_ref();
+    let steps = element_ref();
+    let sera = style.style_name == "Sera";
+    let field_label = |name| {
+        label(style, name)
+            .font_weight(FontWeight::MEDIUM)
+            .line_height(px(14.0 * scale))
+    };
+    let choices = |name,
+                   default: &'static str,
+                   options: &[&'static str],
+                   value: Signal<Option<SharedString>>| {
+        let surface = view()
+            .w_full()
+            .h(control_height)
+            .flex_row()
+            .items_center()
+            .px(px(10.0 * scale))
+            .gap(px(4.0 * scale))
+            .border(px(1.0))
+            .style_with(style.input_style())
+            .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
+            .child(
+                text(move || value.get().unwrap_or_else(|| default.into()))
+                    .font_family(style.body.to_owned())
+                    .text_size(px(14.0 * scale))
+                    .line_height(px(20.0 * scale))
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate(),
+            )
+            .child(line_icon("m4.5 6.5 3.5 3.5 3.5-3.5").text_color(muted));
+        view()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap(field_gap)
+            .child(field_label(name))
+            .child(select_with_surface(
+                style, name, default, options, value, surface,
+            ))
+    };
     frame(style, "create-report-bug", 425.0)
+        .child(chart_heading(
+            style,
+            "Report Bug",
+            "Help us fix issues faster.",
+        ))
         .child(
-            body(style)
-                .child(title(style, "Report Bug", "Help us fix issues faster."))
-                .child(field(
-                    style,
-                    "Title",
-                    "Brief description of the issue",
-                    draft.title,
-                ))
+            view()
+                .w_full()
+                .px(inset)
+                .pb(inset)
+                .gap(px(20.0 * scale))
+                .child(
+                    view()
+                        .gap(field_gap)
+                        .child(Label::render(field_label("Title")).for_control(title))
+                        .child(
+                            input()
+                                .element_ref(&title)
+                                .label("Title")
+                                .placeholder("Brief description of the issue")
+                                .placeholder_color(muted)
+                                .value(draft.title)
+                                .on_change(move |value: &str| draft.title.set(value.to_owned()))
+                                .h(control_height)
+                                .style_with(style.input_style()),
+                        ),
+                )
                 .child(
                     view()
                         .flex_row()
-                        .gap_3()
-                        .child(select_field(
-                            style,
+                        .gap(px(12.0 * scale))
+                        .child(choices(
                             "Severity",
                             "Medium",
-                            &["Low", "Medium", "High", "Critical"],
+                            &["Critical", "High", "Medium", "Low"],
                             draft.severity,
                         ))
-                        .child(select_field(
-                            style,
+                        .child(choices(
                             "Component",
                             "Dashboard",
-                            &["Dashboard", "Editor", "Settings"],
+                            &["Dashboard", "Auth", "API", "Billing"],
                             draft.component,
                         )),
                 )
-                .child(area(
-                    style,
-                    "Steps to reproduce",
-                    "1. Go to\n2. Click on\n3. Observe...",
-                    96.0,
-                    draft.steps,
-                ))
+                .child(
+                    view()
+                        .gap(field_gap)
+                        .child(Label::render(field_label("Steps to reproduce")).for_control(steps))
+                        .child(
+                            textarea()
+                                .element_ref(&steps)
+                                .label("Steps to reproduce")
+                                .placeholder("1. Go to\n2. Click on\n3. Observe...")
+                                .placeholder_color(muted)
+                                .value(draft.steps)
+                                .on_change(move |value: &str| draft.steps.set(value.to_owned()))
+                                .h(px(96.0 * scale))
+                                .py(px(6.0 * scale))
+                                .style_with(style.input_style()),
+                        ),
+                )
                 .child(status(message)),
         )
         .child(
             footer(style)
                 .justify_end()
-                .child(file_button(
-                    style,
-                    PreviewPicker::Attachment,
-                    draft.attachment_pending,
-                    message,
-                ))
-                .child(action(
-                    style,
-                    "Submit Bug",
-                    message,
-                    "Bug report saved in this preview.",
-                )),
+                .p(inset)
+                .bg(fill.opacity(0.5))
+                .child(
+                    file_button(
+                        style,
+                        PreviewPicker::Attachment,
+                        draft.attachment_pending,
+                        message,
+                    )
+                    .when(sera, |attach| attach.flex_1()),
+                )
+                .child(
+                    style
+                        .button("Submit Bug", ButtonVariant::Default)
+                        .style_with(move |button| {
+                            button
+                                .px(px(10.0 * scale))
+                                .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                        })
+                        .on_press(move || message.set("Bug report saved in this preview."))
+                        .when(sera, |submit| submit.flex_1()),
+                ),
         )
 }
 
