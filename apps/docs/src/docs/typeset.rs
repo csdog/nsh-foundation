@@ -1135,6 +1135,9 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
             }
             let available = (viewport - padding_and_border).max(0.0);
             let content_width = typo.measure.width(question_size, typo.size, available);
+            // Preserve the fractional center of the article when the web layout snaps its position.
+            let article_left = (viewport - content_width) / 2.0;
+            let article_offset = article_left - article_left.round();
             let blocks = SAMPLE_DATA[SAMPLES[i].0]
                 .as_array()
                 .expect("bundled Typeset scene");
@@ -1153,6 +1156,10 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                             view()
                                 .w_full()
                                 .max_w(px(content_width))
+                                .when(
+                                    cfg!(target_arch = "wasm32") && article_offset != 0.0,
+                                    |article| article.translate_x(px(article_offset)),
+                                )
                                 .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
                                 .child(chat.then(|| {
                                     view()
@@ -1198,7 +1205,18 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         };
                                         typo.size * flow
                                     };
-                                    sample_block(block, typo, content_width).mt(px(gap))
+                                    let text_offset = match (compact_content, tag) {
+                                        (true, "h2" | "h3") => 1.0,
+                                        (false, "p" | "h2" | "ul" | "ol") => -1.0,
+                                        _ => 0.0,
+                                    };
+                                    sample_block(block, typo, content_width)
+                                        .mt(px(gap))
+                                        .test_id(&format!("typeset-block-{}-{tag}", index + 1))
+                                        .when(
+                                            cfg!(target_arch = "wasm32") && text_offset != 0.0,
+                                            |block| block.translate_y(px(text_offset)),
+                                        )
                                 })),
                         ),
                 )
