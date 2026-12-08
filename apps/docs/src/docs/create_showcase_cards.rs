@@ -2143,12 +2143,39 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
 
 pub(super) fn empty_team(style: &ShowcaseStyle<'_>) -> View {
     let message = signal("");
+    let scale = style.scale;
     let backdrop = style.color(style.palette.card);
     let circle = style.color(style.palette.muted);
+    let outline_color = style.color(style.palette.border);
     let right_to_left = style.direction == super::LayoutDirection::Rtl;
     let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
     let button_height = px((style.specimen.button_height - 4.0).max(24.0));
-    let button_text = px(style.specimen.button_size * style.scale * (12.8 / 14.0));
+    let button_text = px(style.specimen.button_size * scale * (12.8 / 14.0));
+    let primary = style.color(style.palette.primary);
+    let on_primary = style.color(style.palette.primary_foreground);
+    let invite = button()
+        .accessibility_label("Invite Members")
+        .size(ButtonSize::Small)
+        .style_with(move |button| {
+            button
+                .h(button_height)
+                .rounded(button_radius)
+                .px(px(10.0 * scale))
+                .bg(primary)
+                .border_color(AdaptiveColor::TRANSPARENT.light)
+        })
+        .child(
+            label(style, "Invite Members")
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(button_text)
+                .line_height(px(18.2857 * scale))
+                .text_color(on_primary),
+        );
+    let invite = if style.pointer {
+        invite.pointer_cursor()
+    } else {
+        invite
+    };
     frame(style, "create-no-team-members", 256.0).child(
         body(style).child(
             outline(style)
@@ -2168,6 +2195,7 @@ pub(super) fn empty_team(style: &ShowcaseStyle<'_>) -> View {
                             view()
                                 .flex_row()
                                 .mb_2()
+                                .translate_y(px(-scale))
                                 .accessibility_elements_hidden(true)
                                 .children(["CN", "LR", "ER"].into_iter().enumerate().map(
                                     |(index, name)| {
@@ -2177,6 +2205,8 @@ pub(super) fn empty_team(style: &ShowcaseStyle<'_>) -> View {
                                             .flex_shrink_0()
                                             .ring(px(2.0))
                                             .ring_color(backdrop)
+                                            .border(px(1.0))
+                                            .border_color(outline_color)
                                             .bg(circle)
                                             .items_center()
                                             .justify_center()
@@ -2198,28 +2228,20 @@ pub(super) fn empty_team(style: &ShowcaseStyle<'_>) -> View {
                         .child(
                             label(style, "No Team Members")
                                 .font_weight(FontWeight::MEDIUM)
-                                .line_height(px(20.0 * style.scale)),
+                                .line_height(px(20.0 * scale))
+                                .letter_spacing(px(-0.35 * scale))
+                                .translate_y(px(-scale)),
                         )
                         .child(
                             style
                                 .muted("Invite your team to collaborate on this project.")
                                 .text_center()
-                                .line_height(px(22.75 * style.scale))
+                                .line_height(px(22.75 * scale))
+                                .translate_y(px(-scale))
                                 .max_w(px(190.0)),
                         ),
                 )
-                .child(
-                    style
-                        .button("Invite Members", ButtonVariant::Default)
-                        .size(ButtonSize::Small)
-                        .style_with(move |button| {
-                            button
-                                .h(button_height)
-                                .rounded(button_radius)
-                                .text_size(button_text)
-                        })
-                        .on_press(move || message.set("Invitation preview selected.")),
-                )
+                .child(invite.on_press(move || message.set("Invitation preview selected.")))
                 .child(status(message)),
         ),
     )

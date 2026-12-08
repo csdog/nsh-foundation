@@ -3806,8 +3806,23 @@ impl Finance<'_, '_> {
         let desktop = dashboard_desktop();
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
+        let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
+        let mobile_baseline = px(if nova_default && !desktop { -1.0 } else { 0.0 });
+        let footer_offset = if nova_default { 1.0 } else { 0.0 };
+        let (footer_top, footer_bottom) = if desktop {
+            (padding, inset)
+        } else {
+            (inset, padding)
+        };
+        let footer = style.color(style.palette.muted).opacity(0.5);
+        let footer_color = style.color(style.palette.card).blend(footer);
         let outline = style.color(style.palette.input);
         let foreground = style.color(style.palette.foreground);
+        let cancel_border = if nova_default && style.dark {
+            footer_color.blend(outline)
+        } else {
+            outline
+        };
         let cancel_fill = if style.dark {
             outline.opacity(0.3)
         } else {
@@ -3820,9 +3835,16 @@ impl Finance<'_, '_> {
                     text(label)
                         .text_size(px(style.specimen.body_size * style.scale))
                         .line_height(px(14.0 * style.scale))
-                        .font_weight(FontWeight::MEDIUM),
+                        .font_weight(FontWeight::MEDIUM)
+                        .translate_y(mobile_baseline),
                 )
                 .child(self.outlined_input(label, value).placeholder(placeholder))
+        };
+        let create_goal = style.button("Create Goal");
+        let create_goal = if nova_default {
+            create_goal.style_with(move |button| button.border_color(footer_color).pb(px(2.0)))
+        } else {
+            create_goal
         };
 
         self.shell("create-new-milestone-card", 347.0, 347.0)
@@ -3836,12 +3858,14 @@ impl Finance<'_, '_> {
                     .child(
                         style
                             .title("Set a new milestone")
-                            .line_height(px(22.0 * style.scale)),
+                            .line_height(px(22.0 * style.scale))
+                            .when(nova_default && desktop, |title| title.translate_y(px(1.0))),
                     )
                     .child(
                         style
                             .muted("Define your financial target and we'll help you pace your savings.")
-                            .line_height(px(20.0 * style.scale)),
+                            .line_height(px(20.0 * style.scale))
+                            .translate_y(mobile_baseline),
                     ),
             )
             .child(
@@ -3874,18 +3898,19 @@ impl Finance<'_, '_> {
                 style
                     .footer()
                     .px(inset)
-                    .pb(inset)
-                    .when(!desktop, |footer| footer.pt(inset).pb(padding))
+                    .pt(px(footer_top.0 + footer_offset))
+                    .pb(px((footer_bottom.0 - footer_offset).max(0.0)))
                     .gap_2()
-                    .bg(style.color(style.palette.muted).opacity(0.5))
-                    .child(self.action("Create Goal", "Goal preview created"))
+                    .bg(footer)
+                    .child(self.action_with_button(create_goal, "Goal preview created"))
                     .child(
                         self.outline("Cancel")
                             .style_with(move |button| {
                                 button
                                     .bg(cancel_fill)
-                                    .border_color(outline)
+                                    .border_color(cancel_border)
                                     .text_color(foreground)
+                                    .pb(px(2.0 * footer_offset))
                             })
                             .surface()
                             .w_full(),

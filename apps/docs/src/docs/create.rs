@@ -8,6 +8,7 @@ use components::{
 use nsh_base::Theme;
 use nsh_core::{
     Hsla,
+    canvas::LineCap,
     element::{ClipboardWrite, LayoutDirection, input, reactive::Owner, set_clipboard},
     url_scheme::HistoryBehavior,
 };
@@ -635,7 +636,7 @@ pub(super) fn page() -> View {
                                 if create_is_compact() {
                                     "Open"
                                 } else {
-                                    "Open preset"
+                                    "Open Preset"
                                 }
                             })
                             .accessibility_label("Open preset")
@@ -897,7 +898,17 @@ fn create_menu_trigger(menu: Dialog) -> DialogTrigger {
             .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
             .justify_between()
             .child(text("Menu").text_sm().font_weight(FontWeight::MEDIUM))
-            .child(text("☰").text_sm().accessibility_elements_hidden(true)),
+            .child(
+                canvas(
+                    Painter::new()
+                        .stroke_style(rgb(0xf5f5f5))
+                        .line_width(2.0)
+                        .line_cap(LineCap::Round)
+                        .stroke_svg("M2 5h12M2 11h12"),
+                )
+                .size(px(16.0))
+                .accessibility_elements_hidden(true),
+            ),
     )
 }
 
@@ -1131,8 +1142,11 @@ fn picker_with_disabled(
 
 fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
     let label = match field {
+        Field::BaseColor => "Base Color",
+        Field::ChartColor => "Chart Color",
         Field::Heading => "Heading",
         Field::Font => "Font",
+        Field::IconLibrary => "Icon Library",
         _ => field.label(),
     };
     view()
@@ -1197,6 +1211,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                         Field::Heading | Field::Font => view().child(
                             text("Aa")
                                 .text_size(px(16.0))
+                                .whitespace_nowrap()
                                 .font_family(preset.preview_font(matches!(field, Field::Heading))),
                         ),
                         Field::IconLibrary => {
