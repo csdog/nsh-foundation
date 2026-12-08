@@ -17,7 +17,7 @@ use nsh_base::{
     theme,
 };
 use nsh_core::{
-    AccessibilityCurrent, AccessibilityState, Checked, SvgPaint,
+    AccessibilityCurrent, AccessibilityState, Checked, RevealOptions, ScrollAlignment, SvgPaint,
     canvas::{LineCap, LineJoin},
     element::{RowAccessor, RowText, Rows},
     prelude::*,
@@ -118,17 +118,21 @@ pub(super) fn page(
     category: impl Fn() -> Category + Copy + 'static,
     navigate: impl Fn(Category) + Copy + 'static,
     docs: impl Fn() + 'static,
+    trace: impl Fn() + 'static,
 ) -> View {
+    let categories = element_ref();
     view().flex_1().min_h(px(0.0)).test_id("charts-page").child(
         scroll().flex_1().w_full().child(
             view().w_full().items_center().child(
                 view()
                     .w_full()
                     .max_w(px(1440.0))
-                    .style_with(|style| style.px(px(24.0)).pb(px(48.0)).gap(px(20.0)))
+                    .px(px(24.0))
+                    .pb(px(34.0))
+                    .gap(px(16.0))
                     .style_when(
                         || window().width.0 >= 768.0,
-                        |style| style.px(px(52.0)).gap(px(28.0)),
+                        |style| style.px(px(52.0)).pb(px(48.0)),
                     )
                     .style_when(wide_chart_grid, |style| {
                         style
@@ -136,17 +140,25 @@ pub(super) fn page(
                             .px(px(WIDE_CHART_PADDING))
                             .pb(px(120.0))
                     })
-                    .child(hero(docs))
+                    .child(hero(categories, docs, trace))
                     .child(
                         view()
+                            .element_ref(&categories)
                             .role(AccessibilityRole::Navigation)
                             .label("Chart categories")
                             .test_id("chart-categories")
-                            .style_with(|style| style.flex_row().flex_wrap().gap(px(4.0)))
-                            .children(
-                                Category::ALL
-                                    .into_iter()
-                                    .map(|option| category_link(category, navigate, option)),
+                            .mb(px(44.0))
+                            .child(
+                                scroll()
+                                    .horizontal()
+                                    .scrollbar(false)
+                                    .w_full()
+                                    .h(px(28.0))
+                                    .child(view().flex_row().children(
+                                        Category::ALL.into_iter().map(|option| {
+                                            category_link(category, navigate, option)
+                                        }),
+                                    )),
                             ),
                     )
                     .child(dynamic(move || examples(category()))),
@@ -155,41 +167,81 @@ pub(super) fn page(
     )
 }
 
-fn hero(docs: impl Fn() + 'static) -> View {
+fn chart_hero_button(label: &'static str, variant: ButtonVariant) -> Button {
+    Button::new(label)
+        .variant(variant)
+        .radius(999.0)
+        .style_with(|style| {
+            style
+                .h(px(36.0))
+                .px(px(12.0))
+                .font_family("Foundation Preview 11")
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+        })
+}
+
+fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 'static) -> View {
+    let compact = || window().width.0 < 768.0;
     view()
-        .style_with(|style| style.items_center().pt(px(54.0)).pb(px(36.0)).gap(px(16.0)))
-        .style_when(
-            || window().width.0 >= 768.0,
-            |style| style.pt(px(120.0)).pb(px(128.0)),
+        .test_id("charts-hero")
+        .items_center()
+        .pt(move || px(if compact() { 30.0 } else { 86.0 }))
+        .pb(move || px(if compact() { 32.0 } else { 80.0 }))
+        .gap(move || px(if compact() { 8.0 } else { 16.0 }))
+        .child(
+            chart_hero_button("Trace, Code Block and AI Elements →", ButtonVariant::Secondary)
+                .style_with(|style| style.h(px(22.0)).px(px(8.0)).text_xs())
+                .on_press(trace)
+                .role(AccessibilityRole::Link),
         )
         .child(
-            text("Beautiful Charts & Graphs")
-                .role(AccessibilityRole::Header)
-                .style_with(|style| {
-                    style
-                        .text_center()
-                        .text_size(px(36.0))
-                        .font_weight(FontWeight::BOLD)
-                })
-                .style_when(
-                    || window().width.0 >= 768.0,
-                    |style| style.text_size(px(52.0)),
-                ),
+            text(move || {
+                if compact() {
+                    "Beautiful\nCharts & Graphs"
+                } else {
+                    "Beautiful Charts & Graphs"
+                }
+            })
+            .role(AccessibilityRole::Header)
+            .font_family("Foundation Preview 11")
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_center()
+            .text_size(move || px(if compact() { 30.0 } else { 48.0 }))
+            .line_height(move || px(if compact() { 36.0 } else { 52.8 }))
+            .letter_spacing(move || px(if compact() { -0.75 } else { -2.4 })),
         )
         .child(
             text("A collection of ready-to-use chart components built with Native Shell. From basic charts to rich data displays, copy and paste into your apps.")
-                .style_with(|style| {
-                    style
-                        .max_w(px(560.0))
-                        .text_center()
-                        .text_size(px(16.0))
-                        .text_color(theme().muted_foreground)
-                }),
+                .w_full()
+                .max_w(move || px(if compact() { 326.0 } else { 896.0 }))
+                .min_h(move || px(if compact() { 96.0 } else { 56.0 }))
+                .font_family("Foundation Preview 11")
+                .text_center()
+                .text_size(move || px(if compact() { 16.0 } else { 18.0 }))
+                .line_height(move || px(if compact() { 24.0 } else { 28.0 })),
         )
         .child(
-            Button::new("Documentation")
-                .on_press(docs)
-                .role(AccessibilityRole::Link),
+            view()
+                .mt(px(8.0))
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    chart_hero_button("Browse Charts", ButtonVariant::Default)
+                        .on_press(move || {
+                            categories.reveal(
+                                RevealOptions::default()
+                                    .vertical(ScrollAlignment::Start)
+                                    .animated(!reduce_motion()),
+                            );
+                        }),
+                )
+                .child(
+                    chart_hero_button("Documentation", ButtonVariant::Secondary)
+                        .on_press(docs)
+                        .role(AccessibilityRole::Link),
+                ),
         )
 }
 
@@ -207,10 +259,21 @@ fn category_link(
             current: (category() == option).then_some(AccessibilityCurrent::Page),
             ..Default::default()
         })
-        .style_when(
-            move || category() == option,
-            |style| style.bg(theme().muted).font_weight(FontWeight::SEMIBOLD),
-        )
+        .style_with(move |style| {
+            style
+                .h(px(28.0))
+                .px(px(16.0))
+                .flex_shrink_0()
+                .font_family("Foundation Preview 11")
+                .text_base()
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_nowrap()
+                .text_color(if category() == option {
+                    theme().foreground
+                } else {
+                    theme().muted_foreground
+                })
+        })
 }
 
 fn examples(category: Category) -> View {

@@ -513,16 +513,21 @@ fn task_checkbox(item: &'static Value, typography: Typography) -> View {
         .child(
             view()
                 .size(px(13.0))
+                .translate_y(px(-typography.size * 0.22))
                 .items_center()
                 .justify_center()
                 .rounded(px(2.0))
-                .border(px(1.0))
-                .border_color(AdaptiveColor::new(rgb(0xc6c6c6), rgb(0x747474)))
-                .bg(if checked {
-                    AdaptiveColor::new(rgb(0xd0d0d0), rgb(0x595959))
-                } else {
-                    AdaptiveColor::new(rgb(0xf4f4f4), rgb(0x303030))
+                .when(!checked, |checkbox| {
+                    checkbox
+                        .border(px(1.0))
+                        .border_color(AdaptiveColor::new(rgb(0xd1d1d1), rgb(0x626262)))
                 })
+                .bg(if checked {
+                    AdaptiveColor::new(rgb(0xd1d1d1), rgb(0x757575))
+                } else {
+                    AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x3b3b3b))
+                })
+                .text_color(AdaptiveColor::new(rgb(0xededed), rgb(0x3b3b3b)))
                 .role(AccessibilityRole::Checkbox)
                 .disabled(true)
                 .label(item["label"].as_str().unwrap_or("Action item"))
@@ -531,7 +536,7 @@ fn task_checkbox(item: &'static Value, typography: Typography) -> View {
                     disabled: true,
                     ..Default::default()
                 })
-                .child(checked.then(|| icon("M4 8l3 3 5-6", false).size(px(11.0)))),
+                .child(checked.then(|| icon("M2.8 6.5l2.6 2.7 4.8-6", false).size(px(13.0)))),
         )
 }
 

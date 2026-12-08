@@ -390,6 +390,7 @@ fn docs_layout(
                     },
                     move |category| navigate(DocsPage::Charts(category)),
                     move || navigate(DocsPage::Chart),
+                    move || navigate(DocsPage::Trace),
                 )
             },
         ))

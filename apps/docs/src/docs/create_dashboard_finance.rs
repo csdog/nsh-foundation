@@ -679,6 +679,8 @@ impl Finance<'_, '_> {
     pub(super) fn syncing_state(&self) -> View {
         let style = self.0;
         let scale = style.scale;
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let desktop = dashboard_desktop();
         let cancelled = signal(false);
         self.shell("create-syncing-state-card", 233.5, 233.5)
             .items_center()
@@ -691,6 +693,7 @@ impl Finance<'_, '_> {
                     .flex_shrink_0()
                     .items_center()
                     .justify_center()
+                    .when(nova_default && !desktop, |tile| tile.translate_y(px(1.0)))
                     .child(when(move || !cancelled.get(), || Spinner::new().decorative())),
             )
             .child(
@@ -709,6 +712,12 @@ impl Finance<'_, '_> {
                         .font_weight(FontWeight::MEDIUM)
                         .text_size(px(style.specimen.body_size * scale))
                         .line_height(px(20.0 * scale))
+                        .when(nova_default, |title| {
+                            title
+                                .font_family(style.heading.to_owned())
+                                .letter_spacing(px(-0.025 * style.specimen.body_size))
+                        })
+                        .when(nova_default && desktop, |title| title.translate_y(px(-1.0)))
                         .text_center()
                         .accessibility_live_region(|| LiveRegion::Polite),
                     )
@@ -727,13 +736,17 @@ impl Finance<'_, '_> {
                         })
                         .text_size(px(style.specimen.body_size * scale))
                         .line_height(px(22.75 * scale))
+                        .when(nova_default && desktop, |body| body.translate_y(px(-1.0)))
                         .text_center()
                         .text_pretty(),
                     ),
             )
             .child(
                 self.outline("Cancel")
-                    .style_with(|s| s.px(px(10.0)))
+                    .style_with(move |s| {
+                        let s = s.px(px(10.0));
+                        if nova_default { s.translate_y(px(-1.0)) } else { s }
+                    })
                     .on_press(move || cancelled.set(true)),
             )
     }

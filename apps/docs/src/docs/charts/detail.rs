@@ -20,7 +20,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::{monthly_values, series_color, trend_icon};
+use super::{monthly_values, series_color, trend_icon, wide_chart_grid};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Radar {
@@ -281,6 +281,8 @@ fn radar_example(title: &'static str, example: Radar) -> View {
     let body = view()
         .items_center()
         .mt(px(if shorter_heading { 24.0 } else { 40.0 }))
+        // The wide grid rounds the centered plot one point left of its reference.
+        .style_when(wide_chart_grid, |style| style.pl(px(2.0)))
         .child(chart);
     let footer = view()
         .style_with(|style| style.items_center().mt(px(24.0)).pb(px(25.0)))
