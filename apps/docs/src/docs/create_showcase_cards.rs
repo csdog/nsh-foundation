@@ -502,10 +502,19 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             "Clone command copied.",
         );
     });
+    let adjustment = if style.is_nova_at_default_zoom() {
+        1.0
+    } else {
+        0.0
+    };
     frame(
         style,
         "create-codespaces-card",
-        if compact { 439.0 } else { 423.0 },
+        if compact {
+            439.0 - adjustment
+        } else {
+            423.0 - adjustment
+        },
     )
     .child(
         body(style)
@@ -800,9 +809,17 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     .map(|(month, first, second)| ChartRow::new(month, [first, second]))
     .collect();
     let border = style.color(style.palette.border).opacity(0.6);
-    frame(style, "create-bar-chart-card", if compact { 395.0 } else { 412.0 })
+    let height = if compact { 395.0 } else { 412.0 };
+    let nova = style.is_nova_at_default_zoom();
+    let chart_inset = match (compact, nova) {
+        (true, true) => 10.0,
+        (true, false) => 12.0,
+        (false, _) => 8.0,
+    };
+    frame(style, "create-bar-chart-card", height - if nova { 1.0 } else { 0.0 })
         .child(
             body(style)
+                .when(nova && !compact, |body| body.pb(px(style.specimen.padding - 1.0)))
                 .child(
                     view()
                         .gap_1()
@@ -816,7 +833,7 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 )
                 .child(
                     view()
-                        .pt(px(if compact { 12.0 } else { 8.0 }))
+                        .pt(px(chart_inset))
                         .child(
                             ChartContainer::new("Traffic channels", config, rows)
                                 .height(if compact { 96.0 } else { 114.0 })
@@ -874,9 +891,12 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                 draft.roles[index],
             )))
     };
-    frame(style, "create-invite-team", 371.0)
+    let nova = style.is_nova_at_default_zoom();
+    let height = if nova { 370.0 } else { 371.0 };
+    frame(style, "create-invite-team", height)
         .child(
             body(style)
+                .when(nova, |body| body.pb(px(style.specimen.padding - 1.0)))
                 .gap_3()
                 .child(title(style, "Invite Team", "Add members to your workspace"))
                 .child(reviewer(0, "alex@example.com", "Editor"))
@@ -1368,6 +1388,9 @@ pub(super) fn feedback(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     frame(style, "create-feedback-form", 257.0)
         .child(
             body(style)
+                .when(style.is_nova_at_default_zoom(), |body| {
+                    body.pb(px(style.specimen.padding - 2.0))
+                })
                 .child(select_field(
                     style,
                     "Topic",
@@ -1717,49 +1740,70 @@ pub(super) fn analytics(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 
 pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
     let rows = [
-        ("Edge Requests", "$1.83K", 0.85),
-        ("Fast Data Transfer", "$952.51", 0.68),
-        ("Monitoring data points", "$901.20", 0.65),
-        ("Web Analytics Events", "$603.71", 0.55),
-        ("ISR Writes", "524.52K / 2M", 0.26),
-        ("Function Duration", "5.11 GB Hrs / 1K GB Hrs", 0.03),
+        ("Edge Requests", "$1.83K", 0.6734),
+        ("Fast Data Transfer", "$952.51", 0.5218),
+        ("Monitoring data points", "$901.20", 0.8942),
+        ("Web Analytics Events", "$603.71", 0.4567),
+        ("ISR Writes", "524.52K / 2M", 0.2623),
+        ("Function Duration", "5.11 GB Hrs / 1K GB Hrs", 0.0511),
     ];
-    let muted = style.color(style.palette.border);
     let ink = style.color(style.palette.primary);
     frame(style, "create-usage-card", 296.0).child(
         body(style)
-            .gap_3()
-            .child(style.heading("5 days remaining in cycle", 16.0))
-            .children(rows.into_iter().map(|(name, total, ratio)| {
-                let painter = Painter::new()
-                    .line_width(2.0)
-                    .stroke_style(muted)
-                    .arc(8.0, 8.0, 6.5, 0.0, std::f32::consts::TAU)
-                    .stroke()
-                    .begin_path()
-                    .stroke_style(ink)
-                    .arc(
-                        8.0,
-                        8.0,
-                        6.5,
-                        -std::f32::consts::FRAC_PI_2,
-                        std::f32::consts::TAU * ratio - std::f32::consts::FRAC_PI_2,
-                    )
-                    .stroke();
-                view()
-                    .flex_1()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(canvas(painter).size(px(16.0)))
-                    .child(
-                        label(style, name)
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .font_weight(FontWeight::MEDIUM),
-                    )
-                    .child(style.muted(total).text_xs())
-            })),
+            .gap_4()
+            .child(
+                style
+                    .heading("5 days remaining in cycle", 14.0)
+                    .line_height(px(20.0 * style.scale))
+                    .px_1(),
+            )
+            .child(
+                view().children(rows.into_iter().map(|(name, total, fraction)| {
+                    let painter = Painter::new()
+                        .line_width(1.92)
+                        .line_cap(nsh_core::canvas::LineCap::Round)
+                        .stroke_style(ink.opacity(0.2))
+                        .arc(8.0, 8.0, 6.8, 0.0, std::f32::consts::TAU)
+                        .stroke()
+                        .begin_path()
+                        .stroke_style(ink)
+                        .arc(
+                            8.0,
+                            8.0,
+                            6.8,
+                            -std::f32::consts::FRAC_PI_2,
+                            std::f32::consts::TAU * fraction - std::f32::consts::FRAC_PI_2,
+                        )
+                        .stroke();
+                    view()
+                        .min_h(px(38.0 * style.scale))
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            canvas(painter)
+                                .size(px(16.0))
+                                .flex_shrink_0()
+                                .accessibility_elements_hidden(true),
+                        )
+                        .child(
+                            label(style, name)
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(
+                            style
+                                .muted(total)
+                                .font_family("monospace")
+                                .text_size(px(12.0 * style.scale))
+                                .font_weight(FontWeight::MEDIUM)
+                                .tabular_nums()
+                                .flex_shrink_0(),
+                        )
+                })),
+            ),
     )
 }
 

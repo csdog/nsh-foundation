@@ -10,6 +10,7 @@ use components::{
 use nsh_base::{Theme, menu, menu_item};
 use nsh_core::{
     Hsla,
+    canvas::LineCap,
     element::{LayoutDirection, announce_for_accessibility, input},
     prelude::*,
 };
@@ -18,7 +19,7 @@ use nsh_core::{
 mod finance;
 
 use super::PreviewCanvas;
-use super::create_preview::{PreviewStyle, contribution_history, settings_icon};
+use super::create_preview::{PreviewStyle, contribution_history};
 use finance::{Finance, FinanceState};
 
 #[derive(Clone, Copy)]
@@ -232,18 +233,6 @@ impl DashboardStyle<'_> {
         }
     }
 
-    fn icon(&self, size: f32) -> View {
-        view()
-            .size(px(size))
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .rounded(self.button_radius)
-            .bg(self.color(self.palette.muted))
-            .accessibility_elements_hidden(true)
-            .child(settings_icon(self.icon_library).size(px((size * 0.5).min(18.0))))
-    }
-
     fn pair(&self, label: &'static str, value: &'static str) -> View {
         view()
             .flex_row()
@@ -349,8 +338,8 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                         "create-empty-connect-bank-card",
                         (241.5, 264.25),
                         "Connect Bank",
-                        "Link your payout method to receive monthly royalty payments.",
-                        "▤",
+                        "Link your payout method to receive monthly royalty distributions automatically.",
+                        "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 10h20",
                         "Set Up Payouts",
                     ))
                     .child(finance.upcoming_payments())
@@ -363,8 +352,8 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                         "create-empty-explore-catalog-card",
                         (241.5, 241.5),
                         "Explore Catalog",
-                        "Check your ISRC codes, metadata, and visual assets.",
-                        "▧",
+                        "Check your ISRC codes, metadata, and visual assets before going live.",
+                        "M2 10v4m4-7v10m4-14v18m4-15v12m4-9v6m4-5v4",
                         "View Catalog",
                     ))
                     .child(finance.new_milestone())
@@ -583,72 +572,118 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     } = state;
     let dialog = Dialog::new(signal(false));
     let indicator = style.color(style.palette.primary);
-    let background = style.color(style.palette.muted);
-    let radius = style.card_radius;
-    let title = style.section_header("Savings Targets", "Active milestones for 2024");
+    let background = style.color(style.palette.muted).opacity(0.5);
+    let radius = style.button_radius;
+    let scale = style.scale;
+    let padding = px(style.specimen.padding);
+    let inset = px((padding.0 - 1.0).max(0.0));
     style
         .card("create-savings-card")
         .child(
             view()
                 .flex_row()
                 .items_start()
-                .justify_between()
-                .child(title.flex_1())
+                .gap_1()
+                .px(inset)
+                .pt(inset)
+                .pb(padding)
                 .child(
                     view()
-                        .pt(px(style.specimen.padding))
-                        .pr(px(style.specimen.padding))
-                        .child(DialogTrigger::new(dialog, "New Goal")),
-                ),
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(style.title("Savings Targets").line_height(px(22.0 * scale)))
+                        .child(
+                            style
+                                .muted("Active milestones for 2024")
+                                .line_height(px(20.0 * scale)),
+                        ),
+                )
+                .child(DialogTrigger::render(
+                    dialog,
+                    Button::new("New Goal")
+                        .variant(ButtonVariant::Outline)
+                        .size(ButtonSize::Small)
+                        .style_with(move |button| {
+                            button
+                                .h(px(28.0))
+                                .rounded(px((radius.0 - 2.0).max(0.0)))
+                                .px(px(10.0))
+                                .text_size(px(12.8 * scale))
+                        })
+                        .surface(),
+                )),
         )
         .child(
             view()
-                .px(px(style.specimen.padding))
-                .pb(px(style.specimen.padding))
-                .gap_2()
-                .children(
-                    [
-                        ("RETIREMENT", "$420,000", 65.0, "$273,000"),
-                        ("REAL ESTATE", "$85,000", 32.0, "$27,200"),
-                    ]
-                    .into_iter()
-                    .map(|(name, target, progress, achieved)| {
-                        view()
-                            .p_3()
-                            .gap_2()
-                            .rounded(radius)
-                            .bg(background)
-                            .child(
-                                text(name)
-                                    .text_xs()
-                                    .text_color(style.color(style.palette.muted_foreground)),
-                            )
-                            .child(
-                                text(target)
-                                    .text_3xl()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .tabular_nums(),
-                            )
-                            .child(
-                                Progress::new(progress).accessibility_label(name).track(
-                                    ProgressTrack::new(
-                                        ProgressIndicator::new().color(indicator.into()),
-                                    )
-                                    .height(4.0),
-                                ),
-                            )
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .justify_between()
-                                    .child(text(format!("{progress:.0}% achieved")).text_sm())
-                                    .child(text(achieved).text_sm().tabular_nums()),
-                            )
-                    }),
+                .px(inset)
+                .pb(padding)
+                .child(
+                    view().gap_3().children(
+                        [
+                            ("RETIREMENT", "$420,000", 65.0, "$273,000"),
+                            ("REAL ESTATE", "$85,000", 32.0, "$27,200"),
+                        ]
+                        .into_iter()
+                        .map(|(name, target, progress, achieved)| {
+                            view()
+                                .px(px(13.0))
+                                .py(px(11.0))
+                                .gap_3()
+                                .rounded(radius)
+                                .bg(background)
+                                .child(
+                                    style
+                                        .muted(name)
+                                        .font_family(style.heading.to_owned())
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(px(12.0 * scale))
+                                        .line_height(px(18.0 * scale))
+                                        .letter_spacing(px(0.6 * scale)),
+                                )
+                                .child(
+                                    text(target)
+                                        .text_size(px(30.0 * scale))
+                                        .line_height(px(36.0 * scale))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .tabular_nums(),
+                                )
+                                .child(
+                                    Progress::new(progress).accessibility_label(name).track(
+                                        ProgressTrack::new(
+                                            ProgressIndicator::new().color(indicator.into()),
+                                        )
+                                        .height(4.0),
+                                    ),
+                                )
+                                .child(
+                                    view()
+                                        .mt(px(-2.0))
+                                        .flex_row()
+                                        .justify_between()
+                                        .child(
+                                            text(format!("{progress:.0}% achieved"))
+                                                .text_size(px(14.0 * scale))
+                                                .line_height(px(20.0 * scale))
+                                                .text_color(
+                                                    style.color(style.palette.muted_foreground),
+                                                ),
+                                        )
+                                        .child(
+                                            text(achieved)
+                                                .text_size(px(14.0 * scale))
+                                                .line_height(px(20.0 * scale))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .tabular_nums(),
+                                        ),
+                                )
+                        }),
+                    ),
                 )
                 .child(dynamic(move || {
                     view().child(goal.get().map(|(name, amount)| {
                         view()
+                            .mt_3()
                             .p_3()
                             .gap_2()
                             .rounded(radius)
@@ -659,9 +694,11 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                 })),
         )
         .child(
-            style
-                .footer()
-                .child(style.muted("You have not met your targets for this year.")),
+            style.footer().px(inset).pb(inset).bg(background).child(
+                style
+                    .muted("You have not met your targets for this year.")
+                    .line_height(px(20.0 * scale)),
+            ),
         )
         .child(
             DialogContent::new(dialog, DialogHeader::new(DialogTitle::new("New Goal"))).body(
@@ -858,16 +895,59 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let dialog = Dialog::new(signal(false));
     let name = state.release_title;
     let draft = state.release_draft;
+    let ink = style.color(style.palette.foreground);
+    let icon = Painter::new().scale(16.0 / 24.0, 16.0 / 24.0);
+    let icon = match style.icon_library {
+        "remixicon" => icon
+            .fill_style(ink)
+            .fill_svg("M11 11V5h2v6h6v2h-6v6h-2v-6H5v-2z"),
+        "hugeicons" => icon
+            .stroke_style(ink)
+            .line_width(1.5)
+            .line_cap(LineCap::Round)
+            .stroke_svg("M12 4v16M4 12h16"),
+        "phosphor" => icon
+            .stroke_style(ink)
+            .line_width(1.5)
+            .line_cap(LineCap::Round)
+            .stroke_svg("M12 3v18M3 12h18"),
+        _ => icon
+            .stroke_style(ink)
+            .line_width(2.0)
+            .line_cap(LineCap::Round)
+            .stroke_svg("M12 5v14M5 12h14"),
+    };
     style.card("create-distribute-card")
-        .items_center().p(px(style.specimen.padding * 2.25)).py(px(style.specimen.padding * 2.125)).gap(px(22.0))
-        .child(style.icon(32.0))
-        .child(view().items_center().gap_2()
-            .child(style.title("Distribute Track"))
-            .child(style.muted("Upload your first master to start reaching listeners on Spotify, Apple Music, and more.")
-                .text_center()))
+        .items_center()
+        .p(px(style.specimen.padding + 15.0))
+        .child(
+            view()
+                .size(px(32.0))
+                .rounded(style.button_radius)
+                .bg(style.color(style.palette.muted))
+                .items_center()
+                .justify_center()
+                .accessibility_elements_hidden(true)
+                .child(canvas(icon).size(px(16.0))),
+        )
+        .child(
+            view()
+                .w_full()
+                .items_center()
+                .pt_6()
+                .pb_4()
+                .gap_2()
+                .child(style.title("Distribute Track")
+                    .text_size(px(14.0 * style.scale))
+                    .line_height(px(20.0 * style.scale)))
+                .child(style.muted("Upload your first master to start reaching listeners on Spotify, Apple Music, and more.")
+                    .w_full()
+                    .line_height(px(22.75 * style.scale))
+                    .text_center()),
+        )
         .child(DialogTrigger::render(dialog, style.button("Create Release").surface()))
         .child(when(move || !draft.get().is_empty(), move || {
-            text(move || format!("Release draft: {}", draft.get())).text_sm()
+            text(move || format!("Release draft: {}", draft.get())).text_sm().pt_4()
         }))
         .child(DialogContent::new(dialog, DialogHeader::new(DialogTitle::new("Create Release"))).body(move || {
             view().gap_3().p_4()

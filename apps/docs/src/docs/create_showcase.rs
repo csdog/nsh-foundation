@@ -117,6 +117,10 @@ impl ShowcaseStyle<'_> {
         if self.dark { token.dark } else { token.light }
     }
 
+    fn is_nova_at_default_zoom(&self) -> bool {
+        self.style_name == "Nova" && self.scale == 1.0
+    }
+
     fn card(&self, id: &'static str) -> View {
         self.card_surface(id, self.specimen.padding)
     }
@@ -213,8 +217,12 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
     let track = canvas.track;
     let gap = canvas.gap;
     let column = |content: View| content.w(track).gap(gap).p(px(1.0)).flex_shrink_0();
-    let controls =
-        ui_elements(&style, state, compact).min_h(px(if compact { 455.0 } else { 415.0 }));
+    let nova = style.is_nova_at_default_zoom();
+    let layout_adjustment = if nova { 1.0 } else { 0.0 };
+    let ui_height = if compact { 455.0 } else { 415.0 };
+    let overview_height = if compact { 229.0 } else { 292.0 };
+    let typography_height = if compact { 339.0 } else { 316.0 };
+    let controls = ui_elements(&style, state, compact).min_h(px(ui_height - layout_adjustment));
     let (first_controls, second_controls) = if compact {
         (Some(controls), None)
     } else {
@@ -227,14 +235,13 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
         style.palette.muted
     });
     let row = view()
+        .font_family(style.body.to_owned())
         .child(column(
             view()
-                .child(style_overview(&style, compact).min_h(px(if compact {
-                    229.0
-                } else {
-                    292.0
-                })))
-                .child(typography(&style, state).min_h(px(if compact { 339.0 } else { 316.0 })))
+                .child(
+                    style_overview(&style, compact).min_h(px(overview_height - layout_adjustment)),
+                )
+                .child(typography(&style, state).min_h(px(typography_height - layout_adjustment)))
                 .child(first_controls)
                 .child(cards::codespaces(&style, compact))
                 .child(cards::invoice(&style)),
@@ -310,8 +317,14 @@ fn style_overview(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let overview_line = if small_heading { 20.0 } else { 24.0 };
     let description = "Designers love packing quirky glyphs into test phrases. This is a preview of the typography styles.";
     let title = format!("{} - {}", style.style_name, style.heading_name);
+    let padding = style.specimen.padding;
     style
         .card("create-style-overview")
+        .when(style.is_nova_at_default_zoom(), |card| {
+            card.style_with(move |surface| {
+                surface.pb(px(padding - if compact { 1.0 } else { 3.0 }))
+            })
+        })
         .gap(px(if style.specimen.narrow_canvas {
             16.0
         } else {
@@ -620,7 +633,12 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
     .top(px(9.0))
     .size(px(16.0))
     .pointer_events(PointerEvents::None);
-    style.card("create-ui-elements").overflow_hidden().gap(px(style.specimen.gap))
+    let padding = style.specimen.padding;
+    style.card("create-ui-elements")
+        .when(style.is_nova_at_default_zoom(), |card| {
+            card.style_with(move |surface| surface.pb(px(padding - 1.0)))
+        })
+        .overflow_hidden().gap(px(style.specimen.gap))
         .child(view().flex_row().flex_wrap().gap_2().children([
             ("Button", ButtonVariant::Default),
             ("Secondary", ButtonVariant::Secondary),

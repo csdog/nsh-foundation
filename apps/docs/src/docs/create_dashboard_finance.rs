@@ -241,16 +241,6 @@ impl Finance<'_, '_> {
     }
 
     fn field(&self, label: &'static str, value: Signal<String>, placeholder: &'static str) -> View {
-        self.field_with(label, value, placeholder, false)
-    }
-
-    fn field_with(
-        &self,
-        label: &'static str,
-        value: Signal<String>,
-        placeholder: &'static str,
-        masked: bool,
-    ) -> View {
         view()
             .gap_2()
             .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
@@ -259,10 +249,27 @@ impl Finance<'_, '_> {
                     .label(label)
                     .placeholder(placeholder)
                     .value(value)
-                    .masked(masked)
                     .rounded(self.0.button_radius)
                     .on_change(move |text: &str| value.set(text.to_owned())),
             )
+    }
+
+    fn outlined_input(&self, label: &'static str, value: Signal<String>) -> Input {
+        let style = self.0;
+        let border = style.color(style.palette.input);
+        let fill = if style.dark {
+            border.opacity(0.3)
+        } else {
+            hsla(0.0, 0.0, 0.0, 0.0)
+        };
+        input()
+            .label(label)
+            .value(value)
+            .h(px(style.specimen.button_height))
+            .rounded(style.button_radius)
+            .border_color(border)
+            .bg(fill)
+            .on_change(move |text: &str| value.set(text.to_owned()))
     }
 
     fn picker(
@@ -1243,42 +1250,148 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn buy_investment(&self) -> View {
+        let style = self.0;
         let order_type = self.1.investment_order;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let line = px(20.0 * scale);
+        let height = px(style.specimen.button_height);
+        let muted = style.color(style.palette.muted_foreground);
+        let border = style.color(style.palette.input);
+        let ring = style.color(style.palette.ring);
+        let transparent = hsla(0.0, 0.0, 0.0, 0.0);
+        let fill = if style.dark {
+            border.opacity(0.3)
+        } else {
+            transparent
+        };
+        let field_label = |name| {
+            text(name)
+                .text_size(px(style.specimen.body_size * scale))
+                .line_height(px(14.0 * scale))
+                .font_weight(FontWeight::MEDIUM)
+        };
+        let trigger = view()
+            .h(height)
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .px(px(9.0))
+            .gap_2()
+            .border(px(1.0))
+            .border_color(border)
+            .bg(fill)
+            .rounded(style.button_radius)
+            .focus_visible(move |s| {
+                s.border_color(ring)
+                    .ring(px(3.0))
+                    .ring_color(ring.opacity(0.3))
+            })
+            .child(
+                text(move || {
+                    order_type.with(|choice| match choice.as_deref() {
+                        Some("limit") => "Limit Order",
+                        Some("stop") => "Stop Order",
+                        _ => "Market Order",
+                    })
+                })
+                .text_size(px(style.specimen.body_size * scale))
+                .line_height(line),
+            )
+            .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
+        let options = SelectContent::new()
+            .classes(style.menu.popup_class(), style.menu.select_row_class())
+            .item(SelectItem::new("market", "Market Order"))
+            .item(SelectItem::new("limit", "Limit Order"))
+            .item(SelectItem::new("stop", "Stop Order"));
+
         self.shell("create-buy-investment-card", 427.0, 427.0)
+            .justify_between()
             .child(
                 view()
-                    .p(px(self.0.specimen.padding))
-                    .child(self.0.title("Buy Investment")),
+                    .px(inset)
+                    .pt(inset)
+                    .gap(padding)
+                    .child(style.title("Buy Investment").line_height(px(22.0 * scale)))
+                    .child(
+                        view()
+                            .gap(px(20.0))
+                            .child(
+                                view().gap_2().child(field_label("Amount to Invest")).child(
+                                    view()
+                                        .h(height)
+                                        .flex_row()
+                                        .items_center()
+                                        .pl(px(8.0))
+                                        .pr(px(9.0))
+                                        .gap_1()
+                                        .rounded(style.button_radius)
+                                        .border(px(1.0))
+                                        .border_color(border)
+                                        .bg(fill)
+                                        .focus_within(move |s| {
+                                            s.border_color(ring)
+                                                .ring(px(3.0))
+                                                .ring_color(ring.opacity(0.3))
+                                        })
+                                        .child(style.muted("$").line_height(line))
+                                        .child(
+                                            self.outlined_input(
+                                                "Amount to Invest",
+                                                self.1.investment_amount,
+                                            )
+                                            .border(px(0.0))
+                                            .bg(transparent)
+                                            .px(px(0.0))
+                                            .flex_1()
+                                            .placeholder("0.00"),
+                                        ),
+                                ),
+                            )
+                            .child(
+                                view()
+                                    .gap_2()
+                                    .child(field_label("Order Type"))
+                                    .child(
+                                        Select::new(
+                                            "Order Type",
+                                            SelectTrigger::new(SelectValue::new("Order Type"))
+                                                .surface(trigger),
+                                            options,
+                                        )
+                                        .value(order_type),
+                                    )
+                                    .child(
+                                        style
+                                            .muted("Market orders execute at the current price.")
+                                            .line_height(px(21.0 * scale)),
+                                    ),
+                            )
+                            .child(
+                                view()
+                                    .gap_2()
+                                    .child(style.pair("Estimated Shares", "1.95"))
+                                    .child(style.pair("Buying Power", "$12,450.00")),
+                            ),
+                    ),
             )
             .child(
-                self.body()
-                    .flex_1()
-                    .gap_3()
-                    .child(self.field("Amount to Invest", self.1.investment_amount, "$0.00"))
-                    .child(self.picker(
-                        "Order Type",
-                        order_type,
-                        &[
-                            ("market", "Market Order"),
-                            ("limit", "Limit Order"),
-                            ("stop", "Stop Order"),
-                        ],
-                    ))
-                    .child(self.0.muted("Market orders execute at the current price."))
-                    .child(self.0.pair("Estimated Shares", "1.95"))
-                    .child(self.0.pair("Buying Power", "$12,450.00")),
-            )
-            .child(
-                self.0
+                style
                     .footer()
-                    .gap_2()
+                    .px(inset)
+                    .pb(inset)
+                    .gap_3()
+                    .bg(style.color(style.palette.muted).opacity(0.5))
                     .child(self.action("Review Order", "The demo order is ready for review"))
                     .child(
-                        self.0
+                        style
                             .muted(
                                 "Trades are typically executed within minutes during market hours.",
                             )
-                            .text_center(),
+                            .line_height(line)
+                            .text_center()
+                            .text_pretty(),
                     ),
             )
     }
@@ -1394,38 +1507,142 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn account_access(&self) -> View {
-        self.panel(
-            "create-account-access-card",
-            (371.25, 391.25),
-            "Account Access",
-            "Update your credentials or re-authenticate.",
-        )
-        .child(
-            self.body()
-                .flex_1()
-                .justify_between()
-                .child(self.field("Email Address", self.1.account_email, "name@example.com"))
-                .child(self.field_with(
-                    "Current Password",
-                    self.1.account_password,
-                    "Password",
-                    true,
-                ))
-                .child(self.action("Update Security", "Demo security settings updated"))
-                .child(
-                    self.tile()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .p_2()
-                        .child(self.glyph("!"))
-                        .child(
-                            self.description("Danger Zone", "Archive account and remove catalog")
-                                .flex_1(),
-                        )
-                        .child(text("→").text_sm()),
-                ),
-        )
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let message = signal("");
+        let ring = style.color(style.palette.ring);
+        let label = |name| {
+            text(name)
+                .text_size(px(style.specimen.body_size * scale))
+                .line_height(px(14.0 * scale))
+                .font_weight(FontWeight::MEDIUM)
+        };
+        self.shell("create-account-access-card", 371.25, 391.25)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
+                    .gap_1()
+                    .child(style.title("Account Access").line_height(px(22.0 * scale)))
+                    .child(
+                        style
+                            .muted("Update your credentials or re-authenticate.")
+                            .line_height(px(20.0 * scale)),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .pb(padding)
+                    .gap(px(20.0))
+                    .child(
+                        view()
+                            .gap_2()
+                            .child(label("Email Address"))
+                            .child(
+                                self.outlined_input("Email Address", self.1.account_email)
+                                    .keyboard_type(KeyboardType::Email)
+                                    .placeholder("name@example.com"),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(label("Current Password"))
+                                    .child(
+                                        view()
+                                            .role(AccessibilityRole::Link)
+                                            .label("Forgot?")
+                                            .focusable(true)
+                                            .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                                            .on_press(move || {
+                                                message.set("Password recovery is unavailable in this preview.");
+                                            })
+                                            .child(
+                                                style
+                                                    .muted("FORGOT?")
+                                                    .text_size(px(12.0 * scale))
+                                                    .line_height(px(16.0 * scale))
+                                                    .letter_spacing(px(0.6))
+                                                    .font_weight(FontWeight::MEDIUM),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                self.outlined_input("Current Password", self.1.account_password)
+                                    .placeholder("Password")
+                                    .masked(true),
+                            ),
+                    ),
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .gap(padding)
+                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .child(
+                        style
+                            .button("Update Security")
+                            .icon_start(Self::line_icon("M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z M8 11V7a4 4 0 0 1 8 0v4 M12 15v2", 16.0))
+                            .on_press(move || message.set("Demo security settings updated"))
+                            .w_full(),
+                    )
+                    .child(
+                        self.tile()
+                            .role(AccessibilityRole::Link)
+                            .label("Danger Zone")
+                            .focusable(true)
+                            .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                            .on_press(move || {
+                                message.set("Account archiving is unavailable in this preview.");
+                            })
+                            .h(px(66.25))
+                            .flex_row()
+                            .items_center()
+                            .px(px(13.0))
+                            .gap(px(10.0))
+                            .bg(style.color(style.palette.muted).opacity(0.5))
+                            .child(
+                                view()
+                                    .self_start()
+                                    .pt(px(13.0))
+                                    .text_color(style.color(style.palette.destructive))
+                                    .child(Self::line_icon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M12 7v5m0 4h.01", 16.0)),
+                            )
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .gap_1()
+                                    .child(label("Danger Zone").line_height(px(19.25 * scale)))
+                                    .child(
+                                        style
+                                            .muted("Archive account and remove catalog")
+                                            .line_height(px(21.0 * scale))
+                                            .truncate(),
+                                    ),
+                            )
+                            .child(Self::line_icon("M5 12h14m-7-7 7 7-7 7", 16.0)),
+                    )
+                    .child(when(
+                        move || !message.get().is_empty(),
+                        move || {
+                            text(move || message.get())
+                                .text_xs()
+                                .accessibility_live_region(|| LiveRegion::Polite)
+                        },
+                    )),
+            )
     }
 
     pub(super) fn card_overview(&self) -> View {
@@ -1857,22 +2074,56 @@ impl Finance<'_, '_> {
         height: (f32, f32),
         title: &'static str,
         hint: &'static str,
-        icon: &'static str,
+        icon_path: &'static str,
         action: &'static str,
     ) -> View {
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 * 2.0 - 1.0).max(0.0));
+        let selected = signal(false);
         self.shell(id, height.0, height.1)
-            .p(px(self.0.specimen.padding * 2.0))
-            .gap_2()
+            .p(inset)
+            .gap(padding)
             .items_center()
-            .justify_center()
-            .child(self.glyph(icon))
-            .child(self.0.title(title).text_center())
-            .child(self.0.muted(hint).text_center())
+            .child(
+                self.tile()
+                    .size(px(32.0))
+                    .flex_shrink_0()
+                    .mb_2()
+                    .justify_center()
+                    .items_center()
+                    .child(Self::line_icon(icon_path, 16.0)),
+            )
             .child(
                 view()
-                    .pt_2()
-                    .child(self.action(action, "Preview action selected")),
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(title)
+                            .text_size(px(style.specimen.body_size * style.scale))
+                            .line_height(px(20.0 * style.scale))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_center(),
+                    )
+                    .child(
+                        style
+                            .muted(hint)
+                            .text_center()
+                            .text_pretty()
+                            .line_height(px(22.75 * style.scale)),
+                    ),
             )
+            .child(
+                style
+                    .button(action)
+                    .style_with(|s| s.px(px(10.0)))
+                    .on_press(move || selected.set(true)),
+            )
+            .child(when(selected, || {
+                text("Preview action selected")
+                    .text_xs()
+                    .accessibility_live_region(|| LiveRegion::Polite)
+            }))
     }
 
     pub(super) fn upcoming_payments(&self) -> View {
