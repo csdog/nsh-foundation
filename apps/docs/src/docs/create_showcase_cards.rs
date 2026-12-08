@@ -820,7 +820,11 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
                             .px_2()
                             .when(column == 0, |cell| cell.flex_grow(1.0))
                             .when(column != 0, |cell| cell.items_end())
-                            .child(table_text(name, false).font_weight(FontWeight::MEDIUM))
+                            .child(
+                                table_text(name, false)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .translate_y(px(-scale)),
+                            )
                     }),
             ),
     );
@@ -845,11 +849,50 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
     let button_height = px((style.specimen.button_height - 4.0).max(24.0));
     let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
     let font = px(style.specimen.button_size * scale * (12.8 / 14.0));
-    let button_style = move |button: StyleRefinement| {
-        button
-            .h(button_height)
-            .rounded(button_radius)
-            .text_size(font)
+    let invoice_button = |name, variant| {
+        let (background, foreground, border) = if variant == ButtonVariant::Default {
+            (
+                style.color(style.palette.primary),
+                style.color(style.palette.primary_foreground),
+                AdaptiveColor::TRANSPARENT.light,
+            )
+        } else {
+            let input = style.color(style.palette.input);
+            let background = if style.dark {
+                input.opacity(0.3)
+            } else {
+                style.color(style.palette.card)
+            };
+            (
+                background,
+                style.color(style.palette.card_foreground),
+                input,
+            )
+        };
+        let button = button()
+            .accessibility_label(name)
+            .variant(variant)
+            .size(ButtonSize::Small)
+            .style_with(move |button| {
+                button
+                    .h(button_height)
+                    .rounded(button_radius)
+                    .px(px(10.0 * scale))
+                    .bg(background)
+                    .border_color(border)
+            })
+            .child(
+                label(style, name)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(font)
+                    .line_height(px(18.2857 * scale))
+                    .text_color(foreground),
+            );
+        if style.pointer {
+            button.pointer_cursor()
+        } else {
+            button
+        }
     };
 
     frame(style, "create-invoice", 417.0)
@@ -874,7 +917,8 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
                                 .child(
                                     style
                                         .muted("Due March 30, 2026")
-                                        .line_height(px(20.0 * scale)),
+                                        .line_height(px(20.0 * scale))
+                                        .translate_y(px(-scale)),
                                 ),
                         )
                         .child(Badge::new("Pending").variant(BadgeVariant::Secondary)),
@@ -907,16 +951,11 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
             footer(style)
                 .style_with(move |footer| footer.bg(footer_fill))
                 .child(
-                    outline_button(style, "Download PDF")
-                        .size(ButtonSize::Small)
-                        .style_with(button_style)
+                    invoice_button("Download PDF", ButtonVariant::Outline)
                         .on_press(move || message.set("Invoice export is a preview.")),
                 )
                 .child(
-                    style
-                        .button("Pay Now", ButtonVariant::Default)
-                        .size(ButtonSize::Small)
-                        .style_with(button_style)
+                    invoice_button("Pay Now", ButtonVariant::Default)
                         .on_press(move || message.set("Payment preview selected.")),
                 ),
         )
@@ -1375,6 +1414,7 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .justify_center()
                 .items_end()
                 .gap(inset)
+                .translate_y(px((if compact { -3.0 } else { -2.0 }) * scale))
                 .children(
                     [("Desktop", desktop), ("Mobile", mobile)].map(|(name, color)| {
                         view()
@@ -1403,7 +1443,11 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .child(
                     view()
                         .gap(px(4.0 * scale))
-                        .child(style.heading("Traffic channels", 18.0).line_height(px(24.75 * scale)))
+                        .child(
+                            style.heading("Traffic channels", 18.0)
+                                .line_height(px(24.75 * scale))
+                                .translate_y(px(-scale)),
+                        )
                         .child(
                             style
                                 .muted("Monthly desktop and mobile traffic for the last six months—compare volume and mix across platforms and devices at a glance.")
@@ -1429,8 +1473,19 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                     let summary = summary.border_color(border.opacity(0.6));
                                     if rtl { summary.border_r(px(1.0)) } else { summary.border_l(px(1.0)) }
                                 })
-                                .child(style.muted(name).text_size(px(10.4 * scale)).line_height(px(15.0 * scale)))
-                                .child(label(style, value).font_weight(FontWeight::MEDIUM).tabular_nums().line_height(px(20.0 * scale)))
+                                .child(
+                                    style.muted(name)
+                                        .text_size(px(10.4 * scale))
+                                        .line_height(px(15.0 * scale))
+                                        .translate_y(px(-2.0 * scale)),
+                                )
+                                .child(
+                                    label(style, value)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .tabular_nums()
+                                        .line_height(px(20.0 * scale))
+                                        .translate_y(px(-2.0 * scale)),
+                                )
                         }),
                     ),
                 )

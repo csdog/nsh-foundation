@@ -725,7 +725,8 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                 .font_family(style.body.to_owned())
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_size(px(12.8 * scale))
-                                .line_height(px(18.2857 * scale)),
+                                .line_height(px(18.2857 * scale))
+                                .translate_y(baseline),
                         )
                         .surface(),
                 )),
@@ -791,6 +792,7 @@ fn savings_targets(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                             text(achieved)
                                                 .text_size(px(14.0 * scale))
                                                 .line_height(px(20.0 * scale))
+                                                .letter_spacing(px(0.4 * scale))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .tabular_nums(),
                                         ),

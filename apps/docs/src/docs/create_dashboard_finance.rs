@@ -2079,6 +2079,12 @@ impl Finance<'_, '_> {
         let scale = style.scale;
         let title_size = px(style.specimen.body_size * scale);
         let caption_size = px(12.0 * scale);
+        let text_baseline = px(-1.0);
+        let inline_end = px(if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        });
 
         self.shell("create-release-catalog-card", 408.0, 408.0)
             .p(inset)
@@ -2092,7 +2098,7 @@ impl Finance<'_, '_> {
                     .child(
                         self.input_group(
                             Self::line_icon(
-                                "M20 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0z M21 21l-4.3-4.3",
+                                "M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0z M21 21l-4.3-4.3",
                                 16.0,
                             )
                             .text_color(muted),
@@ -2135,7 +2141,8 @@ impl Finance<'_, '_> {
                                         .child(
                                             text(name)
                                                 .text_size(title_size)
-                                                .font_weight(FontWeight::MEDIUM),
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .translate_y(text_baseline),
                                         )
                                 }),
                         ),
@@ -2199,6 +2206,8 @@ impl Finance<'_, '_> {
                                         .flex_shrink_0()
                                         .items_center()
                                         .gap_6()
+                                        .translate_x(inline_end)
+                                        .translate_y(text_baseline)
                                         .child(
                                             view()
                                                 .h(px(20.0))
