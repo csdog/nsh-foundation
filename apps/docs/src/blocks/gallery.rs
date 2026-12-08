@@ -125,6 +125,15 @@ fn surface_width() -> f32 {
     (window().width.0 - if narrow() { 48.0 } else { 104.0 }).clamp(0.0, 1336.0)
 }
 
+// The desktop gallery leaves a gutter at the right edge of its scroll area.
+const DESKTOP_GALLERY_GUTTER: f32 = 12.0;
+const FRAME_BORDER: f32 = 1.0;
+
+fn preview_width(size: Signal<Option<f32>>) -> f32 {
+    let available = (surface_width() - DESKTOP_GALLERY_GUTTER - FRAME_BORDER * 2.0).max(0.0);
+    size.get().unwrap_or(available).min(available)
+}
+
 fn background() -> AdaptiveColor {
     AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a))
 }
@@ -198,12 +207,19 @@ pub(crate) fn page(
                         .child(
                             view()
                                 .w(|| px(surface_width()))
+                                .pr(|| {
+                                    px(if narrow() {
+                                        0.0
+                                    } else {
+                                        DESKTOP_GALLERY_GUTTER
+                                    })
+                                })
                                 .child(category_bar(category, select, categories))
                                 .child(dynamic(move || {
                                     let examples = category().examples();
                                     let mut cards = view()
                                         .test_id("blocks-examples")
-                                        .gap(|| px(if narrow() { 44.0 } else { 96.0 }));
+                                        .gap(|| px(if narrow() { 44.0 } else { 102.0 }));
                                     for &block in examples {
                                         cards = cards.child(example_card(block));
                                     }
@@ -447,7 +463,7 @@ fn category_bar(
 
 fn frame_style(style: StyleRefinement) -> StyleRefinement {
     style
-        .border(px(1.0))
+        .border(px(FRAME_BORDER))
         .border_color(border())
         .rounded(px(16.0))
         .overflow_hidden()
@@ -629,7 +645,7 @@ fn example_card(block: Block) -> View {
                             .style_with(frame_style)
                             .justify_center()
                             .items_center()
-                            .h(px(preview_height))
+                            .h(px(preview_height + FRAME_BORDER * 2.0))
                             .child(when(
                                 move || show_code.get(),
                                 move || {
@@ -652,13 +668,9 @@ fn example_card(block: Block) -> View {
                                     view()
                                         .items_center()
                                         .justify_center()
-                                        .w(move || {
-                                            px(size
-                                                .get()
-                                                .unwrap_or(surface_width())
-                                                .min(surface_width()))
-                                        })
+                                        .w(move || px(preview_width(size)))
                                         .h_full()
+                                        .test_id("blocks-preview-surface")
                                         .child(live_preview(block, size))
                                 },
                             )),
@@ -684,7 +696,7 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
                 })
             })
             .w_full()
-            .h(move || px(size.get().unwrap_or(surface_width()).min(surface_width()) * 0.625))
+            .h(move || px(preview_width(size) * 0.625))
             .role(AccessibilityRole::Image)
             .label(block.description),
         )
@@ -783,7 +795,7 @@ fn auth_preview(block: Block, size: Signal<Option<f32>>) -> View {
         })
         .child(view().flex_1().items_center().justify_center().child(form))
         .child(when(
-            move || split && size.get().unwrap_or(surface_width()) >= 768.0,
+            move || split && preview_width(size) >= 768.0,
             || {
                 view()
                     .flex_1()

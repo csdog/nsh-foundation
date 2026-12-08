@@ -1883,7 +1883,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .py_2()
                     .child(
                         style
-                            .muted("Pro teams get $100 in Vercel Agent trial credit for 2 weeks after activation.")
+                            .muted("Pro teams get $100 in Vercel Agent trial\u{a0}credit for 2 weeks after activation.")
                             .line_height(px(20.0 * style.scale))
                             .translate_y(px(-scale)),
                     ),
@@ -3347,7 +3347,7 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
                         .child(
                             style
                                 .muted(total)
-                                .font_family("monospace")
+                                .font_family("Foundation Preview 12")
                                 .text_size(px(12.0 * scale))
                                 .line_height(px(16.0 * scale))
                                 .whitespace_nowrap()

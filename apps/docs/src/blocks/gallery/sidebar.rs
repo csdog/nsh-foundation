@@ -15,7 +15,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::{GEIST, background, border, foreground, muted, surface_width};
+use super::{GEIST, background, border, foreground, muted, preview_width};
 use crate::examples::toggle_examples::icon;
 
 const TOGGLE: &str = "M3 2.7h10c.8 0 1.3.5 1.3 1.3v8c0 .8-.5 1.3-1.3 1.3H3c-.8 0-1.3-.5-1.3-1.3V4c0-.8.5-1.3 1.3-1.3Zm3 0v10.6";
@@ -507,7 +507,7 @@ pub(super) fn preview(workspace: bool, size: Signal<Option<f32>>) -> View {
         close: element_ref(),
         owner: Owner::current(),
     };
-    let width = move || size.get().unwrap_or(surface_width()).min(surface_width());
+    let width = move || preview_width(size);
     let compact = move || width() < 768.0;
     effect(move || {
         if !compact() {

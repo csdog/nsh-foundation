@@ -25,7 +25,7 @@ use nsh_core::{
 };
 use serde_json::Value;
 
-use super::{GEIST, background, border, button, foreground, muted, secondary, surface_width};
+use super::{GEIST, background, border, button, foreground, muted, preview_width, secondary};
 use crate::examples::toggle_examples::icon;
 
 const PANELS: [(&str, &str, &str, &str, &str); 4] = [
@@ -120,7 +120,7 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
         days: signal(91),
         added: signal(0),
     };
-    let wide = move || size.get().unwrap_or(surface_width()) >= 768.0;
+    let wide = move || preview_width(size) >= 768.0;
     let side = move || {
         if wide() {
             state.desktop_open.get()
@@ -129,7 +129,7 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
         }
     };
     let content_width = move || {
-        let outer = size.get().unwrap_or(surface_width()).min(surface_width());
+        let outer = preview_width(size);
         (outer - 8.0 - if wide() && side() { 288.0 } else { 8.0 }).max(0.0)
     };
     view()
