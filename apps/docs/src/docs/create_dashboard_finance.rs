@@ -4,7 +4,7 @@ use components::{
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonSize, ButtonVariant},
     calendar::{Date, local_today},
-    checkbox::{Checkbox, CheckboxState},
+    checkbox::CheckboxState,
     progress::{Progress, ProgressIndicator, ProgressTrack},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     slider::Slider,
@@ -12,8 +12,8 @@ use components::{
     switch::Switch,
 };
 use nsh_base::{
-    CalendarEntry, CalendarItemKind, SliderValue, calendar, menu, menu_item, radio, radio_group,
-    slider, tab, tabs,
+    CalendarEntry, CalendarItemKind, SliderValue, calendar, checkbox, menu, menu_item, radio,
+    radio_group, slider, tab, tabs,
 };
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
@@ -168,14 +168,6 @@ impl Finance<'_, '_> {
             .px(px(self.0.specimen.padding))
             .pb(px(self.0.specimen.padding))
             .gap_3()
-    }
-
-    fn description(&self, title: &'static str, hint: &'static str) -> View {
-        view()
-            .min_w(px(0.0))
-            .gap_1()
-            .child(text(title).text_sm().font_weight(FontWeight::MEDIUM))
-            .child(self.0.muted(hint))
     }
 
     fn tile(&self) -> View {
@@ -1077,8 +1069,19 @@ impl Finance<'_, '_> {
 
     pub(super) fn sidebar_nav(&self) -> View {
         let style = self.0;
-        let accent = style.color(style.palette.muted);
-        let border = style.color(style.palette.border);
+        let accent = style.color(style.palette.sidebar_accent);
+        let accent_foreground = style.color(style.palette.sidebar_accent_foreground);
+        let foreground = style.color(style.palette.sidebar_foreground);
+        let border = style.color(style.palette.sidebar_border);
+        let heading_color = foreground.opacity(0.7);
+        let start = if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        };
+        let heading_shift = px(start);
+        let item_shift = px(if dashboard_desktop() { start } else { 0.0 });
+        let text_baseline = px(-1.0);
         let radius = px((style.button_radius.0 - 2.0).max(0.0));
         let label_size = px(12.0 * style.scale);
         let text_size = px(style.specimen.body_size * style.scale);
@@ -1093,6 +1096,10 @@ impl Finance<'_, '_> {
                     view().h(px(32.0)).px_2().justify_center().child(
                         style
                             .muted(heading)
+                            .text_color(heading_color)
+                            .font_weight(FontWeight::MEDIUM)
+                            .translate_x(heading_shift)
+                            .translate_y(text_baseline)
                             .text_size(label_size)
                             .line_height(px(16.0)),
                     ),
@@ -1118,15 +1125,22 @@ impl Finance<'_, '_> {
                         .rounded(radius)
                         .px_2()
                         .gap_2()
-                        .hover(move |s| s.bg(accent))
+                        .text_color(foreground)
+                        .hover(move |s| s.bg(accent).text_color(accent_foreground))
                         .focus_visible(move |s| s.ring(px(2.0)).ring_color(border))
-                        .style_when(selected, move |s| s.bg(accent))
-                        .child(Self::line_icon(path, 16.0))
+                        .style_when(selected, move |s| {
+                            s.bg(accent).text_color(accent_foreground)
+                        })
+                        .child(Self::line_icon(path, 16.0).translate_x(item_shift))
                         .child(
                             text(label)
                                 .min_w(px(0.0))
                                 .text_size(text_size)
                                 .line_height(px(20.0))
+                                .translate_x(item_shift)
+                                .translate_y(text_baseline)
+                                .font_weight(FontWeight::NORMAL)
+                                .style_when(selected, |s| s.font_weight(FontWeight::MEDIUM))
                                 .truncate(),
                         )
                 }))
@@ -1157,21 +1171,21 @@ impl Finance<'_, '_> {
                 group(
                     "Overview",
                     &[
-                        ("Dashboard", "M3 3h7v8H3z M14 3h7v5h-7z M3 15h7v6H3z M14 12h7v9h-7z"),
-                        ("Transactions", "M17 3l4 4-4 4 M21 7H3 M7 21l-4-4 4-4 M3 17h18"),
-                        ("Investments", "m3 17 6-6 4 4 8-8 M15 7h6v6"),
-                        ("Accounts", "M3 21h18 M6 21V7l7-4v18 M13 9h5v12 M9 9h1m-1 4h1m-1 4h1m5-5h1m-1 4h1"),
-                        ("Spending", "M20.7 14A9 9 0 1 1 10 3.3V14z M14 2.6V10h7.4A9 9 0 0 0 14 2.6z"),
+                        ("Dashboard", "M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1z M15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z M15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1z M4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z"),
+                        ("Transactions", "M8 3 4 7l4 4 M4 7h16 m16 21 4-4-4-4 M20 17H4"),
+                        ("Investments", "M22 7 13.5 15.5 8.5 10.5 2 17 M16 7 22 7 22 13"),
+                        ("Accounts", "M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2 M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2 M10 6h4 M10 10h4 M10 14h4 M10 18h4"),
+                        ("Spending", "M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z M21.21 15.89A10 10 0 1 1 8 2.83"),
                     ],
                     overview,
                 ),
                 group(
                     "Planning",
                     &[
-                        ("Goals", "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0z M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0z"),
-                        ("Budget", "M20 8H5a2 2 0 0 1 0-4h13v4 M3 6v13a1 1 0 0 0 1 1h16V8 M20 12h-5a2 2 0 0 0 0 4h5"),
-                        ("Reports", "M5 3h9l5 5v13H5z M14 3v5h5 M9 17v-3m3 3v-5m3 5v-2"),
-                        ("Documents", "M5 3h9l5 5v13H5z M14 3v5h5 M9 12h6m-6 4h6"),
+                        ("Goals", "M22 12a10 10 0 1 0 -20 0a10 10 0 1 0 20 0z M18 12a6 6 0 1 0 -12 0a6 6 0 1 0 12 0z M14 12a2 2 0 1 0 -4 0a2 2 0 1 0 4 0z"),
+                        ("Budget", "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1 M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"),
+                        ("Reports", "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M8 18v-2 M12 18v-4 M16 18v-6"),
+                        ("Documents", "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M10 9H8 M16 13H8 M16 17H8"),
                     ],
                     overview,
                 ),
@@ -1181,21 +1195,21 @@ impl Finance<'_, '_> {
                 group(
                     "Account",
                     &[
-                        ("Profile", "M16 7.5a4 4 0 1 1-8 0 4 4 0 1 1 8 0z M5 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"),
-                        ("Billing", "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 10h20"),
-                        ("Notifications", "M10 20a2 2 0 0 0 4 0 M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9z"),
-                        ("Security", "M12 3c3 2 6 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6c2 0 5-1 8-3z"),
-                        ("Appearance", "m5 15 4 4 10-10c2-2 0-5-2-4L5 15z M8 13l4 4 M5 15c-3 0-3 4-4 5 3 1 7 0 8-2"),
+                        ("Profile", "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M16 7a4 4 0 1 0 -8 0a4 4 0 1 0 8 0z"),
+                        ("Billing", "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M2 10L22 10"),
+                        ("Notifications", "M10.268 21a2 2 0 0 0 3.464 0 M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"),
+                        ("Security", "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"),
+                        ("Appearance", "m14.622 17.897-10.68-2.913 M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15"),
                     ],
                     account,
                 ),
                 group(
                     "Support",
                     &[
-                        ("Help Center", "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"),
-                        ("Contact Us", "M4 5h16a1 1 0 0 1 1 1v11H8l-5 4V6a1 1 0 0 1 1-1z"),
-                        ("Documentation", "M12 6c-3-2-6-2-10-1v13c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1z M12 6v13"),
-                        ("Status", "M2 12h4l3-8 6 16 3-8h4"),
+                        ("Help Center", "M22 12a10 10 0 1 0 -20 0a10 10 0 1 0 20 0z M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01"),
+                        ("Contact Us", "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"),
+                        ("Documentation", "M12 7v14 M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"),
+                        ("Status", "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"),
                     ],
                     account,
                 ),
@@ -3510,84 +3524,148 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn notification_settings(&self) -> View {
+        let style = self.0;
         let checked = self.1.notifications;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let text_size = px(style.specimen.body_size * scale);
+        let primary = style.color(style.palette.primary);
+        let primary_foreground = style.color(style.palette.primary_foreground);
+        let foreground = style.color(style.palette.foreground);
+        let input = style.color(style.palette.input);
+        let ring = style.color(style.palette.ring);
+        let fill = if style.dark {
+            input.opacity(0.3)
+        } else {
+            hsla(0.0, 0.0, 0.0, 0.0)
+        };
         let settings = [
+            ("Select all", None),
             (
                 "Transaction alerts",
-                "Deposits, withdrawals, and transfers.",
+                Some("Deposits, withdrawals, and transfers."),
             ),
-            ("Security alerts", "Login attempts and account changes."),
-            ("Goal milestones", "Updates at 25%, 50%, 75%, and 100%."),
+            (
+                "Security alerts",
+                Some("Login attempts and account changes."),
+            ),
+            (
+                "Goal milestones",
+                Some("Updates at 25%, 50%, 75%, and 100%."),
+            ),
             (
                 "Market updates",
-                "Daily portfolio summary and price alerts.",
+                Some("Daily portfolio summary and price alerts."),
             ),
         ];
-        self.panel(
-            "create-notification-settings-card",
-            (404.0, 466.0),
-            "Notifications",
-            "Choose what you want to be notified about.",
-        )
-        .child(
-            self.body()
-                .gap_2()
-                .flex_1()
-                .justify_between()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            Checkbox::new("Select all")
-                                .icon_only()
-                                .checked(move || {
-                                    let values = checked.get();
-                                    if values.iter().all(|&value| value) {
-                                        CheckboxState::True
-                                    } else if values.iter().any(|&value| value) {
-                                        CheckboxState::Mixed
+        self.shell("create-notification-settings-card", 404.0, 466.0)
+            .gap(padding)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .gap_1()
+                    .child(style.title("Notifications").line_height(px(22.0 * scale)))
+                    .child(
+                        style
+                            .muted("Choose what you want to be notified about.")
+                            .line_height(px(20.0 * scale)),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .gap(px(20.0))
+                    .children(settings.into_iter().enumerate().map(
+                        |(index, (name, description))| {
+                            let index = index.checked_sub(1);
+                            let selected = move || {
+                                checked.with(|values| match index {
+                                    Some(index) => values[index],
+                                    None => values.iter().all(|&value| value),
+                                })
+                            };
+                            let mixed = move || {
+                                index.is_none()
+                                    && checked.with(|values| {
+                                        values.iter().any(|&value| value)
+                                            && !values.iter().all(|&value| value)
+                                    })
+                            };
+                            checkbox()
+                                .accessibility_label(name)
+                                .when_some(description, |control, detail| {
+                                    control.accessibility_description(detail)
+                                })
+                                .checked(selected)
+                                .indeterminate(mixed)
+                                .on_change(move |value: &bool| {
+                                    if let Some(index) = index {
+                                        checked.update(|values| values[index] = *value);
                                     } else {
-                                        CheckboxState::False
+                                        checked.set([*value; 4]);
                                     }
                                 })
-                                .on_change(move |value| checked.set([value; 4])),
-                        )
-                        .child(text("Select all").text_sm().font_weight(FontWeight::MEDIUM)),
-                )
-                .children(
-                    settings
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, (name, hint))| {
-                            view()
+                                .group()
                                 .flex_row()
-                                .items_center()
+                                .items_start()
                                 .gap_2()
-                                .child(
-                                    Checkbox::new(name)
-                                        .icon_only()
-                                        .checked(move || {
-                                            if checked.get()[index] {
-                                                CheckboxState::True
+                                .indicator(
+                                    view()
+                                        .size(px(16.0))
+                                        .mt(px(1.0))
+                                        .flex_shrink_0()
+                                        .rounded(px(4.0))
+                                        .border(px(1.0))
+                                        .border_color(
+                                            move || if selected() { primary } else { input },
+                                        )
+                                        .bg(move || if selected() { primary } else { fill })
+                                        .text_color(move || {
+                                            if selected() {
+                                                primary_foreground
                                             } else {
-                                                CheckboxState::False
+                                                foreground
                                             }
                                         })
-                                        .on_change(move |value| {
-                                            checked.update(|settings| settings[index] = value)
-                                        }),
+                                        .items_center()
+                                        .justify_center()
+                                        .group_focus_visible(move |s| {
+                                            s.ring(px(2.0)).ring_color(ring)
+                                        })
+                                        .accessibility_elements_hidden(true)
+                                        .child(when(
+                                            move || selected() || mixed(),
+                                            || Self::line_icon("M20 6 9 17l-5-5", 14.0),
+                                        )),
                                 )
-                                .child(self.description(name, hint).flex_1())
-                        }),
-                ),
-        )
-        .child(
-            self.0
-                .footer()
-                .child(self.action("Save Preferences", "Notification preferences saved")),
-        )
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .gap(px(2.0))
+                                        .child(
+                                            text(name)
+                                                .text_size(text_size)
+                                                .line_height(px(14.0 * scale))
+                                                .font_weight(FontWeight::MEDIUM),
+                                        )
+                                        .child(description.map(|detail| {
+                                            style.muted(detail).line_height(px(21.0 * scale))
+                                        })),
+                                )
+                        },
+                    )),
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .child(self.action("Save Preferences", "Notification preferences saved")),
+            )
     }
 }
 

@@ -190,16 +190,7 @@ impl PreviewPicker {
         match self {
             Self::Attachment => "File selected for this preview.",
             Self::Upload => {
-                if files.iter().any(|file| {
-                    !std::path::Path::new(&file.name)
-                        .extension()
-                        .and_then(|extension| extension.to_str())
-                        .is_some_and(|extension| {
-                            UPLOAD_EXTENSIONS
-                                .iter()
-                                .any(|item| extension.eq_ignore_ascii_case(item))
-                        })
-                }) {
+                if files.iter().any(|file| !accepts_upload_metadata(file)) {
                     "Choose only PNG, JPG, or PDF files."
                 } else {
                     "Files selected for this preview."
@@ -207,6 +198,22 @@ impl PreviewPicker {
             }
         }
     }
+}
+
+fn accepts_upload_metadata(file: &PickedFile) -> bool {
+    let extension = std::path::Path::new(&file.name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    let expected = match extension.as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("pdf") => "application/pdf",
+        _ => return false,
+    };
+    file.mime.is_empty()
+        || file.mime.eq_ignore_ascii_case("application/octet-stream")
+        || file.mime.eq_ignore_ascii_case(expected)
 }
 
 fn file_button(
@@ -229,7 +236,9 @@ fn file_button(
             }
             pending.set(true);
             // Previews need only the chooser's filenames and sizes.
-            let mut request = FilePickRequest::new(limit > 1, limit).max_size(0);
+            // Inspect one extra entry to reject oversized batches before truncation.
+            let requested = if limit > 1 { limit + 1 } else { limit };
+            let mut request = FilePickRequest::new(limit > 1, requested).max_size(0);
             if matches!(picker, PreviewPicker::Upload) {
                 request =
                     request.filter(FileFilter::new("Documents and images", UPLOAD_EXTENSIONS));
@@ -255,6 +264,11 @@ mod tests {
         let image = file("SAMPLE.JPG", MAX_PREVIEW_FILE_BYTES);
         let pdf = file("report.pdf", 128);
         let too_large = file("oversize.png", MAX_PREVIEW_FILE_BYTES + 1);
+        let mismatched = PickedFile::too_large("wrong.pdf", "text/plain", 32);
+        assert_eq!(
+            PreviewPicker::Upload.status(&[mismatched]),
+            "Choose only PNG, JPG, or PDF files."
+        );
         assert_eq!(
             PreviewPicker::Upload.status(&[image.clone(), pdf.clone()]),
             "Files selected for this preview."
@@ -1142,12 +1156,51 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 }
 
 pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    const INVITE_URL: &str = "https://app.co/invite/x8f2k";
+
     let draft = drafts.invite;
     let message = signal("");
-    const INVITE_URL: &str = "https://app.co/invite/x8f2k";
     let invite_link = element_ref();
-    let reviewer = |index: usize, role| {
+    let scale = style.scale;
+    let line_height = px(20.0 * scale);
+    let ring = style.color(style.palette.ring);
+    let muted = style.color(style.palette.muted_foreground);
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let outline_fill = if style.dark {
+        style.color(style.palette.input).opacity(0.3)
+    } else {
+        style.color(style.palette.card)
+    };
+    let rtl = style.direction == super::LayoutDirection::Rtl;
+    let reviewer = |index: usize, role: &'static str| {
         let email = draft.emails[index];
+        let value = draft.roles[index];
+        let content = SelectContent::new()
+            .classes(style.menu.popup_class(), style.menu.select_row_class())
+            .align_item_with_trigger(false)
+            .align(Align::End)
+            .item(SelectItem::new("Admin", "Admin"))
+            .item(SelectItem::new("Editor", "Editor"))
+            .item(SelectItem::new("Viewer", "Viewer"));
+        let trigger = view()
+            .flex_row()
+            .w_full()
+            .h(px(32.0))
+            .items_center()
+            .gap(px(6.0))
+            .px(px(10.0))
+            .border(px(1.0))
+            .focus_visible(move |control| control.ring(px(2.0)).ring_color(ring))
+            .style_with(style.input_style())
+            .child(
+                text(move || value.get().unwrap_or_else(|| role.into()))
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .text_size(px(14.0 * scale))
+                    .line_height(line_height)
+                    .truncate(),
+            )
+            .child(line_icon("M4 6.5 8 10l4-3.5").text_color(muted));
         view()
             .flex_row()
             .items_center()
@@ -1163,43 +1216,47 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                     .min_w(px(0.0))
                     .style_with(style.input_style()),
             )
-            .child(view().w(px(96.0)).flex_shrink_0().child(select(
-                style,
-                "Invite role",
-                role,
-                &["Admin", "Editor", "Viewer"],
-                draft.roles[index],
-            )))
+            .child(
+                view().w(px(96.0)).flex_shrink_0().child(
+                    Select::new(
+                        "Invite role",
+                        SelectTrigger::new(SelectValue::new(role)).surface(trigger),
+                        content,
+                    )
+                    .value(value),
+                ),
+            )
     };
-    let nova = style.is_nova_at_default_zoom();
-    let height = if nova { 370.0 } else { 371.0 };
-    frame(style, "create-invite-team", height)
+    frame(style, "create-invite-team", 370.0)
         .child(
             body(style)
-                .when(nova, |body| body.pb(px(style.specimen.padding - 1.0)))
-                .gap_3()
                 .child(
                     view()
                         .gap_1()
                         .child(
                             style
                                 .heading("Invite Team", 16.0)
-                                .line_height(px(22.0 * style.scale)),
+                                .line_height(px(22.0 * scale)),
                         )
                         .child(
                             style
                                 .muted("Add members to your workspace")
-                                .line_height(px(20.0 * style.scale)),
+                                .line_height(line_height),
                         ),
                 )
-                .child(reviewer(0, "Editor"))
-                .child(reviewer(1, "Viewer"))
                 .child(
-                    reviewer(2, "Viewer")
-                        .style_when(move || !draft.added.get(), |style| style.hidden()),
+                    view()
+                        .gap_3()
+                        .child(reviewer(0, "Editor"))
+                        .child(reviewer(1, "Viewer"))
+                        .child(
+                            reviewer(2, "Viewer")
+                                .style_when(move || !draft.added.get(), |style| style.hidden()),
+                        ),
                 )
                 .child(
                     outline_button(style, "Add another")
+                        .style_with(move |button| button.bg(outline_fill))
                         .icon_start(line_icon("M8 3v10M3 8h10"))
                         .on_press(move || draft.added.set(true))
                         .w_full(),
@@ -1212,15 +1269,23 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                             Label::render(
                                 label(style, "Or share invite link")
                                     .font_weight(FontWeight::MEDIUM)
-                                    .line_height(px(14.0 * style.scale)),
+                                    .line_height(px(14.0 * scale)),
                             )
-                            .for_control(invite_link.clone()),
+                            .for_control(invite_link),
                         )
                         .child(
                             outline(style)
                                 .h(px(32.0))
                                 .flex_row()
                                 .items_center()
+                                .when(rtl, |field| field.pl_2())
+                                .when(!rtl, |field| field.pr_2())
+                                .focus_within(move |field| {
+                                    field
+                                        .border_color(ring)
+                                        .ring(px(3.0))
+                                        .ring_color(ring.opacity(0.3))
+                                })
                                 .style_with(style.input_style())
                                 .child(
                                     input()
@@ -1231,6 +1296,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                         .flex_1()
                                         .min_w(px(0.0))
                                         .h_full()
+                                        .focus_visible(|input| input.ring(px(0.0)))
                                         .style_with(|input| {
                                             input.border(px(0.0)).bg(AdaptiveColor::TRANSPARENT)
                                         }),
@@ -1239,6 +1305,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                     Button::new("Copy invite link")
                                         .variant(ButtonVariant::Ghost)
                                         .size(ButtonSize::IconExtraSmall)
+                                        .style_with(|button| button.rounded(px(7.0)))
                                         .icon_start(line_icon("M6 5h7v9H6z M3 11V2h7"))
                                         .on_press(move || {
                                             copy_text(INVITE_URL, message, "Invite link copied.");
@@ -1249,15 +1316,17 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                 .child(status(message)),
         )
         .child(
-            footer(style).child(
-                action(
-                    style,
-                    "Send Invites",
-                    message,
-                    "Invitations prepared for this preview.",
-                )
-                .w_full(),
-            ),
+            footer(style)
+                .style_with(move |footer| footer.bg(footer_fill))
+                .child(
+                    action(
+                        style,
+                        "Send Invites",
+                        message,
+                        "Invitations prepared for this preview.",
+                    )
+                    .w_full(),
+                ),
         )
 }
 
@@ -2154,19 +2223,47 @@ pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
 
 pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let message = drafts.upload_status;
+    let scale = style.scale;
+    let fill = style.color(style.palette.muted);
+    let ink = style.color(style.palette.card_foreground);
     frame(style, "create-file-upload", 291.0).child(
         body(style)
-            .gap_3()
-            .child(title(style, "File Upload", "Drag and drop or browse"))
+            .child(
+                view()
+                    .gap_1()
+                    .child(style.heading("File Upload", 16.0).line_height(px(22.0 * scale)))
+                    .child(style.muted("Drag and drop or browse").line_height(px(20.0 * scale))),
+            )
             .child(
                 outline(style)
+                    .min_h(px(196.75))
                     .flex_1()
+                    .rounded(style.card_radius)
+                    .border_dashed()
+                    .p_6()
                     .items_center()
                     .justify_center()
-                    .gap_3()
-                    .child(initials(style, "⇧"))
-                    .child(label(style, "Upload files").font_weight(FontWeight::MEDIUM))
-                    .child(style.muted("PNG, JPG, PDF up to 10MB"))
+                    .gap_4()
+                    .child(
+                        view()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .size(px(32.0))
+                                    .mb_2()
+                                    .rounded(style.button_radius)
+                                    .bg(fill)
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(ink)
+                                    .child(line_icon(
+                                        "M4.5 10.5a3.2 3.2 0 1 1 .3-6.4A4 4 0 0 1 12 5a2.8 2.8 0 0 1 .2 5.5M8 14V7.5M5.7 9.8 8 7.5l2.3 2.3",
+                                    )),
+                            )
+                            .child(label(style, "Upload files").font_weight(FontWeight::MEDIUM).line_height(px(20.0 * scale)))
+                            .child(style.muted("PNG, JPG, PDF up to 10MB").line_height(px(22.75 * scale))),
+                    )
                     .child(file_button(
                         style,
                         PreviewPicker::Upload,

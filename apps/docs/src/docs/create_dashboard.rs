@@ -388,6 +388,11 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     let padding = px(style.specimen.padding);
     let inset = px((padding.0 - 1.0).max(0.0));
     let scale = style.scale;
+    let (note_size, note_line) = if dashboard_desktop() {
+        (14.0, 20.0)
+    } else {
+        (16.0, 24.0)
+    };
     let field_fill = if style.dark {
         style.color(style.palette.input).opacity(0.3)
     } else {
@@ -487,8 +492,12 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                 .flex_row()
                                 .items_baseline()
                                 .justify_between()
-                                .gap_2()
-                                .child(field_label("Minimum Payout Amount"))
+                                .gap(px(2.0))
+                                .child(
+                                    field_label("Minimum Payout Amount")
+                                        .flex_1()
+                                        .min_w(px(0.0)),
+                                )
                                 .child(
                                     text(move || {
                                         let currency = selected_currency();
@@ -500,6 +509,8 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                     })
                                     .text_size(px(24.0 * scale))
                                     .line_height(px(32.0 * scale))
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .tabular_nums()
                                     .font_weight(FontWeight::SEMIBOLD),
                                 ),
@@ -554,8 +565,8 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                             .h(px(100.0))
                             .px(px(10.0))
                             .py_2()
-                            .text_size(px(14.0 * scale))
-                            .line_height(px(20.0 * scale))
+                            .text_size(px(note_size * scale))
+                            .line_height(px(note_line * scale))
                             .rounded(radius)
                             .border(px(1.0))
                             .border_color(field_border)
