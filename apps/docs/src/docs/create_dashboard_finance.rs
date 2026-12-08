@@ -15,7 +15,11 @@ use components::{
 };
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
-    LiveRegion, SvgPaint, element::pick_files, geometry::relative, picker::FilePickRequest,
+    LiveRegion, SvgPaint,
+    canvas::{LineCap, LineJoin},
+    element::pick_files,
+    geometry::relative,
+    picker::FilePickRequest,
     prelude::*,
 };
 
@@ -654,7 +658,7 @@ impl Finance<'_, '_> {
                 ),
                 (
                     "Can I export my data for tax purposes?",
-                    "Navigate to Reports > Tax Export to download a CSV or PDF summary of your transactions, dividends, and capital gains.",
+                    "Yes. Navigate to Reports > Tax Export to download a CSV or PDF summary of your transactions, dividends, and capital gains for any tax year.",
                 ),
             ],
             [
@@ -664,79 +668,201 @@ impl Finance<'_, '_> {
                 ),
                 (
                     "How do I cancel my subscription?",
-                    "Go to Settings > Billing > Manage Plan and click Cancel.",
+                    "Go to Settings > Billing > Manage Plan and click Cancel. Your access continues until the end of your current billing period.",
                 ),
                 (
                     "Do you offer a free trial?",
-                    "All new accounts start with a 14-day Pro trial.",
+                    "Yes. All new accounts start with a 14-day Pro trial. No credit card required.",
                 ),
             ],
             [
                 (
                     "How do I set up a custom financial goal?",
-                    "Use New Goal from Savings Targets to set your target amount and date.",
+                    "Click New Goal from the Savings Targets card. Choose a category, set a target amount and date, and we'll calculate the monthly contribution needed.",
                 ),
                 (
                     "Can I track multiple goals at once?",
-                    "Pro accounts can track unlimited goals.",
+                    "Yes. Pro accounts can track unlimited goals. Basic accounts support up to 3 active goals.",
                 ),
                 (
                     "How are monthly contributions calculated?",
-                    "We divide the remaining balance by the number of months until the target date.",
+                    "We divide the remaining amount by the number of months until your target date, adjusted for your current savings rate and any auto-transfer schedules.",
                 ),
             ],
         ];
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let radius = style.button_radius;
+        let tab_radius = px((radius.0 - 2.0).max(0.0));
+        let font_size = px(style.specimen.body_size * style.scale);
+        let line = px(20.0 * style.scale);
+        let foreground = style.color(style.palette.foreground);
+        let muted = style.color(style.palette.muted_foreground);
+        let border = style.color(style.palette.border);
+        let input = style.color(style.palette.input);
+        let background = style.color(style.palette.background);
+        let tab_fill = if style.dark {
+            input.opacity(0.3)
+        } else {
+            background
+        };
+        let inactive = if style.dark {
+            muted
+        } else {
+            foreground.opacity(0.6)
+        };
+        let active_border = if style.dark {
+            input
+        } else {
+            hsla(0.0, 0.0, 0.0, 0.0)
+        };
+
         self.shell("create-faq-card", 375.0, 435.0)
-            .p_4()
-            .gap(px(11.0))
+            .justify_between()
             .child(
-                view().flex_row().gap_1().children(
-                    ["General", "Billing", "Goals"]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, label)| {
-                            self.outline(label)
-                                .style_with(|s| s.flex_1())
-                                .size(ButtonSize::Small)
-                                .on_press(move || {
-                                    category.set(i);
-                                    question.set(Some(0));
-                                })
-                        }),
-                ),
-            )
-            .child(dynamic(move || {
-                view().children(data[category.get()].into_iter().enumerate().map(
-                    |(i, (title, answer))| {
-                        let expanded = move || question.get() == Some(i);
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
+                    .gap_2()
+                    .child(
                         view()
-                            .gap_1()
-                            .child(
-                                Button::new(title)
-                                    .variant(ButtonVariant::Ghost)
-                                    .style_with(|s| {
-                                        s.w_full().min_h(px(35.0)).justify_start().px_1()
+                            .role(AccessibilityRole::Tablist)
+                            .label("FAQ category")
+                            .h(px(32.0))
+                            .p(px(3.0))
+                            .flex_row()
+                            .items_center()
+                            .rounded(radius)
+                            .bg(style.color(style.palette.muted))
+                            .children(["General", "Billing", "Goals"].into_iter().enumerate().map(
+                                |(index, label)| {
+                                    let selected = move || category.get() == index;
+                                    view()
+                                        .role(AccessibilityRole::Tab)
+                                        .label(label)
+                                        .accessibility_state(move || AccessibilityState {
+                                            selected: selected(),
+                                            ..Default::default()
+                                        })
+                                        .focusable(true)
+                                        .on_press(move || {
+                                            if !selected() {
+                                                category.set(index);
+                                                question.set(Some(0));
+                                            }
+                                        })
+                                        .flex_1()
+                                        .h(px(25.0))
+                                        .rounded(tab_radius)
+                                        .items_center()
+                                        .justify_center()
+                                        .text_color(inactive)
+                                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(input))
+                                        .style_when(selected, move |s| {
+                                            s.bg(tab_fill)
+                                                .border(px(1.0))
+                                                .border_color(active_border)
+                                                .text_color(foreground)
+                                        })
+                                        .child(
+                                            text(label)
+                                                .text_size(font_size)
+                                                .line_height(line)
+                                                .font_weight(FontWeight::MEDIUM),
+                                        )
+                                },
+                            )),
+                    )
+                    .child(dynamic(move || {
+                        view().children(data[category.get()].into_iter().enumerate().map(
+                            |(index, (title, answer))| {
+                                let expanded = move || question.get() == Some(index);
+                                let chevron = |path: &str| {
+                                    Painter::new()
+                                        .stroke_style_from_view(SvgPaint::CurrentColor)
+                                        .line_width(1.5)
+                                        .line_cap(LineCap::Round)
+                                        .line_join(LineJoin::Round)
+                                        .stroke_svg(path)
+                                };
+                                let up = chevron("M4 9l4-4 4 4");
+                                let down = chevron("M4 6l4 4 4-4");
+                                view()
+                                    .when(index < 2, |row| {
+                                        row.border_b(px(1.0)).border_color(border)
                                     })
-                                    .on_press(move || {
-                                        question.set(if expanded() { None } else { Some(i) })
-                                    })
-                                    .accessibility_state(move || AccessibilityState {
-                                        expanded: Some(expanded()),
-                                        ..Default::default()
-                                    }),
-                            )
-                            .child(when(expanded, move || {
-                                text(answer).text_sm().line_height(px(19.0)).px_1().pb_2()
-                            }))
-                    },
-                ))
-            }))
-            .child(self.outline("Contact Support").surface().w_full())
+                                    .child(
+                                        view()
+                                            .role(AccessibilityRole::Button)
+                                            .label(title)
+                                            .focusable(true)
+                                            .on_press(move || {
+                                                question.set(if expanded() {
+                                                    None
+                                                } else {
+                                                    Some(index)
+                                                });
+                                            })
+                                            .accessibility_state(move || AccessibilityState {
+                                                expanded: Some(expanded()),
+                                                ..Default::default()
+                                            })
+                                            .focus_visible(move |s| {
+                                                s.ring(px(2.0)).ring_color(input)
+                                            })
+                                            .flex_row()
+                                            .items_start()
+                                            .gap_4()
+                                            .py(px(11.0))
+                                            .child(
+                                                text(title)
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .text_size(font_size)
+                                                    .line_height(line)
+                                                    .font_weight(FontWeight::MEDIUM),
+                                            )
+                                            .child(
+                                                view()
+                                                    .size(px(16.0))
+                                                    .mt(px(2.0))
+                                                    .flex_shrink_0()
+                                                    .text_color(muted)
+                                                    .accessibility_elements_hidden(true)
+                                                    .child(when(expanded, move || {
+                                                        canvas(up.clone()).size(px(16.0))
+                                                    }))
+                                                    .child(when(
+                                                        move || !expanded(),
+                                                        move || canvas(down.clone()).size(px(16.0)),
+                                                    )),
+                                            ),
+                                    )
+                                    .child(when(expanded, move || {
+                                        text(answer)
+                                            .text_size(font_size)
+                                            .line_height(line)
+                                            .pb(px(10.0))
+                                    }))
+                            },
+                        ))
+                    })),
+            )
             .child(
-                Button::new("Learn More")
-                    .variant(ButtonVariant::Link)
-                    .surface()
-                    .w_full(),
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .child(
+                        self.outline("Contact Support")
+                            .surface()
+                            .w_full()
+                            .border_color(input)
+                            .bg(tab_fill),
+                    ),
             )
     }
 
@@ -1273,42 +1399,98 @@ impl Finance<'_, '_> {
                 });
             });
         };
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let muted = style.color(style.palette.muted_foreground);
+        let border = style.color(style.palette.border);
+        let secondary = style.color(style.palette.secondary);
+        let foreground = style.color(style.palette.secondary_foreground);
+        let radius = style.button_radius;
+        let height = px(style.specimen.button_height);
+        let image = Painter::new()
+            .scale(40.0 / 24.0, 40.0 / 24.0)
+            .stroke_style_from_view(SvgPaint::CurrentColor)
+            .line_width(2.0)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .stroke_svg(
+                "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M7.5 8.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0z M21 15l-3.1-3.1a2 2 0 0 0-2.8 0L6 21",
+            );
         self.shell("create-cover-art-card", 503.8594, 445.5625)
-            .p(px(self.0.specimen.padding))
-            .gap_3()
-            .child(text("COVER ART").text_xs().font_weight(FontWeight::MEDIUM))
             .child(
-                self.tile()
-                    .flex_1()
-                    .min_h(px(240.0))
-                    .items_center()
-                    .justify_center()
-                    .role(AccessibilityRole::Button)
-                    .label("Choose artwork")
-                    .disabled(active)
-                    .on_press(pick)
-                    .child(text("▧").text_2xl().accessibility_elements_hidden(true)),
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
+                    .gap_3()
+                    .child(
+                        text("COVER ART")
+                            .text_size(px(12.0 * style.scale))
+                            .line_height(px(12.0 * style.scale))
+                            .letter_spacing(px(0.6))
+                            .text_color(muted),
+                    )
+                    .child(
+                        view()
+                            .w_full()
+                            .aspect_ratio(1.0)
+                            .border(px(1.0))
+                            .border_color(border)
+                            .rounded(radius)
+                            .items_center()
+                            .justify_center()
+                            .role(AccessibilityRole::Button)
+                            .label("Choose artwork")
+                            .focusable(true)
+                            .focus_visible(move |s| s.ring(px(2.0)).ring_color(border))
+                            .disabled(active)
+                            .on_press(pick)
+                            .when(style.pointer, |surface| surface.cursor_pointer())
+                            .child(
+                                canvas(image)
+                                    .size(px(40.0))
+                                    .text_color(muted.opacity(0.5))
+                                    .accessibility_elements_hidden(true),
+                            ),
+                    ),
             )
             .child(
-                self.0
-                    .button("Upload Artwork")
-                    .disabled(active)
-                    .on_press(pick)
-                    .w_full(),
-            )
-            .child(when(
-                move || status.with(|message| !message.is_empty()),
-                move || {
-                    text(move || status.get())
-                        .text_sm()
-                        .truncate()
-                        .accessibility_live_region(|| LiveRegion::Polite)
-                },
-            ))
-            .child(
-                self.0
-                    .muted("Minimum 3000 × 3000px · JPEG or PNG only.")
-                    .text_center(),
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .gap_2()
+                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .child(
+                        Button::new("Upload Artwork")
+                            .variant(ButtonVariant::Secondary)
+                            .style_with(move |s| {
+                                s.h(height)
+                                    .rounded(radius)
+                                    .bg(secondary)
+                                    .text_color(foreground)
+                            })
+                            .disabled(active)
+                            .on_press(pick)
+                            .w_full(),
+                    )
+                    .child(
+                        text("Minimum 3000 × 3000px\nJPEG or PNG only")
+                            .text_size(px(12.0 * style.scale))
+                            .line_height(px(16.0 * style.scale))
+                            .text_color(muted)
+                            .text_center(),
+                    )
+                    .child(when(
+                        move || status.with(|message| !message.is_empty()),
+                        move || {
+                            text(move || status.get())
+                                .text_sm()
+                                .truncate()
+                                .accessibility_live_region(|| LiveRegion::Polite)
+                        },
+                    )),
             )
     }
 

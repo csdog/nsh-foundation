@@ -892,19 +892,46 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
 
 pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
+    let foreground = style.color(style.palette.card_foreground);
+    let primary = style.color(style.palette.primary);
+    let on_primary = style.color(style.palette.primary_foreground);
+    let sera = style.style_name == "Sera";
+    let term = |name, notice| text(name).underline().on_press(move || message.set(notice));
+    let strong = |copy| {
+        text(copy)
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(foreground)
+    };
+    let description = style
+        .muted("Your use is subject to Vercel's ")
+        .line_height(px(20.0 * style.scale))
+        .child(term(
+            "Public Beta Agreement",
+            "Public Beta Agreement link preview.",
+        ))
+        .child(text(" and "))
+        .child(term("AI Product Terms", "AI Product Terms link preview."))
+        .child(text("."));
     let features = [
-        (
-            "Code reviews",
-            "with full codebase context to catch hard-to-find bugs.",
-        ),
-        (
-            "Code suggestions",
-            "validated in sandboxes before you merge.",
-        ),
-        (
-            "Root-cause analysis",
-            "for production issues with deployment context.",
-        ),
+        style
+            .muted("")
+            .child(strong("Code reviews"))
+            .child(text(" with full codebase context to catch "))
+            .child(strong("hard-to-find"))
+            .child(text(" bugs.")),
+        style
+            .muted("")
+            .child(strong("Code suggestions"))
+            .child(text(" validated in sandboxes before you merge.")),
+        style
+            .muted("")
+            .child(strong("Root-cause analysis"))
+            .child(text(" for production issues with deployment context. "))
+            .child(
+                Badge::new("Requires Observability Plus")
+                    .variant(BadgeVariant::Secondary)
+                    .colors(style.palette.chart_1, style.palette.chart_5),
+            ),
     ];
     frame(
         style,
@@ -913,41 +940,75 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     )
     .child(
         body(style)
-            .child(title(
-                style,
-                "Ship faster & safer with Vercel Agent",
-                "Your use is subject to Vercel's Public Beta Agreement and AI Product Terms.",
-            ))
-            .children(features.into_iter().map(|(name, detail)| {
+            .child(
                 view()
-                    .flex_row()
-                    .items_start()
-                    .gap_2()
-                    .child(initials(style, "✓").size(px(16.0)))
-                    .child(
+                    .gap_1()
+                    .child(style.heading("Ship faster & safer with Vercel Agent", 16.0))
+                    .child(description),
+            )
+            .child(
+                view()
+                    .pt(px(8.0))
+                    .gap(px(18.0))
+                    .children(features.into_iter().map(|feature| {
                         view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .gap_1()
-                            .child(label(style, name).font_weight(FontWeight::MEDIUM))
-                            .child(style.muted(detail)),
-                    )
-            }))
-            .child(outline(style).p_2().child(style.muted(
-                "Pro teams get $100 in Vercel Agent trial credit for 2 weeks after activation.",
-            )))
+                            .flex_row()
+                            .items_start()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .size(px(16.0))
+                                    .flex_shrink_0()
+                                    .mt(px(4.0))
+                                    .rounded_full()
+                                    .bg(primary)
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        canvas(
+                                            Painter::new()
+                                                .stroke_style(on_primary)
+                                                .line_width(1.3)
+                                                .stroke_svg("M2 5l2 2 4-4"),
+                                        )
+                                        .size(px(10.0)),
+                                    ),
+                            )
+                            .child(
+                                feature
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .line_height(px(22.75 * style.scale)),
+                            )
+                    })),
+            )
+            .child(
+                outline(style)
+                    .mt(px(8.0))
+                    .p_3()
+                    .child(
+                        style
+                            .muted("Pro teams get $100 in Vercel Agent trial credit for 2 weeks after activation.")
+                            .line_height(px(20.0 * style.scale)),
+                    ),
+            )
             .child(status(message)),
     )
     .child(
         footer(style)
             .justify_end()
-            .child(outline_button(style, "Cancel").on_press(move || message.set("")))
-            .child(action(
-                style,
-                "Enable with $100 credits",
-                message,
-                "Agent activation is a preview.",
-            )),
+            .child(
+                (!sera).then(|| outline_button(style, "Cancel").on_press(move || message.set(""))),
+            )
+            .child(
+                action(
+                    style,
+                    "Enable with $100 credits",
+                    message,
+                    "Agent activation is a preview.",
+                )
+                .when(sera, |button| button.w_full()),
+            ),
     )
 }
 
@@ -1694,13 +1755,23 @@ pub(super) fn anomaly(style: &ShowcaseStyle<'_>) -> View {
         body(style)
             .items_center()
             .justify_center()
-            .gap_3()
-            .child(style.heading("Get alerted for anomalies", 16.0))
+            .gap_4()
             .child(
-                style
-                    .muted("Automatically monitor your projects for anomalies and get notified.")
-                    .max_w(px(245.0))
-                    .text_center(),
+                view()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        style
+                            .heading("Get alerted for anomalies", 14.0)
+                            .line_height(px(22.0 * style.scale)),
+                    )
+                    .child(
+                        style
+                            .muted("Automatically monitor your projects for anomalies and get notified.")
+                            .line_height(px(22.75 * style.scale))
+                            .max_w(px(245.0))
+                            .text_center(),
+                    ),
             )
             .child(action(
                 style,

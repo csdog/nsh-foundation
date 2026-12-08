@@ -126,14 +126,18 @@ impl ShowcaseStyle<'_> {
         let background = self.color(self.palette.card);
         let foreground = self.color(self.palette.card_foreground);
         let radius = self.card_radius;
+        let nova_outline =
+            (self.style_name == "Nova").then(|| self.color(self.palette.foreground).opacity(0.1));
         view().test_id(id).style_with(move |style| {
+            let style = match nova_outline {
+                Some(outline) => style.ring(px(1.0)).ring_color(outline),
+                None => style.border(px(1.0)).border_color(border),
+            };
             style
                 .w_full()
                 .flex_shrink_0()
                 .p(px(padding))
                 .rounded(radius)
-                .border(px(1.0))
-                .border_color(border)
                 .bg(background)
                 .text_color(foreground)
         })
