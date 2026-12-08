@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
 from playwright.async_api import async_playwright, expect
@@ -38,7 +39,31 @@ async def check_presets(worker):
         await expect(launcher).to_be_focused()
     await expect(worker.picker("Theme")).to_have_attribute("aria-valuetext", "Neutral")
     assert await clipboard(worker, "Copy preset") == "b0"
-    return {"invalid_host": "rejected", "valid_preset": "b0"}
+    customized = worker.origin + "/create?base=radix&rtl=true&pointer=true&template=vite&item=preview"
+    await worker.page.goto(customized, wait_until="domcontentloaded")
+    await expect(worker.picker("Component library")).to_have_attribute("aria-valuetext", "Radix UI")
+    await worker.press(launcher)
+    await submit("https://ui.shadcn.com/create?preset=b0&base=base&rtl=false&pointer=false&template=next&item=preview-03")
+    await expect(dialog).not_to_be_visible()
+    preview = worker.page.get_by_test_id("create-theme-preview")
+    await expect(preview.get_by_text("Preview 03", exact=True)).to_be_visible()
+    await expect(worker.page).to_have_url(re.compile(r"[?&]item=preview-03(?:&|$)"))
+    await worker.page.reload(wait_until="domcontentloaded")
+    await expect(preview.get_by_text("Preview 03", exact=True)).to_be_visible()
+    await expect(worker.picker("Component library")).to_have_attribute("aria-valuetext", "Base UI")
+    await expect(worker.picker("Direction")).to_have_attribute("aria-valuetext", "Left to right")
+    await worker.press(worker.page.get_by_role("button", name="Preview 01", exact=True))
+    await expect(preview.get_by_test_id("create-dashboard-preview")).to_be_attached()
+    await expect(worker.page).not_to_have_url(re.compile(r"[?&]item="))
+    if not worker.mobile:
+        await worker.page.goto(customized, wait_until="domcontentloaded")
+        await expect(worker.picker("Component library")).to_have_attribute("aria-valuetext", "Radix UI")
+        await worker.press(worker.page.get_by_role("button", name="Create menu", exact=True))
+        menu = worker.page.get_by_role("dialog", name="Create menu", exact=True)
+        await worker.press(menu.get_by_role("button", name="Reset", exact=True))
+        await expect(worker.page).to_have_url(worker.origin + "/create")
+        await expect(worker.picker("Component library")).to_have_attribute("aria-valuetext", "Base UI")
+    return {"invalid_host": "rejected", "valid_preset": "b0", "preview_after_reload": "Preview 03"}
 
 
 async def check_dashboard(worker, preview):
@@ -209,14 +234,20 @@ async def check_native_preview(worker):
     title = preview.get_by_text("Workspace settings", exact=True)
     button = preview.get_by_role("button", name="Save changes", exact=True)
     gallery = {}
-    for name, url in [
-        ("Charts", "/create?item=charts"),
-        ("Workspace", "/create?item=workspace"),
-        ("Components", "/create?item=preview"),
-        ("Examples", "/create"),
+    preset = await clipboard(worker, "Copy preset")
+    for name, item in [
+        ("Charts", "charts"),
+        ("Workspace", "workspace"),
+        ("Components", "preview"),
+        ("Examples", None),
     ]:
         await choose(worker, "Preview", name)
-        await expect(page).to_have_url(worker.origin + url)
+        if item:
+            await expect(page).to_have_url(re.compile(rf"[?&]item={item}(?:&|$)"))
+        else:
+            await expect(page).not_to_have_url(re.compile(r"[?&]item="))
+        query = parse_qs(urlsplit(page.url).query)
+        assert query.get("preset", ["b0"]) == [preset], query
         if name == "Workspace":
             await expect(title).to_be_attached()
             await expect(button).to_be_attached()

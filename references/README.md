@@ -87,3 +87,5 @@ See [the upstream license](shadcn-LICENSE.md).
 The Create preview bundles renamed Latin subsets of the fonts from
 [Google Fonts at 3e6a55c](https://github.com/google/fonts/tree/3e6a55cf5c3a745ae5a90fef4229e9bcb8f1352a).
 Each subset's license accompanies it under `apps/docs/assets/create-fonts`.
+The Inter subset fixes the optical-size axis at 14 and preserves the weight
+axis, matching the font served by the upstream Create preview.

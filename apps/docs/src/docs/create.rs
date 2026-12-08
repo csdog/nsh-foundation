@@ -8,7 +8,7 @@ use components::{
 use nsh_base::Theme;
 use nsh_core::{
     Hsla,
-    element::{ClipboardWrite, LayoutDirection, input, set_clipboard},
+    element::{ClipboardWrite, LayoutDirection, input, reactive::Owner, set_clipboard},
     url_scheme::HistoryBehavior,
 };
 use serde_json::json;
@@ -352,10 +352,10 @@ mod tests {
 
 fn select_gallery_preview(config: Signal<Config>, mode: &'static str) {
     config.update(|config| config.preview = mode);
-    sync_gallery_preview_url(config, mode);
+    sync_create_url(config, mode);
 }
 
-fn sync_gallery_preview_url(config: Signal<Config>, mode: &'static str) {
+fn sync_create_url(config: Signal<Config>, mode: &'static str) {
     spawn(async move {
         let Some(address) = app_url().await else {
             return;
@@ -363,15 +363,38 @@ fn sync_gallery_preview_url(config: Signal<Config>, mode: &'static str) {
         let Ok(current) = url::Url::parse(&address) else {
             return;
         };
-        if current.path().trim_end_matches('/') != CREATE_PATH
-            || config.get_untracked().preview != mode
-        {
+        let state = config.get_untracked();
+        if current.path().trim_end_matches('/') != CREATE_PATH || state.preview != mode {
             return;
         }
         let mut params = url::form_urlencoded::Serializer::new(String::new());
-        params.extend_pairs(current.query_pairs().filter(|(name, _)| name != "item"));
+        params.extend_pairs(current.query_pairs().filter(|(name, _)| {
+            !matches!(
+                name.as_ref(),
+                "base" | "item" | "preset" | "pointer" | "rtl" | "template"
+            )
+        }));
+        let defaults = Config::default();
+        if state.base != defaults.base {
+            params.append_pair("base", state.base);
+        }
+        if state.preset != defaults.preset {
+            params.append_pair("preset", &state.preset.encode());
+        }
+        if state.cursor == "pointer" {
+            params.append_pair("pointer", "true");
+        }
+        if state.direction == "rtl" {
+            params.append_pair("rtl", "true");
+        }
+        if state.layout == "monorepo" {
+            params.append_pair("template", &format!("{}-monorepo", state.framework));
+        } else if state.framework != defaults.framework {
+            params.append_pair("template", state.framework);
+        }
         let item = match mode {
             "components" => Some("preview"),
+            "placeholder" => Some("preview-03"),
             "charts" => Some("charts"),
             "workspace" => Some("workspace"),
             _ => None,
@@ -390,6 +413,8 @@ fn sync_gallery_preview_url(config: Signal<Config>, mode: &'static str) {
 }
 
 pub(super) fn page() -> View {
+    // URL reads must survive closing either dialog that changes the preset.
+    let page_owner = Owner::current();
     let initial = Config {
         appearance: if dark() { "dark" } else { "light" },
         ..Config::default()
@@ -726,6 +751,15 @@ pub(super) fn page() -> View {
                 .flex_1()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
+                .style_when(
+                    move || config.get().preview == "placeholder",
+                    |style| {
+                        style
+                            .bg_linear_to_b()
+                            .gradient_from(AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a)))
+                            .gradient_to(AdaptiveColor::new(rgb(0xfcfcfc), rgb(0x0f0f0f)))
+                    },
+                )
                 .px(move || px(if compact.get() { 16.0 } else { 24.0 }))
                 .pt(move || px(if compact.get() { 2.0 } else { 12.0 }))
                 .pb(move || px(if compact.get() { 16.0 } else { 24.0 }))
@@ -762,6 +796,7 @@ pub(super) fn page() -> View {
                             .is_some()
                         {
                             config.set(imported);
+                            page_owner.run(|| sync_create_url(config, imported.preview));
                             preset_status.set("");
                             open_preset.close();
                         } else {
@@ -803,6 +838,8 @@ pub(super) fn page() -> View {
                                     appearance: if dark() { "dark" } else { "light" },
                                     ..Config::default()
                                 });
+                                page_owner
+                                    .run(|| sync_create_url(config, Config::default().preview));
                                 preset_input.set(String::new());
                                 preset_status.set("");
                                 saved.set(false);
@@ -1080,7 +1117,7 @@ fn picker_with_disabled(
                         config.update(|config| write(config, key));
                         let after = config.get_untracked().preview;
                         if before != after {
-                            sync_gallery_preview_url(config, after);
+                            sync_create_url(config, after);
                         }
                     }
                 }),
@@ -1267,13 +1304,25 @@ fn preview(
         );
     }
     if config.preview == "placeholder" {
+        let backdrop = if dark {
+            color(palette.muted).opacity(0.3)
+        } else {
+            color(palette.muted)
+        };
         return view()
             .test_id("create-theme-preview")
             .w_full()
             .h_full()
-            .bg(color(palette.background))
-            .text_color(color(palette.foreground))
-            .child(text("Preview 03").text_base());
+            .when(!config.capture_canvas, |view| view.bg(backdrop))
+            .child(
+                view().w_full().bg(color(palette.background)).child(
+                    text("Preview 03")
+                        .text_base()
+                        .line_height(px(24.0))
+                        .font_family(body)
+                        .text_color(rgb(if dark { 0xffffff } else { 0x000000 })),
+                ),
+            );
     }
     if config.preview == "components" {
         let (heading_key, heading_name) = config.preset.choice(Field::Heading);

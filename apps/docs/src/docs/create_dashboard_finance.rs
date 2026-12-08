@@ -195,6 +195,21 @@ impl Finance<'_, '_> {
             .child(text(glyph).text_sm())
     }
 
+    fn line_icon(path: &str, size: f32) -> CanvasView {
+        canvas(
+            Painter::new()
+                .scale(size / 24.0, size / 24.0)
+                .stroke_style_from_view(SvgPaint::CurrentColor)
+                .line_width(2.0)
+                .line_cap(LineCap::Round)
+                .line_join(LineJoin::Round)
+                .stroke_svg(path),
+        )
+        .size(px(size))
+        .flex_shrink_0()
+        .accessibility_elements_hidden(true)
+    }
+
     fn outline(&self, label: &'static str) -> Button {
         let radius = self.0.button_radius;
         let height = self.0.specimen.button_height;
@@ -326,22 +341,77 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn qr_connect(&self) -> View {
+        let style = self.0;
         let used = signal(false);
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let border = style.color(style.palette.border);
+        let radius = style.button_radius;
+        let height = px(style.specimen.button_height);
+        let secondary = style.color(style.palette.secondary);
+        let foreground = style.color(style.palette.secondary_foreground);
         self.shell("create-qr-connect-card", 397.0, 397.0)
-            .p(px(self.0.specimen.padding)).gap_4().items_center().justify_between()
-            .child(view().size(px(194.0)).mt(px(8.0)).rounded(px(12.0)).bg(rgb(0xffffff))
-                .border(px(1.0)).border_color(self.0.color(self.0.palette.border))
-                .items_center().justify_center()
-                .child(canvas(Painter::new().scale(160.0 / 29.0, 160.0 / 29.0)
-                    .fill_style_from_view(SvgPaint::CurrentColor)
-                    .fill_svg(DEMO_QR))
-                    .size(px(160.0)).text_color(rgb(0x000000))
-                    .accessibility_elements_hidden(true)))
-            .child(view().items_center().gap_1()
-                .child(self.0.title("Scan to connect your mobile device").text_center())
-                .child(self.0.muted("Open the Ledger mobile app and scan this code to link your device.").text_center()))
-            .child(Button::new(move || if used.get() { "Ready" } else { "Got it" })
-                .variant(ButtonVariant::Secondary).on_press(move || used.set(true)).w_full())
+            .gap(padding)
+            .child(
+                view()
+                    .pt(px(inset.0 + 24.0))
+                    .items_center()
+                    .child(
+                        view()
+                            .size(px(194.0))
+                            .rounded(px(12.0))
+                            .bg(rgb(0xffffff))
+                            .border(px(1.0))
+                            .border_color(border)
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                canvas(
+                                    Painter::new()
+                                        .scale(160.0 / 29.0, 160.0 / 29.0)
+                                        .fill_style_from_view(SvgPaint::CurrentColor)
+                                        .fill_svg(DEMO_QR),
+                                )
+                                .size(px(160.0))
+                                .text_color(rgb(0x000000))
+                                .accessibility_elements_hidden(true),
+                            ),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        style
+                            .title("Scan to connect your mobile device")
+                            .line_height(px(22.0 * style.scale))
+                            .text_center(),
+                    )
+                    .child(
+                        style
+                            .muted("Open the Ledger mobile app and scan this code to link your device.")
+                            .line_height(px(20.0 * style.scale))
+                            .text_center(),
+                    ),
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .child(
+                        Button::new(move || if used.get() { "Ready" } else { "Got it" })
+                            .variant(ButtonVariant::Secondary)
+                            .style_with(move |s| {
+                                s.h(height).rounded(radius).bg(secondary).text_color(foreground)
+                            })
+                            .on_press(move || used.set(true))
+                            .w_full(),
+                    ),
+            )
     }
 
     pub(super) fn dividend_income(&self) -> View {
@@ -371,42 +441,113 @@ impl Finance<'_, '_> {
                 [240.0, 260.0, 280.0, 360.0],
             ),
         ];
-        self.panel(
-            "create-dividend-income-card",
-            (427.0, 427.0),
-            "Q2 Dividend Income",
-            "Quarterly dividend payouts across your portfolio holdings.",
-        )
-        .child(
-            self.body()
-                .flex_1()
-                .gap_2()
-                .children(holdings.into_iter().map(|(name, shares, amount, bars)| {
-                    let mini = self.bar_row(&bars, 32.0).w(px(84.0));
-                    self.tile()
-                        .min_h(px(63.0))
-                        .flex_1()
-                        .flex_row()
-                        .items_center()
-                        .p_3()
-                        .gap_2()
-                        .child(self.description(name, shares).flex_1())
-                        .child(dashboard_desktop().then(|| mini))
-                        .child(dashboard_desktop().then(|| {
-                            text(amount)
-                                .text_sm()
-                                .tabular_nums()
-                                .font_weight(FontWeight::SEMIBOLD)
-                        }))
-                })),
-        )
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let muted = style.color(style.palette.muted);
+        let radius = style.button_radius;
+        let scale = style.scale;
+        let line = px(20.0 * scale);
+        self.shell("create-dividend-income-card", 427.0, 427.0)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .pb(padding)
+                    .flex_row()
+                    .items_start()
+                    .gap_1()
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(style.title("Q2 Dividend Income").line_height(px(22.0 * scale)))
+                            .child(
+                                style
+                                    .muted("Quarterly dividend payouts across your portfolio holdings.")
+                                    .line_height(line),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .size(px(28.0))
+                            .flex_shrink_0()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px((radius.0 - 2.0).max(0.0)))
+                            .bg(muted)
+                            .child(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0)),
+                    ),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .pb(inset)
+                    .gap(padding)
+                    .children(holdings.into_iter().map(|(name, shares, amount, bars)| {
+                        let chart_height = if name == "Vanguard VIG" { 26.08 } else { 32.0 };
+                        self.tile()
+                            .h(px(66.25))
+                            .bg(muted.opacity(0.5))
+                            .flex_row()
+                            .items_center()
+                            .px(px(13.0))
+                            .gap(px(10.0))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .gap_1()
+                                    .child(text(name).text_sm().line_height(line).font_weight(FontWeight::MEDIUM))
+                                    .child(style.muted(shares).line_height(line)),
+                            )
+                            .child(dashboard_desktop().then(|| {
+                                view()
+                                    .w(px(96.0))
+                                    .h(px(32.0))
+                                    .flex_shrink_0()
+                                    .justify_end()
+                                    .px_1()
+                                    .child(self.bar_row(&bars, chart_height).gap(px(5.0)))
+                            }))
+                            .child(dashboard_desktop().then(|| {
+                                text(amount)
+                                    .text_sm()
+                                    .line_height(line)
+                                    .tabular_nums()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            }))
+                    })),
+            )
     }
 
     pub(super) fn index_investing(&self) -> View {
-        self.panel("create-index-investing-card", (242.5, 265.25), "Dollar-Cost Averaging",
-            "A strategy for building wealth over time.")
-            .child(self.body()
-                .child(self.0.muted("Over time, this smooths out the average cost of your investments. When prices drop, your fixed amount buys more shares. When prices rise, you buy fewer. The result is a lower average cost per share compared to lump-sum investing during volatile periods.")))
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        self.shell("create-index-investing-card", 242.5, 265.25)
+            .px(inset)
+            .pt(inset)
+            .pb(inset)
+            .child(
+                view()
+                    .gap_1()
+                    .child(style.title("Dollar-Cost Averaging").line_height(px(22.0 * style.scale)))
+                    .child(
+                        style
+                            .muted("A strategy for building wealth over time.")
+                            .line_height(px(20.0 * style.scale)),
+                    ),
+            )
+            .child(
+                style
+                    .muted("")
+                    .mt(px(padding.0 + 12.0))
+                    .line_height(px(22.75 * style.scale))
+                    .child(text("Over time").underline().underline_offset(px(4.0)))
+                    .child(text(", this smooths out the average cost of your investments. When prices drop, your fixed amount buys more shares. When prices rise, you buy fewer. The result is a lower average cost per share compared to lump-sum investing during volatile periods.")),
+            )
     }
 
     pub(super) fn syncing_state(&self) -> View {
@@ -465,58 +606,82 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn savings_progress(&self) -> View {
-        let saved = self.0.color(self.0.palette.chart_2);
-        let remaining = self.0.color(self.0.palette.chart_1);
+        let style = self.0;
+        let saved = style.color(style.palette.chart_2);
+        let remaining = style.color(style.palette.chart_1);
+        let inset = px((style.specimen.padding - 1.0).max(0.0));
+        let statistic = |label, value| {
+            view()
+                .flex_row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .py_3()
+                .child(style.muted(label).line_height(px(20.0 * style.scale)))
+                .child(
+                    text(value)
+                        .text_size(px(style.specimen.body_size * style.scale))
+                        .line_height(px(20.0 * style.scale))
+                        .tabular_nums()
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+        };
         self.shell("create-savings-progress-card", 419.0, 419.0)
             .child(
-                self.body()
-                    .h(px(230.0))
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        view()
-                            .size(px(194.0))
-                            .relative()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                canvas(
-                                    Painter::new()
-                                        .stroke_style_from_view(SvgPaint::Color(remaining.into()))
-                                        .line_width(25.0)
-                                        .begin_path()
-                                        .arc(97.0, 97.0, 82.0, 0.0, std::f32::consts::TAU)
-                                        .stroke()
-                                        .stroke_style_from_view(SvgPaint::Color(saved.into()))
-                                        .begin_path()
-                                        .arc(
-                                            97.0,
-                                            97.0,
-                                            82.0,
-                                            -std::f32::consts::FRAC_PI_2,
-                                            std::f32::consts::TAU * 0.55,
-                                        )
-                                        .stroke(),
-                                )
-                                .absolute()
-                                .inset_0()
-                                .size(px(194.0)),
+                view().h(px(251.0)).items_center().justify_center().child(
+                    view()
+                        .size(px(190.0))
+                        .relative()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            canvas(
+                                Painter::new()
+                                    .stroke_style_from_view(SvgPaint::Color(remaining.into()))
+                                    .line_width(25.0)
+                                    .begin_path()
+                                    .arc(95.0, 95.0, 82.5, 0.0, std::f32::consts::TAU)
+                                    .stroke()
+                                    .stroke_style_from_view(SvgPaint::Color(saved.into()))
+                                    .begin_path()
+                                    .arc(
+                                        95.0,
+                                        95.0,
+                                        82.5,
+                                        -std::f32::consts::FRAC_PI_2,
+                                        std::f32::consts::TAU * 0.55,
+                                    )
+                                    .stroke(),
                             )
-                            .child(text("$24,000").text_2xl().font_weight(FontWeight::BOLD))
-                            .child(self.0.muted("80% of $30,000")),
-                    ),
+                            .absolute()
+                            .inset_0()
+                            .size(px(190.0)),
+                        )
+                        .child(
+                            text("$24,000")
+                                .text_size(px(24.0 * style.scale))
+                                .line_height(px(24.0))
+                                .font_weight(FontWeight::BOLD),
+                        )
+                        .child(
+                            style
+                                .muted("80% of $30,000")
+                                .text_size(px(12.0 * style.scale))
+                                .line_height(px(24.0)),
+                        ),
+                ),
             )
             .child(
-                self.0
+                style
                     .footer()
-                    .flex_1()
-                    .justify_between()
-                    .gap_2()
-                    .child(self.0.pair("Projected Finish", "October 2024"))
+                    .px(inset)
+                    .pb(inset)
+                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .child(statistic("Projected Finish", "October 2024"))
                     .child(self.line())
-                    .child(self.0.pair("Monthly Average", "$1,250"))
+                    .child(statistic("Monthly Average", "$1,250"))
                     .child(self.line())
-                    .child(self.0.pair("Top Contributor", "Auto-Transfer")),
+                    .child(statistic("Top Contributor", "Auto-Transfer")),
             )
     }
 
@@ -597,49 +762,129 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn sidebar_nav(&self) -> View {
-        let choice = signal("Dashboard");
-        let rail = |heading: &'static str, labels: &[(&'static str, &'static str)]| {
-            self.tile()
-                .flex_1()
-                .p_2()
-                .gap_1()
-                .child(self.0.muted(heading).p_1())
-                .children(labels.iter().map(|&(glyph, label)| {
-                    let emphasis = self.0.color(self.0.palette.background);
-                    Button::new(label)
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Small)
-                        .style_with(|s| s.justify_start())
-                        .icon_start(text(glyph).text_xs())
-                        .on_press(move || choice.set(label))
-                        .style_when(move || choice.get() == label, |s| s.bg(emphasis))
-                        .w_full()
+        let style = self.0;
+        let accent = style.color(style.palette.muted);
+        let border = style.color(style.palette.border);
+        let radius = px((style.button_radius.0 - 2.0).max(0.0));
+        let label_size = px(12.0 * style.scale);
+        let text_size = px(style.specimen.body_size * style.scale);
+        let overview = signal("Dashboard");
+        let account = signal("Billing");
+
+        let group = |heading: &'static str,
+                     entries: &[(&'static str, &'static str)],
+                     selection: Signal<&'static str>| {
+            view()
+                .child(
+                    view().h(px(32.0)).px_2().justify_center().child(
+                        style
+                            .muted(heading)
+                            .text_size(label_size)
+                            .line_height(px(16.0)),
+                    ),
+                )
+                .children(entries.iter().map(|&(label, path)| {
+                    let selected = move || selection.get() == label;
+                    view()
+                        .role(AccessibilityRole::Button)
+                        .label(label)
+                        .focusable(true)
+                        .accessibility_state(move || AccessibilityState {
+                            pressed: Some(if selected() {
+                                nsh_core::Checked::True
+                            } else {
+                                nsh_core::Checked::False
+                            }),
+                            ..Default::default()
+                        })
+                        .on_press(move || selection.set(label))
+                        .flex_row()
+                        .items_center()
+                        .h(px(32.0))
+                        .rounded(radius)
+                        .px_2()
+                        .gap_2()
+                        .hover(move |s| s.bg(accent))
+                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(border))
+                        .style_when(selected, move |s| s.bg(accent))
+                        .child(Self::line_icon(path, 16.0))
+                        .child(
+                            text(label)
+                                .min_w(px(0.0))
+                                .text_size(text_size)
+                                .line_height(px(20.0))
+                                .truncate(),
+                        )
                 }))
         };
-        self.shell("create-sidebar-nav-card", 377.0, 377.0)
-            .p_3()
+
+        let rail = |id, main, secondary| {
+            style
+                .card(id)
+                .min_w(px(0.0))
+                .w(px(0.0))
+                .flex_1()
+                .px(px(7.0))
+                .pt(px(7.0))
+                .pb(px(7.0))
+                .child(main)
+                .child(self.line().my_1())
+                .child(secondary)
+        };
+
+        view()
+            .test_id("create-sidebar-nav-card")
+            .w_full()
+            .flex_shrink_0()
             .flex_row()
-            .items_stretch()
-            .gap_2()
+            .gap_6()
             .child(rail(
-                "Overview",
-                &[
-                    ("⌂", "Dashboard"),
-                    ("⇄", "Transactions"),
-                    ("▤", "Reports"),
-                    ("◔", "Goals"),
-                    ("⚙", "Settings"),
-                ],
+                "create-sidebar-overview",
+                group(
+                    "Overview",
+                    &[
+                        ("Dashboard", "M3 3h7v8H3z M14 3h7v5h-7z M3 15h7v6H3z M14 12h7v9h-7z"),
+                        ("Transactions", "M17 3l4 4-4 4 M21 7H3 M7 21l-4-4 4-4 M3 17h18"),
+                        ("Investments", "m3 17 6-6 4 4 8-8 M15 7h6v6"),
+                        ("Accounts", "M3 21h18 M6 21V7l7-4v18 M13 9h5v12 M9 9h1m-1 4h1m-1 4h1m5-5h1m-1 4h1"),
+                        ("Spending", "M20.7 14A9 9 0 1 1 10 3.3V14z M14 2.6V10h7.4A9 9 0 0 0 14 2.6z"),
+                    ],
+                    overview,
+                ),
+                group(
+                    "Planning",
+                    &[
+                        ("Goals", "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0z M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0z"),
+                        ("Budget", "M20 8H5a2 2 0 0 1 0-4h13v4 M3 6v13a1 1 0 0 0 1 1h16V8 M20 12h-5a2 2 0 0 0 0 4h5"),
+                        ("Reports", "M5 3h9l5 5v13H5z M14 3v5h5 M9 17v-3m3 3v-5m3 5v-2"),
+                        ("Documents", "M5 3h9l5 5v13H5z M14 3v5h5 M9 12h6m-6 4h6"),
+                    ],
+                    overview,
+                ),
             ))
             .child(rail(
-                "Account",
-                &[
-                    ("○", "Profile"),
-                    ("▱", "Billing"),
-                    ("♧", "Notifications"),
-                    ("⊙", "Security"),
-                    ("?", "Help Center"),
-                ],
+                "create-sidebar-account",
+                group(
+                    "Account",
+                    &[
+                        ("Profile", "M16 7.5a4 4 0 1 1-8 0 4 4 0 1 1 8 0z M5 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"),
+                        ("Billing", "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 10h20"),
+                        ("Notifications", "M10 20a2 2 0 0 0 4 0 M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9z"),
+                        ("Security", "M12 3c3 2 6 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6c2 0 5-1 8-3z"),
+                        ("Appearance", "m5 15 4 4 10-10c2-2 0-5-2-4L5 15z M8 13l4 4 M5 15c-3 0-3 4-4 5 3 1 7 0 8-2"),
+                    ],
+                    account,
+                ),
+                group(
+                    "Support",
+                    &[
+                        ("Help Center", "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"),
+                        ("Contact Us", "M4 5h16a1 1 0 0 1 1 1v11H8l-5 4V6a1 1 0 0 1 1-1z"),
+                        ("Documentation", "M12 6c-3-2-6-2-10-1v13c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1z M12 6v13"),
+                        ("Status", "M2 12h4l3-8 6 16 3-8h4"),
+                    ],
+                    account,
+                ),
             ))
     }
 

@@ -1,11 +1,11 @@
-"""Audit every Create card and both scroll axes against the full upstream baseline."""
+"""Audit Create cards, scroll endpoints, and the direct preview against shadcn."""
 
 import argparse
 import asyncio
 import hashlib
 from io import BytesIO
 import json
-from math import ceil
+from math import ceil, floor
 from pathlib import Path
 import re
 
@@ -16,7 +16,7 @@ from create_comparison import drag
 from create_options import serve
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
-PREVIEWS = {"preview-01": 33, "preview-02": 31}
+PREVIEWS = {"preview-01": 33, "preview-02": 31, "preview-03": 0}
 NATIVE_IDS = {
     "contribution-history": "contribution-card",
     "payout-threshold": "payout-card",
@@ -140,7 +140,29 @@ async def set_dark(page):
     await expect(appearance).to_have_attribute("aria-valuetext", "Dark")
 
 
+async def check_placeholder(page, origin, root, out, scene, profile, theme, expected):
+    if expected["cards"]:
+        raise ValueError(f"Unexpected cards in {scene}")
+    await page.goto(f"{origin}/create?item={scene}&display=canvas", wait_until="domcontentloaded")
+    preview = page.get_by_test_id("create-theme-preview")
+    await expect(preview.get_by_text("Preview 03", exact=True)).to_be_visible()
+    await expect(page.get_by_test_id("create-preview-grid")).to_have_count(0)
+    await expect(page.get_by_test_id("create-preview-switch")).to_have_count(0)
+    if theme == "dark":
+        await set_dark(page)
+    clip = {key: round(value) for key, value in (await bounds(preview)).items()}
+    screenshot = await page.screenshot(clip=clip, animations="disabled", caret="hide")
+    reference = reference_canvas(root, expected["full"], scene, profile, theme)
+    with Image.open(BytesIO(screenshot)) as image:
+        canvas = image.convert("RGB")
+    canvas.save(out / f"{scene}-{profile}-{theme}-full.png")
+    return {"referencePixels": list(reference.size), "nativePixels": list(canvas.size),
+            "cards": {}, "geometryMismatches": 0, "full": pixel_diff(canvas, reference)}
+
+
 async def check(page, origin, root, out, scene, profile, theme, expected):
+    if scene == "preview-03":
+        return await check_placeholder(page, origin, root, out, scene, profile, theme, expected)
     await page.goto(origin + "/create", wait_until="domcontentloaded")
     if theme == "dark":
         await set_dark(page)
@@ -199,7 +221,7 @@ async def check(page, origin, root, out, scene, profile, theme, expected):
         slug = record["id"]
         actual = report["cards"][slug]["native"]
         left, top, width, height = actual
-        coords = (round(left), round(top), ceil(left + width), ceil(top + height))
+        coords = (floor(left), floor(top), ceil(left + width), ceil(top + height))
         sample = canvas.crop(coords)
         card_png = Path(scene) / "cards" / slug / f"{profile}-{theme}.png"
         (out / card_png).parent.mkdir(parents=True, exist_ok=True)

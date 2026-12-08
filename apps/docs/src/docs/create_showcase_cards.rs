@@ -9,9 +9,10 @@ use components::{
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     textarea::textarea,
 };
+use nsh_base::plot::{Curve, Scale, area as area_mark, plot};
 use nsh_core::{
     LiveRegion,
-    element::{ClipboardWrite, StyleRefinement, pick_files, set_clipboard},
+    element::{ClipboardWrite, RowAccessor, Rows, StyleRefinement, pick_files, set_clipboard},
     file_dialog::FileFilter,
     picker::{FilePickRequest, PickedFile},
     prelude::*,
@@ -798,14 +799,50 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     .into_iter()
     .map(|(month, first, second)| ChartRow::new(month, [first, second]))
     .collect();
+    let border = style.color(style.palette.border).opacity(0.6);
     frame(style, "create-bar-chart-card", if compact { 395.0 } else { 412.0 })
-        .child(body(style)
-            .child(title(style, "Traffic channels", "Monthly desktop and mobile traffic for the last six months—compare volume and mix across platforms."))
-            .child(ChartContainer::new("Traffic channels", config, rows).height(if compact { 96.0 } else { 114.0 }).grid().axis(6).legend().tooltip(ChartIndicator::Dashed)
-                .rtl(style.direction == super::LayoutDirection::Rtl))
-            .child(view().flex_row().justify_between().children([("DESKTOP", "1,224"), ("MOBILE", "860"), ("MIX DELTA", "+42%")]
-                .into_iter().map(|(name, value)| view().items_center().flex_1().gap_1().child(style.muted(name)).child(label(style, value).font_weight(FontWeight::MEDIUM)))))
-            .child(status(message)))
+        .child(
+            body(style)
+                .child(
+                    view()
+                        .gap_1()
+                        .child(style.heading("Traffic channels", 18.0).line_height(px(26.0 * style.scale)))
+                        .child(
+                            style
+                                .muted("Monthly desktop and mobile traffic for the last six months—compare volume and mix across platforms and devices at a glance.")
+                                .line_height(px(19.25 * style.scale))
+                                .number_of_lines(2u32),
+                        ),
+                )
+                .child(
+                    view()
+                        .pt(px(if compact { 12.0 } else { 8.0 }))
+                        .child(
+                            ChartContainer::new("Traffic channels", config, rows)
+                                .height(if compact { 96.0 } else { 114.0 })
+                                .axis(6)
+                                .legend()
+                                .tooltip(ChartIndicator::Dashed)
+                                .rtl(style.direction == super::LayoutDirection::Rtl),
+                        ),
+                )
+                .child(
+                    view().flex_row().children(
+                        [("DESKTOP", "1,224"), ("MOBILE", "860"), ("MIX DELTA", "+42%")]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, (name, value))| {
+                                view()
+                                    .items_center()
+                                    .flex_1()
+                                    .when(index != 0, |summary| summary.border_l(px(1.0)).border_color(border))
+                                    .child(style.muted(name).text_size(px(10.4 * style.scale)).line_height(px(16.0)))
+                                    .child(label(style, value).font_weight(FontWeight::MEDIUM).line_height(px(20.0)))
+                            }),
+                    ),
+                )
+                .child(status(message)),
+        )
         .child(footer(style).child(action(style, "View report", message, "Traffic report preview selected.").w_full()))
 }
 
@@ -896,7 +933,11 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let primary = style.color(style.palette.primary);
     let on_primary = style.color(style.palette.primary_foreground);
     let sera = style.style_name == "Sera";
-    let term = |name, notice| text(name).underline().on_press(move || message.set(notice));
+    let term = |name, notice| {
+        text(name)
+            .hover(|span| span.underline())
+            .on_press(move || message.set(notice))
+    };
     let strong = |copy| {
         text(copy)
             .font_weight(FontWeight::MEDIUM)
@@ -922,7 +963,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         style
             .muted("")
             .child(strong("Code suggestions"))
-            .child(text(" validated in sandboxes before you merge.")),
+            .child(text(" validated in sandboxes before\u{a0}you\u{a0}merge.")),
         style
             .muted("")
             .child(strong("Root-cause analysis"))
@@ -940,6 +981,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     )
     .child(
         body(style)
+            .pb(px((style.specimen.padding - 3.0).max(0.0)))
             .child(
                 view()
                     .gap_1()
@@ -984,7 +1026,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             )
             .child(
                 outline(style)
-                    .mt(px(8.0))
+                    .mt(px(6.0))
                     .p_3()
                     .child(
                         style
@@ -1591,32 +1633,15 @@ pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     )
 }
 
-fn area_graph(style: &ShowcaseStyle<'_>, kind: &'static str, height: f32) -> impl IntoElement {
-    let analytics = kind == "Analytics";
-    let (line, fill) = if analytics {
-        let series = style.color(style.palette.chart_1);
-        (series, series.opacity(0.4))
-    } else {
-        (
-            style.color(style.palette.border),
-            style.color(style.palette.muted),
-        )
-    };
-    let (outline, boundary) = if analytics {
-        (
-            "M0 60 L76 11 L152 40 L229 108 L305 52 L385 50",
-            "M0 60 L76 11 L152 40 L229 108 L305 52 L385 50 L385 190 L0 190 Z",
-        )
-    } else {
-        (
-            "M0 38 C38 0 72 -50 114 0 S198 157 238 8 Q281 -22 315 1 T380 18",
-            "M0 38 C38 0 72 -50 114 0 S198 157 238 8 Q281 -22 315 1 T380 18 L380 140 L0 140 Z",
-        )
-    };
-    let transform = if analytics { 32.0 } else { 48.0 };
+fn visitors_graph(style: &ShowcaseStyle<'_>) -> impl IntoElement {
+    let line = style.color(style.palette.border);
+    let fill = style.color(style.palette.muted);
+    let outline = "M0 38 C38 0 72 -50 114 0 S198 157 238 8 Q281 -22 315 1 T380 18";
+    let boundary =
+        "M0 38 C38 0 72 -50 114 0 S198 157 238 8 Q281 -22 315 1 T380 18 L380 140 L0 140 Z";
     canvas(
         Painter::new()
-            .translate(0.0, transform)
+            .translate(0.0, 48.0)
             .fill_style(fill)
             .fill_svg(boundary)
             .stroke_style(line)
@@ -1624,17 +1649,23 @@ fn area_graph(style: &ShowcaseStyle<'_>, kind: &'static str, height: f32) -> imp
             .stroke_svg(outline),
     )
     .w_full()
-    .h(px(height))
-    .label(kind)
+    .h(px(188.0))
+    .label("Visitors")
 }
 
 pub(super) fn analytics(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
     let height = if compact { 182.0 } else { 203.0 };
+    let series = style.color(style.palette.chart_1);
+    let visitors = vec![186.0, 305.0, 237.0, 73.0, 209.0, 214.0];
     frame(style, "create-analytics-card", height)
         .child(
-            body(style)
-                .flex_grow(0.0)
+            view()
+                .w_full()
+                .min_h(px(69.0))
+                .flex_shrink_0()
+                .px(px(12.0))
+                .pt(px(10.0))
                 .gap_1()
                 .child(
                     view()
@@ -1645,23 +1676,43 @@ pub(super) fn analytics(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                             view()
                                 .gap_1()
                                 .child(style.heading("Analytics", 16.0))
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(style.muted("418.2K Visitors"))
-                                        .child(Badge::new("+10%")),
-                                ),
+                                .child(style.muted("418.2K Visitors ").child(Badge::new("+10%"))),
                         )
                         .child(
                             outline_button(style, "View Analytics")
+                                .size(ButtonSize::Small)
+                                .style_with(|button| button.h(px(28.0)).text_size(px(12.0)))
                                 .on_press(move || message.set("Analytics preview selected.")),
                         ),
                 )
                 .child(status(message)),
         )
-        .child(area_graph(style, "Analytics", height - 78.0))
+        .child(
+            plot()
+                .data(Rows::from_columns(
+                    visitors.len(),
+                    [("visitors".into(), visitors)],
+                ))
+                .x_scale(Scale::Point {
+                    reverse: style.direction == super::LayoutDirection::Rtl,
+                })
+                .y_scale(Scale::Linear {
+                    domain: Some([0.0, 320.0]),
+                    reverse: false,
+                })
+                .accessibility_label("Monthly visitors")
+                .w_full()
+                .h(px(height - 71.0))
+                .child(
+                    area_mark()
+                        .y1(RowAccessor::key("visitors"))
+                        .y0(Some(0.0.into()))
+                        .curve(Curve::Linear)
+                        .stroke_width(px(1.0))
+                        .stroke_color(series)
+                        .fill_color(series.opacity(0.4)),
+                ),
+        )
 }
 
 pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
@@ -1880,7 +1931,7 @@ pub(super) fn visitors(style: &ShowcaseStyle<'_>) -> View {
                     .child(Badge::new("+2% vs last month").variant(BadgeVariant::Secondary)),
             ),
         )
-        .child(area_graph(style, "Visitors", 188.0))
+        .child(visitors_graph(style))
 }
 
 pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {

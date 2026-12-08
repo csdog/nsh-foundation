@@ -47,15 +47,16 @@ captures the desktop and touch layouts in light and dark against shadcn
 Create. Its report includes paired viewport screenshots of both previews,
 visible dashboard card crops, layout bounds, and frames for theme selection,
 export, and the mobile picker swipe. The full-preview audit checks the card
-inventory, card bounds, and scroll endpoints against the complete shadcn Create
-baseline. Use a shadcn-baselines checkout containing the complete Create
-capture, starting at revision 10681ff41c79c966992ebab9d3dd68ed4ed8994c.
+inventory, card bounds, scroll endpoints, and the direct Preview 03 canvas
+against the complete shadcn Create baseline. Use a shadcn-baselines checkout
+containing the complete Create capture, starting at revision
+10681ff41c79c966992ebab9d3dd68ed4ed8994c.
 
 Run the option matrix and the export checks against a packaged Web build:
 
 ```sh
 python3 scripts/ui-baseline/create_comparison.py --site dist/nsh-foundation --out target/create-comparison
-python3 scripts/ui-baseline/create_full_preview.py --site dist/nsh-foundation --reference ../shadcn-baselines/create --out target/create-full-preview
+python3 scripts/ui-baseline/create_full_preview.py --site dist/nsh-foundation --reference ../shadcn-baselines/create --out target/create-full-preview --require-exact
 python3 scripts/ui-baseline/create_options.py --site dist/nsh-foundation --out target/create-options
 python3 scripts/ui-baseline/create_reference_options.py --out target/create-reference
 python3 scripts/ui-baseline/create_exports.py --site dist/nsh-foundation --out target/create-exports
