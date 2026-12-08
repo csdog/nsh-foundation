@@ -4,18 +4,18 @@ use components::{
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonSize, ButtonVariant},
     button_group::ButtonGroup,
-    checkbox::{Checkbox, CheckboxState},
     dialog::{
         Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader,
         DialogTitle, DialogTrigger,
     },
+    dropdown_menu::{dropdown_menu_label, dropdown_menu_separator},
     input::input,
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     slider::Slider,
     switch::Switch,
     textarea::textarea,
 };
-use nsh_base::{Theme, menu, menu_item, radio, radio_group};
+use nsh_base::{Theme, checkbox, menu, menu_item, radio, radio_group};
 use nsh_core::{
     Checked, Hsla, LiveRegion, SvgPaint,
     canvas::{LineCap, LineJoin},
@@ -531,156 +531,272 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
     let dialog = Dialog::new(signal(false));
     let border = style.color(style.palette.border);
     let radius = style.button_radius;
-    let ring = style.color(style.palette.border);
-    let dark = style.color(style.palette.primary);
-    let checked = style.color(style.palette.primary_foreground);
-    let choices = radio_group()
+    let ring = style.color(style.palette.ring);
+    let primary = style.color(style.palette.primary);
+    let on_primary = style.color(style.palette.primary_foreground);
+    let muted_color = style.color(style.palette.muted);
+    let background = style.color(style.palette.background);
+    let secondary_ink = style.color(style.palette.secondary_foreground);
+    let destructive = style.color(style.palette.destructive);
+    let direction = style.direction;
+    let clear = AdaptiveColor::TRANSPARENT.light;
+    let scale = style.scale;
+    let controls_gap = px(if compact { 4.0 } else { 12.0 });
+    let icon = |path: &'static str, color| {
+        canvas(
+            Painter::new()
+                .scale(16.0 / 24.0, 16.0 / 24.0)
+                .stroke_style(color)
+                .line_width(2.0)
+                .line_cap(LineCap::Round)
+                .line_join(LineJoin::Round)
+                .stroke_svg(path),
+        )
+        .size(px(16.0))
+        .accessibility_elements_hidden(true)
+    };
+    let button = |label, variant| {
+        style.button(label, variant).style_with(move |button| {
+            let button = button.px(px(10.0));
+            if variant == ButtonVariant::Outline {
+                button.bg(background)
+            } else {
+                button.border_color(clear)
+            }
+        })
+    };
+    let radios = radio_group()
         .accessibility_label("Pick a fruit")
         .flex_row()
-        .gap_2()
+        .gap(controls_gap)
         .children(["Apple", "Banana"].map(|option| {
+            let selected = move || state.fruit.get() == option;
             radio()
                 .accessibility_label(option)
-                .checked(move || state.fruit.get() == option)
+                .checked(selected)
                 .on_change(move |_: &bool| state.fruit.set(option))
                 .items_center()
                 .justify_center()
                 .size(px(16.0))
                 .rounded_full()
                 .border(px(1.0))
-                .border_color(move || {
-                    if state.fruit.get() == option {
-                        dark
-                    } else {
-                        ring
-                    }
-                })
-                .bg(move || {
-                    if state.fruit.get() == option {
-                        dark
-                    } else {
-                        AdaptiveColor::TRANSPARENT.light
-                    }
-                })
-                .child(when(
-                    move || state.fruit.get() == option,
-                    move || view().size(px(7.0)).rounded_full().bg(checked),
-                ))
+                .border_color(move || if selected() { primary } else { border })
+                .bg(move || if selected() { primary } else { clear })
+                .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                .child(when(selected, move || {
+                    view().size(px(8.0)).rounded_full().bg(on_primary)
+                }))
         }));
+    let switches = view().flex_row().gap(controls_gap).children(
+        [
+            ("Updates", state.updates),
+            ("Confirmations", state.confirmations),
+        ]
+        .map(|(label, selected)| {
+            checkbox()
+                .test_id("checkbox-mark")
+                .accessibility_label(label)
+                .checked(move || selected.get())
+                .on_change(move |value: &bool| selected.set(*value))
+                .size(px(16.0))
+                .rounded(px(4.0))
+                .items_center()
+                .justify_center()
+                .border(px(1.0))
+                .border_color(move || if selected.get() { primary } else { border })
+                .bg(move || if selected.get() { primary } else { clear })
+                .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                .indicator(when(
+                    move || selected.get(),
+                    move || {
+                        canvas(
+                            Painter::new()
+                                .stroke_style(on_primary)
+                                .line_width(1.4)
+                                .line_cap(LineCap::Round)
+                                .line_join(LineJoin::Round)
+                                .stroke_svg("m1.8 5.2 2.3 2.2 4.2-4.5"),
+                        )
+                        .size(px(10.0))
+                        .accessibility_elements_hidden(true)
+                    },
+                ))
+        }),
+    );
     let menu_style = style.menu;
-    let menu_trigger = style
-        .button("⌃", ButtonVariant::Outline)
+    let trigger = Button::new("")
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Icon)
         .accessibility_label("Conversation actions")
+        .style_with(move |button| button.bg(background).border_color(border).rounded(radius))
+        .icon_start(icon("m6 15 6-6 6 6", secondary_ink))
         .surface();
+    let menu_action = move |label, danger| {
+        menu_item()
+            .accessibility_label(label)
+            .px_2()
+            .py_1()
+            .rounded(px(6.0))
+            .hover(move |s| {
+                s.bg(menu_style.accent)
+                    .text_color(menu_style.accent_foreground)
+            })
+            .focus(move |s| {
+                s.bg(menu_style.accent)
+                    .text_color(menu_style.accent_foreground)
+            })
+            .on_select(move || state.control_status.set(label))
+            .child(
+                text(label)
+                    .text_sm()
+                    .when(danger, |text| text.text_color(destructive)),
+            )
+    };
     let button_group = ButtonGroup::new("Conversation quick actions")
         .child(
-            style
-                .button(
-                    if style.style_name == "Sera" {
-                        "Group"
-                    } else {
-                        "Button Group"
-                    },
-                    ButtonVariant::Outline,
-                )
-                .on_press(move || state.control_status.set("Button Group")),
+            button(
+                if style.style_name == "Sera" {
+                    "Group"
+                } else {
+                    "Button Group"
+                },
+                ButtonVariant::Outline,
+            )
+            .on_press(move || state.control_status.set("Button Group")),
         )
         .control(move |join| {
             menu()
+                .direction(direction)
                 .align(Align::End)
+                .placement(Placement::Top)
                 .offset(px(4.0))
                 .popup_class(menu_style.popup_class())
-                .trigger(join.apply(menu_trigger))
+                .trigger(join.apply(trigger))
+                .child(dropdown_menu_label("Quick Actions", direction))
+                .children(
+                    ["Mute Conversation", "Mark as Read", "Block User"]
+                        .map(|label| menu_action(label, false)),
+                )
+                .child(dropdown_menu_separator())
+                .child(dropdown_menu_label("Conversation", direction))
                 .children(
                     [
-                        "Mute Conversation",
-                        "Mark as Read",
-                        "Block User",
                         "Share Conversation",
                         "Copy Conversation",
                         "Report Conversation",
-                        "Delete Conversation",
                     ]
-                    .map(|action| {
-                        menu_item()
-                            .accessibility_label(action)
-                            .px_2()
-                            .py_1()
-                            .rounded(px(6.0))
-                            .hover(move |style| {
-                                style
-                                    .bg(menu_style.accent)
-                                    .text_color(menu_style.accent_foreground)
-                            })
-                            .focus(move |style| {
-                                style
-                                    .bg(menu_style.accent)
-                                    .text_color(menu_style.accent_foreground)
-                            })
-                            .on_select(move || state.control_status.set(action))
-                            .child(text(action).text_sm())
-                    }),
+                    .map(|label| menu_action(label, false)),
                 )
+                .child(dropdown_menu_separator())
+                .child(menu_action("Delete Conversation", true))
         });
-    let search = canvas(
-        Painter::new()
-            .stroke_style(style.color(style.palette.muted_foreground))
-            .line_width(1.4)
-            .stroke_svg("M11 11l4 4 M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z"),
+    let search = icon(
+        "m21 21-4.35-4.35 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
+        style.color(style.palette.muted_foreground),
     )
     .absolute()
-    .right_3()
-    .top(px(9.0))
-    .size(px(16.0))
+    .when(direction == LayoutDirection::Rtl, |icon| {
+        icon.left(px(10.0))
+    })
+    .when(direction != LayoutDirection::Rtl, |icon| {
+        icon.right(px(10.0))
+    })
+    .top(px(8.0))
     .pointer_events(PointerEvents::None);
+    let slider = Slider::new([500.0])
+        .range(0.0, 1000.0)
+        .step(10.0)
+        .value(state.slider)
+        .labels(["Slider"])
+        .track_style_with(move |track| track.bg(muted_color))
+        .thumb_style_with(move |thumb| thumb.scale(0.75).shadow_none().ring_color(ring))
+        .surface()
+        .absolute()
+        .top(px(-12.0));
+    let input_type = px(if compact { 16.0 } else { 14.0 } * scale);
+    let actions = view()
+        .flex_row()
+        .items_center()
+        .gap_4()
+        .child(DialogTrigger::render(
+            dialog,
+            button(
+                if compact || style.style_name == "Sera" {
+                    "Dialog"
+                } else {
+                    "Alert Dialog"
+                },
+                ButtonVariant::Outline,
+            )
+            .accessibility_label("Alert Dialog")
+            .surface(),
+        ))
+        .child(button_group)
+        .child(view().flex_1())
+        .child(
+            Switch::new("Live preview")
+                .checked(move || state.live_preview.get())
+                .on_change(move |value| state.live_preview.set(value)),
+        );
     let padding = style.specimen.padding;
     style.card("create-ui-elements")
         .when(style.is_nova_at_default_zoom(), |card| {
             card.style_with(move |surface| surface.pb(px(padding - 1.0)))
         })
-        .overflow_hidden().gap(px(style.specimen.gap))
-        .child(view().flex_row().flex_wrap().gap_2().children([
-            ("Button", ButtonVariant::Default),
-            ("Secondary", ButtonVariant::Secondary),
-            ("Outline", ButtonVariant::Outline),
-            ("Ghost", ButtonVariant::Ghost),
-        ].into_iter().map(|(label, variant)| {
-            let button = style.button(label, variant).on_press(move || state.control_status.set(label));
-            view().when(compact && variant == ButtonVariant::Ghost, |item| item.w_full().items_start())
-                .child(button)
-        })))
-        .child(view().flex_row().items_center().justify_between().gap_2().p_3()
-            .rounded(radius).border(px(1.0)).border_color(border)
-            .child(view().flex_1().min_w(px(0.0)).gap(px(2.0))
-                .child(text("Two-factor authentication").text_sm().font_weight(FontWeight::MEDIUM))
-                .child(style.muted("Verify via email or phone number.")))
-            .child((!compact).then(|| Button::new(move || if state.enabled.get() { "Enabled" } else { "Enable" })
-                .variant(ButtonVariant::Secondary).size(ButtonSize::Small)
-                .on_press(move || state.enabled.update(|value| *value = !*value))
-                .accessibility_state(move || AccessibilityState { pressed: Some(if state.enabled.get() { Checked::True } else { Checked::False }), ..Default::default() }))))
-        .child(Slider::new([500.0]).range(0.0, 1000.0).step(10.0).value(state.slider).labels(["Slider"]))
-        .child(view().relative().w_full().child(input().label("Name").placeholder("Name").value(state.name)
-            .w_full().pr(px(32.0)).style_with(style.input_style())
-            .on_change(move |value: &str| state.name.set(value.to_owned())))
-            .child(search))
-        .child(textarea().label("Message").placeholder("Message").value(state.message).min_h(px(64.0)).style_with(style.input_style())
-            .on_change(move |value: &str| state.message.set(value.to_owned())))
-        .child(view().flex_row().items_center().gap_2()
-            .child(Badge::new("Badge").colors(AdaptiveColor::new(style.color(style.palette.primary), style.color(style.palette.primary)),
-                AdaptiveColor::new(style.color(style.palette.primary_foreground), style.color(style.palette.primary_foreground))))
-            .child(Badge::new("Secondary").variant(BadgeVariant::Secondary))
-            .child(Badge::new("Outline").variant(BadgeVariant::Outline))
-            .child(view().flex_1())
-            .child(choices)
-            .child(Checkbox::new("Updates").icon_only().checked(move || if state.updates.get() { CheckboxState::True } else { CheckboxState::False }).on_change(move |value| state.updates.set(value)))
-            .child(Checkbox::new("Confirmations").icon_only().checked(move || if state.confirmations.get() { CheckboxState::True } else { CheckboxState::False }).on_change(move |value| state.confirmations.set(value))))
-        .child(view().flex_row().items_center().justify_between().gap_2()
-            .child(DialogTrigger::render(dialog, style.button(
-                if compact || style.style_name == "Sera" { "Dialog" } else { "Alert Dialog" },
-                ButtonVariant::Outline).accessibility_label("Alert Dialog").surface()))
-            .child(button_group)
-            .child(view().flex_1())
-            .child(Switch::new("Live preview").checked(move || state.live_preview.get()).on_change(move |value| state.live_preview.set(value))))
+        .overflow_hidden()
+        .gap(px(style.specimen.gap + 8.0))
+        .child(
+            view().gap(px(style.specimen.gap))
+                .child(view().flex_row().flex_wrap().gap_2().children([
+                    ("Button", ButtonVariant::Default),
+                    ("Secondary", ButtonVariant::Secondary),
+                    ("Outline", ButtonVariant::Outline),
+                    ("Ghost", ButtonVariant::Ghost),
+                ].into_iter().map(|(label, variant)| {
+                    let button = button(label, variant).on_press(move || state.control_status.set(label));
+                    view().when(compact && variant == ButtonVariant::Ghost, |item| item.w_full().items_start())
+                        .child(button)
+                })))
+                .child(
+                    view().flex_row().items_center().justify_between().gap(px(10.0))
+                        .px(px(12.0)).pt(px(10.0)).pb(px(10.25))
+                        .rounded(radius).border(px(1.0)).border_color(border)
+                        .child(view().flex_1().min_w(px(0.0)).gap_1()
+                            .child(text("Two-factor authentication").text_size(px(14.0 * scale))
+                                .line_height(px(19.25 * scale)).font_weight(FontWeight::MEDIUM))
+                            .child(style.muted("Verify via email or phone number.").line_height(px(21.0 * scale))))
+                        .child((!compact).then(|| Button::new(move || if state.enabled.get() { "Enabled" } else { "Enable" })
+                            .variant(ButtonVariant::Secondary).size(ButtonSize::Small)
+                            .style_with(move |s| s.rounded(px((radius.0 - 2.0).max(0.0))).px(px(10.0))
+                                .text_size(px(12.8 * scale)).bg(muted_color).text_color(secondary_ink))
+                            .on_press(move || state.enabled.update(|value| *value = !*value))
+                            .accessibility_state(move || AccessibilityState { pressed: Some(if state.enabled.get() { Checked::True } else { Checked::False }), ..Default::default() }))),
+                )
+        )
+        .child(view().relative().h(px(4.0)).child(slider))
+        .child(
+            view().gap(px(style.specimen.gap + 4.0))
+                .child(view().relative().w_full()
+                    .child(input().label("Name").placeholder("Name").value(state.name)
+                        .w_full().h(px(style.specimen.button_height))
+                        .when(direction == LayoutDirection::Rtl, |field| field.pl(px(28.0)).pr(px(10.0)))
+                        .when(direction != LayoutDirection::Rtl, |field| field.pl(px(10.0)).pr(px(28.0)))
+                        .text_size(input_type).style_with(style.input_style())
+                        .on_change(move |value: &str| state.name.set(value.to_owned())))
+                    .child(search))
+                .child(textarea().label("Message").placeholder("Message").value(state.message)
+                    .min_h(px(64.0)).px(px(10.0)).py_2().text_size(input_type).style_with(style.input_style())
+                    .on_change(move |value: &str| state.message.set(value.to_owned()))),
+        )
+        .child(view().flex_row().items_center().gap(px(if compact { 4.0 } else { 8.0 }))
+            .child(view().flex_row().gap(px(if compact { 4.0 } else { 8.0 }))
+                .child(Badge::new("Badge").colors(AdaptiveColor::new(primary, primary), AdaptiveColor::new(on_primary, on_primary)))
+                .child(Badge::new("Secondary").variant(BadgeVariant::Secondary))
+                .child(Badge::new("Outline").variant(BadgeVariant::Outline)))
+            .child(view().flex_1().min_w(px(0.0)))
+            .child(radios)
+            .child(switches))
+        .child(actions)
         .child(when(move || !state.control_status.get().is_empty(), move || {
             text(move || format!("{} selected", state.control_status.get()))
                 .text_sm().accessibility_live_region(|| LiveRegion::Polite)

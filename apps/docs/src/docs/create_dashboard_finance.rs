@@ -14,14 +14,14 @@ use components::{
 };
 use nsh_base::{
     CalendarEntry, CalendarItemKind, SliderValue, calendar, menu, menu_item, radio, radio_group,
-    slider,
+    slider, tab, tabs,
 };
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
     LiveRegion, SvgPaint,
     canvas::{LineCap, LineJoin},
     element::{LayoutDirection, pick_files},
-    geometry::relative,
+    geometry::{Axis, relative},
     picker::FilePickRequest,
     prelude::*,
 };
@@ -751,17 +751,14 @@ impl Finance<'_, '_> {
                             ),
                     )
                     .child(
-                        Button::new("Close preferences")
-                            .accessibility_label("Close preferences")
-                            .size(ButtonSize::IconSmall)
-                            .variant(ButtonVariant::Ghost)
-                            .style_with(move |s| {
-                                s.size(px(28.0))
-                                    .rounded(px((radius.0 - 2.0).max(0.0)))
-                                    .bg(muted_surface)
-                            })
-                            .icon_start(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0))
-                            .on_press(move || notice.set("This preview keeps preferences open.")),
+                        view()
+                            .size(px(28.0))
+                            .rounded(px((radius.0 - 2.0).max(0.0)))
+                            .bg(muted_surface)
+                            .items_center()
+                            .justify_center()
+                            .accessibility_elements_hidden(true)
+                            .child(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0)),
                     ),
             )
             .child(
@@ -1217,7 +1214,9 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn faq(&self) -> View {
+        const CATEGORIES: [&str; 3] = ["General", "Billing", "Goals"];
         let category = signal(0usize);
+        let panel = element_ref();
         let question = signal(Some(0usize));
         let data = [
             [
@@ -1271,6 +1270,13 @@ impl Finance<'_, '_> {
         let font_size = px(style.specimen.body_size * style.scale);
         let line = px(20.0 * style.scale);
         let rtl = style.direction == LayoutDirection::Rtl;
+        let optical_x = if dashboard_desktop() { 1.0 } else { 0.0 };
+        let optical_x = if rtl { -optical_x } else { optical_x };
+        let title_x = px(optical_x + if rtl { -1.0 } else { 1.0 });
+        let content_x = px(optical_x);
+        let text_y = px(-1.0);
+        let tabs_shadow = !style.dark;
+        let height = px(style.specimen.button_height);
         let foreground = style.color(style.palette.foreground);
         let muted = style.color(style.palette.muted_foreground);
         let border = style.color(style.palette.border);
@@ -1301,130 +1307,143 @@ impl Finance<'_, '_> {
                     .pb(padding)
                     .gap_2()
                     .child(
-                        view()
-                            .role(AccessibilityRole::Tablist)
-                            .label("FAQ category")
+                        tabs()
+                            .accessibility_label("FAQ category")
+                            .orientation(Axis::Horizontal)
                             .h(px(32.0))
                             .p(px(3.0))
                             .flex_row()
                             .items_center()
                             .rounded(radius)
                             .bg(style.color(style.palette.muted))
-                            .children(["General", "Billing", "Goals"].into_iter().enumerate().map(
-                                |(index, label)| {
-                                    let selected = move || category.get() == index;
-                                    view()
-                                        .role(AccessibilityRole::Tab)
-                                        .label(label)
-                                        .accessibility_state(move || AccessibilityState {
-                                            selected: selected(),
-                                            ..Default::default()
-                                        })
-                                        .focusable(true)
-                                        .on_press(move || {
-                                            if !selected() {
-                                                category.set(index);
-                                                question.set(Some(0));
-                                            }
-                                        })
-                                        .flex_1()
-                                        .h(px(25.0))
-                                        .border(px(1.0))
-                                        .border_color(hsla(0.0, 0.0, 0.0, 0.0))
-                                        .rounded(tab_radius)
-                                        .items_center()
-                                        .justify_center()
-                                        .text_color(inactive)
-                                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(input))
-                                        .style_when(selected, move |s| {
-                                            s.bg(tab_fill)
-                                                .border_color(active_border)
-                                                .text_color(foreground)
-                                        })
-                                        .child(
-                                            text(label)
-                                                .text_size(font_size)
-                                                .line_height(line)
-                                                .font_weight(FontWeight::MEDIUM),
-                                        )
-                                },
-                            )),
-                    )
-                    .child(dynamic(move || {
-                        view().children(data[category.get()].into_iter().enumerate().map(
-                            |(index, (title, answer))| {
-                                let expanded = move || question.get() == Some(index);
-                                let chevron = |path: &str| {
-                                    Painter::new()
-                                        .stroke_style_from_view(SvgPaint::CurrentColor)
-                                        .line_width(1.5)
-                                        .line_cap(LineCap::Round)
-                                        .line_join(LineJoin::Round)
-                                        .stroke_svg(path)
-                                };
-                                let up = chevron("M4 9l4-4 4 4");
-                                let down = chevron("M4 6l4 4 4-4");
-                                view()
-                                    .when(index < 2, |row| {
-                                        row.border_b(px(1.0)).border_color(border)
+                            .children(CATEGORIES.into_iter().enumerate().map(|(index, label)| {
+                                let selected = move || category.get() == index;
+                                tab()
+                                    .accessibility_label(label)
+                                    .selected(selected)
+                                    .accessibility_controls(move || selected().then_some(panel))
+                                    .on_press(move || {
+                                        if !selected() {
+                                            category.set(index);
+                                            question.set(Some(0));
+                                        }
+                                    })
+                                    .flex_1()
+                                    .h(px(25.0))
+                                    .border(px(1.0))
+                                    .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                                    .rounded(tab_radius)
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(inactive)
+                                    .focus_visible(move |s| s.ring(px(2.0)).ring_color(input))
+                                    .style_when(selected, move |s| {
+                                        let s = s
+                                            .bg(tab_fill)
+                                            .border_color(active_border)
+                                            .text_color(foreground);
+                                        if tabs_shadow { s.shadow_xs() } else { s }
                                     })
                                     .child(
-                                        view()
-                                            .role(AccessibilityRole::Button)
-                                            .label(title)
-                                            .focusable(true)
-                                            .on_press(move || {
-                                                question.set(if expanded() {
-                                                    None
-                                                } else {
-                                                    Some(index)
-                                                });
-                                            })
-                                            .accessibility_state(move || AccessibilityState {
-                                                expanded: Some(expanded()),
-                                                ..Default::default()
-                                            })
-                                            .focus_visible(move |s| {
-                                                s.ring(px(2.0)).ring_color(input)
-                                            })
-                                            .flex_row()
-                                            .items_start()
-                                            .gap_3()
-                                            .py(px(11.0))
-                                            .child(
-                                                text(title)
-                                                    .flex_1()
-                                                    .min_w(px(0.0))
-                                                    .text_size(font_size)
-                                                    .line_height(line)
-                                                    .font_weight(FontWeight::MEDIUM),
-                                            )
-                                            .child(
-                                                view()
-                                                    .size(px(16.0))
-                                                    .when(rtl, |icon| icon.ml(px(1.0)))
-                                                    .when(!rtl, |icon| icon.mr(px(1.0)))
-                                                    .flex_shrink_0()
-                                                    .text_color(muted)
-                                                    .accessibility_elements_hidden(true)
-                                                    .child(when(expanded, move || {
-                                                        canvas(up.clone()).size(px(16.0))
-                                                    }))
-                                                    .child(when(
-                                                        move || !expanded(),
-                                                        move || canvas(down.clone()).size(px(16.0)),
-                                                    )),
-                                            ),
-                                    )
-                                    .child(when(expanded, move || {
-                                        text(answer)
+                                        text(label)
+                                            .translate_x(content_x)
+                                            .translate_y(text_y)
                                             .text_size(font_size)
                                             .line_height(line)
-                                            .pb(px(10.0))
-                                    }))
-                            },
-                        ))
-                    })),
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                            })),
+                    )
+                    .child(
+                        view()
+                            .role(AccessibilityRole::TabPanel)
+                            .element_ref(&panel)
+                            .label(move || CATEGORIES[category.get()])
+                            .child(dynamic(move || {
+                                view().children(data[category.get()].into_iter().enumerate().map(
+                                    |(index, (title, answer))| {
+                                        let expanded = move || question.get() == Some(index);
+                                        let chevron = |path: &str| {
+                                            Painter::new()
+                                                .stroke_style_from_view(SvgPaint::CurrentColor)
+                                                .line_width(1.5)
+                                                .line_cap(LineCap::Round)
+                                                .line_join(LineJoin::Round)
+                                                .stroke_svg(path)
+                                        };
+                                        let up = chevron("M4 9l4-4 4 4");
+                                        let down = chevron("M4 6l4 4 4-4");
+                                        view()
+                                            .when(index < 2, |row| {
+                                                row.border_b(px(1.0)).border_color(border)
+                                            })
+                                            .child(
+                                                view()
+                                                    .role(AccessibilityRole::Button)
+                                                    .label(title)
+                                                    .focusable(true)
+                                                    .on_press(move || {
+                                                        question.set(if expanded() {
+                                                            None
+                                                        } else {
+                                                            Some(index)
+                                                        });
+                                                    })
+                                                    .accessibility_state(move || {
+                                                        AccessibilityState {
+                                                            expanded: Some(expanded()),
+                                                            ..Default::default()
+                                                        }
+                                                    })
+                                                    .focus_visible(move |s| {
+                                                        s.ring(px(2.0)).ring_color(input)
+                                                    })
+                                                    .flex_row()
+                                                    .items_start()
+                                                    .gap_3()
+                                                    .py(px(11.0))
+                                                    .child(
+                                                        text(title)
+                                                            .flex_1()
+                                                            .min_w(px(0.0))
+                                                            .translate_x(title_x)
+                                                            .translate_y(text_y)
+                                                            .text_size(font_size)
+                                                            .line_height(line)
+                                                            .font_weight(FontWeight::MEDIUM),
+                                                    )
+                                                    .child(
+                                                        view()
+                                                            .size(px(16.0))
+                                                            .when(rtl, |icon| icon.ml(px(1.0)))
+                                                            .when(!rtl, |icon| icon.mr(px(1.0)))
+                                                            .flex_shrink_0()
+                                                            .text_color(muted)
+                                                            .accessibility_elements_hidden(true)
+                                                            .child(when(expanded, move || {
+                                                                canvas(up.clone()).size(px(16.0))
+                                                            }))
+                                                            .child(when(
+                                                                move || !expanded(),
+                                                                move || {
+                                                                    canvas(down.clone())
+                                                                        .size(px(16.0))
+                                                                },
+                                                            )),
+                                                    ),
+                                            )
+                                            .child(when(expanded, move || {
+                                                text(answer)
+                                                    .translate_x(content_x)
+                                                    .translate_y(text_y)
+                                                    .text_size(font_size)
+                                                    .line_height(line)
+                                                    .pb(px(10.0))
+                                            }))
+                                    },
+                                ))
+                            })),
+                    ),
             )
             .child(
                 style
@@ -1433,11 +1452,28 @@ impl Finance<'_, '_> {
                     .pb(inset)
                     .bg(style.color(style.palette.muted).opacity(0.5))
                     .child(
-                        self.outline("Contact Support")
-                            .surface()
+                        view()
+                            .role(AccessibilityRole::Button)
+                            .label("Contact Support")
+                            .focusable(true)
+                            .focus_visible(move |s| s.ring(px(2.0)).ring_color(input))
                             .w_full()
+                            .h(height)
+                            .rounded(radius)
+                            .border(px(1.0))
                             .border_color(input)
-                            .bg(tab_fill),
+                            .bg(tab_fill)
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                text("Contact Support")
+                                    .translate_x(content_x)
+                                    .translate_y(text_y)
+                                    .text_color(foreground)
+                                    .text_size(font_size)
+                                    .line_height(line)
+                                    .font_weight(FontWeight::MEDIUM),
+                            ),
                     ),
             )
     }

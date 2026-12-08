@@ -1,14 +1,17 @@
 //! Additional interactive cards in the Create theme showcase.
 
+use std::time::Duration;
+
 use components::{
     badge::{Badge, BadgeVariant},
-    button::{Button, ButtonSize, ButtonVariant},
+    button::{Button, ButtonSize, ButtonVariant, button},
     chart::{ChartConfig, ChartContainer, ChartIndicator, ChartRow, ChartSeries},
     checkbox::{Checkbox, CheckboxState},
     input::input,
     label::Label,
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     textarea::textarea,
+    toggle_group::{ToggleGroup, ToggleGroupItem},
 };
 use nsh_base::{
     plot::{Curve, Scale, area as area_mark, plot},
@@ -1618,55 +1621,122 @@ pub(super) fn feedback(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
 }
 
 pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
+    const AVAILABLE: &str = "Available on March 18, 2026";
+
     let message = signal("");
     let slot = signal("9:00 AM");
     let fill = style.color(style.palette.muted);
+    let foreground = style.color(style.palette.foreground);
+    let footer_fill = fill.opacity(0.5);
+    let ring = style.color(style.palette.ring);
+    let radius = style.button_radius;
+    let scale = style.scale;
+    let control_height = px(style.specimen.button_height);
+    let line = px(20.0 * scale);
+    let times = [
+        ("9:00 AM", 77.58),
+        ("10:30 AM", 83.34),
+        ("11:00 AM", 80.38),
+        ("1:30 PM", 73.38),
+    ];
+    let slots = ToggleGroup::new(AVAILABLE)
+        .value(move || vec![slot.get()])
+        .on_change(move |selected| {
+            if let Some(time) = selected.first() {
+                slot.set(*time);
+            }
+        })
+        .items(times.map(|(time, width)| {
+            ToggleGroupItem::new(time, time)
+                .content(
+                    label(style, time)
+                        .font_weight(FontWeight::MEDIUM)
+                        .line_height(line)
+                        .whitespace_nowrap(),
+                )
+                .style(move |control| {
+                    control
+                        .w(px(width * scale))
+                        .h(control_height)
+                        .px(px(8.0))
+                        .rounded(radius)
+                        .border(px(0.0))
+                        .text_color(foreground)
+                        .style_when(move || slot.get() == time, move |control| control.bg(fill))
+                })
+        }))
+        .surface()
+        .w(px(times
+            .into_iter()
+            .map(|(_, width)| width * scale)
+            .sum::<f32>()
+            + 24.0));
     frame(style, "create-book-appointment", 289.0)
         .child(
             body(style)
-                .gap_3()
-                .child(title(
-                    style,
-                    "Book Appointment",
-                    "Dr. Sarah Chen · Cardiology",
-                ))
+                .child(
+                    view()
+                        .gap_1()
+                        .child(
+                            style
+                                .heading("Book Appointment", 16.0)
+                                .line_height(px(22.0 * scale)),
+                        )
+                        .child(style.muted("Dr. Sarah Chen · Cardiology").line_height(line)),
+                )
                 .child(
                     view()
                         .gap_2()
                         .child(
-                            label(style, "Available on March 18, 2026")
-                                .font_weight(FontWeight::MEDIUM),
+                            label(style, AVAILABLE)
+                                .font_weight(FontWeight::MEDIUM)
+                                .line_height(px(14.0 * scale)),
                         )
-                        .child(view().flex_row().justify_between().children(
-                            ["9:00 AM", "10:30 AM", "11:00 AM", "1:30 PM"].map(|time| {
-                                style
-                                    .button(time, ButtonVariant::Ghost)
-                                    .size(ButtonSize::Small)
-                                    .on_press(move || slot.set(time))
-                                    .style_when(
-                                        move || slot.get() == time,
-                                        move |style| style.bg(fill),
-                                    )
-                            }),
-                        )),
+                        .child(
+                            scroll()
+                                .test_id("create-appointment-slot-scroll")
+                                .role(AccessibilityRole::Region)
+                                .label("Appointment times")
+                                .focusable(true)
+                                .focus_visible(move |scroll| scroll.ring(px(2.0)).ring_color(ring))
+                                .horizontal()
+                                .direction(style.direction)
+                                .scrollbar(false)
+                                .w_full()
+                                .h(control_height)
+                                .child(slots),
+                        ),
                 )
-                .child(outline(style).p_2().child(title(
-                    style,
-                    "New patient?",
-                    "Please arrive 15 minutes early.",
-                )))
+                .child(
+                    outline(style)
+                        .px(px(10.0))
+                        .py_2()
+                        .gap(px(2.0))
+                        .child(
+                            label(style, "New patient?")
+                                .font_weight(FontWeight::MEDIUM)
+                                .line_height(line),
+                        )
+                        .child(
+                            style
+                                .muted("Please arrive 15 minutes early.")
+                                .line_height(line),
+                        ),
+                )
                 .child(status(message)),
         )
         .child(
-            footer(style).child(
-                action(
-                    style,
-                    "Book Appointment",
-                    message,
-                    "Appointment selected in this preview.",
-                )
-                .w_full(),
-            ),
+            footer(style)
+                .style_with(move |footer| footer.bg(footer_fill))
+                .child(
+                    action(
+                        style,
+                        "Book Appointment",
+                        message,
+                        "Appointment selected in this preview.",
+                    )
+                    .w_full(),
+                ),
         )
 }
 
@@ -2080,87 +2150,222 @@ pub(super) fn anomaly(style: &ShowcaseStyle<'_>) -> View {
     )
 }
 
+fn sample_waveform(width: f32, time: f32, scrolling: bool) -> Painter {
+    const STEP: f32 = 5.0;
+    const BAR_WIDTH: f32 = 3.0;
+    const HEIGHT: f32 = 80.0;
+    let count = (width / STEP).floor() as usize;
+    let half = (count / 2).max(1) as f32;
+    (0..count).fold(Painter::new(), |painter, index| {
+        let index = index as f32;
+        let position = (index - half) / half;
+        let (x, wave) = if scrolling {
+            (
+                width - (index + 1.0) * STEP,
+                (time * 1.5 + index * 0.15).sin() * 0.25
+                    + (time * 0.8 - index * 0.1).sin() * 0.2
+                    + (time * 2.0 + index * 0.05).cos() * 0.15,
+            )
+        } else {
+            (
+                index * STEP,
+                (time * 1.5 + position * 3.0).sin() * 0.25
+                    + (time * 0.8 - position * 2.0).sin() * 0.2
+                    + (time * 2.0 + position).cos() * 0.15,
+            )
+        };
+        let value = ((0.2 + wave) * (1.0 - position.abs() * 0.4)).clamp(0.05, 1.0);
+        let height = (value * HEIGHT * 0.8).max(4.0);
+        let midpoint = x + BAR_WIDTH / 2.0;
+        let fade = (midpoint.min(width - midpoint) / 24.0).clamp(0.0, 1.0);
+        painter
+            .begin_path()
+            .fill_style(rgb(0x808080).opacity((0.4 + value * 0.6) * fade))
+            .round_rect(
+                Bounds::new(
+                    Point::new(px(x), px((HEIGHT - height) / 2.0)),
+                    Size::new(px(BAR_WIDTH), px(height)),
+                ),
+                px(1.5),
+            )
+            .fill()
+    })
+}
+
 pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
     let processing = signal(true);
     let scrolling = signal(false);
     let listening = signal(false);
-    let fill = style.color(style.palette.chart_2);
+    let width = signal(0.0);
+    let motion_requested = signal(false);
+    let elapsed = signal(0.0);
+    let animation = stored(None::<Spawned<()>>);
+    effect(move || {
+        if let Some(task) = animation.replace(None) {
+            task.cancel();
+        }
+        let processing_active = processing.get();
+        let active = listening.get() || processing_active;
+        elapsed.set(0.0);
+        if !motion_requested.get() || !active || reduce_motion() {
+            return;
+        }
+        animation.replace(Some(spawn(async move {
+            let start = nsh_core::time::now();
+            loop {
+                timer(Duration::from_millis(33)).await;
+                elapsed.set(start.elapsed().as_secs_f32());
+            }
+        })));
+    });
+    // Use fixed phases of the reference waveform for repeatable preview frames.
+    let phase = if super::super::create_canvas::preview_is_compact() {
+        3.76
+    } else {
+        3.19
+    };
+    let primary = style.color(style.palette.primary);
+    let primary_text = style.color(style.palette.primary_foreground);
+    let card = style.color(style.palette.card);
+    let foreground = style.color(style.palette.card_foreground);
+    let border = style.color(style.palette.border);
+    let idle = style.color(style.palette.muted_foreground).opacity(0.2);
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let button_height = px((style.specimen.button_height - 4.0).max(24.0));
+    let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
+    let button_font = px(style.specimen.button_size * style.scale * (12.8 / 14.0));
+    let button_line = px(18.2857 * style.scale);
+    let right_to_left = style.direction == super::LayoutDirection::Rtl;
+    let toggle = |off, on, active: Signal<bool>, highlight: bool| {
+        let label = move || if active.get() { on } else { off };
+        button()
+            .accessibility_label(label)
+            .variant(ButtonVariant::Outline)
+            .size(ButtonSize::Small)
+            .child(
+                text(label)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(button_font)
+                    .line_height(button_line)
+                    .whitespace_nowrap(),
+            )
+            .style_with(move |button| {
+                button
+                    .h(button_height)
+                    .rounded(button_radius)
+                    .px(px(9.0))
+                    .bg(move || {
+                        if highlight && active.get() {
+                            primary
+                        } else {
+                            card
+                        }
+                    })
+                    .text_color(move || {
+                        if highlight && active.get() {
+                            primary_text
+                        } else {
+                            foreground
+                        }
+                    })
+                    .border_color(move || {
+                        if highlight && active.get() {
+                            primary
+                        } else {
+                            border
+                        }
+                    })
+            })
+    };
     frame(style, "create-live-waveform-card", 255.0)
         .child(
             body(style)
-                .gap_3()
-                .child(title(
-                    style,
-                    "Live Audio Waveform",
-                    "Real-time microphone input visualization with audio reactivity.",
-                ))
                 .child(
                     view()
-                        .h(px(70.0))
-                        .w_full()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(1.5))
-                        .label("Waveform preview")
-                        .children((0..72).map(|index| {
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .rounded(px(1.0))
-                                .h(move || {
-                                    px(if processing.get() {
-                                        let phase =
-                                            if scrolling.get() { index + 14 } else { index };
-                                        8.0 + ((phase as f32 * 0.085).sin() * 0.5 + 0.5) * 20.0
-                                    } else {
-                                        4.0
-                                    })
-                                })
-                                .bg(fill.opacity(0.24 + (index as f32 / 72.0) * 0.34))
-                        })),
+                        .gap_1()
+                        .child(style.heading("Live Audio Waveform", 16.0).line_height(px(22.0 * style.scale)))
+                        .child(
+                            style
+                                .muted("Real-time microphone input visualization with audio reactivity")
+                                .line_height(px(20.0 * style.scale)),
+                        ),
                 )
-                .child(when(
-                    move || listening.get(),
-                    move || text("Sample input is active.").text_sm(),
-                )),
+                .child(
+                    view()
+                        .test_id("create-sample-waveform")
+                        .relative()
+                        .h(px(80.0))
+                        .w_full()
+                        .justify_center()
+                        .role(AccessibilityRole::Image)
+                        .label(move || {
+                            if listening.get() {
+                                "Sample input is active."
+                            } else if processing.get() {
+                                "Processing sample audio"
+                            } else {
+                                "Audio waveform idle"
+                            }
+                        })
+                        .on_layout(move |bounds: &Bounds<Points>| {
+                            width.set(bounds.size.width.0);
+                        })
+                        .child(when(
+                            move || listening.get() || processing.get(),
+                            move || {
+                                canvas(move || {
+                                    let phase = phase + elapsed.get() + if listening.get() { 1.7 } else { 0.0 };
+                                    sample_waveform(width.get(), phase, scrolling.get())
+                                })
+                                .w_full()
+                                .h(px(80.0))
+                                .accessibility_elements_hidden(true)
+                            },
+                        ))
+                        .child(when(
+                            move || !listening.get() && !processing.get(),
+                            move || view().w_full().border_t(px(2.0)).border_dotted().border_color(idle),
+                        )),
+                ),
         )
         .child(
             footer(style)
+                .style_with(move |footer| {
+                    let footer = footer.bg(footer_fill);
+                    if right_to_left {
+                        footer.pl(px(1.0))
+                    } else {
+                        footer.pr(px(1.0))
+                    }
+                })
                 .justify_start()
+                .flex_wrap()
                 .child(
-                    Button::new(move || {
-                        if listening.get() {
-                            "Stop Listening"
-                        } else {
-                            "Start Listening"
+                    toggle("Start Listening", "Stop Listening", listening, true).on_press(move || {
+                        motion_requested.set(true);
+                        let next = !listening.get_untracked();
+                        listening.set(next);
+                        if next {
+                            processing.set(false);
                         }
-                    })
-                    .variant(ButtonVariant::Outline)
-                    .size(ButtonSize::ExtraSmall)
-                    .on_press(move || listening.update(|value| *value = !*value)),
+                    }),
                 )
                 .child(
-                    Button::new(move || {
-                        if processing.get() {
-                            "Stop Processing"
-                        } else {
-                            "Start Processing"
+                    toggle("Start Processing", "Stop Processing", processing, true).on_press(move || {
+                        motion_requested.set(true);
+                        let next = !processing.get_untracked();
+                        processing.set(next);
+                        if next {
+                            listening.set(false);
                         }
-                    })
-                    .size(ButtonSize::ExtraSmall)
-                    .on_press(move || processing.update(|value| *value = !*value)),
+                    }),
                 )
                 .child(
-                    Button::new(move || {
-                        if scrolling.get() {
-                            "Scrolling"
-                        } else {
-                            "Static"
-                        }
-                    })
-                    .variant(ButtonVariant::Outline)
-                    .size(ButtonSize::ExtraSmall)
-                    .on_press(move || scrolling.update(|value| *value = !*value)),
+                    toggle("Static", "Scrolling", scrolling, false)
+                        .on_press(move || {
+                            motion_requested.set(true);
+                            scrolling.update(|value| *value = !*value);
+                        }),
                 ),
         )
 }
