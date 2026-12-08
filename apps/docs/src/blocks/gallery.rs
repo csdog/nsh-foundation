@@ -175,6 +175,7 @@ enum StandalonePreview {
     Auth(auth_card::AuthExample),
     Inbox,
     Settings,
+    Projects,
 }
 
 impl StandalonePreview {
@@ -182,6 +183,7 @@ impl StandalonePreview {
         match id {
             "sidebar-09" => Some(Self::Inbox),
             "sidebar-13" => Some(Self::Settings),
+            "sidebar-15" => Some(Self::Projects),
             _ => auth_card::AuthExample::from_id(id).map(Self::Auth),
         }
     }
@@ -228,6 +230,10 @@ pub(crate) fn page(
             }
             Some(StandalonePreview::Settings) => {
                 return settings_dialog::preview(|| window().width.0, || window().height.0)
+                    .into_element();
+            }
+            Some(StandalonePreview::Projects) => {
+                return sidebar::projects::preview(|| window().width.0, || window().height.0)
                     .into_element();
             }
             None => {}
@@ -887,6 +893,8 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
         settings_dialog::preview(move || preview_width(size), || 930.0)
     } else if block.id == "sidebar-09" {
         sidebar::inbox::preview(move || preview_width(size), || 930.0)
+    } else if block.id == "sidebar-15" {
+        sidebar::projects::preview(move || preview_width(size), || 930.0)
     } else if matches!(block.id, "sidebar-03" | "sidebar-07") {
         sidebar::preview(block.id == "sidebar-07", size)
     } else {

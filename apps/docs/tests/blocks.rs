@@ -6,6 +6,28 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[test]
+fn project_sidebar_expands_workspaces_and_calendars_independently() {
+    let address = "https://foundation.test/blocks/sidebar?preview=sidebar-15";
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, address).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-projects-calendar").unwrap();
+    app.press("role:button[Personal Life Management]").unwrap();
+    app.wait_for("Daily Journal & Reflection").unwrap();
+    app.press("role:button[Daily Journal & Reflection]")
+        .unwrap();
+    app.press("role:checkbox[Personal]").unwrap();
+    app.press("role:button[New Calendar]").unwrap();
+    app.wait_for("Untitled calendar").unwrap();
+    app.press("role:button[Toggle sidebar]").unwrap();
+    assert_eq!(app.screen().count("id:blocks-projects-navigation"), Ok(0));
+    app.wait_for("id:blocks-projects-calendar").unwrap();
+    assert_eq!(app.browser().url(), Some(address));
+    assert!(app.screen().opened_urls().is_empty());
+}
+
+#[test]
 fn inbox_sidebar_filters_samples_and_folders_without_navigating() {
     let address = "https://foundation.test/blocks/sidebar?preview=sidebar-09";
     let mut config = EngineConfig::new(Root::of::<App>());

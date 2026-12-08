@@ -1,6 +1,7 @@
 //! Native previews for the New York v4 Sidebar 03 and Sidebar 07 sample layouts.
 
 pub(super) mod inbox;
+pub(super) mod projects;
 
 use components::{
     button::{Button, ButtonVariant, button},
