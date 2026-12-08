@@ -1004,7 +1004,8 @@ pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .child(
                     style
                         .muted("Switch to the improved way to explore your data, with natural language. Monitoring will no longer be available on the Pro plan in November, 2025")
-                        .line_height(px(20.0 * style.scale)),
+                        .line_height(px(20.0 * scale))
+                        .translate_y(px(-scale)),
                 )
                 .child(status(message)),
         )
@@ -2228,6 +2229,7 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
         label(style, name)
             .font_weight(FontWeight::MEDIUM)
             .line_height(px(14.0 * scale))
+            .translate_y(px(-scale))
     };
     let choices = |name,
                    default: &'static str,
@@ -2298,7 +2300,8 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                 .value(draft.steps)
                                 .on_change(move |value: &str| draft.steps.set(value.to_owned()))
                                 .h(px(96.0 * scale))
-                                .py(px(6.0 * scale))
+                                .pt(px(8.0 * scale))
+                                .pb(px(4.0 * scale))
                                 .style_with(style.input_style()),
                         ),
                 )

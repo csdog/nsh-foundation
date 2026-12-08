@@ -196,16 +196,15 @@ impl Finance<'_, '_> {
     }
 
     fn action(&self, label: &'static str, response: &'static str) -> View {
+        self.action_with_button(self.0.button(label), response)
+    }
+
+    fn action_with_button(&self, button: Button, response: &'static str) -> View {
         let message = signal("");
         view()
             .w_full()
             .gap_1()
-            .child(
-                self.0
-                    .button(label)
-                    .on_press(move || message.set(response))
-                    .w_full(),
-            )
+            .child(button.on_press(move || message.set(response)).w_full())
             .child(when(
                 move || !message.get().is_empty(),
                 move || {
@@ -1898,6 +1897,9 @@ impl Finance<'_, '_> {
         let muted = style.color(style.palette.muted_foreground);
         let border = style.color(style.palette.input);
         let ring = style.color(style.palette.ring);
+        let footer = style.color(style.palette.muted).opacity(0.5);
+        let button_edge = style.color(style.palette.card).blend(footer);
+        let baseline = px(-scale);
         let transparent = hsla(0.0, 0.0, 0.0, 0.0);
         let fill = if style.dark {
             border.opacity(0.3)
@@ -1909,13 +1911,29 @@ impl Finance<'_, '_> {
                 .text_size(px(style.specimen.body_size * scale))
                 .line_height(px(14.0 * scale))
                 .font_weight(FontWeight::MEDIUM)
+                .translate_y(baseline)
+        };
+        let estimate = |name, amount| {
+            view()
+                .flex_row()
+                .justify_between()
+                .gap_2()
+                .child(style.muted(name).translate_y(px(scale)))
+                .child(
+                    text(amount)
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .tabular_nums()
+                        .translate_y(baseline),
+                )
         };
         let trigger = view()
             .h(height)
             .flex_row()
             .items_center()
             .justify_between()
-            .px(px(9.0))
+            .pl(px(10.0))
+            .pr(px(9.0))
             .gap_2()
             .border(px(1.0))
             .border_color(border)
@@ -1935,7 +1953,8 @@ impl Finance<'_, '_> {
                     })
                 })
                 .text_size(px(style.specimen.body_size * scale))
-                .line_height(line),
+                .line_height(line)
+                .translate_y(baseline),
             )
             .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
         let options = SelectContent::new()
@@ -1943,6 +1962,17 @@ impl Finance<'_, '_> {
             .item(SelectItem::new("market", "Market Order"))
             .item(SelectItem::new("limit", "Limit Order"))
             .item(SelectItem::new("stop", "Stop Order"));
+        let review = style.button("Review Order");
+        let review = if style.specimen.uses_card_ring && scale == 1.0 {
+            review.style_with(move |surface| {
+                surface
+                    .border(px(1.0))
+                    .border_color(button_edge)
+                    .pb(px(2.0))
+            })
+        } else {
+            review
+        };
 
         self.shell("create-buy-investment-card", 427.0, 427.0)
             .justify_between()
@@ -1963,7 +1993,7 @@ impl Finance<'_, '_> {
                                         .items_center()
                                         .pl(px(8.0))
                                         .pr(px(9.0))
-                                        .gap_1()
+                                        .gap(px(6.0))
                                         .rounded(style.button_radius)
                                         .border(px(1.0))
                                         .border_color(border)
@@ -1973,7 +2003,12 @@ impl Finance<'_, '_> {
                                                 .ring(px(3.0))
                                                 .ring_color(ring.opacity(0.3))
                                         })
-                                        .child(style.muted("$").line_height(line))
+                                        .child(
+                                            style
+                                                .muted("$")
+                                                .line_height(line)
+                                                .translate_y(baseline),
+                                        )
                                         .child(
                                             self.outlined_input(
                                                 "Amount to Invest",
@@ -2009,8 +2044,8 @@ impl Finance<'_, '_> {
                             .child(
                                 view()
                                     .gap_2()
-                                    .child(style.pair("Estimated Shares", "1.95"))
-                                    .child(style.pair("Buying Power", "$12,450.00")),
+                                    .child(estimate("Estimated Shares", "1.95"))
+                                    .child(estimate("Buying Power", "$12,450.00")),
                             ),
                     ),
             )
@@ -2020,8 +2055,8 @@ impl Finance<'_, '_> {
                     .px(inset)
                     .pb(inset)
                     .gap_3()
-                    .bg(style.color(style.palette.muted).opacity(0.5))
-                    .child(self.action("Review Order", "The demo order is ready for review"))
+                    .bg(footer)
+                    .child(self.action_with_button(review, "The demo order is ready for review"))
                     .child(
                         style
                             .muted(
@@ -2029,7 +2064,8 @@ impl Finance<'_, '_> {
                             )
                             .line_height(line)
                             .text_center()
-                            .text_pretty(),
+                            .text_pretty()
+                            .translate_y(baseline),
                     ),
             )
     }

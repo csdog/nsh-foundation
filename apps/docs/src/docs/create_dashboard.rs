@@ -244,20 +244,6 @@ impl DashboardStyle<'_> {
             button
         }
     }
-
-    fn pair(&self, label: &'static str, value: &'static str) -> View {
-        view()
-            .flex_row()
-            .justify_between()
-            .gap_2()
-            .child(self.muted(label))
-            .child(
-                text(value)
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .tabular_nums(),
-            )
-    }
 }
 
 fn dashboard_desktop() -> bool {
@@ -1219,7 +1205,12 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
     let size = px(14.0 * style.scale);
     let line = px(20.0 * style.scale);
     let baseline_offset = px(-1.0);
-    let pair = |label, amount, weight| {
+    let amount_inset = px(if style.direction == LayoutDirection::Rtl {
+        -1.0
+    } else {
+        1.0
+    });
+    let pair = |label, amount, weight, align_end| {
         view()
             .flex_row()
             .items_center()
@@ -1232,7 +1223,8 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
                     .text_size(size)
                     .line_height(line)
                     .font_weight(weight)
-                    .tabular_nums(),
+                    .tabular_nums()
+                    .when(align_end, |amount| amount.translate_x(amount_inset)),
             )
     };
     style
@@ -1285,10 +1277,15 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
                     .py(px(11.0))
                     .rounded(style.button_radius)
                     .bg(wash)
-                    .child(pair("Net Royalties", "$0.00", FontWeight::MEDIUM))
-                    .child(pair("Processing Fee", "-$0.00", FontWeight::MEDIUM))
+                    .child(pair("Net Royalties", "$0.00", FontWeight::MEDIUM, true))
+                    .child(pair("Processing Fee", "-$0.00", FontWeight::MEDIUM, true))
                     .child(view().w_full().h(px(1.0)).bg(border))
-                    .child(pair("Total Ready to Claim", "$0.00 USD", FontWeight::SEMIBOLD)),
+                    .child(pair(
+                        "Total Ready to Claim",
+                        "$0.00 USD",
+                        FontWeight::SEMIBOLD,
+                        !dashboard_desktop(),
+                    )),
             ),
         )
         .child(
