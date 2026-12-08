@@ -1,4 +1,6 @@
-//! Native previews for the New York v4 Sidebar 03 and Sidebar 07 sample layouts.
+//! Shared shell for documentation and workspace Sidebar block previews.
+
+mod documentation;
 
 pub(super) mod inbox;
 pub(super) mod projects;
@@ -440,7 +442,14 @@ fn account_menu(state: SidebarPreview, icons_only: bool, compact: bool) -> Dropd
     )
 }
 
-fn navigation(state: SidebarPreview, workspace: bool, icons_only: bool, compact: bool) -> View {
+fn navigation(
+    state: SidebarPreview,
+    layout: Layout,
+    docs: documentation::Documentation,
+    icons_only: bool,
+    compact: bool,
+) -> View {
+    let workspace = layout == Layout::Workspace;
     let panel = view()
         .role(AccessibilityRole::Navigation)
         .label(if workspace {
@@ -449,7 +458,13 @@ fn navigation(state: SidebarPreview, workspace: bool, icons_only: bool, compact:
             "Documentation sidebar"
         })
         .test_id("blocks-sidebar-navigation")
-        .w(px(if icons_only { 48.0 } else { 256.0 }))
+        .w(px(if compact && layout.has_search() {
+            288.0
+        } else if icons_only {
+            48.0
+        } else {
+            256.0
+        }))
         .h_full()
         .flex_shrink_0()
         .min_h(px(0.0))
@@ -482,6 +497,15 @@ fn navigation(state: SidebarPreview, workspace: bool, icons_only: bool, compact:
                 ),
             )
             .child(view().p_2().child(account_menu(state, icons_only, compact)))
+    } else if layout.has_search() {
+        panel.child(docs.header(layout, compact)).child(
+            scroll()
+                .w_full()
+                .flex_1()
+                .min_h(px(0.0))
+                .scrollbar(false)
+                .child(docs.sections(state, layout)),
+        )
     } else {
         panel
             .child(
@@ -512,9 +536,47 @@ fn placeholder_style(style: StyleRefinement) -> StyleRefinement {
         .bg(AdaptiveColor::new(rgb(0xfafafa), rgb(0x181818)))
 }
 
-pub(super) fn preview(workspace: bool, size: Signal<Option<f32>>) -> View {
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Layout {
+    Basic,
+    Sections,
+    Submenus,
+    CollapsibleSubmenus,
+    Workspace,
+}
+
+impl Layout {
+    pub(super) fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "sidebar-01" => Some(Self::Basic),
+            "sidebar-02" => Some(Self::Sections),
+            "sidebar-03" => Some(Self::Submenus),
+            "sidebar-05" => Some(Self::CollapsibleSubmenus),
+            "sidebar-07" => Some(Self::Workspace),
+            _ => None,
+        }
+    }
+
+    fn has_search(self) -> bool {
+        matches!(
+            self,
+            Self::Basic | Self::Sections | Self::CollapsibleSubmenus
+        )
+    }
+}
+
+pub(super) fn preview(layout: Layout, size: Signal<Option<f32>>) -> View {
+    surface(layout, move || preview_width(size), || 930.0)
+}
+
+pub(super) fn surface(
+    layout: Layout,
+    width: impl Fn() -> f32 + Copy + 'static,
+    height: impl Fn() -> f32 + Copy + 'static,
+) -> View {
     let state = SidebarPreview::new();
-    let width = move || preview_width(size);
+    let docs = documentation::Documentation::new(layout);
+    let workspace = layout == Layout::Workspace;
     let compact = move || width() < 768.0;
     effect(move || {
         if !compact() {
@@ -565,7 +627,7 @@ pub(super) fn preview(workspace: bool, size: Signal<Option<f32>>) -> View {
         .font_family(GEIST)
         .child(when(
             move || !compact() && (workspace || state.desktop_open.get()),
-            move || dynamic(move || navigation(state, workspace, icons_only(), false)),
+            move || dynamic(move || navigation(state, layout, docs, icons_only(), false)),
         ))
         .child(
             view()
@@ -624,8 +686,19 @@ pub(super) fn preview(workspace: bool, size: Signal<Option<f32>>) -> View {
                                 .test_id("blocks-sidebar-current-page"),
                         ),
                 )
-                .child(
-                    scroll().w_full().flex_1().min_h(px(0.0)).child(
+                .child(scroll().w_full().flex_1().min_h(px(0.0)).child(
+                    if layout == Layout::Sections {
+                        view()
+                            .test_id("blocks-sidebar-content")
+                            .p_4()
+                            .gap_4()
+                            .children((0..24).map(|_| {
+                                view()
+                                    .h(px(48.0))
+                                    .flex_shrink_0()
+                                    .style_with(|style| placeholder_style(style).rounded(px(8.0)))
+                            }))
+                    } else {
                         view()
                             .test_id("blocks-sidebar-content")
                             .gap_4()
@@ -636,6 +709,8 @@ pub(super) fn preview(workspace: bool, size: Signal<Option<f32>>) -> View {
                                 px(if compact() {
                                     (width() - 32.0).max(0.0) * 27.0 / 16.0
                                         + if workspace { 908.0 } else { 924.0 }
+                                } else if layout.has_search() {
+                                    (height() - 64.0).max(0.0)
                                 } else if icons_only() {
                                     880.0
                                 } else {
@@ -669,16 +744,16 @@ pub(super) fn preview(workspace: bool, size: Signal<Option<f32>>) -> View {
                                     .style_with(placeholder_style)
                                     .flex_1()
                                     .min_h(move || if compact() { px(844.0) } else { px(1.0) }),
-                            ),
-                    ),
-                ),
+                            )
+                    },
+                )),
         )
         .child(when(sheet_open, move || {
             view()
                 .absolute()
                 .inset_0()
                 .flex_row()
-                .child(navigation(state, workspace, false, true))
+                .child(navigation(state, layout, docs, false, true))
                 .child(
                     view()
                         .flex_1()

@@ -173,6 +173,7 @@ fn button(label: &'static str, variant: ButtonVariant) -> Button {
 #[derive(Clone, Copy, PartialEq)]
 enum StandalonePreview {
     Auth(auth_card::AuthExample),
+    Sidebar(sidebar::Layout),
     Inbox,
     Settings,
     Projects,
@@ -184,7 +185,9 @@ impl StandalonePreview {
             "sidebar-09" => Some(Self::Inbox),
             "sidebar-13" => Some(Self::Settings),
             "sidebar-15" => Some(Self::Projects),
-            _ => auth_card::AuthExample::from_id(id).map(Self::Auth),
+            _ => sidebar::Layout::from_id(id)
+                .map(Self::Sidebar)
+                .or_else(|| auth_card::AuthExample::from_id(id).map(Self::Auth)),
         }
     }
 }
@@ -222,6 +225,10 @@ pub(crate) fn page(
                             .min_h(|| window().height)
                             .test_id("blocks-auth-fixture"),
                     )
+                    .into_element();
+            }
+            Some(StandalonePreview::Sidebar(layout)) => {
+                return sidebar::surface(layout, || window().width.0, || window().height.0)
                     .into_element();
             }
             Some(StandalonePreview::Inbox) => {
@@ -895,8 +902,8 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
         sidebar::inbox::preview(move || preview_width(size), || 930.0)
     } else if block.id == "sidebar-15" {
         sidebar::projects::preview(move || preview_width(size), || 930.0)
-    } else if matches!(block.id, "sidebar-03" | "sidebar-07") {
-        sidebar::preview(block.id == "sidebar-07", size)
+    } else if let Some(layout) = sidebar::Layout::from_id(block.id) {
+        sidebar::preview(layout, size)
     } else {
         view().w_full().h_full().child(
             image(move || {
