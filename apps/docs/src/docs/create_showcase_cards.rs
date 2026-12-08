@@ -1154,6 +1154,7 @@ pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
         label(style, name)
             .font_weight(FontWeight::MEDIUM)
             .line_height(px(14.0 * scale))
+            .translate_y(px(-scale))
     };
     let address = |name: &'static str, placeholder, value: Signal<String>| {
         let control = element_ref();
@@ -1193,7 +1194,12 @@ pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                 .heading("Shipping Address", 16.0)
                                 .line_height(px(22.0 * scale)),
                         )
-                        .child(style.muted("Where should we deliver?").line_height(line)),
+                        .child(
+                            style
+                                .muted("Where should we deliver?")
+                                .line_height(line)
+                                .translate_y(px(-scale)),
+                        ),
                 )
                 .child(
                     view()
@@ -2798,6 +2804,7 @@ pub(super) fn profile(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
         label(style, name)
             .font_weight(FontWeight::MEDIUM)
             .line_height(px(14.0 * scale))
+            .translate_y(px(-scale))
     };
 
     frame(style, "create-github-profile", 564.0)
@@ -2807,7 +2814,12 @@ pub(super) fn profile(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                     view()
                         .gap_1()
                         .child(style.heading("Profile", 16.0).line_height(px(22.0 * scale)))
-                        .child(style.muted("Manage your profile information.").line_height(line)),
+                        .child(
+                            style
+                                .muted("Manage your profile information.")
+                                .line_height(line)
+                                .translate_y(px(-scale)),
+                        ),
                 )
                 .child(
                     view()

@@ -2306,6 +2306,12 @@ impl Finance<'_, '_> {
         };
         let message = signal("");
         let ring = style.color(style.palette.ring);
+        let footer = style.color(style.palette.muted).opacity(0.5);
+        let button_edge = if style.specimen.uses_card_ring && scale == 1.0 {
+            style.color(style.palette.card).blend(footer)
+        } else {
+            hsla(0.0, 0.0, 0.0, 0.0)
+        };
         let label = |name| {
             text(name)
                 .text_size(px(style.specimen.body_size * scale))
@@ -2391,7 +2397,7 @@ impl Finance<'_, '_> {
                     .px(inset)
                     .pb(inset)
                     .gap(padding)
-                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .bg(footer)
                     .child(
                         style
                             .button("Update Security")
@@ -2400,8 +2406,14 @@ impl Finance<'_, '_> {
                                     .pl(px(11.0 + button_bias))
                                     .pr(px(11.0 - button_bias))
                                     .pb(px(2.0))
+                                    .border_color(button_edge)
                             })
-                            .icon_start(Self::line_icon("M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z M8 11V7a4 4 0 0 1 8 0v4 M12 15v2", 16.0))
+                            .icon_start(Self::line_icon(
+                                "M12 15a1 1 0 1 1 0 2a1 1 0 1 1 0-2z \
+                                 M5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z \
+                                 M7 10V7a5 5 0 0 1 10 0v3",
+                                16.0,
+                            ))
                             .on_press(move || message.set("Demo security settings updated"))
                             .w_full(),
                     )

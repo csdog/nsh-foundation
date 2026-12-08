@@ -910,6 +910,19 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
     let text_baseline = px(-1.0);
     let tone = style.menu;
     let direction = style.direction;
+    let view_label = move || {
+        if expanded.get() {
+            "View Less"
+        } else {
+            "View All"
+        }
+    };
+    let button_border = style.color(style.palette.input);
+    let button_background = if style.dark {
+        button_border.opacity(0.3)
+    } else {
+        style.color(style.palette.card)
+    };
     let rows = transactions.into_iter().enumerate().map(|(index, (name, category, date, amount, icon))| {
         let action = |label, status| {
             menu_item()
@@ -1034,27 +1047,31 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
                         ),
                 )
                 .child(
-                    Button::new(move || {
-                        if expanded.get() {
-                            "View Less"
-                        } else {
-                            "View All"
-                        }
-                    })
-                    .variant(ButtonVariant::Outline)
-                    .size(ButtonSize::Small)
-                    .style_with(move |button| {
-                        button
-                            .h(px(28.0))
-                            .px(px(10.0))
-                            .text_size(px(12.8 * scale))
-                            .rounded(radius)
-                    })
-                    .on_press(move || expanded.update(|value| *value = !*value))
-                    .accessibility_state(move || AccessibilityState {
-                        expanded: Some(expanded.get()),
-                        ..Default::default()
-                    }),
+                    button()
+                        .accessibility_label(view_label)
+                        .variant(ButtonVariant::Outline)
+                        .size(ButtonSize::Small)
+                        .style_with(move |button| {
+                            button
+                                .h(px(28.0))
+                                .px(px(10.0))
+                                .rounded(radius)
+                                .bg(button_background)
+                                .border_color(button_border)
+                        })
+                        .child(
+                            text(view_label)
+                                .font_family(style.body.to_owned())
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(12.8 * scale))
+                                .line_height(px(18.2857 * scale))
+                                .translate_y(text_baseline),
+                        )
+                        .on_press(move || expanded.update(|value| *value = !*value))
+                        .accessibility_state(move || AccessibilityState {
+                            expanded: Some(expanded.get()),
+                            ..Default::default()
+                        }),
                 ),
         )
         .child(
