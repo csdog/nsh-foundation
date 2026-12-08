@@ -905,10 +905,39 @@ fn font_setup(settings: Settings, next: bool) -> (String, String) {
 
 fn copy_export(label: &'static str, value: impl Fn() -> String + 'static) -> View {
     let copied = signal(false);
-    Button::new(move || if copied.get() { "Copied" } else { label })
+    let caption = move || if copied.get() { "Copied" } else { label };
+    button()
+        .accessibility_label(caption)
         .variant(ButtonVariant::Outline)
         .size(ButtonSize::Small)
-        .style_with(|button| button.self_start())
+        .radius(8.0)
+        .icon_start(dynamic(move || {
+            icon(
+                if copied.get() {
+                    "m2.5 7 3 3 6-6"
+                } else {
+                    "M5.5 5h6a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 11.5 13h-6A1.5 1.5 0 0 1 4 11.5v-5A1.5 1.5 0 0 1 5.5 5z M2.5 9H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v1"
+                },
+                false,
+            )
+            .size(px(14.0))
+        }))
+        .child(
+            text(caption)
+                .text_size(px(13.0))
+                .line_height(px(16.0))
+                .font_weight(FontWeight::MEDIUM)
+                .accessibility_elements_hidden(true),
+        )
+        .style_with(|button| {
+            button
+                .self_start()
+                .ps(px(6.0))
+                .pe(px(10.0))
+                .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x141414)))
+                .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
+                .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
+        })
         .on_press(move || {
             let value = value();
             spawn(async move {

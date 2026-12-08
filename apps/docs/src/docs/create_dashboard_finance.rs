@@ -3484,12 +3484,16 @@ impl Finance<'_, '_> {
         action: &'static str,
     ) -> View {
         let style = self.0;
+        let desktop = dashboard_desktop();
+        let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
+        let connect_bank = id == "create-empty-connect-bank-card";
+        let card_fill = style.color(style.palette.card);
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 * 2.0 - 1.0).max(0.0));
         // Preserve the reference's balanced line breaks within narrower native text layouts.
-        let hint_width = match (id, dashboard_desktop()) {
-            ("create-empty-connect-bank-card", true) => 284.0,
-            ("create-empty-connect-bank-card", false) => 179.0,
+        let hint_width = match (connect_bank, desktop) {
+            (true, true) => 284.0,
+            (true, false) => 179.0,
             _ => 252.0,
         };
         let icon_spacing = if id == "create-empty-explore-catalog-card" {
@@ -3509,6 +3513,9 @@ impl Finance<'_, '_> {
                     .mb(px(icon_spacing))
                     .justify_center()
                     .items_center()
+                    .when(nova_default && connect_bank, |icon| {
+                        icon.translate_y(px(1.0))
+                    })
                     .child(Self::line_icon(icon_path, 16.0)),
             )
             .child(
@@ -3520,6 +3527,9 @@ impl Finance<'_, '_> {
                             .text_size(px(style.specimen.body_size * style.scale))
                             .line_height(px(20.0 * style.scale))
                             .font_weight(FontWeight::MEDIUM)
+                            .when(nova_default, |title| {
+                                title.letter_spacing(px(-0.025 * style.specimen.body_size))
+                            })
                             .text_center(),
                     )
                     .child(
@@ -3534,8 +3544,18 @@ impl Finance<'_, '_> {
             .child(
                 style
                     .button(action)
-                    .style_with(|s| s.px(px(10.0)))
-                    .on_press(move || selected.set(true)),
+                    .style_with(move |s| {
+                        if nova_default {
+                            // The reference paints the primary color inside its transparent border.
+                            s.px(px(9.5)).border_color(card_fill)
+                        } else {
+                            s.px(px(10.0))
+                        }
+                    })
+                    .on_press(move || selected.set(true))
+                    .when(nova_default && (desktop || !connect_bank), |button| {
+                        button.translate_y(px(1.0))
+                    }),
             )
             .child(when(selected, || {
                 text("Preview action selected")

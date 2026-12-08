@@ -278,10 +278,10 @@ fn category_link(
 }
 
 fn examples(category: Category) -> View {
-    use ChartKind::{Area, Bar};
+    use ChartKind::Bar;
     let (featured, cards) = match category {
         Category::Area => (
-            Some(interactive("Area Chart - Interactive", Area)),
+            Some(interactive_area()),
             [
                 ("Area Chart", AreaSpec::Natural),
                 ("Area Chart - Linear", AreaSpec::Linear),
@@ -502,21 +502,27 @@ struct ChartShape {
     horizontal: bool,
     axes: bool,
     row_labels: bool,
+    axis_ticks: Option<Reactive<Option<Vec<f64>>>>,
+    series_labels: &'static [&'static str],
     bounds: [f64; 2],
     indicator: ChartIndicator,
     icons: bool,
     palette: Option<OrdinalScale>,
 }
 
-fn detailed_chart(
+fn detailed_chart<L: Into<SharedString>>(
     title: &'static str,
-    rows: Vec<Values>,
+    rows: Vec<(L, L, [f64; 3])>,
     series: Vec<ChartSeries>,
     shape: ChartShape,
     marks: Vec<AnyElement>,
 ) -> impl IntoElement {
     let hovered = signal(None::<u32>);
-    let rows = std::rc::Rc::new(rows);
+    let rows = std::rc::Rc::new(
+        rows.into_iter()
+            .map(|(label, tick, values)| (label.into(), tick.into(), values))
+            .collect::<Vec<_>>(),
+    );
     let accessibility_rows = rows.clone();
     let tick_rows = rows.clone();
     let tooltip_rows = rows.clone();
@@ -524,7 +530,7 @@ fn detailed_chart(
     let axis_labels = TickFormat::from_fn(move |value, _| {
         tick_rows
             .get(value as usize)
-            .map_or_else(SharedString::default, |row| row.1.into())
+            .map_or_else(SharedString::default, |row| row.1.clone())
     });
     let linear = Scale::Linear {
         domain: Some(shape.bounds),
@@ -576,7 +582,14 @@ fn detailed_chart(
             let row = accessibility_rows.get(hovered.get()? as usize)?;
             let values = row.2[..series_count]
                 .iter()
-                .map(|value| format_value(*value))
+                .enumerate()
+                .map(|(index, value)| {
+                    let value = format_value(*value);
+                    match shape.series_labels.get(index) {
+                        Some(label) => format!("{label} {value}"),
+                        None => value,
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             Some(PlotAccessibilityValue {
@@ -591,7 +604,7 @@ fn detailed_chart(
         .tooltip_content(dynamic(move || {
             let row = tooltip_rows.get(hovered.get()? as usize)?;
             if shape.icons {
-                return Some(icon_tooltip(row));
+                return Some(icon_tooltip(row.0.clone(), row.2));
             }
             let entries = series
                 .iter()
@@ -599,7 +612,7 @@ fn detailed_chart(
                 .map(|(index, series)| ChartTooltipRow::new(series.clone(), row.2[index]))
                 .collect();
             Some(
-                ChartTooltipContent::new(row.0, entries)
+                ChartTooltipContent::new(row.0.clone(), entries)
                     .indicator(shape.indicator)
                     .surface(),
             )
@@ -629,13 +642,17 @@ fn detailed_chart(
             },
         )
         .when(shape.row_labels, |plot| {
-            plot.child(plot_axis().placement(axis).format(axis_labels).label_class(
-                if shape.horizontal {
-                    "pr-2 text-xs text-muted-foreground"
-                } else {
-                    "pt-2 text-xs text-muted-foreground"
-                },
-            ))
+            plot.child(
+                plot_axis()
+                    .placement(axis)
+                    .format(axis_labels)
+                    .when_some(shape.axis_ticks, |axis, ticks| axis.tick_values(ticks))
+                    .label_class(if shape.horizontal {
+                        "pr-2 text-xs text-muted-foreground"
+                    } else {
+                        "pt-2 text-xs text-muted-foreground"
+                    }),
+            )
         })
         .when(shape.axes, |plot| {
             plot.child(
@@ -652,7 +669,7 @@ fn detailed_chart(
         .children(marks)
 }
 
-fn icon_tooltip(row: &Values) -> View {
+fn icon_tooltip(label: SharedString, values: [f64; 3]) -> View {
     view()
         .test_id("chart-tooltip-content")
         .style_with(|style| {
@@ -665,7 +682,7 @@ fn icon_tooltip(row: &Values) -> View {
                 .border_color(theme().border)
                 .bg(theme().background)
         })
-        .child(text(row.0).text_xs().font_weight(FontWeight::MEDIUM))
+        .child(text(label).text_xs().font_weight(FontWeight::MEDIUM))
         .children(
             [(false, "Desktop"), (true, "Mobile")]
                 .into_iter()
@@ -675,7 +692,7 @@ fn icon_tooltip(row: &Values) -> View {
                         .style_with(|style| style.flex_row().items_center().gap(px(6.0)))
                         .child(trend_icon(rising))
                         .child(text(label).text_xs())
-                        .child(text(format_value(row.2[index])).text_xs().tabular_nums())
+                        .child(text(format_value(values[index])).text_xs().tabular_nums())
                 }),
         )
 }
@@ -854,6 +871,8 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
                 horizontal: false,
                 axes: example == AreaSpec::Axes,
                 row_labels: true,
+                axis_ticks: None,
+                series_labels: &[],
                 bounds,
                 indicator: ChartIndicator::Line,
                 icons: example == AreaSpec::Icons,
@@ -1020,6 +1039,8 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             horizontal,
             axes: false,
             row_labels: !negative && example != BarSpec::CustomLabel,
+            axis_ticks: None,
+            series_labels: &[],
             bounds,
             indicator: if negative {
                 ChartIndicator::Hidden
@@ -1142,67 +1163,237 @@ fn cartesian_card(
         .rounded(px(14.0))
 }
 
-fn cartesian(title: &'static str, kind: ChartKind, both: bool) -> ChartContainer {
-    let mut series = vec![ChartSeries::new("desktop", "Desktop", || series_color(0))];
-    if both {
-        series.push(ChartSeries::new("mobile", "Mobile", || series_color(1)));
-    }
-    ChartContainer::new(
-        title,
-        ChartConfig::new(series),
-        MONTHLY
-            .into_iter()
-            .map(|(month, tick, desktop, mobile)| {
-                ChartRow::new(month, [desktop, mobile]).tick(tick)
-            })
-            .collect(),
-    )
-    .kind(kind)
-    .grid()
-    .axis(6)
+// The reference includes both the start day and June 30.
+const AREA_RANGES: [(&str, &str, usize); 3] = [
+    ("90d", "Last 3 months", 91),
+    ("30d", "Last 30 days", 31),
+    ("7d", "Last 7 days", 8),
+];
+const AREA_SERIES_LABELS: [&str; 2] = ["Desktop", "Mobile"];
+
+fn selected_area_range(value: Option<&str>) -> (&'static str, &'static str, usize) {
+    AREA_RANGES
+        .into_iter()
+        .find(|(key, _, _)| value == Some(*key))
+        .unwrap_or(AREA_RANGES[0])
 }
 
-fn interactive(title: &'static str, kind: ChartKind) -> View {
-    let selected = signal(0usize);
-    let controls = view()
-        .style_with(|style| style.flex_row().flex_wrap().gap(px(8.0)))
-        .children(
-            ["All visitors", "Desktop", "Mobile"]
-                .into_iter()
-                .enumerate()
-                .map(|(index, label)| {
-                    Button::new(label)
-                        .size(ButtonSize::Small)
-                        .variant(ButtonVariant::Outline)
-                        .on_press(move || selected.set(index))
-                        .accessibility_state(move || AccessibilityState {
-                            pressed: Some(if selected.get() == index {
-                                Checked::True
-                            } else {
-                                Checked::False
-                            }),
-                            ..Default::default()
-                        })
-                        .style_when(
-                            move || selected.get() == index,
-                            |style| style.bg(theme().muted),
-                        )
-                }),
+fn area_range_select(range: Signal<Option<SharedString>>) -> impl IntoElement {
+    let trigger = view()
+        .w_full()
+        .h(px(36.0))
+        .px(px(12.0))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .rounded(px(8.0))
+        .border(px(1.0))
+        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x383838)))
+        .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x1f1f1f)))
+        .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
+        .child(
+            text(move || selected_area_range(range.get().as_deref()).1)
+                .text_sm()
+                .whitespace_nowrap()
+                .accessibility_elements_hidden(true),
+        )
+        .child(
+            canvas(
+                Painter::new()
+                    .stroke_style_from_view(SvgPaint::CurrentColor)
+                    .line_width(1.5)
+                    .line_cap(LineCap::Round)
+                    .line_join(LineJoin::Round)
+                    .stroke_svg("M4 6l4 4 4-4"),
+            )
+            .size(px(16.0))
+            .flex_shrink_0()
+            .text_color(|| theme().muted_foreground)
+            .accessibility_elements_hidden(true),
         );
-    card(
-        title,
-        "Showing total visitors for the last 6 months",
-        view()
-            .style_with(|style| style.gap(px(16.0)))
-            .child(controls)
-            .child(
-                cartesian(title, kind, true)
-                    .active_series(move || selected.get().checked_sub(1))
-                    .height(248.0)
-                    .tooltip(ChartIndicator::Dot)
-                    .legend(),
-            ),
+    let choices = AREA_RANGES.iter().fold(
+        SelectContent::new().align_item_with_trigger(false),
+        |content, &(key, label, _)| content.item(SelectItem::new(key, label)),
+    );
+    Select::new(
+        "Date range",
+        SelectTrigger::new(SelectValue::new(AREA_RANGES[0].1)).surface(trigger),
+        choices,
     )
+    .value(range)
+}
+
+fn interactive_area() -> View {
+    let range = signal(Some(SharedString::from(AREA_RANGES[0].0)));
+    let series = [
+        ChartSeries::new("desktop", AREA_SERIES_LABELS[0], || series_color(0)),
+        ChartSeries::new("mobile", AREA_SERIES_LABELS[1], || series_color(1)),
+    ];
+    let desktop = || window().width.0 >= 640.0;
+    Card::new()
+        .spacing(0.0)
+        .content(CardContent::new(
+            view()
+                .p(px(1.0))
+                .font_family("Foundation Preview 11")
+                .child(
+                    view()
+                        .h(px(85.0))
+                        .px(px(24.0))
+                        .pt(px(22.0))
+                        .flex_row()
+                        .items_start()
+                        .justify_between()
+                        .border_b(px(1.0))
+                        .border_color(|| theme().border)
+                        .child(
+                            view()
+                                .gap_1()
+                                .child(
+                                    text("Area Chart - Interactive")
+                                        .role(AccessibilityRole::Header)
+                                        .text_base()
+                                        .line_height(px(16.0))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    text("Showing total visitors for the last 3 months")
+                                        .text_sm()
+                                        .line_height(px(20.0))
+                                        .text_color(|| theme().muted_foreground),
+                                ),
+                        )
+                        .child(when(desktop, move || {
+                            view()
+                                .w(px(160.0))
+                                .flex_shrink_0()
+                                .child(area_range_select(range))
+                        })),
+                )
+                .child(
+                    view()
+                        .px(px(8.0))
+                        .pt(px(40.0))
+                        .pb(px(24.0))
+                        .style_when(desktop, |style| style.px(px(24.0)).pt(px(48.0)))
+                        .child(
+                            view()
+                                .h(px(250.0))
+                                .relative()
+                                .child(
+                                    view()
+                                        .size_full()
+                                        .px(px(5.0))
+                                        .pt(px(5.0))
+                                        .pb(px(63.0))
+                                        .child(dynamic({
+                                            let series = series.clone();
+                                            move || {
+                                                let count =
+                                                    selected_area_range(range.get().as_deref()).2;
+                                                date_range_chart(count, series.clone())
+                                            }
+                                        })),
+                                )
+                                .child(
+                                    view()
+                                        .absolute()
+                                        .w_full()
+                                        .bottom(px(0.0))
+                                        .child(ChartLegendContent::new(ChartConfig::new(series))),
+                                ),
+                        ),
+                ),
+        ))
+        .surface()
+        .rounded(px(14.0))
+}
+
+fn date_range_chart(count: usize, series: [ChartSeries; 2]) -> impl IntoElement {
+    let start = DAILY_VISITORS.len() - count;
+    let rows = DAILY_VISITORS
+        .iter()
+        .enumerate()
+        .skip(start)
+        .map(|(index, values)| {
+            let (month, day) = daily_month_day(index);
+            let label = SharedString::from(format!("{month} {day}"));
+            (
+                label.clone(),
+                label,
+                [f64::from(values[0]), f64::from(values[1]), 0.0],
+            )
+        })
+        .collect::<Vec<(SharedString, SharedString, [f64; 3])>>();
+    let marks = [1, 0].map(|index| {
+        area()
+            .curve(Curve::Natural)
+            .y0(Some(AreaY0::from(RowAccessor::from_fn(move |row| {
+                if index == 0 {
+                    f64::from(DAILY_VISITORS[start + row][1])
+                } else {
+                    0.0
+                }
+            }))))
+            .y1(RowAccessor::from_fn(move |row| {
+                let [desktop, mobile] = DAILY_VISITORS[start + row];
+                f64::from(if index == 0 { desktop + mobile } else { mobile })
+            }))
+            .stroke_color(move || series_color(index))
+            .stroke_width(px(1.0))
+            .background_style(move |style| {
+                let color = series_color(index);
+                style
+                    .bg_linear_to_b()
+                    .gradient_from(color.opacity(0.8))
+                    .gradient_to(color.opacity(0.1))
+            })
+            .into_element()
+    });
+    detailed_chart(
+        "Area Chart - Interactive",
+        rows,
+        series.to_vec(),
+        ChartShape {
+            bar: None,
+            horizontal: false,
+            axes: false,
+            row_labels: true,
+            axis_ticks: Some((move || area_range_ticks(count)).into_reactive()),
+            series_labels: &AREA_SERIES_LABELS,
+            bounds: [0.0, 1200.0],
+            indicator: ChartIndicator::Dot,
+            icons: false,
+            palette: None,
+        },
+        marks.into(),
+    )
+}
+
+fn area_range_ticks(count: usize) -> Option<Vec<f64>> {
+    let width = window().width.0;
+    let ticks: &[u32] = match (count, width >= 1360.0, (380.0..=420.0).contains(&width)) {
+        (91, true, _) => &[
+            1, 6, 11, 16, 21, 26, 31, 36, 41, 46, 52, 58, 63, 68, 73, 78, 83, 90,
+        ],
+        (31, true, _) => &[1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 30],
+        (8, true, _) => &[1, 2, 3, 4, 5, 6, 7],
+        (91, _, true) => &[7, 26, 46, 66, 90],
+        _ => {
+            return Some(
+                (0..count)
+                    .step_by(if width < 640.0 {
+                        count.div_ceil(5)
+                    } else {
+                        count.div_ceil(12)
+                    })
+                    .map(|index| index as f64)
+                    .collect(),
+            );
+        }
+    };
+    Some(ticks.iter().copied().map(f64::from).collect())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1327,6 +1518,8 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
                 horizontal: false,
                 axes: false,
                 row_labels: !browser_data,
+                axis_ticks: None,
+                series_labels: &[],
                 bounds: [0.0, if browser_data { 280.0 } else { 320.0 }],
                 indicator: ChartIndicator::Dot,
                 icons: false,
@@ -1475,11 +1668,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                 .iter()
                                 .enumerate()
                                 .map(|(index, points)| {
-                                    let (month, day) = match index {
-                                        0..30 => ("Apr", index + 1),
-                                        30..61 => ("May", index - 29),
-                                        _ => ("Jun", index - 60),
-                                    };
+                                    let (month, day) = daily_month_day(index);
                                     ChartRow::new(
                                         format!("{month} {day}, 2024"),
                                         points.map(f64::from),
@@ -1502,6 +1691,14 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         .surface()
         .rounded(px(14.0))
         .style_when(desktop, |style| style.min_h(px(424.0)))
+}
+
+fn daily_month_day(index: usize) -> (&'static str, usize) {
+    match index {
+        0..30 => ("Apr", index + 1),
+        30..61 => ("May", index - 29),
+        _ => ("Jun", index - 60),
+    }
 }
 
 fn daily_tick_values(bar_chart: bool) -> Option<Vec<f64>> {
