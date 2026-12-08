@@ -3787,9 +3787,16 @@ impl Finance<'_, '_> {
     pub(super) fn roller_shades(&self) -> View {
         let style = self.0;
         let position = self.1.shade_position;
+        let desktop = dashboard_desktop();
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
         let scale = style.scale;
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let inline_end = px(if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        });
         let tone = style.color(style.palette.muted_foreground);
         let muted = style.color(style.palette.muted);
         let primary = style.color(style.palette.primary);
@@ -3909,7 +3916,11 @@ impl Finance<'_, '_> {
                                             text(label)
                                                 .text_size(px(style.specimen.body_size * scale))
                                                 .line_height(px(20.0 * scale))
-                                                .font_weight(FontWeight::MEDIUM),
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .when(nova_default, |caption| caption.translate_y(px(-1.0)))
+                                                .when(nova_default && !desktop && index < 2, |caption| {
+                                                    caption.translate_x(inline_end)
+                                                }),
                                         )
                                 }),
                         ),

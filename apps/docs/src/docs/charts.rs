@@ -497,6 +497,7 @@ fn resolved_series_color(index: usize) -> Hsla {
 }
 
 struct ChartShape {
+    standard_bar: bool,
     horizontal: bool,
     continuous: bool,
     axes: bool,
@@ -532,7 +533,12 @@ fn detailed_chart(
     let categories = if shape.continuous {
         Scale::Point { reverse: false }
     } else {
-        Scale::Band(BandScale::default())
+        let mut bands = BandScale::default();
+        if shape.standard_bar {
+            bands.padding_inner = percentage(0.22);
+            bands.padding_outer = percentage(0.11);
+        }
+        Scale::Band(bands)
     };
     let (x_scale, y_scale) = if shape.horizontal {
         (linear, categories)
@@ -555,12 +561,16 @@ fn detailed_chart(
     );
     plot()
         .w_full()
-        .h(|| {
-            px(if window().width.0 >= 768.0 {
-                248.0
+        .style_with(move |style| {
+            if shape.standard_bar {
+                style.h_full()
             } else {
-                204.0
-            })
+                style.h(px(if window().width.0 >= 768.0 {
+                    248.0
+                } else {
+                    204.0
+                }))
+            }
         })
         .data(data)
         .x_scale(x_scale)
@@ -599,12 +609,14 @@ fn detailed_chart(
             )
         }))
         .when(!shape.horizontal, |plot| {
-            plot.child(
-                grid()
-                    .ticks(4)
-                    .stroke_width(px(1.0))
-                    .stroke_color(|| theme().border),
-            )
+            let lines = grid().ticks(4).stroke_width(px(1.0));
+            plot.child(if shape.standard_bar {
+                lines
+                    .y(vec![0.0, 80.0, 160.0, 240.0, 320.0])
+                    .stroke_color(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d)))
+            } else {
+                lines.stroke_color(|| theme().border)
+            })
         })
         .when(shape.row_labels, |plot| {
             plot.child(plot_axis().placement(axis).format(axis_labels).label_class(
@@ -812,6 +824,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             rows.to_vec(),
             series,
             ChartShape {
+                standard_bar: false,
                 horizontal: false,
                 continuous: false,
                 axes: example == AreaSpec::Axes,
@@ -932,35 +945,90 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         [-250.0, 250.0]
     } else if example == BarSpec::Stacked {
         [0.0, 520.0]
+    } else if example == BarSpec::Default {
+        [0.0, 320.0]
     } else {
         [0.0, 340.0]
     };
+    let chart = detailed_chart(
+        title,
+        rows,
+        series,
+        ChartShape {
+            standard_bar: example == BarSpec::Default,
+            horizontal,
+            continuous: false,
+            axes: false,
+            row_labels: !negative,
+            bounds,
+            indicator: if negative {
+                ChartIndicator::Hidden
+            } else {
+                ChartIndicator::Dot
+            },
+            icons: false,
+            palette,
+        },
+        marks,
+    );
+    if example == BarSpec::Default {
+        return standard_bar_card(title, chart);
+    }
     manifest_card(
         title,
         "January - June 2024",
         "Showing total visitors for the last 6 months",
-        detailed_chart(
-            title,
-            rows,
-            series,
-            ChartShape {
-                horizontal,
-                continuous: false,
-                axes: false,
-                row_labels: !negative,
-                bounds,
-                indicator: if negative {
-                    ChartIndicator::Hidden
-                } else {
-                    ChartIndicator::Dot
-                },
-                icons: false,
-                palette,
-            },
-            marks,
-        ),
+        chart,
         legend,
     )
+}
+
+fn standard_bar_card(title: &'static str, plot: impl IntoElement) -> View {
+    Card::new()
+        .spacing(0.0)
+        .content(CardContent::new(
+            view()
+                .p(px(25.0))
+                .gap(px(24.0))
+                .font_family("Foundation Preview 11")
+                .child(
+                    view()
+                        .gap_2()
+                        .child(
+                            text(title)
+                                .role(AccessibilityRole::Header)
+                                .text_base()
+                                .line_height(px(16.0))
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            text("January - June 2024")
+                                .text_sm()
+                                .line_height(px(20.0))
+                                .text_color(|| theme().muted_foreground),
+                        ),
+                )
+                .child(
+                    view().w_full().aspect_ratio(16.0 / 9.0).child(
+                        view()
+                            .size_full()
+                            .px(px(5.0))
+                            .pt(px(5.0))
+                            .pb(px(34.0))
+                            .child(plot),
+                    ),
+                )
+                .child(
+                    view().gap_2().child(trend_caption().h(px(14.0))).child(
+                        text("Showing total visitors for the last 6 months")
+                            .text_sm()
+                            .line_height(px(16.0))
+                            .text_color(|| theme().muted_foreground),
+                    ),
+                ),
+        ))
+        .surface()
+        .rounded(px(14.0))
 }
 
 fn cartesian(title: &'static str, kind: ChartKind, both: bool) -> ChartContainer {
@@ -1138,6 +1206,7 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
             rows,
             series,
             ChartShape {
+                standard_bar: false,
                 horizontal: false,
                 continuous: true,
                 axes: false,

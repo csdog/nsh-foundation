@@ -463,7 +463,10 @@ fn inline_with_prefix(runs: &'static Value, typography: Typography, prefix: Opti
                 .rounded(px(typography.size * 0.85 * 0.35))
                 .bg(|| theme().muted),
             "emphasis" => text(content).italic(),
-            "link" => text(content).underline(),
+            "link" => text(content)
+                .font_weight(FontWeight::MEDIUM)
+                .underline()
+                .text_decoration_color(AdaptiveColor::new(rgb(0xb2b2b2), rgb(0x515151))),
             _ => text(content),
         };
         line = line.child(span);
