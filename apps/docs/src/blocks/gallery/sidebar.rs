@@ -450,6 +450,8 @@ fn navigation(
     compact: bool,
 ) -> View {
     let workspace = layout == Layout::Workspace;
+    let floating = layout == Layout::Floating && !compact;
+    let width = layout.navigation_width(icons_only, compact);
     let panel = view()
         .role(AccessibilityRole::Navigation)
         .label(if workspace {
@@ -458,18 +460,23 @@ fn navigation(
             "Documentation sidebar"
         })
         .test_id("blocks-sidebar-navigation")
-        .w(px(if compact && layout.has_search() {
-            288.0
-        } else if icons_only {
-            48.0
-        } else {
-            256.0
-        }))
+        .w(px(if floating { width - 16.0 } else { width }))
         .h_full()
         .flex_shrink_0()
         .min_h(px(0.0))
-        .border_r(px(1.0))
-        .border_color(border())
+        .style_with(move |style| {
+            if floating {
+                style
+                    .border(px(1.0))
+                    .rounded(px(12.0))
+                    .shadow_sm()
+                    .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
+            } else if layout == Layout::Right {
+                style.border_l(px(1.0)).border_color(border())
+            } else {
+                style.border_r(px(1.0)).border_color(border())
+            }
+        })
         .bg(sidebar_fill())
         .when(compact, |panel| {
             panel.capture_keys(KeyCapture::keys(Keystroke::parse("escape", os())))
@@ -497,6 +504,27 @@ fn navigation(
                 ),
             )
             .child(view().p_2().child(account_menu(state, icons_only, compact)))
+    } else if matches!(layout, Layout::Floating | Layout::Right) {
+        let panel = panel
+            .child((layout == Layout::Floating).then(|| docs.header(layout, compact)))
+            .child(
+                scroll()
+                    .w_full()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .scrollbar(false)
+                    .child(documentation::table_of_contents(state, layout)),
+            );
+        if floating {
+            view()
+                .w(px(width))
+                .h_full()
+                .p_2()
+                .flex_shrink_0()
+                .child(panel)
+        } else {
+            panel
+        }
     } else if layout.has_search() {
         panel.child(docs.header(layout, compact)).child(
             scroll()
@@ -541,8 +569,10 @@ pub(super) enum Layout {
     Basic,
     Sections,
     Submenus,
+    Floating,
     CollapsibleSubmenus,
     Workspace,
+    Right,
 }
 
 impl Layout {
@@ -551,8 +581,10 @@ impl Layout {
             "sidebar-01" => Some(Self::Basic),
             "sidebar-02" => Some(Self::Sections),
             "sidebar-03" => Some(Self::Submenus),
+            "sidebar-04" => Some(Self::Floating),
             "sidebar-05" => Some(Self::CollapsibleSubmenus),
             "sidebar-07" => Some(Self::Workspace),
+            "sidebar-14" => Some(Self::Right),
             _ => None,
         }
     }
@@ -562,6 +594,18 @@ impl Layout {
             self,
             Self::Basic | Self::Sections | Self::CollapsibleSubmenus
         )
+    }
+
+    fn navigation_width(self, icons_only: bool, compact: bool) -> f32 {
+        if compact && (self.has_search() || matches!(self, Self::Floating | Self::Right)) {
+            288.0
+        } else if icons_only {
+            48.0
+        } else if self == Self::Floating {
+            304.0
+        } else {
+            256.0
+        }
     }
 }
 
@@ -577,6 +621,8 @@ pub(super) fn surface(
     let state = SidebarPreview::new();
     let docs = documentation::Documentation::new(layout);
     let workspace = layout == Layout::Workspace;
+    let right = layout == Layout::Right;
+    let inset = matches!(layout, Layout::Floating | Layout::Workspace);
     let compact = move || width() < 768.0;
     effect(move || {
         if !compact() {
@@ -586,10 +632,8 @@ pub(super) fn surface(
     let sheet_open = move || compact() && state.compact_open.get();
     let icons_only = move || workspace && !state.desktop_open.get();
     let desktop_tiles_height = move || {
-        let navigation_width = if icons_only() {
-            48.0
-        } else if state.desktop_open.get() {
-            256.0
+        let navigation_width = if icons_only() || state.desktop_open.get() {
+            layout.navigation_width(icons_only(), false)
         } else {
             0.0
         };
@@ -616,6 +660,26 @@ pub(super) fn surface(
         }
     };
 
+    let desktop_navigation = move || {
+        when(
+            move || !compact() && (workspace || state.desktop_open.get()),
+            move || dynamic(move || navigation(state, layout, docs, icons_only(), false)),
+        )
+    };
+    let toggle = move || {
+        nav_button()
+            .accessibility_label("Toggle sidebar")
+            .style_with(|style| style.size(px(28.0)).px_0().justify_center())
+            .child(mark(TOGGLE).when(right, |icon| icon.rotate(deg(180.0))))
+            .on_press(press)
+            .element_ref(&state.trigger)
+            .focusable(move || !sheet_open())
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(visible()),
+                ..Default::default()
+            })
+    };
+
     view()
         .test_id("blocks-native-sidebar")
         .relative()
@@ -625,10 +689,7 @@ pub(super) fn surface(
         .bg(background())
         .text_color(foreground())
         .font_family(GEIST)
-        .child(when(
-            move || !compact() && (workspace || state.desktop_open.get()),
-            move || dynamic(move || navigation(state, layout, docs, icons_only(), false)),
-        ))
+        .child((!right).then(desktop_navigation))
         .child(
             view()
                 .flex_1()
@@ -650,23 +711,12 @@ pub(super) fn surface(
                         .items_center()
                         .gap_2()
                         .px_3()
-                        .when(!workspace, |style| {
+                        .when(right, |style| style.pl_4())
+                        .when(!inset, |style| {
                             style.border_b(px(1.0)).border_color(border())
                         })
-                        .child(
-                            nav_button()
-                                .accessibility_label("Toggle sidebar")
-                                .style_with(|style| style.size(px(28.0)).px_0().justify_center())
-                                .child(mark(TOGGLE))
-                                .on_press(press)
-                                .element_ref(&state.trigger)
-                                .focusable(move || !sheet_open())
-                                .accessibility_state(move || AccessibilityState {
-                                    expanded: Some(visible()),
-                                    ..Default::default()
-                                }),
-                        )
-                        .child(view().w(px(1.0)).h(px(16.0)).mr_2().bg(border()))
+                        .child((!right).then(toggle))
+                        .child((!right).then(|| view().w(px(1.0)).h(px(16.0)).mr_2().bg(border())))
                         .child(when(
                             move || !compact(),
                             move || {
@@ -674,6 +724,7 @@ pub(super) fn surface(
                                     .flex_row()
                                     .items_center()
                                     .gap_2()
+                                    .when(right, |row| row.gap(px(10.0)))
                                     .min_w(px(0.0))
                                     .child(
                                         text_line(move || state.parent.get()).text_color(muted()),
@@ -684,7 +735,9 @@ pub(super) fn surface(
                         .child(
                             text_line(move || state.current.get())
                                 .test_id("blocks-sidebar-current-page"),
-                        ),
+                        )
+                        .child(right.then(|| view().flex_1()))
+                        .child(right.then(toggle)),
                 )
                 .child(scroll().w_full().flex_1().min_h(px(0.0)).child(
                     if layout == Layout::Sections {
@@ -704,12 +757,14 @@ pub(super) fn surface(
                             .gap_4()
                             .px_4()
                             .pb_4()
-                            .when(!workspace, |content| content.pt_4())
+                            .when(!inset, |content| content.pt_4())
                             .min_h(move || {
                                 px(if compact() {
                                     (width() - 32.0).max(0.0) * 27.0 / 16.0
-                                        + if workspace { 908.0 } else { 924.0 }
-                                } else if layout.has_search() {
+                                        + if inset { 908.0 } else { 924.0 }
+                                } else if layout.has_search()
+                                    || matches!(layout, Layout::Floating | Layout::Right)
+                                {
                                     (height() - 64.0).max(0.0)
                                 } else if icons_only() {
                                     880.0
@@ -748,11 +803,13 @@ pub(super) fn surface(
                     },
                 )),
         )
+        .child(right.then(desktop_navigation))
         .child(when(sheet_open, move || {
             view()
                 .absolute()
                 .inset_0()
                 .flex_row()
+                .when(right, |overlay| overlay.flex_row_reverse())
                 .child(navigation(state, layout, docs, false, true))
                 .child(
                     view()

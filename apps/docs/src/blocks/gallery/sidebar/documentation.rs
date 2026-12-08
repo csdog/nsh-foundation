@@ -1,4 +1,8 @@
-use components::{dropdown_menu::DropdownMenuTrigger, input::input};
+use components::{
+    dropdown_menu::DropdownMenuTrigger,
+    input::input,
+    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
+};
 
 use super::{
     CHEVRON, CHEVRON_DOWN, CHEVRONS, DOCS, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -31,7 +35,7 @@ impl Documentation {
     }
 
     pub(super) fn header(self, layout: Layout, compact: bool) -> View {
-        let switchable = layout != Layout::CollapsibleSubmenus;
+        let switchable = matches!(layout, Layout::Basic | Layout::Sections);
         let version = move || {
             if switchable {
                 VERSIONS[self.version.get()]
@@ -58,73 +62,99 @@ impl Documentation {
                     .font_weight(FontWeight::MEDIUM),
             )
             .child(text_line(version).line_height(px(14.0)));
-        let version_control = if switchable {
-            DropdownMenu::new(
-                DropdownMenuTrigger::render(
-                    nav_button()
-                        .accessibility_label("Switch documentation version")
-                        .style_with(|style| style.h(px(48.0)).rounded(px(8.0)))
-                        .child(logo)
-                        .child(title)
-                        .child(mark(CHEVRONS))
-                        .surface(),
-                ),
-                DropdownMenuContent::new()
-                    .width(if compact { 272 } else { 239 })
-                    .children(
-                        VERSIONS
-                            .into_iter()
-                            .enumerate()
-                            .map(move |(index, version)| {
-                                DropdownMenuItem::new(version)
-                                    .radio(move || self.version.get() == index)
-                                    .on_select(move || self.version.set(index))
+        let version_control =
+            if switchable {
+                const LABEL: &str = "Switch documentation version";
+                let trigger = nav_button()
+                    .accessibility_label(LABEL)
+                    .style_with(|style| style.h(px(48.0)).rounded(px(8.0)))
+                    .child(logo)
+                    .child(title)
+                    .child(mark(CHEVRONS))
+                    .surface();
+                if is_desktop() {
+                    DropdownMenu::new(
+                        DropdownMenuTrigger::render(trigger),
+                        DropdownMenuContent::new()
+                            .width(if compact { 272 } else { 239 })
+                            .children(VERSIONS.into_iter().enumerate().map(
+                                move |(index, version)| {
+                                    DropdownMenuItem::new(version)
+                                        .radio(move || self.version.get() == index)
+                                        .on_select(move || self.version.set(index))
+                                },
+                            )),
+                    )
+                    .into_element()
+                } else {
+                    // The touch Select keeps its trigger anchor when presenting a bottom sheet.
+                    let content = VERSIONS
+                        .into_iter()
+                        .fold(SelectContent::new(), |content, version| {
+                            content.item(SelectItem::new(version, version))
+                        });
+                    Select::new(
+                        LABEL,
+                        SelectTrigger::new(SelectValue::new("Version")).surface(trigger),
+                        content,
+                    )
+                    .default_value(VERSIONS[self.version.get_untracked()])
+                    .on_change(move |version| {
+                        if let Some(index) = VERSIONS
+                            .iter()
+                            .position(|candidate| version.as_deref() == Some(*candidate))
+                        {
+                            self.version.set(index);
+                        }
+                    })
+                    .into_element()
+                }
+            } else {
+                view()
+                    .h(px(48.0))
+                    .px_2()
+                    .gap_2()
+                    .flex_row()
+                    .items_center()
+                    .child(logo)
+                    .child(title)
+                    .into_element()
+            };
+        view()
+            .p_2()
+            .gap_2()
+            .child(version_control)
+            .child(layout.has_search().then(|| {
+                view()
+                    .relative()
+                    .mx_2()
+                    .child(
+                        input()
+                            .label("Search")
+                            .placeholder("Search the docs...")
+                            .style_with(|style| {
+                                style
+                                    .h(px(32.0))
+                                    .rounded(px(8.0))
+                                    .pl(px(32.0))
+                                    .text_sm()
+                                    .font_family(GEIST)
+                                    .text_color(foreground())
+                                    .placeholder_color(muted())
+                                    .border_color(border())
+                                    .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x212121)))
                             }),
-                    ),
-            )
-            .into_element()
-        } else {
-            view()
-                .h(px(48.0))
-                .px_2()
-                .gap_2()
-                .flex_row()
-                .items_center()
-                .child(logo)
-                .child(title)
-                .into_element()
-        };
-        view().p_2().gap_2().child(version_control).child(
-            view()
-                .relative()
-                .mx_2()
-                .child(
-                    input()
-                        .label("Search")
-                        .placeholder("Search the docs...")
-                        .style_with(|style| {
-                            style
-                                .h(px(32.0))
-                                .rounded(px(8.0))
-                                .pl(px(32.0))
-                                .text_sm()
-                                .font_family(GEIST)
-                                .text_color(foreground())
-                                .placeholder_color(muted())
-                                .border_color(border())
-                                .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x212121)))
-                        }),
-                )
-                .child(
-                    view()
-                        .absolute()
-                        .left(px(8.0))
-                        .top(px(8.0))
-                        .text_color(muted())
-                        .pointer_events(nsh_core::PointerEvents::None)
-                        .child(mark(SEARCH)),
-                ),
-        )
+                    )
+                    .child(
+                        view()
+                            .absolute()
+                            .left(px(8.0))
+                            .top(px(8.0))
+                            .text_color(muted())
+                            .pointer_events(nsh_core::PointerEvents::None)
+                            .child(mark(SEARCH)),
+                    )
+            }))
     }
 
     pub(super) fn sections(self, state: SidebarPreview, layout: Layout) -> View {
@@ -181,6 +211,39 @@ impl Documentation {
                 },
             ))
     }
+}
+
+pub(super) fn table_of_contents(state: SidebarPreview, layout: Layout) -> View {
+    let floating = layout == Layout::Floating;
+    view()
+        .p_2()
+        .child((!floating).then(|| group_label("Table of Contents")))
+        .child(
+            view()
+                .gap(px(if floating { 8.0 } else { 4.0 }))
+                .children(DOCS.iter().map(move |&(title, pages)| {
+                    let list = if floating {
+                        view().mr(px(14.0)).px(px(6.0)).py(px(2.0)).gap_1()
+                    } else {
+                        sublist().mr(px(14.0))
+                    };
+                    view()
+                        .child(
+                            nav_button()
+                                .accessibility_label(title)
+                                .style_with(|style| style.rounded(px(8.0)))
+                                .child(text_line(title).font_weight(FontWeight::MEDIUM))
+                                .on_press(move || state.select(title, title)),
+                        )
+                        .child(
+                            list.children(
+                                pages
+                                    .iter()
+                                    .map(move |&page| page_link(state, title, page, true)),
+                            ),
+                        )
+                })),
+        )
 }
 
 fn page_link(
