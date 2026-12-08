@@ -7,7 +7,11 @@ use nsh_testing::Headless;
 
 #[test]
 fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
-    for (id, provider) in [("signup-01", "Google"), ("signup-02", "GitHub")] {
+    for (id, provider) in [
+        ("signup-01", "Google"),
+        ("signup-02", "GitHub"),
+        ("signup-04", "Meta"),
+    ] {
         let address = format!("https://foundation.test/blocks/signup?preview={id}");
         let mut config = EngineConfig::new(Root::of::<App>());
         config.viewport = Size::new(px(390.0), px(844.0));
@@ -16,7 +20,9 @@ fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
         app.wait_for("id:blocks-auth-fixture").unwrap();
         assert_eq!(app.screen().count("id:blocks-gallery"), Ok(0));
 
-        app.type_text("label:Full Name", "Preview Name").unwrap();
+        if id != "signup-04" {
+            app.type_text("label:Full Name", "Preview Name").unwrap();
+        }
         app.type_text("label:Email", "preview@example.test")
             .unwrap();
         app.type_text("label:Password", "example only").unwrap();

@@ -856,7 +856,7 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
     if let Some(example) = auth_card::AuthExample::from_id(block.id) {
         example.preview(move || preview_width(size)).h_full()
     } else if block.id.starts_with("login-") || block.id.starts_with("signup-") {
-        auth_preview(block, size)
+        auth_preview(block)
     } else if block.id == "dashboard-01" {
         dashboard::preview(size)
     } else if matches!(block.id, "sidebar-03" | "sidebar-07") {
@@ -878,10 +878,9 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
     }
 }
 
-fn auth_preview(block: Block, size: Signal<Option<f32>>) -> View {
+fn auth_preview(block: Block) -> View {
     let signup = block.id.starts_with("signup-");
     let only_email = block.id == "login-05";
-    let split = block.id.ends_with("-04");
     let muted_backdrop = block.id.ends_with("-03");
     let email = signal(String::new());
     let name = signal(String::new());
@@ -969,18 +968,6 @@ fn auth_preview(block: Block, size: Signal<Option<f32>>) -> View {
             background()
         })
         .child(view().flex_1().items_center().justify_center().child(form))
-        .child(when(
-            move || split && preview_width(size) >= 768.0,
-            || {
-                view()
-                    .flex_1()
-                    .h_full()
-                    .items_center()
-                    .justify_center()
-                    .bg(secondary())
-                    .child(text("◯").text_size(px(48.0)).text_color(muted()))
-            },
-        ))
 }
 
 fn auth_input(

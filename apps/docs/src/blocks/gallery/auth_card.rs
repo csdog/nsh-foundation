@@ -9,6 +9,8 @@ pub(super) enum AuthExample {
     SignupCard,
     LoginSplit,
     SignupSplit,
+    LoginCovered,
+    SignupCovered,
 }
 
 impl AuthExample {
@@ -18,16 +20,54 @@ impl AuthExample {
             "signup-01" => Some(Self::SignupCard),
             "login-02" => Some(Self::LoginSplit),
             "signup-02" => Some(Self::SignupSplit),
+            "login-04" => Some(Self::LoginCovered),
+            "signup-04" => Some(Self::SignupCovered),
             _ => None,
         }
     }
 
     pub(super) fn preview(self, width: impl Fn() -> f32 + Copy + 'static) -> View {
-        let signup = matches!(self, Self::SignupCard | Self::SignupSplit);
         let split = matches!(self, Self::LoginSplit | Self::SignupSplit);
         let mobile = move || width() < 768.0;
         let padding = move || px(if mobile() { 24.0 } else { 40.0 });
-        let form = form(signup, split, mobile);
+        let status = signal("");
+        let form = form(self, mobile, status);
+        if matches!(self, Self::LoginCovered | Self::SignupCovered) {
+            return view()
+                .w_full()
+                .items_center()
+                .justify_center()
+                .p(padding)
+                .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
+                .font_family(GEIST)
+                .text_color(foreground())
+                .child(
+                    view()
+                        .w_full()
+                        .max_w(move || px(if mobile() { 384.0 } else { 896.0 }))
+                        .gap(px(24.0))
+                        .child(
+                            view()
+                                .flex_row()
+                                .style_with(card_surface)
+                                .overflow_hidden()
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .p(move || px(if mobile() { 24.0 } else { 32.0 }))
+                                        .child(form),
+                                )
+                                .child(when(
+                                    move || !mobile(),
+                                    move || {
+                                        cover(move || ((width() - 80.0).min(896.0) - 2.0) / 2.0)
+                                    },
+                                )),
+                        )
+                        .child(terms(status)),
+                );
+        }
         if !split {
             return view()
                 .w_full()
@@ -60,26 +100,45 @@ impl AuthExample {
             )
             .child(when(
                 move || width() >= 1024.0,
-                move || {
-                    view()
-                        .test_id("blocks-auth-cover")
-                        .w(move || px(width() / 2.0))
-                        .flex_shrink_0()
-                        .relative()
-                        .overflow_hidden()
-                        .child(
-                            image(asset!("blocks/auth-cover.png"))
-                                .absolute()
-                                .inset_0()
-                                .w_full()
-                                .h_full()
-                                .object_fit(ResizeMode::Cover)
-                                .style_when(dark, |style| style.brightness(0.2).grayscale(1.0))
-                                .accessibility_elements_hidden(true),
-                        )
-                },
+                move || cover(move || width() / 2.0),
             ))
     }
+}
+
+fn cover(width: impl Fn() -> f32 + 'static) -> View {
+    view()
+        .test_id("blocks-auth-cover")
+        .w(move || px(width()))
+        .flex_shrink_0()
+        .relative()
+        .overflow_hidden()
+        .child(
+            image(asset!("blocks/auth-cover.png"))
+                .absolute()
+                .inset_0()
+                .w_full()
+                .h_full()
+                .object_fit(ResizeMode::Cover)
+                .style_when(dark, |style| style.brightness(0.2).grayscale(1.0))
+                .accessibility_elements_hidden(true),
+        )
+}
+
+fn terms(status: Signal<&'static str>) -> View {
+    let message = "Terms and privacy links are unavailable in this preview.";
+    view()
+        .flex_row()
+        .flex_wrap()
+        .justify_center()
+        .items_center()
+        .gap_1()
+        .px(px(24.0))
+        .text_color(muted())
+        .child(hint("By clicking continue, you agree to our"))
+        .child(local_action("Terms of Service", true, message, status))
+        .child(hint("and"))
+        .child(local_action("Privacy Policy", true, message, status))
+        .child(hint(".").ml(px(-4.0)))
 }
 
 fn brand() -> View {
@@ -128,11 +187,15 @@ fn github_mark() -> CanvasView {
 }
 
 fn card_style(style: StyleRefinement) -> StyleRefinement {
-    style
+    card_surface(style)
         .w_full()
         .max_w(px(384.0))
         .p(px(24.0))
         .gap(px(24.0))
+}
+
+fn card_surface(style: StyleRefinement) -> StyleRefinement {
+    style
         .rounded(px(14.0))
         .border(px(1.0))
         .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
@@ -179,12 +242,20 @@ fn local_action(
         )
 }
 
-fn form(signup: bool, split: bool, mobile: impl Fn() -> bool + Copy + 'static) -> View {
+fn form(
+    example: AuthExample,
+    mobile: impl Fn() -> bool + Copy + 'static,
+    status: Signal<&'static str>,
+) -> View {
+    use AuthExample::*;
+    let signup = matches!(example, SignupCard | SignupSplit | SignupCovered);
+    let covered = matches!(example, LoginCovered | SignupCovered);
+    let split = matches!(example, LoginSplit | SignupSplit);
+    let has_name = signup && !covered;
     let email = signal(String::new());
     let name = signal(String::new());
     let password = signal(String::new());
     let confirm = signal(String::new());
-    let status = signal("");
     let submit = move || {
         let valid_email = email.with(|value| {
             value.trim().split_once('@').is_some_and(|(local, domain)| {
@@ -193,7 +264,7 @@ fn form(signup: bool, split: bool, mobile: impl Fn() -> bool + Copy + 'static) -
         });
         let message = if !valid_email || password.with(|value| value.is_empty()) {
             "Enter an email and password."
-        } else if signup && name.with(|value| value.trim().is_empty()) {
+        } else if has_name && name.with(|value| value.trim().is_empty()) {
             "Enter your full name."
         } else if signup && password.with(|value| value.chars().count() < 8) {
             "Use at least 8 characters for the password."
@@ -251,16 +322,21 @@ fn form(signup: bool, split: bool, mobile: impl Fn() -> bool + Copy + 'static) -
                     }),
             )
     };
-    let (title, description) = match (signup, split) {
-        (true, true) => (
+    let (title, description) = match example {
+        LoginCovered => ("Welcome back", "Login to your Acme Inc account"),
+        SignupCovered => (
+            "Create your account",
+            "Enter your email below to create your account",
+        ),
+        SignupSplit => (
             "Create your account",
             "Fill in the form below to create your account",
         ),
-        (true, false) => (
+        SignupCard => (
             "Create an account",
             "Enter your information below to create your account",
         ),
-        (false, _) => (
+        _ => (
             "Login to your account",
             "Enter your email below to login to your account",
         ),
@@ -296,15 +372,61 @@ fn form(signup: bool, split: bool, mobile: impl Fn() -> bool + Copy + 'static) -
             "This preview does not connect to Google."
         })
     });
+    let provider_controls = if covered {
+        let providers = [
+            (
+                "Apple",
+                "Login with Apple",
+                "Sign up with Apple",
+                APPLE_MARK,
+            ),
+            (
+                "Google",
+                "Login with Google",
+                "Sign up with Google",
+                GOOGLE_MARK,
+            ),
+            ("Meta", "Login with Meta", "Sign up with Meta", META_MARK),
+        ];
+        view().flex_row().gap_4().children(providers.map(
+            |(provider, login, signup_label, path)| {
+                super::empty_button()
+                    .accessibility_label(if signup { signup_label } else { login })
+                    .variant(ButtonVariant::Outline)
+                    .radius(8.0)
+                    .child(
+                        canvas(
+                            Painter::new()
+                                .scale(16.0 / 24.0, 16.0 / 24.0)
+                                .fill_style_from_view(SvgPaint::CurrentColor)
+                                .fill_svg(path),
+                        )
+                        .size(px(16.0))
+                        .accessibility_elements_hidden(true),
+                    )
+                    .style_with(|style| control_style(style).flex_1().text_color(foreground()))
+                    .on_press(move || {
+                        status.set(match provider {
+                            "Apple" => "This preview does not connect to Apple.",
+                            "Google" => "This preview does not connect to Google.",
+                            _ => "This preview does not connect to Meta.",
+                        })
+                    })
+            },
+        ))
+    } else {
+        view().child(provider_button)
+    };
+    let centered = split || covered;
 
     let header = view()
         .gap(px(if split { 4.0 } else { 8.0 }))
-        .when(split, |view| view.items_center())
+        .when(centered, |view| view.items_center())
         .child(
             text(title)
-                .text_size(px(if split { 24.0 } else { 16.0 }))
-                .line_height(px(if split { 32.0 } else { 16.0 }))
-                .font_weight(if split {
+                .text_size(px(if centered { 24.0 } else { 16.0 }))
+                .line_height(px(if centered { 32.0 } else { 16.0 }))
+                .font_weight(if centered {
                     FontWeight::BOLD
                 } else {
                     FontWeight::SEMIBOLD
@@ -312,8 +434,9 @@ fn form(signup: bool, split: bool, mobile: impl Fn() -> bool + Copy + 'static) -
         )
         .child(
             hint(description)
-                .line_height(px(20.0))
-                .when(split, |text| text.text_center()),
+                .text_size(px(if example == LoginCovered { 16.0 } else { 14.0 }))
+                .line_height(px(if example == LoginCovered { 24.0 } else { 20.0 }))
+                .when(centered, |text| text.text_center()),
         );
 
     let separator = || {
@@ -330,8 +453,8 @@ fn form(signup: bool, split: bool, mobile: impl Fn() -> bool + Copy + 'static) -
     };
 
     let provider_actions = view()
-        .gap_3()
-        .child(provider_button)
+        .gap(px(if covered { 28.0 } else { 12.0 }))
+        .child(provider_controls)
         .child(
             view()
                 .flex_row()
@@ -362,23 +485,47 @@ fn form(signup: bool, split: bool, mobile: impl Fn() -> bool + Copy + 'static) -
 
     let fields = view()
         .gap(px(28.0))
-        .child(signup.then(|| field("Full Name", "John Doe", name, false)))
+        .child(has_name.then(|| field("Full Name", "John Doe", name, false)))
         .child(
             field("Email", "m@example.com", email, false).child(signup.then(|| {
                 hint(
                     "We'll use this to contact you. We will not share your email with anyone else.",
                 )
             })),
+        );
+    let fields = if signup && covered {
+        fields.child(
+            view()
+                .gap_3()
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_4()
+                        .child(
+                            field("Password", "", password, true)
+                                .flex_1()
+                                .min_w(px(0.0)),
+                        )
+                        .child(
+                            field("Confirm Password", "", confirm, true)
+                                .flex_1()
+                                .min_w(px(0.0)),
+                        ),
+                )
+                .child(hint("Must be at least 8 characters long.")),
         )
-        .child(
-            field("Password", "", password, true)
-                .child(signup.then(|| hint("Must be at least 8 characters long."))),
-        )
-        .child(signup.then(|| {
-            field("Confirm Password", "", confirm, true)
-                .child(hint("Please confirm your password."))
-        }));
-    let fields = if split {
+    } else {
+        fields
+            .child(
+                field("Password", "", password, true)
+                    .child(signup.then(|| hint("Must be at least 8 characters long."))),
+            )
+            .child(signup.then(|| {
+                field("Confirm Password", "", confirm, true)
+                    .child(hint("Please confirm your password."))
+            }))
+    };
+    let fields = if centered {
         fields
             .child(submit_button)
             .child(separator())
@@ -390,7 +537,42 @@ fn form(signup: bool, split: bool, mobile: impl Fn() -> bool + Copy + 'static) -
     view()
         .test_id("blocks-auth-card")
         .when(split, |form| form.w_full().max_w(px(320.0)).gap(px(28.0)))
-        .when(!split, |form| form.style_with(card_style))
+        .when(covered, |form| form.w_full().gap(px(28.0)))
+        .when(!centered, |form| form.style_with(card_style))
         .child(header)
         .child(fields)
 }
+
+// Provider marks from the upstream Blocks registry.
+const APPLE_MARK: &str = concat!(
+    "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 ",
+    "1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 ",
+    "3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 ",
+    "1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 ",
+    "2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 ",
+    "1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 ",
+    "2.715-.688 3.559-1.701",
+);
+const GOOGLE_MARK: &str = concat!(
+    "M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 ",
+    "0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 ",
+    "16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 ",
+    "2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z",
+);
+const META_MARK: &str = concat!(
+    "M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 ",
+    "1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 ",
+    "0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 ",
+    "2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 ",
+    "1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 ",
+    ".81-.973c.542-.939.861-2.127.861-3.745 ",
+    "0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 ",
+    "1.308-.652.57-1.257 1.29-1.82 ",
+    "2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 ",
+    "2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 ",
+    "0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 ",
+    "0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 ",
+    "2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 ",
+    "4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046",
+    " 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z",
+);
