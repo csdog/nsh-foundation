@@ -970,6 +970,24 @@ fn export_tab(label: &'static str, is_prompt: bool, prompt: Signal<bool>) -> Vie
         })
 }
 
+fn export_step(label: &'static str) -> Text {
+    text(label)
+        .text_sm()
+        .line_height(px(20.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
+}
+
+fn export_prose(before: &'static str, code: &'static str, after: &'static str) -> Text {
+    text("")
+        .text_sm()
+        .line_height(px(22.75))
+        .text_color(|| theme().muted_foreground)
+        .child(text(before))
+        .child(text(code).font_family(MONO_FONT))
+        .child(text(after))
+}
+
 fn export_body(
     settings: Settings,
     scene: Signal<usize>,
@@ -1053,26 +1071,24 @@ fn export_body(
                     .child(copy_export("Copy Prompt", move || instructions.clone()));
             }
             view().p_6().gap(px(24.0))
-                .child(view().gap(px(12.0))
-                    .child(text("1. Create typeset.css").text_sm().font_weight(FontWeight::SEMIBOLD))
-                    .child(text("Copy the stylesheet into a typeset.css file next to your main CSS file, then import it:")
-                        .text_sm().text_color(|| theme().muted_foreground))
+                .child(view().gap(px(10.0))
+                    .child(export_step("1. Create typeset.css"))
+                    .child(export_prose("Copy the stylesheet into a ", "typeset.css", " file next to your main CSS file, then import it:"))
                     .child(copy_export("Copy typeset.css", || TYPESET_CSS.to_owned()))
                     .child(snippet(imports_line, MONO_FONT)))
-                .child(view().gap(px(12.0))
-                    .child(text("2. Add the fonts").text_sm().font_weight(FontWeight::SEMIBOLD))
-                    .child(next.then(|| text("Load the fonts with next/font in your root layout:")
-                        .text_sm().text_color(|| theme().muted_foreground)))
+                .child(view().gap(px(10.0))
+                    .child(export_step("2. Add the fonts"))
+                    .child(next.then(|| export_prose("Load the fonts with ", "next/font", " in your root layout:")))
                     .child(snippet(setup, MONO_FONT))
-                    .child((!next).then(|| view().gap(px(12.0))
+                    .child((!next).then(|| view().gap(px(10.0))
                         .child(text("Then import them in your CSS file:").text_sm()
                             .text_color(|| theme().muted_foreground))
                         .child(snippet(imports, MONO_FONT)))))
-                .child(view().gap(px(12.0))
-                    .child(text("3. Create your custom typeset").text_sm().font_weight(FontWeight::SEMIBOLD))
+                .child(view().gap(px(10.0))
+                    .child(export_step("3. Create your custom typeset"))
                     .child(snippet(format!("/* globals.css */\n{imports_line}\n\n{stylesheet}"), MONO_FONT)))
-                .child(view().gap(px(12.0))
-                    .child(text("4. Wrap your content").text_sm().font_weight(FontWeight::SEMIBOLD))
+                .child(view().gap(px(10.0))
+                    .child(export_step("4. Wrap your content"))
                     .child(snippet(wrapper, MONO_FONT)))
         }))
 }

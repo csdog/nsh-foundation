@@ -7,7 +7,8 @@ use components::{
 };
 
 use nsh_core::{
-    AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment,
+    AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint,
+    canvas::{LineCap, LineJoin},
     element::{ClipboardWrite, ImageSrc, StyleRefinement, set_clipboard},
     prelude::*,
 };
@@ -562,6 +563,19 @@ fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View
         })
 }
 
+fn toolbar_icon(path: &'static str) -> CanvasView {
+    canvas(
+        Painter::new()
+            .scale(16.0 / 24.0, 16.0 / 24.0)
+            .stroke_style_from_view(SvgPaint::CurrentColor)
+            .line_width(2.0)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .stroke_svg(path),
+    )
+    .size(px(16.0))
+}
+
 fn example_card(block: Block) -> View {
     let show_code = signal(false);
     let copied = signal(false);
@@ -637,22 +651,35 @@ fn example_card(block: Block) -> View {
             || !narrow(),
             move || {
                 let install = install.clone();
-                let mut tools = view().flex_row().gap_1().items_center();
-                for (label, width) in [
-                    ("Desktop", None),
-                    ("Tablet", Some(768.0)),
-                    ("Phone", Some(390.0)),
+                let mut devices = view()
+                    .test_id("blocks-preview-widths")
+                    .flex_row()
+                    .items_center()
+                    .p(px(1.0))
+                    .border(px(1.0))
+                    .border_color(border())
+                    .rounded(px(8.0));
+                for (label, width, path) in [
+                    ("Desktop", None, "M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M8 21h8 M12 17v4"),
+                    ("Tablet", Some(768.0), "M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M12 18h.01"),
+                    ("Phone", Some(390.0), "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M12 18h.01"),
                 ] {
-                    tools = tools.child(
-                        button(label, ButtonVariant::Ghost)
-                            .size(ButtonSize::ExtraSmall)
+                    let selected = move || size.get() == width;
+                    devices = devices.child(
+                        empty_button()
+                            .accessibility_label(label)
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::IconExtraSmall)
+                            .radius(6.0)
+                            .icon_start(toolbar_icon(path))
+                            .style_with(move |style| {
+                                style.w(px(28.0)).h(px(28.0)).text_color(foreground()).bg(move || {
+                                    if selected() { secondary() } else { AdaptiveColor::TRANSPARENT }
+                                })
+                            })
                             .on_press(move || size.set(width))
                             .accessibility_state(move || AccessibilityState {
-                                pressed: Some(if size.get() == width {
-                                    Checked::True
-                                } else {
-                                    Checked::False
-                                }),
+                                pressed: Some(if selected() { Checked::True } else { Checked::False }),
                                 ..Default::default()
                             }),
                     );
@@ -699,7 +726,12 @@ fn example_card(block: Block) -> View {
                                     ),
                             )
                             .child(
-                                tools
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(devices)
+                                    .child(view().w(px(1.0)).h(px(16.0)).flex_shrink_0().bg(border()))
                                     .child(
                                         Button::new(move || {
                                             SharedString::from(if copied.get() {
@@ -709,7 +741,9 @@ fn example_card(block: Block) -> View {
                                             })
                                         })
                                         .variant(ButtonVariant::Outline)
-                                        .size(ButtonSize::ExtraSmall)
+                                        .radius(8.0)
+                                        .icon_start(toolbar_icon("M4 17l6-6-6-6 M12 19h8"))
+                                        .style_with(|style| style.h(px(32.0)).px(px(10.0)).font_family(GEIST).border_color(border()))
                                         .on_press(
                                             move || {
                                                 let copy = set_clipboard(format!(
@@ -723,9 +757,11 @@ fn example_card(block: Block) -> View {
                                             },
                                         ),
                                     )
+                                    .child(view().w(px(1.0)).h(px(16.0)).flex_shrink_0().bg(border()))
                                     .child(
                                         button("Open preview", ButtonVariant::Default)
-                                            .size(ButtonSize::ExtraSmall)
+                                            .radius(8.0)
+                                            .style_with(|style| style.h(px(30.0)).px(px(9.0)).font_family(GEIST))
                                             .href(block.upstream),
                                     ),
                             ),

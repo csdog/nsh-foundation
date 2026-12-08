@@ -21,6 +21,8 @@ use nsh_core::{
     AccessibilityCurrent, AccessibilityState, Checked, RevealOptions, ScrollAlignment, SvgPaint,
     canvas::{LineCap, LineJoin},
     element::{RowAccessor, RowText, Rows},
+    keyboard::KeyCapture,
+    keymap::Keystroke,
     prelude::*,
 };
 
@@ -517,18 +519,38 @@ fn detailed_chart<L: Into<SharedString>>(
     shape: ChartShape,
     marks: Vec<AnyElement>,
 ) -> impl IntoElement {
+    let rows = rows
+        .into_iter()
+        .map(|(label, tick, values)| (label.into(), tick.into(), values))
+        .collect();
+    detailed_chart_rows(
+        title,
+        Reactive::Static(std::rc::Rc::new(rows)),
+        series,
+        shape,
+        marks,
+    )
+}
+
+type ChartRows = std::rc::Rc<Vec<(SharedString, SharedString, [f64; 3])>>;
+
+fn detailed_chart_rows(
+    title: &'static str,
+    rows: Reactive<ChartRows>,
+    series: Vec<ChartSeries>,
+    shape: ChartShape,
+    marks: Vec<AnyElement>,
+) -> impl IntoElement {
+    let interactive_range = matches!(&rows, Reactive::Bound(_));
     let hovered = signal(None::<u32>);
-    let rows = std::rc::Rc::new(
-        rows.into_iter()
-            .map(|(label, tick, values)| (label.into(), tick.into(), values))
-            .collect::<Vec<_>>(),
-    );
+    let dismissed = signal(false);
     let accessibility_rows = rows.clone();
     let tick_rows = rows.clone();
     let tooltip_rows = rows.clone();
     let series_count = series.len();
     let axis_labels = TickFormat::from_fn(move |value, _| {
         tick_rows
+            .get()
             .get(value as usize)
             .map_or_else(SharedString::default, |row| row.1.clone())
     });
@@ -562,16 +584,17 @@ fn detailed_chart<L: Into<SharedString>>(
     } else {
         AxisPlacement::Bottom
     };
-    let data = Rows::from_columns(
-        rows.len(),
-        (0..series_count).map(|column| {
-            (
-                ["first", "second", "third"][column].into(),
-                rows.iter().map(|row| row.2[column]).collect(),
-            )
-        }),
-    );
-    plot()
+    let data = move || {
+        let rows = rows.get();
+        Rows::from_columns(
+            rows.len(),
+            ["first", "second", "third"]
+                .into_iter()
+                .enumerate()
+                .map(|(column, key)| (key.into(), rows.iter().map(|row| row.2[column]).collect())),
+        )
+    };
+    let plot = plot()
         .w_full()
         .h_full()
         .data(data)
@@ -579,7 +602,11 @@ fn detailed_chart<L: Into<SharedString>>(
         .y_scale(y_scale)
         .accessibility_label(title)
         .accessibility_value(move || {
-            let row = accessibility_rows.get(hovered.get()? as usize)?;
+            if dismissed.get() {
+                return None;
+            }
+            let rows = accessibility_rows.get();
+            let row = rows.get(hovered.get()? as usize)?;
             let values = row.2[..series_count]
                 .iter()
                 .enumerate()
@@ -597,12 +624,19 @@ fn detailed_chart<L: Into<SharedString>>(
                 ..Default::default()
             })
         })
-        .on_hover_change(move |index: &Option<u32>| hovered.set(*index))
+        .on_hover_change(move |index: &Option<u32>| {
+            hovered.set(*index);
+            dismissed.set(false);
+        })
         .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
         .tooltip_placement(TooltipPlacement::Pointer)
         .tooltip_offset(px(8.0))
         .tooltip_content(dynamic(move || {
-            let row = tooltip_rows.get(hovered.get()? as usize)?;
+            if dismissed.get() {
+                return None;
+            }
+            let rows = tooltip_rows.get();
+            let row = rows.get(hovered.get()? as usize)?;
             if shape.icons {
                 return Some(icon_tooltip(row.0.clone(), row.2));
             }
@@ -666,7 +700,37 @@ fn detailed_chart<L: Into<SharedString>>(
             Some(palette) => plot.color_scale(ColorScale::Ordinal(palette)),
             None => plot,
         })
-        .children(marks)
+        .children(marks);
+    if interactive_range {
+        // After a touch selection, the player can consume Escape on press
+        // without clearing the hovered point. The focused plot still sees
+        // the release, which can clear the tooltip and its announced value.
+        let escape = KeyCapture::keys(Keystroke::parse("escape", os()));
+        view()
+            .size_full()
+            .capture_keys(move || {
+                if hovered.get().is_some() && !dismissed.get() {
+                    escape.clone()
+                } else {
+                    KeyCapture::None
+                }
+            })
+            .on_key_up(move |event: &KeyEvent| {
+                if event.modifiers != Default::default() {
+                    return;
+                }
+                match event.key.as_ref() {
+                    "Escape" if hovered.get().is_some() => dismissed.set(true),
+                    "Home" | "End" | "ArrowLeft" | "ArrowRight" => dismissed.set(false),
+                    _ => {}
+                }
+            })
+            .on_mouse_move(move |_: &MouseEvent| dismissed.set(false))
+            .child(plot)
+            .into_element()
+    } else {
+        plot.into_element()
+    }
 }
 
 fn icon_tooltip(label: SharedString, values: [f64; 3]) -> View {
@@ -1287,14 +1351,7 @@ fn interactive_area() -> View {
                                         .px(px(5.0))
                                         .pt(px(5.0))
                                         .pb(px(63.0))
-                                        .child(dynamic({
-                                            let series = series.clone();
-                                            move || {
-                                                let count =
-                                                    selected_area_range(range.get().as_deref()).2;
-                                                date_range_chart(count, series.clone())
-                                            }
-                                        })),
+                                        .child(date_range_chart(range, series.clone())),
                                 )
                                 .child(
                                     view()
@@ -1310,35 +1367,47 @@ fn interactive_area() -> View {
         .rounded(px(14.0))
 }
 
-fn date_range_chart(count: usize, series: [ChartSeries; 2]) -> impl IntoElement {
-    let start = DAILY_VISITORS.len() - count;
-    let rows = DAILY_VISITORS
-        .iter()
-        .enumerate()
-        .skip(start)
-        .map(|(index, values)| {
-            let (month, day) = daily_month_day(index);
-            let label = SharedString::from(format!("{month} {day}"));
-            (
-                label.clone(),
-                label,
-                [f64::from(values[0]), f64::from(values[1]), 0.0],
-            )
-        })
-        .collect::<Vec<(SharedString, SharedString, [f64; 3])>>();
+fn date_range_chart(
+    range: Signal<Option<SharedString>>,
+    series: [ChartSeries; 2],
+) -> impl IntoElement {
+    let count = computed(move || selected_area_range(range.get().as_deref()).2);
+    let rows = computed(move || {
+        let start = DAILY_VISITORS.len() - count.get();
+        std::rc::Rc::new(
+            DAILY_VISITORS
+                .iter()
+                .copied()
+                .enumerate()
+                .skip(start)
+                .map(|(index, [desktop, mobile])| {
+                    let (month, day) = daily_month_day(index);
+                    let label = SharedString::from(format!("{month} {day}"));
+                    (
+                        label.clone(),
+                        label,
+                        [
+                            f64::from(desktop),
+                            f64::from(mobile),
+                            f64::from(desktop + mobile),
+                        ],
+                    )
+                })
+                .collect(),
+        )
+    });
     let marks = [1, 0].map(|index| {
         area()
             .curve(Curve::Natural)
-            .y0(Some(AreaY0::from(RowAccessor::from_fn(move |row| {
-                if index == 0 {
-                    f64::from(DAILY_VISITORS[start + row][1])
-                } else {
-                    0.0
-                }
-            }))))
-            .y1(RowAccessor::from_fn(move |row| {
-                let [desktop, mobile] = DAILY_VISITORS[start + row];
-                f64::from(if index == 0 { desktop + mobile } else { mobile })
+            .y0(Some(if index == 0 {
+                AreaY0::from(RowAccessor::key("second"))
+            } else {
+                0.0.into()
+            }))
+            .y1(RowAccessor::key(if index == 0 {
+                "third"
+            } else {
+                "second"
             }))
             .stroke_color(move || series_color(index))
             .stroke_width(px(1.0))
@@ -1347,20 +1416,22 @@ fn date_range_chart(count: usize, series: [ChartSeries; 2]) -> impl IntoElement 
                 style
                     .bg_linear_to_b()
                     .gradient_from(color.opacity(0.8))
+                    .gradient_from_position(percentage(0.05))
                     .gradient_to(color.opacity(0.1))
+                    .gradient_to_position(percentage(0.95))
             })
             .into_element()
     });
-    detailed_chart(
+    detailed_chart_rows(
         "Area Chart - Interactive",
-        rows,
+        rows.into_reactive(),
         series.to_vec(),
         ChartShape {
             bar: None,
             horizontal: false,
             axes: false,
             row_labels: true,
-            axis_ticks: Some((move || area_range_ticks(count)).into_reactive()),
+            axis_ticks: Some((move || area_range_ticks(count.get())).into_reactive()),
             series_labels: &AREA_SERIES_LABELS,
             bounds: [0.0, 1200.0],
             indicator: ChartIndicator::Dot,
