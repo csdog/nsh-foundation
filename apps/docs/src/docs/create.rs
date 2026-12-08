@@ -1235,13 +1235,31 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                 .min_w(px(0.0))
                 .gap(px(2.0))
                 .accessibility_elements_hidden(true)
-                .child(text(label).text_xs().text_color(rgb(0xa3a3a3)))
+                .child(
+                    text(move || {
+                        if matches!(field, Field::MenuColor) && !create_is_compact() {
+                            "Menu"
+                        } else {
+                            label
+                        }
+                    })
+                    .text_xs()
+                    .text_color(rgb(0xa3a3a3)),
+                )
                 .child(
                     text(move || {
                         let preset = config.get().preset;
                         let (key, title) = preset.choice(field);
                         if matches!(field, Field::Heading) && key == "inherit" {
                             preset.choice(Field::Font).1
+                        } else if matches!(field, Field::MenuColor) && !create_is_compact() {
+                            match key {
+                                "default" => "Default / Solid",
+                                "inverted" => "Inverted / Solid",
+                                "default-translucent" => "Default / Translucent",
+                                "inverted-translucent" => "Inverted / Translucent",
+                                _ => title,
+                            }
                         } else {
                             title
                         }
@@ -1282,6 +1300,27 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                         ),
                         Field::IconLibrary => {
                             view().child(settings_icon(preset.choice(field).0).size(px(16.0)))
+                        }
+                        Field::Radius | Field::MenuColor if !create_is_compact() => {
+                            let path = match field {
+                                Field::MenuColor => "M4 2h8M4 7h11M4 12h5",
+                                _ => match preset.choice(field).0 {
+                                    "none" => "M4 1h11v11",
+                                    "small" => "M4 1h8q3 0 3 3v8",
+                                    "large" => "M4 1q11 0 11 11",
+                                    _ => "M4 1h5q6 0 6 6v5",
+                                },
+                            };
+                            view().child(
+                                canvas(
+                                    Painter::new()
+                                        .stroke_style(rgb(0xf5f5f5))
+                                        .line_width(1.5)
+                                        .line_cap(LineCap::Round)
+                                        .stroke_svg(path),
+                                )
+                                .size(px(16.0)),
+                            )
                         }
                         Field::Style | Field::Radius => view()
                             .w(px(14.0))

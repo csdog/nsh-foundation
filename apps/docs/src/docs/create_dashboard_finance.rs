@@ -4096,6 +4096,10 @@ impl Finance<'_, '_> {
         let inset = px((padding.0 - 1.0).max(0.0));
         let scale = style.scale;
         let text_baseline = px(-1.0);
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
+        let indicator_baseline = if nova_default { px(0.0) } else { text_baseline };
+        let footer_offset = if nova_default { 1.0 } else { 0.0 };
+        let footer = style.color(style.palette.muted).opacity(0.5);
         let text_size = px(style.specimen.body_size * scale);
         let primary = style.color(style.palette.primary);
         let primary_foreground = style.color(style.palette.primary_foreground);
@@ -4106,6 +4110,13 @@ impl Finance<'_, '_> {
             input.opacity(0.3)
         } else {
             hsla(0.0, 0.0, 0.0, 0.0)
+        };
+        let save = style.button("Save Preferences");
+        let save = if nova_default {
+            let edge = style.color(style.palette.card).blend(footer);
+            save.style_with(move |button| button.border_color(edge).pb(px(2.0)))
+        } else {
+            save
         };
         let settings = [
             ("Select all", None),
@@ -4183,7 +4194,7 @@ impl Finance<'_, '_> {
                                     view()
                                         .size(px(16.0))
                                         .mt(px(1.0))
-                                        .translate_y(text_baseline)
+                                        .translate_y(indicator_baseline)
                                         .flex_shrink_0()
                                         .rounded(px(4.0))
                                         .border(px(1.0))
@@ -4232,10 +4243,10 @@ impl Finance<'_, '_> {
                 style
                     .footer()
                     .px(inset)
-                    .pt(inset)
-                    .pb(padding)
-                    .bg(style.color(style.palette.muted).opacity(0.5))
-                    .child(self.action("Save Preferences", "Notification preferences saved")),
+                    .pt(px(inset.0 + footer_offset))
+                    .pb(px((padding.0 - footer_offset).max(0.0)))
+                    .bg(footer)
+                    .child(self.action_with_button(save, "Notification preferences saved")),
             )
     }
 }

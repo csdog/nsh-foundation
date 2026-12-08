@@ -3111,10 +3111,37 @@ pub(super) fn analytics(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let ink = style.color(style.palette.chart_1);
     let ring = style.color(style.palette.ring);
     let series = ChartSeries::new("visitors", "Visitors", ink);
+    let input_border = style.color(style.palette.input);
+    let button_ink = style.color(style.palette.card_foreground);
+    let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
     let button_fill = if style.dark {
-        style.color(style.palette.input).opacity(0.3)
+        input_border.opacity(0.3)
     } else {
         style.color(style.palette.card)
+    };
+    let view_analytics = button()
+        .accessibility_label("View Analytics")
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Small)
+        .style_with(move |button| {
+            button
+                .h(px(28.0 * scale))
+                .px(px(10.0 * scale))
+                .rounded(button_radius)
+                .border_color(input_border)
+                .bg(button_fill)
+        })
+        .child(
+            label(style, "View Analytics")
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(12.8 * scale))
+                .line_height(px(18.2857 * scale))
+                .text_color(button_ink),
+        );
+    let view_analytics = if style.pointer {
+        view_analytics.pointer_cursor()
+    } else {
+        view_analytics
     };
     frame(
         style,
@@ -3138,33 +3165,26 @@ pub(super) fn analytics(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                             .child(
                                 style
                                     .heading("Analytics", 14.0)
-                                    .line_height(px(19.25 * scale)),
+                                    .line_height(px(19.25 * scale))
+                                    .translate_y(px(scale)),
                             )
                             .child(
                                 view()
                                     .flex_row()
                                     .h(px(21.0 * scale))
                                     .items_center()
-                                    .gap(px(4.0 * scale))
+                                    .gap(px(3.0 * scale))
                                     .child(
                                         style
                                             .muted("418.2K Visitors")
-                                            .line_height(px(20.0 * scale)),
+                                            .line_height(px(20.0 * scale))
+                                            .translate_y(px(-2.0 * scale)),
                                     )
                                     .child(Badge::new("+10%")),
                             ),
                     )
                     .child(
-                        outline_button(style, "View Analytics")
-                            .size(ButtonSize::Small)
-                            .style_with(move |button| {
-                                button
-                                    .h(px(28.0 * scale))
-                                    .px(px(10.0 * scale))
-                                    .text_size(px(12.8 * scale))
-                                    .bg(button_fill)
-                            })
-                            .on_press(move || message.set("Analytics preview selected.")),
+                        view_analytics.on_press(move || message.set("Analytics preview selected.")),
                     ),
             )
             .child(status(message)),
