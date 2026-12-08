@@ -5,7 +5,10 @@ use std::time::Duration;
 use components::{
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonSize, ButtonVariant, button},
-    chart::{ChartConfig, ChartContainer, ChartIndicator, ChartRow, ChartSeries},
+    chart::{
+        ChartConfig, ChartContainer, ChartIndicator, ChartRow, ChartSeries, ChartTooltipContent,
+        ChartTooltipRow,
+    },
     checkbox::{Checkbox, CheckboxState},
     input::input,
     label::Label,
@@ -15,7 +18,7 @@ use components::{
 };
 use nsh_base::{
     menu, menu_item, menu_separator,
-    plot::{Curve, Scale, area as area_mark, plot},
+    plot::{Curve, PlotAccessibilityValue, Scale, TooltipPlacement, area as area_mark, plot},
     tab, table, table_body, table_cell, table_head, table_header, table_row, tabs,
 };
 use nsh_core::{
@@ -1433,7 +1436,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             .hover(|span| span.underline())
             .focus_visible(|span| span.underline())
             .on_press(move || message.set(notice))
-            .child(style.muted(copy).line_height(px(20.0 * style.scale)))
+            .child(style.muted(copy).line_height(px(18.0 * style.scale)))
     };
     let strong = |copy| {
         text(copy)
@@ -1617,14 +1620,35 @@ pub(super) fn skeleton(style: &ShowcaseStyle<'_>) -> View {
     )
 }
 
+fn chart_heading(style: &ShowcaseStyle<'_>, name: &'static str, detail: &'static str) -> View {
+    let scale = style.scale;
+    view()
+        .w_full()
+        .h(px(78.0 * scale))
+        .flex_shrink_0()
+        .flex_row()
+        .justify_between()
+        .items_start()
+        .px(px(16.0 * scale))
+        .pt(px(16.0 * scale))
+        .child(
+            view()
+                .gap(px(4.0 * scale))
+                .child(style.heading(name, 16.0).line_height(px(22.0 * scale)))
+                .child(style.muted(detail).line_height(px(20.0 * scale))),
+        )
+}
+
 pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
-    const BROWSERS: [(&str, &str, f32); 4] = [
-        ("Chrome", "42%", 0.42),
-        ("Edge", "15%", 0.15),
-        ("Firefox", "31%", 0.31),
-        ("Safari", "12%", 0.12),
+    const BROWSERS: [(&str, f32); 4] = [
+        ("Chrome", 275.0),
+        ("Safari", 200.0),
+        ("Firefox", 287.0),
+        ("Edge", 173.0),
     ];
-    let selected = signal(2usize);
+    const LEGEND_ORDER: [usize; 4] = [0, 3, 2, 1];
+
+    let scale = style.scale;
     let colors = [
         style.palette.chart_1,
         style.palette.chart_2,
@@ -1632,113 +1656,169 @@ pub(super) fn browser_share(style: &ShowcaseStyle<'_>) -> View {
         style.palette.chart_4,
     ]
     .map(|token| style.color(token));
+    let muted = style.color(style.palette.muted);
     let shade = style.color(style.palette.muted_foreground);
-    let selected_filter = signal(Some(SharedString::from("Firefox")));
-    effect(move || {
-        if let Some(value) = selected_filter.get() {
-            if let Some(index) = BROWSERS
-                .iter()
-                .position(|(name, _, _)| *name == value.as_ref())
-            {
-                selected.set(index);
-            }
-        }
-    });
-    let mut graph = Painter::new().line_width(9.0);
-    let mut angle = -std::f32::consts::FRAC_PI_2;
-    for ((_, _, fraction), color) in BROWSERS.into_iter().zip(colors) {
-        let end = angle + fraction * std::f32::consts::TAU;
+    let border = style.color(style.palette.border);
+    let ring = style.color(style.palette.ring);
+    let total: f32 = BROWSERS.iter().map(|(_, count)| count).sum();
+    let selection = signal(Some(SharedString::from("Firefox")));
+    let selected = move || {
+        selection
+            .get()
+            .and_then(|value| {
+                BROWSERS
+                    .iter()
+                    .position(|(name, _)| *name == value.as_ref())
+            })
+            .unwrap_or(2)
+    };
+    let share = move || (BROWSERS[selected()].1 / total * 100.0).round();
+    let trigger = view()
+        .h(px(20.0 * scale))
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border(px(1.0))
+        .border_color(border)
+        .px(px(8.0 * scale))
+        .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
+        .child(
+            text(move || BROWSERS[selected()].0)
+                .font_family(style.body.to_owned())
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(12.0 * scale))
+                .line_height(px(16.0 * scale)),
+        );
+    let options = LEGEND_ORDER.into_iter().fold(
+        SelectContent::new().classes(style.menu.popup_class(), style.menu.select_row_class()),
+        |list, index| list.item(SelectItem::new(BROWSERS[index].0, BROWSERS[index].0)),
+    );
+    let picker = Select::new(
+        "Browser",
+        SelectTrigger::new(SelectValue::new("Firefox")).surface(trigger),
+        options,
+    )
+    .value(selection);
+
+    let mut graph = Painter::new().line_width(5.8 * scale);
+    let center = 61.0 * scale;
+    let mut angle = 0.0;
+    for ((_, visitors), color) in BROWSERS.into_iter().zip(colors) {
+        let next = angle - visitors / total * std::f32::consts::TAU;
         graph = graph
             .begin_path()
             .stroke_style(color)
-            .arc(60.0, 60.0, 53.0, angle, end)
+            .arc_counterclockwise(center, center, 55.4 * scale, angle - 0.045, next + 0.045)
             .stroke();
-        angle = end;
+        angle = next;
     }
     frame(style, "create-pie-chart-card", 345.0)
+        .child(chart_heading(style, "Browser Share", "January - June 2026").child(picker))
         .child(
-            body(style)
+            view()
+                .w_full()
+                .h(px(206.0 * scale))
+                .flex_shrink_0()
+                .items_center()
+                .pt(px(20.0 * scale))
+                .gap(px(3.0 * scale))
                 .child(
                     view()
-                        .flex_row()
-                        .items_start()
-                        .justify_between()
-                        .child(title(style, "Browser Share", "January – June 2026"))
-                        .child(view().w(px(96.0)).flex_shrink_0().child(select(
-                            style,
-                            "Browser",
-                            "Firefox",
-                            &["Chrome", "Edge", "Firefox", "Safari"],
-                            selected_filter,
-                        ))),
-                )
-                .child(
-                    view()
-                        .flex_1()
+                        .relative()
+                        .size(px(122.0 * scale))
                         .items_center()
                         .justify_center()
-                        .gap_3()
                         .child(
-                            view()
-                                .relative()
-                                .size(px(120.0))
-                                .items_center()
-                                .justify_center()
-                                .child(canvas(graph).absolute().top_0().left_0().size(px(120.0)))
-                                .child(
-                                    view()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(style.heading("935", 24.0))
-                                        .child(style.muted("Visitors")),
-                                ),
+                            canvas(graph)
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size(px(122.0 * scale))
+                                .label("Browser share chart"),
                         )
                         .child(
                             view()
+                                .items_center()
+                                .child(
+                                    style
+                                        .heading(format!("{total}"), 24.0)
+                                        .font_weight(FontWeight::BOLD)
+                                        .line_height(px(24.0 * scale)),
+                                )
+                                .child(
+                                    style
+                                        .muted("Visitors")
+                                        .text_size(px(12.0 * scale))
+                                        .line_height(px(16.0 * scale)),
+                                ),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(12.0 * scale))
+                        .h(px(28.0 * scale))
+                        .children(LEGEND_ORDER.map(|index| {
+                            view()
                                 .flex_row()
                                 .items_center()
-                                .justify_center()
-                                .gap_3()
-                                .children(BROWSERS.into_iter().zip(colors).map(
-                                    |((kind, _, _), color)| {
-                                        view()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(view().size(px(7.0)).rounded(px(1.0)).bg(color))
-                                            .child(label(style, kind).text_size(px(11.0)))
-                                    },
-                                )),
-                        ),
+                                .gap(px(6.0 * scale))
+                                .child(
+                                    view()
+                                        .size(px(8.0 * scale))
+                                        .rounded(px(2.0))
+                                        .bg(colors[index]),
+                                )
+                                .child(
+                                    label(style, BROWSERS[index].0)
+                                        .text_size(px(12.0 * scale))
+                                        .line_height(px(16.0 * scale)),
+                                )
+                        })),
                 ),
         )
         .child(
-            footer(style)
-                .flex_col()
-                .items_start()
-                .gap_2()
+            view()
+                .w_full()
+                .p(px(16.0 * scale))
+                .gap(px(8.0 * scale))
+                .border_t(px(1.0))
+                .border_color(border)
+                .bg(muted.opacity(0.5))
                 .child(
                     view()
                         .w_full()
                         .flex_row()
                         .justify_between()
-                        .child(text(move || BROWSERS[selected.get()].0).text_sm())
                         .child(
-                            text(move || BROWSERS[selected.get()].1)
-                                .text_xs()
-                                .text_color(shade),
+                            text(move || BROWSERS[selected()].0)
+                                .font_family(style.body.to_owned())
+                                .text_size(px(12.0 * scale))
+                                .font_weight(FontWeight::MEDIUM)
+                                .line_height(px(16.0 * scale)),
+                        )
+                        .child(
+                            text(move || format!("{}%", share()))
+                                .font_family(style.body.to_owned())
+                                .text_size(px(12.0 * scale))
+                                .text_color(shade)
+                                .line_height(px(16.0 * scale)),
                         ),
                 )
                 .child(
                     view()
-                        .h(px(3.0))
-                        .w(percentage(1.0))
-                        .bg(shade.opacity(0.20))
+                        .h(px(4.0 * scale))
+                        .w_full()
+                        .overflow_hidden()
+                        .rounded_full()
+                        .bg(muted)
                         .child(
                             view()
                                 .h_full()
-                                .w(move || percentage(BROWSERS[selected.get()].2))
-                                .bg(shade),
+                                .w(move || percentage(share() / 100.0))
+                                .bg(move || colors[selected()]),
                         ),
                 ),
         )
@@ -2389,26 +2469,6 @@ pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     )
 }
 
-fn visitors_graph(style: &ShowcaseStyle<'_>) -> impl IntoElement {
-    let line = style.color(style.palette.border);
-    let fill = style.color(style.palette.muted);
-    let outline = "M0 38 C38 0 72 -50 114 0 S198 157 238 8 Q281 -22 315 1 T380 18";
-    let boundary =
-        "M0 38 C38 0 72 -50 114 0 S198 157 238 8 Q281 -22 315 1 T380 18 L380 140 L0 140 Z";
-    canvas(
-        Painter::new()
-            .translate(0.0, 48.0)
-            .fill_style(fill)
-            .fill_svg(boundary)
-            .stroke_style(line)
-            .line_width(1.0)
-            .stroke_svg(outline),
-    )
-    .w_full()
-    .h(px(188.0))
-    .label("Visitors")
-}
-
 pub(super) fn analytics(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
     let height = if compact { 182.0 } else { 203.0 };
@@ -2859,18 +2919,71 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
 }
 
 pub(super) fn visitors(style: &ShowcaseStyle<'_>) -> View {
+    const MONTHLY: [(&str, f64); 6] = [
+        ("January", 186.0),
+        ("February", 305.0),
+        ("March", 237.0),
+        ("April", 73.0),
+        ("May", 209.0),
+        ("June", 214.0),
+    ];
+    let scale = style.scale;
+    let ink = style.color(style.palette.chart_1);
+    let color = ChartSeries::new("visitors", "Desktop", ink);
+    let hovered = signal(None::<u32>);
+    let trend = ((MONTHLY[5].1 / MONTHLY[4].1 - 1.0) * 100.0).round() as i32;
+    let direction = style.direction;
     frame(style, "create-visitors", 270.0)
+        .child(chart_heading(style, "Visitors", "Last 6 months").child(
+            Badge::new(format!("{trend:+}% vs last month")).variant(BadgeVariant::Secondary),
+        ))
         .child(
-            body(style).flex_grow(0.0).gap_1().child(
-                view()
-                    .flex_row()
-                    .justify_between()
-                    .items_start()
-                    .child(title(style, "Visitors", "Last 6 months"))
-                    .child(Badge::new("+2% vs last month").variant(BadgeVariant::Secondary)),
-            ),
+            plot()
+                .data(Rows::from_columns(
+                    MONTHLY.len(),
+                    [("visitors".into(), MONTHLY.map(|(_, value)| value).to_vec())],
+                ))
+                .x_scale(Scale::Point {
+                    reverse: direction == super::LayoutDirection::Rtl,
+                })
+                .y_scale(Scale::Linear {
+                    domain: Some([0.0, 320.0]),
+                    reverse: false,
+                })
+                .w_full()
+                .mt(px(6.0 * scale))
+                .h(px(186.0 * scale))
+                .accessibility_label("Monthly visitors")
+                .on_hover_change(move |index: &Option<u32>| hovered.set(*index))
+                .accessibility_value(move || {
+                    let (month, visitors) = MONTHLY.get(hovered.get()? as usize)?;
+                    let mut value = PlotAccessibilityValue::default();
+                    value.text = Some(format!("{month}, {visitors} visitors").into());
+                    Some(value)
+                })
+                .tooltip_placement(TooltipPlacement::Pointer)
+                .tooltip_offset(px(8.0 * scale))
+                .tooltip_content(dynamic(move || {
+                    let (month, visitors) = MONTHLY.get(hovered.get()? as usize)?;
+                    Some(
+                        ChartTooltipContent::new(
+                            *month,
+                            vec![ChartTooltipRow::new(color.clone(), *visitors)],
+                        )
+                        .indicator(ChartIndicator::Line)
+                        .direction(direction),
+                    )
+                }))
+                .child(
+                    area_mark()
+                        .y1(RowAccessor::key("visitors"))
+                        .y0(Some(0.0.into()))
+                        .curve(Curve::Natural)
+                        .stroke_width(px(2.0 * scale))
+                        .stroke_color(ink)
+                        .fill_color(ink.opacity(0.15)),
+                ),
         )
-        .child(visitors_graph(style))
 }
 
 pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {

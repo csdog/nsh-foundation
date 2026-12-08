@@ -12,7 +12,7 @@ use components::{
 };
 use nsh_base::{
     CalendarEntry, CalendarItemKind, SliderValue, calendar, checkbox, menu, menu_item, radio,
-    radio_group, slider, tab, tabs,
+    radio_group, slider, switch, tab, tabs,
 };
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
@@ -636,6 +636,41 @@ impl Finance<'_, '_> {
         } else {
             clear
         };
+        let inline = if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        };
+        let optical_x = px(inline);
+        let text_baseline = px(-1.0);
+        let primary = style.color(style.palette.primary);
+        let primary_foreground = style.color(style.palette.primary_foreground);
+        let track_off = if style.dark {
+            border.opacity(0.8)
+        } else {
+            border
+        };
+        let thumb_off = if style.dark {
+            style.color(style.palette.foreground)
+        } else {
+            style.color(style.palette.background)
+        };
+        let thumb_on = if style.dark {
+            primary_foreground
+        } else {
+            thumb_off
+        };
+        let track = format!(
+            "w-8 h-[18.39px] flex-row items-center rounded-full px-px bg-[{}] checked:bg-[{}]",
+            track_off.to_hex(),
+            primary.to_hex(),
+        );
+        let thumb = format!(
+            "size-4 rounded-full bg-[{}] checked:bg-[{}] checked:translate-x-[{}px] motion-safe:transition-transform motion-safe:duration-150",
+            thumb_off.to_hex(),
+            thumb_on.to_hex(),
+            inline * 14.0,
+        );
         let reset_fill = if style.dark {
             fill
         } else {
@@ -643,6 +678,8 @@ impl Finance<'_, '_> {
         };
         let label = |name| {
             text(name)
+                .translate_x(optical_x)
+                .translate_y(text_baseline)
                 .text_size(size)
                 .line_height(px(14.0 * scale))
                 .font_weight(FontWeight::MEDIUM)
@@ -665,13 +702,30 @@ impl Finance<'_, '_> {
                         .min_w(px(0.0))
                         .gap(px(2.0))
                         .child(label(title))
-                        .child(style.muted(detail).line_height(px(21.0 * scale))),
+                        .child(
+                            style
+                                .muted(detail)
+                                .line_height(px(21.0 * scale))
+                                .translate_x(optical_x),
+                        ),
                 )
                 .child(
-                    Switch::new(title)
-                        .description(detail)
+                    switch()
+                        .accessibility_label(title)
+                        .accessibility_description(detail)
                         .checked(checked)
-                        .on_change(move |value| checked.set(value)),
+                        .on_change(move |value: &bool| checked.set(*value))
+                        .track_class(track.clone())
+                        .thumb_class(thumb.clone())
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                        .hit_slop(nsh_core::geometry::Edges {
+                            top: px(8.0),
+                            right: px(12.0),
+                            bottom: px(8.0),
+                            left: px(12.0),
+                        }),
                 )
         };
         let options = CURRENCIES.iter().fold(
@@ -706,6 +760,8 @@ impl Finance<'_, '_> {
                 .min_w(px(0.0))
                 .text_size(size)
                 .line_height(line)
+                .translate_x(optical_x)
+                .translate_y(text_baseline)
                 .truncate(),
             )
             .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
@@ -723,16 +779,25 @@ impl Finance<'_, '_> {
                             .flex_1()
                             .min_w(px(0.0))
                             .gap_1()
-                            .child(style.title("Preferences").line_height(px(22.0 * scale)))
+                            .child(
+                                style
+                                    .title("Preferences")
+                                    .line_height(px(22.0 * scale))
+                                    .translate_x(optical_x)
+                                    .translate_y(text_baseline),
+                            )
                             .child(
                                 style
                                     .muted("Manage your account settings and notifications.")
-                                    .line_height(line),
+                                    .line_height(line)
+                                    .translate_x(optical_x)
+                                    .translate_y(text_baseline),
                             ),
                     )
                     .child(
                         view()
                             .size(px(28.0))
+                            .translate_x(optical_x)
                             .rounded(px((radius.0 - 2.0).max(0.0)))
                             .bg(muted_surface)
                             .items_center()
@@ -780,6 +845,7 @@ impl Finance<'_, '_> {
                         view()
                             .flex_row()
                             .justify_between()
+                            .translate_x(optical_x)
                             .child(
                                 self.outline("Reset")
                                     .style_with(move |s| {
@@ -3525,6 +3591,11 @@ impl Finance<'_, '_> {
         let radius = style.button_radius;
         let height = px(style.specimen.button_height);
         let full_buttons = padding.0 == 32.0;
+        let inline = px(if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        });
         let fields = [
             (
                 "Spotify Artist URL",
@@ -3536,28 +3607,30 @@ impl Finance<'_, '_> {
                 "Instagram Handle",
                 state.instagram,
                 "@handle",
-                "M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z M15 13a3 3 0 1 1-6 0 3 3 0 1 1 6 0z",
+                "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z M15 13a3 3 0 1 1-6 0 3 3 0 1 1 6 0z",
             ),
             (
                 "SoundCloud URL",
                 state.soundcloud_url,
                 "soundcloud.com/username",
-                "M6 18h12a4 4 0 0 0 0-8h-1a6 6 0 0 0-12-1A4.5 4.5 0 0 0 6 18z",
+                "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z",
             ),
             (
                 "Website",
                 state.website,
                 "https://yoursite.com",
-                "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M2 12h20 M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z",
+                "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20 M2 12h20",
             ),
         ];
         self.shell("create-social-links-card", 411.0, 411.0)
             .gap(padding)
             .child(
-                view()
-                    .px(inset)
-                    .pt(inset)
-                    .child(style.title("Social Links").line_height(px(22.0 * scale))),
+                view().px(inset).pt(inset).child(
+                    style
+                        .title("Social Links")
+                        .line_height(px(22.0 * scale))
+                        .translate_y(px(1.0)),
+                ),
             )
             .child(
                 view()
@@ -3572,11 +3645,14 @@ impl Finance<'_, '_> {
                                     .font_weight(FontWeight::MEDIUM)
                                     .line_height(px(14.0 * scale)),
                             )
-                            .child(self.input_group(
-                                Self::line_icon(icon, 16.0).text_color(muted),
-                                self.outlined_input(label, value).placeholder(placeholder),
-                                0.0,
-                            ))
+                            .child(
+                                self.input_group(
+                                    Self::line_icon(icon, 16.0).text_color(muted),
+                                    self.outlined_input(label, value).placeholder(placeholder),
+                                    6.0,
+                                )
+                                .translate_y(px(1.0)),
+                            )
                     })),
             )
             .child(
@@ -3591,6 +3667,7 @@ impl Finance<'_, '_> {
                             .flex_row()
                             .justify_end()
                             .gap_2()
+                            .translate_x(inline)
                             .child(
                                 Button::new("Discard")
                                     .variant(ButtonVariant::Secondary)
