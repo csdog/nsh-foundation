@@ -8,9 +8,10 @@ use nsh_testing::Headless;
 #[test]
 fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
     for (id, provider) in [
-        ("signup-01", "Google"),
-        ("signup-02", "GitHub"),
-        ("signup-04", "Meta"),
+        ("signup-01", Some("Google")),
+        ("signup-02", Some("GitHub")),
+        ("signup-03", None),
+        ("signup-04", Some("Meta")),
     ] {
         let address = format!("https://foundation.test/blocks/signup?preview={id}");
         let mut config = EngineConfig::new(Root::of::<App>());
@@ -31,9 +32,33 @@ fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
         app.press("role:button[Create Account]").unwrap();
         app.wait_for("Demo complete. No credentials were sent.")
             .unwrap();
-        app.press(&format!("role:button[Sign up with {provider}]"))
+        if let Some(provider) = provider {
+            app.press(&format!("role:button[Sign up with {provider}]"))
+                .unwrap();
+            app.wait_for(&format!("This preview does not connect to {provider}."))
+                .unwrap();
+        }
+        assert_eq!(app.browser().url(), Some(address.as_str()));
+        assert!(app.screen().opened_urls().is_empty());
+    }
+}
+
+#[test]
+fn email_only_auth_preview_requires_just_an_email() {
+    for (id, action) in [("login-05", "Login"), ("signup-05", "Create Account")] {
+        let address = format!("https://foundation.test/blocks?preview={id}");
+        let mut app =
+            Headless::start_at_page(EngineConfig::new(Root::of::<App>()), &address).unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:blocks-auth-fixture").unwrap();
+        assert_eq!(app.screen().count("label:Password"), Ok(0));
+        let submit = format!("role:button[{action}]");
+        app.press(&submit).unwrap();
+        app.wait_for("Enter a valid email address.").unwrap();
+        app.type_text("label:Email", "preview@example.test")
             .unwrap();
-        app.wait_for(&format!("This preview does not connect to {provider}."))
+        app.press(&submit).unwrap();
+        app.wait_for("Demo complete. No credentials were sent.")
             .unwrap();
         assert_eq!(app.browser().url(), Some(address.as_str()));
         assert!(app.screen().opened_urls().is_empty());

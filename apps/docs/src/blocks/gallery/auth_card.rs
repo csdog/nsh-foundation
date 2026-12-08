@@ -1,6 +1,5 @@
-use super::{
-    Button, ButtonVariant, GEIST, background, border, foreground, input, muted, toolbar_icon,
-};
+use super::{Button, ButtonVariant, GEIST, background, border, foreground, muted, toolbar_icon};
+use components::input::input;
 use nsh_core::{AutoFill, ResizeMode, SvgPaint, element::StyleRefinement, prelude::*};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -9,8 +8,12 @@ pub(super) enum AuthExample {
     SignupCard,
     LoginSplit,
     SignupSplit,
+    LoginMuted,
+    SignupMuted,
     LoginCovered,
     SignupCovered,
+    LoginEmail,
+    SignupEmail,
 }
 
 impl AuthExample {
@@ -20,18 +23,24 @@ impl AuthExample {
             "signup-01" => Some(Self::SignupCard),
             "login-02" => Some(Self::LoginSplit),
             "signup-02" => Some(Self::SignupSplit),
+            "login-03" => Some(Self::LoginMuted),
+            "signup-03" => Some(Self::SignupMuted),
             "login-04" => Some(Self::LoginCovered),
             "signup-04" => Some(Self::SignupCovered),
+            "login-05" => Some(Self::LoginEmail),
+            "signup-05" => Some(Self::SignupEmail),
             _ => None,
         }
     }
 
     pub(super) fn preview(self, width: impl Fn() -> f32 + Copy + 'static) -> View {
         let split = matches!(self, Self::LoginSplit | Self::SignupSplit);
+        let muted_card = matches!(self, Self::LoginMuted | Self::SignupMuted);
+        let email_only = matches!(self, Self::LoginEmail | Self::SignupEmail);
         let mobile = move || width() < 768.0;
         let padding = move || px(if mobile() { 24.0 } else { 40.0 });
         let status = signal("");
-        let form = form(self, mobile, status);
+        let form = form(self, width, status);
         if matches!(self, Self::LoginCovered | Self::SignupCovered) {
             return view()
                 .w_full()
@@ -65,6 +74,29 @@ impl AuthExample {
                                     },
                                 )),
                         )
+                        .child(terms(status)),
+                );
+        }
+        if muted_card || email_only {
+            return view()
+                .w_full()
+                .items_center()
+                .justify_center()
+                .p(padding)
+                .bg(if muted_card {
+                    AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626))
+                } else {
+                    background()
+                })
+                .font_family(GEIST)
+                .text_color(foreground())
+                .child(
+                    view()
+                        .w_full()
+                        .max_w(px(384.0))
+                        .gap(px(24.0))
+                        .child(muted_card.then(|| view().items_center().child(brand())))
+                        .child(form)
                         .child(terms(status)),
                 );
         }
@@ -155,9 +187,7 @@ fn brand() -> View {
                 .justify_center()
                 .bg(AdaptiveColor::new(rgb(0x171717), rgb(0xe5e5e5)))
                 .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717)))
-                .child(toolbar_icon(
-                    "M7 2h10 M5 6h14 M5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z",
-                )),
+                .child(toolbar_icon(BRAND_MARK)),
         )
         .child(
             text("Acme Inc.")
@@ -165,6 +195,9 @@ fn brand() -> View {
                 .font_weight(FontWeight::MEDIUM),
         )
 }
+
+const BRAND_MARK: &str =
+    "M7 2h10 M5 6h14 M5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z";
 
 fn github_mark() -> CanvasView {
     canvas(
@@ -244,14 +277,20 @@ fn local_action(
 
 fn form(
     example: AuthExample,
-    mobile: impl Fn() -> bool + Copy + 'static,
+    width: impl Fn() -> f32 + Copy + 'static,
     status: Signal<&'static str>,
 ) -> View {
     use AuthExample::*;
-    let signup = matches!(example, SignupCard | SignupSplit | SignupCovered);
+    let signup = matches!(
+        example,
+        SignupCard | SignupSplit | SignupMuted | SignupCovered | SignupEmail
+    );
     let covered = matches!(example, LoginCovered | SignupCovered);
     let split = matches!(example, LoginSplit | SignupSplit);
-    let has_name = signup && !covered;
+    let muted_card = matches!(example, LoginMuted | SignupMuted);
+    let email_only = matches!(example, LoginEmail | SignupEmail);
+    let mobile = move || width() < 768.0;
+    let has_name = signup && !covered && !email_only;
     let email = signal(String::new());
     let name = signal(String::new());
     let password = signal(String::new());
@@ -262,13 +301,15 @@ fn form(
                 !local.is_empty() && !domain.is_empty() && !domain.contains('@')
             })
         });
-        let message = if !valid_email || password.with(|value| value.is_empty()) {
+        let message = if email_only && !valid_email {
+            "Enter a valid email address."
+        } else if !email_only && (!valid_email || password.with(|value| value.is_empty())) {
             "Enter an email and password."
         } else if has_name && name.with(|value| value.trim().is_empty()) {
             "Enter your full name."
-        } else if signup && password.with(|value| value.chars().count() < 8) {
+        } else if signup && !email_only && password.with(|value| value.chars().count() < 8) {
             "Use at least 8 characters for the password."
-        } else if signup && password.get() != confirm.get() {
+        } else if signup && !email_only && password.get() != confirm.get() {
             "The passwords must match."
         } else {
             password.set(String::new());
@@ -324,7 +365,8 @@ fn form(
     };
     let (title, description) = match example {
         LoginCovered => ("Welcome back", "Login to your Acme Inc account"),
-        SignupCovered => (
+        LoginMuted => ("Welcome back", "Login with your Apple or Google account"),
+        SignupCovered | SignupMuted => (
             "Create your account",
             "Enter your email below to create your account",
         ),
@@ -336,6 +378,7 @@ fn form(
             "Create an account",
             "Enter your information below to create your account",
         ),
+        LoginEmail | SignupEmail => ("Welcome to Acme Inc.", ""),
         _ => (
             "Login to your account",
             "Enter your email below to login to your account",
@@ -417,27 +460,74 @@ fn form(
     } else {
         view().child(provider_button)
     };
-    let centered = split || covered;
+    let centered = split || covered || muted_card || email_only;
+    let small_title = muted_card || email_only;
+    let account = || {
+        view()
+            .flex_row()
+            .flex_wrap()
+            .justify_center()
+            .items_center()
+            .gap_1()
+            .child(hint(if signup {
+                "Already have an account?"
+            } else {
+                "Don't have an account?"
+            }))
+            .child(local_action(
+                if signup { "Sign in" } else { "Sign up" },
+                true,
+                "Account navigation is unavailable in this preview.",
+                status,
+            ))
+    };
 
     let header = view()
         .gap(px(if split { 4.0 } else { 8.0 }))
         .when(centered, |view| view.items_center())
+        .child(email_only.then(|| {
+            view().size(px(32.0)).items_center().justify_center().child(
+                canvas(
+                    Painter::new()
+                        .stroke_style_from_view(SvgPaint::CurrentColor)
+                        .line_width(2.0)
+                        .line_cap(nsh_core::canvas::LineCap::Round)
+                        .line_join(nsh_core::canvas::LineJoin::Round)
+                        .stroke_svg(BRAND_MARK),
+                )
+                .size(px(24.0))
+                .accessibility_elements_hidden(true),
+            )
+        }))
         .child(
             text(title)
-                .text_size(px(if centered { 24.0 } else { 16.0 }))
-                .line_height(px(if centered { 32.0 } else { 16.0 }))
-                .font_weight(if centered {
+                .text_size(px(if small_title {
+                    20.0
+                } else if centered {
+                    24.0
+                } else {
+                    16.0
+                }))
+                .line_height(px(if small_title {
+                    28.0
+                } else if centered {
+                    32.0
+                } else {
+                    16.0
+                }))
+                .font_weight(if centered && !muted_card {
                     FontWeight::BOLD
                 } else {
                     FontWeight::SEMIBOLD
                 }),
         )
-        .child(
+        .child((!email_only).then(|| {
             hint(description)
                 .text_size(px(if example == LoginCovered { 16.0 } else { 14.0 }))
                 .line_height(px(if example == LoginCovered { 24.0 } else { 20.0 }))
-                .when(centered, |text| text.text_center()),
-        );
+                .when(centered, |text| text.text_center())
+        }))
+        .child(email_only.then(account));
 
     let separator = || {
         let line = || view().flex_1().h(px(1.0)).bg(border());
@@ -448,52 +538,82 @@ fn form(
             .mb(px(-8.0))
             .gap_2()
             .child(line())
-            .child(hint("Or continue with").line_height(px(20.0)))
+            .child(hint(if email_only { "Or" } else { "Or continue with" }).line_height(px(20.0)))
             .child(line())
     };
-
-    let provider_actions = view()
-        .gap(px(if covered { 28.0 } else { 12.0 }))
-        .child(provider_controls)
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .justify_center()
-                .items_center()
-                .gap_1()
-                .child(hint(if signup {
-                    "Already have an account?"
-                } else {
-                    "Don't have an account?"
-                }))
-                .child(local_action(
-                    if signup { "Sign in" } else { "Sign up" },
-                    true,
-                    "Account navigation is unavailable in this preview.",
-                    status,
-                )),
-        )
-        .child(when(
+    let alert = || {
+        when(
             move || !status.get().is_empty(),
             move || {
                 view()
                     .role(AccessibilityRole::Alert)
                     .child(text(move || status.get()).text_sm())
             },
-        ));
+        )
+    };
+    let pair = move || {
+        let row = email_only && width() >= 640.0;
+        view()
+            .gap(px(if email_only { 16.0 } else { 12.0 }))
+            .when(row, |view| view.flex_row())
+            .children(
+                [
+                    (
+                        if email_only {
+                            "Continue with Apple"
+                        } else {
+                            "Login with Apple"
+                        },
+                        APPLE_MARK,
+                        "This preview does not connect to Apple.",
+                    ),
+                    (
+                        if email_only {
+                            "Continue with Google"
+                        } else {
+                            "Login with Google"
+                        },
+                        GOOGLE_MARK,
+                        "This preview does not connect to Google.",
+                    ),
+                ]
+                .map(|(label, path, message)| {
+                    Button::new(label)
+                        .variant(ButtonVariant::Outline)
+                        .radius(8.0)
+                        .icon_start(
+                            canvas(
+                                Painter::new()
+                                    .scale(16.0 / 24.0, 16.0 / 24.0)
+                                    .fill_style_from_view(SvgPaint::CurrentColor)
+                                    .fill_svg(path),
+                            )
+                            .size(px(16.0)),
+                        )
+                        .style_with(move |style| {
+                            let style = control_style(style).text_color(foreground());
+                            if row { style.flex_1() } else { style }
+                        })
+                        .on_press(move || status.set(message))
+                }),
+            )
+    };
 
     let fields = view()
         .gap(px(28.0))
+        .child((example == LoginMuted).then(|| dynamic(pair)))
+        .child((example == LoginMuted).then(separator))
         .child(has_name.then(|| field("Full Name", "John Doe", name, false)))
-        .child(
-            field("Email", "m@example.com", email, false).child(signup.then(|| {
+        .child(field("Email", "m@example.com", email, false).child(
+            (signup && !muted_card && !email_only).then(|| {
                 hint(
                     "We'll use this to contact you. We will not share your email with anyone else.",
                 )
-            })),
-        );
-    let fields = if signup && covered {
+            }),
+        ));
+    let fields = if email_only {
+        fields
+    } else if signup && (covered || muted_card) {
         fields.child(
             view()
                 .gap_3()
@@ -525,20 +645,43 @@ fn form(
                     .child(hint("Please confirm your password."))
             }))
     };
-    let fields = if centered {
+    let fields = if email_only {
         fields
             .child(submit_button)
             .child(separator())
-            .child(provider_actions)
+            .child(dynamic(pair))
+            .child(alert())
+    } else if muted_card {
+        fields.child(
+            view()
+                .gap_3()
+                .child(submit_button)
+                .child(account())
+                .child(alert()),
+        )
     } else {
-        fields.child(view().gap_3().child(submit_button).child(provider_actions))
+        let provider_actions = view()
+            .gap(px(if covered { 28.0 } else { 12.0 }))
+            .child(provider_controls)
+            .child(account())
+            .child(alert());
+        if split || covered {
+            fields
+                .child(submit_button)
+                .child(separator())
+                .child(provider_actions)
+        } else {
+            fields.child(view().gap_3().child(submit_button).child(provider_actions))
+        }
     };
 
     view()
         .test_id("blocks-auth-card")
         .when(split, |form| form.w_full().max_w(px(320.0)).gap(px(28.0)))
-        .when(covered, |form| form.w_full().gap(px(28.0)))
-        .when(!centered, |form| form.style_with(card_style))
+        .when(covered || email_only, |form| form.w_full().gap(px(28.0)))
+        .when(!split && !covered && !email_only, |form| {
+            form.style_with(card_style)
+        })
         .child(header)
         .child(fields)
 }

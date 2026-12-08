@@ -2,13 +2,10 @@ mod auth_card;
 mod dashboard;
 mod sidebar;
 
-use components::{
-    button::{Button, ButtonSize, ButtonVariant, button as empty_button},
-    input::input,
-};
+use components::button::{Button, ButtonSize, ButtonVariant, button as empty_button};
 
 use nsh_core::{
-    AccessibilityCurrent, AutoFill, Checked, RevealOptions, ScrollAlignment, SvgPaint,
+    AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint,
     canvas::{LineCap, LineJoin},
     element::{ClipboardWrite, ImageSrc, StyleRefinement, app_url, set_clipboard},
     prelude::*,
@@ -855,8 +852,6 @@ fn example_card(block: Block) -> View {
 fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
     if let Some(example) = auth_card::AuthExample::from_id(block.id) {
         example.preview(move || preview_width(size)).h_full()
-    } else if block.id.starts_with("login-") || block.id.starts_with("signup-") {
-        auth_preview(block)
     } else if block.id == "dashboard-01" {
         dashboard::preview(size)
     } else if matches!(block.id, "sidebar-03" | "sidebar-07") {
@@ -876,125 +871,4 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
             .label(block.description),
         )
     }
-}
-
-fn auth_preview(block: Block) -> View {
-    let signup = block.id.starts_with("signup-");
-    let only_email = block.id == "login-05";
-    let muted_backdrop = block.id.ends_with("-03");
-    let email = signal(String::new());
-    let name = signal(String::new());
-    let password = signal(String::new());
-    let confirm = signal(String::new());
-    let status = signal("");
-    let valid = move || {
-        email.with(|value| value.trim().contains('@'))
-            && (only_email || password.with(|value| !value.is_empty()))
-            && (!signup
-                || (name.with(|value| !value.trim().is_empty()) && password.get() == confirm.get()))
-    };
-    let submit = move || {
-        if valid() {
-            password.set(String::new());
-            confirm.set(String::new());
-            status.set("Demo complete. No credentials were sent.");
-        }
-    };
-    let form = view()
-        .w_full()
-        .max_w(px(350.0))
-        .px_4()
-        .gap_4()
-        .child(
-            view()
-                .gap_1()
-                .child(
-                    text(if signup {
-                        "Create your account"
-                    } else {
-                        "Login to your account"
-                    })
-                    .text_xl()
-                    .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    text(if signup {
-                        "Enter your information below to create your account"
-                    } else {
-                        "Enter your email below to login to your account"
-                    })
-                    .text_sm()
-                    .text_color(muted()),
-                ),
-        )
-        .child(signup.then(|| auth_input("Full Name", "John Doe", name, false)))
-        .child(auth_input("Email", "m@example.com", email, false))
-        .child((!only_email).then(|| auth_input("Password", "", password, true)))
-        .child(signup.then(|| auth_input("Confirm Password", "", confirm, true)))
-        .child(
-            button(
-                if signup { "Create Account" } else { "Login" },
-                ButtonVariant::Default,
-            )
-            .radius(8.0)
-            .disabled(move || !valid())
-            .on_press(submit),
-        )
-        .child(
-            button(
-                if signup {
-                    "Sign up with GitHub"
-                } else {
-                    "Login with GitHub"
-                },
-                ButtonVariant::Outline,
-            )
-            .radius(8.0)
-            .on_press(move || status.set("This preview does not connect to GitHub.")),
-        )
-        .child(when(
-            move || !status.get().is_empty(),
-            move || text(move || status.get()).text_sm(),
-        ));
-
-    view()
-        .w_full()
-        .h_full()
-        .flex_row()
-        .items_center()
-        .bg(if muted_backdrop {
-            secondary()
-        } else {
-            background()
-        })
-        .child(view().flex_1().items_center().justify_center().child(form))
-}
-
-fn auth_input(
-    label: &'static str,
-    placeholder: &'static str,
-    value: Signal<String>,
-    masked: bool,
-) -> View {
-    view()
-        .gap_2()
-        .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
-        .child(
-            input()
-                .masked(masked)
-                .auto_fill(AutoFill::Off)
-                .auto_correct(false)
-                .auto_capitalize(AutoCapitalize::None)
-                .label(label)
-                .placeholder(placeholder)
-                .value(value)
-                .on_change(move |next: &str| value.set(next.into()))
-                .style_with(|style| {
-                    style
-                        .h(px(36.0))
-                        .rounded(px(8.0))
-                        .bg(background())
-                        .border_color(border())
-                }),
-        )
 }
