@@ -1115,12 +1115,14 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
     let padding = px(style.specimen.padding);
     let size = px(14.0 * style.scale);
     let line = px(20.0 * style.scale);
+    let baseline_offset = px(-1.0);
     let pair = |label, amount, weight| {
         view()
             .flex_row()
             .items_center()
             .justify_between()
             .gap_2()
+            .translate_y(baseline_offset)
             .child(style.muted(label).text_size(size).line_height(line))
             .child(
                 text(amount)
@@ -1142,13 +1144,14 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
                 .pb(padding)
                 .items_start()
                 .gap_1()
-                .child(style.muted("Claimable Balance").line_height(line))
+                .child(style.muted("Claimable Balance").line_height(line).translate_y(baseline_offset))
                 .child(
                     text("$0.00")
                         .font_family(style.heading.to_owned())
                         .text_size(px(48.0 * style.scale))
                         .line_height(px(66.0 * style.scale))
                         .font_weight(FontWeight::MEDIUM)
+                        .translate_y(baseline_offset)
                         .tabular_nums(),
                 )
                 .child(
@@ -1166,7 +1169,8 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
                             text("Pending Setup")
                                 .text_size(px(12.0 * style.scale))
                                 .line_height(px(16.0 * style.scale))
-                                .font_weight(FontWeight::MEDIUM),
+                                .font_weight(FontWeight::MEDIUM)
+                                .translate_y(baseline_offset),
                         ),
                 ),
         )
@@ -1188,7 +1192,7 @@ fn claimable_balance(style: &DashboardStyle<'_>) -> View {
             style.footer().bg(wash).child(
                 style.muted(
                     "Once your bank is connected, balances over $10.00 are automatically eligible for monthly distribution on the 15th of each month.",
-                ).line_height(line),
+                ).line_height(line).translate_y(baseline_offset),
             ),
         )
 }

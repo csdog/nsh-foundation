@@ -2226,6 +2226,9 @@ impl Finance<'_, '_> {
                             .child(
                                 self.outlined_input("Current Password", self.1.account_password)
                                     .placeholder("Password")
+                                    .letter_spacing(|| {
+                                        px(if window().width.0 < 768.0 { 3.4 } else { 3.0 })
+                                    })
                                     .masked(true),
                             ),
                     ),
@@ -3085,6 +3088,12 @@ impl Finance<'_, '_> {
         let style = self.0;
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 * 2.0 - 1.0).max(0.0));
+        // Preserve the reference's balanced line breaks within narrower native text layouts.
+        let hint_width = match (id, dashboard_desktop()) {
+            ("create-empty-connect-bank-card", true) => 284.0,
+            ("create-empty-connect-bank-card", false) => 188.0,
+            _ => 252.0,
+        };
         let selected = signal(false);
         self.shell(id, height.0, height.1)
             .p(inset)
@@ -3113,6 +3122,7 @@ impl Finance<'_, '_> {
                     .child(
                         style
                             .muted(hint)
+                            .max_w(px(hint_width * style.scale))
                             .text_center()
                             .text_pretty()
                             .line_height(px(22.75 * style.scale)),

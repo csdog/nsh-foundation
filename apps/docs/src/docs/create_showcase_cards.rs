@@ -27,6 +27,7 @@ use nsh_core::{
     element::{ClipboardWrite, RowAccessor, Rows, StyleRefinement, pick_files, set_clipboard},
     file_dialog::FileFilter,
     geometry::Axis,
+    keymap::Keystroke,
     picker::{FilePickRequest, PickedFile},
     prelude::*,
 };
@@ -2731,36 +2732,60 @@ pub(super) fn shortcuts(style: &ShowcaseStyle<'_>) -> View {
     )
 }
 
+fn empty_body(style: &ShowcaseStyle<'_>) -> View {
+    let scale = style.scale;
+    view()
+        .flex_1()
+        .w_full()
+        .px(px(40.0 * scale))
+        .py(px(24.0 * scale))
+        .items_center()
+        .justify_center()
+        .gap(px(16.0 * scale))
+}
+
+fn empty_header(style: &ShowcaseStyle<'_>, heading: &'static str, description: Text) -> View {
+    view()
+        .w_full()
+        .items_center()
+        .gap(px(8.0 * style.scale))
+        .child(
+            style
+                .heading(heading, 14.0)
+                .line_height(px(20.0 * style.scale))
+                .text_center(),
+        )
+        .child(
+            description
+                .line_height(px(22.75 * style.scale))
+                .text_center()
+                .text_pretty(),
+        )
+}
+
 pub(super) fn anomaly(style: &ShowcaseStyle<'_>) -> View {
     let message = signal("");
+    let scale = style.scale;
     frame(style, "create-anomaly-alert", 224.0).child(
-        body(style)
-            .items_center()
-            .justify_center()
-            .gap_4()
-            .child(
-                view()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        style
-                            .heading("Get alerted for anomalies", 14.0)
-                            .line_height(px(22.0 * style.scale)),
-                    )
-                    .child(
-                        style
-                            .muted("Automatically monitor your projects for anomalies and get notified.")
-                            .line_height(px(22.75 * style.scale))
-                            .max_w(px(245.0))
-                            .text_center(),
-                    ),
-            )
-            .child(action(
+        empty_body(style)
+            .child(empty_header(
                 style,
-                "Upgrade to Observability Plus",
-                message,
-                "Plan preview selected.",
+                "Get alerted for anomalies",
+                style
+                    .muted("Automatically monitor your projects for anomalies and get notified.")
+                    .max_w(px(245.0 * scale)),
             ))
+            .child(
+                style
+                    .button("Upgrade to Observability Plus", ButtonVariant::Default)
+                    .style_with(move |button| {
+                        button
+                            .h(px(32.0 * scale))
+                            .px(px(10.0 * scale))
+                            .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                    })
+                    .on_press(move || message.set("Plan preview selected.")),
+            )
             .child(status(message)),
     )
 }
@@ -3141,15 +3166,95 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
     let message = signal("");
     let term = signal(String::new());
-    frame(style, "create-not-found", 320.0)
-        .child(body(style).items_center().justify_center().gap_3()
-            .child(style.heading("404 - Not Found", 16.0))
-            .child(style.muted("The page you're looking for doesn't exist. Try searching for what you need below.").text_center().max_w(px(250.0)))
-            .child(input().label("Search for pages").placeholder("Try searching for pages…").value(term)
-                .on_change(move |value: &str| term.set(value.into())).max_w(px(228.0)))
-            .child(style.button("Go to homepage", ButtonVariant::Ghost).on_press(move || {
-                term.set(String::new());
-                message.set("Homepage preview selected.");
-            }))
-            .child(status(message)))
+    let search = element_ref();
+    let scale = style.scale;
+    let border = style.color(style.palette.border);
+    let muted = style.color(style.palette.muted_foreground);
+    let chip = style.color(style.palette.muted);
+    let primary = style.color(style.palette.primary);
+    let ring = style.color(style.palette.ring);
+    let text_size = px(style.specimen.body_size * scale);
+    let height = px(32.0 * scale);
+    let input_group = view()
+        .w(percentage(0.75))
+        .h(height)
+        .flex_row()
+        .items_center()
+        .rounded(style.button_radius)
+        .border(px(1.0))
+        .border_color(border)
+        .focus_within(move |style| {
+            style
+                .border_color(ring)
+                .ring(px(2.0))
+                .ring_color(ring.opacity(0.3))
+        })
+        .px(px(8.0 * scale))
+        .child(line_icon("m14 14-3-3M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z").text_color(muted))
+        .child(
+            nsh_core::element::input()
+                .element_ref(&search)
+                .label("Search for pages")
+                .placeholder("Try searching for pages...")
+                .placeholder_color(muted)
+                .value(term)
+                .on_change(move |value: &str| term.set(value.into()))
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .font_family(style.body.to_owned())
+                .text_size(text_size),
+        )
+        .child(
+            view()
+                .accessibility_elements_hidden(true)
+                .size(px(20.0 * scale))
+                .flex_shrink_0()
+                .rounded(px(5.0 * scale))
+                .bg(chip)
+                .items_center()
+                .justify_center()
+                .child(
+                    label(style, "/")
+                        .text_color(muted)
+                        .text_size(px(12.0 * scale))
+                        .line_height(px(16.0 * scale)),
+                ),
+        );
+    let home = style
+        .button("Go to homepage", ButtonVariant::Link)
+        .style_with(move |button| {
+            button
+                .h(height)
+                .text_color(primary)
+                .border_color(hsla(0.0, 0.0, 0.0, 0.0))
+                .px(px(10.0 * scale))
+        })
+        .on_press(move || {
+            term.set(String::new());
+            message.set("Homepage preview selected.");
+        })
+        .capture_keys(KeyCapture::keys(Keystroke::parse("/", os())))
+        .on_key_down(move |event: &KeyEvent| {
+            if event.default_prevented && event.key.as_ref() == "/" {
+                search.focus();
+            }
+        });
+    frame(style, "create-not-found", 320.0).child(
+        empty_body(style)
+            .child(empty_header(
+                style,
+                "404 - Not Found",
+                style.muted("The page you're looking for doesn't exist. Try searching for what you need below."),
+            ))
+            .child(
+                view()
+                    .w_full()
+                    .items_center()
+                    .gap(px(10.0 * scale))
+                    .child(input_group)
+                    .child(home),
+            )
+            .child(status(message)),
+    )
 }
