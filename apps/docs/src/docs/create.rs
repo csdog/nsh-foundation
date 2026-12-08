@@ -1178,6 +1178,10 @@ fn picker_with_disabled(
     view()
         .min_w(px(138.0))
         .gap_1()
+        .style_when(
+            move || field.is_some() && !create_is_compact(),
+            |style| style.py(px(1.0)),
+        )
         .child(stacked_label.then(|| text(label).text_sm()))
         .child(
             Select::new(label, trigger, items)
@@ -1210,7 +1214,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
     view()
         .test_id("select-trigger")
         .w_full()
-        .h(|| px(if create_is_compact() { 60.0 } else { 54.0 }))
+        .h(|| px(if create_is_compact() { 60.0 } else { 52.0 }))
         .px(px(10.0))
         .flex_row()
         .items_center()
@@ -1224,16 +1228,27 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
             |style| {
                 style
                     .bg(create_design_background())
-                    .border_color(create_design_rule())
+                    .rounded(px(10.0))
+                    .border(px(0.0))
+                    .ring(px(1.0))
+                    .ring_color(create_design_rule())
+                    .font_family("Foundation Preview 11")
             },
         )
         .text_color(rgb(0xf5f5f5))
-        .focus_visible(|style| style.border_color(rgb(0xa3a3a3)).ring(px(2.0)))
+        .focus_visible(|style| {
+            let style = style.border_color(rgb(0xa3a3a3)).ring(px(2.0));
+            if create_is_compact() {
+                style
+            } else {
+                style.ring_color(rgb(0xa3a3a3))
+            }
+        })
         .child(
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .gap(px(2.0))
+                .gap(|| px(if create_is_compact() { 2.0 } else { 0.0 }))
                 .accessibility_elements_hidden(true)
                 .child(
                     text(move || {
@@ -1244,7 +1259,13 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                         }
                     })
                     .text_xs()
-                    .text_color(rgb(0xa3a3a3)),
+                    .text_color(|| {
+                        rgb(if create_is_compact() {
+                            0xa3a3a3
+                        } else {
+                            0xa1a1a1
+                        })
+                    }),
                 )
                 .child(
                     text(move || {
@@ -1271,7 +1292,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         )
         .child(
             view()
-                .size(px(20.0))
+                .size(|| px(if create_is_compact() { 20.0 } else { 16.0 }))
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
@@ -1282,7 +1303,11 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                         Field::BaseColor | Field::Theme | Field::ChartColor => {
                             let dot = view().size(px(16.0)).rounded_full();
                             if preset.choice(field).0 == "neutral" {
-                                return dot.bg(rgb(0xa3a3a3));
+                                return dot.bg(rgb(if create_is_compact() {
+                                    0xa3a3a3
+                                } else {
+                                    0xa1a1a1
+                                }));
                             }
                             let palette = Theme::from_json(&preset.theme().to_string())
                                 .expect("valid bundled theme");

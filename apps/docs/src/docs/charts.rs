@@ -1,6 +1,6 @@
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
-    card::{Card, CardContent, CardDescription, CardHeader, CardTitle},
+    card::{Card, CardContent},
     chart::{
         ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent,
         ChartPlotOptions, ChartRow, ChartSeries, ChartTooltipContent, ChartTooltipRow,
@@ -1792,16 +1792,6 @@ enum PieSpec {
     Interactive,
 }
 
-fn browser_legend() -> ChartConfig {
-    ChartConfig::new(BROWSERS.into_iter().enumerate().map(|(index, row)| {
-        ChartSeries::new(
-            ["chrome", "safari", "firefox", "edge", "other"][index],
-            row.0,
-            move || series_color(index),
-        )
-    }))
-}
-
 fn pie_angle(values: [f64; 5], index: usize) -> Radians {
     let fraction = values[..index].iter().sum::<f64>() / values.iter().sum::<f64>();
     Radians(std::f32::consts::FRAC_PI_2 - std::f32::consts::TAU * fraction as f32)
@@ -1813,6 +1803,105 @@ fn interactive_pie_size() -> Points {
 
 fn interactive_pie_radius() -> Points {
     px((interactive_pie_size().0 - 10.0).max(0.0) * 0.4)
+}
+
+fn pie_plot_size() -> Points {
+    px(interactive_pie_size().0.min(250.0))
+}
+
+fn pie_plot_radius() -> Points {
+    px((pie_plot_size().0 - 10.0).max(0.0) * 0.4)
+}
+
+fn pie_legend_plot_height() -> Points {
+    px((interactive_pie_size().0 - 52.0).max(0.0))
+}
+
+fn pie_legend() -> View {
+    view()
+        .w(|| px((interactive_pie_size().0 - 10.0).max(0.0)))
+        .self_center()
+        .mt(px(-1.0))
+        .flex_row()
+        .flex_wrap()
+        .justify_center()
+        .gap_2()
+        .children(BROWSERS.into_iter().enumerate().map(|(index, row)| {
+            view()
+                .w(|| px((interactive_pie_size().0 - 10.0).max(0.0) / 4.0))
+                .flex_shrink_0()
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .gap(px(6.0))
+                .child(
+                    view()
+                        .size(px(8.0))
+                        .rounded(px(2.0))
+                        .bg(series_color(index)),
+                )
+                .child(text(row.0).text_xs().line_height(px(16.0)))
+        }))
+}
+
+fn pie_labels(example: PieSpec, names: [&'static str; 5], values: [f64; 5]) -> CanvasView {
+    let inside = example == PieSpec::LabelList;
+    canvas(move || {
+        let center = pie_plot_size().0 / 2.0;
+        let radius = pie_plot_radius().0;
+        let label_radius = if inside { radius / 2.0 } else { radius + 20.0 };
+        let painter = Painter::new()
+            .font("12px \"Foundation Preview 11\"")
+            .fill_style_from_view(SvgPaint::CurrentColor)
+            .text_baseline(if inside {
+                CanvasTextBaseline::Middle
+            } else {
+                CanvasTextBaseline::Alphabetic
+            });
+        (0..values.len()).fold(painter, |painter, index| {
+            let angle = (pie_angle(values, index).0 + pie_angle(values, index + 1).0) / 2.0;
+            let (x, y) = angle.sin_cos();
+            let (label_x, label_y) = (center + label_radius * x, center - label_radius * y);
+            let painter = if example == PieSpec::Label {
+                painter
+                    .stroke_color(resolved_series_color(index))
+                    .line_width(1.0)
+                    .begin_path()
+                    .move_to(center + radius * x, center - radius * y)
+                    .line_to(label_x, label_y)
+                    .stroke()
+            } else {
+                painter
+            };
+            let align = if inside {
+                CanvasTextAlign::Center
+            } else if x < 0.0 {
+                CanvasTextAlign::Right
+            } else {
+                CanvasTextAlign::Left
+            };
+            let label = if inside {
+                names[index].to_owned()
+            } else {
+                format_value(values[index])
+            };
+            painter
+                .text_align(align)
+                .fill_text(&label, label_x, label_y)
+        })
+    })
+    .absolute()
+    .size(pie_plot_size)
+    .z_index(1)
+    .text_color(move || {
+        if inside {
+            theme().background
+        } else {
+            theme().foreground
+        }
+    })
+    .pointer_events(PointerEvents::None)
+    .accessibility_elements_hidden(true)
 }
 
 fn interactive_pie_card(
@@ -1924,11 +2013,6 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
         BROWSERS.map(|row| row.2[0])
     };
     let total = values.iter().sum::<f64>();
-    let radius = if matches!(example, PieSpec::Label | PieSpec::CustomLabel) {
-        78.0
-    } else {
-        96.0
-    };
     let hole = if matches!(
         example,
         PieSpec::Donut | PieSpec::Active | PieSpec::CenterText | PieSpec::Interactive
@@ -1942,8 +2026,11 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
     let hovered = signal(None::<u32>);
     let dismissed = signal(false);
     let chart = plot()
-        .w_full()
-        .h(px(250.0))
+        .w(pie_plot_size)
+        .h(pie_plot_size)
+        .when(example == PieSpec::Legend, |plot| {
+            plot.w(interactive_pie_size).h(pie_legend_plot_height)
+        })
         .when(example == PieSpec::Interactive, |plot| {
             plot.w(interactive_pie_size).h(interactive_pie_size)
         })
@@ -2026,36 +2113,17 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
                 .color(category())
                 .start_angle(deg(90.0))
                 .end_angle(deg(-270.0))
-                .pad_angle(Radians(
-                    if matches!(example, PieSpec::NoSeparator | PieSpec::Interactive) {
-                        0.0
-                    } else {
-                        0.005
-                    },
-                ))
                 .inner_radius(px(hole))
-                .outer_radius(px(if example == PieSpec::Stacked {
-                    60.0
-                } else {
-                    radius
-                }))
+                .outer_radius(pie_plot_radius)
+                .when(example == PieSpec::Stacked, |pie| {
+                    pie.outer_radius(px(60.0))
+                })
+                .when(example == PieSpec::Legend, |pie| {
+                    pie.outer_radius(|| px((pie_legend_plot_height().0 - 10.0).max(0.0) * 0.4))
+                })
                 .when(example == PieSpec::Interactive, |pie| {
                     pie.outer_radius(interactive_pie_radius)
-                })
-                .when(
-                    matches!(example, PieSpec::Label | PieSpec::CustomLabel),
-                    |pie| {
-                        pie.label(RowText::from_fn(move |index| {
-                            if example == PieSpec::Label {
-                                format_value(values[index]).into()
-                            } else {
-                                format!("{} {}", names[index], format_value(values[index])).into()
-                            }
-                        }))
-                        .label_class("text-xs text-foreground")
-                        .label_gap(px(8.0))
-                    },
-                ),
+                }),
         )
         .when(example == PieSpec::Stacked, |chart| {
             chart.child(
@@ -2064,7 +2132,6 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
                     .color(category())
                     .start_angle(deg(90.0))
                     .end_angle(deg(-270.0))
-                    .pad_angle(Radians(0.005))
                     .inner_radius(px(70.0))
                     .outer_radius(px(90.0)),
             )
@@ -2072,11 +2139,12 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
         .when(example == PieSpec::Active, |chart| {
             chart.child(
                 arc()
-                    .start_angle(Radians(pie_angle(values, 2).0 - 0.0025))
-                    .end_angle(Radians(pie_angle(values, 3).0 + 0.0025))
+                    .start_angle(pie_angle(values, 0))
+                    .end_angle(pie_angle(values, 1))
                     .inner_radius(px(hole))
-                    .outer_radius(px(radius + 9.0))
-                    .fill_color(|| series_color(2)),
+                    .outer_radius(|| px(pie_plot_radius().0 + 10.0))
+                    .fill_color(|| series_color(0))
+                    .style_with(|style| style.z_index(1)),
             )
         })
         .when(example == PieSpec::Interactive, |chart| {
@@ -2098,25 +2166,6 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
                         .inner_radius(|| px(interactive_pie_radius().0 + 12.0))
                         .outer_radius(|| px(interactive_pie_radius().0 + 25.0)),
                 )
-        })
-        .when(example == PieSpec::LabelList, |chart| {
-            chart.child(
-                plot_label().texts(
-                    (0..values.len())
-                        .map(|index| {
-                            let angle =
-                                (pie_angle(values, index).0 + pie_angle(values, index + 1).0) * 0.5;
-                            PlotText::new(
-                                names[index],
-                                50.0 + 22.0 * f64::from(angle.sin()),
-                                53.0 + 22.0 * f64::from(angle.cos()),
-                            )
-                            .align(PlotTextAlign::Center)
-                            .class("text-xs text-background")
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )
         });
 
     let chart = chart_tooltip_keys(
@@ -2128,50 +2177,59 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
     if example == PieSpec::Interactive {
         return interactive_pie_card(title, months, selected, month_index, values, chart);
     }
-    let header = CardHeader::new()
-        .title(CardTitle::new(title))
-        .description(CardDescription::new("January - June 2024"));
-    let content = view().style_with(|style| style.gap(px(14.0))).child(
-        chart.when(example == PieSpec::CenterText, |view| {
-            view.child(view_center(move || format_value(total)))
-        }),
-    );
-    let content = if example == PieSpec::Legend {
-        content.child(ChartLegendContent::new(browser_legend()))
-    } else {
-        content.child(
-            view()
-                .style_with(|style| style.items_center().gap(px(5.0)))
-                .child(trend_caption())
-                .child(
-                    text("Showing total visitors for the last 6 months")
-                        .text_sm()
-                        .text_color(|| theme().muted_foreground),
-                ),
-        )
-    };
     Card::new()
-        .header(header)
-        .content(CardContent::new(content))
+        .spacing(0.0)
+        .content(CardContent::new(
+            view()
+                .p(px(1.0))
+                .font_family(CHART_FONT)
+                .child(
+                    view()
+                        .px(px(24.0))
+                        .pt(px(22.0))
+                        .child(chart_card_heading(title)),
+                )
+                .child(
+                    chart
+                        .mt(px(30.0))
+                        .when(
+                            matches!(
+                                example,
+                                PieSpec::Label | PieSpec::CustomLabel | PieSpec::LabelList
+                            ),
+                            |chart| chart.child(pie_labels(example, names, values)),
+                        )
+                        .when(example == PieSpec::CenterText, |chart| {
+                            chart.child(chart_center_label(move || format_value(total), 30.0, 6.0))
+                        }),
+                )
+                .child(if example == PieSpec::Legend {
+                    pie_legend()
+                } else {
+                    chart_trend_footer()
+                }),
+        ))
         .surface()
-        .min_h(px(match example {
-            PieSpec::Legend => 419.0,
-            _ => 431.0,
-        }))
+        .rounded(px(14.0))
+        .min_h(move || {
+            if example == PieSpec::Legend {
+                px(interactive_pie_size().0 + if wide_chart_grid() { 119.0 } else { 118.0 })
+            } else {
+                px(pie_plot_size().0 + if wide_chart_grid() { 181.0 } else { 180.0 })
+            }
+        })
 }
 
-fn view_center(value: impl Fn() -> String + 'static) -> View {
+fn chart_trend_footer() -> View {
     view()
-        .style_with(|style| style.absolute().items_center())
-        .pointer_events(PointerEvents::None)
+        .mt(px(24.0))
+        .gap_2()
+        .items_center()
+        .child(trend_caption())
         .child(
-            text(move || SharedString::from(value()))
-                .text_2xl()
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(
-            text("Visitors")
+            text("Showing total visitors for the last 6 months")
                 .text_sm()
+                .line_height(px(16.0))
                 .text_color(|| theme().muted_foreground),
         )
 }
@@ -2485,19 +2543,7 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                             .z_index(2)
                         })),
                 )
-                .child(
-                    view()
-                        .mt(px(24.0))
-                        .gap_2()
-                        .items_center()
-                        .child(trend_caption())
-                        .child(
-                            text("Showing total visitors for the last 6 months")
-                                .text_sm()
-                                .line_height(px(16.0))
-                                .text_color(|| theme().muted_foreground),
-                        ),
-                ),
+                .child(chart_trend_footer()),
         ))
         .surface()
         .rounded(px(14.0))
