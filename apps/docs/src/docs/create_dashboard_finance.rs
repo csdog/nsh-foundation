@@ -5,7 +5,6 @@ use components::{
     button::{Button, ButtonSize, ButtonVariant},
     calendar::{Date, local_today},
     checkbox::{Checkbox, CheckboxState},
-    input::input,
     progress::{Progress, ProgressIndicator, ProgressTrack},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     slider::Slider,
@@ -127,16 +126,20 @@ impl FinanceState {
         self.milestone_name.set(String::new());
         self.milestone_amount.set("$15,000".to_owned());
         self.milestone_date.set("Dec 2025".to_owned());
-        self.spotify_url
-            .set("spotify.com/artist/3j...2k".to_owned());
-        self.instagram.set("@julianduryea_music".to_owned());
-        self.soundcloud_url.set(String::new());
-        self.website.set(String::new());
+        self.reset_social_links();
         self.notifications.set([true, true, false, false]);
         self.artwork_status.set(String::new());
         for (slider, value) in self.kitchen_values.into_iter().zip([90.0, 70.0, 30.0, 0.0]) {
             slider.set([value]);
         }
+    }
+
+    fn reset_social_links(self) {
+        self.spotify_url
+            .set("spotify.com/artist/3j...2k".to_owned());
+        self.instagram.set("@julianduryea_music".to_owned());
+        self.soundcloud_url.set(String::new());
+        self.website.set(String::new());
     }
 }
 
@@ -231,20 +234,6 @@ impl Finance<'_, '_> {
                         .accessibility_live_region(|| LiveRegion::Polite)
                 },
             ))
-    }
-
-    fn field(&self, label: &'static str, value: Signal<String>, placeholder: &'static str) -> View {
-        view()
-            .gap_2()
-            .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
-            .child(
-                input()
-                    .label(label)
-                    .placeholder(placeholder)
-                    .value(value)
-                    .rounded(self.0.button_radius)
-                    .on_change(move |text: &str| value.set(text.to_owned())),
-            )
     }
 
     fn outlined_input(&self, label: &'static str, value: Signal<String>) -> Input {
@@ -2831,49 +2820,133 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn power_usage(&self) -> View {
-        self.panel(
-            "create-power-usage-card",
-            (394.0, 394.0),
-            "Power Usage",
-            "Whole Home",
-        )
-        .child(
-            self.body()
+        const USAGE: [(&str, f32); 8] = [
+            ("6a", 1.2),
+            ("8a", 2.8),
+            ("10a", 3.1),
+            ("12p", 2.4),
+            ("2p", 3.4),
+            ("4p", 2.9),
+            ("6p", 3.8),
+            ("8p", 3.2),
+        ];
+        let style = self.0;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let line = px(20.0 * scale);
+        let bar_color = style.color(style.palette.chart_2);
+        let foreground = style.color(style.palette.foreground);
+        let muted = style.color(style.palette.muted_foreground);
+        let rounded = px(if style.specimen.card_radius > 0.0 {
+            4.0
+        } else {
+            0.0
+        });
+        let stat = |label, value, color| {
+            view()
                 .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .child(style.muted(label).line_height(line))
                 .child(
-                    self.bar_row(&[1.2, 2.8, 3.1, 2.4, 3.4, 2.9, 3.8, 3.2], 126.0)
-                        .gap(px(4.0)),
+                    text(value)
+                        .text_size(px(18.0 * scale))
+                        .line_height(px(28.0 * scale))
+                        .text_color(color)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .tabular_nums(),
                 )
-                .child(
-                    view().flex_row().justify_between().children(
-                        ["6a", "8a", "10a", "12p", "2p", "4p", "6p", "8p"]
-                            .into_iter()
-                            .map(|label| self.0.muted(label)),
+        };
+
+        self.shell("create-power-usage-card", 394.0, 394.0)
+            .gap(padding)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .gap_1()
+                    .child(style.title("Power Usage").line_height(px(22.0 * scale)))
+                    .child(style.muted("Whole Home").line_height(line)),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .gap(padding)
+                    .child(
+                        view()
+                            .role(AccessibilityRole::Group)
+                            .label("Hourly power usage")
+                            .h(px(140.0))
+                            .flex_row()
+                            .items_start()
+                            .children(USAGE.into_iter().map(|(hour, usage)| {
+                                view()
+                                    .role(AccessibilityRole::Text)
+                                    .label(format!("{hour}, {usage:.1} kilowatts"))
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        view()
+                                            .h(px(110.0))
+                                            .w_full()
+                                            .items_center()
+                                            .justify_end()
+                                            .child(
+                                                view()
+                                                    .w(relative(0.79))
+                                                    .h(px(usage * 106.0 / 3.8))
+                                                    .rounded_t(rounded)
+                                                    .bg(bar_color),
+                                            ),
+                                    )
+                                    .child(
+                                        text(hour)
+                                            .text_color(muted)
+                                            .text_size(px(12.0 * scale))
+                                            .line_height(px(16.0 * scale))
+                                            .accessibility_elements_hidden(true),
+                                    )
+                            })),
+                    )
+                    .child(self.line())
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap(padding)
+                            .child(stat("Currently Using", "3.4 kW", foreground))
+                            .child(stat(
+                                "Solar Gen",
+                                "+1.2 kW",
+                                style.color(style.palette.chart_1),
+                            )),
                     ),
-                )
-                .child(self.line())
-                .child(
-                    view()
-                        .flex_row()
-                        .gap_4()
-                        .child(self.description("Currently Using", "3.4 kW").flex_1())
-                        .child(self.description("Solar Gen", "+1.2 kW").flex_1()),
-                ),
-        )
-        .child(
-            self.0
-                .footer()
-                .gap_1()
-                .child(self.0.muted("Battery Level"))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(view().flex_1().child(self.progress(85.0, "Battery Level")))
-                        .child(text("85%").text_sm()),
-                ),
-        )
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .gap_1()
+                    .bg(style.color(style.palette.muted).opacity(0.5))
+                    .child(style.muted("Battery Level").line_height(line))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(view().flex_1().child(self.progress(85.0, "Battery Level")))
+                            .child(
+                                text("85%")
+                                    .text_size(px(style.specimen.body_size * scale))
+                                    .line_height(line)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .tabular_nums(),
+                            ),
+                    ),
+            )
     }
 
     pub(super) fn empty(
@@ -3323,56 +3396,117 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn social_links(&self) -> View {
+        let style = self.0;
         let saved = signal(false);
         let state = self.1;
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let muted = style.color(style.palette.muted_foreground);
+        let secondary = style.color(style.palette.secondary);
+        let secondary_foreground = style.color(style.palette.secondary_foreground);
+        let radius = style.button_radius;
+        let height = px(style.specimen.button_height);
+        let full_buttons = padding.0 == 32.0;
+        let fields = [
+            (
+                "Spotify Artist URL",
+                state.spotify_url,
+                "Spotify artist URL",
+                "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M12 8v8m-4-4h8",
+            ),
+            (
+                "Instagram Handle",
+                state.instagram,
+                "@handle",
+                "M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z M15 13a3 3 0 1 1-6 0 3 3 0 1 1 6 0z",
+            ),
+            (
+                "SoundCloud URL",
+                state.soundcloud_url,
+                "soundcloud.com/username",
+                "M6 18h12a4 4 0 0 0 0-8h-1a6 6 0 0 0-12-1A4.5 4.5 0 0 0 6 18z",
+            ),
+            (
+                "Website",
+                state.website,
+                "https://yoursite.com",
+                "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M2 12h20 M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z",
+            ),
+        ];
         self.shell("create-social-links-card", 411.0, 411.0)
+            .gap(padding)
             .child(
                 view()
-                    .p(px(self.0.specimen.padding))
-                    .child(self.0.title("Social Links")),
+                    .px(inset)
+                    .pt(inset)
+                    .child(style.title("Social Links").line_height(px(22.0 * scale))),
             )
             .child(
-                self.body()
-                    .flex_1()
-                    .gap_3()
-                    .child(self.field(
-                        "Spotify Artist URL",
-                        self.1.spotify_url,
-                        "Spotify artist URL",
-                    ))
-                    .child(self.field("Instagram Handle", self.1.instagram, "@handle"))
-                    .child(self.field(
-                        "SoundCloud URL",
-                        self.1.soundcloud_url,
-                        "soundcloud.com/username",
-                    ))
-                    .child(self.field("Website", self.1.website, "https://yoursite.com")),
+                view()
+                    .px(inset)
+                    .gap(px(20.0))
+                    .children(fields.into_iter().map(|(label, value, placeholder, icon)| {
+                        view()
+                            .gap_2()
+                            .child(
+                                text(label)
+                                    .text_size(px(style.specimen.body_size * scale))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .line_height(px(14.0 * scale)),
+                            )
+                            .child(self.input_group(
+                                Self::line_icon(icon, 16.0).text_color(muted),
+                                self.outlined_input(label, value).placeholder(placeholder),
+                                0.0,
+                            ))
+                    })),
             )
             .child(
-                self.0
+                style
                     .footer()
-                    .flex_row()
-                    .justify_end()
+                    .px(inset)
+                    .pb(inset)
                     .gap_2()
-                    .child(self.outline("Discard").on_press(move || {
-                        state
-                            .spotify_url
-                            .set("spotify.com/artist/3j...2k".to_owned());
-                        state.instagram.set("@julianduryea_music".to_owned());
-                        state.soundcloud_url.set(String::new());
-                        state.website.set(String::new());
-                        saved.set(false);
-                    }))
+                    .bg(style.color(style.palette.muted).opacity(0.5))
                     .child(
-                        self.0
-                            .button("Save Changes")
-                            .on_press(move || saved.set(true)),
-                    ),
+                        view()
+                            .flex_row()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                Button::new("Discard")
+                                    .variant(ButtonVariant::Secondary)
+                                    .style_with(move |s| {
+                                        let s = s
+                                            .w(px(73.14))
+                                            .h(height)
+                                            .rounded(radius)
+                                            .bg(secondary)
+                                            .text_color(secondary_foreground);
+                                        if full_buttons { s.flex_1() } else { s }
+                                    })
+                                    .on_press(move || {
+                                        state.reset_social_links();
+                                        saved.set(false);
+                                    }),
+                            )
+                            .child(
+                                style
+                                    .button("Save Changes")
+                                    .style_with(move |s| {
+                                        let s = s.w(px(118.02));
+                                        if full_buttons { s.flex_1() } else { s }
+                                    })
+                                    .on_press(move || saved.set(true)),
+                            ),
+                    )
+                    .child(when(saved, || {
+                        text("Social links saved in preview")
+                            .text_xs()
+                            .accessibility_live_region(|| LiveRegion::Polite)
+                    })),
             )
-            .child(when(
-                move || saved.get(),
-                || text("Social links saved in preview").text_xs(),
-            ))
     }
 
     pub(super) fn notification_settings(&self) -> View {

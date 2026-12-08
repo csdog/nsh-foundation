@@ -26,6 +26,7 @@ use nsh_core::{
 #[path = "create_showcase_cards.rs"]
 mod cards;
 
+use super::create_preset::{Field, Preset};
 use super::create_preview::{PreviewStyle, settings_icon};
 use super::{PreviewCanvas, create_dashboard::DashboardMenu};
 
@@ -310,14 +311,30 @@ fn style_overview(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         ("--chart-5", style.palette.chart_5),
     ];
     let border = style.color(style.palette.border);
-    let corner = style.button_radius;
     let sera = style.style_name == "Sera";
+    let corner = if sera { px(0.0) } else { style.button_radius };
     let small_heading = sera || style.specimen.narrow_canvas;
     let heading_size = if small_heading { 18.0 } else { 24.0 };
-    let overview_line = if small_heading { 20.0 } else { 24.0 };
+    let overview_line = if sera {
+        22.75
+    } else if small_heading {
+        20.0
+    } else {
+        24.0
+    };
     let description = "Designers love packing quirky glyphs into test phrases. This is a preview of the typography styles.";
     let title = format!("{} - {}", style.style_name, style.heading_name);
     let padding = style.specimen.padding;
+    let mut mono = Preset::default();
+    mono.set(Field::Font, "geist-mono");
+    let legend_font = mono.preview_font(false);
+    let swatch_width = signal(0.0);
+    let legend_max = if style.specimen.narrow_canvas {
+        40.0
+    } else {
+        56.0
+    };
+    let rtl = style.direction == LayoutDirection::Rtl;
     style
         .card("create-style-overview")
         .when(style.is_nova_at_default_zoom(), |card| {
@@ -354,44 +371,66 @@ fn style_overview(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         .number_of_lines(2),
                 ),
         )
-        .child(view().gap_3().children(swatches.chunks(6).map(|row| {
+        .child(
             view()
-                .flex_row()
                 .gap_3()
-                .children(row.iter().copied().map(|(name, token)| {
-                    let fill = style.color(token);
-                    let outlines = if style.dark {
-                        fill.l < border.l
-                    } else {
-                        fill.l > border.l
-                    };
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    swatch_width.set(((bounds.size.width.0 - 60.0) / 6.0).max(0.0));
+                })
+                .children(swatches.chunks(6).map(|row| {
                     view()
-                        .min_w(px(0.0))
-                        .flex_1()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            view()
-                                .w_full()
-                                .aspect_ratio(1.0)
-                                .rounded(corner)
-                                .bg(fill)
-                                .when(outlines, |swatch| {
-                                    swatch.border(px(1.0)).border_color(border)
+                        .flex_row()
+                        .gap_3()
+                        .children(row.iter().copied().map(|(name, token)| {
+                            let fill = style.color(token);
+                            let outlines = if style.dark {
+                                fill.l < border.l
+                            } else {
+                                fill.l > border.l
+                            };
+                            let legend_font = legend_font.clone();
+                            // Geist Mono's fixed advance is 0.6em at the legend's font size.
+                            let legend_width = (name.len() as f32 * 5.76).min(legend_max);
+                            let overflow_offset = move || {
+                                let half = (legend_width - swatch_width.get()).max(0.0) / 2.0;
+                                px(if !compact && rtl {
+                                    -half
+                                } else if !compact {
+                                    half
+                                } else {
+                                    0.0
                                 })
-                                .accessibility_description(name),
-                        )
-                        .child((!compact).then(|| {
-                            text(name)
-                                .font_family("monospace")
-                                .text_size(px(9.6))
-                                .line_height(px(14.4))
-                                .max_w(px(56.0))
+                            };
+                            view()
                                 .min_w(px(0.0))
-                                .truncate()
+                                .flex_1()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    view()
+                                        .w_full()
+                                        .aspect_ratio(1.0)
+                                        .rounded(corner)
+                                        .translate_x(overflow_offset)
+                                        .bg(fill)
+                                        .when(outlines, |swatch| {
+                                            swatch.border(px(1.0)).border_color(border)
+                                        })
+                                        .accessibility_description(name),
+                                )
+                                .child((!compact).then(|| {
+                                    text(name)
+                                        .font_family(legend_font)
+                                        .text_size(px(9.6))
+                                        .line_height(px(13.7143))
+                                        .w(px(legend_width))
+                                        .min_w(px(0.0))
+                                        .translate_x(overflow_offset)
+                                        .truncate()
+                                }))
                         }))
-                }))
-        })))
+                })),
+        )
 }
 
 fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
@@ -402,13 +441,32 @@ fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
     } else {
         style.heading_name
     };
+    let sera = style.style_name == "Sera";
+    let scale = style.scale;
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let outline_fill = if style.dark {
+        style.color(style.palette.input).opacity(0.3)
+    } else {
+        style.color(style.palette.background)
+    };
+    let field_label = move |label| {
+        text(label)
+            .text_size(px(14.0 * scale))
+            .line_height(px(14.0 * scale))
+            .font_weight(FontWeight::MEDIUM)
+    };
     style.card_surface("create-typography-specimen", 0.0)
         .child(view().flex_1().p(px(style.specimen.padding)).gap_2()
             .child(text(format!("{} - {}", heading, style.body_name).to_uppercase())
                 .font_family(style.body.to_owned()).font_weight(FontWeight::MEDIUM)
                 .text_xs().line_height(px(16.0)).text_color(style.color(style.palette.muted_foreground)))
-            .child(style.heading("Designing with rhythm and hierarchy.", 24.0)
-                .line_height(px(32.0 * style.scale)))
+            .child(style.heading(if sera {
+                "DESIGNING WITH RHYTHM AND HIERARCHY."
+            } else {
+                "Designing with rhythm and hierarchy."
+            }, if sera { 18.0 } else { 24.0 })
+                .line_height(px((if sera { 28.0 } else { 32.0 }) * scale))
+                .when(sera, |title| title.font_weight(FontWeight::SEMIBOLD).letter_spacing(px(0.9))))
             .child(style.muted("A strong body style keeps long-form content readable and balances the visual weight of headings.")
                 .line_height(px(22.75 * style.scale)))
             .child(style.muted("Thoughtful spacing and cadence help paragraphs scan quickly without feeling dense.")
@@ -416,26 +474,36 @@ fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
             .child(when(move || !state.feedback_status.get().is_empty(), move || {
                 text(move || state.feedback_status.get()).text_sm().accessibility_live_region(|| LiveRegion::Polite)
             })))
-        .child(cards::footer(style).child(DialogTrigger::render(
-            dialog, style.button("Share Feedback", ButtonVariant::Outline).surface().w_full())))
+        .child(cards::footer(style).style_with(move |footer| footer.bg(footer_fill)).child(DialogTrigger::render(
+            dialog, style.button("Share Feedback", ButtonVariant::Outline)
+                .style_with(move |button| button.bg(outline_fill)).surface().w_full())))
         .child(DialogContent::new(dialog, DialogHeader::new(DialogTitle::new("Share Feedback"))
             .description(DialogDescription::new("Let us know how we can improve your experience.")))
             .scrollable(move || {
                 view().gap_3()
                     .child(view().flex_row().gap_3()
-                        .child(input().label("Name").placeholder("Your name").value(state.feedback_name).flex_1().min_w(px(0.0))
-                            .on_change(move |value: &str| state.feedback_name.set(value.to_owned())))
-                        .child(input().label("Email").placeholder("you@example.com").value(state.feedback_email).flex_1().min_w(px(0.0))
-                            .on_change(move |value: &str| state.feedback_email.set(value.to_owned()))))
-                    .child(Select::new("Category", SelectTrigger::new(SelectValue::new("Category")),
-                        SelectContent::new().classes(menu.popup_class(), menu.select_row_class())
-                            .item(SelectItem::new("general","General"))
-                            .item(SelectItem::new("bug","Bug Report"))
-                            .item(SelectItem::new("feature","Feature Request"))
-                            .item(SelectItem::new("improvement","Improvement")))
-                        .value(state.feedback_category))
-                    .child(textarea().label("Message").placeholder("Tell us what's on your mind...").value(state.feedback_message)
-                        .on_change(move |value: &str| state.feedback_message.set(value.to_owned())))
+                        .child(view().flex_1().min_w(px(0.0)).gap_2()
+                            .child(field_label("Name"))
+                            .child(input().label("Name").placeholder("Your name").value(state.feedback_name)
+                                .on_change(move |value: &str| state.feedback_name.set(value.to_owned()))))
+                        .child(view().flex_1().min_w(px(0.0)).gap_2()
+                            .child(field_label("Email"))
+                            .child(input().label("Email").keyboard_type(KeyboardType::Email)
+                                .placeholder("you@example.com").value(state.feedback_email)
+                                .on_change(move |value: &str| state.feedback_email.set(value.to_owned())))))
+                    .child(view().gap_2().child(field_label("Category")).child(
+                        Select::new("Category", SelectTrigger::new(SelectValue::new("Category")),
+                            SelectContent::new().classes(menu.popup_class(), menu.select_row_class())
+                                .item(SelectItem::new("general","General"))
+                                .item(SelectItem::new("bug","Bug Report"))
+                                .item(SelectItem::new("feature","Feature Request"))
+                                .item(SelectItem::new("improvement","Improvement")))
+                            .value(state.feedback_category),
+                    ))
+                    .child(view().gap_2().child(field_label("Message")).child(
+                        textarea().label("Message").min_h(px(96.0)).placeholder("Tell us what's on your mind...").value(state.feedback_message)
+                            .on_change(move |value: &str| state.feedback_message.set(value.to_owned())),
+                    ))
             })
             .footer(move || {
                 DialogFooter::new()
@@ -478,17 +546,19 @@ fn icon_grid(style: &ShowcaseStyle<'_>) -> View {
     let library = style.icon_library;
     let weight = if library == "hugeicons" { 1.5 } else { 2.0 };
     let cell = |label, glyph| {
-        view()
-            .size(px(28.0))
-            .min_w(px(0.0))
-            .items_center()
-            .justify_center()
-            .rounded(radius)
-            .border(px(1.0))
-            .border_color(border)
-            .role(AccessibilityRole::Image)
-            .label(label)
-            .child(glyph)
+        view().flex_1().min_w(px(0.0)).items_center().child(
+            view()
+                .size(px(32.0))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .rounded(radius)
+                .ring(px(1.0))
+                .ring_color(border)
+                .role(AccessibilityRole::Image)
+                .label(label)
+                .child(glyph),
+        )
     };
     let symbol = |path| {
         canvas(
@@ -506,7 +576,7 @@ fn icon_grid(style: &ShowcaseStyle<'_>) -> View {
         .card("create-icon-grid")
         .gap_4()
         .child(
-            view().flex_row().justify_between().children(
+            view().flex_row().gap_4().children(
                 icons[..8]
                     .iter()
                     .copied()
@@ -516,7 +586,7 @@ fn icon_grid(style: &ShowcaseStyle<'_>) -> View {
         .child(
             view()
                 .flex_row()
-                .justify_between()
+                .gap_4()
                 .children(
                     icons[8..]
                         .iter()

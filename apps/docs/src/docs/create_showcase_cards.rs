@@ -14,14 +14,16 @@ use components::{
     toggle_group::{ToggleGroup, ToggleGroupItem},
 };
 use nsh_base::{
+    menu, menu_item, menu_separator,
     plot::{Curve, Scale, area as area_mark, plot},
-    table, table_body, table_cell, table_head, table_header, table_row,
+    tab, table, table_body, table_cell, table_head, table_header, table_row, tabs,
 };
 use nsh_core::{
     BlendMode, LiveRegion, SvgPaint,
     canvas::{LineCap, LineJoin},
     element::{ClipboardWrite, RowAccessor, Rows, StyleRefinement, pick_files, set_clipboard},
     file_dialog::FileFilter,
+    geometry::Axis,
     picker::{FilePickRequest, PickedFile},
     prelude::*,
 };
@@ -493,136 +495,297 @@ fn initials(style: &ShowcaseStyle<'_>, name: &'static str) -> View {
 pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let local = signal(false);
     let status_message = signal("");
-    let cloud = style
-        .button("Codespaces", ButtonVariant::Outline)
-        .on_press(move || local.set(false));
-    let worktree = style
-        .button("Local", ButtonVariant::Ghost)
-        .on_press(move || local.set(true));
-    let create = action(
-        style,
-        "Create Codespace",
-        status_message,
-        "Codespace preview created.",
-    );
-    let copy = outline_button(style, "Copy clone command").on_press(move || {
-        copy_text(
-            "git clone https://github.com/csdog/nsh-foundation.git",
-            status_message,
-            "Clone command copied.",
+    let method = signal(0usize);
+    const REPOSITORY: [(&str, &str, &str); 3] = [
+        (
+            "HTTPS",
+            "https://github.com/csdog/nsh-foundation.git",
+            "Clone using the web URL.",
+        ),
+        (
+            "SSH",
+            "git@github.com:csdog/nsh-foundation.git",
+            "Use a password-protected SSH key.",
+        ),
+        (
+            "GitHub CLI",
+            "csdog/nsh-foundation",
+            "Repository identifier for GitHub CLI.",
+        ),
+    ];
+
+    let scale = style.scale;
+    let inline = px(20.0 * scale);
+    let fill = style.color(style.palette.muted);
+    let card = style.color(style.palette.card);
+    let ink = style.color(style.palette.card_foreground);
+    let muted = style.color(style.palette.muted_foreground);
+    let ring = style.color(style.palette.ring);
+    let radius = px((style.button_radius.0 - 2.0).max(0.0));
+    let small_height = px((style.specimen.button_height - 4.0).max(24.0));
+    let small_text = px(style.specimen.button_size * scale * (12.8 / 14.0));
+    let tone = style.menu;
+    let border = style.color(style.palette.border);
+    let divider = || {
+        view()
+            .self_stretch()
+            .h(px(1.0))
+            .bg(border)
+            .mx(px(-8.0))
+            .my_2()
+    };
+
+    let list = tabs()
+        .orientation(Axis::Horizontal)
+        .accessibility_label("Workspace location")
+        .flex_row()
+        .items_center()
+        .w_full()
+        .p(px(3.0))
+        .h(px(32.0))
+        .rounded(style.button_radius)
+        .bg(fill)
+        .children(
+            [("Codespaces", false), ("Local", true)].map(|(name, on_device)| {
+                let selected = move || local.get() == on_device;
+                tab()
+                    .selected(selected)
+                    .on_press(move || local.set(on_device))
+                    .flex_1()
+                    .h(px(25.0))
+                    .items_center()
+                    .justify_center()
+                    .rounded(radius)
+                    .text_color(move || if selected() { ink } else { muted })
+                    .style_when(selected, move |item| item.bg(card))
+                    .focus_visible(move |item| item.ring(px(2.0)).ring_color(ring))
+                    .child(
+                        label(style, name)
+                            .font_weight(FontWeight::MEDIUM)
+                            .line_height(inline),
+                    )
+            }),
         );
-    });
+    let icon_control = |name, glyph| {
+        Button::new(name)
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::IconSmall)
+            .style_with(move |button| button.rounded(radius).border(px(0.0)).text_color(ink))
+            .icon_start(line_icon(glyph))
+    };
+    let menu_action = |label, message| {
+        menu_item()
+            .accessibility_label(label)
+            .min_h(px(32.0))
+            .px_2()
+            .rounded(radius)
+            .text_color(tone.foreground)
+            .focus(move |item| item.bg(tone.accent).text_color(tone.accent_foreground))
+            .on_select(move || status_message.set(message))
+            .child(text(label).text_sm())
+    };
+    let cloud = view()
+        .role(AccessibilityRole::Region)
+        .label("Codespaces workspace")
+        .style_when(local, |panel| panel.hidden())
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px(px(5.0))
+                .pt(px(9.0))
+                .pb(px(11.0))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(label(style, "Codespaces").font_weight(FontWeight::MEDIUM).line_height(px(19.25 * scale)))
+                        .child(style.muted("Your workspaces in the cloud").line_height(px(21.0 * scale))),
+                )
+                .child(
+                    icon_control("New codespace", "M8 3v10M3 8h10")
+                        .on_press(move || status_message.set("Codespace preview created.")),
+                )
+                .child(
+                    menu()
+                        .direction(style.direction)
+                        .align(Align::End)
+                        .offset(px(4.0))
+                        .margin(px(8.0))
+                        .popup_class(tone.popup_class())
+                        .trigger(icon_control("Codespace options", "M3 8h.01m5 0h.01m5 0h.01").surface())
+                        .child(menu_action("New with options...", "Codespace options preview selected."))
+                        .child(menu_action("Configure container", "Container setup preview selected."))
+                        .child(menu_action("Set up prebuilds", "Prebuild setup preview selected."))
+                        .child(menu_separator())
+                        .child(menu_action("Manage codespaces", "Codespace management preview selected."))
+                        .child(menu_action("Share deep link", "Deep link preview selected."))
+                        .child(menu_action("What are codespaces?", "Codespaces information preview selected.")),
+                ),
+        )
+        .child(divider())
+        .child(
+            view()
+                .p_4()
+                .items_center()
+                .gap_4()
+                .child(
+                    view()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            view()
+                                .size(px(32.0))
+                                .rounded(style.button_radius)
+                                .mb_2()
+                                .bg(fill)
+                                .items_center()
+                                .justify_center()
+                                .text_color(ink)
+                                .child(line_icon("M2 3h12v4H2z M2 9h12v4H2z M4 5h.01M4 11h.01")),
+                        )
+                        .child(label(style, "No codespaces").font_weight(FontWeight::MEDIUM).line_height(inline))
+                        .child(
+                            style
+                                .muted("You don't have any codespaces with this repository checked out")
+                                .text_center()
+                                .max_w(px(238.0))
+                                .line_height(px(22.75 * scale)),
+                        ),
+                )
+                .child(
+                    view()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(
+                            style.button("Create Codespace", ButtonVariant::Default)
+                                .size(ButtonSize::Small)
+                                .style_with(move |button| button.h(small_height).rounded(radius).text_size(small_text))
+                                .on_press(move || status_message.set("Codespace preview created.")),
+                        )
+                        .child(
+                            view()
+                                .role(AccessibilityRole::Button)
+                                .label("Learn more about codespaces")
+                                .focusable(true)
+                                .focus_visible(move |button| button.ring(px(2.0)).ring_color(ring))
+                                .on_press(move || status_message.set("Codespaces information preview selected."))
+                                .child(
+                                    style.muted("Learn more about codespaces")
+                                        .text_size(px(12.0 * scale))
+                                        .line_height(px(16.0 * scale))
+                                        .underline()
+                                        .underline_offset(px(4.0)),
+                                ),
+                        ),
+                ),
+        )
+        .child(divider())
+        .child(
+            style.muted("Codespace usage for this repository is paid for by ")
+                .p(px(6.0))
+                .text_size(px(12.0 * scale))
+                .line_height(px(16.0 * scale))
+                .child(text("shadcn").font_weight(FontWeight::MEDIUM))
+                .child(text(".")),
+        );
+    let local_panel = view()
+        .role(AccessibilityRole::Region)
+        .label("Local workspace")
+        .style_when(move || !local.get(), |panel| panel.hidden())
+        .gap_2()
+        .child(
+            label(style, "Clone repository")
+                .font_weight(FontWeight::MEDIUM)
+                .line_height(inline),
+        )
+        .child(
+            tabs()
+                .orientation(Axis::Horizontal)
+                .accessibility_label("Repository address format")
+                .flex_row()
+                .gap_2()
+                .children(
+                    REPOSITORY
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, (name, _, _))| {
+                            let selected = move || method.get() == index;
+                            let border = style.color(style.palette.border);
+                            tab()
+                                .selected(selected)
+                                .on_press(move || method.set(index))
+                                .px_2()
+                                .py_1()
+                                .border_b(px(1.0))
+                                .border_color(move || if selected() { ink } else { border })
+                                .focus_visible(move |item| item.ring(px(2.0)).ring_color(ring))
+                                .child(label(style, name).line_height(inline))
+                        }),
+                ),
+        )
+        .child(
+            outline(style)
+                .p_2()
+                .gap_2()
+                .bg(fill.opacity(0.3))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            input()
+                                .label("Repository address or identifier")
+                                .value(move || REPOSITORY[method.get()].1.to_owned())
+                                .readonly(true)
+                                .min_w(px(0.0))
+                                .flex_1()
+                                .style_with(style.input_style()),
+                        )
+                        .child(
+                            icon_control(
+                                "Copy repository address or identifier",
+                                "M6 5h7v9H6z M3 11V2h7",
+                            )
+                            .on_press(move || {
+                                copy_text(
+                                    REPOSITORY[method.get_untracked()].1,
+                                    status_message,
+                                    "Repository reference copied.",
+                                );
+                            }),
+                        ),
+                )
+                .child(
+                    text(move || REPOSITORY[method.get()].2)
+                        .text_color(muted)
+                        .text_size(px(14.0 * scale))
+                        .line_height(inline),
+                ),
+        )
+        .child(line(style))
+        .children(["Open with GitHub Desktop", "Download ZIP"].map(|name| {
+            style
+                .button(name, ButtonVariant::Ghost)
+                .style_with(|button| button.justify_start())
+                .on_press(move || status_message.set("Local repository action preview selected."))
+        }));
     let adjustment = if style.is_nova_at_default_zoom() {
         1.0
     } else {
         0.0
     };
-    frame(
-        style,
-        "create-codespaces-card",
-        if compact {
-            439.0 - adjustment
-        } else {
-            423.0 - adjustment
-        },
-    )
-    .child(
+    let height = if compact { 439.0 } else { 423.0 };
+    frame(style, "create-codespaces-card", height - adjustment).child(
         body(style)
-            .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .rounded(px(8.0))
-                    .p_1()
-                    .bg(style.color(style.palette.muted))
-                    .child(cloud.flex_1())
-                    .child(worktree.flex_1()),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        view()
-                            .gap_1()
-                            .child(
-                                text(move || if local.get() { "Local" } else { "Codespaces" })
-                                    .font_weight(FontWeight::MEDIUM),
-                            )
-                            .child(
-                                text(move || {
-                                    if local.get() {
-                                        "Clone and work on your computer"
-                                    } else {
-                                        "Your workspaces in the cloud"
-                                    }
-                                })
-                                .text_sm()
-                                .text_color(style.color(style.palette.muted_foreground)),
-                            ),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .child(
-                                style
-                                    .button("+", ButtonVariant::Ghost)
-                                    .accessibility_label("New codespace")
-                                    .on_press(move || {
-                                        status_message.set("Codespace preview created.")
-                                    }),
-                            )
-                            .child(
-                                style
-                                    .button("…", ButtonVariant::Ghost)
-                                    .accessibility_label("Codespace options")
-                                    .on_press(move || local.update(|item| *item = !*item)),
-                            ),
-                    ),
-            )
-            .child(line(style))
-            .child(
-                view()
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .gap_3()
-                    .child(initials(style, "▣"))
-                    .child(
-                        text(move || {
-                            if local.get() {
-                                "Clone repository"
-                            } else {
-                                "No codespaces"
-                            }
-                        })
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM),
-                    )
-                    .child(
-                        text(move || {
-                            if local.get() {
-                                "Open an existing clone or start a new one."
-                            } else {
-                                "You don't have any codespaces with this repository checked out"
-                            }
-                        })
-                        .font_family(style.body.to_owned())
-                        .text_sm()
-                        .text_center()
-                        .max_w(px(238.0))
-                        .text_color(style.color(style.palette.muted_foreground)),
-                    )
-                    .child(create.style_when(move || local.get(), |style| style.hidden()))
-                    .child(copy.style_when(move || !local.get(), |style| style.hidden()))
-                    .child(style.muted("Learn more about codespaces"))
-                    .child(status(status_message)),
-            ),
-    )
-    .child(
-        footer(style)
-            .child(style.muted("Codespace usage for this repository is paid for by shadcn.")),
+            .gap_2()
+            .child(list)
+            .child(cloud)
+            .child(local_panel)
+            .child(status(status_message)),
     )
 }
 
@@ -1827,20 +1990,107 @@ pub(super) fn sleep_report(style: &ShowcaseStyle<'_>) -> View {
 pub(super) fn profile(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let draft = drafts.profile;
     let message = signal("");
+    let scale = style.scale;
+    let line = px(20.0 * scale);
+    let help_line = px(21.0 * scale);
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let sera = style.style_name == "Sera";
+    let name_input = element_ref();
+    let bio_input = element_ref();
+    let field_name = |name| {
+        label(style, name)
+            .font_weight(FontWeight::MEDIUM)
+            .line_height(px(14.0 * scale))
+    };
+
     frame(style, "create-github-profile", 564.0)
-        .child(body(style).gap_3()
-            .child(title(style, "Profile", "Manage your profile information."))
-            .child(view().gap_2()
-                .child(field(style, "Name", "shadcn", draft.name))
-                .child(style.muted("Your name may appear around GitHub where you contribute or are mentioned. You can remove it at any time.")))
-            .child(view().gap_2()
-                .child(select_field(style, "Public Email", "m@shadcn.com", &["m@shadcn.com", "Keep my email private"], draft.email))
-                .child(style.muted("You can manage verified email addresses in your email settings.")))
-            .child(view().gap_2()
-                .child(area(style, "Bio", "Tell us a little bit about yourself", 56.0, draft.bio))
-                .child(style.muted("You can @mention other users and organizations to link to them.")))
-            .child(status(message)))
-        .child(footer(style).child(action(style, "Save Profile", message, "Profile saved for this preview.")))
+        .child(
+            body(style)
+                .child(
+                    view()
+                        .gap_1()
+                        .child(style.heading("Profile", 16.0).line_height(px(22.0 * scale)))
+                        .child(style.muted("Manage your profile information.").line_height(line)),
+                )
+                .child(
+                    view()
+                        .gap(px(20.0))
+                        .child(
+                            view()
+                                .gap_2()
+                                .child(Label::render(field_name("Name")).for_control(name_input))
+                                .child(
+                                    input()
+                                        .label("Name")
+                                        .element_ref(&name_input)
+                                        .placeholder("shadcn")
+                                        .value(draft.name)
+                                        .on_change(move |value: &str| draft.name.set(value.to_owned()))
+                                        .w_full()
+                                        .style_with(style.input_style()),
+                                )
+                                .child(
+                                    style
+                                        .muted("Your name may appear around GitHub where you contribute or are mentioned. You can remove it at any time.")
+                                        .line_height(help_line),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .gap_2()
+                                .child(field_name("Public Email"))
+                                .child(select(
+                                    style,
+                                    "Public Email",
+                                    "m@shadcn.com",
+                                    &["m@shadcn.com", "m@gmail.com", "Keep my email private"],
+                                    draft.email,
+                                ))
+                                .child(
+                                    style
+                                        .muted("You can manage verified email addresses in your ")
+                                        .line_height(help_line)
+                                        .child(
+                                            text("email settings")
+                                                .underline()
+                                                .underline_offset(px(4.0))
+                                                .on_press(move || message.set("Email settings preview selected.")),
+                                        )
+                                        .child(text(".")),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .gap_2()
+                                .child(Label::render(field_name("Bio")).for_control(bio_input))
+                                .child(
+                                    textarea()
+                                        .label("Bio")
+                                        .element_ref(&bio_input)
+                                        .placeholder("Tell us a little bit about yourself")
+                                        .value(draft.bio)
+                                        .on_change(move |value: &str| draft.bio.set(value.to_owned()))
+                                        .h(px(64.0))
+                                        .w_full()
+                                        .style_with(style.input_style()),
+                                )
+                                .child(
+                                    style
+                                        .muted("You can @mention other users and organizations to link to them.")
+                                        .line_height(help_line),
+                                ),
+                        ),
+                )
+                .child(status(message)),
+        )
+        .child(
+            footer(style)
+                .style_with(move |footer| footer.bg(footer_fill))
+                .child(
+                    action(style, "Save Profile", message, "Profile saved for this preview.")
+                        .when(sera, |button| button.w_full()),
+                ),
+        )
 }
 
 pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
