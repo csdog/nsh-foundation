@@ -1890,6 +1890,12 @@ impl Finance<'_, '_> {
         );
         let nova_default = style.specimen.uses_card_ring && style.scale == 1.0;
         let muted = style.color(style.palette.muted_foreground);
+        let padding = style.specimen.padding;
+        let end = if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        };
         self.shell("create-front-door-card", 290.0, 257.0)
             .child(
                 view()
@@ -1898,7 +1904,15 @@ impl Finance<'_, '_> {
                     .pe(px(16.0))
                     .when(nova_default, |header| header.min_h(px(77.0)))
                     .child(
-                        style.section_header("Front Door", "Smart Lock Pro").flex_1(),
+                        view()
+                            .p(px(padding))
+                            .when(nova_default, |heading| heading.ps(px(padding - 1.0)))
+                            .gap_1()
+                            .flex_1()
+                            .child(style.title("Front Door"))
+                            .child(style.muted("Smart Lock Pro").when(nova_default, |detail| {
+                                detail.translate_y(px(2.0))
+                            })),
                     )
                     .child(
                         view()
@@ -1906,12 +1920,15 @@ impl Finance<'_, '_> {
                             .items_center()
                             .gap(px(6.0))
                             .pt_4()
-                            .child(style.muted("Locked"))
+                            .child(style.muted("Locked").when(nova_default, |status| {
+                                status.translate_x(px(2.0 * end))
+                            }))
                             .child(
                                 Self::line_icon(
                                     "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M7 11V7a5 5 0 0 1 10 0v4",
                                     16.0,
                                 )
+                                .when(nova_default, |icon| icon.translate_x(px(end)))
                                 .text_color(muted),
                             ),
                     ),

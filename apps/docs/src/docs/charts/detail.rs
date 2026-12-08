@@ -20,7 +20,9 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::{monthly_values, series_color, trend_icon, wide_chart_grid};
+use super::{chart_column_width, monthly_values, series_color, trend_icon, wide_chart_grid};
+
+const RADAR_PLOT_SIZE: f32 = 250.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Radar {
@@ -182,8 +184,8 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         .collect::<Vec<_>>();
     let chart = plot()
         .w_full()
-        .max_w(px(250.0))
-        .h(px(250.0))
+        .max_w(px(RADAR_PLOT_SIZE))
+        .h(px(RADAR_PLOT_SIZE))
         .data(Rows::from_columns(
             rows.len(),
             [
@@ -279,10 +281,17 @@ fn radar_example(title: &'static str, example: Radar) -> View {
     let shorter_heading = matches!(example, Radar::Dots | Radar::Legend);
     let heading = detail_heading(title, "Showing total visitors for the last 6 months");
     let body = view()
-        .items_center()
         .mt(px(if shorter_heading { 24.0 } else { 40.0 }))
-        // The wide grid rounds the centered plot one point left of its reference.
-        .style_when(wide_chart_grid, |style| style.pl(px(2.0)))
+        .style_with(|style| {
+            if wide_chart_grid() {
+                // Center in the rounded frame, independent of the column's fractional origin.
+                let frame_width = chart_column_width().0.round();
+                let inset = ((frame_width - RADAR_PLOT_SIZE) * 0.5).round();
+                style.items_start().ps(px(inset))
+            } else {
+                style.items_center()
+            }
+        })
         .child(chart);
     let footer = view()
         .style_with(|style| style.items_center().mt(px(24.0)).pb(px(25.0)))

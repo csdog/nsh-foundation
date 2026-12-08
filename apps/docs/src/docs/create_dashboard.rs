@@ -208,14 +208,6 @@ impl DashboardStyle<'_> {
             .text_size(px(self.specimen.body_size * self.scale))
     }
 
-    fn section_header(&self, title: &'static str, description: &'static str) -> View {
-        view()
-            .p(px(self.specimen.padding))
-            .gap(px(4.0))
-            .child(self.title(title))
-            .child(self.muted(description))
-    }
-
     fn footer(&self) -> View {
         view()
             .p(px(self.specimen.padding))

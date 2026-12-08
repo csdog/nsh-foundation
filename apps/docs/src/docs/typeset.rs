@@ -630,6 +630,7 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
             let code = block["plain"].as_str().unwrap_or_default();
             let height = (code.split('\n').count() as f32 + 1.0) * size * 1.5;
             code_surface(code, typography.mono, size, size * 1.5, [size, size * 0.75])
+                .rounded(px(11.0))
                 .mb(px(height - height.ceil()))
         }
         "hr" => view().h(px(1.0)).bg(|| theme().border),
@@ -1035,6 +1036,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                             view()
                                 .w_full()
                                 .max_w(px(content_width))
+                                .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
                                 .child(chat.then(|| {
                                     view()
                                         .w(px(content_width * 0.65))
@@ -1049,6 +1051,10 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                             text(CHAT_QUESTION)
                                                 .font_family(UI_FONT)
                                                 .text_size(px(question_size))
+                                                .text_color(AdaptiveColor::new(
+                                                    rgb(0x000000),
+                                                    rgb(0xffffff),
+                                                ))
                                                 .line_height(px(question_size * 1.5)),
                                         )
                                 }))
