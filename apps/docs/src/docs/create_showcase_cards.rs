@@ -1568,7 +1568,9 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
 }
 
 pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
+    const CHECK_CIRCLE: &str = "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z";
     let message = signal("");
+    let scale = style.scale;
     let foreground = style.color(style.palette.card_foreground);
     let primary = style.color(style.palette.primary);
     let on_primary = style.color(style.palette.primary_foreground);
@@ -1657,7 +1659,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                             .when(compact, |heading| heading.translate_y(px(1.0)))
                             .line_height(px(22.0 * style.scale)),
                     )
-                    .child(description.when(!compact, |copy| copy.translate_y(px(-0.5)))),
+                    .child(description.translate_y(px((if compact { 1.0 } else { -0.5 }) * scale))),
             )
             .child(view().children(features.into_iter().enumerate().map(|(index, feature)| {
                 view()
@@ -1672,11 +1674,12 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                             Painter::new()
                                 .scale(20.0 / 24.0, 20.0 / 24.0)
                                 .fill_style(primary)
-                                .fill_svg("M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z")
+                                .fill_svg(CHECK_CIRCLE)
                                 .stroke_style(on_primary)
                                 .line_width(2.0)
                                 .line_cap(LineCap::Round)
                                 .line_join(LineJoin::Round)
+                                .stroke_svg(CHECK_CIRCLE)
                                 .stroke_svg("m9 12 2 2 4-4"),
                         )
                         .size(px(20.0))
@@ -1687,6 +1690,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         feature
                             .flex_1()
                             .min_w(px(0.0))
+                            .when(!compact && index != 1, |copy| copy.translate_y(px(-scale)))
                             .line_height(px(22.75 * style.scale)),
                     )
             })))
@@ -1698,7 +1702,8 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .child(
                         style
                             .muted("Pro teams get $100 in Vercel Agent trial credit for 2 weeks after activation.")
-                            .line_height(px(20.0 * style.scale)),
+                            .line_height(px(20.0 * style.scale))
+                            .translate_y(px(-scale)),
                     ),
             )
             .child(status(message)),
@@ -1725,6 +1730,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     "Agent activation is a preview.",
                 )
                 .px(px(10.0))
+                .border_color(AdaptiveColor::TRANSPARENT.light)
                 .when(sera, |button| button.w_full()),
             ),
     )

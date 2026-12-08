@@ -608,12 +608,23 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
     let on_primary = style.color(style.palette.primary_foreground);
     let muted_color = style.color(style.palette.muted);
     let background = style.color(style.palette.background);
+    let (outline_fill, outline_border) = if style.dark {
+        let input = style.color(style.palette.input);
+        (input.opacity(0.3), input)
+    } else {
+        (background, border)
+    };
     let secondary_ink = style.color(style.palette.secondary_foreground);
     let destructive = style.color(style.palette.destructive);
     let direction = style.direction;
     let clear = AdaptiveColor::TRANSPARENT.light;
     let scale = style.scale;
-    let controls_gap = px(if compact { 4.0 } else { 12.0 });
+    let nova_default = style.is_nova_at_default_zoom();
+    let controls_gap = px(match (compact, nova_default) {
+        (true, true) => 6.0,
+        (true, false) => 4.0,
+        (false, _) => 12.0,
+    });
     let icon = |path: &'static str, color| {
         canvas(
             Painter::new()
@@ -631,7 +642,7 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
         style.button(label, variant).style_with(move |button| {
             let button = button.px(px(10.0));
             if variant == ButtonVariant::Outline {
-                button.bg(background)
+                button.bg(outline_fill).border_color(outline_border)
             } else {
                 button.border_color(clear)
             }
@@ -700,7 +711,12 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
         .variant(ButtonVariant::Outline)
         .size(ButtonSize::Icon)
         .accessibility_label("Conversation actions")
-        .style_with(move |button| button.bg(background).border_color(border).rounded(radius))
+        .style_with(move |button| {
+            button
+                .bg(outline_fill)
+                .border_color(outline_border)
+                .rounded(radius)
+        })
         .icon_start(icon("m6 15 6-6 6 6", secondary_ink))
         .surface();
     let menu_action = move |label, danger| {
@@ -790,6 +806,7 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
         .flex_row()
         .items_center()
         .gap_4()
+        .when(nova_default, |row| row.translate_y(px(-1.0)))
         .child(DialogTrigger::render(
             dialog,
             button(
@@ -812,14 +829,16 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
         );
     let padding = style.specimen.padding;
     style.card("create-ui-elements")
-        .when(style.is_nova_at_default_zoom(), |card| {
-            card.style_with(move |surface| surface.pb(px(padding - 1.0)))
+        .when(nova_default, |card| {
+            card.style_with(move |surface| surface.pt(px(padding - 1.0)))
         })
         .overflow_hidden()
         .gap(px(style.specimen.gap + 8.0))
         .child(
             view().gap(px(style.specimen.gap))
-                .child(view().flex_row().flex_wrap().gap_2().children([
+                .child(view().flex_row().flex_wrap().gap_2()
+                    .when(nova_default && compact, |row| row.translate_y(px(-1.0)))
+                    .children([
                     ("Button", ButtonVariant::Default),
                     ("Secondary", ButtonVariant::Secondary),
                     ("Outline", ButtonVariant::Outline),
@@ -831,6 +850,7 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
                 })))
                 .child(
                     view().flex_row().items_center().justify_between().gap(px(10.0))
+                        .when(nova_default && !compact, |item| item.translate_y(px(1.0)))
                         .px(px(12.0)).pt(px(10.0)).pb(px(10.25))
                         .rounded(radius).border(px(1.0)).border_color(border)
                         .child(view().flex_1().min_w(px(0.0)).gap_1()
@@ -861,7 +881,8 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
                     .on_change(move |value: &str| state.message.set(value.to_owned()))),
         )
         .child(view().flex_row().items_center().gap(px(if compact { 4.0 } else { 8.0 }))
-            .child(view().flex_row().gap(px(if compact { 4.0 } else { 8.0 }))
+            .when(nova_default, |row| row.translate_y(px(-1.0)))
+            .child(view().flex_row().gap(px(if compact && !nova_default { 4.0 } else { 8.0 }))
                 .child(Badge::new("Badge").colors(AdaptiveColor::new(primary, primary), AdaptiveColor::new(on_primary, on_primary)))
                 .child(Badge::new("Secondary").variant(BadgeVariant::Secondary))
                 .child(Badge::new("Outline").variant(BadgeVariant::Outline)))
