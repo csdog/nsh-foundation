@@ -1451,6 +1451,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let message = signal("");
     let invite_link = element_ref();
     let scale = style.scale;
+    let compact = super::super::create_canvas::preview_is_compact();
     let line_height = px(20.0 * scale);
     let ring = style.color(style.palette.ring);
     let muted = style.color(style.palette.muted_foreground);
@@ -1477,7 +1478,8 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
             .h(px(32.0))
             .items_center()
             .gap(px(6.0))
-            .px(px(10.0))
+            .when(rtl, |control| control.pl(px(8.0)).pr(px(10.0)))
+            .when(!rtl, |control| control.pl(px(10.0)).pr(px(8.0)))
             .border(px(1.0))
             .focus_visible(move |control| control.ring(px(2.0)).ring_color(ring))
             .style_with(style.input_style())
@@ -1487,6 +1489,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                     .min_w(px(0.0))
                     .text_size(px(14.0 * scale))
                     .line_height(line_height)
+                    .when(!compact, |label| label.translate_y(px(-scale)))
                     .truncate(),
             )
             .child(line_icon("M4 6.5 8 10l4-3.5").text_color(muted));
@@ -1503,6 +1506,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                     .on_change(move |value: &str| email.set(value.to_owned()))
                     .flex_1()
                     .min_w(px(0.0))
+                    .when(compact, |input| input.pt(px(scale)))
                     .style_with(style.input_style()),
             )
             .child(
@@ -1525,12 +1529,14 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                         .child(
                             style
                                 .heading("Invite Team", 16.0)
-                                .line_height(px(22.0 * scale)),
+                                .line_height(px(22.0 * scale))
+                                .when(compact, |title| title.translate_y(px(scale))),
                         )
                         .child(
                             style
                                 .muted("Add members to your workspace")
-                                .line_height(line_height),
+                                .line_height(line_height)
+                                .when(!compact, |copy| copy.translate_y(px(-scale))),
                         ),
                 )
                 .child(
@@ -1567,8 +1573,8 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                 .h(px(32.0))
                                 .flex_row()
                                 .items_center()
-                                .when(rtl, |field| field.pl_2())
-                                .when(!rtl, |field| field.pr_2())
+                                .when(rtl, |field| field.pl_1())
+                                .when(!rtl, |field| field.pr_1())
                                 .focus_within(move |field| {
                                     field
                                         .border_color(ring)
@@ -1614,7 +1620,8 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                         message,
                         "Invitations prepared for this preview.",
                     )
-                    .w_full(),
+                    .w_full()
+                    .border_color(AdaptiveColor::TRANSPARENT.light),
                 ),
         )
 }
@@ -3640,12 +3647,23 @@ pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
     let term = signal(String::new());
     let search = element_ref();
     let scale = style.scale;
-    let border = style.color(style.palette.border);
+    let compact = super::super::create_canvas::preview_is_compact();
+    let border = style.color(style.palette.input);
+    let input_fill = if style.dark {
+        border.opacity(0.3)
+    } else {
+        AdaptiveColor::TRANSPARENT.light
+    };
     let muted = style.color(style.palette.muted_foreground);
     let chip = style.color(style.palette.muted);
     let primary = style.color(style.palette.primary);
     let ring = style.color(style.palette.ring);
-    let text_size = px(style.specimen.body_size * scale);
+    let text_size = px((if compact {
+        16.0
+    } else {
+        style.specimen.body_size
+    }) * scale);
+    let description_width = px((if compact { 195.0 } else { 280.0 }) * scale);
     let height = px(32.0 * scale);
     let input_group = view()
         .w(percentage(0.75))
@@ -3655,6 +3673,7 @@ pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
         .rounded(style.button_radius)
         .border(px(1.0))
         .border_color(border)
+        .bg(input_fill)
         .focus_within(move |style| {
             style
                 .border_color(ring)
@@ -3675,7 +3694,8 @@ pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
                 .min_w(px(0.0))
                 .h_full()
                 .font_family(style.body.to_owned())
-                .text_size(text_size),
+                .text_size(text_size)
+                .line_height(px((if compact { 24.0 } else { 20.0 }) * scale)),
         )
         .child(
             view()
@@ -3698,6 +3718,7 @@ pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
         .style_with(move |button| {
             button
                 .h(height)
+                .pb(px(scale))
                 .text_color(primary)
                 .border_color(hsla(0.0, 0.0, 0.0, 0.0))
                 .px(px(10.0 * scale))
@@ -3714,10 +3735,13 @@ pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
         });
     frame(style, "create-not-found", 320.0).child(
         empty_body(style)
+            .translate_y(px(-scale))
             .child(empty_header(
                 style,
-                style.heading("404 - Not Found", 14.0),
-                style.muted("The page you're looking for doesn't exist. Try searching for what you need below."),
+                style.heading("404 - Not Found", 14.0).letter_spacing(px(-0.35 * scale)),
+                style
+                    .muted("The page you're looking for doesn't exist. Try searching for what you need below.")
+                    .max_w(description_width),
             ))
             .child(
                 view()

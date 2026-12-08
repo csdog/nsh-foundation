@@ -410,9 +410,11 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
             .classes(style.menu.popup_class(), style.menu.select_row_class()),
         |content, currency| content.item(SelectItem::new(currency.code, currency.label)),
     );
-    let field_border = style.color(style.palette.border);
+    let field_border = style.color(style.palette.input);
     let ring = style.color(style.palette.ring);
     let rail = style.color(style.palette.muted);
+    let footer_background = rail.opacity(0.5);
+    let button_edge = style.color(style.palette.card).blend(footer_background);
     let foreground = style.color(style.palette.foreground);
     let muted = style.color(style.palette.muted_foreground);
     let radius = style.button_radius;
@@ -623,16 +625,17 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                 .footer()
                 .px(inset)
                 .pb(inset)
-                .bg(style.color(style.palette.muted).opacity(0.5))
+                .bg(footer_background)
                 .gap_2()
                 .child(
                     style
                         .button("Save Threshold")
-                        .style_with(|button| {
+                        .style_with(move |button| {
+                            // Keep the button's hit area while matching the inset paint.
                             button
                                 .border(px(1.0))
                                 .pb(px(2.0))
-                                .border_color(AdaptiveColor::TRANSPARENT.light)
+                                .border_color(button_edge)
                         })
                         .on_press(move || {
                             let currency = currency.get_untracked();

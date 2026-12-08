@@ -346,16 +346,17 @@ impl Finance<'_, '_> {
     fn bar_row(&self, values: &[f32], height: f32) -> View {
         let max = values.iter().copied().fold(1.0, f32::max);
         let tone = self.0.color(self.0.palette.chart_2);
+        let radius = px(self.0.button_radius.0.min(3.0));
         view()
             .h(px(height))
             .flex_row()
             .items_end()
-            .gap(px(3.0))
+            .gap(px(6.0))
             .children(values.iter().map(|value| {
                 view()
                     .flex_1()
                     .h(px(height * value / max))
-                    .rounded_t(px(2.0))
+                    .rounded_t(radius)
                     .bg(tone)
             }))
     }
@@ -547,6 +548,8 @@ impl Finance<'_, '_> {
             ),
         ];
         let style = self.0;
+        let desktop = dashboard_desktop();
+        let rtl = style.direction == LayoutDirection::Rtl;
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
         let muted = style.color(style.palette.muted);
@@ -567,7 +570,11 @@ impl Finance<'_, '_> {
                             .flex_1()
                             .min_w(px(0.0))
                             .gap_1()
-                            .child(style.title("Q2 Dividend Income").line_height(px(22.0 * scale)))
+                            .child(
+                                style.title("Q2 Dividend Income")
+                                    .line_height(px(22.0 * scale))
+                                    .when(desktop, |title| title.translate_y(px(1.0))),
+                            )
                             .child(
                                 style
                                     .muted("Quarterly dividend payouts across your portfolio holdings.")
@@ -589,9 +596,11 @@ impl Finance<'_, '_> {
                 view()
                     .px(inset)
                     .pb(inset)
+                    .when(!desktop, |holdings| holdings.translate_y(px(-1.0)))
                     .gap(padding)
                     .children(holdings.into_iter().map(|(name, shares, amount, bars)| {
                         let chart_height = if name == "Vanguard VIG" { 26.08 } else { 32.0 };
+                        let amount_width = if amount.contains(',') { 71.0 } else { 58.16 };
                         self.tile()
                             .h(px(66.25))
                             .bg(muted.opacity(0.5))
@@ -607,17 +616,20 @@ impl Finance<'_, '_> {
                                     .child(text(name).text_sm().line_height(line).font_weight(FontWeight::MEDIUM))
                                     .child(style.muted(shares).line_height(line)),
                             )
-                            .child(dashboard_desktop().then(|| {
+                            .child(desktop.then(|| {
                                 view()
                                     .w(px(96.0))
                                     .h(px(32.0))
                                     .flex_shrink_0()
                                     .justify_end()
-                                    .px_1()
-                                    .child(self.bar_row(&bars, chart_height).gap(px(5.0)))
+                                    .px(px(3.0))
+                                    .child(self.bar_row(&bars, chart_height))
                             }))
-                            .child(dashboard_desktop().then(|| {
+                            .child(desktop.then(|| {
                                 text(amount)
+                                    .min_w(px(amount_width * scale))
+                                    .when(rtl, |amount| amount.text_left())
+                                    .when(!rtl, |amount| amount.text_right())
                                     .text_sm()
                                     .line_height(line)
                                     .tabular_nums()
@@ -3222,6 +3234,11 @@ impl Finance<'_, '_> {
             ("create-empty-connect-bank-card", false) => 179.0,
             _ => 252.0,
         };
+        let icon_spacing = if id == "create-empty-explore-catalog-card" {
+            7.0
+        } else {
+            8.0
+        };
         let selected = signal(false);
         self.shell(id, height.0, height.1)
             .p(inset)
@@ -3231,7 +3248,7 @@ impl Finance<'_, '_> {
                 self.tile()
                     .size(px(32.0))
                     .flex_shrink_0()
-                    .mb_2()
+                    .mb(px(icon_spacing))
                     .justify_center()
                     .items_center()
                     .child(Self::line_icon(icon_path, 16.0)),
