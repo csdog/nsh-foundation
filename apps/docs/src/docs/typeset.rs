@@ -1,6 +1,6 @@
 //! Native typography playground for the five official Typeset preview fixtures.
 
-use std::sync::LazyLock;
+use std::{borrow::Cow, sync::LazyLock};
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant, button},
@@ -29,17 +29,62 @@ const LABELS: [&str; 7] = [
     "Measure", "Heading", "Body", "Mono", "Size", "Leading", "Flow",
 ];
 const QUERY_KEYS: [&str; 7] = [
-    "measure", "heading", "body", "mono", "size", "leading", "flow",
+    "measure", "heading", "body", "mono", "scale", "leading", "flow",
 ];
-const FONTS: &[&str] = &["Geist", "Inter", "Lora", "Manrope", "Playfair Display"];
+const HEADINGS: &[&str] = &[
+    "Inherit",
+    "Geist",
+    "Inter",
+    "Noto Sans",
+    "Nunito Sans",
+    "Figtree",
+    "Roboto",
+    "Raleway",
+    "DM Sans",
+    "Public Sans",
+    "Outfit",
+    "Oxanium",
+    "Manrope",
+    "Space Grotesk",
+    "Montserrat",
+    "IBM Plex Sans",
+    "Source Sans 3",
+    "Instrument Sans",
+    "Noto Serif",
+    "Roboto Slab",
+    "Merriweather",
+    "Lora",
+    "JetBrains Mono",
+    "Geist Mono",
+];
+const FONTS: &[&str] = HEADINGS.split_at(1).1;
 const OPTIONS: [&[&str]; 7] = [
-    &["80ch", "65ch", "50ch", "Full width"],
+    &["60ch", "70ch", "80ch", "90ch"],
+    HEADINGS,
     FONTS,
     FONTS,
-    &["Geist Mono", "JetBrains Mono"],
-    &["15px", "14px", "16px", "18px", "20px"],
-    &["Regular (1.75)", "Compact (1.45)", "Relaxed (2.0)"],
-    &["Regular (1.25em)", "Compact (0.8em)", "Relaxed (1.6em)"],
+    &["14px", "15px", "16px", "18px"],
+    &["Tight (1.6)", "Regular (1.75)", "Loose (1.9)"],
+    &["Compact (1em)", "Regular (1.25em)", "Airy (2em)"],
+];
+const DEFAULTS: [&str; 7] = [
+    "80ch",
+    "Inherit",
+    "Geist",
+    "Geist Mono",
+    "15px",
+    "Regular (1.75)",
+    "Regular (1.25em)",
+];
+// Previously shared Native Shell links can still load their original values.
+const LEGACY_OPTIONS: [&[&str]; 7] = [
+    &["50ch", "65ch", "Full width"],
+    &["Playfair Display"],
+    &["Playfair Display"],
+    &[],
+    &["20px"],
+    &["Compact (1.45)", "Relaxed (2.0)"],
+    &["Compact (0.8em)", "Relaxed (1.6em)"],
 ];
 const UI_FONT: &str = "Foundation Preview 11";
 const MONO_FONT: &str = "Foundation Preview 12";
@@ -56,7 +101,38 @@ static SAMPLE_DATA: LazyLock<Value> = LazyLock::new(|| {
 type Settings = [Signal<Option<SharedString>>; 7];
 
 fn selected(settings: Settings, index: usize) -> SharedString {
-    settings[index].get().unwrap_or(OPTIONS[index][0].into())
+    settings[index].get().unwrap_or(DEFAULTS[index].into())
+}
+
+fn selected_font(settings: Settings, index: usize) -> SharedString {
+    let face = selected(settings, index);
+    if index == 1 && face.as_ref() == "Inherit" {
+        selected(settings, 2)
+    } else {
+        face
+    }
+}
+
+fn option_value(index: usize, label: &str) -> Cow<'_, str> {
+    if (1..=3).contains(&index) {
+        return Cow::Owned(font_slug(label));
+    }
+    Cow::Borrowed(match index {
+        0 => label.strip_suffix("ch").unwrap_or(label),
+        4 => label.strip_suffix("px").unwrap_or(label),
+        _ => label
+            .split_once(" (")
+            .and_then(|(_, value)| value.strip_suffix(')'))
+            .unwrap_or(label),
+    })
+}
+
+fn query_choice(index: usize, value: &str) -> Option<&'static str> {
+    OPTIONS[index]
+        .iter()
+        .chain(LEGACY_OPTIONS[index])
+        .copied()
+        .find(|label| *label == value || option_value(index, label).as_ref() == value)
 }
 
 fn preview_query(settings: Settings, scene: usize) -> String {
@@ -65,8 +141,8 @@ fn preview_query(settings: Settings, scene: usize) -> String {
     query.append_pair("display", "preview");
     for (index, key) in QUERY_KEYS.into_iter().enumerate() {
         let value = selected(settings, index);
-        if value.as_ref() != OPTIONS[index][0] {
-            query.append_pair(key, &value);
+        if value.as_ref() != DEFAULTS[index] {
+            query.append_pair(key, &option_value(index, &value));
         }
     }
     query.finish()
@@ -75,12 +151,66 @@ fn preview_query(settings: Settings, scene: usize) -> String {
 fn font(font: &str) -> &'static str {
     match font {
         "Inter" => "Foundation Preview 01",
-        "Lora" => "Foundation Preview 13",
-        "Manrope" => "Foundation Preview 19",
-        "Playfair Display" => "Foundation Preview 15",
+        "Noto Sans" => "Foundation Preview 02",
+        "Nunito Sans" => "Foundation Preview 03",
+        "Figtree" => "Foundation Preview 04",
+        "Roboto" => "Foundation Preview 05",
+        "Raleway" => "Foundation Preview 06",
+        "DM Sans" => "Foundation Preview 07",
+        "Public Sans" => "Foundation Preview 08",
+        "Outfit" => "Foundation Preview 09",
         "JetBrains Mono" => "Foundation Preview 10",
+        "Lora" => "Foundation Preview 13",
+        "Merriweather" => "Foundation Preview 14",
+        "Playfair Display" => "Foundation Preview 15",
+        "Noto Serif" => "Foundation Preview 16",
+        "Roboto Slab" => "Foundation Preview 17",
+        "Oxanium" => "Foundation Preview 18",
+        "Manrope" => "Foundation Preview 19",
+        "Space Grotesk" => "Foundation Preview 20",
+        "Montserrat" => "Foundation Preview 21",
+        "IBM Plex Sans" => "Foundation Preview 22",
+        "Source Sans 3" => "Foundation Preview 23",
+        "Instrument Sans" => "Foundation Preview 24",
         "Geist Mono" => MONO_FONT,
         _ => UI_FONT,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Measure {
+    Em(f32),
+    LegacyCh(f32),
+    Full,
+}
+
+impl Measure {
+    fn read(label: &str) -> Self {
+        match label {
+            "60ch" => Self::Em(28.0),
+            "70ch" => Self::Em(33.0),
+            "90ch" => Self::Em(42.0),
+            "50ch" => Self::LegacyCh(50.0),
+            "65ch" => Self::LegacyCh(65.0),
+            "Full width" => Self::Full,
+            _ => Self::Em(37.0),
+        }
+    }
+
+    fn width(self, size: f32, rendered_size: f32, available: f32) -> f32 {
+        match self {
+            Self::Em(ems) => (ems * size).min(available),
+            Self::LegacyCh(chars) => (chars * rendered_size * 0.4625).min(available),
+            Self::Full => available,
+        }
+    }
+
+    fn css(self) -> String {
+        match self {
+            Self::Em(ems) => format!("{ems}em"),
+            Self::LegacyCh(chars) => format!("{chars}ch"),
+            Self::Full => "none".to_owned(),
+        }
     }
 }
 
@@ -89,7 +219,7 @@ struct Typography {
     size: f32,
     leading: f32,
     flow: f32,
-    measure: f32,
+    measure: Measure,
     body: &'static str,
     heading: &'static str,
     mono: &'static str,
@@ -97,34 +227,20 @@ struct Typography {
 
 impl Typography {
     fn read(values: Settings) -> Self {
-        let size = selected(values, 4)
-            .trim_end_matches("px")
-            .parse()
-            .unwrap_or(15.0);
-        let leading = match selected(values, 5).as_ref() {
-            "Compact (1.45)" => 1.45,
-            "Relaxed (2.0)" => 2.0,
-            _ => 1.75,
-        };
-        let flow = match selected(values, 6).as_ref() {
-            "Compact (0.8em)" => 0.8,
-            "Relaxed (1.6em)" => 1.6,
-            _ => 1.25,
-        };
-        let measure = match selected(values, 0).as_ref() {
-            "50ch" => 50.0,
-            "65ch" => 65.0,
-            "Full width" => 240.0,
-            _ => 80.0,
+        let number = |index, fallback| {
+            option_value(index, &selected(values, index))
+                .trim_end_matches("em")
+                .parse()
+                .unwrap_or(fallback)
         };
         Self {
-            size,
-            leading,
-            flow,
-            measure,
-            body: font(&selected(values, 2)),
-            heading: font(&selected(values, 1)),
-            mono: font(&selected(values, 3)),
+            size: number(4, 15.0),
+            leading: number(5, 1.75),
+            flow: number(6, 1.25),
+            measure: Measure::read(&selected(values, 0)),
+            body: font(&selected_font(values, 2)),
+            heading: font(&selected_font(values, 1)),
+            mono: font(&selected_font(values, 3)),
         }
     }
 }
@@ -189,7 +305,7 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
             text(marker)
                 .text_size(px(15.0))
                 .font_family(move || match index {
-                    1..=3 => font(&selected(settings, index)),
+                    1..=3 => font(&selected_font(settings, index)),
                     _ => UI_FONT,
                 })
                 .text_color(rgb(0xf5f5f5))
@@ -203,7 +319,7 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
         });
     Select::new(
         label,
-        SelectTrigger::new(SelectValue::new(OPTIONS[index][0])).surface(surface),
+        SelectTrigger::new(SelectValue::new(DEFAULTS[index])).surface(surface),
         content,
     )
     .value(settings[index])
@@ -674,7 +790,7 @@ fn code_surface(
 fn export_css(settings: Settings, sample: &str, next: bool) -> String {
     let typography = Typography::read(settings);
     let font_value = |index| {
-        let face = selected(settings, index);
+        let face = selected_font(settings, index);
         if next {
             format!("var(--font-{})", font_slug(&face))
         } else {
@@ -689,11 +805,7 @@ fn export_css(settings: Settings, sample: &str, next: bool) -> String {
         typography.size,
         typography.leading,
         typography.flow,
-        if typography.measure == 240.0 {
-            "none".to_owned()
-        } else {
-            format!("{}ch", typography.measure)
-        },
+        typography.measure.css(),
     )
 }
 
@@ -702,10 +814,12 @@ fn font_slug(face: &str) -> String {
 }
 
 fn font_setup(settings: Settings, next: bool) -> (String, String) {
-    let mut faces = vec![selected(settings, 2), selected(settings, 3)];
-    let heading = selected(settings, 1);
-    if !faces.contains(&heading) {
-        faces.push(heading);
+    let mut faces = Vec::new();
+    for index in [2, 3, 1] {
+        let face = selected_font(settings, index);
+        if !faces.contains(&face) {
+            faces.push(face);
+        }
     }
     if next {
         let imports = faces
@@ -857,9 +971,26 @@ fn export_body(
 }
 
 fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: bool) -> View {
+    let estimated_width = move || {
+        window().width.0
+            - if standalone {
+                0.0
+            } else if mobile {
+                32.0
+            } else {
+                640.0
+            }
+    };
+    let frame_width = signal(estimated_width());
     view()
         .flex_1()
         .relative()
+        .on_layout(move |bounds: &Bounds<Points>| {
+            let width = bounds.size.width.0;
+            if frame_width.get_untracked() != width {
+                frame_width.set(width);
+            }
+        })
         .style_with(frame_style)
         .overflow_hidden()
         .test_id("typeset-preview")
@@ -868,18 +999,19 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
             let chat = SAMPLES[i].0 == "chat";
             let mut typo = Typography::read(settings);
             let question_size = typo.size;
-            if mobile {
+            let frame_width = frame_width.get();
+            let padding_and_border = 48.0;
+            let viewport = if frame_width > 0.0 {
+                frame_width
+            } else {
+                estimated_width()
+            };
+            let compact_content = viewport < 768.0;
+            if compact_content {
                 typo.size *= 1.125;
             }
-            let measure = typo.measure * typo.size * 0.4625;
-            let horizontal_inset = if standalone {
-                48.0
-            } else if mobile {
-                80.0
-            } else {
-                688.0
-            };
-            let content_width = measure.min((window().width.0 - horizontal_inset).max(0.0));
+            let available = (viewport - padding_and_border).max(0.0);
+            let content_width = typo.measure.width(question_size, typo.size, available);
             let blocks = SAMPLE_DATA[SAMPLES[i].0]
                 .as_array()
                 .expect("bundled Typeset scene");
@@ -891,13 +1023,13 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                     view()
                         .w_full()
                         .px(px(23.0))
-                        .pt(px(if mobile { 31.0 } else { 95.0 }))
+                        .pt(px(if compact_content { 31.0 } else { 95.0 }))
                         .pb(px(80.0))
                         .items_center()
                         .child(
                             view()
                                 .w_full()
-                                .max_w(px(measure))
+                                .max_w(px(content_width))
                                 .child(chat.then(|| {
                                     view()
                                         .w(px(content_width * 0.65))
@@ -1033,7 +1165,7 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
 }
 
 pub(super) fn page() -> View {
-    let settings: Settings = std::array::from_fn(|index| signal(Some(OPTIONS[index][0].into())));
+    let settings: Settings = std::array::from_fn(|index| signal(Some(DEFAULTS[index].into())));
     let scene = signal(0);
     let standalone = signal(false);
     spawn(async move {
@@ -1047,12 +1179,11 @@ pub(super) fn page() -> View {
                     scene.set(index);
                 } else if key == "display" && value == "preview" {
                     standalone.set(true);
-                } else if let Some(index) =
-                    QUERY_KEYS.iter().position(|candidate| *candidate == key)
-                    && let Some(choice) =
-                        OPTIONS[index].iter().find(|candidate| **candidate == value)
+                } else if let Some(index) = QUERY_KEYS.iter().position(|candidate| {
+                    *candidate == key || (*candidate == "scale" && key == "size")
+                }) && let Some(choice) = query_choice(index, &value)
                 {
-                    settings[index].set(Some((*choice).into()));
+                    settings[index].set(Some(choice.into()));
                 }
             }
         }
@@ -1139,7 +1270,7 @@ pub(super) fn page() -> View {
                         .variant(ButtonVariant::Outline)
                         .on_press(move || {
                             for (index, field) in settings.into_iter().enumerate() {
-                                field.set(Some(OPTIONS[index][0].into()));
+                                field.set(Some(DEFAULTS[index].into()));
                             }
                             menu.close();
                         }),

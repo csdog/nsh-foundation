@@ -27,6 +27,31 @@ mod detail;
 
 pub(super) const CHARTS_PATH: &str = "/charts/area";
 
+const WIDE_CHART_BREAKPOINT: f32 = 1280.0;
+const WIDE_CHART_MAX_WIDTH: f32 = 1416.0;
+const WIDE_CHART_PADDING: f32 = 40.0;
+const WIDE_CHART_GAP: f32 = 40.0;
+const WIDE_CHART_ROW: f32 = 504.0;
+const CHART_HEADING_SPACE: f32 = 44.0;
+const WIDE_CHART_SLOTS: usize = 12;
+
+fn wide_chart_grid() -> bool {
+    window().width.0 >= WIDE_CHART_BREAKPOINT
+}
+
+fn chart_column_width() -> Points {
+    let width = window().width.0.min(1440.0);
+    if wide_chart_grid() {
+        px((width.min(WIDE_CHART_MAX_WIDTH) - (WIDE_CHART_PADDING + WIDE_CHART_GAP) * 2.0) / 3.0)
+    } else if width >= 1100.0 {
+        px((width - 104.0 - 76.0) / 3.0)
+    } else if width >= 768.0 {
+        px((width - 104.0 - 38.0) / 2.0)
+    } else {
+        px((width - 48.0).max(0.0))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Category {
     Area,
@@ -105,6 +130,12 @@ pub(super) fn page(
                         || window().width.0 >= 768.0,
                         |style| style.px(px(52.0)).gap(px(28.0)),
                     )
+                    .style_when(wide_chart_grid, |style| {
+                        style
+                            .max_w(px(WIDE_CHART_MAX_WIDTH))
+                            .px(px(WIDE_CHART_PADDING))
+                            .pb(px(120.0))
+                    })
                     .child(hero(docs))
                     .child(
                         view()
@@ -281,29 +312,55 @@ fn examples(category: Category) -> View {
         Category::Tooltip => (None, detail::tooltip_examples()),
     };
 
+    let used_slots = cards.len() + usize::from(featured.is_some());
+    let filled_in_last_row = cards.len() % 3;
+    let empty_in_last_row = (3 - filled_in_last_row) % 3;
     view()
         .test_id("chart-examples")
-        .style_with(|style| style.gap(px(17.0)))
+        .gap(px(17.0))
         .child(featured.map(|card| view().min_h(px(527.0)).child(card)))
         .child(
             view()
-                .style_with(|style| style.flex_row().flex_wrap().gap(px(38.0)))
+                .flex_row()
+                .flex_wrap()
+                .gap(px(38.0))
+                .style_when(wide_chart_grid, |style| {
+                    style.gap(px(WIDE_CHART_GAP)).mt(px(-CHART_HEADING_SPACE))
+                })
                 .children(cards.into_iter().map(|card| {
                     view()
-                        .w(|| {
-                            let width = window().width.0.min(1440.0);
-                            if width >= 1100.0 {
-                                px((width - 104.0 - 76.0) / 3.0)
-                            } else if width >= 768.0 {
-                                px((width - 104.0 - 38.0) / 2.0)
-                            } else {
-                                px((width - 48.0).max(0.0))
-                            }
-                        })
-                        .style_with(|style| style.min_w(px(0.0)))
+                        .w(chart_column_width)
+                        .min_w(px(0.0))
                         .min_h(px(506.0))
+                        .style_when(wide_chart_grid, |style| {
+                            style.min_h(px(WIDE_CHART_ROW)).pt(px(CHART_HEADING_SPACE))
+                        })
                         .child(card)
-                })),
+                }))
+                .children(
+                    (used_slots..WIDE_CHART_SLOTS)
+                        .enumerate()
+                        .map(|(index, _)| {
+                            when(wide_chart_grid, move || {
+                                view()
+                                    .test_id("chart-empty-slot")
+                                    .accessibility_elements_hidden(true)
+                                    .w(chart_column_width)
+                                    .h(move || {
+                                        if index < empty_in_last_row {
+                                            px(WIDE_CHART_ROW)
+                                        } else {
+                                            chart_column_width()
+                                        }
+                                    })
+                                    .flex_shrink_0()
+                                    .rounded(px(8.0))
+                                    .border(px(1.0))
+                                    .border_dashed()
+                                    .border_color(|| theme().border)
+                            })
+                        }),
+                ),
         )
 }
 
