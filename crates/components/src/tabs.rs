@@ -167,6 +167,7 @@ impl Tabs {
                         .when(vertical, |panel| panel.flex_1())
                         .role(AccessibilityRole::Region)
                         .label(label.clone())
+                        .accessibility_elements_hidden(move || selected.get() != Some(index))
                         .element_ref(&reference)
                         .focusable(true)
                         .focus_visible(|style| {

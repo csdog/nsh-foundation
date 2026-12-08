@@ -8,10 +8,11 @@ use components::{
     button::{ButtonSize, ButtonVariant},
     chart::{ChartSeries, ChartTooltipContent, ChartTooltipRow},
     data_table::{DataTable, DataTableColumn, DataTableLabels},
+    tabs::{Tabs, TabsContent, TabsList, TabsTrigger},
 };
 use nsh_base::plot::{
-    AreaY0, AxisPlacement, BandScale, Curve, PlotAccessibilityValue, Scale, TickFormat,
-    TooltipPlacement, area, grid, plot, plot_axis,
+    AreaY0, AxisPlacement, Curve, PlotAccessibilityValue, Scale, TickFormat, TooltipPlacement,
+    area, grid, plot, plot_axis,
 };
 use nsh_core::{
     Checked,
@@ -20,7 +21,7 @@ use nsh_core::{
 };
 use serde_json::Value;
 
-use super::{GEIST, border, button, foreground, muted, secondary, surface_width};
+use super::{GEIST, background, border, button, foreground, muted, secondary, surface_width};
 use crate::examples::toggle_examples::icon;
 
 const PANELS: [(&str, &str, &str, &str, &str); 4] = [
@@ -76,7 +77,7 @@ const HELP: &str =
     "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM6.5 6a1.5 1.5 0 1 1 2.2 1.3C8 7.7 8 8 8 9m0 2v.2";
 
 fn sidebar_tint() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x171717))
+    AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717))
 }
 
 fn paper() -> AdaptiveColor {
@@ -145,7 +146,7 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
                 .min_w(px(0.0))
                 .h_full()
                 .rounded(px(16.0))
-                .bg(paper())
+                .bg(background())
                 .overflow_hidden()
                 .child(
                     view()
@@ -202,7 +203,7 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
                                 .p(px(24.0))
                                 .child(statistics(content_width))
                                 .child(visitors(state, content_width))
-                                .child(documents(state)),
+                                .child(documents(state, content_width)),
                         ),
                 ),
         )
@@ -441,7 +442,7 @@ fn visitors(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static) 
         .test_id("blocks-dashboard-visitors")
         .style_with(card_style)
         .p(px(24.0))
-        .gap(px(24.0))
+        .gap(px(43.0))
         .child(
             view()
                 .flex_row()
@@ -486,21 +487,26 @@ fn visitors(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static) 
                     },
                 ))),
         )
-        .child(dynamic(move || {
+        .child(view().px(px(5.0)).pb(px(35.0)).child(dynamic(move || {
             visitor_chart(state.days.get(), content_width())
-        }))
+        })))
 }
 
 fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
     let samples = &VISITORS[VISITORS.len() - days..];
     let hovered = signal(None::<u32>);
     let tone = AdaptiveColor::new(rgb(0x252525), rgb(0xcfcfcf));
-    let groups = if width < 640.0 { 4 } else { 14 };
-    let step = days.div_ceil(groups);
-    let ticks: Vec<_> = (0..days.saturating_sub(1))
-        .step_by(step)
+    let displayed_days = if days == 91 && width >= 900.0 {
+        (4..=81).step_by(7).collect::<Vec<_>>()
+    } else {
+        let groups = if width < 640.0 { 4 } else { 12 };
+        let step = days.div_ceil(groups);
+        (0..days - 1).step_by(step).collect()
+    };
+    let ticks = displayed_days
+        .into_iter()
+        .chain(std::iter::once(days - 1))
         .map(|day| day as f64)
-        .chain(std::iter::once((days - 1) as f64))
         .collect();
     let plot_data = Rows::from_columns(
         days,
@@ -514,7 +520,7 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
         .y1(RowAccessor::from_fn(move |row| samples[row].2))
         .stroke_color(tone)
         .stroke_width(px(1.0))
-        .background_class("bg-linear-to-b from-foreground/55 to-foreground/5");
+        .background_class("bg-linear-to-b from-foreground/65 to-foreground/10");
     let desktop = area()
         .curve(Curve::Natural)
         .y0(Some(AreaY0::from(RowAccessor::from_fn(move |row| {
@@ -525,14 +531,14 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
         }))
         .stroke_color(tone)
         .stroke_width(px(1.0))
-        .background_class("bg-linear-to-b from-foreground/90 to-foreground/5");
+        .background_class("bg-linear-to-b from-foreground/80 to-foreground/10");
     plot()
         .w_full()
-        .h(px(250.0))
+        .h(px(215.0))
         .data(plot_data)
-        .x_scale(Scale::Band(BandScale::default()))
+        .x_scale(Scale::Point { reverse: false })
         .y_scale(Scale::Linear {
-            domain: Some([0.0, 1100.0]),
+            domain: Some([0.0, 1200.0]),
             reverse: false,
         })
         .accessibility_label("Total visitors by day")
@@ -561,7 +567,12 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
                 .surface(),
             )
         }))
-        .child(grid().ticks(4).stroke_width(px(1.0)).stroke_color(border()))
+        .child(
+            grid()
+                .y(Some(vec![0.0, 300.0, 600.0, 900.0, 1200.0]))
+                .stroke_width(px(1.0))
+                .stroke_color(AdaptiveColor::new(rgb(0xf1f1f1), rgb(0x202020))),
+        )
         .child(
             plot_axis()
                 .placement(AxisPlacement::Bottom)
@@ -569,72 +580,98 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
                 .format(TickFormat::from_fn(move |value, _| {
                     samples[value as usize].0.into()
                 }))
-                .label_class("pt-2 text-xs text-muted-foreground"),
+                .label_class("pt-3 text-xs text-muted-foreground"),
         )
         .child(mobile)
         .child(desktop)
 }
 
-fn documents(state: Dashboard) -> View {
+fn documents(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static) -> View {
+    let wide = move || content_width() >= 650.0;
+    let add = move || {
+        button("Add Section", ButtonVariant::Outline)
+            .size(ButtonSize::Small)
+            .radius(8.0)
+            .icon_start(icon(PLUS, false))
+            .on_press(move || state.added.update(|amount| *amount += 1))
+    };
+    let tabs = Tabs::new(TabsList::new("Document views").triggers([
+        TabsTrigger::new("outline", "Outline"),
+        TabsTrigger::new("past", "Past Performance 3"),
+        TabsTrigger::new("people", "Key Personnel 2"),
+        TabsTrigger::new("focus", "Focus Documents"),
+    ]))
+    .default_value("outline")
+    .content(TabsContent::new("outline", move || document_table(state)).keep_mounted())
+    .content(TabsContent::new("past", empty_document_panel))
+    .content(TabsContent::new("people", empty_document_panel))
+    .content(TabsContent::new("focus", empty_document_panel));
     view()
         .test_id("blocks-dashboard-documents")
-        .gap_4()
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .justify_between()
-                .items_center()
-                .gap_2()
-                .child(heading("Outline"))
-                .child(
-                    button("Add Section", ButtonVariant::Outline)
-                        .radius(8.0)
-                        .icon_start(icon(PLUS, false))
-                        .on_press(move || state.added.update(|amount| *amount += 1)),
-                ),
-        )
-        .child(dynamic(move || {
-            let count = state.added.get();
-            let extras = (1..=count).rev().map(|number| {
-                serde_json::json!({
-                    "header": format!("Untitled section {number}"), "type": "Narrative",
-                    "status": "In Process", "target": "0", "limit": "0", "reviewer": "Unassigned"
-                })
-            });
-            let rows = extras.chain(RECORDS.iter().cloned()).collect();
-            DataTable::new(
-                "Dashboard documents",
-                rows,
-                vec![
-                    DataTableColumn::new("Header", 152.0, |row: &Value| {
-                        text(field(row, "header").to_owned()).text_sm().truncate()
-                    })
-                    .flexible()
-                    .always_visible()
-                    .sortable(compare_titles),
-                    DataTableColumn::new("Section Type", 135.0, |row: &Value| {
-                        table_tag(row, "type")
-                    }),
-                    DataTableColumn::new("Status", 124.0, |row: &Value| table_tag(row, "status")),
-                    DataTableColumn::new("Target", 65.0, |row: &Value| {
-                        text(field(row, "target").to_owned()).text_sm()
-                    })
-                    .align_end(),
-                    DataTableColumn::new("Limit", 65.0, |row: &Value| {
-                        text(field(row, "limit").to_owned()).text_sm()
-                    })
-                    .align_end(),
-                    DataTableColumn::new("Reviewer", 156.0, |row: &Value| {
-                        text(field(row, "reviewer").to_owned()).text_sm().truncate()
-                    }),
-                ],
-            )
-            .labels(DataTableLabels {
-                columns: "Customize Columns",
-                ..Default::default()
-            })
+        .relative()
+        .gap_2()
+        .child(when(
+            move || !wide(),
+            move || view().items_end().child(add()),
+        ))
+        .child(tabs)
+        .child(when(wide, move || {
+            view().absolute().top(px(1.0)).right(px(0.0)).child(add())
         }))
+}
+
+fn empty_document_panel() -> View {
+    view()
+        .test_id("blocks-dashboard-empty-document-view")
+        .label("Empty document view")
+        .w_full()
+        .aspect_ratio(16.0 / 9.0)
+        .rounded(px(8.0))
+        .border(px(1.0))
+        .border_color(border())
+        .border_dashed()
+}
+
+fn document_table(state: Dashboard) -> impl IntoElement {
+    dynamic(move || {
+        let count = state.added.get();
+        let extras = (1..=count).rev().map(|number| {
+            serde_json::json!({
+                "header": format!("Untitled section {number}"), "type": "Narrative",
+                "status": "In Process", "target": "0", "limit": "0", "reviewer": "Unassigned"
+            })
+        });
+        let rows = extras.chain(RECORDS.iter().cloned()).collect();
+        DataTable::new(
+            "Dashboard documents",
+            rows,
+            vec![
+                DataTableColumn::new("Header", 152.0, |row: &Value| {
+                    text(field(row, "header").to_owned()).text_sm().truncate()
+                })
+                .flexible()
+                .always_visible()
+                .sortable(compare_titles),
+                DataTableColumn::new("Section Type", 135.0, |row: &Value| table_tag(row, "type")),
+                DataTableColumn::new("Status", 124.0, |row: &Value| table_tag(row, "status")),
+                DataTableColumn::new("Target", 65.0, |row: &Value| {
+                    text(field(row, "target").to_owned()).text_sm()
+                })
+                .align_end(),
+                DataTableColumn::new("Limit", 65.0, |row: &Value| {
+                    text(field(row, "limit").to_owned()).text_sm()
+                })
+                .align_end(),
+                DataTableColumn::new("Reviewer", 156.0, |row: &Value| {
+                    text(field(row, "reviewer").to_owned()).text_sm().truncate()
+                }),
+            ],
+        )
+        .labels(DataTableLabels {
+            columns: "Customize Columns",
+            ..Default::default()
+        })
+    })
 }
 
 fn field<'a>(row: &'a Value, key: &str) -> &'a str {

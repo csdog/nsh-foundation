@@ -15,6 +15,8 @@ use nsh_core::{
 };
 use serde_json::Value;
 
+use crate::examples::toggle_examples::icon;
+
 const SAMPLES: [(&str, &str); 5] = [
     ("docs", "Docs"),
     ("chat", "Chat"),
@@ -44,6 +46,7 @@ const MONO_FONT: &str = "Foundation Preview 12";
 const TYPESET_CSS: &str = include_str!("../../../../references/typeset/typeset.css");
 const CHAT_QUESTION: &str =
     "My Next.js dev server takes forever to start. How do I figure out what's actually slow?";
+const OPEN_IN_NEW_TAB: &str = "M8.8 3h4.2v4.2M13 3 7.3 8.7M12 8.2v4a.8.8 0 0 1-.8.8H3.8a.8.8 0 0 1-.8-.8V4.8a.8.8 0 0 1 .8-.8h4";
 
 static SAMPLE_DATA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../references/typeset/samples.json"))
@@ -152,19 +155,19 @@ fn frame_style(style: StyleRefinement) -> StyleRefinement {
         .bg(|| theme().background)
 }
 
-fn picker(index: usize, settings: Settings) -> Select {
+fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
     let label = LABELS[index];
     let marker = ["↔", "Aa", "Aa", "Aa", "Tₜ", "↕", "↕"][index];
     let surface = view()
-        .h(px(52.0))
+        .h(px(if mobile { 62.0 } else { 52.0 }))
         .w_full()
-        .px(px(10.0))
+        .px(px(if mobile { 12.0 } else { 10.0 }))
         .flex_row()
         .items_center()
         .gap_1()
-        .rounded(px(12.0))
+        .rounded(px(if mobile { 15.0 } else { 12.0 }))
         .border(px(1.0))
-        .border_color(control_border())
+        .border_color(AdaptiveColor::new(rgb(0x373737), rgb(0x1f1f1f)))
         .bg(control_background())
         .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
         .child(
@@ -172,7 +175,7 @@ fn picker(index: usize, settings: Settings) -> Select {
                 .flex_1()
                 .min_w(px(0.0))
                 .gap_1()
-                .child(text(label).text_size(px(11.0)).text_color(rgb(0xa3a3a3)))
+                .child(text(label).text_xs().text_color(rgb(0xa1a1a1)))
                 .child(
                     text(move || selected(settings, index))
                         .text_sm()
@@ -185,6 +188,10 @@ fn picker(index: usize, settings: Settings) -> Select {
         .child(
             text(marker)
                 .text_size(px(15.0))
+                .font_family(move || match index {
+                    1..=3 => font(&selected(settings, index)),
+                    _ => UI_FONT,
+                })
                 .text_color(rgb(0xf5f5f5))
                 .whitespace_nowrap()
                 .accessibility_elements_hidden(true),
@@ -234,21 +241,76 @@ fn desktop_controls(settings: Settings, menu: Dialog, shuffle: impl Fn() + 'stat
         .self_start()
         .child(panel_button("Menu", 36.0, move || menu.open.set(true)))
         .child(rail_rule(12.0, 13.0))
-        .child(picker(0, settings))
+        .child(picker(0, settings, false))
         .child(rail_rule(14.0, 15.0))
         .child(
             view()
                 .gap(px(13.0))
-                .children((1..4).map(move |index| picker(index, settings))),
+                .children((1..4).map(move |index| picker(index, settings, false))),
         )
         .child(rail_rule(14.0, 15.0))
         .child(
             view()
                 .gap(px(13.0))
-                .children((4..7).map(move |index| picker(index, settings))),
+                .children((4..7).map(move |index| picker(index, settings, false))),
         )
         .child(rail_rule(12.0, 13.0))
         .child(panel_button("Shuffle", 32.0, shuffle))
+}
+
+fn mobile_controls(settings: Settings, get_code: Dialog, shuffle: impl Fn() + 'static) -> View {
+    view()
+        .h(px(152.0))
+        .flex_shrink_0()
+        .overflow_hidden()
+        .rounded(px(18.0))
+        .border(px(1.0))
+        .border_color(AdaptiveColor::new(rgb(0x333333), rgb(0x1f1f1f)))
+        .bg(control_background())
+        .pt(px(11.0))
+        .gap(px(12.0))
+        .child(
+            scroll()
+                .horizontal()
+                .w_full()
+                .h(px(62.0))
+                .flex_shrink_0()
+                .scrollbar(false)
+                .test_id("typeset-settings-scroll")
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .px(px(11.0))
+                        .w(px(7.0 * 146.0 + 6.0 * 8.0 + 22.0))
+                        .children((1..7).chain(std::iter::once(0)).map(move |index| {
+                            view()
+                                .w(px(146.0))
+                                .flex_shrink_0()
+                                .child(picker(index, settings, true))
+                        })),
+                ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_1()
+                .gap_2()
+                .border_t(px(1.0))
+                .border_color(control_border())
+                .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
+                .p(px(12.0))
+                .child(
+                    panel_button("Get Code", 40.0, move || get_code.open.set(true))
+                        .bg(rgb(0x000000).opacity(0.0))
+                        .flex_1(),
+                )
+                .child(
+                    panel_button("Shuffle", 40.0, shuffle)
+                        .bg(rgb(0x000000).opacity(0.0))
+                        .flex_1(),
+                ),
+        )
 }
 
 fn inline(runs: &'static Value, typography: Typography) -> Text {
@@ -582,7 +644,6 @@ fn export_body(
 }
 
 fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: bool) -> View {
-    let origin = super::site_origin();
     view()
         .flex_1()
         .relative()
@@ -667,69 +728,93 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                         ),
                 )
         }))
-        .child((!standalone).then(|| {
+        .child((!standalone).then(|| preview_controls(scene, settings, mobile)))
+}
+
+fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> View {
+    let origin = super::site_origin();
+    let dock = AdaptiveColor::new(rgb(0x2d2d2d), rgb(0x171717));
+    let open = button()
+        .variant(ButtonVariant::Ghost)
+        .accessibility_label("Open in New Tab")
+        .style_with(move |style| {
+            style
+                .w(px(if mobile { 42.0 } else { 122.0 }))
+                .h(px(36.0))
+                .bg(dock)
+                .text_color(rgb(0xa1a1a1))
+                .rounded(px(14.0))
+        })
+        .icon_start(icon(OPEN_IN_NEW_TAB, false));
+    let open = if mobile {
+        open
+    } else {
+        open.child(text("Open in New Tab").text_xs())
+    };
+    let open = open
+        .disabled(move || origin.get().is_none())
+        .on_press(move || {
+            if let Some(origin) = origin.get_untracked() {
+                drop(open_url(format!(
+                    "{origin}/typeset?{}",
+                    preview_query(settings, scene.get_untracked()),
+                )));
+            }
+        });
+    view()
+        .absolute()
+        .bottom(px(11.0))
+        .left(px(0.0))
+        .right(px(0.0))
+        .flex_row()
+        .gap(px(6.0))
+        .justify_center()
+        .child(
             view()
-                .absolute()
-                .bottom(px(10.0))
-                .left(px(0.0))
-                .right(px(0.0))
                 .flex_row()
-                .gap_2()
-                .justify_center()
-                .child(
-                    view()
-                        .flex_row()
-                        .p_1()
-                        .gap_1()
-                        .bg(control_background())
-                        .rounded_full()
-                        .children(SAMPLES.iter().enumerate().map(move |(index, &(_, label))| {
-                            button()
-                                .accessibility_label(label)
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::IconExtraSmall)
-                                .style_with(move |button| {
-                                    button.text_color(rgb(0xf5f5f5)).bg(move || {
-                                        if scene.get() == index {
-                                            control_border()
-                                        } else {
-                                            control_background()
-                                        }
-                                    })
-                                })
-                                .child(text(format!("{:02}", index + 1)).text_xs())
-                                .on_press(move || scene.set(index))
-                                .accessibility_state(move || AccessibilityState {
-                                    pressed: Some(if scene.get() == index {
-                                        Checked::True
+                .p_1()
+                .gap_1()
+                .bg(dock)
+                .rounded(px(14.0))
+                .test_id("typeset-scene-controls")
+                .children(SAMPLES.iter().enumerate().map(move |(index, &(_, label))| {
+                    button()
+                        .accessibility_label(label)
+                        .variant(ButtonVariant::Ghost)
+                        .size(ButtonSize::IconExtraSmall)
+                        .style_with(move |style| {
+                            style
+                                .w(px(if index == 0 { 29.0 } else { 32.0 }))
+                                .h(px(28.0))
+                                .rounded(px(10.0))
+                                .bg(move || {
+                                    if scene.get() == index {
+                                        AdaptiveColor::new(rgb(0x404040), rgb(0x404040))
                                     } else {
-                                        Checked::False
-                                    }),
-                                    ..Default::default()
+                                        dock
+                                    }
                                 })
-                        })),
-                )
-                .child(
-                    Button::new(if mobile { "↗" } else { "Open in New Tab" })
-                        .accessibility_label("Open in New Tab")
-                        .size(ButtonSize::ExtraSmall)
-                        .style_with(|button| {
-                            button
-                                .bg(control_background())
-                                .text_color(rgb(0xf5f5f5))
-                                .rounded_full()
+                                .text_color(move || {
+                                    if scene.get() == index {
+                                        rgb(0xfafafa)
+                                    } else {
+                                        rgb(0xa1a1a1)
+                                    }
+                                })
                         })
-                        .disabled(move || origin.get().is_none())
-                        .on_press(move || {
-                            if let Some(origin) = origin.get_untracked() {
-                                let _ = open_url(format!(
-                                    "{origin}/typeset?{}",
-                                    preview_query(settings, scene.get_untracked()),
-                                ));
-                            }
-                        }),
-                )
-        }))
+                        .child(text(format!("{:02}", index + 1)).text_xs())
+                        .on_press(move || scene.set(index))
+                        .accessibility_state(move || AccessibilityState {
+                            pressed: Some(if scene.get() == index {
+                                Checked::True
+                            } else {
+                                Checked::False
+                            }),
+                            ..Default::default()
+                        })
+                })),
+        )
+        .child(open)
 }
 
 pub(super) fn page() -> View {
@@ -781,36 +866,7 @@ pub(super) fn page() -> View {
                 return preview(scene, settings, mobile, true);
             }
             let controls = if mobile {
-                view()
-                    .style_with(dark_panel)
-                    .h(px(152.0))
-                    .flex_shrink_0()
-                    .gap(px(16.0))
-                    .child(
-                        scroll()
-                            .horizontal()
-                            .w_full()
-                            .h(px(64.0))
-                            .scrollbar(false)
-                            .child(view().flex_row().gap_2().w(px(7.0 * 112.0 - 8.0)).children(
-                                (1..7).chain(std::iter::once(0)).map(move |index| {
-                                    view()
-                                        .w(px(104.0))
-                                        .flex_shrink_0()
-                                        .child(picker(index, settings))
-                                }),
-                            )),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .child(
-                                panel_button("Get Code", 38.0, move || get_code.open.set(true))
-                                    .flex_1(),
-                            )
-                            .child(panel_button("Shuffle", 38.0, shuffle).flex_1()),
-                    )
+                mobile_controls(settings, get_code, shuffle)
             } else {
                 desktop_controls(settings, menu, shuffle)
             };
@@ -863,7 +919,7 @@ pub(super) fn page() -> View {
                 DialogHeader::new(DialogTitle::new("Typeset settings")),
             )
             .body(move || {
-                view().gap_3().child(picker(0, settings)).child(
+                view().gap_3().child(picker(0, settings, false)).child(
                     Button::new("Reset settings")
                         .variant(ButtonVariant::Outline)
                         .on_press(move || {
