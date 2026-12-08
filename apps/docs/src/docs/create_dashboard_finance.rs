@@ -814,7 +814,7 @@ impl Finance<'_, '_> {
                                             })
                                             .flex_row()
                                             .items_start()
-                                            .gap_4()
+                                            .gap_3()
                                             .py(px(11.0))
                                             .child(
                                                 text(title)
