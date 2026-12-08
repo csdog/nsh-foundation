@@ -1019,67 +1019,147 @@ fn observability_image(style: &ShowcaseStyle<'_>) -> View {
 }
 
 pub(super) fn shipping(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
+    const DEFAULT_ADDRESS: &str = "Save as default address";
+
     let draft = drafts.shipping;
     let message = signal("");
-    frame(style, "create-shipping-address", 468.0)
+    let scale = style.scale;
+    let line = px(20.0 * scale);
+    let mark = element_ref();
+    let footer_fill = style.color(style.palette.muted).opacity(0.5);
+    let button_height = px((style.specimen.button_height - 4.0).max(24.0));
+    let button_radius = px((style.button_radius.0 - 2.0).max(0.0));
+    let button_font = px(style.specimen.button_size * scale * (12.8 / 14.0));
+    let small_button = move |button: StyleRefinement| {
+        button
+            .h(button_height)
+            .rounded(button_radius)
+            .text_size(button_font)
+    };
+    let field_label = |name| {
+        label(style, name)
+            .font_weight(FontWeight::MEDIUM)
+            .line_height(px(14.0 * scale))
+    };
+    let address = |name: &'static str, placeholder, value: Signal<String>| {
+        let control = element_ref();
+        view()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap_2()
+            .child(Label::render(field_label(name)).for_control(control))
+            .child(
+                input()
+                    .label(name)
+                    .element_ref(&control)
+                    .placeholder(placeholder)
+                    .value(value)
+                    .on_change(move |edit: &str| value.set(edit.to_owned()))
+                    .w_full()
+                    .style_with(style.input_style()),
+            )
+    };
+    let region = |name, fallback, choices: &[&'static str], value| {
+        view()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap_2()
+            .child(field_label(name))
+            .child(select(style, name, fallback, choices, value))
+    };
+
+    frame(style, "create-shipping-address", 467.0)
         .child(
             body(style)
-                .child(title(style, "Shipping Address", "Where should we deliver?"))
-                .child(field(
-                    style,
-                    "Street address",
-                    "123 Main Street",
-                    draft.street,
-                ))
-                .child(field(style, "Apt / Suite", "Apt 4B", draft.suite))
                 .child(
                     view()
-                        .flex_row()
-                        .gap_3()
-                        .child(field(style, "City", "San Francisco", draft.city))
-                        .child(select_field(
-                            style,
-                            "State",
-                            "California",
-                            &["California", "New York", "Arizona"],
-                            draft.state,
-                        )),
+                        .gap_1()
+                        .child(
+                            style
+                                .heading("Shipping Address", 16.0)
+                                .line_height(px(22.0 * scale)),
+                        )
+                        .child(style.muted("Where should we deliver?").line_height(line)),
                 )
                 .child(
                     view()
-                        .flex_row()
-                        .gap_3()
-                        .child(field(style, "ZIP Code", "94102", draft.zip))
-                        .child(select_field(
-                            style,
-                            "Country",
-                            "United States",
-                            &["United States", "Canada", "United Kingdom"],
-                            draft.country,
-                        )),
-                )
-                .child(
-                    Checkbox::new("Save as default address")
-                        .checked(move || {
-                            if draft.is_default.get() {
-                                CheckboxState::True
-                            } else {
-                                CheckboxState::False
-                            }
-                        })
-                        .on_change(move |checked| draft.is_default.set(checked)),
+                        .gap(px(20.0))
+                        .child(address("Street address", "123 Main Street", draft.street))
+                        .child(address("Apt / Suite", "Apt 4B", draft.suite))
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_4()
+                                .child(address("City", "San Francisco", draft.city))
+                                .child(region(
+                                    "State",
+                                    "California",
+                                    &["California", "New York", "Texas"],
+                                    draft.state,
+                                )),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_4()
+                                .child(address("ZIP Code", "94102", draft.zip))
+                                .child(region(
+                                    "Country",
+                                    "United States",
+                                    &["United States", "Canada", "United Kingdom"],
+                                    draft.country,
+                                )),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Checkbox::new(DEFAULT_ADDRESS)
+                                        .icon_only()
+                                        .checked(move || {
+                                            if draft.is_default.get() {
+                                                CheckboxState::True
+                                            } else {
+                                                CheckboxState::False
+                                            }
+                                        })
+                                        .on_change(move |checked| draft.is_default.set(checked))
+                                        .surface()
+                                        .element_ref(&mark),
+                                )
+                                .child(
+                                    Label::render(
+                                        label(style, DEFAULT_ADDRESS)
+                                            .line_height(px(14.0 * scale))
+                                            .selectable(false),
+                                    )
+                                    .for_control(mark)
+                                    .on_activate(move || {
+                                        draft.is_default.update(|checked| *checked = !*checked)
+                                    }),
+                                ),
+                        ),
                 )
                 .child(status(message)),
         )
         .child(
             footer(style)
-                .child(outline_button(style, "Cancel").on_press(move || message.set("")))
-                .child(action(
-                    style,
-                    "Save Address",
-                    message,
-                    "Address saved for this preview.",
-                )),
+                .style_with(move |footer| footer.bg(footer_fill))
+                .child(
+                    outline_button(style, "Cancel")
+                        .size(ButtonSize::Small)
+                        .style_with(small_button)
+                        .on_press(move || message.set("")),
+                )
+                .child(
+                    style
+                        .button("Save Address", ButtonVariant::Default)
+                        .size(ButtonSize::Small)
+                        .style_with(small_button)
+                        .on_press(move || message.set("Address saved for this preview.")),
+                ),
         )
 }
 
@@ -1335,11 +1415,25 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let foreground = style.color(style.palette.card_foreground);
     let primary = style.color(style.palette.primary);
     let on_primary = style.color(style.palette.primary_foreground);
+    let outline_fill = if style.dark {
+        style.color(style.palette.input).opacity(0.3)
+    } else {
+        style.color(style.palette.card)
+    };
     let sera = style.style_name == "Sera";
-    let term = |name, notice| {
-        text(name)
+    let term = |copy, name: Option<&'static str>, notice| {
+        view()
+            .align_text_bottom()
+            .focusable(name.is_some())
+            .accessibility_elements_hidden(name.is_none())
+            .when_some(name, |link, label| {
+                link.role(AccessibilityRole::Link).label(label)
+            })
+            .cursor_pointer()
             .hover(|span| span.underline())
+            .focus_visible(|span| span.underline())
             .on_press(move || message.set(notice))
+            .child(style.muted(copy).line_height(px(20.0 * style.scale)))
     };
     let strong = |copy| {
         text(copy)
@@ -1350,11 +1444,23 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         .muted("Your use is subject to Vercel's ")
         .line_height(px(20.0 * style.scale))
         .child(term(
-            "Public Beta Agreement",
+            "Public Beta",
+            Some("Public Beta Agreement"),
+            "Public Beta Agreement link preview.",
+        ))
+        // Break between these words while keeping a single keyboard stop.
+        .child(text(" "))
+        .child(term(
+            "Agreement",
+            None,
             "Public Beta Agreement link preview.",
         ))
         .child(text(" and "))
-        .child(term("AI Product Terms", "AI Product Terms link preview."))
+        .child(term(
+            "AI Product Terms",
+            Some("AI Product Terms"),
+            "AI Product Terms link preview.",
+        ))
         .child(text("."));
     let features = [
         style
@@ -1391,17 +1497,19 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .child(
                         style
                             .heading("Ship faster & safer with Vercel Agent", 16.0)
+                            .when(compact, |heading| heading.translate_y(px(1.0)))
                             .line_height(px(22.0 * style.scale)),
                     )
-                    .child(description),
+                    .child(description.when(!compact, |copy| copy.translate_y(px(-0.5)))),
             )
-            .child(view().children(features.into_iter().map(|feature| {
+            .child(view().children(features.into_iter().enumerate().map(|(index, feature)| {
                 view()
                     .flex_row()
                     .items_start()
                     .gap_2()
                     .px(px(1.0))
                     .py(px(9.0))
+                    .when(index != 0, |row| row.translate_y(px(-1.0)))
                     .child(
                         canvas(
                             Painter::new()
@@ -1427,6 +1535,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             })))
             .child(
                 outline(style)
+                    .translate_y(px(-1.0))
                     .px(px(10.0))
                     .py_2()
                     .child(
@@ -1441,11 +1550,15 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         footer(style)
             .style_with({
                 let background = style.color(style.palette.muted).opacity(0.5);
-                move |footer| footer.bg(background)
+                move |footer| footer.bg(background).pb(px(17.0))
             })
             .justify_end()
             .child(
-                (!sera).then(|| outline_button(style, "Cancel").on_press(move || message.set(""))),
+                (!sera).then(|| {
+                    outline_button(style, "Cancel")
+                        .style_with(move |button| button.px(px(10.0)).bg(outline_fill))
+                        .on_press(move || message.set(""))
+                }),
             )
             .child(
                 action(
@@ -1454,6 +1567,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     message,
                     "Agent activation is a preview.",
                 )
+                .px(px(10.0))
                 .when(sera, |button| button.w_full()),
             ),
     )
@@ -2367,20 +2481,23 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
         ("Function Duration", "5.11 GB Hrs / 1K GB Hrs", 0.0511),
     ];
     let ink = style.color(style.palette.primary);
-    frame(style, "create-usage-card", 296.0).child(
+    let ring = style.color(style.palette.ring);
+    let selected = signal(None::<(&'static str, &'static str)>);
+    let scale = style.scale;
+    frame(style, "create-usage-card", 295.25).child(
         body(style)
             .gap_4()
             .child(
                 style
                     .heading("5 days remaining in cycle", 14.0)
-                    .line_height(px(20.0 * style.scale))
+                    .line_height(px(19.25 * scale))
                     .px_1(),
             )
             .child(
                 view().children(rows.into_iter().map(|(name, total, fraction)| {
                     let painter = Painter::new()
                         .line_width(1.92)
-                        .line_cap(nsh_core::canvas::LineCap::Round)
+                        .line_cap(LineCap::Round)
                         .stroke_style(ink.opacity(0.2))
                         .arc(8.0, 8.0, 6.8, 0.0, std::f32::consts::TAU)
                         .stroke()
@@ -2395,10 +2512,17 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
                         )
                         .stroke();
                     view()
-                        .min_h(px(38.0 * style.scale))
+                        .min_h(px(38.0 * scale))
+                        .role(AccessibilityRole::Button)
+                        .label(name)
+                        .accessibility_description(total)
+                        .focusable(true)
+                        .focus_visible(move |item| item.ring(px(2.0)).ring_color(ring))
+                        .on_press(move || selected.set(Some((name, total))))
                         .flex_row()
                         .items_center()
-                        .gap_2()
+                        .gap(px(9.0))
+                        .px(px(1.0))
                         .child(
                             canvas(painter)
                                 .size(px(16.0))
@@ -2410,19 +2534,36 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .truncate()
+                                .line_height(px(19.25 * scale))
                                 .font_weight(FontWeight::MEDIUM),
                         )
                         .child(
                             style
                                 .muted(total)
                                 .font_family("monospace")
-                                .text_size(px(12.0 * style.scale))
+                                .text_size(px(12.0 * scale))
+                                .line_height(px(16.0 * scale))
+                                .whitespace_nowrap()
                                 .font_weight(FontWeight::MEDIUM)
                                 .tabular_nums()
                                 .flex_shrink_0(),
                         )
                 })),
-            ),
+            )
+            .child(when(
+                move || selected.with(Option::is_some),
+                move || {
+                    text(move || {
+                        selected.with(|item| {
+                            item.map_or_else(String::new, |(name, value)| {
+                                format!("{name}: {value}")
+                            })
+                        })
+                    })
+                    .text_sm()
+                    .accessibility_live_region(|| LiveRegion::Polite)
+                },
+            )),
     )
 }
 

@@ -7,7 +7,6 @@ use components::{
     checkbox::CheckboxState,
     progress::{Progress, ProgressIndicator, ProgressTrack},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
-    slider::Slider,
     spinner::Spinner,
     switch::Switch,
 };
@@ -17,7 +16,7 @@ use nsh_base::{
 };
 use nsh_core::file_dialog::FileFilter;
 use nsh_core::{
-    LiveRegion, SvgPaint,
+    Checked, LiveRegion, SvgPaint,
     canvas::{LineCap, LineJoin},
     element::{LayoutDirection, pick_files},
     geometry::{Axis, relative},
@@ -816,6 +815,17 @@ impl Finance<'_, '_> {
         let saved = style.color(style.palette.chart_2);
         let remaining = style.color(style.palette.chart_1);
         let inset = px((style.specimen.padding - 1.0).max(0.0));
+        let start = if style.direction == LayoutDirection::Rtl {
+            -1.0
+        } else {
+            1.0
+        };
+        let chart_x = px(start);
+        let footer_value_x = px(if dashboard_desktop() {
+            start
+        } else {
+            start * 2.0
+        });
         let statistic = |label, value| {
             view()
                 .flex_row()
@@ -823,9 +833,17 @@ impl Finance<'_, '_> {
                 .items_center()
                 .justify_between()
                 .py_3()
-                .child(style.muted(label).line_height(px(20.0 * style.scale)))
+                .child(
+                    style
+                        .muted(label)
+                        .line_height(px(20.0 * style.scale))
+                        .translate_x(chart_x)
+                        .translate_y(px(-1.0)),
+                )
                 .child(
                     text(value)
+                        .translate_x(footer_value_x)
+                        .translate_y(px(-1.0))
                         .text_size(px(style.specimen.body_size * style.scale))
                         .line_height(px(20.0 * style.scale))
                         .tabular_nums()
@@ -837,6 +855,8 @@ impl Finance<'_, '_> {
                 view().h(px(251.0)).items_center().justify_center().child(
                     view()
                         .size(px(190.0))
+                        .translate_x(chart_x)
+                        .translate_y(px(-1.0))
                         .relative()
                         .items_center()
                         .justify_center()
@@ -861,10 +881,12 @@ impl Finance<'_, '_> {
                             )
                             .absolute()
                             .inset_0()
-                            .size(px(190.0)),
+                            .size(px(190.0))
+                            .accessibility_elements_hidden(true),
                         )
                         .child(
                             text("$24,000")
+                                .translate_y(px(-2.0))
                                 .text_size(px(24.0 * style.scale))
                                 .line_height(px(24.0))
                                 .font_weight(FontWeight::BOLD),
@@ -872,6 +894,7 @@ impl Finance<'_, '_> {
                         .child(
                             style
                                 .muted("80% of $30,000")
+                                .translate_y(px(-2.0))
                                 .text_size(px(12.0 * style.scale))
                                 .line_height(px(24.0)),
                         ),
@@ -3227,56 +3250,136 @@ impl Finance<'_, '_> {
     }
 
     pub(super) fn roller_shades(&self) -> View {
+        let style = self.0;
         let position = self.1.shade_position;
-        let tone = self.0.color(self.0.palette.muted_foreground);
-        self.panel(
-            "create-roller-shades-card",
-            (319.0, 319.0),
-            "Living Room",
-            "Roller Shades",
-        )
-        .child(
-            self.body()
-                .gap_3()
-                .child(
-                    self.tile().h(px(128.0)).overflow_hidden().child(
-                        view()
-                            .w_full()
-                            .h(move || px(position.get()[0] as f32 * 1.28))
-                            .bg(tone),
-                    ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(text("OPEN").text_xs())
-                        .child(
-                            view().flex_1().child(
-                                Slider::new([50.0])
-                                    .value(position)
-                                    .labels(["Shade position"]),
+        let padding = px(style.specimen.padding);
+        let inset = px((padding.0 - 1.0).max(0.0));
+        let scale = style.scale;
+        let tone = style.color(style.palette.muted_foreground);
+        let muted = style.color(style.palette.muted);
+        let primary = style.color(style.palette.primary);
+        let ring = style.color(style.palette.ring);
+        let border = style.color(style.palette.border);
+        let input = style.color(style.palette.input);
+        let radius = style.button_radius;
+        let caption = |label| {
+            text(label)
+                .text_size(px(12.0 * scale))
+                .line_height(px(16.0 * scale))
+                .text_color(tone)
+                .font_weight(FontWeight::MEDIUM)
+                .letter_spacing(px(0.6))
+                .flex_shrink_0()
+        };
+
+        self.shell("create-roller-shades-card", 319.0, 319.0)
+            .gap(padding)
+            .child(
+                view()
+                    .px(inset)
+                    .pt(inset)
+                    .gap_1()
+                    .child(style.title("Living Room").line_height(px(22.0 * scale)))
+                    .child(style.muted("Roller Shades").line_height(px(20.0 * scale))),
+            )
+            .child(
+                view()
+                    .px(inset)
+                    .gap(padding)
+                    .child(
+                        self.tile()
+                            .h(px(128.0))
+                            .border(px(1.0))
+                            .border_color(border)
+                            .overflow_hidden()
+                            .child(
+                                view()
+                                    .test_id("create-shade-fill")
+                                    .w_full()
+                                    .h(px(126.0))
+                                    .origin_top()
+                                    .scale_y(move || position.get()[0] as f32 / 100.0)
+                                    .bg(tone)
+                                    .style_when(|| !reduce_motion(), |s| s.transition_transform().duration(300.0)),
                             ),
-                        )
-                        .child(text("CLOSE").text_xs()),
-                ),
-        )
-        .child(
-            self.0.footer().pt_3().flex_row().gap_1().children(
-                [("Open", 0.0), ("Half", 50.0), ("Closed", 100.0)]
-                    .into_iter()
-                    .map(|(label, value)| {
-                        self.outline(label)
-                            .style_with(|s| s.flex_1())
-                            .on_press(move || position.set([value]))
-                            .accessibility_state(move || AccessibilityState {
-                                selected: position.get()[0] == value,
-                                ..Default::default()
-                            })
-                    }),
-            ),
-        )
+                    )
+                    .child(
+                        view()
+                            .h(px(16.0))
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .child(caption("OPEN"))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .child(
+                                        slider()
+                                            .value(move || Some(SliderValue::Single(position.get()[0])))
+                                            .on_change(move |value: &SliderValue| position.set([value.end()]))
+                                            .accessibility_label("Shade position")
+                                            .track_class("h-6 min-w-0 w-full px-1.5 justify-center")
+                                            .indicator_class(format!("h-1 rounded-full bg-[{}]", muted.to_hex()))
+                                            .range_class(format!("rounded-full bg-[{}]", primary.to_hex()))
+                                            .thumb_class(format!(
+                                                "size-3 rounded-full border border-[{}] bg-[#ffffff] focus-visible:ring-2 focus-visible:ring-[{}]",
+                                                primary.opacity(0.35).to_hex(),
+                                                ring.to_hex(),
+                                            )),
+                                    ),
+                            )
+                            .child(caption("CLOSE")),
+                    ),
+            )
+            .child(
+                style
+                    .footer()
+                    .px(inset)
+                    .pb(inset)
+                    .bg(muted.opacity(0.5))
+                    .child(
+                        view().flex_row().gap_1().children(
+                            [("Open", 0.0), ("Half", 50.0), ("Closed", 100.0)]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(index, (label, value))| {
+                                    let selected = move || {
+                                        let value = position.get()[0];
+                                        match index {
+                                            0 => value <= 10.0,
+                                            2 => value >= 90.0,
+                                            _ => value > 10.0 && value < 90.0,
+                                        }
+                                    };
+                                    view()
+                                        .role(AccessibilityRole::Button)
+                                        .label(label)
+                                        .accessibility_state(move || AccessibilityState {
+                                            pressed: Some(if selected() { Checked::True } else { Checked::False }),
+                                            ..Default::default()
+                                        })
+                                        .focusable(true)
+                                        .on_press(move || position.set([value]))
+                                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                                        .style_when(selected, move |s| s.bg(muted))
+                                        .flex_1()
+                                        .h(px(style.specimen.button_height))
+                                        .rounded(radius)
+                                        .border(px(1.0))
+                                        .border_color(input)
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            text(label)
+                                                .text_size(px(style.specimen.body_size * scale))
+                                                .line_height(px(20.0 * scale))
+                                                .font_weight(FontWeight::MEDIUM),
+                                        )
+                                }),
+                        ),
+                    ),
+            )
     }
 
     pub(super) fn stock_performance(&self) -> View {
