@@ -529,7 +529,6 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                 .flex_row()
                                 .items_baseline()
                                 .justify_between()
-                                .gap(px(2.0))
                                 .child(
                                     field_label("Minimum Payout Amount")
                                         .flex_1()
