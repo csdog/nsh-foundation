@@ -315,7 +315,8 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                     .child(finance.index_investing())
                     .child(
                         finance.syncing_state().when(nova_default && compact, |card| {
-                            card.translate_y(px(-1.0))
+                            // The last card's position also defines the canvas scroll extent.
+                            card.mt(px(-1.0))
                         }),
                     ),
             )
@@ -364,7 +365,7 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                             "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 10h20",
                             "Set Up Payouts",
                         )
-                        .when(nova_default && compact, |card| card.translate_y(px(-1.0))),
+                        .when(nova_default, |card| card.translate_y(px(-1.0))),
                     )
                     .child(finance.upcoming_payments())
                     .child(
