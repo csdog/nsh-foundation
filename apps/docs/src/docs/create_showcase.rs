@@ -222,6 +222,8 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
     let column = |content: View| content.w(track).gap(gap).p(px(1.0)).flex_shrink_0();
     let nova = style.is_nova_at_default_zoom();
     let layout_adjustment = if nova { 1.0 } else { 0.0 };
+    // The reference's fractional card heights round at the next card's edge.
+    let stack_margin = px(-layout_adjustment);
     let ui_height = if compact { 455.0 } else { 415.0 };
     let overview_height = if compact { 229.0 } else { 292.0 };
     let typography_height = if compact { 339.0 } else { 316.0 };
@@ -246,15 +248,15 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
                 )
                 .child(typography(&style, state).min_h(px(typography_height - layout_adjustment)))
                 .child(first_controls)
-                .child(cards::codespaces(&style, compact))
-                .child(cards::invoice(&style)),
+                .child(cards::codespaces(&style, compact).mt(stack_margin))
+                .child(cards::invoice(&style).mt(stack_margin)),
         ))
         .child(column(
             view()
                 .child(icon_grid(&style).min_h(px(112.0)))
                 .child(second_controls)
                 .child(cards::observability(&style, compact))
-                .child(cards::shipping(&style, state.drafts)),
+                .child(cards::shipping(&style, state.drafts).mt(stack_margin)),
         ))
         .child(column(
             view()
@@ -282,9 +284,9 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
             view()
                 .child(cards::fitness(&style))
                 .child(cards::file_upload(&style, state.drafts))
-                .child(cards::analytics(&style, compact))
-                .child(cards::usage(&style))
-                .child(cards::shortcuts(&style)),
+                .child(cards::analytics(&style, compact).mt(stack_margin))
+                .child(cards::usage(&style).when(compact, |card| card.mt(stack_margin)))
+                .child(cards::shortcuts(&style).when(!compact, |card| card.mt(stack_margin))),
         ))
         .child(column(
             view()

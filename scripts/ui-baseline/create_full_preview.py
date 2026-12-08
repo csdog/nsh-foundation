@@ -227,8 +227,15 @@ async def check(page, origin, root, out, scene, profile, theme, expected):
         card_png = Path(scene) / "cards" / slug / f"{profile}-{theme}.png"
         (out / card_png).parent.mkdir(parents=True, exist_ok=True)
         sample.save(out / card_png)
-        report["cards"][slug]["png"] = str(card_png)
-        report["cards"][slug]["pixels"] = pixel_diff(sample, reference.crop(tuple(record["bounds"])))
+        card = report["cards"][slug]
+        reference_box = tuple(record["bounds"])
+        target = reference.crop(reference_box)
+        card["png"] = str(card_png)
+        card["pixels"] = pixel_diff(sample, target)
+        # Compare both canvases at the same coordinates so layout rounding
+        # cannot shift one sample relative to the other.
+        if reference_box[2] <= canvas.width and reference_box[3] <= canvas.height:
+            card["canvasPixels"] = pixel_diff(canvas.crop(reference_box), target)
     return report
 
 

@@ -3074,17 +3074,12 @@ fn empty_body(style: &ShowcaseStyle<'_>) -> View {
         .gap(px(16.0 * scale))
 }
 
-fn empty_header(style: &ShowcaseStyle<'_>, heading: &'static str, description: Text) -> View {
+fn empty_header(style: &ShowcaseStyle<'_>, heading: Text, description: Text) -> View {
     view()
         .w_full()
         .items_center()
         .gap(px(8.0 * style.scale))
-        .child(
-            style
-                .heading(heading, 14.0)
-                .line_height(px(20.0 * style.scale))
-                .text_center(),
-        )
+        .child(heading.line_height(px(20.0 * style.scale)).text_center())
         .child(
             description
                 .line_height(px(22.75 * style.scale))
@@ -3098,9 +3093,12 @@ pub(super) fn anomaly(style: &ShowcaseStyle<'_>) -> View {
     let scale = style.scale;
     frame(style, "create-anomaly-alert", 224.0).child(
         empty_body(style)
+            .translate_y(px(-scale))
             .child(empty_header(
                 style,
-                "Get alerted for anomalies",
+                style
+                    .heading("Get alerted for anomalies", 14.0)
+                    .letter_spacing(px(-0.35 * scale)),
                 style
                     .muted("Automatically monitor your projects for anomalies and get notified.")
                     .max_w(px(245.0 * scale)),
@@ -3415,6 +3413,17 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
     let private = signal(false);
     let checkbox = element_ref();
+    let scale = style.scale;
+    let primary = style.color(style.palette.primary);
+    let on_primary = style.color(style.palette.primary_foreground);
+    let input_border = style.color(style.palette.input);
+    let ring = style.color(style.palette.ring);
+    let wash = style.color(style.palette.muted).opacity(0.5);
+    let fill = if style.dark {
+        input_border.opacity(0.3)
+    } else {
+        AdaptiveColor::TRANSPARENT.light
+    };
     frame(
         style,
         "create-contributions-activity",
@@ -3433,7 +3442,8 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .child(
                         style
                             .muted("Manage your contributions and activity visibility.")
-                            .line_height(px(20.0 * style.scale)),
+                            .line_height(px(20.0 * scale))
+                            .translate_y(px(-scale)),
                     ),
             )
             .child(
@@ -3442,21 +3452,36 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .items_start()
                     .gap_2()
                     .child(
-                        Checkbox::new(PRIVATE_PROFILE)
-                            .description(DESCRIPTION)
-                            .icon_only()
-                            .checked(move || {
-                                if private.get() {
-                                    CheckboxState::True
-                                } else {
-                                    CheckboxState::False
-                                }
-                            })
-                            .on_change(move |checked| private.set(checked))
-                            .surface()
+                        nsh_base::checkbox()
+                            .accessibility_label(PRIVATE_PROFILE)
+                            .accessibility_description(DESCRIPTION)
+                            .checked(private)
+                            .on_change(move |checked: &bool| private.set(*checked))
                             .element_ref(&checkbox)
                             .mt(px(1.0))
-                            .flex_shrink_0(),
+                            .flex_shrink_0()
+                            .group()
+                            .hit_slop(nsh_core::geometry::Edges::all(px(6.0)))
+                            .indicator(
+                                view()
+                                    .size(px(16.0))
+                                    .rounded(px(4.0))
+                                    .border(px(1.0))
+                                    .border_color(move || {
+                                        if private.get() { primary } else { input_border }
+                                    })
+                                    .bg(move || if private.get() { primary } else { fill })
+                                    .group_focus_visible(move |mark| {
+                                        mark.ring(px(2.0)).ring_color(ring)
+                                    })
+                                    .accessibility_elements_hidden(true)
+                                    .child(when(
+                                        move || private.get(),
+                                        move || {
+                                            line_icon("m3.5 7.5 3 3 6-6").text_color(on_primary)
+                                        },
+                                    )),
+                            ),
                     )
                     .child(
                         view()
@@ -3467,7 +3492,8 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                 Label::render(
                                     label(style, PRIVATE_PROFILE)
                                         .font_weight(FontWeight::MEDIUM)
-                                        .line_height(px(14.0 * style.scale))
+                                        .line_height(px(14.0 * scale))
+                                        .translate_y(px(-scale))
                                         .selectable(false),
                                 )
                                 .for_control(checkbox)
@@ -3481,13 +3507,16 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             .child(status(message)),
     )
     .child(
-        footer(style).child(
+        footer(style).bg(wash).child(
             action(
                 style,
                 "Save Changes",
                 message,
                 "Activity preferences saved for this preview.",
             )
+            .px(px(10.0 * scale))
+            .pb(px(2.0 * scale))
+            .border_color(AdaptiveColor::TRANSPARENT.light)
             .when(style.style_name == "Sera", |button| button.w_full()),
         ),
     )
@@ -3574,7 +3603,7 @@ pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
         empty_body(style)
             .child(empty_header(
                 style,
-                "404 - Not Found",
+                style.heading("404 - Not Found", 14.0),
                 style.muted("The page you're looking for doesn't exist. Try searching for what you need below."),
             ))
             .child(

@@ -3263,6 +3263,7 @@ impl Finance<'_, '_> {
         let ring = style.color(style.palette.ring);
         let font = style.body.to_owned();
         let radius = style.button_radius;
+        let caption_baseline = px(if desktop { 0.0 } else { -1.0 });
         let calendar_classes = format!(
             "min-w-0 items-center justify-center rounded-lg hover:bg-[{}] focus-visible:ring-2 focus-visible:ring-[{}] selected:bg-[{}] selected:text-[{}] disabled:opacity-40",
             secondary.to_hex(),
@@ -3280,12 +3281,14 @@ impl Finance<'_, '_> {
                     .child(
                         style
                             .title("Upcoming Payments")
-                            .line_height(px(22.0 * scale)),
+                            .line_height(px(22.0 * scale))
+                            .translate_y(caption_baseline),
                     )
                     .child(
                         style
                             .muted("Select a date to view scheduled payments.")
-                            .line_height(px(20.0 * scale)),
+                            .line_height(px(20.0 * scale))
+                            .translate_y(px(caption_baseline.0 - 1.0)),
                     ),
             )
             .child(
@@ -3300,13 +3303,19 @@ impl Finance<'_, '_> {
                             .rounded(radius)
                             .border(px(1.0))
                             .border_color(border)
+                            .translate_y(px(-1.0))
                             .child(
                                 calendar()
                                     .value(move || date.get())
                                     .on_change(move |value: &Date| date.set(*value))
                                     .previous_accessibility_label("Previous month")
                                     .next_accessibility_label("Next month")
-                                    .header_class("mb-4")
+                                    .header_class("mb-4 gap-1")
+                                    .header_style(|header| {
+                                        header.grid().grid_template_columns(
+                                            "minmax(0, 1fr) max-content max-content minmax(0, 1fr)",
+                                        )
+                                    })
                                     .month_class("gap-2")
                                     .item_class(calendar_classes)
                                     .render_item(move |entry: &CalendarEntry| {
@@ -3327,10 +3336,16 @@ impl Finance<'_, '_> {
                                                 } else {
                                                     "m9 18 6-6-6-6"
                                                 };
-                                                (
-                                                    nav_height,
-                                                    Self::line_icon(path, 16.0).into_element(),
-                                                )
+                                                let padding = px((nav_height - 16.0) / 2.0);
+                                                return view()
+                                                    .w_full()
+                                                    .min_w(px(nav_height))
+                                                    .h(px(nav_height))
+                                                    .px(padding)
+                                                    .justify_center()
+                                                    .when(previous, |item| item.items_start())
+                                                    .when(!previous, |item| item.items_end())
+                                                    .child(Self::line_icon(path, 16.0));
                                             }
                                             CalendarItemKind::Weekday => {
                                                 let label =
@@ -3365,12 +3380,20 @@ impl Finance<'_, '_> {
                                                     nav_height,
                                                     caption(month.to_owned())
                                                         .font_weight(FontWeight::MEDIUM)
+                                                        .when(
+                                                            entry.kind
+                                                                == CalendarItemKind::MonthToggle,
+                                                            |month| {
+                                                                month.translate_y(caption_baseline)
+                                                            },
+                                                        )
                                                         .into_element(),
                                                 )
                                             }
                                             CalendarItemKind::Day => (
                                                 day_height,
                                                 caption(entry.value.to_string())
+                                                    .translate_y(px(-1.0))
                                                     .when(entry.outside, |day| {
                                                         day.text_color(muted)
                                                     })
@@ -3380,22 +3403,16 @@ impl Finance<'_, '_> {
                                                 nav_height,
                                                 caption(entry.value.to_string())
                                                     .font_weight(FontWeight::MEDIUM)
+                                                    .when(
+                                                        entry.kind == CalendarItemKind::YearToggle,
+                                                        |year| year.translate_y(caption_baseline),
+                                                    )
                                                     .into_element(),
                                             ),
                                         };
                                         view()
                                             .h(px(height))
-                                            .min_w(px(
-                                                if matches!(
-                                                    entry.kind,
-                                                    CalendarItemKind::Previous
-                                                        | CalendarItemKind::Next
-                                                ) {
-                                                    nav_height
-                                                } else {
-                                                    0.0
-                                                },
-                                            ))
+                                            .min_w(px(0.0))
                                             .items_center()
                                             .justify_center()
                                             .child(content)
@@ -3412,6 +3429,7 @@ impl Finance<'_, '_> {
                         .map(|(label, hint, value)| {
                             view()
                                 .rounded(radius)
+                                .translate_y(px(-1.0))
                                 .bg(style.color(style.palette.muted).opacity(0.5))
                                 .px(px(13.0))
                                 .pt(px(11.0))
