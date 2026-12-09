@@ -19,14 +19,14 @@ use components::{
 };
 use nsh_base::{
     plot::{
-        AreaY0, AxisPlacement, Curve, PlotAccessibilityValue, Scale, TickFormat, TooltipPlacement,
-        area, grid, plot, plot_axis,
+        AreaY0, AxisLabelStyle, AxisPlacement, Curve, PlotAccessibilityValue, Scale, TickFormat,
+        TooltipPlacement, area, grid, plot, plot_axis,
     },
     tab, tabs,
 };
 use nsh_core::{
     Checked,
-    element::{RowAccessor, Rows, StyleRefinement, input, reactive::Owner},
+    element::{RowAccessor, Rows, Style, StyleRefinement, input, reactive::Owner},
     geometry::Axis,
     keymap::Keystroke,
     platform::Os,
@@ -506,27 +506,35 @@ fn visitors(
         .test_id("blocks-dashboard-visitors")
         .style_with(card_style)
         .min_h(move || px(if phone() { 384.0 } else { 392.0 }))
-        .p(px(24.0))
-        .gap(move || px(if phone() { 36.0 } else { 49.0 }))
+        .py(px(24.0))
+        .gap(move || px(if phone() { 45.0 } else { 53.0 }))
         .child(
             view()
+                .px(px(24.0))
                 .flex_row()
                 .flex_wrap()
                 .justify_between()
                 .gap_2()
                 .child(
-                    view().gap_1().child(heading("Total Visitors")).child(
-                        text(move || {
-                            if card_width() < 540.0 {
-                                "Last 3 months"
-                            } else {
-                                "Total for the last 3 months"
-                            }
-                        })
-                        .font_family(GEIST)
-                        .text_sm()
-                        .text_color(muted()),
-                    ),
+                    view()
+                        .gap_2()
+                        .child(
+                            heading("Total Visitors")
+                                .line_height(px(16.0))
+                                .translate_y(px(-1.0)),
+                        )
+                        .child(
+                            text(move || {
+                                if card_width() < 540.0 {
+                                    "Last 3 months"
+                                } else {
+                                    "Total for the last 3 months"
+                                }
+                            })
+                            .font_family(GEIST)
+                            .text_sm()
+                            .text_color(muted()),
+                        ),
                 )
                 .child(when(compact, move || {
                     let items = periods
@@ -534,11 +542,50 @@ fn visitors(
                         .fold(SelectContent::new(), |items, (label, span)| {
                             items.item(SelectItem::new(span.to_string(), label))
                         });
+                    let trigger = view()
+                        .test_id("select-trigger")
+                        .w_full()
+                        .h(px(32.0))
+                        .px(px(12.0))
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .rounded(px(8.0))
+                        .border(px(1.0))
+                        .border_color(AdaptiveColor::rgb(0xe5e5e5, 0x424242))
+                        .bg(AdaptiveColor::rgb(0xffffff, 0x212121))
+                        .shadow_xs()
+                        .focus_visible(|style| {
+                            let ring = nsh_base::theme().ring;
+                            style
+                                .border_color(ring)
+                                .ring(px(3.0))
+                                .ring_color(ring.opacity(0.3))
+                        })
+                        .child(
+                            text(move || {
+                                periods
+                                    .iter()
+                                    .find(|(_, span)| *span == days())
+                                    .map_or(periods[0].0, |(label, _)| *label)
+                            })
+                            .min_w(px(0.0))
+                            .truncate()
+                            .font_family(GEIST)
+                            .text_sm()
+                            .text_color(AdaptiveColor::rgb(0x000000, 0xfafafa)),
+                        )
+                        .child(
+                            icon("m4 6 4 4 4-4", false)
+                                .flex_shrink_0()
+                                .text_color(muted())
+                                .accessibility_elements_hidden(true),
+                        );
                     view().w(px(160.0)).child(
                         Select::new(
                             "Visitor period",
-                            SelectTrigger::new(SelectValue::new("Last 3 months"))
-                                .size(SelectTriggerSize::Small),
+                            SelectTrigger::new(SelectValue::new("Last 3 months")).surface(trigger),
                             items,
                         )
                         .default_value(days().to_string())
@@ -598,7 +645,7 @@ fn visitors(
         )
         .child(
             view()
-                .px(px(5.0))
+                .px(move || px(if phone() { 13.0 } else { 29.0 }))
                 .pb(move || px(if phone() { 35.0 } else { 34.0 }))
                 .child(dynamic(move || visitor_chart(days(), card_width()))),
         )
@@ -610,8 +657,9 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
     let tone = AdaptiveColor::rgb(0x000000, 0xe5e5e5);
     let displayed_days = if days == 91 && width >= 900.0 {
         (4..=81).step_by(7).collect::<Vec<_>>()
-    } else if days == 8 && width >= 767.0 {
-        (1..days - 1).collect()
+    } else if days == 8 {
+        let step = if width < 640.0 { 2 } else { 1 };
+        (1..days - 1).step_by(step).collect()
     } else {
         let groups = if width < 640.0 { 4 } else { 12 };
         let step = days.div_ceil(groups);
@@ -712,7 +760,12 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
                 .format(TickFormat::from_fn(move |value, _| {
                     samples[value as usize].0.into()
                 }))
-                .label_class("pt-3 text-xs text-neutral-500"),
+                .label_class("pt-[11px] text-xs")
+                .label_style(AxisLabelStyle::from(Style::from(
+                    StyleRefinement::default()
+                        .font_family(GEIST)
+                        .text_color(AdaptiveColor::rgb(0x666666, 0x666666)),
+                ))),
         )
         .children(bands)
 }
