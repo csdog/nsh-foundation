@@ -1977,7 +1977,8 @@ fn pie_labels(example: PieSpec, names: [&'static str; 5], values: [f64; 5]) -> C
         (0..values.len()).fold(painter, |painter, index| {
             let angle = (pie_angle(values, index).0 + pie_angle(values, index + 1).0) / 2.0;
             let (x, y) = angle.sin_cos();
-            let (label_x, label_y) = (center + label_radius * x, center - label_radius * y);
+            let label_x = center + label_radius * x;
+            let label_y = center - label_radius * y + if inside { 1.0 } else { 0.0 };
             let painter = if example == PieSpec::Label {
                 painter
                     .stroke_color(resolved_series_color(index))
@@ -2080,11 +2081,11 @@ fn interactive_pie_card(
                 .font_family(CHART_FONT)
                 .child(
                     view()
-                        .pt(px(22.0))
+                        .pt(|| px(if wide_chart_grid() { 24.0 } else { 23.0 }))
                         .px(px(24.0))
-                        .child(chart_card_heading(title))
+                        .child(chart_card_heading(title).gap(px(5.0)))
                         .child(
-                            view().mt(px(10.0)).w(px(130.0)).self_end().child(
+                            view().mt(px(8.0)).w(px(130.0)).self_end().child(
                                 Select::new(
                                     "Select month",
                                     SelectTrigger::new(SelectValue::new("January"))
@@ -2098,7 +2099,7 @@ fn interactive_pie_card(
                 .child(chart.mt(px(24.0)).child(chart_center_label(
                     move || format_value(values[month_index()]),
                     30.0,
-                    6.0,
+                    5.0,
                 ))),
         ))
         .surface()
@@ -2285,7 +2286,11 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
         });
 
     let chart = chart_tooltip_keys(
-        view().relative().items_center().justify_center(),
+        view()
+            .relative()
+            .items_center()
+            .justify_center()
+            .translate_x(|| px(if wide_chart_grid() { 1.0 } else { 0.0 })),
         hovered,
         dismissed,
     )
@@ -2302,12 +2307,12 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
                 .child(
                     view()
                         .px(px(24.0))
-                        .pt(px(22.0))
-                        .child(chart_card_heading(title)),
+                        .pt(|| px(if wide_chart_grid() { 24.0 } else { 23.0 }))
+                        .child(chart_card_heading(title).gap(px(9.0))),
                 )
                 .child(
                     chart
-                        .mt(px(30.0))
+                        .mt(px(24.0))
                         .when(
                             matches!(
                                 example,
@@ -2316,13 +2321,16 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
                             |chart| chart.child(pie_labels(example, names, values)),
                         )
                         .when(example == PieSpec::CenterText, |chart| {
-                            chart.child(chart_center_label(move || format_value(total), 30.0, 6.0))
+                            chart.child(
+                                chart_center_label(move || format_value(total), 30.0, 6.0)
+                                    .gap(px(2.0)),
+                            )
                         }),
                 )
                 .child(if example == PieSpec::Legend {
                     pie_legend()
                 } else {
-                    chart_trend_footer()
+                    chart_trend_footer().mt(px(22.0)).gap(px(5.0))
                 }),
         ))
         .surface()
