@@ -511,11 +511,13 @@ fn inline(runs: &'static Value, typography: Typography) -> Text {
 }
 
 fn inline_with_prefix(runs: &'static Value, typography: Typography, prefix: Option<View>) -> Text {
+    let has_prefix = prefix.is_some();
     let mut line = text("")
         .font_family(typography.body)
         .text_size(px(typography.size))
         .line_height(px(typography.size * typography.leading))
-        .child(prefix);
+        .child(prefix)
+        .child(has_prefix.then(|| text(" ")));
     let mut space = true;
     for run in runs.as_array().into_iter().flatten() {
         if run[0] == "math" && run[1] == "euler-identity" {
@@ -626,7 +628,7 @@ fn task_checkbox(item: &'static Value, typography: Typography) -> View {
     };
     view()
         .align_text_bottom()
-        .w(px(13.0 + typography.size * 0.75))
+        .w(px(13.0 + typography.size * 0.5))
         .h(px(13.0))
         .child(
             view()
