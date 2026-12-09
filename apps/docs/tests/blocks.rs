@@ -74,7 +74,7 @@ fn blocks_refresh_resets_example_and_preserves_preview_size() {
 #[test]
 fn dashboard_block_opens_in_a_standalone_preview() {
     let mut config = EngineConfig::new(Root::of::<App>());
-    config.viewport = Size::new(px(1440.0), px(1000.0));
+    config.viewport = Size::new(px(1440.0), px(1700.0));
     let url = "https://foundation.test/blocks?preview=dashboard-01";
     let mut app = Headless::start_at_page(config, url).unwrap();
     app.first_render().unwrap();
@@ -85,6 +85,11 @@ fn dashboard_block_opens_in_a_standalone_preview() {
     app.press("role:button[Toggle dashboard sidebar]").unwrap();
     app.wait_for("role:navigation[Dashboard sidebar]").unwrap();
     app.press("role:button[Last 7 days]").unwrap();
+    app.wait_for("Page 1 of 7").unwrap();
+    app.press("role:button[Go to last page]").unwrap();
+    app.wait_for("Page 7 of 7").unwrap();
+    app.press("role:button[Go to first page]").unwrap();
+    app.wait_for("Page 1 of 7").unwrap();
     assert_eq!(app.browser().url(), Some(url));
 }
 

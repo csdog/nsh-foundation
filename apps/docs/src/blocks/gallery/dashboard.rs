@@ -7,7 +7,7 @@ use std::{cmp::Ordering, sync::LazyLock};
 use components::{
     button::{ButtonSize, ButtonVariant, button as empty_button},
     chart::{ChartSeries, ChartTooltipContent, ChartTooltipRow},
-    data_table::{DataTable, DataTableColumn, DataTableParts},
+    data_table::{DataTable, DataTableColumn, DataTablePagination, DataTableParts},
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectTriggerSize, SelectValue},
 };
 use nsh_base::{
@@ -210,14 +210,20 @@ pub(super) fn preview(width: impl Fn() -> f32 + Copy + 'static) -> View {
                         .w_full()
                         .min_h(px(0.0))
                         .flex_1()
+                        .scrollbar(false)
                         .child(
                             view()
                                 .gap(move || px(if wide() { 24.0 } else { 16.0 }))
                                 .px(move || px(padding()))
                                 .py(move || px(if wide() { 24.0 } else { 16.0 }))
                                 .child(statistics(content_width, padding))
-                                .child(visitors(state, days, move || (content_width() - 2.0 * padding()).max(0.0)))
-                                .child(documents(state, content_width)),
+                                .child(visitors(
+                                    state,
+                                    days,
+                                    move || (content_width() - 2.0 * padding()).max(0.0),
+                                    move || width() < 640.0,
+                                ))
+                                .child(documents(state, content_width, move || width() >= 1024.0)),
                         ),
                 ),
         )
@@ -470,6 +476,7 @@ fn visitors(
     state: Dashboard,
     days: impl Fn() -> usize + Copy + 'static,
     card_width: impl Fn() -> f32 + Copy + 'static,
+    phone: impl Fn() -> bool + Copy + 'static,
 ) -> View {
     let periods = [
         ("Last 3 months", 91),
@@ -480,9 +487,9 @@ fn visitors(
     view()
         .test_id("blocks-dashboard-visitors")
         .style_with(card_style)
-        .min_h(move || px(if card_width() < 540.0 { 384.0 } else { 392.0 }))
+        .min_h(move || px(if phone() { 384.0 } else { 392.0 }))
         .p(px(24.0))
-        .gap(px(43.0))
+        .gap(move || px(if phone() { 36.0 } else { 43.0 }))
         .child(
             view()
                 .flex_row()
@@ -668,7 +675,11 @@ const DOCUMENT_VIEWS: [(&str, &str, &str); 4] = [
 const COLUMNS: &str = "M2 3h12v10H2ZM6 3v10m4-10v10";
 const CHEVRON_DOWN: &str = "m4.5 6.5 3.5 3.5 3.5-3.5";
 
-fn documents(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static) -> View {
+fn documents(
+    state: Dashboard,
+    content_width: impl Fn() -> f32 + Copy + 'static,
+    detailed_pagination: impl Fn() -> bool + Copy + 'static,
+) -> View {
     let wide = move || content_width() >= 896.0;
     let selected = signal(Some(SharedString::from("outline")));
     let panels: [ElementRef; 4] = std::array::from_fn(|_| element_ref());
@@ -702,7 +713,10 @@ fn documents(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static)
                 table,
                 pagination,
                 ..
-            } = document_table(state).columns_trigger(columns).into_parts();
+            } = document_table(state)
+                .columns_trigger(columns)
+                .pagination(move |pager| document_pagination(pager, detailed_pagination))
+                .into_parts();
             let outline = move || selected.with(|value| value.as_deref() == Some("outline"));
             let add = empty_button()
                 .variant(ButtonVariant::Outline)
@@ -860,6 +874,136 @@ fn compact_documents(selected: Signal<Option<SharedString>>) -> View {
     )
 }
 
+fn document_pagination(
+    pager: DataTablePagination,
+    detailed: impl Fn() -> bool + Copy + 'static,
+) -> View {
+    const SIZES: [usize; 5] = [10, 20, 30, 40, 50];
+    let first = move || pager.page() == 0;
+    let last = move || pager.page() + 1 >= pager.page_count();
+    view()
+        .test_id("blocks-dashboard-pagination")
+        .h(px(32.0))
+        .px_4()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .child(when(detailed, move || {
+            text(move || {
+                format!(
+                    "{} of {} row(s) selected.",
+                    pager.selected_count(),
+                    pager.row_count()
+                )
+            })
+            .font_family(GEIST)
+            .text_sm()
+            .text_color(muted())
+        }))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_8()
+                .style_when(move || !detailed(), |style| style.flex_1())
+                .child(when(detailed, move || {
+                    let options = SIZES
+                        .into_iter()
+                        .fold(SelectContent::new(), |options, size| {
+                            let value = size.to_string();
+                            options.item(SelectItem::new(value.clone(), value))
+                        });
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text("Rows per page")
+                                .font_family(GEIST)
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(
+                            view().w(px(80.0)).child(
+                                Select::new(
+                                    "Rows per page",
+                                    SelectTrigger::new(SelectValue::new("10"))
+                                        .size(SelectTriggerSize::Small),
+                                    options,
+                                )
+                                .default_value(pager.page_size().to_string())
+                                .on_change(move |value| {
+                                    if let Some(size) = value
+                                        .and_then(|value| value.parse::<usize>().ok())
+                                        .filter(|size| SIZES.contains(size))
+                                    {
+                                        pager.set_page_size(size);
+                                    }
+                                }),
+                            ),
+                        )
+                }))
+                .child(
+                    text(move || format!("Page {} of {}", pager.page() + 1, pager.page_count()))
+                        .font_family(GEIST)
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .flex_shrink_0(),
+                )
+                .child(when(move || !detailed(), || view().flex_1()))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(when(detailed, move || {
+                            page_button(
+                                "Go to first page",
+                                "m7 4-4 4 4 4m6-8-4 4 4 4",
+                                first,
+                                move || pager.set_page(0),
+                            )
+                        }))
+                        .child(page_button(
+                            "Go to previous page",
+                            "m10 4-4 4 4 4",
+                            first,
+                            move || pager.set_page(pager.page().saturating_sub(1)),
+                        ))
+                        .child(page_button(
+                            "Go to next page",
+                            "m6 4 4 4-4 4",
+                            last,
+                            move || pager.set_page(pager.page() + 1),
+                        ))
+                        .child(when(detailed, move || {
+                            page_button(
+                                "Go to last page",
+                                "m3 4 4 4-4 4m6-8 4 4-4 4",
+                                last,
+                                move || pager.set_page(pager.page_count() - 1),
+                            )
+                        })),
+                ),
+        )
+}
+
+fn page_button(
+    label: &'static str,
+    path: &'static str,
+    disabled: impl Fn() -> bool + 'static,
+    press: impl Fn() + 'static,
+) -> View {
+    empty_button()
+        .accessibility_label(label)
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Icon)
+        .radius(8.0)
+        .icon_start(icon(path, false))
+        .disabled(disabled)
+        .on_press(press)
+}
+
 fn document_table(state: Dashboard) -> DataTable<Value> {
     let count = state.added.get();
     let extras = (1..=count).rev().map(|number| {
@@ -894,6 +1038,7 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
             }),
         ],
     )
+    .row_height(53.0)
 }
 fn field<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get(key).and_then(Value::as_str).unwrap_or_default()

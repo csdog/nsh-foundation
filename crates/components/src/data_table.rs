@@ -114,9 +114,53 @@ pub struct DataTable<T> {
     columns: Vec<DataTableColumn<T>>,
     filter: Option<(&'static str, fn(&T) -> &str)>,
     page_size: usize,
+    row_height: f32,
     direction: LayoutDirection,
     labels: DataTableLabels,
     columns_trigger: Option<AnyElement>,
+    pagination: Option<Box<dyn FnOnce(DataTablePagination) -> View>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct DataTablePagination {
+    page: Signal<usize>,
+    page_size: Signal<usize>,
+    row_count: Memo<usize>,
+    selected_count: Memo<usize>,
+}
+
+impl DataTablePagination {
+    pub fn page(self) -> usize {
+        self.page.get()
+    }
+
+    pub fn page_size(self) -> usize {
+        self.page_size.get()
+    }
+
+    pub fn row_count(self) -> usize {
+        self.row_count.get()
+    }
+
+    pub fn selected_count(self) -> usize {
+        self.selected_count.get()
+    }
+
+    pub fn page_count(self) -> usize {
+        self.row_count().div_ceil(self.page_size()).max(1)
+    }
+
+    pub fn set_page(self, page: usize) {
+        self.page.set(page.min(self.page_count() - 1));
+    }
+
+    /// Preserve the first visible row when changing the page size.
+    pub fn set_page_size(self, rows: usize) {
+        let first = self.page() * self.page_size();
+        let rows = rows.max(1);
+        self.page_size.set(rows);
+        self.set_page(first / rows);
+    }
 }
 
 /// The rendered parts of one DataTable. Custom layouts can place the controls
@@ -136,9 +180,11 @@ impl<T> DataTable<T> {
             columns,
             filter: None,
             page_size: 10,
+            row_height: 44.0,
             direction: LayoutDirection::Ltr,
             labels: DataTableLabels::default(),
             columns_trigger: None,
+            pagination: None,
         }
     }
 
@@ -149,6 +195,19 @@ impl<T> DataTable<T> {
 
     pub fn page_size(mut self, rows: usize) -> Self {
         self.page_size = rows.max(1);
+        self
+    }
+
+    pub fn row_height(mut self, height: f32) -> Self {
+        self.row_height = height.max(0.0);
+        self
+    }
+
+    pub fn pagination(
+        mut self,
+        render: impl FnOnce(DataTablePagination) -> View + 'static,
+    ) -> Self {
+        self.pagination = Some(Box::new(render));
         self
     }
 
@@ -177,9 +236,11 @@ impl<T: 'static> DataTable<T> {
             columns,
             filter,
             page_size,
+            row_height,
             direction,
             labels,
             columns_trigger,
+            pagination,
         } = self;
         let rows = Rc::new(rows);
         let columns = Rc::new(columns);
@@ -187,6 +248,7 @@ impl<T: 'static> DataTable<T> {
         let selected = signal(BTreeSet::<usize>::new());
         let query = signal(String::new());
         let page = signal(0_usize);
+        let page_size = signal(page_size);
         let sort = signal(None::<Sort>);
         let filtered = computed({
             let rows = rows.clone();
@@ -213,8 +275,8 @@ impl<T: 'static> DataTable<T> {
                 indices
                     .iter()
                     .copied()
-                    .skip(page.get() * page_size)
-                    .take(page_size)
+                    .skip(page.get() * page_size.get())
+                    .take(page_size.get())
                     .collect::<Vec<_>>()
             })
         });
@@ -312,7 +374,7 @@ impl<T: 'static> DataTable<T> {
                         .flex_row()
                         .direction(direction)
                         .items_center()
-                        .min_h(px(44.0))
+                        .min_h(px(row_height))
                         .border_color(move || theme().border)
                         .style_when(
                             move || index.get() + 1 < visible_rows.with(Vec::len),
@@ -468,44 +530,54 @@ impl<T: 'static> DataTable<T> {
                             .child(body),
                     ),
             );
-        let pagination = view()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                text(move || {
-                    filtered.with(|all| {
-                        let count =
-                            selected.with(|set| all.iter().filter(|id| set.contains(id)).count());
-                        (labels.selection_count)(count, all.len())
-                    })
+        let pager = DataTablePagination {
+            page,
+            page_size,
+            row_count: computed(move || filtered.with(Vec::len)),
+            selected_count: computed(move || {
+                filtered.with(|all| {
+                    selected.with(|selected| all.iter().filter(|id| selected.contains(id)).count())
                 })
-                .text_sm()
-                .text_color(move || theme().muted_foreground),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .child(
-                        Button::new(labels.previous)
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Small)
-                            .disabled(move || page.get() == 0)
-                            .on_press(move || page.update(|page| *page = page.saturating_sub(1))),
-                    )
-                    .child(
-                        Button::new(labels.next)
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Small)
-                            .disabled(move || {
-                                (page.get() + 1) * page_size >= filtered.with(Vec::len)
-                            })
-                            .on_press(move || page.update(|page| *page += 1)),
-                    ),
-            );
+            }),
+        };
+        let pagination = if let Some(render) = pagination {
+            render(pager)
+        } else {
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(move || {
+                        (labels.selection_count)(pager.selected_count(), pager.row_count())
+                    })
+                    .text_sm()
+                    .text_color(move || theme().muted_foreground),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            Button::new(labels.previous)
+                                .variant(ButtonVariant::Outline)
+                                .size(ButtonSize::Small)
+                                .disabled(move || page.get() == 0)
+                                .on_press(move || {
+                                    page.update(|page| *page = page.saturating_sub(1))
+                                }),
+                        )
+                        .child(
+                            Button::new(labels.next)
+                                .variant(ButtonVariant::Outline)
+                                .size(ButtonSize::Small)
+                                .disabled(move || pager.page() + 1 >= pager.page_count())
+                                .on_press(move || page.update(|page| *page += 1)),
+                        ),
+                )
+        };
         DataTableParts {
             filter,
             columns: column_menu.into_element(),
