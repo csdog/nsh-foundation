@@ -614,7 +614,7 @@ struct ChartShape {
     bar: Option<BarSpec>,
     continuous_x: bool,
     horizontal: bool,
-    axes: bool,
+    grid_ticks: Option<[f64; 3]>,
     row_labels: bool,
     axis_ticks: Option<Reactive<Option<Vec<f64>>>>,
     series_labels: &'static [&'static str],
@@ -780,6 +780,8 @@ fn detailed_chart_rows(
                     } else {
                         lines.y(move || bar_grid_ticks(example, window().width.0 >= 768.0))
                     }
+                } else if let Some(ticks) = shape.grid_ticks {
+                    lines.y(ticks.to_vec())
                 } else {
                     let max = shape.bounds[1];
                     lines.y(move || {
@@ -814,14 +816,6 @@ fn detailed_chart_rows(
                         };
                         Some(class.into())
                     }),
-            )
-        })
-        .when(shape.axes, |plot| {
-            plot.child(
-                plot_axis()
-                    .placement(AxisPlacement::Left)
-                    .tick_values(vec![0.0, shape.bounds[1] * 0.5, shape.bounds[1]])
-                    .label_class("pr-2 text-xs text-muted-foreground"),
             )
         })
         .map(|plot| match shape.palette {
@@ -1020,16 +1014,39 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
     } else {
         [0.0, 600.0]
     };
+    let axes = example == AreaSpec::Axes;
+    let grid_ticks = axes.then_some([0.0, 300.0, 600.0]);
     let insets = [
-        if example == AreaSpec::Axes {
-            40.0
-        } else {
-            12.0
-        },
+        if axes { 40.0 } else { 12.0 },
         if expanded { 12.0 } else { 0.0 },
         12.0,
         if legend.is_some() { 58.0 } else { 30.0 },
     ];
+    let plot = detailed_chart(
+        title,
+        rows.to_vec(),
+        series,
+        ChartShape {
+            bar: None,
+            continuous_x: true,
+            horizontal: false,
+            grid_ticks,
+            row_labels: !axes,
+            axis_ticks: (!axes)
+                .then(|| Some((0..rows.len()).map(|index| index as f64).collect()).into_reactive()),
+            series_labels: &[],
+            bounds,
+            indicator: ChartIndicator::Line,
+            icons: example == AreaSpec::Icons,
+            palette: None,
+        },
+        marks,
+    )
+    .into_element();
+    let plot = match grid_ticks {
+        Some(ticks) => area_axes(plot, rows, ticks).into_element(),
+        None => plot,
+    };
     cartesian_card(
         title,
         if expanded {
@@ -1039,29 +1056,42 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
         },
         "January - June 2024",
         insets,
-        detailed_chart(
-            title,
-            rows.to_vec(),
-            series,
-            ChartShape {
-                bar: None,
-                continuous_x: true,
-                horizontal: false,
-                axes: example == AreaSpec::Axes,
-                row_labels: true,
-                axis_ticks: Some(
-                    Some((0..rows.len()).map(|index| index as f64).collect()).into_reactive(),
-                ),
-                series_labels: &[],
-                bounds,
-                indicator: ChartIndicator::Line,
-                icons: example == AreaSpec::Icons,
-                palette: None,
-            },
-            marks,
-        ),
+        plot,
         legend.map(|config| view().child(ChartLegendContent::new(config))),
     )
+}
+
+fn area_axes(plot: AnyElement, rows: [Values; 6], ticks: [f64; 3]) -> View {
+    // The chart keeps its full plot height and centers the outer month labels on their ticks.
+    let last_month = (rows.len() - 1) as f32;
+    view()
+        .relative()
+        .size_full()
+        .children(ticks.into_iter().rev().enumerate().map(|(index, tick)| {
+            text(format_value(tick))
+                .absolute()
+                .right(percentage(1.0))
+                .mr(px(8.0))
+                .top(percentage(index as f32 / 2.0))
+                .mt(px(if index == 0 { 1.0 } else { -8.0 }))
+                .w(px(32.0))
+                .text_right()
+                .text_xs()
+                .text_color(|| theme().muted_foreground)
+        }))
+        .children(rows.into_iter().enumerate().map(|(index, (_, label, _))| {
+            text(label)
+                .absolute()
+                .left(percentage(index as f32 / last_month))
+                .top(percentage(1.0))
+                .mt(px(11.0))
+                .ml(px(-16.0))
+                .w(px(32.0))
+                .text_center()
+                .text_xs()
+                .text_color(|| theme().muted_foreground)
+        }))
+        .child(plot)
 }
 
 fn bar_example(title: &'static str, example: BarSpec) -> View {
@@ -1238,7 +1268,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             bar: Some(example),
             continuous_x: false,
             horizontal,
-            axes: false,
+            grid_ticks: None,
             row_labels: !negative && example != BarSpec::CustomLabel,
             axis_ticks: None,
             series_labels: &[],
@@ -1601,7 +1631,7 @@ fn date_range_chart(
             bar: None,
             continuous_x: true,
             horizontal: false,
-            axes: false,
+            grid_ticks: None,
             row_labels: true,
             axis_ticks: Some((move || area_range_ticks(count.get())).into_reactive()),
             series_labels: &AREA_SERIES_LABELS,
@@ -1763,7 +1793,7 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
                 bar: None,
                 continuous_x: true,
                 horizontal: false,
-                axes: false,
+                grid_ticks: None,
                 row_labels: !browser_data,
                 axis_ticks,
                 series_labels: &[],
