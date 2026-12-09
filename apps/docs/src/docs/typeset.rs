@@ -980,10 +980,10 @@ fn sample_table(
         let symptom = (content_width * 0.1864 + size * 2.896).min(content_width / 2.0);
         vec![symptom, content_width - symptom]
     } else {
-        // Leave enough room for the longest unbroken type and both code insets.
-        let minimum = [6.11, 14.75, 7.82].map(|em| size * em);
+        // Use the reference table’s intrinsic widths in em, then its proportions when it fits.
+        let minimum = [6.0944, 14.7361, 7.8194].map(|em| size * em);
         if content_width >= minimum.iter().sum() {
-            [0.1652, 0.423, 0.4118]
+            [0.1648, 0.423, 0.4122]
                 .map(|portion| content_width * portion)
                 .to_vec()
         } else {
@@ -1020,15 +1020,21 @@ fn sample_table(
         };
         content.line_height(px(leading)).tabular_nums()
     };
-    let second_column_offset = if two_columns {
-        text_inset_offset(viewport_width - content_width, widths[0] + size)
-    } else {
-        px(0.0)
-    };
+    let mut column_left = 0.0;
+    let offsets: Vec<_> = widths
+        .iter()
+        .enumerate()
+        .map(|(index, width)| {
+            let inset = if index == 0 { 0.0 } else { column_left + size };
+            column_left += width;
+            text_inset_offset(viewport_width - content_width, inset)
+        })
+        .collect();
     let place_text = |index: usize, content: Text| {
+        let content = content.when(!two_columns && index == 0, |text| text.whitespace_nowrap());
         text_block(content, leading)
-            .when(index == 1 && second_column_offset.0 != 0.0, |text| {
-                text.translate_x(second_column_offset)
+            .when(offsets[index].0 != 0.0, |text| {
+                text.translate_x(offsets[index])
             })
             .when(
                 cfg!(target_arch = "wasm32") && text_offset_y != 0.0,
