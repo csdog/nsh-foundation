@@ -87,6 +87,53 @@ fn area_axes_touch_moves_between_months_and_leaves_the_selection_until_dismissal
 }
 
 #[test]
+fn interactive_area_touch_updates_the_date_and_dismisses_outside() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/area?preview=1&width=342",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let plot = "role:image[Area Chart - Interactive]";
+    app.wait_for(plot).unwrap();
+    let down = || TouchAction::Down {
+        target: plot.into(),
+        position: Some(point(px(91.0), px(35.0))),
+    };
+    app.touch(&[TouchPointer::new(1, vec![down(), TouchAction::Up])])
+        .unwrap();
+    app.wait_for("id:chart-tooltip-content >> text:Apr 27")
+        .unwrap();
+
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            down(),
+            TouchAction::Move {
+                position: point(px(143.0), px(35.0)),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    app.wait_for("id:chart-tooltip-content >> text:May 12")
+        .unwrap();
+
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:chart-standalone-preview".into(),
+                position: Some(point(px(15.0), px(30.0))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert_eq!(app.screen().count("id:chart-tooltip-content"), Ok(0));
+}
+
+#[test]
 fn tooltip_chart_press_selects_a_band_and_an_outside_press_dismisses_it() {
     let mut app = Headless::start_at_page(
         config(Root::of::<App>(), 390.0),

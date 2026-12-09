@@ -825,15 +825,16 @@ fn detailed_chart_rows(
         })
         .accessibility_label(title)
         .accessibility_value(move || {
-            if dismissed.get() {
-                return None;
-            }
+            let index = if let Some(selection) = shape.touch_selection.and_then(|touch| touch.get())
+            {
+                selection.index
+            } else {
+                if dismissed.get() {
+                    return None;
+                }
+                hovered.get()? as usize
+            };
             let rows = accessibility_rows.get();
-            let index = shape
-                .touch_selection
-                .and_then(|touch| touch.get())
-                .map(|selection| selection.index)
-                .or_else(|| hovered.get().map(|index| index as usize))?;
             let row = rows.get(index)?;
             let values = row.2[..series_count]
                 .iter()
@@ -1235,10 +1236,20 @@ fn area_axes(
 ) -> View {
     // The chart keeps its full plot height and centers the outer month labels on their ticks.
     let last_month = (rows.len() - 1) as f32;
+    let touch_rows = std::rc::Rc::new(
+        rows.iter()
+            .map(|(label, tick, values)| ((*label).into(), (*tick).into(), *values))
+            .collect(),
+    );
     view()
         .relative()
         .size_full()
-        .child(area_axes_plot(plot, rows, ticks[2], touched))
+        .child(area_touch_plot(
+            plot,
+            Reactive::Static(touch_rows),
+            ticks[2],
+            touched,
+        ))
         .children(ticks.into_iter().rev().enumerate().map(|(index, tick)| {
             text(format_value(tick))
                 .absolute()
@@ -1265,17 +1276,14 @@ fn area_axes(
         }))
 }
 
-fn area_axes_plot(
+fn area_touch_plot(
     plot: AnyElement,
-    rows: [Values; 6],
+    rows: Reactive<ChartRows>,
     max_value: f64,
     touched: Signal<Option<AreaTouchSelection>>,
 ) -> View {
-    let last_month = rows.len() - 1;
-    let peak = rows
-        .iter()
-        .map(|row| row.2[0] + row.2[1])
-        .fold(0.0, f64::max);
+    let selection_rows = rows.clone();
+    let keyboard_rows = rows.clone();
     let touch_keys = KeyCapture::keys(
         ["left", "right", "home", "end"]
             .into_iter()
@@ -1296,11 +1304,12 @@ fn area_axes_plot(
         if width <= 0.0 || height <= 0.0 {
             return;
         }
+        let last_index = selection_rows.get().len().saturating_sub(1);
         let x = (position.x.0 - measurement.page.x.0).clamp(0.0, width);
-        let index = (x / width * last_month as f32).round() as usize;
+        let index = (x / width * last_index as f32).round() as usize;
         touched.set(Some(AreaTouchSelection {
             index,
-            x: index as f32 / last_month as f32 * width,
+            x: index as f32 / last_index.max(1) as f32 * width,
             y: (position.y.0 - measurement.page.y.0).clamp(0.0, height),
             width,
             height,
@@ -1324,14 +1333,15 @@ fn area_axes_plot(
             let Some(mut selection) = touched.get_untracked() else {
                 return;
             };
+            let last_index = keyboard_rows.get().len().saturating_sub(1);
             selection.index = match event.key.as_ref() {
                 "Home" => 0,
-                "End" => last_month,
-                "ArrowLeft" => selection.index.saturating_sub(1),
-                "ArrowRight" => (selection.index + 1).min(last_month),
+                "End" => last_index,
+                "ArrowLeft" => selection.index.saturating_sub(1).min(last_index),
+                "ArrowRight" => (selection.index + 1).min(last_index),
                 _ => return,
             };
-            selection.x = selection.index as f32 / last_month as f32 * selection.width;
+            selection.x = selection.index as f32 / last_index.max(1) as f32 * selection.width;
             touched.set(Some(selection));
         })
         .on_touch(move |event: &TouchEvent| {
@@ -1358,6 +1368,7 @@ fn area_axes_plot(
             let id = request_id.get().wrapping_add(1);
             request_id.replace(id);
             let measurement = anchor.measure();
+            let select = select.clone();
             spawn(async move {
                 if let Some(measurement) = measurement.await
                     && request_id.get() == id
@@ -1382,7 +1393,12 @@ fn area_axes_plot(
         ))
         .child(dynamic(move || {
             let selection = touched.get()?;
-            let row = rows[selection.index];
+            let rows = rows.get();
+            let row = rows.get(selection.index)?;
+            let peak = rows
+                .iter()
+                .map(|row| row.2[0] + row.2[1])
+                .fold(0.0, f64::max);
             let y = move |value| selection.height * (1.0 - (value / max_value) as f32);
             let labels = ["Desktop", "Mobile"];
             let entries = (0..2)
@@ -1439,7 +1455,7 @@ fn area_axes_plot(
                                 )
                             })
                             .on_layout(move |bounds: &Bounds<Points>| tooltip_size.set(bounds.size))
-                            .child(ChartTooltipContent::new(row.0, entries)),
+                            .child(ChartTooltipContent::new(row.0.clone(), entries)),
                     ),
             )
         }))
@@ -1974,6 +1990,8 @@ fn date_range_chart(
     });
     let plot_width = signal(0.0_f32);
     let date_widths = signal(Vec::new());
+    let touched = signal(None);
+    let max_value = 1200.0;
     let marks = [1, 0].map(|index| {
         let samples = computed(move || {
             LineInterpolation::Natural.band_samples(rows.get().iter().map(|row| {
@@ -2009,25 +2027,31 @@ fn date_range_chart(
         .relative()
         .size_full()
         .on_layout(move |bounds: &Bounds<Points>| plot_width.set(bounds.size.width.0))
-        .child(detailed_chart_rows(
-            "Area Chart - Interactive",
+        .child(area_touch_plot(
+            detailed_chart_rows(
+                "Area Chart - Interactive",
+                rows.into_reactive(),
+                series.to_vec(),
+                ChartShape {
+                    bar: None,
+                    continuous_x: true,
+                    horizontal: false,
+                    grid_ticks: None,
+                    touch_selection: Some(touched),
+                    row_labels: false,
+                    axis_ticks: None,
+                    series_labels: &AREA_SERIES_LABELS,
+                    bounds: [0.0, max_value],
+                    indicator: ChartIndicator::Dot,
+                    icons: false,
+                    palette: None,
+                },
+                marks.into(),
+            )
+            .into_element(),
             rows.into_reactive(),
-            series.to_vec(),
-            ChartShape {
-                bar: None,
-                continuous_x: true,
-                horizontal: false,
-                grid_ticks: None,
-                touch_selection: None,
-                row_labels: false,
-                axis_ticks: None,
-                series_labels: &AREA_SERIES_LABELS,
-                bounds: [0.0, 1200.0],
-                indicator: ChartIndicator::Dot,
-                icons: false,
-                palette: None,
-            },
-            marks.into(),
+            max_value,
+            touched,
         ))
         .child(area_range_date_measurement(date_widths))
         .child(dynamic(move || {
