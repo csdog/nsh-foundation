@@ -950,8 +950,30 @@ fn detailed_chart_rows(
         .map(|plot| match shape.palette {
             Some(palette) => plot.color_scale(ColorScale::Ordinal(palette)),
             None => plot,
-        })
-        .children(marks);
+        });
+    let plot =
+        if let Some(width) = paired_bar_width.filter(|_| shape.bar == Some(BarSpec::Multiple)) {
+            plot.child(
+                view()
+                    .absolute()
+                    .inset(px(0.0))
+                    .pointer_events(PointerEvents::None)
+                    .translate_x(move || {
+                        let available = width.get() / row_count * (1.0 - BAR_BAND_PADDING);
+                        let bar_width = paired_bar_width_for_band(available);
+                        // Keep the spare width on the trailing side, as the
+                        // reference does after rounding the two bars down.
+                        px(if bar_width > 0.0 {
+                            (bar_width * 2.0 + PAIRED_BAR_GAP - available) / 2.0
+                        } else {
+                            0.0
+                        })
+                    })
+                    .children(marks),
+            )
+        } else {
+            plot.children(marks)
+        };
     if interactive_range {
         chart_tooltip_keys(view().size_full(), hovered, dismissed)
             .child(plot)
@@ -967,11 +989,18 @@ fn detailed_chart_rows(
     }
 }
 
+const BAR_BAND_PADDING: f32 = 0.2;
+const PAIRED_BAR_GAP: f32 = 4.0;
+
+fn paired_bar_width_for_band(available: f32) -> f32 {
+    ((available - PAIRED_BAR_GAP) / 2.0).floor().max(0.0)
+}
+
 fn bar_band_options(example: BarSpec, step: f32) -> BandScale {
     let padding = if example == BarSpec::Default {
         0.22
     } else {
-        0.2
+        BAR_BAND_PADDING
     };
     let mut bands = BandScale::default();
     bands.padding_inner = percentage(padding);
@@ -980,8 +1009,8 @@ fn bar_band_options(example: BarSpec, step: f32) -> BandScale {
     if example == BarSpec::Multiple {
         // The reference keeps a four-point gap and rounds each bar down to
         // whole points, leaving any remainder inside the category spacing.
-        let gap = 4.0;
-        let bar_width = ((available - gap) / 2.0).floor();
+        let gap = PAIRED_BAR_GAP;
+        let bar_width = paired_bar_width_for_band(available);
         if bar_width > 0.0 {
             bands.max_band_width = Some(px(2.0 * bar_width + gap));
             bands.group_padding = percentage(gap / (bar_width + gap));
