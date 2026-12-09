@@ -662,6 +662,11 @@ fn detailed_chart_rows(
     let tick_rows = rows.clone();
     let tooltip_rows = rows.clone();
     let series_count = series.len();
+    let paired_bar_width = shape
+        .bar
+        .filter(|example| matches!(example, BarSpec::Multiple | BarSpec::Stacked))
+        .map(|_| signal(0.0_f32));
+    let row_count = paired_bar_width.map_or(1.0, |_| rows.get().len().max(1) as f32);
     let axis_labels = TickFormat::from_fn(move |value, _| {
         tick_rows
             .get()
@@ -672,31 +677,20 @@ fn detailed_chart_rows(
         domain: Some(shape.bounds),
         reverse: false,
     };
-    let categories = if let Some(example) = shape.bar {
-        let mut bands = BandScale::default();
-        let padding = if example == BarSpec::Default {
-            0.22
+    let categories = move || {
+        if let Some(example) = shape.bar {
+            Scale::Band(bar_band_options(
+                example,
+                paired_bar_width.map_or(0.0, |width| width.get() / row_count),
+            ))
+        } else if shape.continuous_x {
+            Scale::Linear {
+                domain: None,
+                reverse: false,
+            }
         } else {
-            0.2
-        };
-        bands.padding_inner = percentage(padding);
-        bands.padding_outer = percentage(padding / 2.0);
-        if example == BarSpec::Multiple {
-            bands.group_padding = percentage(0.16);
+            Scale::Point { reverse: false }
         }
-        Scale::Band(bands)
-    } else if shape.continuous_x {
-        Scale::Linear {
-            domain: None,
-            reverse: false,
-        }
-    } else {
-        Scale::Point { reverse: false }
-    };
-    let (x_scale, y_scale) = if shape.horizontal {
-        (linear, categories)
-    } else {
-        (categories, linear)
     };
     let axis = if shape.horizontal {
         AxisPlacement::Left
@@ -717,8 +711,23 @@ fn detailed_chart_rows(
         .w_full()
         .h_full()
         .data(data)
-        .x_scale(x_scale)
-        .y_scale(y_scale)
+        .x_scale({
+            let linear = linear.clone();
+            move || {
+                if shape.horizontal {
+                    linear.clone()
+                } else {
+                    categories()
+                }
+            }
+        })
+        .y_scale(move || {
+            if shape.horizontal {
+                categories()
+            } else {
+                linear.clone()
+            }
+        })
         .accessibility_label(title)
         .accessibility_value(move || {
             if dismissed.get() {
@@ -819,6 +828,8 @@ fn detailed_chart_rows(
                     .label_class(move || {
                         let class = if shape.horizontal {
                             "pr-4 text-xs text-muted-foreground"
+                        } else if paired_bar_width.is_some() {
+                            "pt-[13px] text-xs text-muted-foreground"
                         } else if shape.bar.is_some() {
                             if window().width.0 >= 768.0 {
                                 "pt-[14px] text-xs text-muted-foreground"
@@ -843,9 +854,42 @@ fn detailed_chart_rows(
         chart_tooltip_keys(view().size_full(), hovered, dismissed)
             .child(plot)
             .into_element()
+    } else if let Some(width) = paired_bar_width {
+        view()
+            .size_full()
+            .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+            .child(plot)
+            .into_element()
     } else {
         plot.into_element()
     }
+}
+
+fn bar_band_options(example: BarSpec, step: f32) -> BandScale {
+    let padding = if example == BarSpec::Default {
+        0.22
+    } else {
+        0.2
+    };
+    let mut bands = BandScale::default();
+    bands.padding_inner = percentage(padding);
+    bands.padding_outer = percentage(padding / 2.0);
+    let available = step * (1.0 - padding);
+    if example == BarSpec::Multiple {
+        // The reference keeps a four-point gap and rounds each bar down to
+        // whole points, leaving any remainder inside the category spacing.
+        let gap = 4.0;
+        let bar_width = ((available - gap) / 2.0).floor();
+        if bar_width > 0.0 {
+            bands.max_band_width = Some(px(2.0 * bar_width + gap));
+            bands.group_padding = percentage(gap / (bar_width + gap));
+        } else {
+            bands.group_padding = percentage(0.16);
+        }
+    } else if example == BarSpec::Stacked && available >= 1.0 {
+        bands.max_band_width = Some(px(available.floor()));
+    }
+    bands
 }
 
 fn chart_tooltip_keys(scope: View, hovered: Signal<Option<u32>>, dismissed: Signal<bool>) -> View {
@@ -1474,7 +1518,6 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             .collect::<Vec<_>>();
         marks.push(plot_label().texts(labels).into_element());
     }
-    let legend = (example == BarSpec::Stacked).then(|| ChartConfig::new(series.clone()));
     let bounds = match example {
         BarSpec::Negative => [-300.0, 300.0],
         BarSpec::Stacked => [0.0, 600.0],
@@ -1506,7 +1549,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         },
         marks,
     );
-    bar_card(title, example, chart, legend)
+    bar_card(title, example, chart)
 }
 
 fn bar_grid_ticks(example: BarSpec, desktop: bool) -> Vec<f64> {
@@ -1523,12 +1566,7 @@ fn bar_grid_ticks(example: BarSpec, desktop: bool) -> Vec<f64> {
     ticks.to_vec()
 }
 
-fn bar_card(
-    title: &'static str,
-    example: BarSpec,
-    plot: impl IntoElement,
-    legend: Option<ChartConfig>,
-) -> View {
+fn bar_card(title: &'static str, example: BarSpec, plot: impl IntoElement) -> View {
     // The chart's outer frame is 16:9. Its axes, value labels, and legend
     // reserve different insets inside that frame.
     let [left, top, right, bottom] = match example {
@@ -1537,7 +1575,8 @@ fn bar_card(
         BarSpec::CustomLabel => [0.0, 0.0, 16.0, 0.0],
         BarSpec::Label => [0.0, 20.0, 0.0, 30.0],
         BarSpec::Negative => [5.0, 5.0, 5.0, 5.0],
-        BarSpec::Stacked => [5.0, 5.0, 5.0, 62.0],
+        BarSpec::Stacked => [5.0, 5.0, 5.0, 63.0],
+        BarSpec::Multiple => [5.0, 5.0, 5.0, 35.0],
         _ => [5.0, 5.0, 5.0, 34.0],
     };
     cartesian_card(
@@ -1546,10 +1585,31 @@ fn bar_card(
         "Showing total visitors for the last 6 months",
         [left, top, right, bottom],
         plot,
-        legend.map(|config| {
+        (example == BarSpec::Stacked).then(|| {
             view()
-                .translate_y(px(-4.0))
-                .child(ChartLegendContent::new(config))
+                .flex_row()
+                .justify_center()
+                .gap_4()
+                .translate_y(px(-5.0))
+                .children(
+                    ["Desktop", "Mobile"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, label)| {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    view()
+                                        .size(px(8.0))
+                                        .flex_shrink_0()
+                                        .rounded(px(2.0))
+                                        .bg(move || series_color(index)),
+                                )
+                                .child(text(label).text_xs())
+                        }),
+                )
         }),
     )
 }
@@ -1577,7 +1637,8 @@ fn cartesian_card(
                                 .role(AccessibilityRole::Header)
                                 .text_base()
                                 .line_height(px(16.0))
-                                .font_weight(FontWeight::SEMIBOLD),
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .translate_y(px(-1.0)),
                         )
                         .child(
                             text(description)
@@ -1609,6 +1670,7 @@ fn cartesian_card(
                         text(period)
                             .text_sm()
                             .line_height(px(16.0))
+                            .translate_y(px(1.0))
                             .text_color(|| theme().muted_foreground),
                     ),
                 ),
