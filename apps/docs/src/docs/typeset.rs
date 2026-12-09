@@ -745,19 +745,23 @@ fn sample_block(
             let leading = size * 1.5;
             let inset = size * 0.75;
             let height = (lines + 1.0) * leading;
+            let margin = if cfg!(target_arch = "wasm32") {
+                let advance = lines * css_layout_points(leading) + 2.0 * css_layout_points(inset);
+                let box_height = if fixed_code_height {
+                    height
+                } else {
+                    // The measured text box rounds before the surrounding padding is added.
+                    (lines * leading).ceil() + 2.0 * inset
+                };
+                advance - box_height
+            } else if !fixed_code_height {
+                height - height.ceil()
+            } else {
+                0.0
+            };
             code_surface(code, typography.mono, size, leading, [size, inset])
                 .when(fixed_code_height, |surface| surface.h(px(height)))
-                .when(
-                    cfg!(target_arch = "wasm32") && fixed_code_height,
-                    |surface| {
-                        let advance =
-                            lines * css_layout_points(leading) + 2.0 * css_layout_points(inset);
-                        surface.mb(px(advance - height))
-                    },
-                )
-                .when(!fixed_code_height, |surface| {
-                    surface.mb(px(height - height.ceil()))
-                })
+                .mb(px(margin))
                 .rounded(px(11.0))
                 .bg(|| theme().muted)
         }
@@ -1460,8 +1464,8 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                     };
                                     let text_offset = match (standalone, compact_content, tag) {
                                         (false, true, "h2" | "h3") => 1.0,
-                                        (true, true, "pre") if !chat => -1.0,
-                                        (true, true, "table") if chat => -1.0,
+                                        (true, true, "pre") => -1.0,
+                                        (true, true, "table") | (_, false, "table") if chat => -1.0,
                                         (true, true, "h1" | "p" | "ul" | "ol" | "blockquote")
                                         | (_, false, "p" | "h2" | "ul" | "ol")
                                         | (true, false, "blockquote") => -1.0,
