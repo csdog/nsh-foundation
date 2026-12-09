@@ -156,7 +156,9 @@ pub struct DataTable<T> {
     filter: Option<(&'static str, fn(&T) -> &str)>,
     page_size: usize,
     row_height: f32,
+    overlay_row_dividers: bool,
     selection_column: Option<(usize, f32)>,
+    selection_inset: Option<f32>,
     selection_checkbox: fn(Checkbox) -> Checkbox,
     header_background: Option<AdaptiveColor>,
     direction: LayoutDirection,
@@ -216,6 +218,18 @@ pub struct DataTableParts {
     pub pagination: View,
 }
 
+fn row_divider() -> View {
+    view()
+        .absolute()
+        .left(px(0.0))
+        .right(px(0.0))
+        .bottom(px(-1.0))
+        .h(px(1.0))
+        .bg(move || theme().border)
+        .pointer_events(PointerEvents::None)
+        .accessibility_elements_hidden(true)
+}
+
 impl<T> DataTable<T> {
     pub fn new(name: &'static str, rows: Vec<T>, columns: Vec<DataTableColumn<T>>) -> Self {
         Self {
@@ -225,7 +239,9 @@ impl<T> DataTable<T> {
             filter: None,
             page_size: 10,
             row_height: 44.0,
+            overlay_row_dividers: false,
             selection_column: None,
+            selection_inset: None,
             selection_checkbox: |checkbox| checkbox,
             header_background: None,
             direction: LayoutDirection::Ltr,
@@ -250,10 +266,23 @@ impl<T> DataTable<T> {
         self
     }
 
+    /// Paints the header and body dividers on the boundary between rows,
+    /// leaving the row's entire height available for centering its children.
+    pub fn overlay_row_dividers(mut self) -> Self {
+        self.overlay_row_dividers = true;
+        self
+    }
+
     /// Places the selection column after the given number of data columns.
     /// The selection column shares spare space with proportional columns.
     pub fn selection_column(mut self, after: usize, minimum_width: f32) -> Self {
         self.selection_column = Some((after.min(self.columns.len()), minimum_width.max(0.0)));
+        self
+    }
+
+    /// Aligns the selection controls to the leading edge with a fixed inset.
+    pub fn selection_inset(mut self, inset: f32) -> Self {
+        self.selection_inset = Some(inset.max(0.0));
         self
     }
 
@@ -301,7 +330,9 @@ impl<T: 'static> DataTable<T> {
             filter,
             page_size,
             row_height,
+            overlay_row_dividers,
             selection_column,
+            selection_inset,
             selection_checkbox,
             header_background,
             direction,
@@ -398,12 +429,18 @@ impl<T: 'static> DataTable<T> {
             .items_center()
             .min_h(px(40.0))
             .when_some(header_background, |row, color| row.bg(color))
-            .border_b(px(1.0))
+            .when(!overlay_row_dividers, |row| row.border_b(px(1.0)))
+            .when(overlay_row_dividers, |row| row.relative())
             .border_color(move || theme().border)
             .children(column_order.iter().map(|&index| {
                 let Some(index) = index else {
                     return selection_growth.layout(
-                        table_head().items_center().child(select_page.take()),
+                        table_head()
+                            .items_center()
+                            .when_some(selection_inset, |cell, inset| {
+                                cell.items_start().ps(px(inset))
+                            })
+                            .child(select_page.take()),
                         selection_width,
                     );
                 };
@@ -458,7 +495,8 @@ impl<T: 'static> DataTable<T> {
                         move || hidden.with(|hidden| hidden.contains(&index)),
                         |style| style.hidden(),
                     )
-            }));
+            }))
+            .child(overlay_row_dividers.then(row_divider));
 
         let body = table_body()
             .child(each(move || visible_rows.get(), |id| *id, {
@@ -468,15 +506,17 @@ impl<T: 'static> DataTable<T> {
                     let id = id.get_untracked();
                     let checked = move || selected.with(|selected| selected.contains(&id));
                     let drag = reorder.map(|reorder| reorder.row(id));
+                    let has_divider = move || index.get() + 1 < visible_rows.with(Vec::len);
                     view()
                         .role(AccessibilityRole::Row)
                         .flex_row()
                         .direction(direction)
                         .items_center()
                         .min_h(px(row_height))
+                        .when(overlay_row_dividers, |row| row.relative())
                         .border_color(move || theme().border)
                         .style_when(
-                            move || index.get() + 1 < visible_rows.with(Vec::len),
+                            move || !overlay_row_dividers && has_divider(),
                             |style| style.border_b(px(1.0)),
                         )
                         .hover(|style| style.bg(theme().muted.opacity(0.5)))
@@ -489,21 +529,27 @@ impl<T: 'static> DataTable<T> {
                         .children(column_order.iter().map(|&index| {
                             let Some(index) = index else {
                                 return selection_growth.layout(
-                                    table_cell().items_center().child(
-                                        selection_checkbox(Checkbox::new(labels.select_row))
-                                            .icon_only()
-                                            .checked(move || {
-                                                if checked() {
-                                                    CheckboxState::True
-                                                } else {
-                                                    CheckboxState::False
-                                                }
-                                            })
-                                            .on_change(move |checked| {
-                                                selected
-                                                    .update(|set| set_membership(set, id, checked))
-                                            }),
-                                    ),
+                                    table_cell()
+                                        .items_center()
+                                        .when_some(selection_inset, |cell, inset| {
+                                            cell.items_start().ps(px(inset))
+                                        })
+                                        .child(
+                                            selection_checkbox(Checkbox::new(labels.select_row))
+                                                .icon_only()
+                                                .checked(move || {
+                                                    if checked() {
+                                                        CheckboxState::True
+                                                    } else {
+                                                        CheckboxState::False
+                                                    }
+                                                })
+                                                .on_change(move |checked| {
+                                                    selected.update(|set| {
+                                                        set_membership(set, id, checked)
+                                                    })
+                                                }),
+                                        ),
                                     selection_width,
                                 );
                             };
@@ -521,6 +567,10 @@ impl<T: 'static> DataTable<T> {
                                     |style| style.hidden(),
                                 )
                         }))
+                        .child(when(
+                            move || overlay_row_dividers && has_divider(),
+                            row_divider,
+                        ))
                 }
             }))
             .child(when(

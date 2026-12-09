@@ -1210,8 +1210,10 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
         ],
     )
     .selection_column(1, 24.0)
+    .selection_inset(8.0)
     .selection_checkbox(Checkbox::outline)
     .header_background(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
+    .overlay_row_dividers()
     .row_height(53.0)
 }
 fn field<'a>(row: &'a Value, key: &str) -> &'a str {
@@ -1286,7 +1288,7 @@ fn document_reviewer(state: Dashboard, row: &Value) -> AnyElement {
     let value = signal(state.document_edits.with(|edits| edits.get(&key).cloned()));
     let trigger = view()
         .test_id("blocks-dashboard-reviewer")
-        .style_with(document_reviewer_style)
+        .style_with(|style| document_reviewer_style(style).gap_2())
         .child(
             text(move || value.get().unwrap_or_else(|| ASSIGN.into()))
                 .font_family(GEIST)
@@ -1347,7 +1349,6 @@ fn document_reviewer_style(style: StyleRefinement) -> StyleRefinement {
     style
         .flex_row()
         .items_center()
-        .gap_2()
         .w_full()
         .h(px(32.0))
         .px_3()
@@ -1533,7 +1534,7 @@ fn document_outline(style: StyleRefinement) -> StyleRefinement {
 
 fn document_select_surface(value: impl Fn() -> SharedString + 'static) -> View {
     view()
-        .style_with(document_reviewer_style)
+        .style_with(|style| document_reviewer_style(style).gap_1())
         .style_with(document_outline)
         .focus_visible(document_control_focus)
         .child(
