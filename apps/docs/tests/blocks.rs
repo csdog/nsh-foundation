@@ -1,7 +1,12 @@
 use std::time::Duration;
 
 use docs::App;
-use nsh_core::{Size, element::Root, prelude::*};
+use nsh_core::{
+    Size,
+    element::Root,
+    platform::{Idiom, Os},
+    prelude::*,
+};
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
@@ -97,6 +102,53 @@ fn dashboard_block_opens_in_a_standalone_preview() {
         .unwrap();
     assert!(app.shows("Cover page"));
     assert_eq!(app.browser().url(), Some(url));
+}
+
+#[test]
+fn dashboard_phone_web_row_menu_stays_anchored_to_the_button() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(390.0), px(2050.0));
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Phone;
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/blocks?preview=dashboard-01",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let viewport = "id:data-table-viewport";
+    let trigger = "role:button[Open menu] >> nth=0";
+    let panel = "id:blocks-dashboard-row-menu";
+    app.wait_for(viewport).unwrap();
+    app.wheel(viewport, Point::new(px(660.0), px(0.0))).unwrap();
+    app.press(trigger).unwrap();
+    app.wait_for(panel).unwrap();
+    let screen = app.screen();
+    let trigger = screen.press_target(trigger).unwrap().unwrap();
+    let layout = screen.layout_nodes();
+    let menu = layout
+        .iter()
+        .find(|node| node.test_id.as_deref() == Some("blocks-dashboard-row-menu"))
+        .unwrap()
+        .bounds;
+    let anchor = layout
+        .iter()
+        .find(|node| node.id == trigger)
+        .unwrap()
+        .bounds;
+    assert_eq!(menu.size.width, px(128.0));
+    assert_eq!(
+        menu.origin.y,
+        anchor.origin.y + anchor.size.height + px(4.0)
+    );
+    assert_eq!(
+        menu.origin.x + menu.size.width,
+        anchor.origin.x + anchor.size.width
+    );
+    app.press_key("escape").unwrap();
+    app.wait_for_gone(panel, Duration::from_secs(2)).unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for(panel).unwrap();
 }
 
 #[test]

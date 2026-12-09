@@ -26,6 +26,8 @@ use nsh_core::{
     Checked,
     element::{RowAccessor, Rows, StyleRefinement, reactive::Owner},
     geometry::Axis,
+    keymap::Keystroke,
+    platform::Os,
     prelude::*,
 };
 use serde_json::Value;
@@ -1065,7 +1067,9 @@ fn field<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn document_row_menu() -> DropdownMenu {
+const DOCUMENT_ACTIONS: [&str; 4] = ["Edit", "Make a copy", "Favorite", "Delete"];
+
+fn document_row_menu() -> AnyElement {
     let trigger = empty_button()
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Icon)
@@ -1073,17 +1077,149 @@ fn document_row_menu() -> DropdownMenu {
         .accessibility_label("Open menu")
         .icon_start(icon(ROW_MORE, false).text_color(muted()))
         .surface();
+    if os() == Os::Web && !is_desktop() {
+        return anchored_document_menu(trigger);
+    }
     DropdownMenu::new(
         DropdownMenuTrigger::render(trigger),
         DropdownMenuContent::new()
             .align(Align::End)
             .width(128)
-            .child(DropdownMenuItem::new("Edit"))
-            .child(DropdownMenuItem::new("Make a copy"))
-            .child(DropdownMenuItem::new("Favorite"))
+            .children(
+                DOCUMENT_ACTIONS[..3]
+                    .iter()
+                    .copied()
+                    .map(DropdownMenuItem::new),
+            )
             .child(dropdown_menu_separator())
-            .child(DropdownMenuItem::new("Delete").destructive()),
+            .child(DropdownMenuItem::new(DOCUMENT_ACTIONS[3]).destructive()),
     )
+    .into_element()
+}
+
+fn anchored_document_menu(trigger: View) -> AnyElement {
+    let anchor = element_ref();
+    let open = signal(false);
+    let dismiss = move || {
+        open.set(false);
+        anchor.focus();
+    };
+    view()
+        .child(
+            trigger
+                .element_ref(&anchor)
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(open.get()),
+                    has_popup: true,
+                    ..Default::default()
+                })
+                .on_press(move || open.update(|open| *open = !*open)),
+        )
+        .child(when(
+            move || open.get(),
+            move || {
+                let panel = element_ref();
+                let items: [ElementRef; DOCUMENT_ACTIONS.len()] =
+                    std::array::from_fn(|_| element_ref());
+                let focused = signal(None::<usize>);
+                let positioned = signal(false);
+                overlay()
+                    .test_id("blocks-dashboard-row-menu")
+                    .role(AccessibilityRole::Menu)
+                    .focusable(true)
+                    .element_ref(&panel)
+                    .anchor_content(&anchor)
+                    .placement(Placement::Bottom)
+                    .align(Align::End)
+                    .offset(px(4.0))
+                    .margin(px(8.0))
+                    .style_with(document_menu_style)
+                    .on_position(move |_: &OverlayPosition| {
+                        if !positioned.get_untracked() {
+                            positioned.set(true);
+                            panel.focus();
+                        }
+                    })
+                    .on_press_outside(move |_: &Point<Points>| open.set(false))
+                    .on_cancel(dismiss)
+                    .capture_keys(KeyCapture::keys(
+                        ["up", "down", "home", "end", "escape", "tab", "shift-tab"]
+                            .into_iter()
+                            .filter_map(|key| Keystroke::parse(key, os()).ok()),
+                    ))
+                    .on_key_down(move |event: &KeyEvent| {
+                        if !event.default_prevented {
+                            return;
+                        }
+                        let last = items.len() - 1;
+                        let next = match event.key.as_ref() {
+                            "ArrowDown" => {
+                                focused.get_untracked().map_or(0, |i| (i + 1) % items.len())
+                            }
+                            "ArrowUp" => focused
+                                .get_untracked()
+                                .map_or(last, |i| i.checked_sub(1).unwrap_or(last)),
+                            "Home" => 0,
+                            "End" => last,
+                            "Escape" => return dismiss(),
+                            _ => return,
+                        };
+                        items[next].focus();
+                    })
+                    .children(
+                        DOCUMENT_ACTIONS
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, label)| {
+                                let destructive = index == DOCUMENT_ACTIONS.len() - 1;
+                                view()
+                                    .child(destructive.then(|| {
+                                        view().h(px(1.0)).mx(px(-4.0)).my_1().bg(border())
+                                    }))
+                                    .child(
+                                        view()
+                                            .role(AccessibilityRole::Menuitem)
+                                            .label(label)
+                                            .focusable(true)
+                                            .element_ref(&items[index])
+                                            .on_focus(move || focused.set(Some(index)))
+                                            .on_press(dismiss)
+                                            .h(px(32.0))
+                                            .px_2()
+                                            .rounded(px(4.0))
+                                            .justify_center()
+                                            .hover(|style| style.bg(secondary()))
+                                            .focus_visible(|style| style.bg(secondary()))
+                                            .child(
+                                                text(label)
+                                                    .font_family(GEIST)
+                                                    .text_sm()
+                                                    .text_color(if destructive {
+                                                        AdaptiveColor::new(
+                                                            rgb(0xe7000b),
+                                                            rgb(0xff6467),
+                                                        )
+                                                    } else {
+                                                        foreground()
+                                                    }),
+                                            ),
+                                    )
+                            }),
+                    )
+            },
+        ))
+        .into_element()
+}
+
+fn document_menu_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .w(px(128.0))
+        .p_1()
+        .rounded(px(8.0))
+        .border(px(1.0))
+        .border_color(border())
+        .bg(paper())
+        .shadow_md()
 }
 
 fn table_tag(row: &Value, key: &str) -> Text {
