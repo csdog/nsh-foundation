@@ -7,7 +7,7 @@ pub(crate) mod charts;
 mod create;
 mod install;
 mod typeset;
-use nsh_base::{PopoverEvent, popover, theme};
+use nsh_base::{PopoverEvent, link, popover, theme};
 use nsh_core::{
     RevealOptions, ScrollAlignment, SvgPaint,
     element::{app_url, next_app_url_change, set_app_url_with, set_color_scheme},
@@ -295,6 +295,38 @@ fn artifact_link(
             }
         })
         .role(AccessibilityRole::Link)
+}
+
+pub(crate) fn project_credits() -> Text {
+    let compact = || window().width.0 < 640.0;
+    let size = move || px(if compact() { 12.0 } else { 14.0 });
+    let credit_link = |label, address| {
+        link().href(address).accessibility_label(label).child(
+            text(label)
+                .font_family(charts::CHART_FONT)
+                .text_size(size)
+                .line_height(move || px(if compact() { 16.0 } else { 18.0 }))
+                .text_color(|| theme().muted_foreground)
+                .font_weight(FontWeight::MEDIUM)
+                .underline()
+                .underline_offset(px(4.0)),
+        )
+    };
+    text("Built with ")
+        .font_family(charts::CHART_FONT)
+        .text_size(size)
+        .line_height(move || px(if compact() { 24.0 } else { 28.0 }))
+        .text_center()
+        .text_color(|| theme().muted_foreground)
+        .child(credit_link("Native Shell", "https://nsh.dev/"))
+        .child(" and inspired by ")
+        .child(credit_link("shadcn/ui", "https://ui.shadcn.com/"))
+        .child(". The source code is on ")
+        .child(credit_link(
+            "GitHub",
+            "https://github.com/csdog/nsh-foundation",
+        ))
+        .child(".")
 }
 
 pub(crate) fn page() -> View {

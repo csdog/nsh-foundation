@@ -9,7 +9,6 @@ use components::{
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
 use nsh_base::{
-    link,
     plot::{
         AreaY0, AxisPlacement, BandScale, BarCornerRadii, ColorScale, Curve, DotRadius,
         OrdinalScale, PlotAccessibilityValue, PlotText, PlotTextAlign, Scale, TickFormat,
@@ -260,20 +259,6 @@ pub(super) fn page(
 }
 
 fn charts_footer() -> View {
-    let compact_text = || window().width.0 < 640.0;
-    let size = move || px(if compact_text() { 12.0 } else { 14.0 });
-    let credit_link = |label, address| {
-        link().href(address).accessibility_label(label).child(
-            text(label)
-                .font_family(CHART_FONT)
-                .text_size(size)
-                .line_height(move || px(if compact_text() { 16.0 } else { 18.0 }))
-                .text_color(|| theme().muted_foreground)
-                .font_weight(FontWeight::MEDIUM)
-                .underline()
-                .underline_offset(px(4.0)),
-        )
-    };
     view()
         .web_element(WebElement::Footer)
         .test_id("charts-footer")
@@ -282,23 +267,7 @@ fn charts_footer() -> View {
         .px(px(20.0))
         .py(px(4.0))
         .justify_center()
-        .child(
-            text("Built with ")
-                .font_family(CHART_FONT)
-                .text_size(size)
-                .line_height(move || px(if compact_text() { 24.0 } else { 28.0 }))
-                .text_center()
-                .text_color(|| theme().muted_foreground)
-                .child(credit_link("Native Shell", "https://nsh.dev/"))
-                .child(" and inspired by ")
-                .child(credit_link("shadcn/ui", "https://ui.shadcn.com/"))
-                .child(". The source code is on ")
-                .child(credit_link(
-                    "GitHub",
-                    "https://github.com/csdog/nsh-foundation",
-                ))
-                .child("."),
-        )
+        .child(super::project_credits())
 }
 
 fn chart_hero_button(label: &'static str, variant: ButtonVariant) -> Button {

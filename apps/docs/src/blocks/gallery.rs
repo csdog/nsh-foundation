@@ -3,14 +3,14 @@ mod dashboard;
 mod settings_dialog;
 mod sidebar;
 
-use crate::docs::{DocsPage, charts, component_search};
+use crate::docs::{DocsPage, charts, component_search, project_credits};
 use components::{
     button::{Button, ButtonSize, ButtonVariant, button as empty_button},
     command::CommandDialog,
 };
 
 use nsh_core::{
-    AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint,
+    AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint, WebElement,
     canvas::{LineCap, LineJoin},
     element::{ClipboardWrite, ImageSrc, StyleRefinement, app_url, set_clipboard},
     prelude::*,
@@ -268,9 +268,9 @@ fn gallery(
     let gallery_scroll = element_ref();
     let categories = element_ref();
     let search_open = signal(false);
+    let wide_footer = || window().width.0 >= 1280.0;
     let select = move |category| navigate(DocsPage::Blocks(category));
     let open_docs = move || navigate(DocsPage::Drawer);
-    let open_relay = move || navigate(DocsPage::Relay);
 
     view()
         .test_id("blocks-gallery")
@@ -368,23 +368,14 @@ fn gallery(
                                 ))
                                 .child(
                                     view()
-                                        .test_id("blocks-relay-footer")
+                                        .web_element(WebElement::Footer)
+                                        .test_id("blocks-credits")
                                         .w_full()
-                                        .items_center()
                                         .justify_center()
-                                        .h(|| px(if narrow() { 56.0 } else { 96.0 }))
+                                        .min_h(move || px(if wide_footer() { 96.0 } else { 56.0 }))
+                                        .px(move || px(if wide_footer() { 24.0 } else { 16.0 }))
                                         .bg(AdaptiveColor::new(rgb(0xfcfcfc), rgb(0x0f0f0f)))
-                                        .child(
-                                            button("Relay chat demo", ButtonVariant::Ghost)
-                                                .size(ButtonSize::ExtraSmall)
-                                                .style_with(|style| {
-                                                    style
-                                                        .h(px(44.0))
-                                                        .font_family(GEIST)
-                                                        .text_color(muted())
-                                                })
-                                                .on_press(open_relay),
-                                        ),
+                                        .child(project_credits()),
                                 ),
                         ),
                 ),
