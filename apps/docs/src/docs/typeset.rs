@@ -891,12 +891,13 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
     let size = typography.size;
     let leading = size * 1.5;
     let widths = if header.len() == 2 {
-        let symptom = (content_width * 0.164 + 55.8).min(content_width / 2.0);
+        let symptom = (content_width * 0.1864 + size * 2.9).min(content_width / 2.0);
         vec![symptom, content_width - symptom]
     } else {
-        let minimum = [6.1, 14.73, 7.82].map(|em| size * em);
+        // Leave enough room for the longest unbroken type and both code insets.
+        let minimum = [6.09, 14.75, 7.82].map(|em| size * em);
         if content_width >= minimum.iter().sum() {
-            [0.165, 0.425, 0.41]
+            [0.1648, 0.423, 0.4122]
                 .map(|portion| content_width * portion)
                 .to_vec()
         } else {
