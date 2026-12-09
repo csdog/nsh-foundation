@@ -807,6 +807,8 @@ fn detailed_chart_rows(
                             } else {
                                 "pt-3 text-xs text-muted-foreground"
                             }
+                        } else if interactive_range {
+                            "pt-[11px] text-xs text-muted-foreground"
                         } else {
                             "pt-2 text-xs text-muted-foreground"
                         };
@@ -1430,6 +1432,32 @@ fn interactive_area() -> View {
         ChartSeries::new("mobile", AREA_SERIES_LABELS[1], || series_color(1)),
     ];
     let desktop = || window().width.0 >= 640.0;
+    let foreground = AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa));
+    let legend = view()
+        .flex_row()
+        .flex_wrap()
+        .justify_center()
+        .gap_4()
+        .text_color(foreground)
+        .children(
+            AREA_SERIES_LABELS
+                .into_iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(
+                            view()
+                                .size(px(8.0))
+                                .flex_shrink_0()
+                                .rounded(px(2.0))
+                                .bg(move || series_color(index)),
+                        )
+                        .child(text(label).text_xs())
+                }),
+        );
     Card::new()
         .spacing(0.0)
         .content(CardContent::new(
@@ -1449,12 +1477,15 @@ fn interactive_area() -> View {
                         .child(
                             view()
                                 .gap_1()
+                                .translate_y(px(-2.0))
                                 .child(
                                     text("Area Chart - Interactive")
                                         .role(AccessibilityRole::Header)
                                         .text_base()
                                         .line_height(px(16.0))
-                                        .font_weight(FontWeight::SEMIBOLD),
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(foreground)
+                                        .translate_y(px(-1.0)),
                                 )
                                 .child(
                                     text("Showing total visitors for the last 3 months")
@@ -1486,20 +1517,20 @@ fn interactive_area() -> View {
                                         .px(px(5.0))
                                         .pt(px(5.0))
                                         .pb(px(63.0))
-                                        .child(date_range_chart(range, series.clone())),
+                                        .child(date_range_chart(range, series)),
                                 )
-                                .child(
-                                    view()
-                                        .absolute()
-                                        .w_full()
-                                        .bottom(px(0.0))
-                                        .child(ChartLegendContent::new(ChartConfig::new(series))),
-                                ),
+                                .child(view().absolute().w_full().bottom(px(5.0)).child(legend)),
                         ),
                 ),
         ))
         .surface()
-        .rounded(px(14.0))
+        .style_with(|style| {
+            style
+                .rounded(px(14.0))
+                .shadow_none()
+                .ring_inset()
+                .ring_color(theme().border)
+        })
 }
 
 fn date_range_chart(
@@ -1555,9 +1586,9 @@ fn date_range_chart(
                 let color = series_color(index);
                 style
                     .bg_linear_to_b()
-                    .gradient_from(color.opacity(0.8))
+                    .gradient_from(color.opacity(0.48))
                     .gradient_from_position(percentage(0.05))
-                    .gradient_to(color.opacity(0.1))
+                    .gradient_to(color.opacity(0.06))
                     .gradient_to_position(percentage(0.95))
             })
             .into_element()
