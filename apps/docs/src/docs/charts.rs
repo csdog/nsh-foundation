@@ -3371,11 +3371,14 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                 (74.0, 86.0)
             };
             let track = arc()
-                .inner_radius(px(track_in))
                 .outer_radius(px(track_out))
                 .fill_color(track_color)
                 .into_element();
-            vec![track, add_value(0.0, sweep, 1)]
+            let center = arc()
+                .outer_radius(px(track_in))
+                .fill_color(|| theme().background)
+                .into_element();
+            vec![track, center, add_value(0.0, sweep, 1)]
         }
     } else {
         let label = example == RadialSpec::Label;
