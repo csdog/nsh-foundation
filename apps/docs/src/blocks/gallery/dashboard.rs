@@ -8,7 +8,7 @@ use components::{
     button::{ButtonSize, ButtonVariant, button as empty_button},
     chart::{ChartSeries, ChartTooltipContent, ChartTooltipRow},
     data_table::{DataTable, DataTableColumn, DataTableParts},
-    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
+    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectTriggerSize, SelectValue},
 };
 use nsh_base::{
     plot::{
@@ -25,7 +25,7 @@ use nsh_core::{
 };
 use serde_json::Value;
 
-use super::{GEIST, background, border, button, foreground, muted, preview_width, secondary};
+use super::{GEIST, background, border, button, foreground, muted, secondary};
 use crate::examples::toggle_examples::icon;
 
 const PANELS: [(&str, &str, &str, &str, &str); 4] = [
@@ -79,6 +79,8 @@ const MAIL: &str = "M2.5 4.5h11v7h-11Zm0 .5L8 9l5.5-4";
 const GEAR: &str = "M8 3v1m0 8v1M3 8h1m8 0h1M4.4 4.4l.7.7m5.8 5.8.7.7m0-7.2-.7.7m-5.8 5.8-.7.7M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z";
 const HELP: &str =
     "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM6.5 6a1.5 1.5 0 1 1 2.2 1.3C8 7.7 8 8 8 9m0 2v.2";
+const TREND_UP: &str = "M2 11l4-4 2 2 5-5m-4 0h4v4";
+const TREND_DOWN: &str = "M2 5l4 4 2-2 5 5m-4 0h4V8";
 
 fn sidebar_tint() -> AdaptiveColor {
     AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717))
@@ -108,19 +110,21 @@ struct Dashboard {
     desktop_open: Signal<bool>,
     compact_open: Signal<bool>,
     section: Signal<&'static str>,
-    days: Signal<usize>,
+    days: Signal<Option<usize>>,
     added: Signal<usize>,
 }
 
-pub(super) fn preview(size: Signal<Option<f32>>) -> View {
+pub(super) fn preview(width: impl Fn() -> f32 + Copy + 'static) -> View {
     let state = Dashboard {
         desktop_open: signal(true),
         compact_open: signal(false),
         section: signal("Documents"),
-        days: signal(91),
+        days: signal(None),
         added: signal(0),
     };
-    let wide = move || preview_width(size) >= 768.0;
+    let wide = move || width() >= 768.0;
+    let padding = move || if width() >= 1024.0 { 24.0 } else { 16.0 };
+    let days = move || state.days.get().unwrap_or(if wide() { 91 } else { 8 });
     let side = move || {
         if wide() {
             state.desktop_open.get()
@@ -129,8 +133,12 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
         }
     };
     let content_width = move || {
-        let outer = preview_width(size);
-        (outer - 8.0 - if wide() && side() { 288.0 } else { 8.0 }).max(0.0)
+        let inset = if wide() {
+            if side() { 296.0 } else { 16.0 }
+        } else {
+            0.0
+        };
+        (width() - inset).max(0.0)
     };
     view()
         .test_id("blocks-native-dashboard")
@@ -138,18 +146,17 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
         .h_full()
         .relative()
         .flex_row()
-        .pr(px(8.0))
-        .py(px(8.0))
+        .style_when(wide, |style| style.pr(px(8.0)).py(px(8.0)))
         .bg(sidebar_tint())
         .text_color(foreground())
         .child(when(move || wide() && side(), move || sidebar(state)))
         .child(
             view()
-                .style_when(move || !(wide() && side()), |style| style.ml(px(8.0)))
+                .style_when(move || wide() && !side(), |style| style.ml(px(8.0)))
                 .flex_1()
                 .min_w(px(0.0))
                 .h_full()
-                .rounded(px(16.0))
+                .style_when(wide, |style| style.rounded(px(16.0)))
                 .bg(background())
                 .overflow_hidden()
                 .child(
@@ -158,14 +165,15 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
                         .flex_shrink_0()
                         .flex_row()
                         .items_center()
-                        .gap_3()
-                        .px(px(24.0))
+                        .gap(move || px(if width() >= 1024.0 { 8.0 } else { 4.0 }))
+                        .px(move || px(padding()))
                         .border_b(px(1.0))
                         .border_color(border())
                         .child(
                             button("", ButtonVariant::Ghost)
-                                .size(ButtonSize::Icon)
+                                .size(ButtonSize::IconSmall)
                                 .radius(8.0)
+                                .style_with(|style| style.ml(px(-4.0)))
                                 .icon_start(icon(SIDEBAR, false))
                                 .accessibility_label("Toggle dashboard sidebar")
                                 .on_press(move || {
@@ -180,7 +188,7 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
                                     ..Default::default()
                                 }),
                         )
-                        .child(view().w(px(1.0)).h(px(16.0)).bg(border()))
+                        .child(view().w(px(1.0)).h(px(16.0)).mx_2().bg(border()))
                         .child(
                             text(move || state.section.get())
                                 .test_id("blocks-dashboard-current-section")
@@ -189,12 +197,13 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
                                 .font_weight(FontWeight::MEDIUM),
                         )
                         .child(view().flex_1())
-                        .child(
-                            button("GitHub", ButtonVariant::Ghost)
+                        .child(when(
+                            move || width() >= 640.0,
+                            || button("GitHub", ButtonVariant::Ghost)
                                 .size(ButtonSize::Small)
                                 .radius(8.0)
                                 .href("https://github.com/shadcn-ui/ui/tree/main/apps/v4/app/(examples)/dashboard"),
-                        ),
+                        )),
                 )
                 .child(
                     scroll()
@@ -203,10 +212,11 @@ pub(super) fn preview(size: Signal<Option<f32>>) -> View {
                         .flex_1()
                         .child(
                             view()
-                                .gap(px(24.0))
-                                .p(px(24.0))
-                                .child(statistics(content_width))
-                                .child(visitors(state, content_width))
+                                .gap(move || px(if wide() { 24.0 } else { 16.0 }))
+                                .px(move || px(padding()))
+                                .py(move || px(if wide() { 24.0 } else { 16.0 }))
+                                .child(statistics(content_width, padding))
+                                .child(visitors(state, days, move || (content_width() - 2.0 * padding()).max(0.0)))
                                 .child(documents(state, content_width)),
                         ),
                 ),
@@ -355,12 +365,29 @@ fn nav_action(state: Dashboard, name: &'static str, path: &'static str) -> View 
         .on_press(move || state.section.set(name))
 }
 
-fn statistics(content_width: impl Fn() -> f32 + Copy + 'static) -> View {
+fn statistics(
+    content_width: impl Fn() -> f32 + Copy + 'static,
+    padding: impl Fn() -> f32 + Copy + 'static,
+) -> View {
+    let columns = move || match content_width() {
+        width if width >= 1024.0 => 4.0,
+        width if width >= 576.0 => 2.0,
+        _ => 1.0,
+    };
+    let card_width = move || {
+        let columns = columns();
+        ((content_width() - 2.0 * padding() - (columns - 1.0) * 16.0) / columns).max(0.0)
+    };
     view()
         .flex_row()
         .flex_wrap()
         .gap(px(16.0))
         .children(PANELS.map(|(label, number, trend, note, caption)| {
+            let trend_icon = if trend.starts_with('-') {
+                TREND_DOWN
+            } else {
+                TREND_UP
+            };
             view()
                 .style_with(card_style)
                 .style_when(
@@ -372,20 +399,10 @@ fn statistics(content_width: impl Fn() -> f32 + Copy + 'static) -> View {
                             .gradient_to(rgb(0xededed))
                     },
                 )
-                .min_h(px(200.0))
-                .w(move || {
-                    let available = (content_width() - 48.0).max(0.0);
-                    let columns = if available >= 860.0 {
-                        4.0
-                    } else if available >= 520.0 {
-                        2.0
-                    } else {
-                        1.0
-                    };
-                    px((available - (columns - 1.0) * 16.0) / columns)
-                })
+                .min_h(move || px(if columns() == 4.0 { 204.0 } else { 184.0 }))
+                .w(move || px(card_width()))
                 .p(px(24.0))
-                .gap_2()
+                .gap(px(6.0))
                 .child(
                     view()
                         .flex_row()
@@ -400,32 +417,45 @@ fn statistics(content_width: impl Fn() -> f32 + Copy + 'static) -> View {
                                 .flex_1(),
                         )
                         .child(
-                            text(format!(
-                                "{} {trend}",
-                                if trend.starts_with('-') { "↘" } else { "↗" }
-                            ))
-                            .font_family(GEIST)
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .border(px(1.0))
-                            .border_color(border())
-                            .rounded_full()
-                            .px_2()
-                            .flex_shrink_0(),
+                            view()
+                                .h(px(22.0))
+                                .flex_row()
+                                .items_center()
+                                .gap(px(4.0))
+                                .border(px(1.0))
+                                .border_color(border())
+                                .rounded_full()
+                                .px_2()
+                                .flex_shrink_0()
+                                .child(icon(trend_icon, false).size(px(12.0)))
+                                .child(
+                                    text(trend)
+                                        .font_family(GEIST)
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM),
+                                ),
                         ),
                 )
                 .child(
                     text(number)
                         .font_family(GEIST)
-                        .text_2xl()
+                        .text_size(move || px(if card_width() >= 250.0 { 30.0 } else { 24.0 }))
+                        .line_height(move || px(if card_width() >= 250.0 { 36.0 } else { 32.0 }))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(view().flex_1().min_h(px(7.0)))
                 .child(
-                    text(note)
-                        .font_family(GEIST)
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text(note)
+                                .font_family(GEIST)
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(icon(trend_icon, false).flex_shrink_0()),
                 )
                 .child(
                     text(caption)
@@ -436,15 +466,21 @@ fn statistics(content_width: impl Fn() -> f32 + Copy + 'static) -> View {
         }))
 }
 
-fn visitors(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static) -> View {
+fn visitors(
+    state: Dashboard,
+    days: impl Fn() -> usize + Copy + 'static,
+    card_width: impl Fn() -> f32 + Copy + 'static,
+) -> View {
     let periods = [
         ("Last 3 months", 91),
         ("Last 30 days", 31),
         ("Last 7 days", 8),
     ];
+    let compact = move || card_width() < 767.0;
     view()
         .test_id("blocks-dashboard-visitors")
         .style_with(card_style)
+        .min_h(move || px(if card_width() < 540.0 { 384.0 } else { 392.0 }))
         .p(px(24.0))
         .gap(px(43.0))
         .child(
@@ -455,45 +491,78 @@ fn visitors(state: Dashboard, content_width: impl Fn() -> f32 + Copy + 'static) 
                 .gap_2()
                 .child(
                     view().gap_1().child(heading("Total Visitors")).child(
-                        text(move || match state.days.get() {
-                            31 => "Total for the last 30 days",
-                            8 => "Total for the last 7 days",
-                            _ => "Total for the last 3 months",
+                        text(move || {
+                            if card_width() < 540.0 {
+                                "Last 3 months"
+                            } else {
+                                "Total for the last 3 months"
+                            }
                         })
                         .font_family(GEIST)
                         .text_sm()
                         .text_color(muted()),
                     ),
                 )
-                .child(view().flex_row().flex_wrap().gap_1().children(periods.map(
-                    |(label, days)| {
-                        button(label, ButtonVariant::Outline)
-                            .size(ButtonSize::Small)
-                            .radius(8.0)
-                            .style_with(move |style| {
-                                style.bg(move || {
-                                    if state.days.get() == days {
-                                        secondary()
-                                    } else {
-                                        paper()
-                                    }
-                                })
-                            })
-                            .on_press(move || state.days.set(days))
-                            .accessibility_state(move || AccessibilityState {
-                                pressed: Some(if state.days.get() == days {
-                                    Checked::True
-                                } else {
-                                    Checked::False
-                                }),
-                                ..Default::default()
-                            })
+                .child(when(compact, move || {
+                    let items = periods
+                        .into_iter()
+                        .fold(SelectContent::new(), |items, (label, span)| {
+                            items.item(SelectItem::new(span.to_string(), label))
+                        });
+                    view().w(px(160.0)).child(
+                        Select::new(
+                            "Visitor period",
+                            SelectTrigger::new(SelectValue::new("Last 3 months"))
+                                .size(SelectTriggerSize::Small),
+                            items,
+                        )
+                        .default_value(days().to_string())
+                        .on_change(move |value| {
+                            if let Some(span) = value
+                                .and_then(|value| value.parse::<usize>().ok())
+                                .filter(|span| periods.iter().any(|(_, days)| days == span))
+                            {
+                                state.days.set(Some(span));
+                            }
+                        }),
+                    )
+                }))
+                .child(when(
+                    move || !compact(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .gap_1()
+                            .children(periods.map(|(label, span)| {
+                                button(label, ButtonVariant::Outline)
+                                    .size(ButtonSize::Small)
+                                    .radius(8.0)
+                                    .style_with(move |style| {
+                                        style.bg(
+                                            move || {
+                                                if days() == span { secondary() } else { paper() }
+                                            },
+                                        )
+                                    })
+                                    .on_press(move || state.days.set(Some(span)))
+                                    .accessibility_state(move || AccessibilityState {
+                                        pressed: Some(if days() == span {
+                                            Checked::True
+                                        } else {
+                                            Checked::False
+                                        }),
+                                        ..Default::default()
+                                    })
+                            }))
                     },
-                ))),
+                )),
         )
-        .child(view().px(px(5.0)).pb(px(35.0)).child(dynamic(move || {
-            visitor_chart(state.days.get(), content_width())
-        })))
+        .child(
+            view()
+                .px(px(5.0))
+                .pb(px(35.0))
+                .child(dynamic(move || visitor_chart(days(), card_width()))),
+        )
 }
 
 fn visitor_chart(days: usize, width: f32) -> impl IntoElement {

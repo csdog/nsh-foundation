@@ -187,6 +187,7 @@ fn button(label: &'static str, variant: ButtonVariant) -> Button {
 
 #[derive(Clone, Copy, PartialEq)]
 enum StandalonePreview {
+    Dashboard,
     Auth(auth_card::AuthExample),
     Sidebar(sidebar::Layout),
     Inbox,
@@ -197,6 +198,7 @@ enum StandalonePreview {
 impl StandalonePreview {
     fn from_id(id: &str) -> Option<Self> {
         match id {
+            "dashboard-01" => Some(Self::Dashboard),
             "sidebar-09" => Some(Self::Inbox),
             "sidebar-13" => Some(Self::Settings),
             _ => sidebar::projects::Layout::from_id(id)
@@ -226,6 +228,12 @@ pub(crate) fn page(
     });
     view().flex_1().min_h(px(0.0)).child(dynamic(move || {
         match preview.get() {
+            Some(StandalonePreview::Dashboard) => {
+                return dashboard::preview(|| window().width.0)
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .into_element();
+            }
             Some(StandalonePreview::Auth(example)) => {
                 return scroll()
                     .flex_1()
@@ -1184,7 +1192,7 @@ fn live_preview(block: Block, size: Signal<Option<f32>>) -> View {
     if let Some(example) = auth_card::AuthExample::from_id(block.id) {
         example.preview(move || preview_width(size)).h_full()
     } else if block.id == "dashboard-01" {
-        dashboard::preview(size)
+        dashboard::preview(move || preview_width(size))
     } else if block.id == "sidebar-13" {
         settings_dialog::preview(move || preview_width(size), || 930.0)
     } else if block.id == "sidebar-09" {

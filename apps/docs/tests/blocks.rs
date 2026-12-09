@@ -72,6 +72,23 @@ fn blocks_refresh_resets_example_and_preserves_preview_size() {
 }
 
 #[test]
+fn dashboard_block_opens_in_a_standalone_preview() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    let url = "https://foundation.test/blocks?preview=dashboard-01";
+    let mut app = Headless::start_at_page(config, url).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-native-dashboard").unwrap();
+    assert!(!app.shows("id:blocks-gallery"));
+    app.press("role:button[Toggle dashboard sidebar]").unwrap();
+    assert!(!app.shows("role:navigation[Dashboard sidebar]"));
+    app.press("role:button[Toggle dashboard sidebar]").unwrap();
+    app.wait_for("role:navigation[Dashboard sidebar]").unwrap();
+    app.press("role:button[Last 7 days]").unwrap();
+    assert_eq!(app.browser().url(), Some(url));
+}
+
+#[test]
 fn blocks_code_copies_the_selected_registry_file() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1440.0), px(1000.0));
