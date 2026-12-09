@@ -40,6 +40,10 @@ use crate::examples::toggle_examples::icon;
 #[path = "dashboard_reviewer.rs"]
 mod reviewer_popup;
 
+#[path = "dashboard_sidebar.rs"]
+mod dashboard_sidebar;
+use dashboard_sidebar::sidebar;
+
 const PANELS: [(&str, &str, &str, &str, &str); 4] = [
     (
         "Total Revenue",
@@ -75,23 +79,9 @@ static RECORDS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("dashboard_rows.json")).expect("bundled dashboard records")
 });
 
-const LOGO: &str = "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM4 5c2-2 6-2 8 0";
 const SIDEBAR: &str = "M3 3h10v10H3ZM6.5 3v10";
-const HOME: &str = "M3 10a5 5 0 0 1 10 0v2H3Zm5 0 2.7-3";
-const LIST: &str = "M6 4h7M6 8h7M6 12h7M3 4h1M3 8h1M3 12h1";
-const CHART: &str = "M3 12h10M4 11V7m4 4V4m4 7V6";
-const FOLDER: &str = "M2.5 5h4L8 6.5h5.5v6H2.5Z";
-const PEOPLE: &str = "M8 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm-4 6v-1a4 4 0 0 1 8 0v1M13 7a2 2 0 0 0 0-4m.5 6c1 .5 1.5 1.5 1.5 3";
-const DATABASE: &str = "M12.5 4.5c0 1.1-2 2-4.5 2s-4.5-.9-4.5-2 2-2 4.5-2 4.5.9 4.5 2ZM3.5 4.5v7c0 1.1 2 2 4.5 2s4.5-.9 4.5-2v-7M3.5 8c0 1.1 2 2 4.5 2s4.5-.9 4.5-2";
-const FILE: &str = "M4 2.5h5l3 3v8H4Zm5 0v3h3M6 8h4m-4 2.5h4";
-const SEARCH: &str = "M10.5 10.5l3 3m-2-6a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z";
-const MORE: &str = "M3 8h1m3.5 0h1m3.5 0h1";
 const ROW_MORE: &str = "M8 3.5v.1m0 4.35v.1m0 4.35v.1";
 const PLUS: &str = "M3 8h10M8 3v10";
-const MAIL: &str = "M2.5 4.5h11v7h-11Zm0 .5L8 9l5.5-4";
-const GEAR: &str = "M8 3v1m0 8v1M3 8h1m8 0h1M4.4 4.4l.7.7m5.8 5.8.7.7m0-7.2-.7.7m-5.8 5.8-.7.7M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z";
-const HELP: &str =
-    "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM6.5 6a1.5 1.5 0 1 1 2.2 1.3C8 7.7 8 8 8 9m0 2v.2";
 const TREND_UP: &str = "M3 17l6-6 4 4 8-8M14 7h7v7";
 const TREND_DOWN: &str = "M3 7l6 6 4-4 8 8M14 17h7v-7";
 
@@ -166,7 +156,7 @@ pub(super) fn preview(width: impl Fn() -> f32 + Copy + 'static) -> View {
         .style_when(wide, |style| style.pr(px(8.0)).py(px(8.0)))
         .bg(sidebar_tint())
         .text_color(foreground())
-        .child(when(move || wide() && side(), move || sidebar(state)))
+        .child(when(move || wide() && side(), move || sidebar(state, false)))
         .child(
             view()
                 .style_when(move || wide() && !side(), |style| style.ml(px(8.0)))
@@ -257,136 +247,9 @@ pub(super) fn preview(width: impl Fn() -> f32 + Copy + 'static) -> View {
                     button("Close sidebar", ButtonVariant::Ghost)
                         .on_press(move || state.compact_open.set(false)),
                 )
-                .child(sidebar(state).flex_1())
+                .child(sidebar(state, true).flex_1())
         }))
         .child(state.toaster.viewport())
-}
-
-fn sidebar(state: Dashboard) -> View {
-    view()
-        .role(AccessibilityRole::Navigation)
-        .label("Dashboard sidebar")
-        .w(px(288.0))
-        .flex_shrink_0()
-        .h_full()
-        .p_3()
-        .gap_4()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .h(px(30.0))
-                .child(icon(LOGO, false))
-                .child(heading("Acme Inc.")),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(
-                    button("Quick Create", ButtonVariant::Default)
-                        .radius(8.0)
-                        .icon_start(icon(PLUS, false))
-                        .style_with(|style| style.flex_1().justify_start())
-                        .on_press(move || state.added.update(|amount| *amount += 1)),
-                )
-                .child(
-                    button("", ButtonVariant::Outline)
-                        .size(ButtonSize::Icon)
-                        .radius(8.0)
-                        .icon_start(icon(MAIL, false))
-                        .accessibility_label("Inbox")
-                        .on_press(move || state.section.set("Inbox")),
-                ),
-        )
-        .child(
-            view().gap_1().children(
-                [
-                    ("Dashboard", HOME),
-                    ("Lifecycle", LIST),
-                    ("Analytics", CHART),
-                    ("Projects", FOLDER),
-                    ("Team", PEOPLE),
-                ]
-                .into_iter()
-                .map(|(name, path)| nav_action(state, name, path)),
-            ),
-        )
-        .child(
-            view()
-                .gap_1()
-                .pt_3()
-                .child(
-                    text("Documents")
-                        .font_family(GEIST)
-                        .text_xs()
-                        .text_color(muted())
-                        .px_3(),
-                )
-                .children(
-                    [
-                        ("Data Library", DATABASE),
-                        ("Reports", FILE),
-                        ("Word Assistant", FILE),
-                        ("More", MORE),
-                    ]
-                    .into_iter()
-                    .map(|(name, path)| nav_action(state, name, path)),
-                ),
-        )
-        .child(view().flex_1())
-        .child(
-            view().gap_1().children(
-                [("Settings", GEAR), ("Get Help", HELP), ("Search", SEARCH)]
-                    .into_iter()
-                    .map(|(name, path)| nav_action(state, name, path)),
-            ),
-        )
-        .child(
-            view()
-                .h(px(47.0))
-                .px_3()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    image(nsh_core::element::ImageSrc::from(
-                        "asset:/@docs/avatar-shadcn.jpg",
-                    ))
-                    .size(px(32.0))
-                    .rounded(px(8.0))
-                    .accessibility_elements_hidden(true),
-                )
-                .child(
-                    view()
-                        .child(text("shadcn").font_family(GEIST).text_sm())
-                        .child(
-                            text("m@example.com")
-                                .font_family(GEIST)
-                                .text_xs()
-                                .text_color(muted()),
-                        ),
-                ),
-        )
-}
-
-fn nav_action(state: Dashboard, name: &'static str, path: &'static str) -> View {
-    button(name, ButtonVariant::Ghost)
-        .size(ButtonSize::Small)
-        .radius(8.0)
-        .icon_start(icon(path, false))
-        .style_with(move |style| {
-            style.justify_start().bg(move || {
-                if state.section.get() == name {
-                    secondary()
-                } else {
-                    AdaptiveColor::TRANSPARENT
-                }
-            })
-        })
-        .on_press(move || state.section.set(name))
 }
 
 fn statistics(
