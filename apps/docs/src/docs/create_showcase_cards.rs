@@ -31,7 +31,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::ShowcaseStyle;
+use super::{ShowcaseStyle, inset_button_fill};
 
 #[derive(Clone, Copy)]
 pub(super) struct Drafts {
@@ -522,24 +522,21 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let on_primary = style.color(style.palette.primary_foreground);
     let tone = style.menu;
     let border = style.color(style.palette.border);
-    let create_codespace = button()
-        .accessibility_label("Create Codespace")
-        .size(ButtonSize::Small)
-        .style_with(move |button| {
-            button
-                .h(small_height)
-                .rounded(radius)
-                .px(px(10.0 * scale))
-                .bg(primary)
-                .border_color(card)
-        })
-        .child(
-            label(style, "Create Codespace")
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(small_text)
-                .line_height(px(18.2857 * scale))
-                .text_color(on_primary),
-        );
+    let create_codespace = inset_button_fill(
+        button()
+            .accessibility_label("Create Codespace")
+            .size(ButtonSize::Small)
+            .style_with(move |button| button.h(small_height).rounded(radius).px(px(10.0 * scale))),
+        primary,
+        radius,
+    )
+    .child(
+        label(style, "Create Codespace")
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(small_text)
+            .line_height(px(18.2857 * scale))
+            .text_color(on_primary),
+    );
     let create_codespace = if style.pointer {
         create_codespace.pointer_cursor()
     } else {
@@ -1025,7 +1022,6 @@ pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
     let scale = style.scale;
     let wash = style.color(style.palette.muted).opacity(0.5);
-    let button_edge = style.color(style.palette.card).blend(wash);
     frame(style, "create-observability-card", if compact { 407.0 } else { 398.0 })
         .child(observability_image(style))
         .child(
@@ -1056,7 +1052,6 @@ pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                 .pl(px(10.0 * scale))
                                 .pr(px(8.0 * scale))
                                 .gap(px(6.0 * scale))
-                                .border_color(button_edge)
                         })
                         .on_press(move || message.set("Query preview opened."))
                         .translate_y(px(-1.0 * scale)),
@@ -1565,7 +1560,6 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let ring = style.color(style.palette.ring);
     let muted = style.color(style.palette.muted_foreground);
     let footer_fill = style.color(style.palette.muted).opacity(0.5);
-    let button_edge = style.color(style.palette.card).blend(footer_fill);
     let outline_fill = if style.dark {
         style.color(style.palette.input).opacity(0.3)
     } else {
@@ -1741,7 +1735,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                 .child(
                     style
                         .button("Send Invites", ButtonVariant::Default)
-                        .style_with(move |button| button.w_full().border_color(button_edge))
+                        .style_with(move |button| button.w_full())
                         .on_press(move || message.set("Invitations prepared for this preview.")),
                 ),
         )
@@ -1755,7 +1749,6 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let primary = style.color(style.palette.primary);
     let on_primary = style.color(style.palette.primary_foreground);
     let footer_fill = style.color(style.palette.muted).opacity(0.5);
-    let button_edge = style.color(style.palette.card).blend(footer_fill);
     let outline_fill = if style.dark {
         style.color(style.palette.input).opacity(0.3)
     } else {
@@ -1910,7 +1903,6 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         button
                             .px(px(10.0))
                             .pb(px(2.0 * scale))
-                            .border_color(button_edge)
                     })
                     .on_press(move || message.set("Agent activation is a preview."))
                     .when(sera, |button| button.w_full()),
@@ -2304,7 +2296,6 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let control_height = px(32.0 * scale);
     let muted = style.color(style.palette.muted_foreground);
     let footer_fill = style.color(style.palette.muted).opacity(0.5);
-    let button_edge = style.color(style.palette.card).blend(footer_fill);
     let title = element_ref();
     let steps = element_ref();
     let sera = style.style_name == "Sera";
@@ -2406,12 +2397,7 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                 .child(
                     style
                         .button("Submit Bug", ButtonVariant::Default)
-                        .style_with(move |button| {
-                            button
-                                .px(px(10.0 * scale))
-                                .pb(px(2.0 * scale))
-                                .border_color(button_edge)
-                        })
+                        .style_with(move |button| button.px(px(10.0 * scale)).pb(px(2.0 * scale)))
                         .on_press(move || message.set("Bug report saved in this preview."))
                         .when(sera, |submit| submit.flex_1()),
                 ),
@@ -2615,7 +2601,6 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
     let fill = style.color(style.palette.muted);
     let foreground = style.color(style.palette.foreground);
     let footer_fill = fill.opacity(0.5);
-    let button_edge = style.color(style.palette.card).blend(footer_fill);
     let ring = style.color(style.palette.ring);
     let radius = style.button_radius;
     let scale = style.scale;
@@ -2728,9 +2713,7 @@ pub(super) fn appointment(style: &ShowcaseStyle<'_>) -> View {
                 .child(
                     style
                         .button("Book Appointment", ButtonVariant::Default)
-                        .style_with(move |button| {
-                            button.w_full().pb(px(scale)).border_color(button_edge)
-                        })
+                        .style_with(move |button| button.w_full().pb(px(scale)))
                         .on_press(move || message.set("Appointment selected in this preview.")),
                 ),
         )
@@ -2991,7 +2974,6 @@ pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
     let border = style.color(style.palette.border);
     let inset = px(16.0 * scale);
     let footer_fill = track.opacity(0.5);
-    let button_edge = style.color(style.palette.card).blend(footer_fill);
     frame(style, "create-weekly-fitness-summary", 259.0)
         .child(chart_heading(
             style,
@@ -3052,12 +3034,7 @@ pub(super) fn fitness(style: &ShowcaseStyle<'_>) -> View {
             footer(style).p(inset).bg(footer_fill).child(
                 style
                     .button("View details", ButtonVariant::Default)
-                    .style_with(move |button| {
-                        button
-                            .h(px(32.0 * scale))
-                            .w_full()
-                            .border_color(button_edge)
-                    })
+                    .style_with(move |button| button.h(px(32.0 * scale)).w_full())
                     .on_press(move || message.set("Weekly summary selected.")),
             ),
         )
@@ -3840,7 +3817,6 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let checkbox = element_ref();
     let scale = style.scale;
     let wash = style.color(style.palette.muted).opacity(0.5);
-    let button_edge = style.color(style.palette.card).blend(wash);
     frame(
         style,
         "create-contributions-activity",
@@ -3908,12 +3884,7 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         footer(style).bg(wash).child(
             style
                 .button("Save Changes", ButtonVariant::Default)
-                .style_with(move |button| {
-                    button
-                        .px(px(10.0 * scale))
-                        .pb(px(2.0 * scale))
-                        .border_color(button_edge)
-                })
+                .style_with(move |button| button.px(px(10.0 * scale)).pb(px(2.0 * scale)))
                 .on_press(move || message.set("Activity preferences saved for this preview."))
                 .when(style.style_name == "Sera", |button| button.w_full()),
         ),

@@ -17,7 +17,7 @@ use components::{
 };
 use nsh_base::{Theme, checkbox, menu, menu_item, radio, radio_group};
 use nsh_core::{
-    Checked, Hsla, LiveRegion, SvgPaint,
+    Checked, Hsla, LiveRegion, PointerEvents, SvgPaint,
     canvas::{LineCap, LineJoin},
     element::{LayoutDirection, StyleRefinement},
     prelude::*,
@@ -191,7 +191,11 @@ impl ShowcaseStyle<'_> {
                 self.color(self.palette.card_foreground),
             ),
         };
-        let border = self.color(self.palette.border);
+        let border = if variant == ButtonVariant::Outline {
+            self.color(self.palette.border)
+        } else {
+            AdaptiveColor::TRANSPARENT.light
+        };
         let radius = self.button_radius;
         let height = self.specimen.button_height;
         let size = self.specimen.button_size * self.scale;
@@ -206,12 +210,33 @@ impl ShowcaseStyle<'_> {
                     .h(px(height))
                     .text_size(px(size))
             });
+        let button = if matches!(variant, ButtonVariant::Default | ButtonVariant::Secondary) {
+            inset_button_fill(button, background, radius)
+        } else {
+            button
+        };
         if self.pointer {
             button.pointer_cursor()
         } else {
             button
         }
     }
+}
+
+fn inset_button_fill(button: Button, fill: Hsla, radius: Points) -> Button {
+    // Absolute children are positioned inside the button's transparent 1px border.
+    button
+        .style_with(|button| button.bg(AdaptiveColor::TRANSPARENT))
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .rounded(px((radius.0 - 1.0).max(0.0)))
+                .bg(fill)
+                .z_index(-1)
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true),
+        )
 }
 
 pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
@@ -615,7 +640,6 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
     let on_primary = style.color(style.palette.primary_foreground);
     let muted_color = style.color(style.palette.muted);
     let background = style.color(style.palette.background);
-    let card_fill = style.color(style.palette.card);
     let (outline_fill, outline_border) = if style.dark {
         let input = style.color(style.palette.input);
         (input.opacity(0.3), input)
@@ -649,10 +673,10 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
     let button = |label, variant| {
         style.button(label, variant).style_with(move |button| {
             let button = button.px(px(10.0));
-            match variant {
-                ButtonVariant::Outline => button.bg(outline_fill).border_color(outline_border),
-                ButtonVariant::Default | ButtonVariant::Secondary => button.border_color(card_fill),
-                _ => button.border_color(clear),
+            if variant == ButtonVariant::Outline {
+                button.bg(outline_fill).border_color(outline_border)
+            } else {
+                button
             }
         })
     };
@@ -867,11 +891,15 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
                             .child(style.muted("Verify via email or phone number.").line_height(px(21.0 * scale))))
                         .child((!compact).then(|| {
                             let label = move || if state.enabled.get() { "Enabled" } else { "Enable" };
-                            empty_button()
-                            .accessibility_label(label)
-                            .variant(ButtonVariant::Secondary).size(ButtonSize::Small)
-                            .style_with(move |s| s.rounded(px((radius.0 - 2.0).max(0.0))).px(px(10.0))
-                                .bg(muted_color).text_color(secondary_ink).border_color(card_fill))
+                            let radius = px((radius.0 - 2.0).max(0.0));
+                            inset_button_fill(
+                                empty_button()
+                                    .accessibility_label(label)
+                                    .variant(ButtonVariant::Secondary).size(ButtonSize::Small)
+                                    .style_with(move |s| s.rounded(radius).px(px(10.0)).text_color(secondary_ink)),
+                                muted_color,
+                                radius,
+                            )
                             .child(text(label).font_weight(FontWeight::MEDIUM).text_size(px(12.0 * scale)).line_height(px(16.0 * scale)))
                             .on_press(move || state.enabled.update(|value| *value = !*value))
                             .accessibility_state(move || AccessibilityState { pressed: Some(if state.enabled.get() { Checked::True } else { Checked::False }), ..Default::default() })
@@ -943,7 +971,7 @@ fn environment_variables(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> Vie
             edit.style_with(move |button| {
                 button.px(px(10.0)).bg(edit_fill).border_color(edit_border)
             }),
-            deploy.style_with(move |button| button.px(px(10.0)).border_color(footer_edge)),
+            deploy.style_with(move |button| button.px(px(10.0))),
         )
     } else {
         (edit, deploy)
