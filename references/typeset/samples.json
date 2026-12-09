@@ -40,11 +40,11 @@
     {"tag": "p","runs": [["text","Display math sits in the flow rhythm and scrolls when it runs long. Inline math like "],["text","e"],["text","i"],["text","π"],["text","+"],["text","1"],["text","="],["text","0"],["text"," rides the line without stretching it."]]},
     {"tag": "h3","runs": [["text","Display"]]},
     {"tag": "p","runs": [["text","The quadratic formula, as a block:"]]},
-    {"tag": "math","runs": [["text","\n  "],["text","x"],["text","="],["text","\n  "],["text","\n    "],["text","−"],["text","b"],["text","±"],["text","b"],["text","2"],["text","−"],["text","4"],["text","a"],["text","c"],["text","\n    "],["text","2"],["text","a"],["text","\n  "],["text","\n"]]},
+    {"tag": "math","formula": "quadratic"},
     {"tag": "p","runs": [["text","Prose continues after the block at the normal distance, so equations read as part of the argument, not decoration."]]},
     {"tag": "h3","runs": [["text","Overflow"]]},
     {"tag": "p","runs": [["text","A long expansion scrolls inside its own box instead of breaking the column:"]]},
-    {"tag": "math","runs": [["text","\n  "],["text","("],["text","a"],["text","+"],["text","b"],["text",")"],["text","4"],["text","="],["text","\n  "],["text","a"],["text","4"],["text","+"],["text","\n  "],["text","4"],["text","a"],["text","3"],["text","b"],["text","+"],["text","\n  "],["text","6"],["text","a"],["text","2"],["text","b"],["text","2"],["text","+"],["text","\n  "],["text","4"],["text","a"],["text","b"],["text","3"],["text","+"],["text","\n  "],["text","b"],["text","4"],["text","\n"]]}
+    {"tag": "math","formula": "binomial-fourth-power"}
   ],
   "chat": [
     {"tag": "p","runs": [["text","Slow dev startup in Next.js almost always comes down to one of three things: module count, heavy config work at boot, or something outside the compiler entirely. Here's how to narrow it down fast."]]},

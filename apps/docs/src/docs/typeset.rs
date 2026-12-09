@@ -9,7 +9,7 @@ use components::{
 };
 use nsh_base::{table, table_body, table_cell, table_head, table_header, table_row, theme};
 use nsh_core::{
-    AccessibilityState, Checked, WebElement,
+    AccessibilityState, Checked, SvgPaint, WebElement,
     element::{StyleRefinement, app_url, set_clipboard},
     prelude::*,
 };
@@ -708,6 +708,7 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
             .pl(px(typography.size))
             .child(inline(&block["runs"], typography)),
         "table" => sample_table(block, typography, content_width),
+        "math" => sample_math(block, typography, content_width),
         "figure" => {
             let caption = block["caption"].as_str().unwrap_or_default();
             let portrait = caption == "Space is material.";
@@ -739,6 +740,105 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
         }
         _ => text_block(inline(&block["runs"], typography), line_height),
     }
+}
+
+fn sample_math(block: &Value, typography: Typography, content_width: f32) -> View {
+    // The bundled examples use Latin Modern Math, with coordinates in points at 15 px.
+    let (symbol_width, height, tokens, label): (f32, f32, &[_], _) = match block["formula"].as_str()
+    {
+        Some("quadratic") => (
+            134.0,
+            44.0,
+            &[
+                ("𝑥", 0.0, 30.0, 15),
+                ("=", 13.0, 30.0, 15),
+                ("−", 29.0, 20.0, 15),
+                ("𝑏", 40.5, 20.0, 15),
+                ("±", 50.3, 20.0, 15),
+                ("𝑏", 77.6, 20.0, 15),
+                ("2", 84.2, 12.7, 10),
+                ("−", 93.5, 20.0, 15),
+                ("4", 108.5, 20.0, 15),
+                ("𝑎", 116.1, 20.0, 15),
+                ("𝑐", 124.0, 20.0, 15),
+                ("2", 73.5, 40.0, 15),
+                ("𝑎", 81.0, 40.0, 15),
+            ],
+            "x equals negative b plus or minus the square root of b squared minus four a c, all divided by two a",
+        ),
+        Some("binomial-fourth-power") => (
+            275.0,
+            28.0,
+            &[
+                ("(", 4.0, 20.0, 15),
+                ("𝑎", 13.1, 20.0, 15),
+                ("+", 24.4, 20.0, 15),
+                ("𝑏", 39.4, 20.0, 15),
+                (")", 49.0, 20.0, 15),
+                ("4", 59.0, 11.5, 10),
+                ("=", 69.2, 20.0, 15),
+                ("𝑎", 85.0, 20.0, 15),
+                ("4", 93.0, 14.3, 10),
+                ("+", 102.4, 20.0, 15),
+                ("4", 117.4, 20.0, 15),
+                ("𝑎", 124.9, 20.0, 15),
+                ("3", 132.8, 14.3, 10),
+                ("𝑏", 138.9, 20.0, 15),
+                ("+", 148.7, 20.0, 15),
+                ("6", 163.7, 20.0, 15),
+                ("𝑎", 171.2, 20.0, 15),
+                ("2", 179.1, 14.3, 10),
+                ("𝑏", 185.2, 20.0, 15),
+                ("2", 191.6, 12.5, 10),
+                ("+", 201.0, 20.0, 15),
+                ("4", 216.0, 20.0, 15),
+                ("𝑎", 223.5, 20.0, 15),
+                ("𝑏", 231.5, 20.0, 15),
+                ("3", 237.9, 12.5, 10),
+                ("+", 247.3, 20.0, 15),
+                ("𝑏", 262.3, 20.0, 15),
+                ("4", 268.8, 12.5, 10),
+            ],
+            "a plus b to the fourth power equals a to the fourth plus four a cubed b plus six a squared b squared plus four a b cubed plus b to the fourth",
+        ),
+        _ => return view(),
+    };
+    let scale = typography.size / 15.0;
+    let width = symbol_width * scale;
+    let mut painter = Painter::new()
+        .scale(scale, scale)
+        .fill_style_from_view(SvgPaint::CurrentColor);
+    if block["formula"] == "quadratic" {
+        painter = painter
+            .fill_rect(29.0, 25.9, 104.0, 0.7)
+            .stroke_style_from_view(SvgPaint::CurrentColor)
+            .line_width(0.75)
+            .stroke_svg("M64 15.3 67.1 13.4 70.9 21.2 77.9 6.6H130");
+    }
+    for &(symbol, x, y, size) in tokens {
+        painter = painter
+            .font(if size == 15 {
+                "15px 'Latin Modern Math'"
+            } else {
+                "10.5px 'Latin Modern Math'"
+            })
+            .fill_text(symbol, x, y);
+    }
+    view().w_full().min_w(px(0.0)).child(
+        scroll().horizontal().w_full().scrollbar(false).child(
+            view()
+                .w(px(content_width.max(width)))
+                .flex_shrink_0()
+                .items_center()
+                .child(
+                    canvas(painter)
+                        .w(px(width))
+                        .h(px(height * scale))
+                        .role(AccessibilityRole::Image)
+                        .label(label),
+                ),
+        ),
+    )
 }
 
 fn sample_table(block: &'static Value, typography: Typography, content_width: f32) -> View {
