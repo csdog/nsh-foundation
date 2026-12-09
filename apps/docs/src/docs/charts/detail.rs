@@ -331,6 +331,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         }))
         .child(
             view()
+                .w_full()
                 .style_with(|style| style.items_center().gap(px(8.0)))
                 .child(
                     view()
