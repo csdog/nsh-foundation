@@ -392,31 +392,28 @@ fn header(
     search_open: Signal<bool>,
 ) -> View {
     let menu = signal(false);
+    let compact_nav = || window().width.0 < 1024.0;
     let open_docs = move || navigate(DocsPage::Drawer);
     let open_relay = move || navigate(DocsPage::Relay);
     let open_create = move || navigate(DocsPage::Create);
     let open_blocks = move || navigate(DocsPage::Blocks(Category::Featured));
+    let open_charts = move || navigate(DocsPage::Charts(charts::Category::Area));
+    let open_typeset = move || navigate(DocsPage::Typeset);
 
     view()
         .flex_shrink_0()
         .child(
             view()
-                .h(|| {
-                    px(if window().width.0 < 1024.0 {
-                        56.0
-                    } else {
-                        64.0
-                    })
-                })
+                .h(move || px(if compact_nav() { 56.0 } else { 64.0 }))
                 .px(|| px(if window().width.0 < 360.0 { 16.0 } else { 24.0 }))
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(when(narrow, move || {
+                .child(when(compact_nav, move || {
                     empty_button()
                         .accessibility_label("Menu")
                         .variant(ButtonVariant::Ghost)
-                        .icon_start(toolbar_icon("M1.5 8h21M1.5 16h21"))
+                        .icon_start(toolbar_icon("M1 8h22M1 16h22"))
                         .child(
                             text("Menu")
                                 .font_family(GEIST)
@@ -424,7 +421,7 @@ fn header(
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .style_with(|style| {
-                            style.h(px(36.0)).px(px(0.0)).border(px(0.0)).gap(px(8.0))
+                            style.h(px(32.0)).px(px(0.0)).border(px(0.0)).gap(px(8.0))
                         })
                         .on_press(move || menu.update(|open| *open = !*open))
                         .accessibility_state(move || AccessibilityState {
@@ -433,7 +430,7 @@ fn header(
                         })
                 }))
                 .child(when(
-                    || !narrow(),
+                    move || !compact_nav(),
                     move || {
                         view()
                             .flex_row()
@@ -442,30 +439,16 @@ fn header(
                             .child(button("Docs", ButtonVariant::Ghost).on_press(open_docs))
                             .child(button("Components", ButtonVariant::Ghost).on_press(open_docs))
                             .child(button("Blocks", ButtonVariant::Ghost).on_press(open_blocks))
-                            .child(when(
-                                || window().width.0 >= 940.0,
-                                move || {
-                                    button("Charts", ButtonVariant::Ghost).on_press(move || {
-                                        navigate(DocsPage::Charts(charts::Category::Area));
-                                    })
-                                },
-                            ))
+                            .child(button("Charts", ButtonVariant::Ghost).on_press(open_charts))
                             .child(button("Relay", ButtonVariant::Ghost).on_press(open_relay))
-                            .child(when(
-                                || window().width.0 >= 940.0,
-                                move || {
-                                    button("Typeset", ButtonVariant::Ghost).on_press(move || {
-                                        navigate(DocsPage::Typeset);
-                                    })
-                                },
-                            ))
+                            .child(button("Typeset", ButtonVariant::Ghost).on_press(open_typeset))
                             .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
                     },
                 ))
                 .child(header_actions(toggle_theme, open_create, search_open)),
         )
         .child(when(
-            move || narrow() && menu.get(),
+            move || compact_nav() && menu.get(),
             move || {
                 view()
                     .role(AccessibilityRole::Navigation)
@@ -483,7 +466,9 @@ fn header(
                             search_open.set(true);
                         }),
                     )
+                    .child(button("Charts", ButtonVariant::Ghost).on_press(open_charts))
                     .child(button("Relay chat demo", ButtonVariant::Ghost).on_press(open_relay))
+                    .child(button("Typeset", ButtonVariant::Ghost).on_press(open_typeset))
                     .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
             },
         ))
@@ -498,37 +483,35 @@ fn header_actions(
     view()
         .flex_row()
         .items_center()
-        .gap(|| px(if window().width.0 < 360.0 { 8.0 } else { 12.0 }))
+        .gap(px(8.0))
         .child(when(
-            || window().width.0 >= 1120.0,
+            || !narrow(),
             move || {
                 button("Search components…", ButtonVariant::Secondary)
                     .accessibility_label("Search components")
-                    .radius(8.0)
+                    .radius(10.0)
                     .style_with(|style| {
                         style
-                            .w(px(256.0))
+                            .w(|| {
+                                px(match window().width.0 {
+                                    width if width < 1024.0 => 192.0,
+                                    width if width < 1280.0 => 160.0,
+                                    _ => 256.0,
+                                })
+                            })
                             .h(px(32.0))
                             .px(px(12.0))
                             .justify_start()
                             .font_family(GEIST)
-                            .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x1f1f1f)))
+                            .bg(AdaptiveColor::rgb(0xf5f5f5, 0x171717))
+                            .text_color(AdaptiveColor::rgb(0x000000, 0xfafafa))
                     })
                     .on_press(move || search_open.set(true))
             },
         ))
         .child(when(
-            || !narrow() && window().width.0 < 1120.0,
-            move || {
-                empty_button()
-                    .variant(ButtonVariant::Ghost)
-                    .accessibility_label("Search components")
-                    .icon_start(toolbar_icon(
-                        "M21 21l-4.3-4.3 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
-                    ))
-                    .style_with(|style| style.w(px(32.0)).h(px(32.0)).px(px(0.0)))
-                    .on_press(move || search_open.set(true))
-            },
+            || window().width.0 >= 1024.0,
+            move || divider().ml(px(8.0)),
         ))
         .child(
             empty_button()
@@ -544,9 +527,17 @@ fn header_actions(
                 )
                 .style_with(|style| {
                     style
-                        .w(|| px(if window().width.0 < 360.0 { 34.0 } else { 68.0 }))
-                        .h(px(36.0))
-                        .px(|| px(if window().width.0 < 360.0 { 8.0 } else { 13.0 }))
+                        .w(|| {
+                            px(if window().width.0 < 360.0 {
+                                56.0
+                            } else {
+                                71.34
+                            })
+                        })
+                        .h(px(32.0))
+                        .border(px(0.0))
+                        .px(px(10.0))
+                        .text_color(AdaptiveColor::rgb(0x000000, 0xffffff))
                         .justify_start()
                 })
                 .href("https://github.com/csdog/nsh-foundation"),
@@ -556,25 +547,43 @@ fn header_actions(
             empty_button()
                 .accessibility_label("Theme")
                 .variant(ButtonVariant::Ghost)
-                .icon_start(toolbar_icon(concat!(
-                    "M12 12m-10 0a10 10 0 1 0 20 0a10 10 0 1 0-20 0 ",
-                    "M12 2v20 M12 9l4.65-4.65 M12 14.3l7.37-7.37 M12 19.6l8.85-8.85"
-                )))
-                .style_with(|style| style.w(px(24.0)).h(px(36.0)).px(px(0.0)))
+                .radius(8.0)
+                .icon_start(block_icon(
+                    concat!(
+                        "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0 ",
+                        "M12 3v18 M12 9l4.65-4.65 M12 14.3l7.37-7.37 M12 19.6l8.85-8.85"
+                    ),
+                    18.0,
+                ))
+                .style_with(|style| {
+                    style
+                        .w(px(32.0))
+                        .h(px(32.0))
+                        .px(px(0.0))
+                        .text_color(AdaptiveColor::rgb(0x000000, 0xffffff))
+                })
                 .on_press(toggle_theme),
         )
         .child(divider())
         .child(
-            button("New", ButtonVariant::Default)
-                .icon_start(toolbar_icon("M12 5v14 M5 12h14"))
-                .radius(8.0)
+            empty_button()
+                .accessibility_label("New")
+                .icon_start(block_icon("M12 4v16M20 12H4", 14.0))
+                .child(
+                    text("New")
+                        .font_family(GEIST)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(12.8)),
+                )
+                .radius(10.0)
                 .style_with(|style| {
                     style
-                        .w(px(65.0))
-                        .h(px(29.0))
+                        .w(px(67.06))
+                        .h(px(31.0))
                         .gap(px(4.0))
                         .px(px(8.0))
-                        .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xe5e5e5)))
+                        .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
+                        .text_color(AdaptiveColor::rgb(0xfafafa, 0x171717))
                 })
                 .on_press(open_create),
         )
@@ -586,6 +595,8 @@ fn hero(
     open_trace: impl Fn() + 'static,
 ) -> View {
     let wide = || window().width.0 >= 1280.0;
+    let secondary_background = AdaptiveColor::rgb(0xf5f5f5, 0x262626);
+    let secondary_text = AdaptiveColor::rgb(0x171717, 0xfafafa);
     let compact_copy = || window().width.0 < 640.0;
     let spacing = || {
         px(match window().width.0 {
@@ -605,8 +616,10 @@ fn hero(
             button("Trace, Code Block and AI Elements", ButtonVariant::Secondary)
                 .size(ButtonSize::ExtraSmall)
                 .icon_end(block_icon("M5 12h14m-7-7 7 7-7 7", 12.0))
-                .style_with(|style| {
+                .style_with(move |style| {
                     style
+                        .bg(secondary_background)
+                        .text_color(secondary_text)
                         .w(px(228.5))
                         .h(px(22.0))
                         .px(px(8.0))
@@ -623,6 +636,7 @@ fn hero(
                 .role(AccessibilityRole::Header)
                 .font_family(GEIST)
                 .font_weight(FontWeight::SEMIBOLD)
+                .text_color(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
                 .text_center()
                 .style_when(narrow, |style| style.translate_y(px(-1.0)))
                 .text_size(move || px(if wide() { 48.0 } else { 30.0 }))
@@ -640,6 +654,7 @@ fn hero(
                 .mt(move || px(if wide() { 16.0 } else { 8.0 }))
                 .max_w(px(540.0))
                 .font_family(GEIST)
+                .text_color(AdaptiveColor::rgb(0x000000, 0xfafafa))
                 .text_center()
                 .style_when(narrow, |style| style.translate_y(px(-1.0)))
                 .text_size(move || px(if compact_copy() { 16.0 } else { 18.0 }))
@@ -654,17 +669,26 @@ fn hero(
                 .child(
                     button("Browse Blocks", ButtonVariant::Default)
                         .style_with(|style| {
-                            style.w(px(123.0)).h(px(35.0)).px(px(12.0)).font_family(GEIST)
+                            style
+                                .w(px(123.0))
+                                .h(px(35.0))
+                                .px(px(12.0))
+                                .font_family(GEIST)
+                                .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
+                                .text_color(AdaptiveColor::rgb(0xfafafa, 0x171717))
                         })
-                        .on_press(move || reveal_categories(categories))
-                        .style_when(narrow, |style| {
-                            style.bg(AdaptiveColor::new(rgb(0x000000), rgb(0xe5e5e5)))
-                        }),
+                        .on_press(move || reveal_categories(categories)),
                 )
                 .child(
                     button("View Components", ButtonVariant::Secondary)
-                        .style_with(|style| {
-                            style.w(px(145.0)).h(px(36.0)).px(px(12.0)).font_family(GEIST)
+                        .style_with(move |style| {
+                            style
+                                .w(px(145.0))
+                                .h(px(36.0))
+                                .px(px(12.0))
+                                .font_family(GEIST)
+                                .bg(secondary_background)
+                                .text_color(secondary_text)
                         })
                         .on_press(open_docs),
                 ),
