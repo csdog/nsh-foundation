@@ -721,7 +721,6 @@ fn sample_block(
     block: &'static Value,
     typography: Typography,
     content_width: f32,
-    table_viewport_width: f32,
     fixed_code_height: bool,
 ) -> View {
     let tag = block["tag"].as_str().unwrap_or_default();
@@ -768,7 +767,6 @@ fn sample_block(
             .border_color(|| theme().border)
             .pl(px(typography.size))
             .child(text_block(inline(&block["runs"], typography), line_height)),
-        "table" => sample_table(block, typography, content_width, table_viewport_width),
         "math" => sample_math(block, typography, content_width),
         "figure" => {
             let caption = block["caption"].as_str().unwrap_or_default();
@@ -908,6 +906,7 @@ fn sample_table(
     typography: Typography,
     content_width: f32,
     viewport_width: f32,
+    text_offset_y: f32,
 ) -> View {
     let rows = block["rows"]
         .as_array()
@@ -972,9 +971,14 @@ fn sample_table(
         px(0.0)
     };
     let place_text = |index: usize, content: Text| {
-        text_block(content, leading).when(index == 1 && second_column_offset.0 != 0.0, |text| {
-            text.translate_x(second_column_offset)
-        })
+        text_block(content, leading)
+            .when(index == 1 && second_column_offset.0 != 0.0, |text| {
+                text.translate_x(second_column_offset)
+            })
+            .when(
+                cfg!(target_arch = "wasm32") && text_offset_y != 0.0,
+                |text| text.translate_y(px(text_offset_y)),
+            )
     };
     let table_width = widths.iter().sum::<f32>();
     let visible_width = table_width.min(viewport_width);
@@ -1463,20 +1467,24 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         | (true, false, "blockquote") => -1.0,
                                         _ => 0.0,
                                     };
-                                    // Chat keeps its rhythm based on the measured code box.
-                                    sample_block(
-                                        block,
-                                        typo,
-                                        content_width,
-                                        table_viewport_width,
-                                        !chat,
-                                    )
-                                    .mt(px(css_layout_points(gap)))
-                                    .test_id(&format!("typeset-block-{}-{tag}", index + 1))
-                                    .when(
-                                        cfg!(target_arch = "wasm32") && text_offset != 0.0,
-                                        |block| block.translate_y(px(text_offset)),
-                                    )
+                                    let painted_block = if tag == "table" {
+                                        sample_table(
+                                            block,
+                                            typo,
+                                            content_width,
+                                            table_viewport_width,
+                                            text_offset,
+                                        )
+                                    } else {
+                                        // Chat keeps its rhythm based on the measured code box.
+                                        sample_block(block, typo, content_width, !chat).when(
+                                            cfg!(target_arch = "wasm32") && text_offset != 0.0,
+                                            |block| block.translate_y(px(text_offset)),
+                                        )
+                                    };
+                                    painted_block
+                                        .mt(px(css_layout_points(gap)))
+                                        .test_id(&format!("typeset-block-{}-{tag}", index + 1))
                                 })),
                         ),
                 )
