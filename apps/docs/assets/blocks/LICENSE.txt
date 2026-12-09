@@ -2,6 +2,9 @@ Dashboard, Login, and Sidebar thumbnails are resized images from https://ui.shad
 Signup thumbnails are captures of the NSH standalone previews at 1440 × 900,
 resized to 768 × 480 in the corresponding light and dark themes.
 The auth cover is rendered from https://ui.shadcn.com/placeholder.svg.
+The Blocks code viewer includes files from the shadcn new-york-v4 registry
+at https://ui.shadcn.com/r/styles/new-york-v4/ (deployment
+dpl_7wArWeh4z9GURw9Wj1mdyo2sAzay).
 
 MIT License
 

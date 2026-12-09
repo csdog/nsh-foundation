@@ -1,4 +1,5 @@
 mod auth_card;
+mod code_viewer;
 mod dashboard;
 mod settings_dialog;
 mod sidebar;
@@ -901,6 +902,7 @@ fn open_in_v0(address: &'static str) -> View {
 
 fn example_card(block: Block) -> View {
     let show_code = signal(false);
+    let selected_file = signal(0);
     let copied = signal(false);
     let size = signal(None::<f32>);
     let preview_generation = signal(0_u64);
@@ -1146,45 +1148,34 @@ fn example_card(block: Block) -> View {
                                     .child(open_in_v0(block.v0)),
                             ),
                     )
-                    .child(
+                    .child(when(move || show_code.get(), move || {
+                        code_viewer::panel(
+                            block.id,
+                            block.registry,
+                            selected_file,
+                            preview_height,
+                        )
+                    }))
+                    .child(when(move || !show_code.get(), move || {
                         view()
                             .style_with(frame_style)
                             .justify_center()
                             .items_center()
                             .h(px(preview_height + FRAME_BORDER * 2.0))
-                            .child(when(
-                                move || show_code.get(),
-                                move || {
-                                    view()
-                                        .items_center()
-                                        .gap_3()
-                                        .child(
-                                            text(format!("npx shadcn add {}", block.id))
-                                                .font_family("monospace"),
-                                        )
-                                        .child(
-                                            button("View registry source", ButtonVariant::Outline)
-                                                .href(block.registry),
-                                        )
-                                },
-                            ))
-                            .child(when(
-                                move || !show_code.get(),
-                                move || {
-                                    view()
-                                        .items_center()
-                                        .justify_center()
-                                        .w(move || px(preview_width(size)))
-                                        .h_full()
-                                        .test_id("blocks-preview-surface")
-                                        .child(each(
-                                            move || vec![preview_generation.get()],
-                                            |generation| *generation,
-                                            move |_, _| live_preview(block, size),
-                                        ))
-                                },
-                            )),
-                    )
+                            .child(
+                                view()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(move || px(preview_width(size)))
+                                    .h_full()
+                                    .test_id("blocks-preview-surface")
+                                    .child(each(
+                                        move || vec![preview_generation.get()],
+                                        |generation| *generation,
+                                        move |_, _| live_preview(block, size),
+                                    )),
+                            )
+                    }))
             },
         ))
 }

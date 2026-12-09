@@ -72,6 +72,26 @@ fn blocks_refresh_resets_example_and_preserves_preview_size() {
 }
 
 #[test]
+fn blocks_code_copies_the_selected_registry_file() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, "https://foundation.test/blocks/signup").unwrap();
+    app.first_render().unwrap();
+    let toolbar = "id:signup-01 >> id:blocks-example-toolbar";
+    app.press(&format!("{toolbar} >> role:button[Code]"))
+        .unwrap();
+    app.wait_for("app/signup/page.tsx").unwrap();
+    app.press("id:blocks-code-files >> role:button[signup-form.tsx]")
+        .unwrap();
+    app.wait_for("components/signup-form.tsx").unwrap();
+    app.press("id:blocks-code-editor >> role:button[Copy]")
+        .unwrap();
+    let copied = app.screen().clipboard().unwrap();
+    assert!(copied.contains("export function SignupForm("));
+    assert!(copied.starts_with("import { Button }"));
+}
+
+#[test]
 fn blocks_gallery_uses_thumbnail_links_below_desktop_breakpoint() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1023.0), px(1000.0));
