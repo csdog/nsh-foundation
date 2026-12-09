@@ -472,16 +472,21 @@ impl ChartTooltipContent {
             .test_id("chart-tooltip-content")
             .direction(self.direction)
             .min_w(px(128.0))
-            .rounded(px(12.0))
+            .rounded(px(10.0))
             .border(px(1.0))
             .border_color(move || theme().border.opacity(0.5))
             .bg(move || theme().background)
             .shadow_xl()
             .px(px(10.0))
             .py(px(6.0))
-            .gap_1();
+            .gap(px(6.0));
         if !self.hide_label {
-            tooltip = tooltip.child(text(self.label).text_xs().font_weight(FontWeight::MEDIUM));
+            tooltip = tooltip.child(
+                text(self.label)
+                    .text_xs()
+                    .line_height(px(16.0))
+                    .font_weight(FontWeight::MEDIUM),
+            );
         }
         for item in self.entries {
             tooltip = tooltip.child(
@@ -493,10 +498,18 @@ impl ChartTooltipContent {
                     .child(
                         text(item.series.label)
                             .text_xs()
+                            .line_height(px(12.0))
                             .flex_1()
                             .text_color(move || theme().muted_foreground),
                     )
-                    .child(text(item.value).text_xs().font_weight(FontWeight::MEDIUM)),
+                    .child(
+                        text(item.value)
+                            .text_xs()
+                            .line_height(px(12.0))
+                            .font_family("monospace")
+                            .tabular_nums()
+                            .font_weight(FontWeight::MEDIUM),
+                    ),
             );
         }
         tooltip
@@ -557,7 +570,7 @@ fn marker(color: Reactive<AdaptiveColor>, style: ChartIndicator) -> Option<View>
     let marker = view().h(px(10.0)).flex_shrink_0().rounded(px(2.0));
     match style {
         ChartIndicator::Dot => Some(marker.w(px(10.0)).bg(color)),
-        ChartIndicator::Line => Some(marker.w(px(4.0)).bg(color)),
+        ChartIndicator::Line => Some(marker.w(px(4.0)).h(px(12.0)).bg(color)),
         ChartIndicator::Dashed => Some(
             marker
                 .w(px(6.0))

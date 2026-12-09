@@ -666,7 +666,7 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
     }
     let title = match example {
         Tooltip::CustomLabel => "Activities".into(),
-        Tooltip::LabelFormatter => date.into(),
+        Tooltip::LabelFormatter => format!("{date}, 2024"),
         _ => format!("2024-07-{}", index + 15),
     };
     let indicator = match example {

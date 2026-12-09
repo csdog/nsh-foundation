@@ -18,6 +18,29 @@ fn config(root: Root, width: f32) -> EngineConfig {
 }
 
 #[test]
+fn tooltip_gallery_formats_the_date_and_keeps_rows_compact() {
+    let mut config = config(Root::of::<App>(), 1440.0);
+    config.viewport.height = px(3000.0);
+    let mut app =
+        Headless::start_at_page(config, "https://foundation.test/charts/tooltip").unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:chart-examples").unwrap();
+
+    let nodes = app.screen().layout_nodes();
+    assert!(nodes.iter().any(|node| {
+        node.text
+            .as_ref()
+            .is_some_and(|text| &*text.text.text == "July 16, 2024")
+    }));
+    for height in [66.0, 44.0] {
+        assert!(nodes.iter().any(|node| {
+            node.test_id.as_deref() == Some("chart-tooltip-content")
+                && (node.bounds.size.height.0 - height).abs() < 1.0
+        }));
+    }
+}
+
+#[test]
 fn gallery_switches_the_interactive_series_and_keeps_the_tooltip() {
     let mut app = Headless::start_at_page(
         config(Root::of::<App>(), 390.0),
