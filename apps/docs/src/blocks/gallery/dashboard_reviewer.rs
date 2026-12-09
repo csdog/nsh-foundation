@@ -51,6 +51,8 @@ pub(super) fn picker(
                 .role(AccessibilityRole::Combobox)
                 .label("Reviewer")
                 .focusable(true)
+                .style_with(|style| style.shadow_xs())
+                .hover(|style| style.bg(AdaptiveColor::new(rgba(0x00000000), rgba(0xffffff13))))
                 .focus_visible(move |style| {
                     let ring = AdaptiveColor::new(rgb(0xa1a1a1), rgb(0x737373));
                     style
