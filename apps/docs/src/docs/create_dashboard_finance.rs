@@ -9,7 +9,6 @@ use components::{
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     skeleton::Skeleton,
     spinner::Spinner,
-    switch::Switch,
 };
 use nsh_base::{
     CalendarEntry, CalendarItemKind, SliderValue, calendar, checkbox, menu, menu_item, radio,
@@ -170,6 +169,59 @@ impl Finance<'_, '_> {
             .w_full()
             .h(px(1.0))
             .bg(self.0.color(self.0.palette.border))
+    }
+
+    fn setting_switch(
+        &self,
+        label: &'static str,
+        detail: Option<&'static str>,
+        checked: Signal<bool>,
+    ) -> impl IntoElement {
+        let style = self.0;
+        let border = style.color(style.palette.input);
+        let primary = style.color(style.palette.primary);
+        let ring = style.color(style.palette.ring);
+        let (track_off, thumb_off, thumb_on) = if style.dark {
+            (
+                border.opacity(0.8),
+                style.color(style.palette.foreground),
+                style.color(style.palette.primary_foreground),
+            )
+        } else {
+            let thumb = style.color(style.palette.background);
+            (border, thumb, thumb)
+        };
+        let travel = if style.direction == LayoutDirection::Rtl {
+            -14
+        } else {
+            14
+        };
+        let mut control = switch().accessibility_label(label);
+        if let Some(detail) = detail {
+            control = control.accessibility_description(detail);
+        }
+        control
+            .checked(checked)
+            .on_change(move |value: &bool| checked.set(*value))
+            .track_class(format!(
+                "w-8 h-[18.39px] flex-row items-center rounded-full px-px bg-[{}] checked:bg-[{}]",
+                track_off.to_hex(),
+                primary.to_hex(),
+            ))
+            .thumb_class(format!(
+                "size-4 rounded-full bg-[{}] checked:bg-[{}] checked:translate-x-[{travel}px] motion-safe:transition-transform motion-safe:duration-150",
+                thumb_off.to_hex(),
+                thumb_on.to_hex(),
+            ))
+            .flex_shrink_0()
+            .rounded_full()
+            .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+            .hit_slop(nsh_core::geometry::Edges {
+                top: px(8.0),
+                right: px(12.0),
+                bottom: px(8.0),
+                left: px(12.0),
+            })
     }
 
     fn line_icon(path: &str, size: f32) -> CanvasView {
@@ -788,40 +840,7 @@ impl Finance<'_, '_> {
         } else {
             clear
         };
-        let inline = if style.direction == LayoutDirection::Rtl {
-            -1.0
-        } else {
-            1.0
-        };
         let text_baseline = px(-1.0);
-        let primary = style.color(style.palette.primary);
-        let primary_foreground = style.color(style.palette.primary_foreground);
-        let track_off = if style.dark {
-            border.opacity(0.8)
-        } else {
-            border
-        };
-        let thumb_off = if style.dark {
-            style.color(style.palette.foreground)
-        } else {
-            style.color(style.palette.background)
-        };
-        let thumb_on = if style.dark {
-            primary_foreground
-        } else {
-            thumb_off
-        };
-        let track = format!(
-            "w-8 h-[18.39px] flex-row items-center rounded-full px-px bg-[{}] checked:bg-[{}]",
-            track_off.to_hex(),
-            primary.to_hex(),
-        );
-        let thumb = format!(
-            "size-4 rounded-full bg-[{}] checked:bg-[{}] checked:translate-x-[{}px] motion-safe:transition-transform motion-safe:duration-150",
-            thumb_off.to_hex(),
-            thumb_on.to_hex(),
-            inline * 14.0,
-        );
         let reset_fill = if style.dark {
             fill
         } else {
@@ -854,24 +873,7 @@ impl Finance<'_, '_> {
                         .child(label(title))
                         .child(style.muted(detail).line_height(px(21.0 * scale))),
                 )
-                .child(
-                    switch()
-                        .accessibility_label(title)
-                        .accessibility_description(detail)
-                        .checked(checked)
-                        .on_change(move |value: &bool| checked.set(*value))
-                        .track_class(track.clone())
-                        .thumb_class(thumb.clone())
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
-                        .hit_slop(nsh_core::geometry::Edges {
-                            top: px(8.0),
-                            right: px(12.0),
-                            bottom: px(8.0),
-                            left: px(12.0),
-                        }),
-                )
+                .child(self.setting_switch(title, Some(detail), checked))
         };
         let options = CURRENCIES.iter().fold(
             SelectContent::new().classes(style.menu.popup_class(), style.menu.select_row_class()),
@@ -1137,6 +1139,7 @@ impl Finance<'_, '_> {
         let muted = style.color(style.palette.muted);
         let primary = style.color(style.palette.primary);
         let ring = style.color(style.palette.ring);
+        let nova_default = style.specimen.uses_card_ring && scale == 1.0;
         let disabled = move || !enabled.get();
         let rail_class = format!("h-1 rounded-full bg-[{}]", muted.to_hex());
         let range_class = format!("rounded-full bg-[{}]", primary.to_hex());
@@ -1185,13 +1188,14 @@ impl Finance<'_, '_> {
                             .min_w(px(0.0))
                             .gap_1()
                             .child(style.title("Kitchen Island").line_height(px(22.0 * scale)))
-                            .child(style.muted("Hue Color Ambient").line_height(line)),
+                            .child(
+                                style
+                                    .muted("Hue Color Ambient")
+                                    .line_height(line)
+                                    .when(nova_default, |label| label.translate_y(px(-1.0))),
+                            ),
                     )
-                    .child(
-                        Switch::new("Kitchen Island power")
-                            .checked(enabled)
-                            .on_change(move |v| enabled.set(v)),
-                    ),
+                    .child(self.setting_switch("Kitchen Island power", None, enabled)),
             )
             .child(
                 view()
@@ -1199,11 +1203,13 @@ impl Finance<'_, '_> {
                     .pb(inset)
                     .gap(padding)
                     .child(
-                        view().flex_row().flex_wrap().gap_1().children(
-                            scenes
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, (label, width, values))| {
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_1()
+                            .when(nova_default, |presets| presets.translate_y(px(-1.0)))
+                            .children(scenes.into_iter().enumerate().map(
+                                |(i, (label, width, values))| {
                                     let selected = move || scene.get() == i;
                                     view()
                                         .role(AccessibilityRole::Button)
@@ -1242,8 +1248,8 @@ impl Finance<'_, '_> {
                                                 .line_height(line)
                                                 .font_weight(FontWeight::MEDIUM),
                                         )
-                                }),
-                        ),
+                                },
+                            )),
                     )
                     .child(
                         view()
