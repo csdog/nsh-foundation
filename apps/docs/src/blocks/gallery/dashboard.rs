@@ -34,7 +34,7 @@ use nsh_core::{
 };
 use serde_json::Value;
 
-use super::{GEIST, background, border, button, foreground, muted, secondary};
+use super::{GEIST, background, block_icon, border, button, foreground, muted, secondary};
 use crate::examples::toggle_examples::icon;
 
 #[path = "dashboard_reviewer.rs"]
@@ -92,8 +92,8 @@ const MAIL: &str = "M2.5 4.5h11v7h-11Zm0 .5L8 9l5.5-4";
 const GEAR: &str = "M8 3v1m0 8v1M3 8h1m8 0h1M4.4 4.4l.7.7m5.8 5.8.7.7m0-7.2-.7.7m-5.8 5.8-.7.7M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z";
 const HELP: &str =
     "M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM6.5 6a1.5 1.5 0 1 1 2.2 1.3C8 7.7 8 8 8 9m0 2v.2";
-const TREND_UP: &str = "M2 11l4-4 2 2 5-5m-4 0h4v4";
-const TREND_DOWN: &str = "M2 5l4 4 2-2 5 5m-4 0h4V8";
+const TREND_UP: &str = "M3 17l6-6 4 4 8-8M14 7h7v7";
+const TREND_DOWN: &str = "M3 7l6 6 4-4 8 8M14 17h7v-7";
 
 fn sidebar_tint() -> AdaptiveColor {
     AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717))
@@ -405,6 +405,7 @@ fn statistics(
     view()
         .flex_row()
         .flex_wrap()
+        .items_stretch()
         .gap(px(16.0))
         .children(PANELS.map(|(label, number, trend, note, caption)| {
             let trend_icon = if trend.starts_with('-') {
@@ -414,19 +415,18 @@ fn statistics(
             };
             view()
                 .style_with(card_style)
-                .style_when(
-                    || !dark(),
-                    |style| {
-                        style
-                            .bg_linear_to_b()
-                            .gradient_from(rgb(0xffffff))
-                            .gradient_to(rgb(0xededed))
-                    },
-                )
-                .min_h(move || px(if columns() == 4.0 { 204.0 } else { 184.0 }))
+                .rounded(px(14.0))
+                .border_color(AdaptiveColor::new(
+                    rgb(0xe5e5e5),
+                    rgb(0xffffff).opacity(0.1),
+                ))
+                .shadow_xs()
+                .bg_linear_to_t()
+                .gradient_from(AdaptiveColor::rgb(0x000000, 0xe5e5e5).opacity(0.05))
+                .gradient_to(paper())
                 .w(move || px(card_width()))
                 .p(px(24.0))
-                .gap(px(6.0))
+                .gap(px(24.0))
                 .child(
                     view()
                         .flex_row()
@@ -434,11 +434,23 @@ fn statistics(
                         .justify_between()
                         .gap_2()
                         .child(
-                            text(label)
-                                .font_family(GEIST)
-                                .text_sm()
-                                .text_color(muted())
-                                .flex_1(),
+                            view()
+                                .items_start()
+                                .flex_shrink_0()
+                                .gap_2()
+                                .child(text(label).font_family(GEIST).text_sm().text_color(muted()))
+                                .child(
+                                    text(number)
+                                        .font_family(GEIST)
+                                        .tabular_nums()
+                                        .text_size(move || {
+                                            px(if card_width() >= 252.0 { 30.0 } else { 24.0 })
+                                        })
+                                        .line_height(move || {
+                                            px(if card_width() >= 252.0 { 36.0 } else { 32.0 })
+                                        })
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                ),
                         )
                         .child(
                             view()
@@ -451,7 +463,10 @@ fn statistics(
                                 .rounded_full()
                                 .px_2()
                                 .flex_shrink_0()
-                                .child(icon(trend_icon, false).size(px(12.0)))
+                                .child(
+                                    block_icon(trend_icon, 12.0)
+                                        .accessibility_elements_hidden(true),
+                                )
                                 .child(
                                     text(trend)
                                         .font_family(GEIST)
@@ -461,31 +476,33 @@ fn statistics(
                         ),
                 )
                 .child(
-                    text(number)
-                        .font_family(GEIST)
-                        .text_size(move || px(if card_width() >= 250.0 { 30.0 } else { 24.0 }))
-                        .line_height(move || px(if card_width() >= 250.0 { 36.0 } else { 32.0 }))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(view().flex_1().min_h(px(7.0)))
-                .child(
                     view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
+                        .gap(px(6.0))
                         .child(
-                            text(note)
+                            view()
+                                .flex_row()
+                                .items_start()
+                                .gap_2()
+                                .child(
+                                    text(note)
+                                        .min_w(px(0.0))
+                                        .flex_shrink(1.0)
+                                        .font_family(GEIST)
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM),
+                                )
+                                .child(
+                                    block_icon(trend_icon, 16.0)
+                                        .flex_shrink_0()
+                                        .accessibility_elements_hidden(true),
+                                ),
+                        )
+                        .child(
+                            text(caption)
                                 .font_family(GEIST)
                                 .text_sm()
-                                .font_weight(FontWeight::MEDIUM),
-                        )
-                        .child(icon(trend_icon, false).flex_shrink_0()),
-                )
-                .child(
-                    text(caption)
-                        .font_family(GEIST)
-                        .text_sm()
-                        .text_color(muted()),
+                                .text_color(muted()),
+                        ),
                 )
         }))
 }
