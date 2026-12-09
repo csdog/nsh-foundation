@@ -9,6 +9,7 @@ use components::{
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
 use nsh_base::{
+    link,
     plot::{
         AreaY0, AxisPlacement, BandScale, BarCornerRadii, ColorScale, Curve, DotRadius,
         OrdinalScale, PlotAccessibilityValue, PlotText, PlotTextAlign, Scale, TickFormat,
@@ -19,7 +20,7 @@ use nsh_base::{
 };
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, Checked, Measurement, PointerType, RevealOptions,
-    ScrollAlignment, SvgPaint, TouchEvent, TouchPhase,
+    ScrollAlignment, SvgPaint, TouchEvent, TouchPhase, WebElement,
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin},
     element::{RowAccessor, RowText, Rows, StyleRefinement},
     keyboard::KeyCapture,
@@ -193,49 +194,108 @@ pub(super) fn page(
 ) -> View {
     let categories = element_ref();
     view().flex_1().min_h(px(0.0)).test_id("charts-page").child(
-        scroll().flex_1().w_full().child(
-            view().w_full().items_center().child(
-                view()
-                    .w_full()
-                    .max_w(px(1440.0))
-                    .px(px(24.0))
-                    .pb(px(34.0))
-                    .gap(px(16.0))
-                    .style_when(
-                        || window().width.0 >= 768.0,
-                        |style| style.px(px(52.0)).pb(px(48.0)),
-                    )
-                    .style_when(wide_chart_grid, |style| {
-                        style
-                            .max_w(px(WIDE_CHART_MAX_WIDTH))
-                            .px(px(WIDE_CHART_PADDING))
-                            .pb(px(120.0))
-                    })
-                    .child(hero(categories, docs, trace))
-                    .child(
-                        view()
-                            .element_ref(&categories)
-                            .role(AccessibilityRole::Navigation)
-                            .label("Chart categories")
-                            .test_id("chart-categories")
-                            .mb(px(CHART_HEADING_SPACE - CHART_TOOLBAR_SPACE))
-                            .child(
-                                scroll()
-                                    .horizontal()
-                                    .scrollbar(false)
-                                    .w_full()
-                                    .h(px(28.0))
-                                    .child(view().flex_row().children(
-                                        Category::ALL.into_iter().map(|option| {
-                                            category_link(category, navigate, option)
-                                        }),
-                                    )),
-                            ),
-                    )
-                    .child(dynamic(move || examples(category()))),
-            ),
+        scroll().flex_1().w_full().scrollbar(false).child(
+            view()
+                .w_full()
+                .items_center()
+                .child(
+                    view()
+                        .w_full()
+                        .max_w(px(1440.0))
+                        .px(px(24.0))
+                        .pb(px(12.0))
+                        .gap(px(16.0))
+                        .style_when(
+                            || window().width.0 >= 768.0,
+                            |style| style.px(px(52.0)).pb(px(24.0)),
+                        )
+                        .style_when(wide_chart_grid, |style| {
+                            style
+                                .max_w(px(WIDE_CHART_MAX_WIDTH))
+                                .px(px(WIDE_CHART_PADDING))
+                                // The last row's toolbar extends past the grid's measured box.
+                                .pb(move || {
+                                    let space = match category() {
+                                        Category::Pie | Category::Radar | Category::Radial => 24.0,
+                                        _ => 23.0,
+                                    };
+                                    px(CHART_TOOLBAR_SPACE + space)
+                                })
+                        })
+                        .child(hero(categories, docs, trace))
+                        .child(
+                            view()
+                                .element_ref(&categories)
+                                .role(AccessibilityRole::Navigation)
+                                .label("Chart categories")
+                                .test_id("chart-categories")
+                                .mb(px(CHART_HEADING_SPACE - CHART_TOOLBAR_SPACE))
+                                .child(
+                                    scroll()
+                                        .horizontal()
+                                        .scrollbar(false)
+                                        .w_full()
+                                        .h(px(28.0))
+                                        .child(view().flex_row().children(
+                                            Category::ALL.into_iter().map(|option| {
+                                                category_link(category, navigate, option)
+                                            }),
+                                        )),
+                                ),
+                        )
+                        .child(dynamic(move || examples(category()))),
+                )
+                .child(charts_footer()),
         ),
     )
+}
+
+fn charts_footer() -> View {
+    let compact_text = || window().width.0 < 640.0;
+    let size = move || px(if compact_text() { 12.0 } else { 14.0 });
+    let credit_link = |label, address| {
+        link().href(address).accessibility_label(label).child(
+            text(label)
+                .font_family(CHART_FONT)
+                .text_size(size)
+                .line_height(move || px(if compact_text() { 16.0 } else { 18.0 }))
+                .text_color(|| theme().muted_foreground)
+                .font_weight(FontWeight::MEDIUM)
+                .underline()
+                .underline_offset(px(4.0)),
+        )
+    };
+    view()
+        .web_element(WebElement::Footer)
+        .test_id("charts-footer")
+        .w_full()
+        .min_h(move || {
+            px(if window().width.0 >= 1024.0 {
+                96.0
+            } else {
+                56.0
+            })
+        })
+        .px(px(20.0))
+        .py(px(4.0))
+        .justify_center()
+        .child(
+            text("Built with ")
+                .font_family(CHART_FONT)
+                .text_size(size)
+                .line_height(move || px(if compact_text() { 24.0 } else { 28.0 }))
+                .text_center()
+                .text_color(|| theme().muted_foreground)
+                .child(credit_link("Native Shell", "https://nsh.dev/"))
+                .child(" and inspired by ")
+                .child(credit_link("shadcn/ui", "https://ui.shadcn.com/"))
+                .child(". The source code is on ")
+                .child(credit_link(
+                    "GitHub",
+                    "https://github.com/csdog/nsh-foundation",
+                ))
+                .child("."),
+        )
 }
 
 fn chart_hero_button(label: &'static str, variant: ButtonVariant) -> Button {
