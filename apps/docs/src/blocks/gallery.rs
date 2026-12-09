@@ -843,21 +843,18 @@ fn example_card(block: Block) -> View {
                             let border_width = FRAME_BORDER * 2.0;
                             px((surface_width() - border_width).max(0.0) * 0.625 + border_width)
                         })
-                        .child(when(
-                            move || !block.id.starts_with("signup-"),
-                            move || {
-                                image(move || {
-                                    ImageSrc::from(if dark() {
-                                        block.dark_image
-                                    } else {
-                                        block.light_image
-                                    })
+                        .child(
+                            image(move || {
+                                ImageSrc::from(if dark() {
+                                    block.dark_image
+                                } else {
+                                    block.light_image
                                 })
-                                .w_full()
-                                .h_full()
-                                .accessibility_elements_hidden(true)
-                            },
-                        )),
+                            })
+                            .w_full()
+                            .h_full()
+                            .accessibility_elements_hidden(true),
+                        ),
                 )
         }))
         .child(when(
