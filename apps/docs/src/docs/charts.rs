@@ -1874,7 +1874,7 @@ fn interactive_area() -> View {
         .content(CardContent::new(
             view()
                 .p(px(1.0))
-                .font_family("Foundation Preview 11")
+                .font_family(CHART_FONT)
                 .child(
                     view()
                         .h(px(85.0))
@@ -1958,8 +1958,7 @@ fn date_range_chart(
                 .enumerate()
                 .skip(start)
                 .map(|(index, [desktop, mobile])| {
-                    let (month, day) = daily_month_day(index);
-                    let label = SharedString::from(format!("{month} {day}"));
+                    let label = SharedString::from(area_range_date(index));
                     (
                         label.clone(),
                         label,
@@ -1974,6 +1973,7 @@ fn date_range_chart(
         )
     });
     let plot_width = signal(0.0_f32);
+    let date_widths = signal(Vec::new());
     let marks = [1, 0].map(|index| {
         let samples = computed(move || {
             LineInterpolation::Natural.band_samples(rows.get().iter().map(|row| {
@@ -2029,17 +2029,56 @@ fn date_range_chart(
             },
             marks.into(),
         ))
+        .child(area_range_date_measurement(date_widths))
         .child(dynamic(move || {
             view()
                 .absolute()
                 .inset(px(0.0))
                 .pointer_events(PointerEvents::None)
-                .children(area_range_labels(&rows.get(), plot_width.get()))
+                .children(area_range_labels(
+                    &rows.get(),
+                    plot_width.get(),
+                    &date_widths.get(),
+                ))
         }))
 }
 
-fn area_range_labels(rows: &ChartRows, width: f32) -> Vec<Text> {
-    if rows.is_empty() || width <= 0.0 {
+fn area_range_date(index: usize) -> String {
+    let (month, day) = daily_month_day(index);
+    format!("{month} {day}")
+}
+
+fn area_range_date_measurement(widths: Signal<Vec<f32>>) -> View {
+    let dates = (0..DAILY_VISITORS.len())
+        .map(area_range_date)
+        .collect::<Vec<_>>()
+        .join("\n");
+    // The web text engine rounds measured box widths up. Use the actual line
+    // advances so labels near the minimum tick gap are included consistently.
+    view()
+        .absolute()
+        .w_full()
+        .h(px(0.0))
+        .overflow_hidden()
+        .invisible()
+        .child(
+            text(dates)
+                .flex_shrink_0()
+                .text_xs()
+                .whitespace_nowrap()
+                .on_text_layout(move |geometry| {
+                    let measured: Vec<_> =
+                        geometry.lines().iter().map(|line| line.width.0).collect();
+                    if measured.len() == DAILY_VISITORS.len() && widths.get_untracked() != measured
+                    {
+                        widths.set(measured);
+                    }
+                }),
+        )
+}
+
+fn area_range_labels(rows: &ChartRows, width: f32, date_widths: &[f32]) -> Vec<Text> {
+    if width <= 0.0 {
         return Vec::new();
     }
     // Keep the last date and reserve space for earlier labels from right to left.
@@ -2048,8 +2087,10 @@ fn area_range_labels(rows: &ChartRows, width: f32) -> Vec<Text> {
     let right = width + AREA_RANGE_INSET;
     let mut end = right;
     let mut ticks = Vec::new();
-    for (index, (_, label, _)) in rows.iter().enumerate().rev() {
-        let half = measure_text("12px 'Foundation Preview 11'", label).0 / 2.0;
+    for ((index, (_, label, _)), &date_width) in
+        rows.iter().enumerate().rev().zip(date_widths.iter().rev())
+    {
+        let half = date_width / 2.0;
         let center = (step * index as f32).min(right - half);
         if center - half >= -AREA_RANGE_INSET && center + half <= end {
             ticks.push(
