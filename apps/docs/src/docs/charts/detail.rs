@@ -353,20 +353,13 @@ fn detail_heading(title: &'static str, description: &'static str) -> View {
                     .line_height(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
-                    .style_when(
-                        || window().width.0 < 768.0,
-                        |style| style.translate_y(px(-1.0)),
-                    ),
+                    .translate_y(px(-1.0)),
             )
             .child(
                 text(description)
                     .text_sm()
                     .line_height(px(20.0))
-                    .text_color(|| theme().muted_foreground)
-                    .style_when(
-                        || window().width.0 >= 768.0,
-                        |style| style.translate_y(px(1.0)),
-                    ),
+                    .text_color(|| theme().muted_foreground),
             ),
     )
 }

@@ -107,6 +107,10 @@ For example, `/charts/tooltip?preview=5&width=419&theme=dark` opens the fifth
 Tooltip example in a 419 px frame on a sufficiently wide viewport. Preview
 numbers are one-based and follow the gallery order.
 
+For references cropped from a shadcn category page, the comparison aligns
+the standalone capture with the rendered iframe origin in the manifest.
+The report includes the pixel offset within the reference crop.
+
 ```sh
 python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation \
   --reference ../nsh-foundation-baselines/shadcn-baselines/charts \

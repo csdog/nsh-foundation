@@ -5,6 +5,7 @@ import asyncio
 from hashlib import sha256
 from io import BytesIO
 import json
+from math import floor
 from pathlib import Path
 from statistics import mean
 from urllib.parse import urlencode
@@ -18,14 +19,35 @@ from create_options import serve
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
 
 
-def compare(actual, reference):
+def reference_crop_origin(spec):
+    if spec.get("strategy") != "category-page-crop":
+        return (0, 0)
+
+    # The page clip begins at the floored logical frame edge. Chromium places
+    # the rendered iframe at the nearest device pixel, which may be inside it.
+    return tuple(
+        floor(frame + card + 0.5) - clip
+        for frame, card, clip in zip(
+            spec["frameBounds"][:2], spec["cardFrameBounds"][:2], spec["pageClip"][:2]
+        )
+    )
+
+
+def compare(actual, reference, spec):
     with Image.open(reference) as expected:
-        box = (0, 0, min(actual.width, expected.width), min(actual.height, expected.height))
-        difference = ImageChops.difference(actual.crop(box), expected.convert("RGB").crop(box))
+        x, y = reference_crop_origin(spec)
+        if not (0 <= x < expected.width and 0 <= y < expected.height):
+            raise ValueError(f"Chart render origin {(x, y)} leaves the reference image: {reference}")
+        width = min(actual.width, expected.width - x)
+        height = min(actual.height, expected.height - y)
+        rendered = actual.crop((0, 0, width, height))
+        baseline = expected.convert("RGB").crop((x, y, x + width, y + height))
+        difference = ImageChops.difference(rendered, baseline)
         return {
             "actual": actual.size,
             "reference": expected.size,
-            "overlap": box[2:],
+            "referenceCropOrigin": (x, y),
+            "overlap": (width, height),
             "meanRgb": round(mean(ImageStat.Stat(difference).mean), 4),
         }
 
@@ -101,7 +123,7 @@ async def capture_profile(browser, args, origin, coverage, profile, shade):
                 png = await fixture.screenshot(animations="disabled")
                 target.write_bytes(png)
                 with Image.open(BytesIO(png)) as image:
-                    records[example] = compare(image.convert("RGB"), expected)
+                    records[example] = compare(image.convert("RGB"), expected, spec)
         assert not errors and not denied, (key, errors, denied)
         print(f"{key}: {len(records)} standalone chart captures", flush=True)
         return key, records
