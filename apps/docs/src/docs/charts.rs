@@ -26,6 +26,8 @@ use nsh_core::{
     prelude::*,
 };
 
+mod gallery;
+use gallery::GalleryExample;
 mod detail;
 
 pub(super) const CHARTS_PATH: &str = "/charts/area";
@@ -36,6 +38,7 @@ const WIDE_CHART_PADDING: f32 = 40.0;
 const WIDE_CHART_GAP: f32 = 40.0;
 const WIDE_CHART_ROW: f32 = 504.0;
 const CHART_HEADING_SPACE: f32 = 44.0;
+const CHART_TOOLBAR_SPACE: f32 = 34.0;
 const WIDE_CHART_SLOTS: usize = 12;
 const CHART_FONT: &str = "Foundation Preview 11";
 
@@ -151,7 +154,7 @@ pub(super) fn page(
                             .role(AccessibilityRole::Navigation)
                             .label("Chart categories")
                             .test_id("chart-categories")
-                            .mb(px(44.0))
+                            .mb(px(CHART_HEADING_SPACE - CHART_TOOLBAR_SPACE))
                             .child(
                                 scroll()
                                     .horizontal()
@@ -281,10 +284,14 @@ fn category_link(
 }
 
 fn examples(category: Category) -> View {
-    use ChartKind::Bar;
-    let (featured, cards) = match category {
+    let (featured, cards): (_, Vec<GalleryExample>) = match category {
         Category::Area => (
-            Some(interactive_area()),
+            Some(GalleryExample::new(
+                "Area Chart - Interactive",
+                gallery::renderer!(interactive_area),
+                "interactive_area()".into(),
+                interactive_area(),
+            )),
             [
                 ("Area Chart", AreaSpec::Natural),
                 ("Area Chart - Linear", AreaSpec::Linear),
@@ -297,14 +304,16 @@ fn examples(category: Category) -> View {
                 ("Area Chart - Axes", AreaSpec::Axes),
             ]
             .into_iter()
-            .map(|(title, example)| area_example(title, example))
+            .map(|(title, example)| {
+                gallery::variant_example!(area_example, title, AreaSpec, example)
+            })
             .collect(),
         ),
         Category::Bar => (
-            Some(daily_interactive(
+            Some(gallery::daily_example(
                 "Bar Chart - Interactive",
                 "Daily page views",
-                Bar,
+                ChartKind::Bar,
             )),
             [
                 ("Bar Chart", BarSpec::Default),
@@ -318,11 +327,11 @@ fn examples(category: Category) -> View {
                 ("Bar Chart - Negative", BarSpec::Negative),
             ]
             .into_iter()
-            .map(|(title, example)| bar_example(title, example))
+            .map(|(title, example)| gallery::variant_example!(bar_example, title, BarSpec, example))
             .collect(),
         ),
         Category::Line => (
-            Some(daily_interactive(
+            Some(gallery::daily_example(
                 "Line Chart - Interactive",
                 "Line Chart - Interactive",
                 ChartKind::Line,
@@ -339,7 +348,9 @@ fn examples(category: Category) -> View {
                 ("Line Chart - Custom Label", LineSpec::CustomLabel),
             ]
             .into_iter()
-            .map(|(title, example)| line_example(title, example))
+            .map(|(title, example)| {
+                gallery::variant_example!(line_example, title, LineSpec, example)
+            })
             .collect(),
         ),
         Category::Pie => (
@@ -358,7 +369,7 @@ fn examples(category: Category) -> View {
                 ("Pie Chart - Interactive", PieSpec::Interactive),
             ]
             .into_iter()
-            .map(|(title, example)| pie_example(title, example))
+            .map(|(title, example)| gallery::variant_example!(pie_example, title, PieSpec, example))
             .collect(),
         ),
         Category::Radar => (None, detail::radar_examples()),
@@ -373,7 +384,9 @@ fn examples(category: Category) -> View {
                 ("Radial Chart - Stacked", RadialSpec::Stacked),
             ]
             .into_iter()
-            .map(|(title, example)| radial_example(title, example))
+            .map(|(title, example)| {
+                gallery::variant_example!(radial_example, title, RadialSpec, example)
+            })
             .collect(),
         ),
         Category::Tooltip => (None, detail::tooltip_examples()),
@@ -385,7 +398,11 @@ fn examples(category: Category) -> View {
     view()
         .test_id("chart-examples")
         .gap(px(17.0))
-        .child(featured.map(|card| view().min_h(px(527.0)).child(card)))
+        .child(featured.map(|chart| {
+            view()
+                .min_h(px(527.0))
+                .child(chart.surface(category).mb(px(-CHART_TOOLBAR_SPACE)))
+        }))
         .child(
             view()
                 .flex_row()
@@ -394,7 +411,7 @@ fn examples(category: Category) -> View {
                 .style_when(wide_chart_grid, |style| {
                     style.gap(px(WIDE_CHART_GAP)).mt(px(-CHART_HEADING_SPACE))
                 })
-                .children(cards.into_iter().map(|card| {
+                .children(cards.into_iter().map(move |chart| {
                     view()
                         .w(chart_column_width)
                         .min_w(px(0.0))
@@ -402,7 +419,7 @@ fn examples(category: Category) -> View {
                         .style_when(wide_chart_grid, |style| {
                             style.min_h(px(WIDE_CHART_ROW)).pt(px(CHART_HEADING_SPACE))
                         })
-                        .child(card)
+                        .child(chart.surface(category).mb(px(-CHART_TOOLBAR_SPACE)))
                 }))
                 .children(
                     (used_slots..WIDE_CHART_SLOTS)
@@ -413,6 +430,8 @@ fn examples(category: Category) -> View {
                                     .test_id("chart-empty-slot")
                                     .accessibility_elements_hidden(true)
                                     .w(chart_column_width)
+                                    .mt(px(CHART_TOOLBAR_SPACE))
+                                    .mb(px(-CHART_TOOLBAR_SPACE))
                                     .h(move || {
                                         if index < empty_in_last_row {
                                             px(WIDE_CHART_ROW)
@@ -440,7 +459,7 @@ const MONTHLY: [(&str, &str, f64, f64); 6] = [
     ("June", "Jun", 214.0, 140.0),
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AreaSpec {
     Natural,
     Linear,
@@ -453,7 +472,7 @@ enum AreaSpec {
     Axes,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BarSpec {
     Default,
     Horizontal,
@@ -1426,7 +1445,7 @@ fn area_range_ticks(count: usize) -> Option<Vec<f64>> {
     Some(ticks.iter().copied().map(f64::from).collect())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LineSpec {
     Natural,
     Linear,
@@ -1777,7 +1796,7 @@ fn daily_plot_options(bar_chart: bool) -> ChartPlotOptions {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PieSpec {
     Simple,
     NoSeparator,
@@ -2366,7 +2385,7 @@ const DAILY_VISITORS: [[u16; 2]; 91] = [
     [446, 400],
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RadialSpec {
     Simple,
     Label,

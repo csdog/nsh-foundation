@@ -20,11 +20,12 @@ use nsh_core::{
     prelude::*,
 };
 
+use super::gallery::{self, GalleryExample};
 use super::{chart_column_width, monthly_values, series_color, trend_icon, wide_chart_grid};
 
 const RADAR_PLOT_SIZE: f32 = 250.0;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Radar {
     Standard,
     Dots,
@@ -40,7 +41,7 @@ enum Radar {
     Legend,
 }
 
-pub(super) fn radar_examples() -> Vec<View> {
+pub(super) fn radar_examples() -> Vec<GalleryExample> {
     [
         ("Radar Chart", Radar::Standard),
         ("Radar Chart - Dots", Radar::Dots),
@@ -59,7 +60,7 @@ pub(super) fn radar_examples() -> Vec<View> {
         ("Radar Chart - Legend", Radar::Legend),
     ]
     .into_iter()
-    .map(|(title, example)| radar_example(title, example))
+    .map(|(title, example)| gallery::variant_example!(radar_example, title, Radar, example))
     .collect()
 }
 
@@ -351,7 +352,7 @@ fn detail_card(body: impl IntoElement) -> View {
         .rounded(px(16.0))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tooltip {
     Default,
     Line,
@@ -364,7 +365,7 @@ enum Tooltip {
     Advanced,
 }
 
-pub(super) fn tooltip_examples() -> Vec<View> {
+pub(super) fn tooltip_examples() -> Vec<GalleryExample> {
     [
         (
             "Tooltip - Default",
@@ -409,7 +410,14 @@ pub(super) fn tooltip_examples() -> Vec<View> {
         ),
     ]
     .into_iter()
-    .map(|(title, description, example)| tooltip_example(title, description, example))
+    .map(|(title, description, example)| {
+        GalleryExample::new(
+            title,
+            gallery::renderer!(tooltip_example),
+            format!("tooltip_example({title:?}, {description:?}, Tooltip::{example:?})"),
+            tooltip_example(title, description, example),
+        )
+    })
     .collect()
 }
 

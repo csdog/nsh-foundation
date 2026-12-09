@@ -68,5 +68,36 @@ fn main() -> io::Result<()> {
         };
         fs::write(out.join(format!("{name}.rs")), bundled)?;
     }
+    for (path, renderers) in [
+        (
+            "src/docs/charts.rs",
+            &[
+                "interactive_area",
+                "daily_interactive",
+                "area_example",
+                "bar_example",
+                "line_example",
+                "pie_example",
+                "radial_example",
+            ][..],
+        ),
+        (
+            "src/docs/charts/detail.rs",
+            &["radar_example", "tooltip_example"][..],
+        ),
+    ] {
+        println!("cargo:rerun-if-changed={path}");
+        let source = fs::read_to_string(path)?;
+        for renderer in renderers {
+            // rustfmt keeps module-level function braces on their own lines.
+            let header = format!("\nfn {renderer}(");
+            let definition = source
+                .split_once(&header)
+                .and_then(|(_, body)| body.split_once("\n}\n"))
+                .map(|(body, _)| format!("{}{}\n}}\n", header.trim_start(), body))
+                .ok_or_else(|| io::Error::other(format!("missing {renderer} in {path}")))?;
+            fs::write(out.join(format!("{renderer}.rs")), definition)?;
+        }
+    }
     Ok(())
 }
