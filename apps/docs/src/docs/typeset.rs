@@ -1121,10 +1121,9 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
     let value = value.into();
     let line_height = 22.75;
     let lines = value.split('\n').count() as f32;
-    let advance = lines * css_layout_points(line_height);
-    let painted = (lines * line_height).ceil();
-    code_surface(value, face, 14.0, line_height, [12.0, 12.0], px(0.0))
-        .mb(px(advance - painted))
+    let inset = 12.0;
+    code_surface(value, face, 14.0, line_height, [inset, inset], px(0.0))
+        .h(px(lines * css_layout_points(line_height) + 2.0 * inset))
         .bg(AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x1b1b1b)))
         .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
 }
@@ -1267,8 +1266,8 @@ fn copy_export(label: &'static str, value: impl Fn() -> String + 'static) -> Vie
         }))
         .child(
             text(caption)
-                .text_size(px(13.0))
-                .line_height(px(16.0))
+                .text_size(px(12.8))
+                .line_height(px(12.8 * (10.0 / 7.0)))
                 .font_weight(FontWeight::MEDIUM)
                 .accessibility_elements_hidden(true),
         )
@@ -1473,6 +1472,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
         .child(dynamic(move || {
             let i = scene.get();
             let chat = SAMPLES[i].0 == "chat";
+            let article = SAMPLES[i].0 == "article";
             let mut typo = Typography::read(settings);
             let question_size = typo.size;
             let frame_width = frame_width.get();
@@ -1569,6 +1569,11 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         (false, true, "h2" | "h3") => 1.0,
                                         (true, true, "pre") => -1.0,
                                         (true, true, "table") | (_, false, "table") if chat => -1.0,
+                                        (true, _, "blockquote")
+                                            if article || (chat && compact_content) =>
+                                        {
+                                            0.0
+                                        }
                                         (true, true, "h1" | "p" | "ul" | "ol" | "blockquote")
                                         | (_, false, "p" | "h2" | "ul" | "ol")
                                         | (true, false, "blockquote") => -1.0,
