@@ -85,6 +85,7 @@ pub struct ChartContainer {
     rtl: bool,
     monotone_line: bool,
     plot_options: ChartPlotOptions,
+    plot_marks: Option<Box<dyn Fn() -> Option<AnyElement>>>,
 }
 
 /// Overrides for charts with prescribed scales or axis ticks.
@@ -115,6 +116,7 @@ impl ChartContainer {
             rtl: false,
             monotone_line: false,
             plot_options: ChartPlotOptions::default(),
+            plot_marks: None,
         }
     }
 
@@ -162,6 +164,13 @@ impl ChartContainer {
 
     pub fn plot_options(mut self, options: ChartPlotOptions) -> Self {
         self.plot_options = options;
+        self
+    }
+
+    /// Override the painted marks while retaining the plot's scales and interaction.
+    /// Return `None` to use the marks for the configured chart kind.
+    pub fn plot_marks(mut self, render: impl Fn() -> Option<AnyElement> + 'static) -> Self {
+        self.plot_marks = Some(Box::new(render));
         self
     }
 
@@ -286,7 +295,11 @@ impl ChartContainer {
                 .unwrap_or_else(|| px(if rows.len() > 12 { 1.0 } else { 4.0 })),
         );
         // Keep the viewport and keyboard focus while changing the visible marks.
+        let plot_marks = self.plot_marks;
         plot = plot.child(dynamic(move || {
+            if let Some(marks) = plot_marks.as_ref().and_then(|render| render()) {
+                return vec![marks];
+            }
             let selection = selected();
             marks
                 .iter()

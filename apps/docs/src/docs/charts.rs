@@ -24,6 +24,7 @@ use nsh_core::{
     element::{RowAccessor, RowText, Rows, StyleRefinement},
     keyboard::KeyCapture,
     keymap::Keystroke,
+    platform::Os,
     prelude::*,
 };
 
@@ -2619,6 +2620,10 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                 .axis(18)
                                 .axis_label_class("pt-[11px] text-xs text-muted-foreground")
                                 .plot_options(daily_plot_options(bar_chart))
+                                .plot_marks(move || {
+                                    (bar_chart && !desktop() && os() == Os::Web)
+                                        .then(|| daily_bar_marks(selected).into_element())
+                                })
                                 .tooltip(ChartIndicator::Dot);
                             let plot = if kind == ChartKind::Line {
                                 plot.monotone_line()
@@ -2626,7 +2631,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                 plot
                             };
                             plot.surface().style_when(
-                                move || bar_chart && !desktop(),
+                                move || bar_chart && !desktop() && os() != Os::Web,
                                 |style| style.translate_x(px(-1.0 / 3.0)),
                             )
                         }),
@@ -2641,6 +2646,43 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                 .ring_color(theme().border)
         })
         .style_when(desktop, |style| style.min_h(px(424.0)))
+}
+
+fn daily_bar_marks(selected: Signal<usize>) -> CanvasView {
+    let size = signal(Size::<Points>::default());
+    canvas(move || {
+        let size = size.get();
+        let step = size.width.0 / DAILY_VISITORS.len() as f32;
+        let bar_width = 0.8 * step;
+        // The reference floors the width after reserving 10% of each category
+        // at the start, so rounding does not shift the date ticks.
+        let width = if bar_width > 1.0 {
+            bar_width.floor()
+        } else {
+            bar_width
+        };
+        let series = selected.get();
+        let mut painter = Painter::new().fill_style(resolved_series_color(1 - series));
+        for (index, values) in DAILY_VISITORS.iter().enumerate() {
+            let height = size.height.0 * f32::from(values[series]) / 600.0;
+            painter = painter.fill_rect(
+                (index as f32 + 0.1) * step,
+                size.height.0 - height,
+                width,
+                height,
+            );
+        }
+        painter
+    })
+    .absolute()
+    .inset(px(0.0))
+    .on_layout(move |bounds: &Bounds<Points>| {
+        if size.get_untracked() != bounds.size {
+            size.set(bounds.size);
+        }
+    })
+    .pointer_events(PointerEvents::None)
+    .accessibility_elements_hidden(true)
 }
 
 fn daily_month_day(index: usize) -> (&'static str, usize) {
@@ -3305,28 +3347,35 @@ enum RadialSpec {
 }
 
 fn radial_labels() -> CanvasView {
-    let labels = BROWSERS.iter().enumerate().fold(
-        Painter::new()
-            .font("11px \"Foundation Preview 11\"")
-            .fill_style_from_view(SvgPaint::CurrentColor)
-            .text_align(CanvasTextAlign::Center)
-            .text_baseline(CanvasTextBaseline::Middle),
-        |painter, (index, row)| {
-            let radius = 37.6 + index as f32 * 16.0;
-            let angle = deg(175.0).0 - row.0.len() as f32 * 2.7 / radius;
-            painter
+    const FONT: &str = r#"11px "Foundation Preview 11""#;
+    let mut labels = Painter::new()
+        .font(FONT)
+        .fill_style_from_view(SvgPaint::CurrentColor)
+        .text_align(CanvasTextAlign::Center)
+        .text_baseline(CanvasTextBaseline::Middle);
+    for (index, row) in BROWSERS.iter().enumerate() {
+        let radius = 37.6 + index as f32 * 16.0;
+        let mut advance = 0.0;
+        // The reference starts each label five degrees along its ring.
+        for (start, glyph) in row.0.char_indices() {
+            let end = start + glyph.len_utf8();
+            let next = measure_text(FONT, &row.0[..end]).0;
+            let angle = deg(85.0).0 - (advance + next) / (2.0 * radius);
+            labels = labels
                 .save()
-                .translate(125.0 + radius * angle.sin(), 125.0 - radius * angle.cos())
-                .rotate(angle - std::f32::consts::PI)
-                .fill_text(row.0, 0.0, 0.0)
-                .restore()
-        },
-    );
+                .translate(125.0 + radius * angle.cos(), 125.0 + radius * angle.sin())
+                .rotate(angle - std::f32::consts::FRAC_PI_2)
+                .fill_text(&row.0[start..end], 0.0, 0.0)
+                .restore();
+            advance = next;
+        }
+    }
     canvas(labels)
         .absolute()
         .size(px(250.0))
         .z_index(2)
         .text_color(rgb(0xffffff))
+        .mix_blend_mode(BlendMode::Luminosity)
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
 }
