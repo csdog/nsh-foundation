@@ -716,10 +716,9 @@ struct ChartShape {
     bar: Option<BarSpec>,
     continuous_x: bool,
     horizontal: bool,
-    grid_ticks: Option<[f64; 3]>,
+    grid_ticks: Option<Reactive<Vec<f64>>>,
     touch_selection: Option<Signal<Option<AreaTouchSelection>>>,
     row_labels: bool,
-    axis_ticks: Option<Reactive<Option<Vec<f64>>>>,
     series_labels: &'static [&'static str],
     bounds: [f64; 2],
     indicator: ChartIndicator,
@@ -907,8 +906,9 @@ fn detailed_chart_rows(
                     } else {
                         lines.y(move || bar_grid_ticks(example, window().width.0 >= 768.0))
                     }
-                } else if let Some(ticks) = shape.grid_ticks {
-                    lines.y(ticks.to_vec())
+                } else if let Some(ticks) = &shape.grid_ticks {
+                    let ticks = ticks.clone();
+                    lines.y(move || ticks.get())
                 } else {
                     let max = shape.bounds[1];
                     lines.y(move || {
@@ -926,7 +926,6 @@ fn detailed_chart_rows(
                 plot_axis()
                     .placement(axis)
                     .format(axis_labels)
-                    .when_some(shape.axis_ticks, |axis, ticks| axis.tick_values(ticks))
                     .label_class(move || {
                         let class = if shape.horizontal {
                             "pr-4 text-xs text-muted-foreground"
@@ -1109,6 +1108,24 @@ fn trend_caption(gap: f32, line_height: f32) -> View {
         .child(trend_icon(true, 16.0))
 }
 
+fn centered_month_labels(rows: &[Values]) -> AnyElement {
+    // The outer months stay centered on their ticks even when part of
+    // the text extends past the plotted data.
+    plot_label()
+        .direction(LayoutDirection::Ltr)
+        .texts(
+            rows.iter()
+                .enumerate()
+                .map(|(index, (_, label, _))| {
+                    PlotText::new(*label, index as f64, 0.0)
+                        .align(PlotTextAlign::Center)
+                        .class("pt-[10.5px] text-xs text-muted-foreground")
+                })
+                .collect::<Vec<_>>(),
+        )
+        .into_element()
+}
+
 fn area_example(title: &'static str, example: AreaSpec) -> View {
     let single = matches!(
         example,
@@ -1207,26 +1224,10 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
         [0.0, 600.0]
     };
     let axes = example == AreaSpec::Axes;
-    let grid_ticks = axes.then_some([0.0, 300.0, 600.0]);
+    let grid_ticks = axes.then_some([0.0_f64, 300.0, 600.0]);
     let touch_selection = axes.then(|| signal(None));
     if !axes {
-        // Keep the first and last labels centered on their data points, even
-        // when half of their text extends beyond the plot.
-        marks.push(
-            plot_label()
-                .direction(LayoutDirection::Ltr)
-                .texts(
-                    rows.iter()
-                        .enumerate()
-                        .map(|(index, (_, label, _))| {
-                            PlotText::new(*label, index as f64, 0.0)
-                                .align(PlotTextAlign::Center)
-                                .class("pt-[10.5px] text-xs text-muted-foreground")
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .into_element(),
-        );
+        marks.push(centered_month_labels(&rows));
     }
     let insets = [
         if axes { 40.0 } else { 12.0 },
@@ -1242,10 +1243,9 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             bar: None,
             continuous_x: true,
             horizontal: false,
-            grid_ticks,
+            grid_ticks: grid_ticks.map(|ticks| Reactive::Static(ticks.to_vec())),
             touch_selection,
             row_labels: false,
-            axis_ticks: None,
             series_labels: &[],
             bounds,
             indicator: ChartIndicator::Line,
@@ -1789,7 +1789,6 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             grid_ticks: None,
             touch_selection: None,
             row_labels: !negative && example != BarSpec::CustomLabel,
-            axis_ticks: None,
             series_labels: &[],
             bounds,
             indicator: if negative {
@@ -2230,7 +2229,6 @@ fn date_range_chart(
                     grid_ticks: None,
                     touch_selection: Some(touched),
                     row_labels: false,
-                    axis_ticks: None,
                     series_labels: &AREA_SERIES_LABELS,
                     bounds: [0.0, max_value],
                     indicator: ChartIndicator::Dot,
@@ -2429,12 +2427,15 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
         curve,
         rows.iter().map(|row| row.2[0]),
     )];
-    if matches!(example, LineSpec::Dots | LineSpec::Label) {
+    if matches!(
+        example,
+        LineSpec::Dots | LineSpec::Label | LineSpec::CustomLabel
+    ) {
         marks.push(
             dot()
                 .value(RowAccessor::key("first"))
                 .r(DotRadius::from(px(4.0)))
-                .fill_color(|| series_color(0))
+                .fill_color(move || series_color(usize::from(browser_data)))
                 .into_element(),
         );
     }
@@ -2486,9 +2487,9 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
                     } else {
                         row.0.to_owned()
                     };
-                    PlotText::new(text, index as f64, row.2[0] + 14.0)
+                    PlotText::new(text, index as f64, row.2[0])
                         .align(PlotTextAlign::Center)
-                        .class("-translate-y-full text-xs text-foreground")
+                        .class("-mt-2 -translate-y-full text-xs text-foreground")
                 })
                 .collect::<Vec<_>>();
             marks.push(plot_label().texts(labels).into_element());
@@ -2501,13 +2502,32 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
         LineSpec::Label => [12.0, 20.0, 12.0, 30.0],
         _ => [12.0, 0.0, 12.0, 30.0],
     };
-    let axis_ticks = (!browser_data)
-        .then(|| Some((0..rows.len()).map(|index| index as f64).collect()).into_reactive());
+    if !browser_data {
+        marks.push(centered_month_labels(&rows));
+    }
+    let grid_ticks = match example {
+        LineSpec::Label => Some(
+            (|| {
+                if window().width.0 >= 768.0 {
+                    vec![0.0_f64, 80.0, 160.0, 240.0, 320.0]
+                } else {
+                    vec![0.0_f64, 160.0, 320.0]
+                }
+            })
+            .into_reactive(),
+        ),
+        LineSpec::CustomLabel => Some(Reactive::Static(vec![0.0, 70.0, 140.0, 210.0, 280.0])),
+        _ => None,
+    };
     cartesian_card(
         title,
         "January - June 2024",
         "Showing total visitors for the last 6 months",
-        0.0,
+        if example == LineSpec::Multiple {
+            1.0
+        } else {
+            0.0
+        },
         insets,
         detailed_chart(
             title,
@@ -2517,10 +2537,9 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
                 bar: None,
                 continuous_x: true,
                 horizontal: false,
-                grid_ticks: None,
+                grid_ticks,
                 touch_selection: None,
-                row_labels: !browser_data,
-                axis_ticks,
+                row_labels: false,
                 series_labels: &[],
                 bounds: [0.0, if browser_data { 280.0 } else { 320.0 }],
                 indicator: ChartIndicator::Dot,
