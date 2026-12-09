@@ -1,4 +1,4 @@
-"""Capture standalone Typeset previews and their rendered blocks."""
+"""Capture Typeset designer pages, standalone previews, and rendered blocks."""
 
 import argparse
 import asyncio
@@ -60,10 +60,11 @@ def save_capture(image, output, reference, scene=None, region=None):
 
 
 async def capture(browser, args, origin, scene, profile, spec):
-    width, expected_height = spec["preview"]["pixels"]
+    width, height = spec["page" if args.pages_only else "preview"]["pixels"]
+    if not args.pages_only:
+        height += 900
     device, theme = profile.split("-")
     touch = device == "phone"
-    height = expected_height + 900
     async with await browser.new_context(
         viewport={"width": width, "height": height},
         device_scale_factor=1, is_mobile=touch, has_touch=touch,
@@ -83,23 +84,48 @@ async def capture(browser, args, origin, scene, profile, spec):
         await context.route("**/*", local_only)
         page = await context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
-        query = urlencode({"item": scene, "display": "preview"})
+        params = {"item": scene}
+        if not args.pages_only:
+            params["display"] = "preview"
+        query = urlencode(params)
         response = await page.goto(f"{origin}/typeset?{query}", wait_until="domcontentloaded")
         assert response and response.ok, (scene, profile)
         preview = page.get_by_test_id("typeset-preview")
         await expect(preview).to_be_visible(timeout=25000)
-        await expect(preview.get_by_test_id("typeset-scene-controls")).to_have_count(0)
+        controls = preview.get_by_test_id("typeset-scene-controls")
+        if args.pages_only:
+            await expect(controls.get_by_role("button", name=scene.title(), exact=True)).to_have_attribute(
+                "aria-pressed", "true"
+            )
+        else:
+            await expect(controls).to_have_count(0)
+        dark = page.locator(".nsh-scheme-dark").first
         if theme == "dark":
-            dark = page.locator(".nsh-scheme-dark").first
             if not await dark.count():
                 await page.get_by_role("button", name="Theme", exact=True).click()
             await expect(dark).to_be_attached()
+        else:
+            await expect(dark).to_have_count(0)
         scroller = preview.get_by_test_id("typeset-preview-scroll")
         affected = scroller.locator('[data-testid^="typeset-block-"]')
         await expect(affected).to_have_count(len(spec["components"]))
         await page.evaluate("document.fonts.ready")
         await scroller.locator("img").evaluate_all("imgs => Promise.all(imgs.map(img => img.decode()))")
         await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+        with Image.open(BytesIO(await page.screenshot(animations="disabled"))) as png:
+            shot = png.convert("RGB")
+        if args.pages_only:
+            record = spec["page"]
+            path = record["file"]
+            expected = contained_path(args.reference, path)
+            if sha256(expected.read_bytes()).hexdigest() != record["sha256"]:
+                raise ValueError(f"Typeset designer page baseline hash mismatch: {expected}")
+            result = save_capture(shot, contained_path(args.output, path), expected)
+            assert list(result["reference"]) == record["pixels"], (path, result)
+            assert not errors and not denied, (scene, profile, errors, denied)
+            print(f"{scene}-{profile}: designer page", flush=True)
+            return result
 
         frame = await preview.bounding_box()
         assert frame, (scene, profile)
@@ -109,8 +135,6 @@ async def capture(browser, args, origin, scene, profile, spec):
         left, top, right, _ = pixel_bounds(frame)
         bottom = ceil(content_bottom)
         assert 0 <= left < right <= width and 0 <= top < bottom <= height, (scene, profile, frame)
-        with Image.open(BytesIO(await page.screenshot(animations="disabled"))) as png:
-            shot = png.convert("RGB")
         preview_image = shot.crop((left, top, right, bottom))
         path = spec["preview"]["file"]
         record = {
@@ -166,12 +190,13 @@ def main():
     parser.add_argument("--site", type=Path, required=True, help="Packaged NSH documentation site")
     parser.add_argument("--reference", type=Path, required=True, help="shadcn Typeset baseline directory")
     parser.add_argument("--output", type=Path, required=True, help="Directory for captures and report")
+    parser.add_argument("--pages-only", action="store_true", help="Capture complete designer pages")
     parser.add_argument("--chromium", default="/usr/bin/chromium", help="Chromium executable")
     args = parser.parse_args()
     args.reference = args.reference.resolve()
     args.output = args.output.resolve()
-    if args.output.is_relative_to(args.reference):
-        parser.error("--output must be outside the reference directory")
+    if args.output.is_relative_to(args.reference) or args.reference.is_relative_to(args.output):
+        parser.error("--output must be separate from --reference")
     with serve(args.site) as origin:
         asyncio.run(run(args, origin))
 

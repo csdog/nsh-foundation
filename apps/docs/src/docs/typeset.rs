@@ -759,6 +759,7 @@ fn sample_block(
     content_width: f32,
     article_left: f32,
     fixed_code_height: bool,
+    compact_content: bool,
 ) -> View {
     let tag = block["tag"].as_str().unwrap_or_default();
     let line_height = typography.size * typography.leading;
@@ -825,7 +826,7 @@ fn sample_block(
                         .when(offset.0 != 0.0, |quote| quote.translate_x(offset)),
                 )
         }
-        "math" => sample_math(block, typography, content_width),
+        "math" => sample_math(block, typography, content_width, compact_content),
         "figure" => {
             let caption = block["caption"].as_str().unwrap_or_default();
             let portrait = caption == "Space is material.";
@@ -860,7 +861,12 @@ fn sample_block(
     }
 }
 
-fn sample_math(block: &Value, typography: Typography, content_width: f32) -> View {
+fn sample_math(
+    block: &Value,
+    typography: Typography,
+    content_width: f32,
+    compact_content: bool,
+) -> View {
     // The bundled examples use Latin Modern Math, with coordinates in points at 15 px.
     let (symbol_width, height, tokens, label): (f32, f32, &[_], _) = match block["formula"].as_str()
     {
@@ -926,7 +932,8 @@ fn sample_math(block: &Value, typography: Typography, content_width: f32) -> Vie
     let mut painter = Painter::new()
         .scale(scale, scale)
         .fill_style_from_view(SvgPaint::CurrentColor);
-    if block["formula"] == "quadratic" {
+    let quadratic = block["formula"] == "quadratic";
+    if quadratic {
         painter = painter
             .fill_rect(29.0, 25.9, 104.0, 0.7)
             .stroke_style_from_view(SvgPaint::CurrentColor)
@@ -942,21 +949,39 @@ fn sample_math(block: &Value, typography: Typography, content_width: f32) -> Vie
             })
             .fill_text(symbol, x, y);
     }
-    view().w_full().min_w(px(0.0)).child(
-        scroll().horizontal().w_full().scrollbar(false).child(
-            view()
-                .w(px(content_width.max(width)))
-                .flex_shrink_0()
-                .items_center()
-                .child(
-                    canvas(painter)
-                        .w(px(width))
-                        .h(px(height * scale))
-                        .role(AccessibilityRole::Image)
-                        .label(label),
-                ),
-        ),
-    )
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .when(
+            cfg!(target_arch = "wasm32") && !compact_content,
+            // Keep the fractional advance of the 15px reference MathML box.
+            |formula| {
+                if quadratic {
+                    formula.min_h(px(css_layout_points(44.109_375 * scale)))
+                } else {
+                    formula.mb(px(css_layout_points(27.75 * scale) - height * scale))
+                }
+            },
+        )
+        .child(
+            scroll().horizontal().w_full().scrollbar(false).child(
+                view()
+                    .w(px(content_width.max(width)))
+                    .flex_shrink_0()
+                    .items_center()
+                    .child(
+                        canvas(painter)
+                            .w(px(width))
+                            .h(px(height * scale))
+                            .when(
+                                cfg!(target_arch = "wasm32") && !compact_content && !quadratic,
+                                |canvas| canvas.translate_y(px(-1.0)),
+                            )
+                            .role(AccessibilityRole::Image)
+                            .label(label),
+                    ),
+            ),
+        )
 }
 
 fn sample_table(
@@ -1565,6 +1590,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                             content_width,
                                             article_left,
                                             !chat,
+                                            compact_content,
                                         )
                                         .when(
                                             cfg!(target_arch = "wasm32") && text_offset != 0.0,
