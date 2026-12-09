@@ -4,6 +4,38 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[test]
+fn typeset_export_is_available_at_each_layout_width() {
+    for (width, pane_width) in [
+        (390.0, None),
+        (1200.0, None),
+        (1280.0, Some(352.0)),
+        (1536.0, Some(416.0)),
+    ] {
+        let mut config = EngineConfig::new(Root::of::<App>());
+        config.viewport = Size::new(px(width), px(900.0));
+        config.environment.reduce_motion = true;
+        let mut app = Headless::start_at_page(config, "https://foundation.test/typeset").unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:typeset-page").unwrap();
+        if let Some(pane_width) = pane_width {
+            app.wait_for("id:typeset-export-pane").unwrap();
+            let nodes = app.screen().layout_nodes();
+            let pane = nodes
+                .iter()
+                .find(|node| node.test_id.as_deref() == Some("typeset-export-pane"))
+                .unwrap();
+            assert_eq!(pane.bounds.size.width, px(pane_width));
+            assert_eq!(app.screen().count("role:button[Get Code]"), Ok(0));
+        } else {
+            assert_eq!(app.screen().count("id:typeset-export-pane"), Ok(0));
+            app.press("role:button[Get Code]").unwrap();
+            app.wait_for("role:dialog[Get Code] >> label:Framework")
+                .unwrap();
+        }
+    }
+}
+
+#[test]
 fn typeset_formulas_have_accessible_names_and_preserve_text_rhythm() {
     fn preview(scale: u32) -> Headless {
         let mut config = EngineConfig::new(Root::of::<App>());

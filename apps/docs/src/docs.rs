@@ -3701,8 +3701,10 @@ fn desktop_navigation() -> bool {
     window().width.0 >= 940.0
 }
 
-fn labeled_chart_header(page: DocsPage) -> bool {
-    matches!(page, DocsPage::Charts(_)) && window().width.0 >= 390.0 && !desktop_navigation()
+fn labeled_mobile_header(page: DocsPage) -> bool {
+    matches!(page, DocsPage::Charts(_) | DocsPage::Typeset)
+        && window().width.0 >= 390.0
+        && !desktop_navigation()
 }
 
 const DOCS_HEADER_HEIGHT: f32 = 58.0;
@@ -3731,7 +3733,7 @@ fn docs_header(
     use crate::examples::toggle_examples::icon;
 
     let open_create = move || navigate(DocsPage::Create);
-    let labeled = move || labeled_chart_header(page);
+    let labeled = move || labeled_mobile_header(page);
     view()
         .test_id("docs-header")
         .flex_row()
@@ -3848,7 +3850,7 @@ fn docs_header(
                         Button::new("New")
                             .icon_start(icon(PLUS_ICON, false))
                             .on_press(open_create)
-                    } else if labeled() {
+                    } else if labeled() && matches!(page, DocsPage::Charts(_)) {
                         components::button::button()
                             .accessibility_label("New")
                             .icon_start(icon("M6 2v8M2 6h8", false).size(px(12.0)))
@@ -3979,7 +3981,7 @@ fn mobile_navigation(
     navigate: impl Fn(DocsPage) + Copy + 'static,
     local_sections: impl Fn(Signal<bool>) -> Option<View> + 'static,
 ) -> AnyElement {
-    let labeled = move || labeled_chart_header(page);
+    let labeled = move || labeled_mobile_header(page);
     docs_menu("Menu", labeled, move |open| {
         view()
             .child(

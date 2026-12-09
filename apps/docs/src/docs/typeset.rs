@@ -88,6 +88,7 @@ const LEGACY_OPTIONS: [&[&str]; 7] = [
 ];
 const UI_FONT: &str = "Foundation Preview 11";
 const MONO_FONT: &str = "Foundation Preview 12";
+const EXPORT_PANE_BREAKPOINT: f32 = 1280.0;
 const MATH_FONT: &str = "15px 'Latin Modern Math'";
 const MATH_SCRIPT_FONT: &str = "10.5px 'Latin Modern Math'";
 const TYPESET_CSS: &str = include_str!("../../../../references/typeset/typeset.css");
@@ -402,7 +403,12 @@ fn rail_rule(before: f32, after: f32) -> View {
         .bg(control_border())
 }
 
-fn desktop_controls(settings: Settings, menu: Dialog, shuffle: impl Fn() + 'static) -> View {
+fn desktop_controls(
+    settings: Settings,
+    menu: Dialog,
+    get_code: Dialog,
+    shuffle: impl Fn() + 'static,
+) -> View {
     view()
         .style_with(dark_panel)
         .w(px(192.0))
@@ -445,7 +451,12 @@ fn desktop_controls(settings: Settings, menu: Dialog, shuffle: impl Fn() + 'stat
                 .mt(px(12.0))
                 .mb(px(-11.0))
                 .p_3()
-                .child(footer_button("Shuffle", 32.0, shuffle)),
+                .gap(px(6.0))
+                .child(footer_button("Shuffle", 32.0, shuffle))
+                .child(when(
+                    || window().width.0 < EXPORT_PANE_BREAKPOINT,
+                    move || footer_button("Get Code", 32.0, move || get_code.open.set(true)),
+                )),
         )
 }
 
@@ -1036,7 +1047,13 @@ fn sample_table(
 }
 
 fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
-    code_surface(value, face, 14.0, 22.75, [12.0, 12.0])
+    let value = value.into();
+    let line_height = 22.75;
+    let lines = value.split('\n').count() as f32;
+    let advance = lines * css_layout_points(line_height);
+    let painted = (lines * line_height).ceil();
+    code_surface(value, face, 14.0, line_height, [12.0, 12.0])
+        .mb(px(advance - painted))
         .bg(AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x1b1b1b)))
         .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
 }
@@ -1103,7 +1120,7 @@ fn font_slug(face: &str) -> String {
 
 fn font_setup(settings: Settings, next: bool) -> (String, String) {
     let mut faces = Vec::new();
-    for index in [2, 3, 1] {
+    for index in [2, 1, 3] {
         let face = selected_font(settings, index);
         if !faces.contains(&face) {
             faces.push(face);
@@ -1120,7 +1137,15 @@ fn font_setup(settings: Settings, next: bool) -> (String, String) {
         let mut classes = Vec::new();
         for face in faces {
             let slug = font_slug(&face);
-            let binding = slug.replace('-', "_");
+            let mut words = slug.split('-');
+            let mut binding = words.next().unwrap_or_default().to_owned();
+            for word in words {
+                let mut letters = word.chars();
+                if let Some(letter) = letters.next() {
+                    binding.extend(letter.to_uppercase());
+                    binding.push_str(letters.as_str());
+                }
+            }
             snippet.push_str(&format!(
                 "\nconst {binding} = {}({{\n  subsets: [\"latin\"],\n  variable: \"--font-{slug}\",\n}})\n",
                 face.replace(' ', "_"),
@@ -1221,14 +1246,17 @@ fn export_step(label: &'static str) -> Text {
         .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
 }
 
-fn export_prose(before: &'static str, code: &'static str, after: &'static str) -> Text {
-    text("")
-        .text_sm()
-        .line_height(px(22.75))
-        .text_color(|| theme().muted_foreground)
-        .child(text(before))
-        .child(text(code).font_family(MONO_FONT))
-        .child(text(after))
+fn export_prose(before: &'static str, code: &'static str, after: &'static str) -> View {
+    text_block(
+        text("")
+            .text_sm()
+            .line_height(px(22.75))
+            .text_color(|| theme().muted_foreground)
+            .child(text(before))
+            .child(text(code).font_family(MONO_FONT))
+            .child(text(after)),
+        22.75,
+    )
 }
 
 fn export_body(
@@ -1632,7 +1660,7 @@ pub(super) fn page() -> View {
             let controls = if mobile {
                 mobile_controls(settings, get_code, shuffle)
             } else {
-                desktop_controls(settings, menu, shuffle)
+                desktop_controls(settings, menu, get_code, shuffle)
             };
             let content = preview(scene, settings, mobile, false);
             let layout = view()
@@ -1645,39 +1673,52 @@ pub(super) fn page() -> View {
             if mobile {
                 layout.child(content).child(controls)
             } else {
-                layout.flex_row().child(controls).child(content).child(
-                    view()
-                        .w(px(352.0))
-                        .flex_shrink_0()
-                        .gap_3()
-                        .self_start()
-                        .child(
-                            view()
-                                .w_full()
-                                .h(|| px((window().height.0 - 120.0).clamp(0.0, 744.0)))
-                                // The export pane outline does not add to the content inset.
-                                .style_with(|style| {
-                                    frame_style(style)
-                                        .border(px(0.0))
-                                        .ring_inset()
-                                        .ring(px(1.0))
-                                        .ring_color(|| theme().border)
+                layout.flex_row().child(controls).child(content).child(when(
+                    || window().width.0 >= EXPORT_PANE_BREAKPOINT,
+                    move || {
+                        view()
+                            .test_id("typeset-export-pane")
+                            .w(|| {
+                                px(if window().width.0 >= 1536.0 {
+                                    416.0
+                                } else {
+                                    352.0
                                 })
-                                .overflow_hidden()
-                                .child(
-                                    scroll()
-                                        .flex_1()
-                                        .child(export_body(settings, scene, prompt, framework)),
-                                ),
-                        )
-                        .child(
-                            Button::new("Read the docs")
-                                .variant(ButtonVariant::Link)
-                                .size(ButtonSize::Small)
-                                .href("https://ui.shadcn.com/docs/typeset")
-                                .self_start(),
-                        ),
-                )
+                            })
+                            .flex_shrink_0()
+                            .gap_3()
+                            .self_start()
+                            .child(
+                                view()
+                                    .w_full()
+                                    .h(|| px((window().height.0 - 256.0).max(0.0)))
+                                    // The export pane outline does not add to the content inset.
+                                    .style_with(|style| {
+                                        frame_style(style)
+                                            .border(px(0.0))
+                                            .ring_inset()
+                                            .ring(px(1.0))
+                                            .ring_color(|| theme().border)
+                                    })
+                                    .overflow_hidden()
+                                    .child(
+                                        scroll()
+                                            .flex_1()
+                                            .child(export_body(settings, scene, prompt, framework)),
+                                    ),
+                            )
+                            .child(
+                                Button::new("Read the docs")
+                                    .variant(ButtonVariant::Link)
+                                    .size(ButtonSize::Small)
+                                    .style_with(|button| {
+                                        button.px(px(10.0)).text_color(|| theme().muted_foreground)
+                                    })
+                                    .href("https://ui.shadcn.com/docs/typeset")
+                                    .self_start(),
+                            )
+                    },
+                ))
             }
         }))
         .child(
