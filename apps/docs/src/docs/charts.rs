@@ -890,7 +890,7 @@ fn detailed_chart_rows(
             )
         }))
         .when(
-            !shape.horizontal || shape.bar == Some(BarSpec::CustomLabel),
+            !interactive_range && (!shape.horizontal || shape.bar == Some(BarSpec::CustomLabel)),
             |plot| {
                 let lines = grid()
                     .stroke_width(px(1.0))
@@ -906,7 +906,7 @@ fn detailed_chart_rows(
                 } else {
                     let max = shape.bounds[1];
                     lines.y(move || {
-                        if interactive_range || window().width.0 >= 768.0 {
+                        if window().width.0 >= 768.0 {
                             vec![0.0, max * 0.25, max * 0.5, max * 0.75, max]
                         } else {
                             vec![0.0, max * 0.25, max * 0.5, max]
@@ -2040,7 +2040,7 @@ fn date_range_chart(
                 .collect::<Vec<_>>(),
         )
     });
-    let plot_width = signal(0.0_f32);
+    let plot_size = signal(size(px(0.0), px(0.0)));
     let date_widths = signal(Vec::new());
     let touched = signal(None);
     let max_value = 1200.0;
@@ -2078,7 +2078,8 @@ fn date_range_chart(
     view()
         .relative()
         .size_full()
-        .on_layout(move |bounds: &Bounds<Points>| plot_width.set(bounds.size.width.0))
+        .on_layout(move |bounds: &Bounds<Points>| plot_size.set(bounds.size))
+        .child(area_range_grid(plot_size))
         .child(area_touch_plot(
             detailed_chart_rows(
                 "Area Chart - Interactive",
@@ -2113,10 +2114,32 @@ fn date_range_chart(
                 .pointer_events(PointerEvents::None)
                 .children(area_range_labels(
                     &rows.get(),
-                    plot_width.get(),
+                    plot_size.get().width.0,
                     &date_widths.get(),
                 ))
         }))
+}
+
+fn area_range_grid(plot_size: Signal<Size<Points>>) -> CanvasView {
+    // Use the exact scale positions, including half-pixel rows. Leave a
+    // pixel around the plot so the stroke can straddle its top and bottom.
+    canvas(move || {
+        let size = plot_size.get();
+        let mut painter = Painter::new()
+            .stroke_style_from_view(SvgPaint::CurrentColor)
+            .line_width(1.0)
+            .begin_path();
+        for index in 0..=4 {
+            let y = 1.0 + size.height.0 * index as f32 / 4.0;
+            painter = painter.move_to(1.0, y).line_to(size.width.0 + 1.0, y);
+        }
+        painter.stroke()
+    })
+    .absolute()
+    .inset(px(-1.0))
+    .text_color(AdaptiveColor::new(rgb(0xf2f2f2), rgb(0x232323)))
+    .pointer_events(PointerEvents::None)
+    .accessibility_elements_hidden(true)
 }
 
 fn area_range_date(index: usize) -> String {
@@ -2169,16 +2192,19 @@ fn area_range_labels(rows: &ChartRows, width: f32, date_widths: &[f32]) -> Vec<T
         let half = date_width / 2.0;
         let center = (step * index as f32).min(right - half);
         if center - half >= -AREA_RANGE_INSET && center + half <= end {
+            let left = center - half;
             ticks.push(
                 text(label.clone())
                     .absolute()
-                    .left(px(center - half))
+                    .left(px(left.round()))
                     .top(percentage(1.0))
                     .mt(px(11.0))
                     .w(px(2.0 * half + 1.0))
+                    .translate_x(px(left - left.round()))
+                    .translate_y(px(-0.5))
                     .whitespace_nowrap()
                     .text_xs()
-                    .text_color(|| theme().muted_foreground),
+                    .text_color(rgb(0x666666)),
             );
             end = center - half - 32.0;
         }
