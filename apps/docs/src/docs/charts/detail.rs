@@ -351,13 +351,22 @@ fn detail_heading(title: &'static str, description: &'static str) -> View {
                     .role(AccessibilityRole::Header)
                     .text_base()
                     .line_height(px(16.0))
-                    .font_weight(FontWeight::SEMIBOLD),
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+                    .style_when(
+                        || window().width.0 < 768.0,
+                        |style| style.translate_y(px(-1.0)),
+                    ),
             )
             .child(
                 text(description)
                     .text_sm()
                     .line_height(px(20.0))
-                    .text_color(|| theme().muted_foreground),
+                    .text_color(|| theme().muted_foreground)
+                    .style_when(
+                        || window().width.0 >= 768.0,
+                        |style| style.translate_y(px(1.0)),
+                    ),
             ),
     )
 }
@@ -369,7 +378,13 @@ fn detail_card(body: impl IntoElement) -> View {
             view().font_family("Foundation Preview 11").child(body),
         ))
         .surface()
-        .rounded(px(16.0))
+        .style_with(|style| {
+            style
+                .rounded(px(14.0))
+                .shadow_none()
+                .ring_inset()
+                .ring_color(theme().border)
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -536,7 +551,14 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                         .get(value as usize)
                         .map_or_else(SharedString::default, |row| row.0.into())
                 }))
-                .label_class("pt-3 text-xs text-muted-foreground"),
+                .label_class(|| {
+                    let class = if window().width.0 >= 768.0 {
+                        "pt-[14px] text-xs text-muted-foreground"
+                    } else {
+                        "pt-[13px] text-xs text-muted-foreground"
+                    };
+                    Some(class.into())
+                }),
         )
         .child(
             bar()
