@@ -88,6 +88,8 @@ const LEGACY_OPTIONS: [&[&str]; 7] = [
 ];
 const UI_FONT: &str = "Foundation Preview 11";
 const MONO_FONT: &str = "Foundation Preview 12";
+const MATH_FONT: &str = "15px 'Latin Modern Math'";
+const MATH_SCRIPT_FONT: &str = "10.5px 'Latin Modern Math'";
 const TYPESET_CSS: &str = include_str!("../../../../references/typeset/typeset.css");
 const CHAT_QUESTION: &str =
     "My Next.js dev server takes forever to start. How do I figure out what's actually slow?";
@@ -505,6 +507,11 @@ fn inline_with_prefix(runs: &'static Value, typography: Typography, prefix: Opti
         .child(prefix);
     let mut space = true;
     for run in runs.as_array().into_iter().flatten() {
+        if run[0] == "math" && run[1] == "euler-identity" {
+            line = line.child(inline_euler_identity(typography.size));
+            space = false;
+            continue;
+        }
         let mut content = String::new();
         for ch in run[1].as_str().unwrap_or_default().chars() {
             if ch.is_ascii_whitespace() {
@@ -536,6 +543,28 @@ fn inline_with_prefix(runs: &'static Value, typography: Typography, prefix: Opti
         line = line.child(span);
     }
     line
+}
+
+fn inline_euler_identity(size: f32) -> CanvasView {
+    let scale = size / 15.0;
+    let painter = Painter::new()
+        .scale(scale, scale)
+        .fill_style_from_view(SvgPaint::CurrentColor)
+        .font(MATH_SCRIPT_FONT)
+        .fill_text("𝑖𝜋", 7.0, 8.0)
+        .font(MATH_FONT)
+        .fill_text("𝑒", 0.0, 13.4)
+        .fill_text("+", 20.8, 13.4)
+        .fill_text("1", 35.8, 13.4)
+        .fill_text("=", 47.5, 13.4)
+        .fill_text("0", 63.3, 13.4);
+    canvas(painter)
+        .w(px(70.8 * scale))
+        .h(px(15.5 * scale))
+        // Canvas attaches by its bottom edge, but the formula's baseline is above it.
+        .translate_y(px(2.1 * scale))
+        .role(AccessibilityRole::Image)
+        .label("e to the power of i pi plus one equals zero")
 }
 
 // The native text box encloses the last line at a whole point. Keep that
@@ -818,9 +847,9 @@ fn sample_math(block: &Value, typography: Typography, content_width: f32) -> Vie
     for &(symbol, x, y, size) in tokens {
         painter = painter
             .font(if size == 15 {
-                "15px 'Latin Modern Math'"
+                MATH_FONT
             } else {
-                "10.5px 'Latin Modern Math'"
+                MATH_SCRIPT_FONT
             })
             .fill_text(symbol, x, y);
     }

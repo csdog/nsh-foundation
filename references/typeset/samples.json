@@ -37,7 +37,7 @@
     {"tag": "pre","plain": "const { messages } = useChat({\n  onFinish: ({ message }) => saveToHistory(message),\n  onError: error => console.error(error),\n});"},
     {"tag": "hr","runs": []},
     {"tag": "h2","runs": [["text","Math"]]},
-    {"tag": "p","runs": [["text","Display math sits in the flow rhythm and scrolls when it runs long. Inline math like "],["text","e"],["text","i"],["text","π"],["text","+"],["text","1"],["text","="],["text","0"],["text"," rides the line without stretching it."]]},
+    {"tag": "p","runs": [["text","Display math sits in the flow rhythm and scrolls when it runs long. Inline math like "],["math","euler-identity"],["text"," rides the line without stretching it."]]},
     {"tag": "h3","runs": [["text","Display"]]},
     {"tag": "p","runs": [["text","The quadratic formula, as a block:"]]},
     {"tag": "math","formula": "quadratic"},
