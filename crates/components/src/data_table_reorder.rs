@@ -214,7 +214,13 @@ impl RowHandle {
     }
 
     pub(super) fn handle(&self) -> View {
-        let RowHandle { reorder, id, .. } = *self;
+        let RowHandle {
+            reorder,
+            id,
+            returning,
+            ..
+        } = *self;
+        let touch_layout = !is_desktop();
         let can_move = move || {
             reorder.height > 0.0 && reorder.unsorted.get() && reorder.visible.with(Vec::len) > 1
         };
@@ -232,7 +238,16 @@ impl RowHandle {
                 .filter_map(|key| Keystroke::parse(key, os()).ok()),
         );
         view()
-            .size(px(28.0))
+            .w(px(28.0))
+            .h(move || {
+                // Reserve the row's bottom border when expanding the target.
+                let height = if touch_layout && returning.get() {
+                    (reorder.height - 1.0).max(28.0)
+                } else {
+                    28.0
+                };
+                px(height)
+            })
             .rounded(px(6.0))
             .items_center()
             .justify_center()
