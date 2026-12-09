@@ -250,7 +250,7 @@ fn dark_panel(style: StyleRefinement) -> StyleRefinement {
         .bg(control_background())
         .text_color(rgb(0xf5f5f5))
         .rounded(px(18.0))
-        .p_3()
+        .p(px(11.0))
 }
 
 fn control_background() -> AdaptiveColor {
@@ -258,7 +258,16 @@ fn control_background() -> AdaptiveColor {
 }
 
 fn control_border() -> AdaptiveColor {
-    AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c))
+    AdaptiveColor::new(rgb(0x424242), rgb(0x2c2c2c))
+}
+
+const CONTROL_FOOTER_BACKGROUND: AdaptiveColor = AdaptiveColor::rgb(0x292929, 0x1d1d1d);
+
+fn control_footer(style: StyleRefinement) -> StyleRefinement {
+    style
+        .border_t(px(1.0))
+        .border_color(AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x343434)))
+        .bg(CONTROL_FOOTER_BACKGROUND)
 }
 
 fn frame_style(style: StyleRefinement) -> StyleRefinement {
@@ -292,22 +301,21 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
         .into_element(),
     };
     let surface = view()
-        .h(px(if mobile { 62.0 } else { 52.0 }))
+        .h(px(if mobile { 62.0 } else { 54.0 }))
         .w_full()
-        .px(px(if mobile { 12.0 } else { 10.0 }))
+        .px(px(if mobile { 11.0 } else { 10.0 }))
         .flex_row()
         .items_center()
         .gap_1()
         .rounded(px(if mobile { 15.0 } else { 12.0 }))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0x373737), rgb(0x1f1f1f)))
+        .border_color(control_border())
         .bg(control_background())
         .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
         .child(
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .gap_1()
                 .child(text(label).text_xs().text_color(rgb(0xa1a1a1)))
                 .child(
                     text(move || {
@@ -351,26 +359,42 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
     .value(settings[index])
 }
 
-fn panel_button(label: &'static str, height: f32, action: impl Fn() + 'static) -> View {
+fn panel_button(
+    label: &'static str,
+    height: f32,
+    background: AdaptiveColor,
+    border: AdaptiveColor,
+    action: impl Fn() + 'static,
+) -> View {
     Button::new(label)
         .variant(ButtonVariant::Outline)
         .style_with(move |button| {
             button
                 .w_full()
                 .h(px(height))
-                .bg(control_background())
-                .border_color(control_border())
+                .bg(background)
+                .border_color(border)
                 .text_color(rgb(0xf5f5f5))
                 .rounded(px(10.0))
         })
         .on_press(action)
 }
 
+fn footer_button(label: &'static str, height: f32, action: impl Fn() + 'static) -> View {
+    panel_button(
+        label,
+        height,
+        CONTROL_FOOTER_BACKGROUND,
+        AdaptiveColor::new(rgb(0x494949), rgb(0x3f3f3f)),
+        action,
+    )
+}
+
 fn rail_rule(before: f32, after: f32) -> View {
     view()
         .h(px(1.0))
         .flex_shrink_0()
-        .mx(px(-12.0))
+        .mx(px(-11.0))
         .mt(px(before))
         .mb(px(after))
         .bg(control_border())
@@ -381,32 +405,46 @@ fn desktop_controls(settings: Settings, menu: Dialog, shuffle: impl Fn() + 'stat
         .style_with(dark_panel)
         .w(px(192.0))
         .self_start()
+        .overflow_hidden()
         .child(
-            panel_button("Menu", 36.0, move || menu.open.set(true))
-                .justify_between()
-                .px(px(10.0))
-                .child(
-                    view()
-                        .accessibility_elements_hidden(true)
-                        .child(icon("M2 5h12M2 11h12", false)),
-                ),
+            panel_button(
+                "Menu",
+                38.0,
+                control_background(),
+                control_border(),
+                move || menu.open.set(true),
+            )
+            .justify_between()
+            .px(px(10.0))
+            .child(
+                view()
+                    .accessibility_elements_hidden(true)
+                    .child(icon("M2 5h12M2 11h12", false)),
+            ),
         )
-        .child(rail_rule(12.0, 13.0))
+        .child(rail_rule(11.0, 12.0))
         .child(picker(0, settings, false))
-        .child(rail_rule(14.0, 15.0))
+        .child(rail_rule(14.0, 13.0))
         .child(
             view()
-                .gap(px(13.0))
+                .gap(px(11.0))
                 .children((1..4).map(move |index| picker(index, settings, false))),
         )
-        .child(rail_rule(14.0, 15.0))
+        .child(rail_rule(14.0, 13.0))
         .child(
             view()
-                .gap(px(13.0))
+                .gap(px(11.0))
                 .children((4..7).map(move |index| picker(index, settings, false))),
         )
-        .child(rail_rule(12.0, 13.0))
-        .child(panel_button("Shuffle", 32.0, shuffle))
+        .child(
+            view()
+                .style_with(control_footer)
+                .mx(px(-11.0))
+                .mt(px(12.0))
+                .mb(px(-11.0))
+                .p_3()
+                .child(footer_button("Shuffle", 32.0, shuffle)),
+        )
 }
 
 fn mobile_controls(settings: Settings, get_code: Dialog, shuffle: impl Fn() + 'static) -> View {
@@ -447,20 +485,11 @@ fn mobile_controls(settings: Settings, get_code: Dialog, shuffle: impl Fn() + 's
                 .flex_row()
                 .flex_1()
                 .gap_2()
-                .border_t(px(1.0))
-                .border_color(control_border())
-                .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
-                .p(px(12.0))
-                .child(
-                    panel_button("Get Code", 40.0, move || get_code.open.set(true))
-                        .bg(rgb(0x000000).opacity(0.0))
-                        .flex_1(),
-                )
-                .child(
-                    panel_button("Shuffle", 40.0, shuffle)
-                        .bg(rgb(0x000000).opacity(0.0))
-                        .flex_1(),
-                ),
+                .style_with(control_footer)
+                .px(px(11.0))
+                .py(px(12.0))
+                .child(footer_button("Get Code", 40.0, move || get_code.open.set(true)).flex_1())
+                .child(footer_button("Shuffle", 40.0, shuffle).flex_1()),
         )
 }
 
@@ -1171,6 +1200,10 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         .rounded(px(22.0))
                                         .bg(|| theme().muted)
                                         .test_id("typeset-chat-question")
+                                        .when(
+                                            cfg!(target_arch = "wasm32") && compact_content,
+                                            |question| question.translate_y(px(1.0)),
+                                        )
                                         .child(
                                             text(CHAT_QUESTION)
                                                 .font_family(UI_FONT)
