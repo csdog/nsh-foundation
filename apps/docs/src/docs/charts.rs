@@ -1726,14 +1726,19 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                 })
                                 .collect();
                             // The reference chart reserves 30 of its 250px for the axis.
-                            ChartContainer::new(plot_name, series, rows)
+                            let plot = ChartContainer::new(plot_name, series, rows)
                                 .kind(kind)
                                 .active_series(move || Some(selected.get()))
                                 .height(220.0)
                                 .grid()
                                 .axis(18)
                                 .plot_options(daily_plot_options(bar_chart))
-                                .tooltip(ChartIndicator::Dot)
+                                .tooltip(ChartIndicator::Dot);
+                            if kind == ChartKind::Line {
+                                plot.monotone_line()
+                            } else {
+                                plot
+                            }
                         }),
                 ),
         ))

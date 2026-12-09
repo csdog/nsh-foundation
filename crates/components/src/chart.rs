@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use nsh_base::{
     plot::{
-        BandScale, BarCornerRadii, PlotAccessibilityValue, Scale, TickFormat, TooltipPlacement,
-        area, bar, grid, line, plot, plot_axis,
+        BandScale, BarCornerRadii, Curve, PlotAccessibilityValue, Scale, TickFormat,
+        TooltipPlacement, area, bar, grid, line, plot, plot_axis,
     },
     theme,
 };
@@ -79,6 +79,7 @@ pub struct ChartContainer {
     tooltip: Option<ChartIndicator>,
     legend: bool,
     rtl: bool,
+    monotone_line: bool,
     plot_options: ChartPlotOptions,
 }
 
@@ -107,6 +108,7 @@ impl ChartContainer {
             tooltip: None,
             legend: false,
             rtl: false,
+            monotone_line: false,
             plot_options: ChartPlotOptions::default(),
         }
     }
@@ -152,6 +154,12 @@ impl ChartContainer {
         self
     }
 
+    /// Draw line charts with monotone cubic interpolation between the data points.
+    pub fn monotone_line(mut self) -> Self {
+        self.monotone_line = true;
+        self
+    }
+
     /// Selects a single series. None shows all configured series.
     pub fn active_series(mut self, index: impl IntoReactive<Option<usize>>) -> Self {
         self.active_series = index.into_reactive();
@@ -190,12 +198,25 @@ impl ChartContainer {
             Reactive::Static(band)
         });
         let rtl = self.rtl;
+        let monotone_line = self.kind == ChartKind::Line && self.monotone_line;
+        let row_count = rows.len();
 
         let hover_row = rows.clone();
         let accessible = self.config.0.clone();
         let mut plot = plot()
             .data(data)
             .x_scale(move || {
+                if monotone_line {
+                    let domain = if row_count > 1 {
+                        [0.0, (row_count - 1) as f64]
+                    } else {
+                        [-0.5, 0.5]
+                    };
+                    return Scale::Linear {
+                        domain: Some(domain),
+                        reverse: rtl,
+                    };
+                }
                 let mut band = band.get();
                 band.reverse = rtl;
                 Scale::Band(band)
@@ -247,6 +268,7 @@ impl ChartContainer {
 
         let marks = self.config.0.clone();
         let kind = self.kind;
+        let mark_rows = rows.clone();
         let radius = BarCornerRadii::all(
             self.plot_options
                 .bar_radius
@@ -259,7 +281,7 @@ impl ChartContainer {
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| selection.is_none_or(|index| index == *i))
-                .map(|(_, series)| {
+                .map(|(index, series)| {
                     let value = RowAccessor::key(series.key);
                     let color = series.color.clone();
                     match kind {
@@ -272,6 +294,20 @@ impl ChartContainer {
                             .y(value)
                             .stroke_color(color)
                             .stroke_width(px(2.0))
+                            .when_some(
+                                monotone_line
+                                    .then(|| monotone_samples(&mark_rows, index))
+                                    .flatten(),
+                                |line, samples| {
+                                    // Sampled mark rows are for painting only. Pointer and keyboard
+                                    // navigation keep using the plot's original rows.
+                                    line.data(samples)
+                                        .x(RowAccessor::key("x"))
+                                        .y(RowAccessor::key("value"))
+                                        .curve(Curve::Linear)
+                                        .hover_dot_class("hidden")
+                                },
+                            )
                             .into_element(),
                         ChartKind::Area => area()
                             .y1(value)
@@ -343,6 +379,116 @@ impl ChartContainer {
                     .child(plot),
             )
             .child(legend)
+    }
+}
+
+fn monotone_samples(rows: &[ChartRow], series: usize) -> Option<Rows> {
+    let knots: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let value = *row.values.get(series)?;
+            value.is_finite().then_some((index as f64, value))
+        })
+        .collect();
+    if knots.len() < 3 {
+        return None;
+    }
+    let slopes: Vec<_> = knots
+        .windows(2)
+        .map(|knot| (knot[1].1 - knot[0].1) / (knot[1].0 - knot[0].0))
+        .collect();
+    if slopes.iter().any(|slope| !slope.is_finite()) {
+        return None;
+    }
+    let mut tangents = vec![0.0; knots.len()];
+    for (index, knot) in knots.windows(3).enumerate() {
+        let [left, right] = [slopes[index], slopes[index + 1]];
+        if (left > 0.0 && right > 0.0) || (left < 0.0 && right < 0.0) {
+            let left_span = knot[1].0 - knot[0].0;
+            let right_span = knot[2].0 - knot[1].0;
+            let total = left_span + right_span;
+            let weighted = left * (right_span / total) + right * (left_span / total);
+            tangents[index + 1] =
+                left.signum() * (2.0 * left.abs().min(right.abs())).min(weighted.abs());
+        }
+    }
+    let last = knots.len() - 1;
+    tangents[0] = (3.0 * slopes[0] - tangents[1]) / 2.0;
+    tangents[last] = (3.0 * slopes[last - 1] - tangents[last - 1]) / 2.0;
+    if tangents.iter().any(|tangent| !tangent.is_finite()) {
+        return None;
+    }
+
+    const STEPS: usize = 12;
+    let mut xs = Vec::with_capacity(last * STEPS + 1);
+    let mut ys = Vec::with_capacity(xs.capacity());
+    for (segments, tangents) in knots.windows(2).zip(tangents.windows(2)) {
+        let [(x0, y0), (x1, y1)] = [segments[0], segments[1]];
+        let span = x1 - x0;
+        let c0 = y0 + span / 3.0 * tangents[0];
+        let c1 = y1 - span / 3.0 * tangents[1];
+        if !c0.is_finite() || !c1.is_finite() {
+            return None;
+        }
+        for step in 0..STEPS {
+            let t = step as f64 / STEPS as f64;
+            let s = 1.0 - t;
+            let y =
+                s * s * s * y0 + (3.0 * s * s * t) * c0 + (3.0 * s * t * t) * c1 + t * t * t * y1;
+            xs.push(x0 + span * t);
+            ys.push(y.clamp(y0.min(y1), y0.max(y1)));
+        }
+    }
+    xs.push(knots[last].0);
+    ys.push(knots[last].1);
+    Some(Rows::from_columns(
+        xs.len(),
+        [("x".into(), xs), ("value".into(), ys)],
+    ))
+}
+
+#[cfg(test)]
+mod interpolation_tests {
+    use super::*;
+
+    #[test]
+    fn monotone_samples_keep_original_points_and_do_not_overshoot() {
+        let rows: Vec<_> = [1.0, 8.0, 8.0, f64::NAN, 3.0, 6.0]
+            .into_iter()
+            .map(|value| ChartRow::new("", [value]))
+            .collect();
+        let samples = monotone_samples(&rows, 0).expect("enough finite points");
+        let xs = samples.column("x").expect("x positions");
+        let ys = samples.column("value").expect("interpolated values");
+        assert_eq!(xs.len(), ys.len());
+
+        let knots = [(0.0, 1.0), (1.0, 8.0), (2.0, 8.0), (4.0, 3.0), (5.0, 6.0)];
+        for (x, y) in knots {
+            let index = xs
+                .iter()
+                .position(|position| *position == x)
+                .expect("original point");
+            assert_eq!(ys[index], y);
+        }
+        for segment in knots.windows(2) {
+            let [(x0, y0), (x1, y1)] = [segment[0], segment[1]];
+            let values: Vec<_> = xs
+                .iter()
+                .copied()
+                .zip(ys.iter().copied())
+                .filter_map(|(x, y)| (x0 <= x && x <= x1).then_some(y))
+                .collect();
+            assert!(values.windows(2).all(|pair| {
+                if y0 < y1 {
+                    pair[0] <= pair[1]
+                } else {
+                    pair[0] + f64::EPSILON * 8.0 >= pair[1]
+                }
+            }));
+        }
+        assert!(monotone_samples(&rows[..2], 0).is_none());
+        assert!(monotone_samples(&rows, 1).is_none());
     }
 }
 
