@@ -731,9 +731,21 @@ fn sample_block(
         "pre" => {
             let size = typography.size * 0.875;
             let code = block["plain"].as_str().unwrap_or_default();
-            let height = (code.split('\n').count() as f32 + 1.0) * size * 1.5;
-            code_surface(code, typography.mono, size, size * 1.5, [size, size * 0.75])
+            let lines = code.split('\n').count() as f32;
+            let leading = size * 1.5;
+            let inset = size * 0.75;
+            let height = (lines + 1.0) * leading;
+            code_surface(code, typography.mono, size, leading, [size, inset])
                 .when(fixed_code_height, |surface| surface.h(px(height)))
+                .when(
+                    cfg!(target_arch = "wasm32") && fixed_code_height,
+                    |surface| {
+                        // Chromium lays out line height and each inset in 1/64 CSS pixels.
+                        let css_pixels = |points: f32| (points * 64.0).floor() / 64.0;
+                        let advance = lines * css_pixels(leading) + 2.0 * css_pixels(inset);
+                        surface.mb(px(advance - height))
+                    },
+                )
                 .when(!fixed_code_height, |surface| {
                     surface.mb(px(height - height.ceil()))
                 })
@@ -1410,12 +1422,11 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                     let text_offset = match (standalone, compact_content, tag) {
                                         (false, true, "h2" | "h3") => 1.0,
                                         (true, true, "pre") if !chat => -1.0,
-                                        (
-                                            true,
-                                            true,
-                                            "h1" | "p" | "ul" | "ol" | "blockquote" | "table"
-                                            | "math",
-                                        )
+                                        (true, true, "table") if chat => -1.0,
+                                        (true, true, "math") if block["formula"] != "quadratic" => {
+                                            -1.0
+                                        }
+                                        (true, true, "h1" | "p" | "ul" | "ol" | "blockquote")
                                         | (_, false, "p" | "h2" | "ul" | "ol")
                                         | (true, false, "blockquote") => -1.0,
                                         _ => 0.0,
