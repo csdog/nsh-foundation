@@ -411,12 +411,24 @@ fn header(
         .child(
             view()
                 .h(|| px(if narrow() { 56.0 } else { 64.0 }))
-                .px(|| px(if narrow() { 16.0 } else { 24.0 }))
+                .px(|| px(if window().width.0 < 360.0 { 16.0 } else { 24.0 }))
                 .flex_row()
                 .items_center()
                 .justify_between()
                 .child(when(narrow, move || {
-                    button("Menu", ButtonVariant::Ghost)
+                    empty_button()
+                        .accessibility_label("Menu")
+                        .variant(ButtonVariant::Ghost)
+                        .icon_start(toolbar_icon("M1.5 8h21M1.5 16h21"))
+                        .child(
+                            text("Menu")
+                                .font_family(GEIST)
+                                .text_size(px(18.0))
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .style_with(|style| {
+                            style.h(px(36.0)).px(px(0.0)).border(px(0.0)).gap(px(8.0))
+                        })
                         .on_press(move || menu.update(|open| *open = !*open))
                         .accessibility_state(move || AccessibilityState {
                             expanded: Some(menu.get()),
@@ -440,22 +452,28 @@ fn header(
                             .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
                     },
                 ))
-                .child(
-                    view()
-                        .flex_row()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            button("GitHub", ButtonVariant::Ghost)
-                                .href("https://github.com/csdog/nsh-foundation"),
-                        )
-                        .child(
-                            button("◐", ButtonVariant::Ghost)
-                                .accessibility_label("Theme")
-                                .on_press(toggle_theme),
-                        )
-                        .child(button("+ New", ButtonVariant::Default).on_press(open_create)),
-                ),
+                .child(when(narrow, move || {
+                    mobile_header_actions(toggle_theme, open_create)
+                }))
+                .child(when(
+                    || !narrow(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .gap_1()
+                            .items_center()
+                            .child(
+                                button("GitHub", ButtonVariant::Ghost)
+                                    .href("https://github.com/csdog/nsh-foundation"),
+                            )
+                            .child(
+                                button("◐", ButtonVariant::Ghost)
+                                    .accessibility_label("Theme")
+                                    .on_press(toggle_theme),
+                            )
+                            .child(button("+ New", ButtonVariant::Default).on_press(open_create))
+                    },
+                )),
         )
         .child(when(
             move || narrow() && menu.get(),
@@ -474,6 +492,65 @@ fn header(
                     .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
             },
         ))
+}
+
+fn mobile_header_actions(
+    toggle_theme: impl Fn() + 'static,
+    open_create: impl Fn() + 'static,
+) -> View {
+    let divider = || view().w(px(1.0)).h(px(16.0)).bg(border());
+    view()
+        .flex_row()
+        .items_center()
+        .gap(|| px(if window().width.0 < 360.0 { 8.0 } else { 12.0 }))
+        .child(
+            empty_button()
+                .accessibility_label("GitHub")
+                .variant(ButtonVariant::Ghost)
+                .icon_start(
+                    canvas(
+                        Painter::new()
+                            .fill_style_from_view(SvgPaint::CurrentColor)
+                            .fill_svg(crate::docs::GITHUB_ICON),
+                    )
+                    .size(px(16.0)),
+                )
+                .style_with(|style| {
+                    style
+                        .w(|| px(if window().width.0 < 360.0 { 34.0 } else { 68.0 }))
+                        .h(px(36.0))
+                        .px(|| px(if window().width.0 < 360.0 { 8.0 } else { 13.0 }))
+                        .justify_start()
+                })
+                .href("https://github.com/csdog/nsh-foundation"),
+        )
+        .child(divider())
+        .child(
+            empty_button()
+                .accessibility_label("Theme")
+                .variant(ButtonVariant::Ghost)
+                .icon_start(toolbar_icon(concat!(
+                    "M12 12m-10 0a10 10 0 1 0 20 0a10 10 0 1 0-20 0 ",
+                    "M12 2v20 M12 9l4.65-4.65 M12 14.3l7.37-7.37 M12 19.6l8.85-8.85"
+                )))
+                .style_with(|style| style.w(px(24.0)).h(px(36.0)).px(px(0.0)))
+                .on_press(toggle_theme),
+        )
+        .child(divider())
+        .child(
+            button("New", ButtonVariant::Default)
+                .icon_start(toolbar_icon("M12 5v14 M5 12h14"))
+                .radius(8.0)
+                .style_with(|style| {
+                    style
+                        .w(px(65.0))
+                        .h(px(29.0))
+                        .gap(px(4.0))
+                        .px(px(8.0))
+                        .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xe5e5e5)))
+                })
+                .on_press(open_create),
+        )
 }
 
 fn hero(categories: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
@@ -499,6 +576,7 @@ fn hero(categories: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
                 .font_family(GEIST)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_center()
+                .style_when(narrow, |style| style.translate_y(px(-1.0)))
                 .text_size(|| px(if narrow() { 30.0 } else { 48.0 }))
                 .letter_spacing(|| px(if narrow() { -0.75 } else { -2.4 }))
                 .line_height(|| px(if narrow() { 36.0 } else { 52.8 })),
@@ -509,6 +587,7 @@ fn hero(categories: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
                 .max_w(px(540.0))
                 .font_family(GEIST)
                 .text_center()
+                .style_when(narrow, |style| style.translate_y(px(-1.0)))
                 .text_size(|| px(if narrow() { 16.0 } else { 18.0 }))
                 .line_height(|| px(if narrow() { 24.0 } else { 28.0 })),
         )
@@ -521,7 +600,10 @@ fn hero(categories: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
                 .child(
                     button("Browse Blocks", ButtonVariant::Default)
                         .style_with(|style| style.h(px(35.0)).px(px(12.0)))
-                        .on_press(move || reveal_categories(categories)),
+                        .on_press(move || reveal_categories(categories))
+                        .style_when(narrow, |style| {
+                            style.h(px(34.0)).bg(AdaptiveColor::new(rgb(0x000000), rgb(0xe5e5e5)))
+                        }),
                 )
                 .child(
                     button("View Components", ButtonVariant::Secondary)
@@ -557,7 +639,11 @@ fn category_bar(
         .mb(|| px(if narrow() { 8.0 } else { 68.0 }));
 
     let mut options = view().flex_row().style_when(narrow, |style| {
-        style.flex_1().min_w(px(0.0)).justify_between()
+        style
+            .flex_1()
+            .min_w(px(0.0))
+            .justify_between()
+            .translate_y(px(-3.0))
     });
     for item in Category::ALL {
         options = options.child(
@@ -688,9 +774,9 @@ fn example_card(block: Block) -> View {
                         .px_2()
                         .flex_row()
                         .justify_between()
-                        .gap_2()
+                        .gap(px(24.0))
                         .child(
-                            text(block.description)
+                            text(format!("{}.", block.description))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .font_family(GEIST)
