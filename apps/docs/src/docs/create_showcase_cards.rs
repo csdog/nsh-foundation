@@ -34,6 +34,7 @@ use nsh_core::{
     prelude::*,
 };
 
+use super::super::charts::{BAR_BAND_PADDING, PAIRED_BAR_GAP, paired_bar_width_for_band};
 use super::{ShowcaseStyle, inset_button_fill};
 
 #[derive(Clone, Copy)]
@@ -1344,7 +1345,10 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         };
         measured.clamp(66.0 * scale, 180.0 * scale)
     };
-    let plot_height = move || chart_height() - 66.0 * scale;
+    let plot_height = move || ((chart_height() / scale).floor() - 66.0).max(0.0) * scale;
+    let available_bar_width = move || width.get() / TRAFFIC.len() as f32 * (1.0 - BAR_BAND_PADDING);
+    let bar_width = move || paired_bar_width_for_band(available_bar_width() / scale) * scale;
+    let bar_gap = PAIRED_BAR_GAP * scale;
     // Match the reference's 3px dashes and gaps at 320, 160, and zero.
     let dashed_grid = canvas(move || {
         let width = width.get();
@@ -1372,11 +1376,6 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     .h_full()
     .pointer_events(PointerEvents::None)
     .accessibility_elements_hidden(true);
-    let mut bands = BandScale::default();
-    bands.padding_inner = percentage(0.2);
-    bands.padding_outer = percentage(0.1);
-    bands.group_padding = percentage(0.16);
-    bands.reverse = rtl;
     let mut corners = BarCornerRadii::default();
     if !matches!(style.style_name, "Lyra" | "Sera") {
         corners.top_left = px(6.0 * scale);
@@ -1394,7 +1393,20 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 ("mobile".into(), TRAFFIC.map(|(_, _, value)| value).to_vec()),
             ],
         ))
-        .x_scale(Scale::Band(bands))
+        .x_scale(move || {
+            let mut bands = BandScale::default();
+            bands.padding_inner = percentage(BAR_BAND_PADDING);
+            bands.padding_outer = percentage(BAR_BAND_PADDING / 2.0);
+            bands.reverse = rtl;
+            let bar_width = bar_width();
+            if bar_width > 0.0 {
+                bands.max_band_width = Some(px(2.0 * bar_width + bar_gap));
+                bands.group_padding = percentage(bar_gap / (bar_width + bar_gap));
+            } else {
+                bands.group_padding = percentage(0.16);
+            }
+            Scale::Band(bands)
+        })
         .y_scale(Scale::Linear {
             domain: Some([0.0, 320.0]),
             reverse: false,
@@ -1429,16 +1441,31 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         }))
         .child(dashed_grid)
         .child(
-            bar()
-                .value(RowAccessor::key("desktop"))
-                .fill_color(desktop)
-                .corner_radii(corners),
-        )
-        .child(
-            bar()
-                .value(RowAccessor::key("mobile"))
-                .fill_color(mobile)
-                .corner_radii(corners),
+            view()
+                .absolute()
+                .inset(px(0.0))
+                .pointer_events(PointerEvents::None)
+                .translate_x(move || {
+                    let width = bar_width();
+                    if width <= 0.0 {
+                        return px(0.0);
+                    }
+                    // Leave the space from rounding after the bars in each band.
+                    let offset = (2.0 * width + bar_gap - available_bar_width()) / 2.0;
+                    px(if rtl { -offset } else { offset })
+                })
+                .child(
+                    bar()
+                        .value(RowAccessor::key("desktop"))
+                        .fill_color(desktop)
+                        .corner_radii(corners),
+                )
+                .child(
+                    bar()
+                        .value(RowAccessor::key("mobile"))
+                        .fill_color(mobile)
+                        .corner_radii(corners),
+                ),
         )
         .child(
             plot_axis()
@@ -1448,13 +1475,13 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         .get(value as usize)
                         .map_or_else(SharedString::default, |row| row.0[..3].into())
                 }))
-                .label_class("pt-2 text-xs text-muted-foreground"),
+                .label_class("pt-2.5 text-xs text-muted-foreground"),
         );
     let chart = view()
         .w_full()
         .flex_shrink_0()
         .h(move || px(chart_height()))
-        .pt(px((if compact { 6.0 } else { 7.0 }) * scale))
+        .pt(px(7.0 * scale))
         .gap(px((if compact { 32.0 } else { 31.0 }) * scale))
         .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
         .child(chart)

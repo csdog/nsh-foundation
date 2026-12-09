@@ -988,10 +988,10 @@ fn detailed_chart_rows(
     }
 }
 
-const BAR_BAND_PADDING: f32 = 0.2;
-const PAIRED_BAR_GAP: f32 = 4.0;
+pub(super) const BAR_BAND_PADDING: f32 = 0.2;
+pub(super) const PAIRED_BAR_GAP: f32 = 4.0;
 
-fn paired_bar_width_for_band(available: f32) -> f32 {
+pub(super) fn paired_bar_width_for_band(available: f32) -> f32 {
     ((available - PAIRED_BAR_GAP) / 2.0).floor().max(0.0)
 }
 
