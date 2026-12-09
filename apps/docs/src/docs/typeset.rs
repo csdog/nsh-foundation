@@ -1409,11 +1409,12 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                     };
                                     let text_offset = match (standalone, compact_content, tag) {
                                         (false, true, "h2" | "h3") => 1.0,
+                                        (true, true, "pre") if !chat => -1.0,
                                         (
                                             true,
                                             true,
-                                            "h1" | "p" | "ul" | "ol" | "blockquote" | "pre"
-                                            | "table" | "math",
+                                            "h1" | "p" | "ul" | "ol" | "blockquote" | "table"
+                                            | "math",
                                         )
                                         | (_, false, "p" | "h2" | "ul" | "ol")
                                         | (true, false, "blockquote") => -1.0,
