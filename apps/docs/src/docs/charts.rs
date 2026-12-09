@@ -905,7 +905,7 @@ fn detailed_chart_rows(
                 } else {
                     let max = shape.bounds[1];
                     lines.y(move || {
-                        if window().width.0 >= 768.0 {
+                        if interactive_range || window().width.0 >= 768.0 {
                             vec![0.0, max * 0.25, max * 0.5, max * 0.75, max]
                         } else {
                             vec![0.0, max * 0.25, max * 0.5, max]
@@ -1781,6 +1781,7 @@ const AREA_RANGES: [(&str, &str, usize); 3] = [
     ("7d", "Last 7 days", 8),
 ];
 const AREA_SERIES_LABELS: [&str; 2] = ["Desktop", "Mobile"];
+const AREA_RANGE_INSET: f32 = 5.0;
 
 fn selected_area_range(value: Option<&str>) -> (&'static str, &'static str, usize) {
     AREA_RANGES
@@ -1924,7 +1925,7 @@ fn interactive_area() -> View {
                                 .child(
                                     view()
                                         .size_full()
-                                        .px(px(5.0))
+                                        .px(px(AREA_RANGE_INSET))
                                         .pt(px(5.0))
                                         .pb(px(63.0))
                                         .child(date_range_chart(range, series)),
@@ -1972,6 +1973,7 @@ fn date_range_chart(
                 .collect::<Vec<_>>(),
         )
     });
+    let plot_width = signal(0.0_f32);
     let marks = [1, 0].map(|index| {
         let samples = computed(move || {
             LineInterpolation::Natural.band_samples(rows.get().iter().map(|row| {
@@ -2003,51 +2005,69 @@ fn date_range_chart(
             })
             .into_element()
     });
-    detailed_chart_rows(
-        "Area Chart - Interactive",
-        rows.into_reactive(),
-        series.to_vec(),
-        ChartShape {
-            bar: None,
-            continuous_x: true,
-            horizontal: false,
-            grid_ticks: None,
-            touch_selection: None,
-            row_labels: true,
-            axis_ticks: Some((move || area_range_ticks(count.get())).into_reactive()),
-            series_labels: &AREA_SERIES_LABELS,
-            bounds: [0.0, 1200.0],
-            indicator: ChartIndicator::Dot,
-            icons: false,
-            palette: None,
-        },
-        marks.into(),
-    )
+    view()
+        .relative()
+        .size_full()
+        .on_layout(move |bounds: &Bounds<Points>| plot_width.set(bounds.size.width.0))
+        .child(detailed_chart_rows(
+            "Area Chart - Interactive",
+            rows.into_reactive(),
+            series.to_vec(),
+            ChartShape {
+                bar: None,
+                continuous_x: true,
+                horizontal: false,
+                grid_ticks: None,
+                touch_selection: None,
+                row_labels: false,
+                axis_ticks: None,
+                series_labels: &AREA_SERIES_LABELS,
+                bounds: [0.0, 1200.0],
+                indicator: ChartIndicator::Dot,
+                icons: false,
+                palette: None,
+            },
+            marks.into(),
+        ))
+        .child(dynamic(move || {
+            view()
+                .absolute()
+                .inset(px(0.0))
+                .pointer_events(PointerEvents::None)
+                .children(area_range_labels(&rows.get(), plot_width.get()))
+        }))
 }
 
-fn area_range_ticks(count: usize) -> Option<Vec<f64>> {
-    let width = window().width.0;
-    let ticks: &[u32] = match (count, width >= 1360.0, (380.0..=420.0).contains(&width)) {
-        (91, true, _) => &[
-            1, 6, 11, 16, 21, 26, 31, 36, 41, 46, 52, 58, 63, 68, 73, 78, 83, 90,
-        ],
-        (31, true, _) => &[1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 30],
-        (8, true, _) => &[1, 2, 3, 4, 5, 6, 7],
-        (91, _, true) => &[7, 26, 46, 66, 90],
-        _ => {
-            return Some(
-                (0..count)
-                    .step_by(if width < 640.0 {
-                        count.div_ceil(5)
-                    } else {
-                        count.div_ceil(12)
-                    })
-                    .map(|index| index as f64)
-                    .collect(),
+fn area_range_labels(rows: &ChartRows, width: f32) -> Vec<Text> {
+    if rows.is_empty() || width <= 0.0 {
+        return Vec::new();
+    }
+    // Keep the last date and reserve space for earlier labels from right to left.
+    let step = width / (rows.len() - 1).max(1) as f32;
+    // The date axis may use the margins on both sides of the painted paths.
+    let right = width + AREA_RANGE_INSET;
+    let mut end = right;
+    let mut ticks = Vec::new();
+    for (index, (_, label, _)) in rows.iter().enumerate().rev() {
+        let half = measure_text("12px 'Foundation Preview 11'", label).0 / 2.0;
+        let center = (step * index as f32).min(right - half);
+        if center - half >= -AREA_RANGE_INSET && center + half <= end {
+            ticks.push(
+                text(label.clone())
+                    .absolute()
+                    .left(px(center - half))
+                    .top(percentage(1.0))
+                    .mt(px(11.0))
+                    .w(px(2.0 * half + 1.0))
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .text_color(|| theme().muted_foreground),
             );
+            end = center - half - 32.0;
         }
-    };
-    Some(ticks.iter().copied().map(f64::from).collect())
+    }
+    ticks.reverse();
+    ticks
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
