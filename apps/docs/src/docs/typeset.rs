@@ -593,6 +593,15 @@ fn css_layout_points(points: f32) -> f32 {
     }
 }
 
+// Restore a fractional text origin inside a pixel-aligned Web view.
+fn text_inset_offset(left: f32, inset: f32) -> Points {
+    if cfg!(target_arch = "wasm32") {
+        px(inset) - (round_to_nearest_pixel(px(left + inset)) - round_to_nearest_pixel(px(left)))
+    } else {
+        px(0.0)
+    }
+}
+
 // The native text box encloses the last line at a whole point. Keep that
 // paint area while advancing the article by its fractional line height.
 fn rhythm_text(text: Text, line_height: f32, margin: Signal<Points>) -> Text {
@@ -703,12 +712,7 @@ fn sample_list(block: &'static Value, typography: Typography, depth: usize, left
     let indent = css_layout_points(typography.size * if tasks { 0.25 } else { 1.5 })
         + css_layout_points(typography.size * 0.4);
     let content_left = left + indent;
-    let offset = if cfg!(target_arch = "wasm32") {
-        // Keep the CSS text origin when the Web layout snaps the list item to pixels.
-        px(indent) - (round_to_nearest_pixel(px(content_left)) - round_to_nearest_pixel(px(left)))
-    } else {
-        px(0.0)
-    };
+    let offset = text_inset_offset(left, indent);
     view()
         .web_element(if ordered {
             WebElement::Ol
@@ -799,11 +803,19 @@ fn sample_block(
                 .bg(|| theme().muted)
         }
         "hr" => view().h(px(1.0)).bg(|| theme().border),
-        "blockquote" => view()
-            .border_l(px(2.0))
-            .border_color(|| theme().border)
-            .pl(px(typography.size))
-            .child(text_block(inline(&block["runs"], typography), line_height)),
+        "blockquote" => {
+            let border = 2.0;
+            let padding = css_layout_points(typography.size);
+            let offset = text_inset_offset(article_left, border + padding);
+            view()
+                .border_l(px(border))
+                .border_color(|| theme().border)
+                .pl(px(padding))
+                .child(
+                    text_block(inline(&block["runs"], typography), line_height)
+                        .when(offset.0 != 0.0, |quote| quote.translate_x(offset)),
+                )
+        }
         "math" => sample_math(block, typography, content_width),
         "figure" => {
             let caption = block["caption"].as_str().unwrap_or_default();
@@ -999,11 +1011,8 @@ fn sample_table(
         };
         content.line_height(px(leading)).tabular_nums()
     };
-    let second_column_offset = if cfg!(target_arch = "wasm32") && two_columns {
-        // Restore the fractional text origin inside the pixel-aligned table cells.
-        let inset = px(viewport_width - content_width);
-        let text_left = px(widths[0] + size);
-        text_left - (round_to_nearest_pixel(inset + text_left) - round_to_nearest_pixel(inset))
+    let second_column_offset = if two_columns {
+        text_inset_offset(viewport_width - content_width, widths[0] + size)
     } else {
         px(0.0)
     };
