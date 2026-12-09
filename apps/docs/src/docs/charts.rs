@@ -3491,6 +3491,9 @@ fn radial_labels() -> CanvasView {
 fn radial_example(title: &'static str, example: RadialSpec) -> View {
     const STACKED_MOBILE_VISITORS: u16 = 570;
     const STACKED_DESKTOP_VISITORS: u16 = 1260;
+    const VISITOR_DOMAIN: u16 = 275;
+    const GRID_VISITOR_STEP: u16 = 20;
+    const GRID_SPOKES: u16 = VISITOR_DOMAIN / GRID_VISITOR_STEP + 1;
 
     let center_value = match example {
         RadialSpec::Text => Some(200),
@@ -3551,6 +3554,20 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                     .stroke_width(px(1.0))
                     .into_element(),
             );
+            // Each spoke represents a 20-visitor tick on the angular scale.
+            marks.push(
+                radial_grid()
+                    .spokes(true)
+                    .start_angle(deg(90.0))
+                    .end_angle(deg(90.0
+                        - 360.0 * f32::from((GRID_SPOKES - 1) * GRID_VISITOR_STEP)
+                            / f32::from(VISITOR_DOMAIN)))
+                    .inner_radius(px(30.0))
+                    .outer_radius(px(100.0))
+                    .stroke_color(|| theme().border)
+                    .stroke_width(px(1.0))
+                    .into_element(),
+            );
         }
         for (index, row) in BROWSERS.into_iter().enumerate() {
             let (first_radius, step, thickness) = if has_grid {
@@ -3569,7 +3586,9 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                 );
             }
             let angle = if label { 180.0 } else { 90.0 };
-            let sweep = (row.2[0] as f32 / 275.0 * if label { 470.0 } else { 360.0 }).min(360.0);
+            let sweep = (row.2[0] as f32 / f32::from(VISITOR_DOMAIN)
+                * if label { 470.0 } else { 360.0 })
+            .min(360.0);
             marks.push(
                 arc()
                     .start_angle(deg(angle))
@@ -3595,6 +3614,9 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
         .h(px(250.0))
         .accessibility_label(accessible_label)
         .interactive(false)
+        .when(example == RadialSpec::Grid, |chart| {
+            chart.data(Rows::from_columns(usize::from(GRID_SPOKES), []))
+        })
         .x_scale(Scale::Linear {
             domain: Some([0.0, 100.0]),
             reverse: false,
