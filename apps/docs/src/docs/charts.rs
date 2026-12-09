@@ -45,7 +45,7 @@ const WIDE_CHART_ROW: f32 = 504.0;
 const CHART_HEADING_SPACE: f32 = 44.0;
 const CHART_TOOLBAR_SPACE: f32 = 34.0;
 const WIDE_CHART_SLOTS: usize = 12;
-const CHART_FONT: &str = "Foundation Preview 11";
+pub(super) const CHART_FONT: &str = "Foundation Preview 11";
 
 fn wide_chart_grid() -> bool {
     window().width.0 >= WIDE_CHART_BREAKPOINT
@@ -305,13 +305,39 @@ fn chart_hero_button(label: &'static str, variant: ButtonVariant) -> Button {
     Button::new(label)
         .variant(variant)
         .radius(999.0)
-        .style_with(|style| {
-            style
+        .style_with(move |style| {
+            let style = style
                 .h(px(36.0))
                 .px(px(12.0))
                 .font_family(CHART_FONT)
                 .text_sm()
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::MEDIUM);
+            if variant == ButtonVariant::Default {
+                style
+                    .h(|| {
+                        px(if window().width.0 < TABLET_CHART_BREAKPOINT {
+                            35.0
+                        } else {
+                            36.0
+                        })
+                    })
+                    .bg(|| {
+                        if window().width.0 < TABLET_CHART_BREAKPOINT {
+                            AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa))
+                        } else {
+                            theme().primary
+                        }
+                    })
+                    .text_color(|| {
+                        if window().width.0 < TABLET_CHART_BREAKPOINT {
+                            AdaptiveColor::new(rgb(0xfafafa), rgb(0x000000))
+                        } else {
+                            theme().primary_foreground
+                        }
+                    })
+            } else {
+                style
+            }
         })
 }
 
@@ -320,12 +346,13 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
     const DESCRIPTION: &str =
         "A collection of ready-to-use chart components built with Native Shell.";
     const EXAMPLES: &str =
-        "From basic charts to rich data displays, copy and paste into your apps.";
+        "From basic charts to rich data displays, copy\u{a0}and\u{a0}paste into your apps.";
     let compact = || window().width.0 < TABLET_CHART_BREAKPOINT;
     let small_tablet = || window().width.0 < THREE_COLUMN_CHART_BREAKPOINT;
     view()
         .test_id("charts-hero")
         .items_center()
+        .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
         .pt(move || {
             px(if compact() {
                 30.0
@@ -403,7 +430,8 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
                 format!("{DESCRIPTION}{separation}{EXAMPLES}")
             })
             .w_full()
-            .max_w(move || px(if compact() { 312.0 } else { 896.0 }))
+            .max_w(px(896.0))
+            .style_when(compact, |style| style.px(px(8.0)))
             .min_h(move || px(if compact() { 96.0 } else { 56.0 }))
             .font_family(CHART_FONT)
             .text_center()
@@ -464,7 +492,7 @@ fn category_link(
                 .border(px(0.0))
                 .font_family(CHART_FONT)
                 .text_color(if category() == option {
-                    theme().foreground
+                    AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa))
                 } else {
                     theme().muted_foreground
                 })

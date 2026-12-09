@@ -452,6 +452,7 @@ fn docs_layout(
                 drawer_header(navigate, toggle_theme, sections, search_open)
             } else {
                 docs_header(
+                    current,
                     move || mobile_navigation(current, navigate, |_| None),
                     || None,
                     move || navigate(DocsPage::Drawer),
@@ -3700,6 +3701,10 @@ fn desktop_navigation() -> bool {
     window().width.0 >= 940.0
 }
 
+fn labeled_chart_header(page: DocsPage) -> bool {
+    matches!(page, DocsPage::Charts(_)) && window().width.0 >= 390.0 && !desktop_navigation()
+}
+
 const DOCS_HEADER_HEIGHT: f32 = 58.0;
 const WIDE_DOCS_WIDTH: f32 = 1220.0;
 const THEME_ICON: &str = "M8 1.5v1.25M8 13.25v1.25M1.5 8h1.25M13.25 8h1.25M3.4 3.4l.9.9m7.4 7.4.9.9m0-9.2-.9.9m-7.4 7.4-.9.9M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z";
@@ -3715,6 +3720,7 @@ fn header_icon(label: &'static str, icon: impl IntoElement) -> Button {
 }
 
 fn docs_header(
+    page: DocsPage,
     mobile_menu: impl Fn() -> AnyElement + Copy + 'static,
     desktop_sections: impl Fn() -> Option<AnyElement> + Copy + 'static,
     open_components: impl Fn() + Copy + 'static,
@@ -3725,16 +3731,27 @@ fn docs_header(
     use crate::examples::toggle_examples::icon;
 
     let open_create = move || navigate(DocsPage::Create);
+    let labeled = move || labeled_chart_header(page);
     view()
+        .test_id("docs-header")
         .flex_row()
         .items_center()
         .justify_between()
         .flex_shrink_0()
         .h(px(DOCS_HEADER_HEIGHT))
-        .px(|| px(if desktop_navigation() { 24.0 } else { 12.0 }))
+        .px(move || {
+            px(if desktop_navigation() || labeled() {
+                24.0
+            } else {
+                12.0
+            })
+        })
         .gap_1()
         .border_b(px(1.0))
         .border_color(|| theme().border)
+        .style_when(labeled, |style| {
+            style.border_color(AdaptiveColor::TRANSPARENT).pb(px(1.0))
+        })
         .child(
             view()
                 .flex_row()
@@ -3743,7 +3760,7 @@ fn docs_header(
                 .min_w(px(0.0))
                 .child(when(|| !desktop_navigation(), mobile_menu))
                 .child(when(
-                    || window().width.0 >= 400.0,
+                    move || window().width.0 >= if labeled() { 560.0 } else { 400.0 },
                     || {
                         text("nsh-foundation")
                             .font_weight(FontWeight::SEMIBOLD)
@@ -3831,6 +3848,34 @@ fn docs_header(
                         Button::new("New")
                             .icon_start(icon(PLUS_ICON, false))
                             .on_press(open_create)
+                    } else if labeled() {
+                        components::button::button()
+                            .accessibility_label("New")
+                            .icon_start(icon("M6 2v8M2 6h8", false).size(px(12.0)))
+                            .child(
+                                text("New")
+                                    .text_size(px(12.8))
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .style_with(|style| {
+                                style
+                                    .w(px(67.0))
+                                    .h(px(31.0))
+                                    .px(px(0.0))
+                                    .gap(px(4.0))
+                                    .rounded(px(10.0))
+                                    .border(px(0.0))
+                                    .font_family(charts::CHART_FONT)
+                                    .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+                                    .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x000000)))
+                            })
+                            .on_press(open_create)
+                            .hit_slop(nsh_core::geometry::Edges {
+                                top: px(6.5),
+                                bottom: px(6.5),
+                                left: px(0.0),
+                                right: px(0.0),
+                            })
                     } else {
                         header_icon("New", icon(PLUS_ICON, false))
                             .on_press(open_create)
@@ -3840,7 +3885,11 @@ fn docs_header(
         )
 }
 
-fn docs_menu(label: &'static str, content: impl Fn(Signal<bool>) -> View + 'static) -> AnyElement {
+fn docs_menu(
+    label: &'static str,
+    labeled_menu: impl Fn() -> bool + Copy + 'static,
+    content: impl Fn(Signal<bool>) -> View + 'static,
+) -> AnyElement {
     let open = signal(false);
     let panel = element_ref();
     let class = "transition duration-100";
@@ -3874,14 +3923,41 @@ fn docs_menu(label: &'static str, content: impl Fn(Signal<bool>) -> View + 'stat
                 } else {
                     ButtonSize::Default
                 })
-                .icon_start(
-                    text(move || SharedString::from(if open.get() { "×" } else { "☰" }))
-                        .text_lg()
-                        .accessibility_elements_hidden(true),
-                )
+                .icon_start(dynamic(move || {
+                    if labeled_menu() {
+                        canvas(move || {
+                            Painter::new()
+                                .stroke_style_from_view(SvgPaint::CurrentColor)
+                                .line_width(1.5)
+                                .stroke_svg(if open.get() {
+                                    "M3 3l10 10m0-10L3 13"
+                                } else {
+                                    "M0 5h16M0 11h16"
+                                })
+                        })
+                        .size(px(16.0))
+                        .into_element()
+                    } else {
+                        text(move || SharedString::from(if open.get() { "×" } else { "☰" }))
+                            .text_lg()
+                            .into_element()
+                    }
+                }))
+                .child(when(labeled_menu, || {
+                    text("Menu").text_lg().font_weight(FontWeight::MEDIUM)
+                }))
                 .surface()
                 .h(px(44.0))
                 .when(label == "Menu", |trigger| trigger.w(px(44.0)))
+                .style_when(labeled_menu, |style| {
+                    style
+                        .w(px(73.0))
+                        .px(px(0.0))
+                        .gap(px(10.0))
+                        .justify_start()
+                        .border(px(0.0))
+                        .font_family(charts::CHART_FONT)
+                })
                 .test_id("docs-menu-trigger"),
         )
         .child(dynamic(move || {
@@ -3903,7 +3979,8 @@ fn mobile_navigation(
     navigate: impl Fn(DocsPage) + Copy + 'static,
     local_sections: impl Fn(Signal<bool>) -> Option<View> + 'static,
 ) -> AnyElement {
-    docs_menu("Menu", move |open| {
+    let labeled = move || labeled_chart_header(page);
+    docs_menu("Menu", labeled, move |open| {
         view()
             .child(
                 view()
@@ -4199,6 +4276,7 @@ fn drawer_header(
     let selected = sections.selected;
     let go = move |index| sections.go(index);
     docs_header(
+        DocsPage::Drawer,
         move || {
             mobile_navigation(DocsPage::Drawer, navigate, move |open| {
                 Some(
@@ -4223,16 +4301,20 @@ fn drawer_header(
         },
         move || {
             (window().width.0 < WIDE_DOCS_WIDTH).then(|| {
-                docs_menu("On this page", move |open| {
-                    section_links(
-                        move |index| {
-                            open.set(false);
-                            go(index);
-                        },
-                        selected,
-                        44.0,
-                    )
-                })
+                docs_menu(
+                    "On this page",
+                    || false,
+                    move |open| {
+                        section_links(
+                            move |index| {
+                                open.set(false);
+                                go(index);
+                            },
+                            selected,
+                            44.0,
+                        )
+                    },
+                )
             })
         },
         move || go(5),
