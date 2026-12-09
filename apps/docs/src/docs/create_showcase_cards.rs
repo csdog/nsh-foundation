@@ -371,35 +371,6 @@ fn outline(style: &ShowcaseStyle<'_>) -> View {
         .border_color(style.color(style.palette.border))
 }
 
-fn select(
-    style: &ShowcaseStyle<'_>,
-    name: &'static str,
-    fallback: &'static str,
-    choices: &[&'static str],
-    value: Signal<Option<SharedString>>,
-) -> Select {
-    let ring = style.color(style.palette.ring);
-    let surface = view()
-        .focus_visible(move |style| style.ring(px(2.0)).ring_color(ring))
-        .flex_row()
-        .w_full()
-        .h(px(32.0))
-        .items_center()
-        .gap_2()
-        .px_3()
-        .border(px(1.0))
-        .style_with(style.input_style())
-        .child(
-            text(move || value.get().unwrap_or_else(|| fallback.into()))
-                .flex_1()
-                .min_w(px(0.0))
-                .text_sm()
-                .truncate(),
-        )
-        .child(text("⌄").text_sm().accessibility_elements_hidden(true));
-    select_with_surface(style, name, fallback, choices, value, surface)
-}
-
 fn select_with_surface(
     style: &ShowcaseStyle<'_>,
     name: &'static str,
@@ -1586,6 +1557,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     let invite_link = element_ref();
     let scale = style.scale;
     let compact = super::super::create_canvas::preview_is_compact();
+    let compact_nova = compact && style.specimen.uses_card_ring && scale == 1.0;
     let line_height = px(20.0 * scale);
     let ring = style.color(style.palette.ring);
     let muted = style.color(style.palette.muted_foreground);
@@ -1761,6 +1733,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
         )
         .child(
             footer(style)
+                .when(compact_nova, |footer| footer.pb(px(15.0)))
                 .style_with(move |footer| footer.bg(footer_fill))
                 .child(
                     style
@@ -2942,7 +2915,7 @@ pub(super) fn profile(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                             view()
                                 .gap_2()
                                 .child(field_name("Public Email"))
-                                .child(select(
+                                .child(outlined_select(
                                     style,
                                     "Public Email",
                                     "m@shadcn.com",
@@ -2990,7 +2963,12 @@ pub(super) fn profile(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
             footer(style)
                 .style_with(move |footer| footer.bg(footer_fill))
                 .child(
-                    action(style, "Save Profile", message, "Profile saved for this preview.")
+                    style
+                        .button("Save Profile", ButtonVariant::Default)
+                        .style_with(move |button| {
+                            button.px(px(10.0 * scale)).pb(px(2.0 * scale))
+                        })
+                        .on_press(move || message.set("Profile saved for this preview."))
                         .when(sera, |button| button.w_full()),
                 ),
         )
