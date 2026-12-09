@@ -510,14 +510,18 @@ fn inline(runs: &'static Value, typography: Typography) -> Text {
     inline_with_prefix(runs, typography, None)
 }
 
-fn inline_with_prefix(runs: &'static Value, typography: Typography, prefix: Option<View>) -> Text {
-    let has_prefix = prefix.is_some();
+fn inline_with_prefix(
+    runs: &'static Value,
+    typography: Typography,
+    prefix: Option<(View, Points)>,
+) -> Text {
+    let (prefix, space_adjustment) = prefix.unzip();
     let mut line = text("")
         .font_family(typography.body)
         .text_size(px(typography.size))
         .line_height(px(typography.size * typography.leading))
         .child(prefix)
-        .child(has_prefix.then(|| text(" ")));
+        .child(space_adjustment.map(|adjustment| text(" ").letter_spacing(adjustment)));
     let mut space = true;
     for run in runs.as_array().into_iter().flatten() {
         if run[0] == "math" && run[1] == "euler-identity" {
@@ -619,45 +623,49 @@ fn heading_metrics(tag: &str) -> Option<(f32, f32)> {
     }
 }
 
-fn task_checkbox(item: &'static Value, typography: Typography) -> View {
+fn task_checkbox(item: &'static Value, typography: Typography) -> (View, Points) {
     let checked = item["checked"].as_bool().unwrap_or(false);
     let state = if checked {
         Checked::True
     } else {
         Checked::False
     };
-    view()
-        .align_text_bottom()
-        .w(px(13.0 + typography.size * 0.5))
-        .h(px(13.0))
-        .child(
-            view()
-                .size(px(13.0))
-                .translate_y(px(-typography.size * 0.22))
-                .items_center()
-                .justify_center()
-                .rounded(px(2.0))
-                .when(!checked, |checkbox| {
-                    checkbox
-                        .border(px(1.0))
-                        .border_color(AdaptiveColor::new(rgb(0xd1d1d1), rgb(0x626262)))
-                })
-                .bg(if checked {
-                    AdaptiveColor::new(rgb(0xd1d1d1), rgb(0x757575))
-                } else {
-                    AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x3b3b3b))
-                })
-                .text_color(AdaptiveColor::new(rgb(0xededed), rgb(0x3b3b3b)))
-                .role(AccessibilityRole::Checkbox)
-                .disabled(true)
-                .label(item["label"].as_str().unwrap_or("Action item"))
-                .accessibility_state(move || AccessibilityState {
-                    checked: Some(state),
-                    disabled: true,
-                    ..Default::default()
-                })
-                .child(checked.then(|| icon("M2.8 6.5l2.6 2.7 4.8-6", false).size(px(13.0)))),
-        )
+    let width = px(13.0 + typography.size * 0.5);
+    // Restore the fractional attachment width through the following space.
+    let space_adjustment = if cfg!(target_arch = "wasm32") {
+        width - round_to_nearest_pixel(width)
+    } else {
+        px(0.0)
+    };
+    let checkbox = view().align_text_bottom().w(width).h(px(13.0)).child(
+        view()
+            .size(px(13.0))
+            .translate_y(px(-typography.size * 0.22))
+            .items_center()
+            .justify_center()
+            .rounded(px(2.0))
+            .when(!checked, |checkbox| {
+                checkbox
+                    .border(px(1.0))
+                    .border_color(AdaptiveColor::new(rgb(0xd1d1d1), rgb(0x626262)))
+            })
+            .bg(if checked {
+                AdaptiveColor::new(rgb(0xd1d1d1), rgb(0x757575))
+            } else {
+                AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x3b3b3b))
+            })
+            .text_color(AdaptiveColor::new(rgb(0xededed), rgb(0x3b3b3b)))
+            .role(AccessibilityRole::Checkbox)
+            .disabled(true)
+            .label(item["label"].as_str().unwrap_or("Action item"))
+            .accessibility_state(move || AccessibilityState {
+                checked: Some(state),
+                disabled: true,
+                ..Default::default()
+            })
+            .child(checked.then(|| icon("M2.8 6.5l2.6 2.7 4.8-6", false).size(px(13.0)))),
+    );
+    (checkbox, space_adjustment)
 }
 
 fn list_marker(index: usize, typography: Typography, depth: usize, ordered: bool) -> View {
@@ -688,10 +696,19 @@ fn list_marker(index: usize, typography: Typography, depth: usize, ordered: bool
         .when(depth != 1, |mark| mark.bg(|| theme().muted_foreground))
 }
 
-fn sample_list(block: &'static Value, typography: Typography, depth: usize) -> View {
+fn sample_list(block: &'static Value, typography: Typography, depth: usize, left: f32) -> View {
     let ordered = block["tag"] == "ol";
     let tasks = block["task_list"].as_bool().unwrap_or(false);
     let row_gap = px(typography.size * 0.5);
+    let indent = css_layout_points(typography.size * if tasks { 0.25 } else { 1.5 })
+        + css_layout_points(typography.size * 0.4);
+    let content_left = left + indent;
+    let offset = if cfg!(target_arch = "wasm32") {
+        // Keep the CSS text origin when the Web layout snaps the list item to pixels.
+        px(indent) - (round_to_nearest_pixel(px(content_left)) - round_to_nearest_pixel(px(left)))
+    } else {
+        px(0.0)
+    };
     view()
         .web_element(if ordered {
             WebElement::Ol
@@ -717,14 +734,16 @@ fn sample_list(block: &'static Value, typography: Typography, depth: usize) -> V
                         .web_element(WebElement::Li)
                         .relative()
                         .min_w(px(0.0))
-                        .pl(px(typography.size * if tasks { 0.65 } else { 1.9 }))
+                        .pl(px(indent))
                         .gap(row_gap)
-                        .child(text_block(line, typography.size * typography.leading))
                         .child(
-                            item["nested"]
-                                .is_object()
-                                .then(|| sample_list(&item["nested"], typography, depth + 1)),
+                            text_block(line, typography.size * typography.leading)
+                                .when(offset.0 != 0.0, |line| line.translate_x(offset)),
                         )
+                        .child(item["nested"].is_object().then(|| {
+                            sample_list(&item["nested"], typography, depth + 1, content_left)
+                                .when(offset.0 != 0.0, |list| list.translate_x(offset))
+                        }))
                         .child((!tasks).then(|| list_marker(index, typography, depth, ordered)))
                 }),
         )
@@ -734,6 +753,7 @@ fn sample_block(
     block: &'static Value,
     typography: Typography,
     content_width: f32,
+    article_left: f32,
     fixed_code_height: bool,
 ) -> View {
     let tag = block["tag"].as_str().unwrap_or_default();
@@ -750,7 +770,7 @@ fn sample_block(
         );
     }
     match tag {
-        "ul" | "ol" => sample_list(block, typography, 0),
+        "ul" | "ol" => sample_list(block, typography, 0, article_left),
         "pre" => {
             let size = typography.size * 0.875;
             let code = block["plain"].as_str().unwrap_or_default();
@@ -1511,7 +1531,14 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         )
                                     } else {
                                         // Chat keeps its rhythm based on the measured code box.
-                                        sample_block(block, typo, content_width, !chat).when(
+                                        sample_block(
+                                            block,
+                                            typo,
+                                            content_width,
+                                            article_left,
+                                            !chat,
+                                        )
+                                        .when(
                                             cfg!(target_arch = "wasm32") && text_offset != 0.0,
                                             |block| block.translate_y(px(text_offset)),
                                         )
