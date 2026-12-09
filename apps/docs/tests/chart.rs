@@ -7,7 +7,7 @@ use nsh_core::{
     prelude::*,
 };
 use nsh_engine::EngineConfig;
-use nsh_testing::Headless;
+use nsh_testing::{Headless, TouchAction, TouchPointer};
 
 fn config(root: Root, width: f32) -> EngineConfig {
     let mut config = EngineConfig::new(root);
@@ -40,7 +40,7 @@ fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
 }
 
 #[test]
-fn tooltip_chart_press_selects_the_band_under_the_pointer() {
+fn tooltip_chart_press_selects_a_band_and_an_outside_press_dismisses_it() {
     let mut app = Headless::start_at_page(
         config(Root::of::<App>(), 390.0),
         "https://foundation.test/charts/tooltip?preview=5&width=342",
@@ -49,6 +49,12 @@ fn tooltip_chart_press_selects_the_band_under_the_pointer() {
     app.first_render().unwrap();
     let plot = "role:image[Tooltip - Label Formatter]";
     app.wait_for(plot).unwrap();
+    assert!(
+        app.screen()
+            .layout_nodes()
+            .iter()
+            .any(|node| { node.test_id.as_deref() == Some("chart-tooltip-content") })
+    );
     for (x, date) in [(25.0, "July 15, 2024"), (260.0, "July 20, 2024")] {
         app.press_at(plot, point(px(x), px(40.0))).unwrap();
         assert!(app.screen().layout_nodes().iter().any(|node| {
@@ -57,6 +63,23 @@ fn tooltip_chart_press_selects_the_band_under_the_pointer() {
                 .is_some_and(|text| &*text.text.text == date)
         }));
     }
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:chart-standalone-preview".into(),
+                position: Some(point(px(15.0), px(30.0))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert!(
+        !app.screen()
+            .layout_nodes()
+            .iter()
+            .any(|node| { node.test_id.as_deref() == Some("chart-tooltip-content") })
+    );
 }
 
 #[test]

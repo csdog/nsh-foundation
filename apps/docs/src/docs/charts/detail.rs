@@ -453,6 +453,8 @@ const ACTIVITIES: [(&str, &str, [f64; 2]); 6] = [
 fn tooltip_example(title: &'static str, description: &'static str, example: Tooltip) -> View {
     let hovered = signal(None::<u32>);
     let tapped = signal(None::<(usize, Points)>);
+    let show_initial_tooltip = signal(true);
+    let plot_anchor = element_ref();
     let plot_size = signal(Size::<Points>::default());
     let tooltip_size = signal(Size::<Points>::default());
     let mut band = BandScale::default();
@@ -559,6 +561,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                     view()
                         .relative()
                         .focusable(false)
+                        .element_ref(&plot_anchor)
                         .on_layout(move |bounds: &Bounds<Points>| plot_size.set(bounds.size))
                         .on_press(move |event: &PressEvent| {
                             let width = plot_size.get_untracked().width.0;
@@ -573,9 +576,21 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                             // is centered in one equal interval of the plot.
                             let band_width = width / ACTIVITIES.len() as f32;
                             let index = ((x / band_width) as usize).min(ACTIVITIES.len() - 1);
+                            show_initial_tooltip.set(false);
                             tapped.set(Some((index, event.position.y)));
                         })
                         .child(chart)
+                        .child(when(
+                            move || tapped.get().is_some(),
+                            move || {
+                                overlay()
+                                    .anchor(&plot_anchor)
+                                    .size(px(0.0))
+                                    .pointer_events(PointerEvents::None)
+                                    .accessibility_elements_hidden(true)
+                                    .on_press_outside(move |_: &Point<Points>| tapped.set(None))
+                            },
+                        ))
                         .child(when(
                             move || tapped.get().is_some(),
                             || {
@@ -633,7 +648,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                 ),
         )
         .child(when(
-            move || hovered.get().is_none() && tapped.get().is_none(),
+            move || show_initial_tooltip.get() && hovered.get().is_none(),
             move || {
                 let (wide, narrow) = match example {
                     Tooltip::NoLabel | Tooltip::Icons => (116.5, 30.5),
