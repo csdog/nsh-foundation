@@ -804,10 +804,10 @@ fn frame_style(style: StyleRefinement) -> StyleRefinement {
 fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View {
     button(label, ButtonVariant::Ghost)
         .size(ButtonSize::ExtraSmall)
-        .radius(8.0)
+        .radius(6.0)
         .style_with(move |style| {
             style
-                .w(px(62.0))
+                .w(px(63.0))
                 .h(px(24.0))
                 .font_family(GEIST)
                 .text_size(px(12.0))
@@ -815,7 +815,7 @@ fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View
                     if show_code.get() == code {
                         AdaptiveColor::new(rgb(0xffffff), rgb(0x2f2f2f))
                     } else {
-                        AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626))
+                        AdaptiveColor::TRANSPARENT
                     }
                 })
                 .border_color(move || {
@@ -827,9 +827,9 @@ fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View
                 })
                 .text_color(move || {
                     if show_code.get() == code {
-                        foreground()
+                        AdaptiveColor::rgb(0x000000, 0xfafafa)
                     } else {
-                        muted()
+                        AdaptiveColor::rgb(0x666666, 0xa1a1a1)
                     }
                 })
         })
@@ -859,6 +859,44 @@ fn block_icon(path: &'static str, size: f32) -> CanvasView {
             .stroke_svg(path),
     )
     .size(px(size))
+}
+
+fn open_in_v0(address: &'static str) -> View {
+    const V0_MARK: &str = concat!(
+        "M23.3919 0H32.9188C36.7819 0 39.9136 3.13165 39.9136 6.99475V16.0805H36.0006V6.99475",
+        "C36.0006 6.90167 35.9969 6.80925 35.9898 6.71766L26.4628 16.079",
+        "C26.4949 16.08 26.5272 16.0805 26.5595 16.0805H36.0006V19.7762H26.5595",
+        "C22.6964 19.7762 19.4788 16.6139 19.4788 12.7508V3.68923H23.3919V12.7508",
+        "C23.3919 12.9253 23.4054 13.0977 23.4316 13.2668L33.1682 3.6995",
+        "C33.0861 3.6927 33.003 3.68923 32.9188 3.68923H23.3919V0Z",
+        "M13.7688 19.0956L0 3.68759H5.53933L13.6231 12.7337V3.68759H17.7535V17.5746",
+        "C17.7535 19.6705 15.1654 20.6584 13.7688 19.0956Z",
+    );
+
+    button("Open in", ButtonVariant::Default)
+        .accessibility_label("Open in v0")
+        .radius(8.0)
+        .icon_end(
+            canvas(
+                Painter::new()
+                    .translate(0.0, 5.0)
+                    .scale(0.5, 0.5)
+                    .fill_style_from_view(SvgPaint::CurrentColor)
+                    .fill_svg(V0_MARK),
+            )
+            .size(px(20.0)),
+        )
+        .style_with(|style| {
+            style
+                .w(px(94.0))
+                .h(px(29.0))
+                .px(px(10.0))
+                .border(px(0.0))
+                .font_family(GEIST)
+                .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
+                .text_color(AdaptiveColor::rgb(0xfafafa, 0x171717))
+        })
+        .href(address)
 }
 
 fn example_card(block: Block) -> View {
@@ -934,11 +972,20 @@ fn example_card(block: Block) -> View {
             || !thumbnail_gallery(),
             move || {
                 let install = install.clone();
+                let install_label = install.clone();
+                let separator = || {
+                    view()
+                        .w(px(1.0))
+                        .h(px(16.0))
+                        .flex_shrink_0()
+                        .bg(AdaptiveColor::rgb(0xe5e5e5, 0x222323))
+                };
                 let mut devices = view()
                     .test_id("blocks-preview-widths")
                     .flex_row()
                     .items_center()
-                    .p(px(1.0))
+                    .gap(px(4.0))
+                    .p(px(3.0))
                     .border(px(1.0))
                     .border_color(border())
                     .rounded(px(8.0));
@@ -956,9 +1003,18 @@ fn example_card(block: Block) -> View {
                             .radius(6.0)
                             .icon_start(toolbar_icon(path))
                             .style_with(move |style| {
-                                style.w(px(28.0)).h(px(28.0)).text_color(foreground()).bg(move || {
-                                    if selected() { secondary() } else { AdaptiveColor::TRANSPARENT }
-                                })
+                                style
+                                    .border(px(0.0))
+                                    .text_color(move || {
+                                        if selected() {
+                                            AdaptiveColor::rgb(0x171717, 0xfafafa)
+                                        } else {
+                                            AdaptiveColor::rgb(0x000000, 0xffffff)
+                                        }
+                                    })
+                                    .bg(move || {
+                                        if selected() { AdaptiveColor::rgb(0xf5f5f5, 0x404040) } else { AdaptiveColor::TRANSPARENT }
+                                    })
                             })
                             .on_press(move || size.set(width))
                             .accessibility_state(move || AccessibilityState {
@@ -968,24 +1024,29 @@ fn example_card(block: Block) -> View {
                     );
                 }
                 devices = devices
-                    .child(view().w(px(1.0)).h(px(16.0)).mx_1().bg(border()))
+                    .child(separator())
                     .child(
                         empty_button()
                             .accessibility_label("Open in New Tab")
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::IconExtraSmall)
+                            .radius(6.0)
+                            .style_with(|style| style.border(px(0.0)).text_color(AdaptiveColor::rgb(0x000000, 0xffffff)))
                             .icon_start(toolbar_icon(
-                                "M9 3H5a2 2 0 0 0-2 2v4m12-6h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4m-6 0H5a2 2 0 0 1-2-2v-4M8 8h8v8H8z",
+                                "M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2 M8 8h8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z",
                             ))
                             .href(block.upstream),
                     )
+                    .child(separator())
                     .child(
                         empty_button()
                             .accessibility_label("Refresh Preview")
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::IconExtraSmall)
+                            .radius(6.0)
+                            .style_with(|style| style.border(px(0.0)).text_color(AdaptiveColor::rgb(0x000000, 0xffffff)))
                             .icon_start(toolbar_icon(
-                                "M20 7v5h-5m5-1.5a8 8 0 1 0-1 6.5M20 11l-2.6-2.6",
+                                "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8 M21 3v5h-5",
                             ))
                             .on_press(move || {
                                 preview_generation.update(|generation| *generation += 1);
@@ -1002,8 +1063,9 @@ fn example_card(block: Block) -> View {
                             .flex_row()
                             .items_center()
                             .justify_between()
-                            .gap_3()
-                            .px_2()
+                            .gap_2()
+                            .pl(px(8.0))
+                            .pr(px(24.0 - DESKTOP_GALLERY_GUTTER))
                             .child(
                                 view()
                                     .flex_row()
@@ -1017,18 +1079,17 @@ fn example_card(block: Block) -> View {
                                             .flex_row()
                                             .flex_shrink_0()
                                             .p_1()
-                                            .rounded(px(12.0))
-                                            .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
+                                            .rounded(px(10.0))
+                                            .bg(AdaptiveColor::rgb(0xf5f5f5, 0x262626))
                                             .child(preview_tab("Preview", false, show_code))
                                             .child(preview_tab("Code", true, show_code)),
                                     )
-                                    .child(
-                                        view().w(px(1.0)).h(px(16.0)).flex_shrink_0().bg(border()),
-                                    )
+                                    .child(separator())
                                     .child(
                                         text(block.description)
                                             .font_family(GEIST)
                                             .font_weight(FontWeight::MEDIUM)
+                                            .text_color(AdaptiveColor::rgb(0x000000, 0xffffff))
                                             .text_sm()
                                             .truncate()
                                             .min_w(px(0.0)),
@@ -1041,19 +1102,33 @@ fn example_card(block: Block) -> View {
                                     .gap_2()
                                     .flex_shrink_0()
                                     .child(devices)
-                                    .child(view().w(px(1.0)).h(px(16.0)).flex_shrink_0().bg(border()))
+                                    .child(separator().mx_1())
                                     .child(
-                                        Button::new(move || {
-                                            SharedString::from(if copied.get() {
-                                                "Copied".to_owned()
+                                        Button::new(install)
+                                        .accessibility_label(move || {
+                                            if copied.get() {
+                                                SharedString::from("Copied")
                                             } else {
-                                                install.clone()
-                                            })
+                                                SharedString::from(install_label.clone())
+                                            }
                                         })
                                         .variant(ButtonVariant::Outline)
                                         .radius(8.0)
-                                        .icon_start(toolbar_icon("M4 17l6-6-6-6 M12 19h8"))
-                                        .style_with(|style| style.h(px(32.0)).px(px(10.0)).font_family(GEIST).border_color(border()))
+                                        .icon_start(dynamic(move || toolbar_icon(if copied.get() {
+                                            "M20 6 9 17l-5-5"
+                                        } else {
+                                            "M4 17l6-6-6-6 M12 19h8"
+                                        })))
+                                        .style_with(|style| {
+                                            style
+                                                .h(px(32.0))
+                                                .px(px(10.0))
+                                                .gap(px(4.0))
+                                                .font_family(GEIST)
+                                                .bg(AdaptiveColor::rgb(0xffffff, 0x151515))
+                                                .text_color(AdaptiveColor::rgb(0x000000, 0xffffff))
+                                                .border_color(border())
+                                        })
                                         .on_press(
                                             move || {
                                                 let copy = set_clipboard(format!(
@@ -1067,13 +1142,8 @@ fn example_card(block: Block) -> View {
                                             },
                                         ),
                                     )
-                                    .child(view().w(px(1.0)).h(px(16.0)).flex_shrink_0().bg(border()))
-                                    .child(
-                                        button("Open in v0", ButtonVariant::Default)
-                                            .radius(8.0)
-                                            .style_with(|style| style.h(px(30.0)).px(px(9.0)).font_family(GEIST))
-                                            .href(block.v0),
-                                    ),
+                                    .child(separator().mx_1())
+                                    .child(open_in_v0(block.v0)),
                             ),
                     )
                     .child(
