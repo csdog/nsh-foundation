@@ -22,7 +22,8 @@ use nsh_core::{
 
 use super::gallery::{self, GalleryExample};
 use super::{
-    chart_card_style, chart_column_width, monthly_values, series_color, trend_icon, wide_chart_grid,
+    BAR_BAND_PADDING, chart_card_style, chart_column_width, monthly_values, series_color,
+    trend_icon, wide_chart_grid,
 };
 
 const RADAR_PLOT_SIZE: f32 = 250.0;
@@ -474,9 +475,9 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
     let plot_anchor = element_ref();
     let plot_size = signal(Size::<Points>::default());
     let tooltip_size = signal(Size::<Points>::default());
-    let mut band = BandScale::default();
-    band.padding_inner = percentage(0.2);
-    band.padding_outer = percentage(0.1);
+    let plot_inset = 5.0;
+    let available_bar_width =
+        move || plot_size.get().width.0 / ACTIVITIES.len() as f32 * (1.0 - BAR_BAND_PADDING);
     let mut running_corners = BarCornerRadii::default();
     running_corners.bottom_left = px(4.0);
     running_corners.bottom_right = px(4.0);
@@ -505,7 +506,14 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                 ),
             ],
         ))
-        .x_scale(Scale::Band(band))
+        .x_scale(move || {
+            let mut band = BandScale::default();
+            band.padding_inner = percentage(BAR_BAND_PADDING);
+            band.padding_outer = percentage(BAR_BAND_PADDING / 2.0);
+            let width = available_bar_width().floor();
+            band.max_band_width = (width >= 1.0).then_some(px(width));
+            Scale::Band(band)
+        })
         .y_scale(Scale::Linear {
             domain: Some([0.0, 1000.0]),
             reverse: false,
@@ -553,34 +561,43 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                         .get(value as usize)
                         .map_or_else(SharedString::default, |row| row.0.into())
                 }))
-                .label_class(|| {
-                    let class = if window().width.0 >= 768.0 {
-                        "pt-[14px] text-xs text-muted-foreground"
+                .label_class("pt-[13px] text-xs text-muted-foreground"),
+        )
+        .child(
+            view()
+                .absolute()
+                .inset(px(0.0))
+                .pointer_events(PointerEvents::None)
+                // The reference rounds down the stacked column width while
+                // keeping the leading inset of each band fixed.
+                .translate_x(move || {
+                    let width = available_bar_width();
+                    px(if width >= 1.0 {
+                        -width.fract() / 2.0
                     } else {
-                        "pt-[13px] text-xs text-muted-foreground"
-                    };
-                    Some(class.into())
-                }),
-        )
-        .child(
-            bar()
-                .value(RowAccessor::key("running"))
-                .stack("activity")
-                .corner_radii(running_corners)
-                .fill_color(|| series_color(0)),
-        )
-        .child(
-            bar()
-                .value(RowAccessor::key("swimming"))
-                .stack("activity")
-                .corner_radii(swimming_corners)
-                .fill_color(|| series_color(1)),
+                        0.0
+                    })
+                })
+                .child(
+                    bar()
+                        .value(RowAccessor::key("running"))
+                        .stack("activity")
+                        .corner_radii(running_corners)
+                        .fill_color(|| series_color(0)),
+                )
+                .child(
+                    bar()
+                        .value(RowAccessor::key("swimming"))
+                        .stack("activity")
+                        .corner_radii(swimming_corners)
+                        .fill_color(|| series_color(1)),
+                ),
         );
     let preview = view()
         .style_with(|style| style.relative().mt(px(24.0)).mx(px(25.0)))
         .child(
             view()
-                .style_with(|style| style.px(px(5.0)).pt(px(5.0)))
+                .style_with(move |style| style.px(px(plot_inset)).pt(px(plot_inset)))
                 .child(
                     view()
                         .relative()
@@ -672,7 +689,11 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                 ),
         )
         .child(when(
-            move || show_initial_tooltip.get() && hovered.get().is_none(),
+            move || {
+                show_initial_tooltip.get()
+                    && hovered.get().is_none()
+                    && plot_size.get().width.0 > 0.0
+            },
             move || {
                 let (wide, narrow) = match example {
                     Tooltip::NoLabel | Tooltip::Icons => (116.5, 30.5),
@@ -681,17 +702,20 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                     _ => (30.5, 8.5),
                 };
                 view()
-                    .style_with(move |style| {
-                        style
-                            .absolute()
-                            .top(px(wide))
-                            .left(percentage(0.25))
-                            .ml(px(12.5))
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    // Retain the fractional preview position on the Web.
+                    .translate_x(move || {
+                        px((plot_size.get().width.0 + 2.0 * plot_inset) * 0.25 + 12.5)
                     })
-                    .style_when(
-                        || window().width.0 < 768.0,
-                        move |style| style.top(px(narrow)),
-                    )
+                    .translate_y(move || {
+                        px(if window().width.0 < 768.0 {
+                            narrow
+                        } else {
+                            wide
+                        })
+                    })
                     .pointer_events(PointerEvents::None)
                     .accessibility_elements_hidden(true)
                     .child(tooltip_surface(example, 1))
