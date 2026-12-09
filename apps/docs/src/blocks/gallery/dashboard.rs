@@ -1025,7 +1025,7 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
         "Dashboard documents",
         rows,
         vec![
-            DataTableColumn::new("", 44.0, |_: &Value| view()).always_visible(),
+            DataTableColumn::reorder_handle(),
             DataTableColumn::new("Header", 303.58, |row: &Value| {
                 text(field(row, "header").to_owned())
                     .font_family(GEIST)

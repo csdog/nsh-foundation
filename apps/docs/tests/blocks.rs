@@ -152,6 +152,38 @@ fn dashboard_phone_web_row_menu_stays_anchored_to_the_button() {
 }
 
 #[test]
+fn dashboard_drag_moves_the_selected_document_with_its_selection() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1700.0));
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/blocks?preview=dashboard-01",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let first = "role:table[Dashboard documents] >> role:row >> nth=1";
+    let second = "role:table[Dashboard documents] >> role:row >> nth=2";
+    let select = "role:checkbox[Select row]";
+    let handle = format!("{first} >> role:button[Drag to reorder]");
+    app.wait_for(&format!("{first} >> text:Cover page"))
+        .unwrap();
+    app.press(&format!("{first} >> {select}")).unwrap();
+    app.drag(&handle, point(px(0.0), px(53.0)), Default::default())
+        .unwrap();
+    app.wait_for(&format!("{second} >> text:Cover page"))
+        .unwrap();
+    assert_eq!(
+        app.screen()
+            .accessibility_state(&format!("{second} >> {select}"))
+            .unwrap()
+            .checked,
+        Some(nsh_core::Checked::True)
+    );
+}
+
+#[test]
 fn blocks_code_copies_the_selected_registry_file() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1440.0), px(1000.0));

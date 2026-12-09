@@ -13,7 +13,13 @@ use crate::{
     checkbox::{Checkbox, CheckboxState},
 };
 
-type Cell<T> = Box<dyn Fn(&T) -> AnyElement>;
+#[path = "data_table_reorder.rs"]
+mod reorder;
+
+enum Cell<T> {
+    Content(Box<dyn Fn(&T) -> AnyElement>),
+    Reorder,
+}
 type Compare<T> = fn(&T, &T) -> Ordering;
 
 pub struct DataTableColumn<T> {
@@ -56,7 +62,21 @@ impl<T> DataTableColumn<T> {
             growth: ColumnGrowth::Fixed,
             end_aligned: false,
             hideable: true,
-            cell: Box::new(move |row| cell(row).into_element()),
+            cell: Cell::Content(Box::new(move |row| cell(row).into_element())),
+            compare: None,
+        }
+    }
+
+    /// Adds a drag handle for moving a row within the current page.
+    /// Use uniform row heights and place at most one handle column in a table.
+    pub fn reorder_handle() -> Self {
+        Self {
+            label: "",
+            width: 44.0,
+            growth: ColumnGrowth::Fixed,
+            end_aligned: false,
+            hideable: false,
+            cell: Cell::Reorder,
             compare: None,
         }
     }
@@ -306,12 +326,17 @@ impl<T: 'static> DataTable<T> {
         let page = signal(0_usize);
         let page_size = signal(page_size);
         let sort = signal(None::<Sort>);
+        let order = columns
+            .iter()
+            .any(|column| matches!(column.cell, Cell::Reorder))
+            .then(|| signal((0..rows.len()).collect::<Vec<_>>()));
         let filtered = computed({
             let rows = rows.clone();
             let columns = columns.clone();
             move || {
                 let query = query.get().to_lowercase();
-                let mut indices: Vec<_> = (0..rows.len()).collect();
+                let mut indices =
+                    order.map_or_else(|| (0..rows.len()).collect(), |order| order.get());
                 if let Some((_, text)) = filter.filter(|_| !query.is_empty()) {
                     indices.retain(|&row| text(&rows[row]).to_lowercase().contains(&query));
                 }
@@ -335,6 +360,14 @@ impl<T: 'static> DataTable<T> {
                     .take(page_size.get())
                     .collect::<Vec<_>>()
             })
+        });
+        let reorder = order.map(|order| {
+            reorder::RowReorder::new(
+                order,
+                visible_rows,
+                computed(move || sort.get().is_none()),
+                row_height,
+            )
         });
         let mut select_page = Some(
             selection_checkbox(Checkbox::new(labels.select_all))
@@ -434,6 +467,7 @@ impl<T: 'static> DataTable<T> {
                 move |id, index| {
                     let id = id.get_untracked();
                     let checked = move || selected.with(|selected| selected.contains(&id));
+                    let drag = reorder.map(|reorder| reorder.row(id));
                     view()
                         .role(AccessibilityRole::Row)
                         .flex_row()
@@ -451,6 +485,7 @@ impl<T: 'static> DataTable<T> {
                             selected: checked(),
                             ..Default::default()
                         })
+                        .when_some(drag.as_ref(), |row, drag| drag.style(row))
                         .children(column_order.iter().map(|&index| {
                             let Some(index) = index else {
                                 return selection_growth.layout(
@@ -473,8 +508,14 @@ impl<T: 'static> DataTable<T> {
                                 );
                             };
                             let column = &columns[index];
+                            let content = match &column.cell {
+                                Cell::Content(render) => Some(render(&rows[id])),
+                                Cell::Reorder => {
+                                    drag.as_ref().map(|drag| drag.handle().into_element())
+                                }
+                            };
                             column
-                                .layout(table_cell().px_2().child((column.cell)(&rows[id])))
+                                .layout(table_cell().px_2().child(content))
                                 .style_when(
                                     move || hidden.with(|hidden| hidden.contains(&index)),
                                     |style| style.hidden(),
