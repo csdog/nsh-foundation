@@ -710,6 +710,7 @@ fn sample_block(
     block: &'static Value,
     typography: Typography,
     content_width: f32,
+    table_viewport_width: f32,
     fixed_code_height: bool,
 ) -> View {
     let tag = block["tag"].as_str().unwrap_or_default();
@@ -745,7 +746,7 @@ fn sample_block(
             .border_color(|| theme().border)
             .pl(px(typography.size))
             .child(text_block(inline(&block["runs"], typography), line_height)),
-        "table" => sample_table(block, typography, content_width),
+        "table" => sample_table(block, typography, content_width, table_viewport_width),
         "math" => sample_math(block, typography, content_width),
         "figure" => {
             let caption = block["caption"].as_str().unwrap_or_default();
@@ -880,7 +881,12 @@ fn sample_math(block: &Value, typography: Typography, content_width: f32) -> Vie
     )
 }
 
-fn sample_table(block: &'static Value, typography: Typography, content_width: f32) -> View {
+fn sample_table(
+    block: &'static Value,
+    typography: Typography,
+    content_width: f32,
+    viewport_width: f32,
+) -> View {
     let rows = block["rows"]
         .as_array()
         .map(Vec::as_slice)
@@ -923,11 +929,19 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
         };
         content.line_height(px(leading)).tabular_nums()
     };
-    view().w_full().min_w(px(0.0)).child(
+    let table_width = widths.iter().sum::<f32>();
+    let visible_width = table_width.min(viewport_width);
+    let surface = view()
+        .w_full()
+        .min_w(px(0.0))
+        .when(visible_width > content_width, |surface| {
+            surface.w(px(visible_width))
+        });
+    surface.child(
         scroll().horizontal().w_full().scrollbar(false).child(
             table()
                 .accessibility_label(Some("Typeset example table".into()))
-                .w(px(widths.iter().sum()))
+                .w(px(table_width))
                 .flex_shrink_0()
                 .border_b(px(1.0))
                 .border_color(|| theme().border)
@@ -1319,6 +1333,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
             // Preserve the fractional center of the article when the web layout snaps its position.
             let article_left = (viewport - content_width) / 2.0;
             let article_offset = article_left - article_left.round();
+            let table_viewport_width = viewport - article_left - frame_inset;
             let blocks = SAMPLE_DATA[SAMPLES[i].0]
                 .as_array()
                 .expect("bundled Typeset scene");
@@ -1400,13 +1415,19 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         _ => 0.0,
                                     };
                                     // Chat keeps its rhythm based on the measured code box.
-                                    sample_block(block, typo, content_width, !chat)
-                                        .mt(px(gap))
-                                        .test_id(&format!("typeset-block-{}-{tag}", index + 1))
-                                        .when(
-                                            cfg!(target_arch = "wasm32") && text_offset != 0.0,
-                                            |block| block.translate_y(px(text_offset)),
-                                        )
+                                    sample_block(
+                                        block,
+                                        typo,
+                                        content_width,
+                                        table_viewport_width,
+                                        !chat,
+                                    )
+                                    .mt(px(gap))
+                                    .test_id(&format!("typeset-block-{}-{tag}", index + 1))
+                                    .when(
+                                        cfg!(target_arch = "wasm32") && text_offset != 0.0,
+                                        |block| block.translate_y(px(text_offset)),
+                                    )
                                 })),
                         ),
                 )
