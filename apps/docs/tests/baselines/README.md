@@ -295,6 +295,26 @@ upstream screenshots to a local run. The report links the upstream sample
 and its coverage metadata. Upstream screenshots support visual review.
 The regression check compares the same NSH case and platform.
 
+### Blocks comparison on Web
+
+Package the docs once and capture the complete gallery pages and standalone
+Blocks from the same build.
+
+```sh
+scripts/docs-web.sh
+python scripts/ui-baseline/blocks_fixtures.py --site dist/nsh-foundation \
+  --reference ../nsh-foundation-baselines/shadcn-baselines/blocks \
+  --output /tmp/nsh-blocks-comparison
+```
+
+The report records the browser, site and reference manifest hashes, capture
+dimensions, and pixel difference over the overlapping area. Review the
+standalone examples at the recorded viewport. A taller upstream example has
+additional content beyond that comparison area. Complete gallery captures
+include the content below the fold. The report carries upstream image
+failures such as the unavailable mobile Signup thumbnails alongside the
+unmodified comparison score.
+
 ## Standalone Web overlay interactions
 
 Run this optional review from a disposable checkout. Package the overlay
