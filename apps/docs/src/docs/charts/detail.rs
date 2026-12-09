@@ -107,13 +107,14 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         example,
         Radar::Dots | Radar::NoGrid | Radar::Circles | Radar::CirclesWithoutSpokes
     );
-    let domain = if example == Radar::Lines {
-        240.0
-    } else {
-        320.0
+    let filled_grid = matches!(example, Radar::FilledCircles | Radar::FilledGrid);
+    let domain = match example {
+        Radar::Lines => 220.0,
+        Radar::FilledCircles | Radar::FilledGrid => 300.0,
+        _ => 320.0,
     };
     let hovered = signal(None::<u32>);
-    let radius = 96.0;
+    let radius = if example == Radar::Labels { 92.0 } else { 96.0 };
     let series = [
         ChartSeries::new("desktop", "Desktop", || series_color(0)),
         ChartSeries::new("mobile", "Mobile", || series_color(1)),
@@ -124,7 +125,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
             let fill = match (example, index) {
                 (Radar::Lines, _) => 0.0,
                 (Radar::FilledCircles | Radar::FilledGrid, _) => 0.5,
-                (_, 1) => 0.45,
+                (_, 1) => 1.0,
                 _ => 0.6,
             };
             radial_line()
@@ -136,7 +137,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 .outer_radius(px(radius))
                 .closed(true)
                 .dot(dots)
-                .dot_style(move |style| style.size(px(7.0)).rounded_full().bg(series_color(index)))
+                .dot_style(move |style| style.size(px(6.0)).rounded_full().bg(series_color(index)))
                 .hover_dot_style(move |style| {
                     style.size(px(8.0)).rounded_full().bg(series_color(index))
                 })
@@ -148,7 +149,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                         AdaptiveColor::TRANSPARENT
                     }
                 })
-                .stroke_width(px(1.5))
+                .stroke_width(px(if example == Radar::Lines { 2.0 } else { 1.5 }))
                 .into_element()
         })
         .collect::<Vec<_>>();
@@ -157,8 +158,14 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         .enumerate()
         .flat_map(|(index, row)| {
             let angle = std::f64::consts::TAU * index as f64 / rows.len() as f64;
-            let x = 50.0 + 42.0 * angle.sin();
-            let y = domain * (0.525 + 0.435 * angle.cos());
+            let custom = example == Radar::Labels;
+            let x = 50.0 + if custom { 40.0 } else { 42.0 } * angle.sin();
+            let offset = if custom {
+                [9.0, 15.0, 6.0, 1.0, 6.0, 15.0][index]
+            } else {
+                0.0
+            };
+            let y = domain * (0.525 + 0.435 * angle.cos() - offset / f64::from(RADAR_PLOT_SIZE));
             let align = match index {
                 1 | 2 => PlotTextAlign::Left,
                 4 | 5 => PlotTextAlign::Right,
@@ -167,12 +174,12 @@ fn radar_example(title: &'static str, example: Radar) -> View {
             let month = PlotText::new(row.0, x, y)
                 .align(align)
                 .class("text-xs text-muted-foreground");
-            if example == Radar::Labels {
+            if custom {
                 vec![
                     PlotText::new(
                         format!("{}/{}", format_value(row.2[0]), format_value(row.2[1])),
                         x,
-                        y + domain * 0.055,
+                        y + domain * 17.0 / f64::from(RADAR_PLOT_SIZE),
                     )
                     .align(align)
                     .class("text-xs font-medium text-foreground"),
@@ -192,7 +199,6 @@ fn radar_example(title: &'static str, example: Radar) -> View {
             [
                 ("desktop".into(), rows.map(|row| row.2[0]).to_vec()),
                 ("mobile".into(), rows.map(|row| row.2[1]).to_vec()),
-                ("grid".into(), vec![domain; rows.len()]),
             ],
         ))
         .x_scale(Scale::Linear {
@@ -245,24 +251,27 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 .surface(),
             )
         }))
-        .when(example == Radar::FilledCircles, |chart| {
-            chart.child(
-                arc()
-                    .outer_radius(px(radius))
-                    .fill_color(|| series_color(0).opacity(0.18)),
-            )
+        .when(filled_grid, |chart| {
+            chart.children((1..=4).rev().map(|step| {
+                let ring_radius = px(radius * step as f32 / 4.0);
+                let fill_color = || series_color(0).opacity(0.2);
+                if circle {
+                    arc()
+                        .outer_radius(ring_radius)
+                        .fill_color(fill_color)
+                        .into_element()
+                } else {
+                    radial_line()
+                        .radius(RowAccessor::from_fn(move |_| domain))
+                        .outer_radius(ring_radius)
+                        .closed(true)
+                        .fill_color(fill_color)
+                        .stroke_color(AdaptiveColor::TRANSPARENT)
+                        .into_element()
+                }
+            }))
         })
-        .when(example == Radar::FilledGrid, |chart| {
-            chart.child(
-                radial_line()
-                    .radius(RowAccessor::key("grid"))
-                    .outer_radius(px(radius))
-                    .closed(true)
-                    .fill_color(|| series_color(0).opacity(0.18))
-                    .stroke_color(AdaptiveColor::TRANSPARENT),
-            )
-        })
-        .when(example != Radar::NoGrid, |chart| {
+        .when(example != Radar::NoGrid && !filled_grid, |chart| {
             chart.child(
                 radial_grid()
                     .rings(if example == Radar::CustomGrid {
@@ -278,7 +287,14 @@ fn radar_example(title: &'static str, example: Radar) -> View {
             )
         })
         .children(marks)
-        .child(plot_label().texts(labels));
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .pointer_events(PointerEvents::None)
+                .child(plot_label().texts(labels)),
+        );
     let shorter_heading = matches!(example, Radar::Dots | Radar::Legend);
     let heading = detail_heading(title, "Showing total visitors for the last 6 months");
     let body = view()
@@ -296,7 +312,11 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         .child(chart);
     let footer = view()
         .style_with(|style| style.items_center().mt(px(24.0)).pb(px(25.0)))
-        .child(legend.map(ChartLegendContent::new))
+        .child(legend.map(|config| {
+            view()
+                .translate_y(px(-30.0))
+                .child(ChartLegendContent::new(config))
+        }))
         .child(
             view()
                 .style_with(|style| style.items_center().gap(px(8.0)))
