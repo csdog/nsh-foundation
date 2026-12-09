@@ -38,7 +38,8 @@ fn order(labels: [&'static str; 8], direction: LayoutDirection) -> View {
             .variant(ButtonVariant::Ghost)
             .size(ButtonSize::Icon)
             .icon_start(
-                text(move || SharedString::from(if open.get() { "⌃" } else { "⌄" })).text_lg(),
+                components::ui::chevron_down(16.0)
+                    .style_when(move || open.get(), |icon| icon.rotate(deg(180.0))),
             )
             .surface()
     });
@@ -115,9 +116,10 @@ pub fn basic() -> impl IntoElement {
     let trigger = CollapsibleTrigger::render(|open| {
         Button::new("Product details")
             .variant(ButtonVariant::Ghost)
-            .icon_end(text(move || {
-                SharedString::from(if open.get() { "⌃" } else { "⌄" })
-            }))
+            .icon_end(
+                components::ui::chevron_down(16.0)
+                    .style_when(move || open.get(), |icon| icon.rotate(deg(180.0))),
+            )
             .surface()
             .justify_between()
             .style_when(move || open.get(), |style| style.bg(theme().muted))
@@ -353,7 +355,10 @@ fn labeled_trigger(label: &'static str, open: Memo<bool>) -> View {
         .rounded(px(8.0))
         .hover(|style| style.bg(theme().muted))
         .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
-        .child(text(move || SharedString::from(if open.get() { "⌄" } else { "›" })).text_base())
+        .child(
+            components::ui::chevron_down(16.0)
+                .rotate(move || deg(if open.get() { 0.0 } else { -90.0 })),
+        )
         .child(text(label).text_sm())
 }
 

@@ -99,7 +99,7 @@ impl Calendar {
         let options = Rc::new(self);
         let rtl = options.rtl || persian;
         let number = options.months;
-        let nav = move |delta: i32, label: &'static str, glyph: &'static str| {
+        let nav = move |delta: i32, label: &'static str, angle: f32| {
             view()
                 .role(AccessibilityRole::Button)
                 .label(label)
@@ -118,7 +118,7 @@ impl Calendar {
                         page.set(month);
                     }
                 })
-                .child(text(glyph).text_sm())
+                .child(crate::ui::chevron_down(16.0).rotate(deg(angle)))
         };
         view()
             .gap_2()
@@ -127,8 +127,8 @@ impl Calendar {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(nav(-1, "Previous month", if rtl { "›" } else { "‹" }))
-                    .child(nav(1, "Next month", if rtl { "‹" } else { "›" })),
+                    .child(nav(-1, "Previous month", if rtl { -90.0 } else { 90.0 }))
+                    .child(nav(1, "Next month", if rtl { 90.0 } else { -90.0 })),
             )
             .child(dynamic(move || {
                 let month = Month::of(page.get(), persian);

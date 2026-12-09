@@ -204,7 +204,16 @@ impl IntoElement for Calendar {
                 CalendarLanguage::Arabic => "الشهر التالي",
                 CalendarLanguage::Hebrew => "החודש הבא",
             })
-            .render_item(move |entry: &CalendarEntry| text(native_label(entry, language)).text_sm())
+            .render_item(move |entry: &CalendarEntry| {
+                let forward = match entry.kind {
+                    CalendarItemKind::Previous => language.rtl(),
+                    CalendarItemKind::Next => !language.rtl(),
+                    _ => return text(native_label(entry, language)).text_sm().into_element(),
+                };
+                crate::ui::chevron_down(16.0)
+                    .rotate(deg(if forward { -90.0 } else { 90.0 }))
+                    .into_element()
+            })
             .on_change(move |date: &Date| {
                 value.set(*date);
                 if let Some(change) = &change { change(*date); }
@@ -260,10 +269,7 @@ const HEBREW_MONTHS: [&str; 12] = [
 ];
 
 fn native_label(entry: &CalendarEntry, language: CalendarLanguage) -> String {
-    let rtl = language.rtl();
     match entry.kind {
-        CalendarItemKind::Previous => if rtl { "›" } else { "‹" }.to_owned(),
-        CalendarItemKind::Next => if rtl { "‹" } else { "›" }.to_owned(),
         CalendarItemKind::MonthToggle | CalendarItemKind::Month => language
             .month_name((entry.value.saturating_sub(1) as usize).min(11))
             .to_owned(),

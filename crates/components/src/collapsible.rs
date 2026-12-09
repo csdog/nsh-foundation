@@ -130,9 +130,10 @@ impl CollapsibleTrigger {
         Self::render(move |open| {
             Button::new(label)
                 .variant(ButtonVariant::Ghost)
-                .icon_end(text(move || {
-                    SharedString::from(if open.get() { "⌃" } else { "⌄" })
-                }))
+                .icon_end(
+                    crate::ui::chevron_down(16.0)
+                        .style_when(move || open.get(), |icon| icon.rotate(deg(180.0))),
+                )
                 .surface()
         })
     }

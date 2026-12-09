@@ -450,21 +450,20 @@ impl<T: 'static> DataTable<T> {
                     Button::new(label)
                         .size(ButtonSize::Small)
                         .variant(ButtonVariant::Ghost)
-                        .icon_end(
-                            text(move || match sort.get() {
+                        .icon_end(dynamic(move || {
+                            let path = match sort.get() {
                                 Some(Sort {
                                     column,
                                     descending: true,
-                                }) if column == index => "↓",
+                                }) if column == index => "M12 5v14m-7-7 7 7 7-7",
                                 Some(Sort {
                                     column,
                                     descending: false,
-                                }) if column == index => "↑",
-                                _ => "↕",
-                            })
-                            .text_sm()
-                            .accessibility_elements_hidden(true),
-                        )
+                                }) if column == index => "M12 19V5m-7 7 7-7 7 7",
+                                _ => "M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4",
+                            };
+                            crate::ui::line_icon(path, 16.0)
+                        }))
                         .on_press(move || {
                             sort.update(|value| {
                                 let descending = value
@@ -608,7 +607,7 @@ impl<T: 'static> DataTable<T> {
             .trigger(columns_trigger.unwrap_or_else(|| {
                 Button::new(labels.columns)
                     .variant(ButtonVariant::Outline)
-                    .icon_end(text("⌄").accessibility_elements_hidden(true))
+                    .icon_end(crate::ui::chevron_down(16.0))
                     .surface()
                     .into_element()
             }))
