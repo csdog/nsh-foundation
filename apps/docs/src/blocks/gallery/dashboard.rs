@@ -36,6 +36,9 @@ use serde_json::Value;
 use super::{GEIST, background, border, button, foreground, muted, secondary};
 use crate::examples::toggle_examples::icon;
 
+#[path = "dashboard_reviewer.rs"]
+mod reviewer_popup;
+
 const PANELS: [(&str, &str, &str, &str, &str); 4] = [
     (
         "Total Revenue",
@@ -1164,28 +1167,37 @@ fn document_reviewer(state: Dashboard, row: &Value) -> AnyElement {
                 .text_color(muted())
                 .flex_shrink_0(),
         );
+    let save = move |next: Option<SharedString>| {
+        state.document_edits.with(|edits| {
+            if let Some(next) = next {
+                edits.insert(key, next);
+            } else {
+                edits.remove(&key);
+            }
+        });
+    };
+    if os() == Os::Web {
+        return view()
+            .w(px(152.0))
+            .child(reviewer_popup::picker(trigger, value, save))
+            .into_element();
+    }
+    let content = reviewer_popup::REVIEWERS.iter().fold(
+        SelectContent::new()
+            .align(Align::End)
+            .align_item_with_trigger(false),
+        |content, &reviewer| content.item(SelectItem::new(reviewer, reviewer)),
+    );
     view()
         .w(px(152.0))
         .child(
             Select::new(
                 "Reviewer",
                 SelectTrigger::new(SelectValue::new(ASSIGN)).surface(trigger),
-                SelectContent::new()
-                    .align(Align::End)
-                    .align_item_with_trigger(false)
-                    .item(SelectItem::new("Eddie Lake", "Eddie Lake"))
-                    .item(SelectItem::new("Jamik Tashpulatov", "Jamik Tashpulatov")),
+                content,
             )
             .value(value)
-            .on_change(move |next| {
-                state.document_edits.with(|edits| {
-                    if let Some(next) = next {
-                        edits.insert(key, next);
-                    } else {
-                        edits.remove(&key);
-                    }
-                });
-            }),
+            .on_change(save),
         )
         .into_element()
 }
