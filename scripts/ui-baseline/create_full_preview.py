@@ -72,19 +72,7 @@ def offsets(total, viewport):
     return sorted({min(step, total - viewport) for step in range(0, total, viewport - 24)})
 
 
-async def place_grid(page, grid, start, axis, target, pointer):
-    for _ in range(6):
-        current = start[axis] - (await bounds(grid))[axis]
-        delta = round(target - current)
-        if abs(delta) <= 1:
-            return round(current)
-        await page.mouse.move(*pointer)
-        await page.mouse.wheel(delta if axis == "x" else 0, delta if axis == "y" else 0)
-        await asyncio.sleep(0.32)
-    raise AssertionError(f"Cannot reach {axis} offset {target}. Last position {current}")
-
-
-async def capture_canvas(page, viewport, grid):
+async def capture_canvas(page, viewport, grid, gallery_id):
     clip = {key: round(value) for key, value in viewport.items()}
     width, height = clip["width"], clip["height"]
     start = await bounds(grid)
@@ -94,12 +82,23 @@ async def capture_canvas(page, viewport, grid):
     xs, ys = offsets(total_width, width), offsets(total_height, height)
     image = Image.new("RGB", (total_width, total_height))
     coverage = Image.new("L", image.size)
-    pointer = (clip["x"] + 2, clip["y"] + 3)
+    await page.mouse.move(0, 0)
     for target_y in ys:
-        actual_y = await place_grid(page, grid, start, "y", target_y, pointer)
         for target_x in xs:
-            actual_x = await place_grid(page, grid, start, "x", target_x, pointer)
-            await page.mouse.move(0, 0)
+            # Input scrolling is exercised by scroll_to_end on the embedded
+            # preview. Position each screenshot tile directly on the canvas.
+            await page.evaluate("""([id, x, y]) => {
+                document.querySelector(`[data-testid="${id}"]`).scrollLeft = x;
+                document.querySelector('[data-testid="create-preview-vertical-scroll"]').scrollTop = y;
+                return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            }""", [gallery_id, target_x, target_y])
+            actual = await bounds(grid)
+            actual_x = round(start["x"] - actual["x"])
+            actual_y = round(start["y"] - actual["y"])
+            if (actual_x, actual_y) != (target_x, target_y):
+                raise AssertionError(
+                    f"Canvas tile requested {(target_x, target_y)} but reached {(actual_x, actual_y)}"
+                )
             screenshot = await page.screenshot(clip=clip, animations="disabled", caret="hide")
             with Image.open(BytesIO(screenshot)) as tile:
                 assert tile.size == (width, height), tile.size
@@ -208,14 +207,12 @@ async def check(page, origin, root, out, scene, profile, theme, expected):
     item = "preview-02" if scene == "preview-01" else "preview"
     await page.goto(f"{origin}/create?item={item}&display=canvas", wait_until="domcontentloaded")
     await expect(page.get_by_test_id("create-preview-switch")).to_have_count(0)
-    selected_gallery = page.get_by_test_id(
-        "create-dashboard-preview" if scene == "preview-01" else "create-showcase-preview"
-    )
-    await expect(selected_gallery).to_be_attached()
+    gallery_id = "create-dashboard-preview" if scene == "preview-01" else "create-showcase-preview"
+    await expect(page.get_by_test_id(gallery_id)).to_be_attached()
     if theme == "dark":
         await set_dark(page)
     viewport = await bounds(page.get_by_test_id("create-theme-preview"))
-    canvas = await capture_canvas(page, viewport, grid)
+    canvas = await capture_canvas(page, viewport, grid, gallery_id)
     canvas.save(out / f"{name}-full.png")
     report["full"] = pixel_diff(canvas, reference)
     for record in expected["cards"]:
