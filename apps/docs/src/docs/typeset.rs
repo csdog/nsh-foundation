@@ -889,6 +889,7 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
         return view();
     };
     let size = typography.size;
+    let leading = size * 1.5;
     let widths = if header.len() == 2 {
         let symptom = (content_width * 0.164 + 55.8).min(content_width / 2.0);
         vec![symptom, content_width - symptom]
@@ -919,7 +920,7 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
         } else {
             inline(cell, typography)
         };
-        content.line_height(px(size * 1.5)).tabular_nums()
+        content.line_height(px(leading)).tabular_nums()
     };
     view().w_full().min_w(px(0.0)).child(
         scroll().horizontal().w_full().scrollbar(false).child(
@@ -934,7 +935,10 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
                         |(index, (cell, width))| {
                             table_head()
                                 .style_with(cell_style(index, width, 0.65))
-                                .child(cell_text(cell).font_weight(FontWeight::MEDIUM))
+                                .child(text_block(
+                                    cell_text(cell).font_weight(FontWeight::MEDIUM),
+                                    leading,
+                                ))
                         },
                     ),
                 )))
@@ -953,7 +957,7 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
                                 .map(|(index, (cell, width))| {
                                     table_cell()
                                         .style_with(cell_style(index, width, 0.75))
-                                        .child(cell_text(cell))
+                                        .child(text_block(cell_text(cell), leading))
                                 }),
                         )
                 }))),
