@@ -6,7 +6,8 @@ use std::{collections::BTreeMap, sync::LazyLock, time::Duration};
 
 use components::{
     button::{ButtonSize, ButtonVariant, button as empty_button},
-    chart::{ChartSeries, ChartTooltipContent, ChartTooltipRow},
+    button_group::ButtonGroup,
+    chart::{ChartSeries, ChartTooltipContent, ChartTooltipRow, LineInterpolation},
     checkbox::Checkbox,
     data_table::{DataTable, DataTableColumn, DataTablePagination, DataTableParts},
     dropdown_menu::{
@@ -506,7 +507,7 @@ fn visitors(
         .style_with(card_style)
         .min_h(move || px(if phone() { 384.0 } else { 392.0 }))
         .p(px(24.0))
-        .gap(move || px(if phone() { 36.0 } else { 43.0 }))
+        .gap(move || px(if phone() { 36.0 } else { 49.0 }))
         .child(
             view()
                 .flex_row()
@@ -554,37 +555,51 @@ fn visitors(
                 .child(when(
                     move || !compact(),
                     move || {
-                        view()
-                            .flex_row()
-                            .gap_1()
-                            .children(periods.map(|(label, span)| {
-                                button(label, ButtonVariant::Outline)
-                                    .size(ButtonSize::Small)
-                                    .radius(8.0)
-                                    .style_with(move |style| {
-                                        style.bg(
-                                            move || {
-                                                if days() == span { secondary() } else { paper() }
-                                            },
-                                        )
-                                    })
-                                    .on_press(move || state.days.set(Some(span)))
-                                    .accessibility_state(move || AccessibilityState {
-                                        pressed: Some(if days() == span {
-                                            Checked::True
-                                        } else {
-                                            Checked::False
+                        periods.into_iter().fold(
+                            ButtonGroup::new("Visitor period"),
+                            |group, (label, span)| {
+                                group.child(
+                                    button(label, ButtonVariant::Outline)
+                                        .radius(8.0)
+                                        .style_with(move |style| {
+                                            style
+                                                .h(px(36.0))
+                                                .px(px(16.0))
+                                                .font_family(GEIST)
+                                                .bg(move || {
+                                                    if days() == span {
+                                                        AdaptiveColor::rgb(0xf5f5f5, 0x404040)
+                                                    } else {
+                                                        paper()
+                                                    }
+                                                })
+                                                .border_color(move || {
+                                                    if days() == span {
+                                                        AdaptiveColor::rgb(0xe5e5e5, 0x5c5c5c)
+                                                    } else {
+                                                        AdaptiveColor::rgb(0xe5e5e5, 0x3a3a3a)
+                                                    }
+                                                })
+                                        })
+                                        .on_press(move || state.days.set(Some(span)))
+                                        .accessibility_state(move || AccessibilityState {
+                                            pressed: Some(if days() == span {
+                                                Checked::True
+                                            } else {
+                                                Checked::False
+                                            }),
+                                            ..Default::default()
                                         }),
-                                        ..Default::default()
-                                    })
-                            }))
+                                )
+                            },
+                        )
                     },
                 )),
         )
         .child(
             view()
                 .px(px(5.0))
-                .pb(px(35.0))
+                .pb(move || px(if phone() { 35.0 } else { 34.0 }))
                 .child(dynamic(move || visitor_chart(days(), card_width()))),
         )
 }
@@ -592,9 +607,11 @@ fn visitors(
 fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
     let samples = &VISITORS[VISITORS.len() - days..];
     let hovered = signal(None::<u32>);
-    let tone = AdaptiveColor::new(rgb(0x252525), rgb(0xcfcfcf));
+    let tone = AdaptiveColor::rgb(0x000000, 0xe5e5e5);
     let displayed_days = if days == 91 && width >= 900.0 {
         (4..=81).step_by(7).collect::<Vec<_>>()
+    } else if days == 8 && width >= 767.0 {
+        (1..days - 1).collect()
     } else {
         let groups = if width < 640.0 { 4 } else { 12 };
         let step = days.div_ceil(groups);
@@ -612,28 +629,46 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
             ("desktop".into(), samples.iter().map(|row| row.1).collect()),
         ],
     );
-    let mobile = area()
-        .curve(Curve::Natural)
-        .y1(RowAccessor::from_fn(move |row| samples[row].2))
-        .stroke_color(tone)
-        .stroke_width(px(1.0))
-        .background_class("bg-linear-to-b from-foreground/65 to-foreground/10");
-    let desktop = area()
-        .curve(Curve::Natural)
-        .y0(Some(AreaY0::from(RowAccessor::from_fn(move |row| {
-            samples[row].2
-        }))))
-        .y1(RowAccessor::from_fn(move |row| {
-            samples[row].1 + samples[row].2
-        }))
-        .stroke_color(tone)
-        .stroke_width(px(1.0))
-        .background_class("bg-linear-to-b from-foreground/80 to-foreground/10");
+    // Keep the original rows for keyboard and pointer navigation. Only the
+    // painted bands use interpolated samples between daily values.
+    let bands = [
+        (
+            0.48,
+            LineInterpolation::Natural.band_samples(samples.iter().map(|row| [0.0, row.2])),
+        ),
+        (
+            0.60,
+            LineInterpolation::Natural
+                .band_samples(samples.iter().map(|row| [row.2, row.1 + row.2])),
+        ),
+    ]
+    .map(|(opacity, band)| {
+        area()
+            .data(band.unwrap_or_default())
+            .x(RowAccessor::key("x"))
+            .y0(AreaY0::from(RowAccessor::key("lower")))
+            .y1(RowAccessor::key("upper"))
+            .curve(Curve::Linear)
+            .hover_dot_class("hidden")
+            .stroke_color(tone)
+            .stroke_width(px(1.0))
+            .background_style(move |style| {
+                style
+                    .bg_linear_to_b()
+                    .gradient_from(tone.opacity(opacity))
+                    .gradient_from_position(percentage(0.05))
+                    .gradient_to(tone.opacity(0.06))
+                    .gradient_to_position(percentage(0.95))
+            })
+    });
     plot()
         .w_full()
-        .h(px(215.0))
+        .h(px(210.0))
         .data(plot_data)
-        .x_scale(Scale::Point { reverse: false })
+        .x_scale(Scale::Linear {
+            domain: Some([0.0, (days - 1) as f64]),
+            reverse: false,
+        })
         .y_scale(Scale::Linear {
             domain: Some([0.0, 1200.0]),
             reverse: false,
@@ -677,10 +712,9 @@ fn visitor_chart(days: usize, width: f32) -> impl IntoElement {
                 .format(TickFormat::from_fn(move |value, _| {
                     samples[value as usize].0.into()
                 }))
-                .label_class("pt-3 text-xs text-muted-foreground"),
+                .label_class("pt-3 text-xs text-neutral-500"),
         )
-        .child(mobile)
-        .child(desktop)
+        .children(bands)
 }
 
 const DOCUMENT_VIEWS: [(&str, &str, &str); 4] = [
