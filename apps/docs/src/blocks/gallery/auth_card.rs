@@ -238,11 +238,14 @@ fn card_surface(style: StyleRefinement) -> StyleRefinement {
 }
 
 fn control_style(style: StyleRefinement) -> StyleRefinement {
+    // The dark input token is white at 15% opacity. Its 30% fill
+    // blends with either the card or the page beneath the control.
+    let dark_border = rgb(0xffffff).opacity(0.15);
     style
         .h(px(36.0))
         .rounded(px(8.0))
-        .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x212121)))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x424242)))
+        .bg(AdaptiveColor::new(rgb(0xffffff), dark_border.opacity(0.3)))
+        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), dark_border))
 }
 
 fn hint(message: &'static str) -> Text {
