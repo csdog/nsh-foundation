@@ -4,7 +4,7 @@ use components::{
     chart::{
         ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent,
         ChartPlotOptions, ChartRow, ChartSeries, ChartTooltipContent, ChartTooltipRow,
-        format_value,
+        LineInterpolation, format_value,
     },
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
@@ -510,6 +510,7 @@ fn resolved_series_color(index: usize) -> Hsla {
 
 struct ChartShape {
     bar: Option<BarSpec>,
+    continuous_x: bool,
     horizontal: bool,
     axes: bool,
     row_labels: bool,
@@ -580,6 +581,11 @@ fn detailed_chart_rows(
             bands.group_padding = percentage(0.16);
         }
         Scale::Band(bands)
+    } else if shape.continuous_x {
+        Scale::Linear {
+            domain: None,
+            reverse: false,
+        }
     } else {
         Scale::Point { reverse: false }
     };
@@ -910,6 +916,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             series,
             ChartShape {
                 bar: None,
+                continuous_x: false,
                 horizontal: false,
                 axes: example == AreaSpec::Axes,
                 row_labels: true,
@@ -1078,6 +1085,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         series,
         ChartShape {
             bar: Some(example),
+            continuous_x: false,
             horizontal,
             axes: false,
             row_labels: !negative && example != BarSpec::CustomLabel,
@@ -1406,6 +1414,7 @@ fn date_range_chart(
         series.to_vec(),
         ChartShape {
             bar: None,
+            continuous_x: false,
             horizontal: false,
             axes: false,
             row_labels: true,
@@ -1466,39 +1475,40 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
         monthly_values().to_vec()
     };
     let curve = match example {
-        LineSpec::Linear => Curve::Linear,
-        LineSpec::Step => Curve::StepAfter,
-        _ => Curve::Natural,
+        LineSpec::Linear => None,
+        LineSpec::Step => Some(LineInterpolation::Step),
+        LineSpec::Multiple => Some(LineInterpolation::Monotone),
+        _ => Some(LineInterpolation::Natural),
     };
     let mut series = vec![ChartSeries::new(
         "first",
         if browser_data { "Visitors" } else { "Desktop" },
         move || series_color(usize::from(browser_data)),
     )];
-    let curve_mark = line()
-        .y(RowAccessor::key("first"))
-        .curve(curve)
-        .stroke_width(px(2.0))
-        .stroke_color(move || series_color(usize::from(browser_data)))
-        .when(
-            matches!(example, LineSpec::Dots | LineSpec::Label),
-            |line| {
-                line.dot(true)
-                    .dot_style(|style| style.size(px(8.0)).rounded_full().bg(series_color(0)))
-            },
+    let mut marks = vec![line_example_mark(
+        "first",
+        usize::from(browser_data),
+        curve,
+        rows.iter().map(|row| row.2[0]),
+    )];
+    if matches!(example, LineSpec::Dots | LineSpec::Label) {
+        marks.push(
+            dot()
+                .value(RowAccessor::key("first"))
+                .r(DotRadius::from(px(4.0)))
+                .fill_color(|| series_color(0))
+                .into_element(),
         );
-    let mut marks = vec![curve_mark.into_element()];
+    }
     let palette = match example {
         LineSpec::Multiple => {
             series.push(ChartSeries::new("second", "Mobile", || series_color(1)));
-            marks.push(
-                line()
-                    .y(RowAccessor::key("second"))
-                    .curve(curve)
-                    .stroke_width(px(2.0))
-                    .stroke_color(|| series_color(1))
-                    .into_element(),
-            );
+            marks.push(line_example_mark(
+                "second",
+                1,
+                curve,
+                rows.iter().map(|row| row.2[1]),
+            ));
             None
         }
         LineSpec::CustomDots => {
@@ -1553,6 +1563,8 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
         LineSpec::Label => [12.0, 20.0, 12.0, 30.0],
         _ => [12.0, 0.0, 12.0, 30.0],
     };
+    let axis_ticks = (!browser_data)
+        .then(|| Some((0..rows.len()).map(|index| index as f64).collect()).into_reactive());
     cartesian_card(
         title,
         "January - June 2024",
@@ -1564,10 +1576,11 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
             series,
             ChartShape {
                 bar: None,
+                continuous_x: true,
                 horizontal: false,
                 axes: false,
                 row_labels: !browser_data,
-                axis_ticks: None,
+                axis_ticks,
                 series_labels: &[],
                 bounds: [0.0, if browser_data { 280.0 } else { 320.0 }],
                 indicator: ChartIndicator::Dot,
@@ -1578,6 +1591,29 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
         ),
         None,
     )
+}
+
+fn line_example_mark(
+    key: &'static str,
+    color_index: usize,
+    interpolation: Option<LineInterpolation>,
+    values: impl IntoIterator<Item = f64>,
+) -> AnyElement {
+    line()
+        .y(RowAccessor::key(key))
+        .curve(Curve::Linear)
+        .stroke_width(px(2.0))
+        .stroke_color(move || series_color(color_index))
+        .when_some(
+            interpolation.and_then(|curve| curve.samples(values)),
+            |line, samples| {
+                line.data(samples)
+                    .x(RowAccessor::key("x"))
+                    .y(RowAccessor::key("value"))
+                    .hover_dot_class("hidden")
+            },
+        )
+        .into_element()
 }
 
 fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKind) -> View {
