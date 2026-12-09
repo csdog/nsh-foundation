@@ -56,6 +56,23 @@ async def screenshot(page, clip=None):
         return png.convert("RGB")
 
 
+async def scroll_strips(page, scroll, rect, total):
+    left, top, width, visible = rect
+    bottom = top + visible
+    for offset in range(visible, total, visible):
+        actual = await scroll.evaluate("""(node, offset) => {
+            node.scrollTop = offset;
+            return Math.round(node.scrollTop);
+        }""", offset)
+        y = top + offset - actual
+        if not top <= y < bottom:
+            raise ValueError(f"Uncovered Blocks scroll offset: {offset}, {actual}")
+        await ready(page)
+        yield top + offset, await screenshot(
+            page, {"x": left, "y": y, "width": width, "height": bottom - y}
+        )
+
+
 async def capture_gallery(page, gallery, width, height):
     scroll = gallery.locator(":scope > .nsh-scroll").first
     await expect(scroll).to_be_visible()
@@ -68,18 +85,40 @@ async def capture_gallery(page, gallery, width, height):
     output = Image.new("RGB", (width, top + total))
     output.paste(await screenshot(page), (0, 0))
     # Keep the header once, then capture only each newly exposed strip.
-    for offset in range(visible, total, visible):
-        actual = await scroll.evaluate("""(node, offset) => {
-            node.scrollTop = offset;
-            return Math.round(node.scrollTop);
-        }""", offset)
-        y = top + offset - actual
-        if not top <= y < height:
-            raise ValueError(f"Uncovered Blocks scroll offset: {offset}, {actual}")
-        await ready(page)
-        strip = await screenshot(page, {"x": 0, "y": y, "width": width, "height": height - y})
-        output.paste(strip, (0, top + offset))
+    async for y, strip in scroll_strips(page, scroll, (0, top, width, visible), total):
+        output.paste(strip, (0, y))
     return output
+
+
+async def capture_fixture_content(page, fixture):
+    viewport = await screenshot(page)
+    width, height = viewport.size
+    scrolls = fixture.locator(".nsh-scroll")
+    regions = await scrolls.evaluate_all("""nodes => nodes.map(node => {
+        const bounds = node.getBoundingClientRect();
+        return [Math.round(bounds.x), Math.round(bounds.y),
+                Math.round(bounds.width), node.clientHeight, node.scrollHeight];
+    })""")
+    for index, (left, top, span, visible, total) in enumerate(regions):
+        bottom = top + visible
+        # The main pane reaches the fixture's lower edge. Menus, navigation
+        # rails, and embedded panels keep their original viewport positions.
+        if not (total > visible > 0 and span > width / 2 and 0 <= left <= width - span
+                and 0 <= top and height - 8 <= bottom <= height):
+            continue
+        # Only the main pane continues below the viewport. The extended
+        # margins stay transparent so they are excluded from pixel comparison.
+        output = Image.new("RGBA", (width, height + total - visible))
+        output.paste(viewport, (0, 0))
+        async for y, strip in scroll_strips(
+            page, scrolls.nth(index), (left, top, span, visible), total
+        ):
+            output.paste(strip, (left, y))
+        if bottom < height:
+            footer = viewport.crop((left, bottom, left + span, height))
+            output.paste(footer, (left, top + total))
+        return output
+    return viewport
 
 
 async def show_gallery(page, origin, section, shade):
@@ -99,7 +138,7 @@ async def show_gallery(page, origin, section, shade):
     return gallery
 
 
-async def capture_example(page, origin, slug, shade):
+async def capture_example(page, origin, slug, shade, *, complete=False):
     section = slug.split("-")[0]
     if section == "dashboard":
         section = "all"
@@ -119,7 +158,16 @@ async def capture_example(page, origin, slug, shade):
         assert response and response.ok, slug
         await expect(page.get_by_test_id(fixture_id(slug))).to_be_visible(timeout=30000)
     await expect(page.get_by_test_id("blocks-gallery")).to_have_count(0)
+    fixture = page.get_by_test_id(fixture_id(slug))
+    if complete and slug == "dashboard-01" and page.viewport_size["width"] >= 1024:
+        # The pinned desktop standalone capture uses the seven-day chart.
+        period = fixture.get_by_role("button", name="Last 7 days", exact=True)
+        await period.click()
+        await expect(period).to_have_attribute("aria-pressed", "true")
+        await page.mouse.move(0, 0)
     await ready(page)
+    if complete:
+        return await capture_fixture_content(page, fixture)
     return await screenshot(page)
 
 
@@ -141,7 +189,10 @@ def save(image, args, record):
         raise ValueError(f"Blocks baseline dimensions mismatch: {name}")
     overlap = (min(image.width, expected.width), min(image.height, expected.height))
     box = (0, 0, *overlap)
-    difference = ImageChops.difference(image.crop(box), expected.crop(box))
+    actual = image.crop(box)
+    difference = ImageChops.difference(actual.convert("RGB"), expected.crop(box))
+    mask = actual.getchannel("A") if actual.mode == "RGBA" else None
+    compared_pixels = overlap[0] * overlap[1] if mask is None else mask.histogram()[255]
     target = contained(args.output, name)
     target.parent.mkdir(parents=True, exist_ok=True)
     image.save(target)
@@ -149,7 +200,9 @@ def save(image, args, record):
         "actual": image.size,
         "reference": expected.size,
         "overlap": overlap,
-        "meanRgb": round(mean(ImageStat.Stat(difference).mean), 4),
+        "comparedPixels": compared_pixels,
+        "referenceCoverage": round(compared_pixels / (expected.width * expected.height), 6),
+        "meanRgb": round(mean(ImageStat.Stat(difference, mask).mean), 4),
         "upstreamMissingImages": record.get("upstreamMissingImages", []),
     }
 
@@ -183,7 +236,7 @@ async def capture_profile(browser, args, origin, profile, shade, tasks, records)
                     gallery = await show_gallery(page, origin, item, shade)
                     image = await capture_gallery(page, gallery, width, height)
                 else:
-                    image = await capture_example(page, origin, item, shade)
+                    image = await capture_example(page, origin, item, shade, complete=True)
                 assert not errors and not denied, (scope, item, profile, shade, errors, denied)
                 name = f"{scope}/{item}/{profile}-{shade}.png"
                 results[name] = save(image, args, records[name])
