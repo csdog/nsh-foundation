@@ -895,9 +895,9 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
         vec![symptom, content_width - symptom]
     } else {
         // Leave enough room for the longest unbroken type and both code insets.
-        let minimum = [6.09, 14.75, 7.82].map(|em| size * em);
+        let minimum = [6.11, 14.75, 7.82].map(|em| size * em);
         if content_width >= minimum.iter().sum() {
-            [0.1648, 0.423, 0.4122]
+            [0.1652, 0.423, 0.4118]
                 .map(|portion| content_width * portion)
                 .to_vec()
         } else {
