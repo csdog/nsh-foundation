@@ -775,11 +775,12 @@ fn sample_table(block: &'static Value, typography: Typography, content_width: f3
         }
     };
     let cell_text = |cell: &'static Value| {
-        text(cell.as_str().unwrap_or_default())
-            .font_family(typography.body)
-            .text_size(px(size))
-            .line_height(px(size * 1.5))
-            .tabular_nums()
+        let content = if let Some(plain) = cell.as_str() {
+            text(plain).font_family(typography.body).text_size(px(size))
+        } else {
+            inline(cell, typography)
+        };
+        content.line_height(px(size * 1.5)).tabular_nums()
     };
     view().w_full().min_w(px(0.0)).child(
         scroll().horizontal().w_full().scrollbar(false).child(
