@@ -537,6 +537,11 @@ fn visitors(
                         ),
                 )
                 .child(when(compact, move || {
+                    let active_days = computed(days);
+                    let selected = signal(Some(active_days.get_untracked().to_string().into()));
+                    effect(move || {
+                        selected.set(Some(active_days.get().to_string().into()));
+                    });
                     let items = periods
                         .into_iter()
                         .fold(SelectContent::new(), |items, (label, span)| {
@@ -588,7 +593,7 @@ fn visitors(
                             SelectTrigger::new(SelectValue::new("Last 3 months")).surface(trigger),
                             items,
                         )
-                        .default_value(days().to_string())
+                        .value(selected)
                         .on_change(move |value| {
                             if let Some(span) = value
                                 .and_then(|value| value.parse::<usize>().ok())

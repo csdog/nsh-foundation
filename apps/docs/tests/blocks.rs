@@ -105,6 +105,40 @@ fn dashboard_block_opens_in_a_standalone_preview() {
 }
 
 #[test]
+fn dashboard_visitor_period_stays_selected_across_viewport_changes() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(760.0), px(1000.0));
+    config.environment.os = Os::Web;
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/blocks?preview=dashboard-01",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let trigger = "role:combobox[Visitor period]";
+    let three_months = "role:option[Last 3 months]";
+    let thirty_days = "role:option[Last 30 days]";
+    let seven_days = "role:option[Last 7 days]";
+
+    app.press(trigger).unwrap();
+    app.wait_for(seven_days).unwrap();
+    assert_eq!(app.screen().selected(seven_days), Ok(true));
+    app.press_key("escape").unwrap();
+
+    app.set_viewport(Size::new(px(805.0), px(1000.0))).unwrap();
+    app.press(trigger).unwrap();
+    app.wait_for(three_months).unwrap();
+    assert_eq!(app.screen().selected(three_months), Ok(true));
+    assert_eq!(app.screen().selected(seven_days), Ok(false));
+    app.press(thirty_days).unwrap();
+
+    app.set_viewport(Size::new(px(760.0), px(1000.0))).unwrap();
+    app.press(trigger).unwrap();
+    app.wait_for(thirty_days).unwrap();
+    assert_eq!(app.screen().selected(thirty_days), Ok(true));
+}
+
+#[test]
 fn dashboard_phone_web_row_menu_stays_anchored_to_the_button() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(390.0), px(2050.0));
