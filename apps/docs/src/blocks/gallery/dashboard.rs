@@ -2,7 +2,7 @@
 //! New York v4 Dashboard block, distributed under the MIT license.
 //! https://ui.shadcn.com/r/styles/new-york-v4/dashboard-01.json
 
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock, time::Duration};
 
 use components::{
     button::{ButtonSize, ButtonVariant, button as empty_button},
@@ -14,6 +14,7 @@ use components::{
         dropdown_menu_separator,
     },
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectTriggerSize, SelectValue},
+    toast::{Toast, ToastKind, Toaster},
 };
 use nsh_base::{
     plot::{
@@ -24,7 +25,7 @@ use nsh_base::{
 };
 use nsh_core::{
     Checked,
-    element::{RowAccessor, Rows, StyleRefinement, reactive::Owner},
+    element::{RowAccessor, Rows, StyleRefinement, input, reactive::Owner},
     geometry::Axis,
     keymap::Keystroke,
     platform::Os,
@@ -120,6 +121,8 @@ struct Dashboard {
     section: Signal<&'static str>,
     days: Signal<Option<usize>>,
     added: Signal<usize>,
+    document_edits: Stored<BTreeMap<(i64, &'static str), SharedString>>,
+    toaster: Toaster,
 }
 
 pub(super) fn preview(width: impl Fn() -> f32 + Copy + 'static) -> View {
@@ -129,6 +132,8 @@ pub(super) fn preview(width: impl Fn() -> f32 + Copy + 'static) -> View {
         section: signal("Documents"),
         days: signal(None),
         added: signal(0),
+        document_edits: stored(BTreeMap::new()),
+        toaster: Toaster::new(),
     };
     let wide = move || width() >= 768.0;
     let padding = move || if width() >= 1024.0 { 24.0 } else { 16.0 };
@@ -250,6 +255,7 @@ pub(super) fn preview(width: impl Fn() -> f32 + Copy + 'static) -> View {
                 )
                 .child(sidebar(state).flex_1())
         }))
+        .child(state.toaster.viewport())
 }
 
 fn sidebar(state: Dashboard) -> View {
@@ -1016,8 +1022,9 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
     let count = state.added.get();
     let extras = (1..=count).rev().map(|number| {
         serde_json::json!({
+            "id": -(number as i64),
             "header": format!("Untitled section {number}"), "type": "Narrative",
-            "status": "In Process", "target": "0", "limit": "0", "reviewer": "Unassigned"
+            "status": "In Process", "target": "0", "limit": "0", "reviewer": "Assign reviewer"
         })
     });
     let rows = extras.chain(RECORDS.iter().cloned()).collect();
@@ -1039,18 +1046,18 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
                 .grow_proportionally(),
             DataTableColumn::new("Status", 104.61, |row: &Value| table_tag(row, "status"))
                 .grow_proportionally(),
-            DataTableColumn::new("Target", 80.0, |row: &Value| {
-                text(field(row, "target").to_owned()).text_sm()
+            DataTableColumn::new("Target", 80.0, move |row: &Value| {
+                document_number(state, row, "target", "Target")
             })
             .grow_proportionally()
             .align_end(),
-            DataTableColumn::new("Limit", 80.0, |row: &Value| {
-                text(field(row, "limit").to_owned()).text_sm()
+            DataTableColumn::new("Limit", 80.0, move |row: &Value| {
+                document_number(state, row, "limit", "Limit")
             })
             .grow_proportionally()
             .align_end(),
-            DataTableColumn::new("Reviewer", 168.0, |row: &Value| {
-                text(field(row, "reviewer").to_owned()).text_sm().truncate()
+            DataTableColumn::new("Reviewer", 168.0, move |row: &Value| {
+                document_reviewer(state, row)
             })
             .grow_proportionally(),
             DataTableColumn::new("", 48.0, |_: &Value| document_row_menu())
@@ -1065,6 +1072,144 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
 }
 fn field<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn document_number(state: Dashboard, row: &Value, name: &'static str, label: &'static str) -> View {
+    let key = (row["id"].as_i64().unwrap_or_default(), name);
+    let value = signal(state.document_edits.with(|edits| {
+        edits
+            .get(&key)
+            .map_or_else(|| field(row, name).to_owned(), ToString::to_string)
+    }));
+    let title = field(row, "header").to_owned();
+    view().w_full().items_start().child(
+        input()
+            .label(label)
+            .value(value)
+            .style_with(document_number_style)
+            .hover(|style| style.bg(AdaptiveColor::new(rgba(0xe5e5e54d), rgba(0xffffff0b))))
+            .focus_visible(|style| {
+                document_control_focus(
+                    style.bg(AdaptiveColor::new(rgb(0xffffff), rgba(0xffffff0b))),
+                )
+            })
+            .on_change(move |text: &str| {
+                let text = text.to_owned();
+                value.set(text.clone());
+                state
+                    .document_edits
+                    .with(|edits| edits.insert(key, text.into()));
+            })
+            .on_submit(move |_: &str| {
+                state.toaster.promise(
+                    async {
+                        timer(Duration::from_secs(1)).await;
+                        Ok::<(), ()>(())
+                    },
+                    format!("Saving {title}"),
+                    |_| Toast::new("Done").kind(ToastKind::Success),
+                );
+            }),
+    )
+}
+
+fn document_number_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .w(px(64.0))
+        .h(px(32.0))
+        .px_3()
+        .rounded(px(8.0))
+        .border(px(1.0))
+        .border_color(AdaptiveColor::TRANSPARENT)
+        .bg(AdaptiveColor::TRANSPARENT)
+        .font_family(GEIST)
+        .text_size(|| px(if window().width.0 < 768.0 { 16.0 } else { 14.0 }))
+        .text_color(foreground())
+        .text_right()
+}
+
+fn document_reviewer(state: Dashboard, row: &Value) -> AnyElement {
+    const ASSIGN: &str = "Assign reviewer";
+    let reviewer = field(row, "reviewer");
+    if reviewer != ASSIGN {
+        return text(reviewer.to_owned())
+            .font_family(GEIST)
+            .text_sm()
+            .truncate()
+            .into_element();
+    }
+    let key = (row["id"].as_i64().unwrap_or_default(), "reviewer");
+    let value = signal(state.document_edits.with(|edits| edits.get(&key).cloned()));
+    let trigger = view()
+        .test_id("blocks-dashboard-reviewer")
+        .style_with(document_reviewer_style)
+        .focus_visible(document_control_focus)
+        .child(
+            text(move || value.get().unwrap_or_else(|| ASSIGN.into()))
+                .font_family(GEIST)
+                .text_sm()
+                .min_w(px(0.0))
+                .flex_1()
+                .truncate()
+                .text_color(move || {
+                    if value.with(Option::is_some) {
+                        foreground()
+                    } else {
+                        muted()
+                    }
+                }),
+        )
+        .child(
+            icon(CHEVRON_DOWN, false)
+                .text_color(muted())
+                .flex_shrink_0(),
+        );
+    view()
+        .w(px(152.0))
+        .child(
+            Select::new(
+                "Reviewer",
+                SelectTrigger::new(SelectValue::new(ASSIGN)).surface(trigger),
+                SelectContent::new()
+                    .align(Align::End)
+                    .align_item_with_trigger(false)
+                    .item(SelectItem::new("Eddie Lake", "Eddie Lake"))
+                    .item(SelectItem::new("Jamik Tashpulatov", "Jamik Tashpulatov")),
+            )
+            .value(value)
+            .on_change(move |next| {
+                state.document_edits.with(|edits| {
+                    if let Some(next) = next {
+                        edits.insert(key, next);
+                    } else {
+                        edits.remove(&key);
+                    }
+                });
+            }),
+        )
+        .into_element()
+}
+
+fn document_reviewer_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .h(px(32.0))
+        .px_3()
+        .rounded(px(8.0))
+        .border(px(1.0))
+        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgba(0xffffff26)))
+        .bg(AdaptiveColor::new(rgba(0x00000000), rgba(0xffffff0b)))
+}
+
+fn document_control_focus(style: StyleRefinement) -> StyleRefinement {
+    let ring = AdaptiveColor::new(rgb(0xa1a1a1), rgb(0x737373));
+    style
+        .border_color(ring)
+        .ring(px(3.0))
+        .ring_color(ring.opacity(0.5))
 }
 
 const DOCUMENT_ACTIONS: [&str; 4] = ["Edit", "Make a copy", "Favorite", "Delete"];

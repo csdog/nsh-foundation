@@ -184,6 +184,46 @@ fn dashboard_drag_moves_the_selected_document_with_its_selection() {
 }
 
 #[test]
+fn dashboard_document_edits_follow_records_across_pages_and_reordering() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1700.0));
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/blocks?preview=dashboard-01",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let rows = "role:table[Dashboard documents] >> role:row";
+    let target = format!("{rows} >> nth=1 >> label:Target");
+    let reviewer = format!("{rows} >> nth=8 >> role:combobox[Reviewer]");
+    app.type_text(&target, "0").unwrap();
+    app.press(&reviewer).unwrap();
+    app.press("role:option[Jamik Tashpulatov]").unwrap();
+    app.press("role:button[Go to next page]").unwrap();
+    app.press("role:button[Go to previous page]").unwrap();
+    assert_eq!(app.screen().input_text(&target).unwrap(), Some("180"));
+    app.wait_for(&format!("{rows} >> nth=8 >> text:Jamik Tashpulatov"))
+        .unwrap();
+    app.drag(
+        &format!("{rows} >> nth=1 >> role:button[Drag to reorder]"),
+        point(px(0.0), px(53.0)),
+        Default::default(),
+    )
+    .unwrap();
+    let moved = format!("{rows} >> nth=2");
+    app.wait_for(&format!("{moved} >> text:Cover page"))
+        .unwrap();
+    assert_eq!(
+        app.screen()
+            .input_text(&format!("{moved} >> label:Target"))
+            .unwrap(),
+        Some("180")
+    );
+}
+
+#[test]
 fn blocks_code_copies_the_selected_registry_file() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1440.0), px(1000.0));
