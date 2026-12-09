@@ -18,7 +18,8 @@ use nsh_base::{
     theme,
 };
 use nsh_core::{
-    AccessibilityCurrent, AccessibilityState, Checked, RevealOptions, ScrollAlignment, SvgPaint,
+    AccessibilityCurrent, AccessibilityState, Checked, Measurement, PointerType, RevealOptions,
+    ScrollAlignment, SvgPaint, TouchEvent, TouchPhase,
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin},
     element::{RowAccessor, RowText, Rows, StyleRefinement},
     keyboard::KeyCapture,
@@ -615,6 +616,7 @@ struct ChartShape {
     continuous_x: bool,
     horizontal: bool,
     grid_ticks: Option<[f64; 3]>,
+    touch_selection: Option<Signal<Option<AreaTouchSelection>>>,
     row_labels: bool,
     axis_ticks: Option<Reactive<Option<Vec<f64>>>>,
     series_labels: &'static [&'static str],
@@ -723,7 +725,12 @@ fn detailed_chart_rows(
                 return None;
             }
             let rows = accessibility_rows.get();
-            let row = rows.get(hovered.get()? as usize)?;
+            let index = shape
+                .touch_selection
+                .and_then(|touch| touch.get())
+                .map(|selection| selection.index)
+                .or_else(|| hovered.get().map(|index| index as usize))?;
+            let row = rows.get(index)?;
             let values = row.2[..series_count]
                 .iter()
                 .enumerate()
@@ -742,6 +749,11 @@ fn detailed_chart_rows(
             })
         })
         .on_hover_change(move |index: &Option<u32>| {
+            if index.is_some()
+                && let Some(touch) = shape.touch_selection
+            {
+                touch.set(None);
+            }
             hovered.set(*index);
             dismissed.set(false);
         })
@@ -749,7 +761,11 @@ fn detailed_chart_rows(
         .tooltip_placement(TooltipPlacement::Pointer)
         .tooltip_offset(px(8.0))
         .tooltip_content(dynamic(move || {
-            if dismissed.get() {
+            if dismissed.get()
+                || shape
+                    .touch_selection
+                    .is_some_and(|touch| touch.get().is_some())
+            {
                 return None;
             }
             let rows = tooltip_rows.get();
@@ -1016,6 +1032,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
     };
     let axes = example == AreaSpec::Axes;
     let grid_ticks = axes.then_some([0.0, 300.0, 600.0]);
+    let touch_selection = axes.then(|| signal(None));
     let insets = [
         if axes { 40.0 } else { 12.0 },
         if expanded { 12.0 } else { 0.0 },
@@ -1031,6 +1048,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             continuous_x: true,
             horizontal: false,
             grid_ticks,
+            touch_selection,
             row_labels: !axes,
             axis_ticks: (!axes)
                 .then(|| Some((0..rows.len()).map(|index| index as f64).collect()).into_reactive()),
@@ -1043,9 +1061,9 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
         marks,
     )
     .into_element();
-    let plot = match grid_ticks {
-        Some(ticks) => area_axes(plot, rows, ticks).into_element(),
-        None => plot,
+    let plot = match (grid_ticks, touch_selection) {
+        (Some(ticks), Some(touched)) => area_axes(plot, rows, ticks, touched).into_element(),
+        _ => plot,
     };
     cartesian_card(
         title,
@@ -1061,12 +1079,27 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
     )
 }
 
-fn area_axes(plot: AnyElement, rows: [Values; 6], ticks: [f64; 3]) -> View {
+#[derive(Clone, Copy, PartialEq)]
+struct AreaTouchSelection {
+    index: usize,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
+fn area_axes(
+    plot: AnyElement,
+    rows: [Values; 6],
+    ticks: [f64; 3],
+    touched: Signal<Option<AreaTouchSelection>>,
+) -> View {
     // The chart keeps its full plot height and centers the outer month labels on their ticks.
     let last_month = (rows.len() - 1) as f32;
     view()
         .relative()
         .size_full()
+        .child(area_axes_plot(plot, rows, ticks[2], touched))
         .children(ticks.into_iter().rev().enumerate().map(|(index, tick)| {
             text(format_value(tick))
                 .absolute()
@@ -1091,7 +1124,196 @@ fn area_axes(plot: AnyElement, rows: [Values; 6], ticks: [f64; 3]) -> View {
                 .text_xs()
                 .text_color(|| theme().muted_foreground)
         }))
+}
+
+fn area_axes_plot(
+    plot: AnyElement,
+    rows: [Values; 6],
+    max_value: f64,
+    touched: Signal<Option<AreaTouchSelection>>,
+) -> View {
+    let last_month = rows.len() - 1;
+    let peak = rows
+        .iter()
+        .map(|row| row.2[0] + row.2[1])
+        .fold(0.0, f64::max);
+    let touch_keys = KeyCapture::keys(
+        ["left", "right", "home", "end"]
+            .into_iter()
+            .filter_map(|key| Keystroke::parse(key, os()).ok()),
+    );
+    let anchor = element_ref();
+    let measured = stored(None::<Measurement>);
+    let request_id = stored(0_u64);
+    let tooltip_size = signal(size(px(0.0), px(0.0)));
+    let dismiss = move || {
+        request_id.replace(request_id.get().wrapping_add(1));
+        measured.replace(None);
+        touched.set(None);
+    };
+    let select = move |measurement: Measurement, position: Point<Points>| {
+        let width = measurement.frame.size.width.0;
+        let height = measurement.frame.size.height.0;
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let x = (position.x.0 - measurement.page.x.0).clamp(0.0, width);
+        let index = (x / width * last_month as f32).round() as usize;
+        touched.set(Some(AreaTouchSelection {
+            index,
+            x: index as f32 / last_month as f32 * width,
+            y: (position.y.0 - measurement.page.y.0).clamp(0.0, height),
+            width,
+            height,
+        }));
+    };
+    view()
+        .relative()
+        .size_full()
+        .element_ref(&anchor)
+        .capture_keys(move || {
+            if touched.get().is_some() {
+                touch_keys.clone()
+            } else {
+                KeyCapture::None
+            }
+        })
+        .on_key_down(move |event: &KeyEvent| {
+            if event.modifiers != Default::default() {
+                return;
+            }
+            let Some(mut selection) = touched.get_untracked() else {
+                return;
+            };
+            selection.index = match event.key.as_ref() {
+                "Home" => 0,
+                "End" => last_month,
+                "ArrowLeft" => selection.index.saturating_sub(1),
+                "ArrowRight" => (selection.index + 1).min(last_month),
+                _ => return,
+            };
+            selection.x = selection.index as f32 / last_month as f32 * selection.width;
+            touched.set(Some(selection));
+        })
+        .on_touch(move |event: &TouchEvent| {
+            let [finger] = event.points.as_slice() else {
+                dismiss();
+                return;
+            };
+            if finger.pointer_type != PointerType::Touch || !finger.changed {
+                return;
+            }
+            match event.phase {
+                TouchPhase::Cancel => return dismiss(),
+                TouchPhase::End => return,
+                TouchPhase::Start => {
+                    measured.replace(None);
+                }
+                TouchPhase::Move => {}
+            }
+            let position = finger.page;
+            if let Some(measurement) = measured.get() {
+                select(measurement, position);
+                return;
+            }
+            let id = request_id.get().wrapping_add(1);
+            request_id.replace(id);
+            let measurement = anchor.measure();
+            spawn(async move {
+                if let Some(measurement) = measurement.await
+                    && request_id.get() == id
+                {
+                    measured.replace(Some(measurement));
+                    select(measurement, position);
+                }
+            });
+        })
         .child(plot)
+        .child(when(
+            move || touched.get().is_some(),
+            move || {
+                overlay()
+                    .anchor(&anchor)
+                    .size(px(0.0))
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .on_press_outside(move |_: &Point<Points>| dismiss())
+                    .on_cancel(dismiss)
+            },
+        ))
+        .child(dynamic(move || {
+            let selection = touched.get()?;
+            let row = rows[selection.index];
+            let y = move |value| selection.height * (1.0 - (value / max_value) as f32);
+            let labels = ["Desktop", "Mobile"];
+            let entries = (0..2)
+                .rev()
+                .map(|index| {
+                    let series =
+                        ChartSeries::new(labels[index], labels[index], move || series_color(index));
+                    ChartTooltipRow::new(series, row.2[index])
+                })
+                .collect();
+            Some(
+                view()
+                    .absolute()
+                    .inset(px(0.0))
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .child(
+                        view()
+                            .absolute()
+                            .left(px(-3.0))
+                            .right(px(-3.0))
+                            .top(px(y(peak) - 2.0))
+                            .bottom(px(-2.0))
+                            .rounded(px(3.0))
+                            .border(px(2.0))
+                            .border_color(AdaptiveColor::new(rgb(0xd0d0d0), rgb(0x424242))),
+                    )
+                    .children([row.2[0] + row.2[1], row.2[1]].into_iter().enumerate().map(
+                        |(index, value)| {
+                            view()
+                                .absolute()
+                                .left(px(selection.x - 4.0))
+                                .top(px(y(value) - 4.0))
+                                .size(px(8.0))
+                                .rounded_full()
+                                .bg(move || series_color(index))
+                        },
+                    ))
+                    .child(
+                        view()
+                            .absolute()
+                            .left(move || {
+                                chart_touch_tooltip_offset(
+                                    selection.x,
+                                    tooltip_size.get().width.0,
+                                    selection.width,
+                                )
+                            })
+                            .top(move || {
+                                chart_touch_tooltip_offset(
+                                    selection.y,
+                                    tooltip_size.get().height.0,
+                                    selection.height,
+                                )
+                            })
+                            .on_layout(move |bounds: &Bounds<Points>| tooltip_size.set(bounds.size))
+                            .child(ChartTooltipContent::new(row.0, entries)),
+                    ),
+            )
+        }))
+}
+
+fn chart_touch_tooltip_offset(point: f32, tooltip: f32, available: f32) -> Points {
+    let offset = 10.0;
+    let after = point + offset;
+    px(if after + tooltip <= available {
+        after
+    } else {
+        (point - offset - tooltip).max(0.0)
+    })
 }
 
 fn bar_example(title: &'static str, example: BarSpec) -> View {
@@ -1269,6 +1491,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             continuous_x: false,
             horizontal,
             grid_ticks: None,
+            touch_selection: None,
             row_labels: !negative && example != BarSpec::CustomLabel,
             axis_ticks: None,
             series_labels: &[],
@@ -1632,6 +1855,7 @@ fn date_range_chart(
             continuous_x: true,
             horizontal: false,
             grid_ticks: None,
+            touch_selection: None,
             row_labels: true,
             axis_ticks: Some((move || area_range_ticks(count.get())).into_reactive()),
             series_labels: &AREA_SERIES_LABELS,
@@ -1794,6 +2018,7 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
                 continuous_x: true,
                 horizontal: false,
                 grid_ticks: None,
+                touch_selection: None,
                 row_labels: !browser_data,
                 axis_ticks,
                 series_labels: &[],

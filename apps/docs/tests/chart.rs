@@ -40,6 +40,53 @@ fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
 }
 
 #[test]
+fn area_axes_touch_moves_between_months_and_leaves_the_selection_until_dismissal() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/area?preview=10&width=342",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let plot = "role:image[Area Chart - Axes]";
+    app.wait_for(plot).unwrap();
+    let down = TouchAction::Down {
+        target: plot.into(),
+        position: Some(point(px(48.0), px(56.0))),
+    };
+    app.touch(&[TouchPointer::new(1, vec![down, TouchAction::Up])])
+        .unwrap();
+    app.wait_for("text:February").unwrap();
+
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: plot.into(),
+                position: Some(point(px(48.0), px(56.0))),
+            },
+            TouchAction::Move {
+                position: point(px(96.0), px(56.0)),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    app.wait_for("text:March").unwrap();
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:chart-standalone-preview".into(),
+                position: Some(point(px(15.0), px(30.0))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert_eq!(app.screen().count("id:chart-tooltip-content"), Ok(0));
+}
+
+#[test]
 fn tooltip_chart_press_selects_a_band_and_an_outside_press_dismisses_it() {
     let mut app = Headless::start_at_page(
         config(Root::of::<App>(), 390.0),
