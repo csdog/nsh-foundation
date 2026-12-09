@@ -5,7 +5,10 @@ use std::time::Duration;
 use components::{
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonSize, ButtonVariant, button},
-    chart::{ChartIndicator, ChartSeries, ChartTooltipContent, ChartTooltipRow, format_value},
+    chart::{
+        ChartIndicator, ChartSeries, ChartTooltipContent, ChartTooltipRow, LineInterpolation,
+        format_value,
+    },
     input::input,
     label::Label,
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
@@ -3755,6 +3758,7 @@ pub(super) fn visitors(style: &ShowcaseStyle<'_>) -> View {
     let hovered = signal(None::<u32>);
     let trend = ((MONTHLY[5].1 / MONTHLY[4].1 - 1.0) * 100.0).round() as i32;
     let direction = style.direction;
+    let samples = LineInterpolation::Natural.samples(MONTHLY.map(|(_, value)| value));
     frame(style, "create-visitors", 270.0)
         .child(chart_heading(style, "Visitors", "Last 6 months").child(
             Badge::new(format!("{trend:+}% vs last month")).variant(BadgeVariant::Secondary),
@@ -3765,7 +3769,8 @@ pub(super) fn visitors(style: &ShowcaseStyle<'_>) -> View {
                     MONTHLY.len(),
                     [("visitors".into(), MONTHLY.map(|(_, value)| value).to_vec())],
                 ))
-                .x_scale(Scale::Point {
+                .x_scale(Scale::Linear {
+                    domain: Some([0.0, (MONTHLY.len() - 1) as f64]),
                     reverse: direction == super::LayoutDirection::Rtl,
                 })
                 .y_scale(Scale::Linear {
@@ -3800,7 +3805,12 @@ pub(super) fn visitors(style: &ShowcaseStyle<'_>) -> View {
                     area_mark()
                         .y1(RowAccessor::key("visitors"))
                         .y0(Some(0.0.into()))
-                        .curve(Curve::Natural)
+                        .curve(Curve::Linear)
+                        .when_some(samples, |area, samples| {
+                            area.data(samples)
+                                .x(RowAccessor::key("x"))
+                                .y1(RowAccessor::key("value"))
+                        })
                         .stroke_width(px(2.0 * scale))
                         .stroke_color(ink)
                         .fill_color(ink.opacity(0.15)),
