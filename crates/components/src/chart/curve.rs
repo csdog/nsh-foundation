@@ -54,8 +54,8 @@ impl LineInterpolation {
         Some(match self {
             Self::Step => steps(&x, &y),
             Self::Natural if x.len() > 2 => {
-                let x_controls = natural_controls(&x);
-                let y_controls = natural_controls(&y);
+                let x_controls = natural_control_points(&x);
+                let y_controls = natural_control_points(&y);
                 cubic_samples(&x, &y, &x_controls, &y_controls, false)?
             }
             Self::Monotone if x.len() > 2 => {
@@ -85,8 +85,17 @@ fn steps(x: &[f64], y: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (xs, ys)
 }
 
-/// Solves the tridiagonal system for a natural cubic spline in one coordinate.
-fn natural_controls(values: &[f64]) -> Vec<(f64, f64)> {
+/// Returns the two Bézier control coordinates for each interval of a natural
+/// cubic spline through the given coordinates.
+pub fn natural_control_points(values: &[f64]) -> Vec<(f64, f64)> {
+    match values {
+        [] | [_] => return Vec::new(),
+        [first, last] => {
+            let third = (last - first) / 3.0;
+            return vec![(first + third, last - third)];
+        }
+        _ => {}
+    }
     let n = values.len() - 1;
     let mut diagonal = vec![4.0; n];
     let mut first: Vec<_> = values.windows(2).map(|p| 4.0 * p[0] + 2.0 * p[1]).collect();
@@ -258,7 +267,7 @@ mod interpolation_tests {
     #[test]
     fn natural_spline_solves_both_segments_and_keeps_knots() {
         assert_eq!(
-            natural_controls(&[0.0, 4.0, 0.0]),
+            natural_control_points(&[0.0, 4.0, 0.0]),
             vec![(2.0, 4.0), (4.0, 2.0)]
         );
         let samples = LineInterpolation::Natural

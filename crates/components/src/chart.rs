@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 mod curve;
-pub use curve::LineInterpolation;
+pub use curve::{LineInterpolation, natural_control_points};
 
 use nsh_base::{
     plot::{

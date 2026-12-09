@@ -4,7 +4,7 @@ use components::{
     chart::{
         ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent,
         ChartPlotOptions, ChartRow, ChartSeries, ChartTooltipContent, ChartTooltipRow,
-        LineInterpolation, format_value,
+        LineInterpolation, format_value, natural_control_points,
     },
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
@@ -1427,6 +1427,9 @@ fn area_touch_plot(
             let rows = rows.get();
             let row = rows.get(selection.index)?;
             let y = move |value| selection.height * (1.0 - (value / max_value) as f32);
+            let horizontal_offset = move || {
+                chart_touch_tooltip_offset(selection.x, tooltip_size.get().width.0, selection.width)
+            };
             let labels = ["Desktop", "Mobile"];
             let entries = (0..2)
                 .rev()
@@ -1477,12 +1480,10 @@ fn area_touch_plot(
                     .child(
                         view()
                             .absolute()
-                            .left(move || {
-                                chart_touch_tooltip_offset(
-                                    selection.x,
-                                    tooltip_size.get().width.0,
-                                    selection.width,
-                                )
+                            .left(horizontal_offset)
+                            .translate_x(move || {
+                                let offset = horizontal_offset().0;
+                                px(offset - offset.round())
                             })
                             .top(move || {
                                 chart_touch_tooltip_offset(
@@ -1904,6 +1905,68 @@ fn area_range_select(range: Signal<Option<SharedString>>) -> impl IntoElement {
     .value(range)
 }
 
+fn area_range_legend(foreground: AdaptiveColor) -> View {
+    let available = signal(0.0_f32);
+    let widths = AREA_SERIES_LABELS.map(|_| signal(0.0_f32));
+    let marker_size = 8.0;
+    let marker_gap = 6.0;
+    let item_gap = 16.0;
+    view()
+        .flex_row()
+        .flex_wrap()
+        .justify_center()
+        .gap(px(item_gap))
+        .on_layout(move |bounds: &Bounds<Points>| available.set(bounds.size.width.0))
+        .text_color(foreground)
+        .children(
+            AREA_SERIES_LABELS
+                .into_iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    let left = signal(0.0_f32);
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(marker_gap))
+                        .on_layout(move |bounds: &Bounds<Points>| left.set(bounds.origin.x.0))
+                        .translate_x(move || {
+                            let [desktop, mobile] = widths.map(|width| width.get());
+                            let available = available.get();
+                            let markers = 2.0 * (marker_size + marker_gap);
+                            if desktop == 0.0
+                                || mobile == 0.0
+                                || desktop.ceil() + mobile.ceil() + markers + item_gap > available
+                            {
+                                return px(0.0);
+                            }
+                            // The text's painted width can be narrower than its rounded
+                            // layout box. Center the legend using the painted widths.
+                            let start = (available - desktop - mobile - markers - item_gap) / 2.0;
+                            let offset = if index == 0 {
+                                0.0
+                            } else {
+                                desktop + marker_size + marker_gap + item_gap
+                            };
+                            px(start + offset - left.get())
+                        })
+                        .child(
+                            view()
+                                .size(px(marker_size))
+                                .flex_shrink_0()
+                                .rounded(px(2.0))
+                                .bg(move || series_color(index)),
+                        )
+                        .child(text(label).text_xs().whitespace_nowrap().on_text_layout(
+                            move |geometry| {
+                                if let Some(line) = geometry.lines().first() {
+                                    widths[index].set(line.width.0);
+                                }
+                            },
+                        ))
+                }),
+        )
+}
+
 fn interactive_area() -> View {
     let range = signal(Some(SharedString::from(AREA_RANGES[0].0)));
     let series = [
@@ -1912,31 +1975,6 @@ fn interactive_area() -> View {
     ];
     let desktop = || window().width.0 >= 640.0;
     let foreground = AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa));
-    let legend = view()
-        .flex_row()
-        .flex_wrap()
-        .justify_center()
-        .gap_4()
-        .text_color(foreground)
-        .children(
-            AREA_SERIES_LABELS
-                .into_iter()
-                .enumerate()
-                .map(|(index, label)| {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(
-                            view()
-                                .size(px(8.0))
-                                .flex_shrink_0()
-                                .rounded(px(2.0))
-                                .bg(move || series_color(index)),
-                        )
-                        .child(text(label).text_xs())
-                }),
-        );
     Card::new()
         .spacing(0.0)
         .content(CardContent::new(
@@ -1998,7 +2036,13 @@ fn interactive_area() -> View {
                                         .pb(px(63.0))
                                         .child(date_range_chart(range, series)),
                                 )
-                                .child(view().absolute().w_full().bottom(px(5.0)).child(legend)),
+                                .child(
+                                    view()
+                                        .absolute()
+                                        .w_full()
+                                        .bottom(px(5.0))
+                                        .child(area_range_legend(foreground)),
+                                ),
                         ),
                 ),
         ))
@@ -2044,7 +2088,7 @@ fn date_range_chart(
     let date_widths = signal(Vec::new());
     let touched = signal(None);
     let max_value = 1200.0;
-    let marks = [1, 0].map(|index| {
+    let marks = [1, 0].into_iter().flat_map(|index| {
         let samples = computed(move || {
             LineInterpolation::Natural.band_samples(rows.get().iter().map(|row| {
                 let values = row.2;
@@ -2055,15 +2099,13 @@ fn date_range_chart(
                 }
             }))
         });
-        area()
+        let fill = area()
             .curve(Curve::Linear)
             .data(move || samples.get())
             .x(RowAccessor::key("x"))
             .y0(AreaY0::from(RowAccessor::key("lower")))
             .y1(RowAccessor::key("upper"))
             .hover_dot_class("hidden")
-            .stroke_color(move || series_color(index))
-            .stroke_width(px(1.0))
             .background_style(move |style| {
                 let color = series_color(index);
                 style
@@ -2073,7 +2115,11 @@ fn date_range_chart(
                     .gradient_to(color.opacity(0.06))
                     .gradient_to_position(percentage(0.95))
             })
-            .into_element()
+            .into_element();
+        [
+            fill,
+            area_range_stroke(rows.into_reactive(), plot_size, max_value, index).into_element(),
+        ]
     });
     view()
         .relative()
@@ -2099,7 +2145,7 @@ fn date_range_chart(
                     icons: false,
                     palette: None,
                 },
-                marks.into(),
+                marks.collect(),
             )
             .into_element(),
             rows.into_reactive(),
@@ -2118,6 +2164,47 @@ fn date_range_chart(
                     &date_widths.get(),
                 ))
         }))
+}
+
+fn area_range_stroke(
+    rows: Reactive<ChartRows>,
+    plot_size: Signal<Size<Points>>,
+    max_value: f64,
+    index: usize,
+) -> CanvasView {
+    let coordinates = computed(move || {
+        let key = if index == 0 { 2 } else { 1 };
+        let values: Vec<_> = rows.get().iter().map(|row| row.2[key]).collect();
+        let controls = natural_control_points(&values);
+        (values, controls)
+    });
+    canvas(move || {
+        // Keep the stroke's cubic segments. The filled Area mark uses sampled
+        // rows, whose short line joins change the stroke's antialiasing.
+        let size = plot_size.get();
+        let (values, controls) = coordinates.get();
+        let step = size.width.0 / controls.len() as f32;
+        let y = |value| 1.0 + size.height.0 * (1.0 - (value / max_value) as f32);
+        let at = |column: f32, value| point(px(1.0 + column * step), px(y(value)));
+        let mut painter = Painter::new()
+            .stroke_style(resolved_series_color(index))
+            .line_width(1.0)
+            .begin_path()
+            .move_to(1.0, y(values[0]));
+        for ((segment, &(first, second)), &end) in controls.iter().enumerate().zip(&values[1..]) {
+            let start = segment as f32;
+            painter = painter.bezier_curve_to(
+                at(start + 1.0 / 3.0, first),
+                at(start + 2.0 / 3.0, second),
+                at(start + 1.0, end),
+            );
+        }
+        painter.stroke()
+    })
+    .absolute()
+    .inset(px(-1.0))
+    .pointer_events(PointerEvents::None)
+    .accessibility_elements_hidden(true)
 }
 
 fn area_range_grid(plot_size: Signal<Size<Points>>) -> CanvasView {
