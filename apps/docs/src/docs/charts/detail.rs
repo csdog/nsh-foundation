@@ -139,13 +139,13 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 .outer_radius(px(radius))
                 .closed(true)
                 .dot(dots)
-                .dot_style(move |style| style.size(px(6.0)).rounded_full().bg(series_color(index)))
+                .dot_style(move |style| style.size(px(8.0)).rounded_full().bg(series_color(index)))
                 .hover_dot_style(move |style| {
                     style.size(px(8.0)).rounded_full().bg(series_color(index))
                 })
                 .fill_color(move || series_color(index).opacity(fill))
                 .stroke_color(move || {
-                    if example == Radar::Lines || dots {
+                    if example == Radar::Lines {
                         series_color(index)
                     } else {
                         AdaptiveColor::TRANSPARENT
@@ -161,13 +161,23 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         .flat_map(|(index, row)| {
             let angle = std::f64::consts::TAU * index as f64 / rows.len() as f64;
             let custom = example == Radar::Labels;
-            let x = 50.0 + if custom { 40.0 } else { 42.0 } * angle.sin();
-            let offset = if custom {
-                [9.0, 15.0, 6.0, 1.0, 6.0, 15.0][index]
+            let plot_size = f64::from(RADAR_PLOT_SIZE);
+            let label_radius = f64::from(radius) + 8.0;
+            let x = 50.0 + label_radius * angle.sin() / plot_size * 100.0;
+            let baseline = plot_size / 2.0 - label_radius * angle.cos();
+            let top = if custom {
+                baseline + if index == 0 { -6.0 } else { 4.0 }
             } else {
-                0.0
+                // SVG angle ticks align above the upper vertex, below the lower one, and
+                // around their baseline on the sides. PlotText uses the top edge instead.
+                let lines = match index {
+                    0 => 0.0,
+                    3 => 2.0,
+                    _ => 1.0,
+                };
+                baseline - 12.0 + lines * (0.355 * 12.0)
             };
-            let y = domain * (0.525 + 0.435 * angle.cos() - offset / f64::from(RADAR_PLOT_SIZE));
+            let y = domain * (1.0 - top / plot_size);
             let align = match index {
                 1 | 2 => PlotTextAlign::Left,
                 4 | 5 => PlotTextAlign::Right,
@@ -181,7 +191,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                     PlotText::new(
                         format!("{}/{}", format_value(row.2[0]), format_value(row.2[1])),
                         x,
-                        y + domain * 17.0 / f64::from(RADAR_PLOT_SIZE),
+                        y + domain * 17.0 / plot_size,
                     )
                     .align(align)
                     .class("text-xs font-medium text-foreground"),
@@ -335,6 +345,8 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 )
                 .child(
                     text("January - June 2024")
+                        .w_full()
+                        .text_center()
                         .text_sm()
                         .line_height(px(14.0))
                         .text_color(|| theme().muted_foreground),

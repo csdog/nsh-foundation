@@ -3230,6 +3230,8 @@ fn chart_trend_footer() -> View {
         )
         .child(
             text("Showing total visitors for the last 6 months")
+                .w_full()
+                .text_center()
                 .text_sm()
                 .line_height(px(14.0))
                 .text_color(|| theme().muted_foreground),
