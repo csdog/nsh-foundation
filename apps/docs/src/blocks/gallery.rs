@@ -52,6 +52,7 @@ struct Block {
     description: &'static str,
     upstream: &'static str,
     registry: &'static str,
+    v0: &'static str,
     light_image: &'static str,
     dark_image: &'static str,
 }
@@ -63,6 +64,11 @@ macro_rules! example {
             description: $desc,
             upstream: concat!("https://ui.shadcn.com/view/new-york-v4/", $id),
             registry: concat!("https://ui.shadcn.com/r/styles/new-york-v4/", $id, ".json"),
+            v0: concat!(
+                "https://v0.dev/chat/api/open?url=https://ui.shadcn.com/r/styles/new-york-v4/",
+                $id,
+                ".json"
+            ),
             light_image: concat!("asset:/@docs/blocks/", $id, "-light.png"),
             dark_image: concat!("asset:/@docs/blocks/", $id, "-dark.png"),
         }
@@ -786,6 +792,7 @@ fn example_card(block: Block) -> View {
     let show_code = signal(false);
     let copied = signal(false);
     let size = signal(None::<f32>);
+    let preview_generation = signal(0_u64);
     let preview_height = if block.id == "dashboard-01" {
         1000.0
     } else {
@@ -890,6 +897,30 @@ fn example_card(block: Block) -> View {
                             }),
                     );
                 }
+                devices = devices
+                    .child(view().w(px(1.0)).h(px(16.0)).mx_1().bg(border()))
+                    .child(
+                        empty_button()
+                            .accessibility_label("Open in New Tab")
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::IconExtraSmall)
+                            .icon_start(toolbar_icon(
+                                "M9 3H5a2 2 0 0 0-2 2v4m12-6h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4m-6 0H5a2 2 0 0 1-2-2v-4M8 8h8v8H8z",
+                            ))
+                            .href(block.upstream),
+                    )
+                    .child(
+                        empty_button()
+                            .accessibility_label("Refresh Preview")
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::IconExtraSmall)
+                            .icon_start(toolbar_icon(
+                                "M20 7v5h-5m5-1.5a8 8 0 1 0-1 6.5M20 11l-2.6-2.6",
+                            ))
+                            .on_press(move || {
+                                preview_generation.update(|generation| *generation += 1);
+                            }),
+                    );
 
                 view()
                     .gap_2()
@@ -908,7 +939,9 @@ fn example_card(block: Block) -> View {
                                     .flex_row()
                                     .items_center()
                                     .gap_4()
+                                    .flex_1()
                                     .min_w(px(0.0))
+                                    .overflow_hidden()
                                     .child(
                                         view()
                                             .flex_row()
@@ -936,6 +969,7 @@ fn example_card(block: Block) -> View {
                                     .flex_row()
                                     .items_center()
                                     .gap_2()
+                                    .flex_shrink_0()
                                     .child(devices)
                                     .child(view().w(px(1.0)).h(px(16.0)).flex_shrink_0().bg(border()))
                                     .child(
@@ -965,10 +999,10 @@ fn example_card(block: Block) -> View {
                                     )
                                     .child(view().w(px(1.0)).h(px(16.0)).flex_shrink_0().bg(border()))
                                     .child(
-                                        button("Open preview", ButtonVariant::Default)
+                                        button("Open in v0", ButtonVariant::Default)
                                             .radius(8.0)
                                             .style_with(|style| style.h(px(30.0)).px(px(9.0)).font_family(GEIST))
-                                            .href(block.upstream),
+                                            .href(block.v0),
                                     ),
                             ),
                     )
@@ -1003,7 +1037,11 @@ fn example_card(block: Block) -> View {
                                         .w(move || px(preview_width(size)))
                                         .h_full()
                                         .test_id("blocks-preview-surface")
-                                        .child(live_preview(block, size))
+                                        .child(each(
+                                            move || vec![preview_generation.get()],
+                                            |generation| *generation,
+                                            move |_, _| live_preview(block, size),
+                                        ))
                                 },
                             )),
                     )

@@ -27,6 +27,74 @@ fn component_search_can_navigate_out_of_blocks() {
 }
 
 #[test]
+fn blocks_refresh_resets_example_and_preserves_preview_size() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, "https://foundation.test/blocks/signup").unwrap();
+    app.first_render().unwrap();
+    let toolbar = "id:signup-01 >> id:blocks-example-toolbar";
+    let preview = "id:signup-01 >> id:blocks-preview-surface";
+    let phone = format!("{toolbar} >> role:button[Phone]");
+    let preview_width = |app: &Headless| {
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|node| node.test_id.as_deref() == Some("blocks-preview-surface"))
+            .unwrap()
+            .bounds
+            .size
+            .width
+    };
+    app.press(&phone).unwrap();
+    assert_eq!(preview_width(&app), px(390.0));
+    app.press(&format!("{preview} >> role:button[Sign up with Google]"))
+        .unwrap();
+    app.wait_for("This preview does not connect to Google.")
+        .unwrap();
+
+    app.press(&format!("{toolbar} >> role:button[Refresh Preview]"))
+        .unwrap();
+    app.wait_for(&format!("{preview} >> role:button[Sign up with Google]"))
+        .unwrap();
+    assert!(!app.shows("This preview does not connect to Google."));
+    assert_eq!(preview_width(&app), px(390.0));
+    app.press(&format!("{toolbar} >> role:link[Open in New Tab]"))
+        .unwrap();
+    app.press(&format!("{toolbar} >> role:link[Open in v0]"))
+        .unwrap();
+    assert_eq!(
+        app.screen().opened_urls(),
+        &[
+            "https://ui.shadcn.com/view/new-york-v4/signup-01",
+            "https://v0.dev/chat/api/open?url=https://ui.shadcn.com/r/styles/new-york-v4/signup-01.json",
+        ]
+    );
+}
+
+#[test]
+fn blocks_preview_toolbar_fits_at_desktop_breakpoint() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(768.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, "https://foundation.test/blocks/signup").unwrap();
+    app.first_render().unwrap();
+    let toolbar = "id:signup-01 >> id:blocks-example-toolbar";
+    let link = format!("{toolbar} >> role:link[Open in v0]");
+    app.wait_for(&link).unwrap();
+    let screen = app.screen();
+    let link_id = screen.press_target(&link).unwrap().unwrap();
+    let layout = screen.layout_nodes();
+    let link = layout.iter().find(|node| node.id == link_id).unwrap();
+    let toolbar = layout
+        .iter()
+        .find(|node| node.test_id.as_deref() == Some("blocks-example-toolbar"))
+        .unwrap();
+    assert!(
+        link.bounds.origin.x + link.bounds.size.width
+            <= toolbar.bounds.origin.x + toolbar.bounds.size.width
+    );
+}
+
+#[test]
 fn project_sidebar_expands_workspaces_and_calendars_independently() {
     let address = "https://foundation.test/blocks/sidebar?preview=sidebar-15";
     let mut config = EngineConfig::new(Root::of::<App>());
