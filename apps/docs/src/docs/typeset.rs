@@ -645,8 +645,9 @@ fn list_marker(index: usize, typography: Typography, depth: usize, ordered: bool
             text(format!("{}.", index + 1))
                 .font_family(typography.body)
                 .text_size(px(size))
-                .w(px(size * 1.5))
+                .w(px(size * 1.25))
                 .text_right()
+                .whitespace_nowrap()
                 .line_height(px(line_height))
                 .text_color(|| theme().muted_foreground),
         );
@@ -705,7 +706,12 @@ fn sample_list(block: &'static Value, typography: Typography, depth: usize) -> V
         )
 }
 
-fn sample_block(block: &'static Value, typography: Typography, content_width: f32) -> View {
+fn sample_block(
+    block: &'static Value,
+    typography: Typography,
+    content_width: f32,
+    fixed_code_height: bool,
+) -> View {
     let tag = block["tag"].as_str().unwrap_or_default();
     let line_height = typography.size * typography.leading;
     if let Some((ratio, leading)) = heading_metrics(tag) {
@@ -726,9 +732,12 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
             let code = block["plain"].as_str().unwrap_or_default();
             let height = (code.split('\n').count() as f32 + 1.0) * size * 1.5;
             code_surface(code, typography.mono, size, size * 1.5, [size, size * 0.75])
+                .when(fixed_code_height, |surface| surface.h(px(height)))
+                .when(!fixed_code_height, |surface| {
+                    surface.mb(px(height - height.ceil()))
+                })
                 .rounded(px(11.0))
                 .bg(|| theme().muted)
-                .mb(px(height - height.ceil()))
         }
         "hr" => view().h(px(1.0)).bg(|| theme().border),
         "blockquote" => view()
@@ -1385,7 +1394,8 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         | (true, false, "blockquote") => -1.0,
                                         _ => 0.0,
                                     };
-                                    sample_block(block, typo, content_width)
+                                    // Chat keeps its rhythm based on the measured code box.
+                                    sample_block(block, typo, content_width, !chat)
                                         .mt(px(gap))
                                         .test_id(&format!("typeset-block-{}-{tag}", index + 1))
                                         .when(

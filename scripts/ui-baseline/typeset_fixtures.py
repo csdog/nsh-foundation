@@ -1,0 +1,180 @@
+"""Capture standalone Typeset previews and their rendered blocks."""
+
+import argparse
+import asyncio
+from hashlib import sha256
+from io import BytesIO
+import json
+from math import ceil, floor
+from pathlib import Path
+from statistics import mean
+from urllib.parse import urlencode
+
+from PIL import Image, ImageChops, ImageStat
+from playwright.async_api import async_playwright, expect
+
+from create_options import serve
+
+
+def contained_path(root, name):
+    path = (root / name).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"Typeset capture path leaves its directory: {name}")
+    return path
+
+
+def pixel_bounds(box):
+    return (
+        floor(box["x"]), floor(box["y"]),
+        ceil(box["x"] + box["width"]), ceil(box["y"] + box["height"]),
+    )
+
+
+def score(actual, expected):
+    width = min(actual.width, expected.width)
+    height = min(actual.height, expected.height)
+    if width <= 0 or height <= 0:
+        raise ValueError("Typeset capture and reference need a nonempty overlap")
+    box = (0, 0, width, height)
+    difference = ImageChops.difference(actual.crop(box), expected.crop(box))
+    return round(mean(ImageStat.Stat(difference).mean), 4)
+
+
+def save_capture(image, output, reference, scene=None, region=None):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    image.save(output)
+    with Image.open(reference) as png:
+        expected = png.convert("RGB")
+        record = {
+            "actual": image.size,
+            "reference": expected.size,
+            "meanRgb": score(image, expected),
+        }
+        if region is not None:
+            x, y, right, bottom = region
+            if not (0 <= x < right and 0 <= y < bottom):
+                raise ValueError(f"Invalid Typeset reference region: {region}")
+            aligned = scene.crop((x, y, min(right, scene.width), min(bottom, scene.height)))
+            record["referencePositionMeanRgb"] = score(aligned, expected)
+        return record
+
+
+async def capture(browser, args, origin, scene, profile, spec):
+    width, expected_height = spec["preview"]["pixels"]
+    device, theme = profile.split("-")
+    touch = device == "phone"
+    height = expected_height + 900
+    async with await browser.new_context(
+        viewport={"width": width, "height": height},
+        device_scale_factor=1, is_mobile=touch, has_touch=touch,
+        locale="en-US", timezone_id="UTC", color_scheme=theme,
+        service_workers="block", reduced_motion="reduce",
+    ) as context:
+        errors, denied = [], []
+
+        async def local_only(route):
+            request = route.request
+            if request.method == "GET" and request.url.startswith(origin + "/"):
+                await route.continue_()
+            else:
+                denied.append((request.method, request.url))
+                await route.abort()
+
+        await context.route("**/*", local_only)
+        page = await context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        query = urlencode({"item": scene, "display": "preview"})
+        response = await page.goto(f"{origin}/typeset?{query}", wait_until="domcontentloaded")
+        assert response and response.ok, (scene, profile)
+        preview = page.get_by_test_id("typeset-preview")
+        await expect(preview).to_be_visible(timeout=25000)
+        await expect(preview.get_by_test_id("typeset-scene-controls")).to_have_count(0)
+        if theme == "dark":
+            dark = page.locator(".nsh-scheme-dark").first
+            if not await dark.count():
+                await page.get_by_role("button", name="Theme", exact=True).click()
+            await expect(dark).to_be_attached()
+        scroller = preview.get_by_test_id("typeset-preview-scroll")
+        affected = scroller.locator('[data-testid^="typeset-block-"]')
+        await expect(affected).to_have_count(len(spec["components"]))
+        await page.evaluate("document.fonts.ready")
+        await scroller.locator("img").evaluate_all("imgs => Promise.all(imgs.map(img => img.decode()))")
+        await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+
+        frame = await preview.bounding_box()
+        assert frame, (scene, profile)
+        content_bottom = await scroller.evaluate(
+            "el => el.firstElementChild.getBoundingClientRect().bottom"
+        )
+        left, top, right, _ = pixel_bounds(frame)
+        bottom = ceil(content_bottom)
+        assert 0 <= left < right <= width and 0 <= top < bottom <= height, (scene, profile, frame)
+        with Image.open(BytesIO(await page.screenshot(animations="disabled"))) as png:
+            shot = png.convert("RGB")
+        preview_image = shot.crop((left, top, right, bottom))
+        path = spec["preview"]["file"]
+        record = {
+            "preview": save_capture(
+                preview_image, contained_path(args.output, path), contained_path(args.reference, path)
+            ),
+            "components": {},
+        }
+        for component in spec["components"]:
+            index, tag = component["id"].split("-", 1)
+            node = scroller.get_by_test_id(f"typeset-block-{int(index)}-{tag}")
+            frame = await node.bounding_box()
+            assert frame, (scene, profile, component["id"])
+            x, y, end_x, end_y = pixel_bounds(frame)
+            assert left <= x < end_x <= right and top <= y < end_y <= bottom, (component, frame)
+            path = component["file"]
+            record["components"][component["id"]] = save_capture(
+                shot.crop((x, y, end_x, end_y)),
+                contained_path(args.output, path), contained_path(args.reference, path),
+                preview_image, component["bounds"],
+            )
+        assert not errors and not denied, (scene, profile, errors, denied)
+        print(f"{scene}-{profile}: {len(record['components'])} blocks", flush=True)
+        return record
+
+
+async def run(args, origin):
+    manifest = (args.reference / "coverage.json").read_bytes()
+    results = {}
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=args.chromium)
+        version = browser.version
+        try:
+            for scene, profiles in json.loads(manifest)["captures"].items():
+                for profile, spec in profiles.items():
+                    results[f"{scene}-{profile}"] = await capture(
+                        browser, args, origin, scene, profile, spec
+                    )
+        finally:
+            await browser.close()
+    (args.output / "report.json").write_text(json.dumps(results, indent=2) + "\n")
+    provenance = {
+        "chromium": version,
+        "referenceManifestSha256": sha256(manifest).hexdigest(),
+        "siteEntrySha256": sha256((args.site / "index.html").read_bytes()).hexdigest(),
+        "devicePixelRatio": 1,
+    }
+    (args.output / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", type=Path, required=True, help="Packaged NSH documentation site")
+    parser.add_argument("--reference", type=Path, required=True, help="shadcn Typeset baseline directory")
+    parser.add_argument("--output", type=Path, required=True, help="Directory for captures and report")
+    parser.add_argument("--chromium", default="/usr/bin/chromium", help="Chromium executable")
+    args = parser.parse_args()
+    args.reference = args.reference.resolve()
+    args.output = args.output.resolve()
+    if args.output.is_relative_to(args.reference):
+        parser.error("--output must be outside the reference directory")
+    with serve(args.site) as origin:
+        asyncio.run(run(args, origin))
+
+
+if __name__ == "__main__":
+    main()

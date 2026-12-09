@@ -117,6 +117,21 @@ python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation \
   --output /tmp/nsh-chart-fixtures
 ```
 
+### Typeset previews and blocks
+
+Capture each Typeset scene through its standalone preview route. The
+runner saves the full preview and each rendered block at its own bounds.
+Each block reports a comparison at its own crop origin and at the
+reference location within the preview. The second score includes layout
+changes from preceding blocks. Capture the Typeset settings page
+separately to review its controls and interactive preview.
+
+```sh
+python scripts/ui-baseline/typeset_fixtures.py --site dist/nsh-foundation \
+  --reference ../nsh-foundation-baselines/shadcn-baselines/typeset \
+  --output /tmp/nsh-typeset-fixtures
+```
+
 ## Linux, Windows, Android, and iOS
 
 Use the pinned Native Shell CLI and the actual host listed below. For
