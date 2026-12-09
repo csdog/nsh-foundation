@@ -10,7 +10,7 @@ use components::{
 use nsh_base::{table, table_body, table_cell, table_head, table_header, table_row, theme};
 use nsh_core::{
     AccessibilityState, Checked, SvgPaint, WebElement,
-    element::{StyleRefinement, app_url, set_clipboard},
+    element::{StyleRefinement, app_url, pixel_ratio, round_to_nearest_pixel, set_clipboard},
     prelude::*,
 };
 use serde_json::Value;
@@ -918,8 +918,9 @@ fn sample_table(
     };
     let size = typography.size;
     let leading = size * 1.5;
-    let widths = if header.len() == 2 {
-        let symptom = (content_width * 0.1864 + size * 2.9).min(content_width / 2.0);
+    let two_columns = header.len() == 2;
+    let widths = if two_columns {
+        let symptom = (content_width * 0.1864 + size * 2.896).min(content_width / 2.0);
         vec![symptom, content_width - symptom]
     } else {
         // Leave enough room for the longest unbroken type and both code insets.
@@ -932,6 +933,13 @@ fn sample_table(
             minimum.to_vec()
         }
     };
+    let right_column_inset = if cfg!(target_arch = "wasm32") && two_columns {
+        // Let text use the last partial pixel of the cell's content box.
+        let ratio = pixel_ratio().max(f32::MIN_POSITIVE);
+        px((size * ratio).floor() / ratio)
+    } else {
+        px(size)
+    };
     let cell_style = |index: usize, width: f32, row_inset: f32| {
         move |style: StyleRefinement| {
             style
@@ -939,7 +947,11 @@ fn sample_table(
                 .w(px(width))
                 .flex_shrink_0()
                 .pl(px(if index == 0 { 0.0 } else { size }))
-                .pr(px(size))
+                .pr(if index == 1 {
+                    right_column_inset
+                } else {
+                    px(size)
+                })
                 .py(px(size * row_inset))
         }
     };
@@ -950,6 +962,19 @@ fn sample_table(
             inline(cell, typography)
         };
         content.line_height(px(leading)).tabular_nums()
+    };
+    let second_column_offset = if cfg!(target_arch = "wasm32") && two_columns {
+        // Restore the fractional text origin inside the pixel-aligned table cells.
+        let inset = px(viewport_width - content_width);
+        let text_left = px(widths[0] + size);
+        text_left - (round_to_nearest_pixel(inset + text_left) - round_to_nearest_pixel(inset))
+    } else {
+        px(0.0)
+    };
+    let place_text = |index: usize, content: Text| {
+        text_block(content, leading).when(index == 1 && second_column_offset.0 != 0.0, |text| {
+            text.translate_x(second_column_offset)
+        })
     };
     let table_width = widths.iter().sum::<f32>();
     let visible_width = table_width.min(viewport_width);
@@ -972,9 +997,9 @@ fn sample_table(
                         |(index, (cell, width))| {
                             table_head()
                                 .style_with(cell_style(index, width, 0.65))
-                                .child(text_block(
+                                .child(place_text(
+                                    index,
                                     cell_text(cell).font_weight(FontWeight::MEDIUM),
-                                    leading,
                                 ))
                         },
                     ),
@@ -994,7 +1019,7 @@ fn sample_table(
                                 .map(|(index, (cell, width))| {
                                     table_cell()
                                         .style_with(cell_style(index, width, 0.75))
-                                        .child(text_block(cell_text(cell), leading))
+                                        .child(place_text(index, cell_text(cell)))
                                 }),
                         )
                 }))),
