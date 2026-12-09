@@ -529,7 +529,8 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
             move || hovered.get().is_none(),
             move || {
                 let (wide, narrow) = match example {
-                    Tooltip::NoLabel | Tooltip::Icons | Tooltip::Formatter => (116.5, 30.5),
+                    Tooltip::NoLabel | Tooltip::Icons => (116.5, 30.5),
+                    Tooltip::Formatter => (116.5, 22.5),
                     Tooltip::Advanced => (7.5, 5.0),
                     _ => (30.5, 8.5),
                 };
@@ -565,6 +566,9 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
         example,
         Tooltip::Formatter | Tooltip::Icons | Tooltip::Advanced
     ) {
+        let advanced = example == Tooltip::Advanced;
+        let with_icons = example == Tooltip::Icons;
+        let line_height = if with_icons { 12.0 } else { 16.0 };
         let mut tooltip = view()
             .test_id("chart-tooltip-content")
             .style_with(move |style| {
@@ -576,10 +580,10 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
                     }))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .gap(px(4.0))
+                    .gap(px(6.0))
                     .rounded(px(12.0))
                     .border(px(1.0))
-                    .border_color(theme().border)
+                    .border_color(theme().border.opacity(0.5))
                     .bg(theme().background)
                     .shadow_xl()
             })
@@ -589,8 +593,8 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
                     .enumerate()
                     .map(|(index, label)| {
                         view()
-                            .style_with(|style| style.flex_row().items_center().gap(px(6.0)))
-                            .when(example == Tooltip::Advanced, |row| {
+                            .style_with(|style| style.flex_row().items_center().gap(px(8.0)))
+                            .when(advanced, |row| {
                                 row.child(view().style_with(move |style| {
                                     style
                                         .size(px(10.0))
@@ -598,19 +602,24 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
                                         .bg(series_color(index))
                                 }))
                             })
-                            .when(example == Tooltip::Icons, |row| {
-                                row.child(activity_icon(index))
-                            })
+                            .when(with_icons, |row| row.child(activity_icon(index)))
                             .child(
                                 text(label)
                                     .text_xs()
+                                    .line_height(px(line_height))
                                     .flex_1()
-                                    .text_color(|| theme().muted_foreground),
+                                    .text_color(move || {
+                                        if advanced {
+                                            theme().foreground
+                                        } else {
+                                            theme().muted_foreground
+                                        }
+                                    }),
                             )
-                            .child(tooltip_number(values[index], example != Tooltip::Icons))
+                            .child(tooltip_number(values[index], !with_icons, line_height))
                     }),
             );
-        if example == Tooltip::Advanced {
+        if advanced {
             tooltip = tooltip.child(
                 view()
                     .style_with(|style| {
@@ -618,18 +627,19 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
                             .flex_row()
                             .items_center()
                             .gap(px(8.0))
-                            .pt(px(5.0))
-                            .mt(px(2.0))
+                            .pt(px(6.0))
+                            .mt(px(8.0))
                             .border_t(px(1.0))
                             .border_color(theme().border)
                     })
                     .child(
                         text("Total")
                             .text_xs()
+                            .line_height(px(line_height))
                             .flex_1()
                             .font_weight(FontWeight::MEDIUM),
                     )
-                    .child(tooltip_number(values.iter().sum(), true)),
+                    .child(tooltip_number(values.iter().sum(), true, line_height)),
             );
         }
         return tooltip;
@@ -665,12 +675,14 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
     }
 }
 
-fn tooltip_number(value: f64, suffix: bool) -> View {
+fn tooltip_number(value: f64, suffix: bool, line_height: f32) -> View {
     view()
         .style_with(|style| style.flex_row().items_baseline().gap(px(2.0)))
         .child(
             text(format_value(value))
                 .text_xs()
+                .line_height(px(line_height))
+                .font_family("monospace")
                 .font_weight(FontWeight::MEDIUM)
                 .tabular_nums(),
         )
@@ -678,6 +690,8 @@ fn tooltip_number(value: f64, suffix: bool) -> View {
             value.child(
                 text("kcal")
                     .text_xs()
+                    .line_height(px(line_height))
+                    .font_family("monospace")
                     .text_color(|| theme().muted_foreground),
             )
         })
