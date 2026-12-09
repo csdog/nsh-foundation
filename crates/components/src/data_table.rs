@@ -137,6 +137,8 @@ pub struct DataTable<T> {
     page_size: usize,
     row_height: f32,
     selection_column: Option<(usize, f32)>,
+    selection_checkbox: fn(Checkbox) -> Checkbox,
+    header_background: Option<AdaptiveColor>,
     direction: LayoutDirection,
     labels: DataTableLabels,
     columns_trigger: Option<AnyElement>,
@@ -204,6 +206,8 @@ impl<T> DataTable<T> {
             page_size: 10,
             row_height: 44.0,
             selection_column: None,
+            selection_checkbox: |checkbox| checkbox,
+            header_background: None,
             direction: LayoutDirection::Ltr,
             labels: DataTableLabels::default(),
             columns_trigger: None,
@@ -230,6 +234,16 @@ impl<T> DataTable<T> {
     /// The selection column shares spare space with proportional columns.
     pub fn selection_column(mut self, after: usize, minimum_width: f32) -> Self {
         self.selection_column = Some((after.min(self.columns.len()), minimum_width.max(0.0)));
+        self
+    }
+
+    pub fn selection_checkbox(mut self, style: fn(Checkbox) -> Checkbox) -> Self {
+        self.selection_checkbox = style;
+        self
+    }
+
+    pub fn header_background(mut self, color: AdaptiveColor) -> Self {
+        self.header_background = Some(color);
         self
     }
 
@@ -268,6 +282,8 @@ impl<T: 'static> DataTable<T> {
             page_size,
             row_height,
             selection_column,
+            selection_checkbox,
+            header_background,
             direction,
             labels,
             columns_trigger,
@@ -321,7 +337,7 @@ impl<T: 'static> DataTable<T> {
             })
         });
         let mut select_page = Some(
-            Checkbox::new(labels.select_all)
+            selection_checkbox(Checkbox::new(labels.select_all))
                 .icon_only()
                 .disabled(move || visible_rows.with(Vec::is_empty))
                 .checked(move || {
@@ -348,6 +364,7 @@ impl<T: 'static> DataTable<T> {
             .direction(direction)
             .items_center()
             .min_h(px(40.0))
+            .when_some(header_background, |row, color| row.bg(color))
             .border_b(px(1.0))
             .border_color(move || theme().border)
             .children(column_order.iter().map(|&index| {
@@ -438,7 +455,7 @@ impl<T: 'static> DataTable<T> {
                             let Some(index) = index else {
                                 return selection_growth.layout(
                                     table_cell().items_center().child(
-                                        Checkbox::new(labels.select_row)
+                                        selection_checkbox(Checkbox::new(labels.select_row))
                                             .icon_only()
                                             .checked(move || {
                                                 if checked() {

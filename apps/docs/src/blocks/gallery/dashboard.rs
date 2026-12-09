@@ -2,12 +2,17 @@
 //! New York v4 Dashboard block, distributed under the MIT license.
 //! https://ui.shadcn.com/r/styles/new-york-v4/dashboard-01.json
 
-use std::{cmp::Ordering, sync::LazyLock};
+use std::sync::LazyLock;
 
 use components::{
     button::{ButtonSize, ButtonVariant, button as empty_button},
     chart::{ChartSeries, ChartTooltipContent, ChartTooltipRow},
+    checkbox::Checkbox,
     data_table::{DataTable, DataTableColumn, DataTablePagination, DataTableParts},
+    dropdown_menu::{
+        DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+        dropdown_menu_separator,
+    },
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectTriggerSize, SelectValue},
 };
 use nsh_base::{
@@ -74,6 +79,7 @@ const DATABASE: &str = "M12.5 4.5c0 1.1-2 2-4.5 2s-4.5-.9-4.5-2 2-2 4.5-2 4.5.9 
 const FILE: &str = "M4 2.5h5l3 3v8H4Zm5 0v3h3M6 8h4m-4 2.5h4";
 const SEARCH: &str = "M10.5 10.5l3 3m-2-6a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z";
 const MORE: &str = "M3 8h1m3.5 0h1m3.5 0h1";
+const ROW_MORE: &str = "M8 3.5v.1m0 4.35v.1m0 4.35v.1";
 const PLUS: &str = "M3 8h10M8 3v10";
 const MAIL: &str = "M2.5 4.5h11v7h-11Zm0 .5L8 9l5.5-4";
 const GEAR: &str = "M8 3v1m0 8v1M3 8h1m8 0h1M4.4 4.4l.7.7m5.8 5.8.7.7m0-7.2-.7.7m-5.8 5.8-.7.7M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z";
@@ -1021,12 +1027,12 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
             DataTableColumn::new("Header", 303.58, |row: &Value| {
                 text(field(row, "header").to_owned())
                     .font_family(GEIST)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_sm()
                     .truncate()
             })
             .grow_proportionally()
-            .always_visible()
-            .sortable(compare_titles),
+            .always_visible(),
             DataTableColumn::new("Section Type", 144.0, |row: &Value| table_tag(row, "type"))
                 .grow_proportionally(),
             DataTableColumn::new("Status", 104.61, |row: &Value| table_tag(row, "status"))
@@ -1045,20 +1051,39 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
                 text(field(row, "reviewer").to_owned()).text_sm().truncate()
             })
             .grow_proportionally(),
-            DataTableColumn::new("", 48.0, |_: &Value| view())
+            DataTableColumn::new("", 48.0, |_: &Value| document_row_menu())
                 .grow_proportionally()
                 .always_visible(),
         ],
     )
     .selection_column(1, 24.0)
+    .selection_checkbox(Checkbox::outline)
+    .header_background(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
     .row_height(53.0)
 }
 fn field<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn compare_titles(left: &Value, right: &Value) -> Ordering {
-    field(left, "header").cmp(field(right, "header"))
+fn document_row_menu() -> DropdownMenu {
+    let trigger = empty_button()
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Icon)
+        .radius(8.0)
+        .accessibility_label("Open menu")
+        .icon_start(icon(ROW_MORE, false).text_color(muted()))
+        .surface();
+    DropdownMenu::new(
+        DropdownMenuTrigger::render(trigger),
+        DropdownMenuContent::new()
+            .align(Align::End)
+            .width(128)
+            .child(DropdownMenuItem::new("Edit"))
+            .child(DropdownMenuItem::new("Make a copy"))
+            .child(DropdownMenuItem::new("Favorite"))
+            .child(dropdown_menu_separator())
+            .child(DropdownMenuItem::new("Delete").destructive()),
+    )
 }
 
 fn table_tag(row: &Value, key: &str) -> Text {

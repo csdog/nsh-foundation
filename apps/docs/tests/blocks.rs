@@ -90,6 +90,12 @@ fn dashboard_block_opens_in_a_standalone_preview() {
     app.wait_for("Page 7 of 7").unwrap();
     app.press("role:button[Go to first page]").unwrap();
     app.wait_for("Page 1 of 7").unwrap();
+    app.press("role:button[Open menu] >> nth=0").unwrap();
+    app.wait_for("role:menuitem[Make a copy]").unwrap();
+    app.press("role:menuitem[Make a copy]").unwrap();
+    app.wait_for_gone("role:menu", Duration::from_secs(2))
+        .unwrap();
+    assert!(app.shows("Cover page"));
     assert_eq!(app.browser().url(), Some(url));
 }
 
