@@ -1819,6 +1819,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         }),
     ]);
     let desktop = || window().width.0 >= 640.0;
+    let foreground = AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa));
     let controls = view().style_with(|style| style.flex_row()).children(
         ["Desktop", "Mobile"]
             .into_iter()
@@ -1830,7 +1831,6 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                     .focusable(true)
                     .style_with(|style| {
                         style
-                            .flex_1()
                             .min_w(px(0.0))
                             .justify_center()
                             .gap(px(4.0))
@@ -1839,9 +1839,10 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                             .border_t(px(1.0))
                             .border_color(theme().border)
                     })
+                    .style_when(move || !desktop(), |style| style.flex_1())
                     .style_when(desktop, |style| {
                         style
-                            .flex_shrink_0()
+                            .flex_none()
                             .border_t(px(0.0))
                             .border_l(px(1.0))
                             .px(px(32.0))
@@ -1874,8 +1875,10 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                         text(format_value(f64::from(totals[index])))
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
+                            .text_color(foreground)
                             .whitespace_nowrap()
                             .line_height(px(18.0))
+                            .translate_y(px(-1.0))
                             .style_when(desktop, |style| {
                                 style.text_size(px(30.0)).line_height(px(30.0))
                             }),
@@ -1902,7 +1905,9 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                     text(title)
                         .text_base()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .line_height(px(16.0)),
+                        .line_height(px(16.0))
+                        .text_color(foreground)
+                        .translate_y(px(-1.0)),
                 )
                 .child(
                     text("Showing total visitors for the last 3 months")
@@ -1953,6 +1958,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                 .height(220.0)
                                 .grid()
                                 .axis(18)
+                                .axis_label_class("pt-[11px] text-xs text-muted-foreground")
                                 .plot_options(daily_plot_options(bar_chart))
                                 .tooltip(ChartIndicator::Dot);
                             let plot = if kind == ChartKind::Line {
@@ -1968,7 +1974,13 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                 ),
         ))
         .surface()
-        .rounded(px(14.0))
+        .style_with(|style| {
+            style
+                .rounded(px(14.0))
+                .shadow_none()
+                .ring_inset()
+                .ring_color(theme().border)
+        })
         .style_when(desktop, |style| style.min_h(px(424.0)))
 }
 

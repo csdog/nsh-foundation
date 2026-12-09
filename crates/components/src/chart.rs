@@ -79,6 +79,7 @@ pub struct ChartContainer {
     active_series: Reactive<Option<usize>>,
     show_grid: bool,
     tick_count: Option<u32>,
+    axis_label_class: &'static str,
     tooltip: Option<ChartIndicator>,
     legend: bool,
     rtl: bool,
@@ -108,6 +109,7 @@ impl ChartContainer {
             active_series: None.into_reactive(),
             show_grid: false,
             tick_count: None,
+            axis_label_class: "pt-2 text-xs text-muted-foreground",
             tooltip: None,
             legend: false,
             rtl: false,
@@ -134,6 +136,12 @@ impl ChartContainer {
 
     pub fn axis(mut self, ticks: u32) -> Self {
         self.tick_count = Some(ticks.max(1));
+        self
+    }
+
+    /// Sets the Tailwind classes on the horizontal axis labels.
+    pub fn axis_label_class(mut self, class: &'static str) -> Self {
+        self.axis_label_class = class;
         self
     }
 
@@ -348,7 +356,7 @@ impl ChartContainer {
                             .get(value as usize)
                             .map_or_else(SharedString::default, |row| row.tick.clone())
                     }))
-                    .label_class("pt-2 text-xs text-muted-foreground"),
+                    .label_class(self.axis_label_class),
             );
         }
         if let Some(indicator) = self.tooltip {
