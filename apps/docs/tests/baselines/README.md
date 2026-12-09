@@ -117,6 +117,12 @@ python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation \
   --output /tmp/nsh-chart-fixtures
 ```
 
+Run the same command with `--pages-only` and a separate `--output` to
+capture all seven category pages in light and dark at both viewport sizes.
+The page capture keeps the fixed header once and records the full
+scrollable gallery. The report includes both image sizes and the compared
+pixel area.
+
 ### Typeset previews and blocks
 
 Capture each Typeset scene through its standalone preview route. The

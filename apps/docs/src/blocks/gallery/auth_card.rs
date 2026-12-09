@@ -42,7 +42,8 @@ impl AuthExample {
         let mobile = move || width() < 768.0;
         let padding = move || px(if mobile() { 24.0 } else { 40.0 });
         let status = signal("");
-        let form = form(self, width, status);
+        let align_to_baseline = move || email_only || (self == Self::LoginCovered && !mobile());
+        let form = form(self, width, status, align_to_baseline);
         if matches!(self, Self::LoginCovered | Self::SignupCovered) {
             return view()
                 .w_full()
@@ -76,7 +77,7 @@ impl AuthExample {
                                     },
                                 )),
                         )
-                        .child(terms(status)),
+                        .child(terms(status, align_to_baseline)),
                 );
         }
         if muted_card || email_only {
@@ -99,7 +100,7 @@ impl AuthExample {
                         .gap(px(24.0))
                         .child(muted_card.then(|| view().items_center().child(brand())))
                         .child(form)
-                        .child(terms(status)),
+                        .child(terms(status, align_to_baseline)),
                 );
         }
         if !split {
@@ -159,14 +160,27 @@ fn cover(width: impl Fn() -> f32 + 'static) -> View {
         )
 }
 
-fn terms(status: Signal<&'static str>) -> Text {
+fn terms(
+    status: Signal<&'static str>,
+    align_to_baseline: impl Fn() -> bool + Copy + 'static,
+) -> Text {
     let message = "Terms and privacy links are unavailable in this preview.";
     hint("By clicking continue, you agree to our ")
         .px(px(24.0))
         .text_center()
-        .child(inline_action("Terms of Service", message, status))
+        .child(inline_action(
+            "Terms of Service",
+            message,
+            status,
+            align_to_baseline,
+        ))
         .child(" and ")
-        .child(inline_action("Privacy Policy", message, status))
+        .child(inline_action(
+            "Privacy Policy",
+            message,
+            status,
+            align_to_baseline,
+        ))
         .child(".")
 }
 
@@ -254,10 +268,15 @@ fn hint(message: &'static str) -> Text {
         .text_color(muted())
 }
 
-fn inline_action(label: &'static str, message: &'static str, status: Signal<&'static str>) -> View {
-    // Use an inline view so the action remains a distinct focus target.
+fn inline_action(
+    label: &'static str,
+    message: &'static str,
+    status: Signal<&'static str>,
+    align_to_baseline: impl Fn() -> bool + 'static,
+) -> View {
+    // The inline view keeps its focus target inside the paragraph.
     view()
-        .align_middle()
+        .style_when(move || !align_to_baseline(), |style| style.align_middle())
         .copy_text(label)
         .role(AccessibilityRole::Button)
         .label(label)
@@ -272,6 +291,7 @@ fn form(
     example: AuthExample,
     width: impl Fn() -> f32 + Copy + 'static,
     status: Signal<&'static str>,
+    align_to_baseline: impl Fn() -> bool + Copy + 'static,
 ) -> View {
     use AuthExample::*;
     let signup = matches!(
@@ -324,7 +344,7 @@ fn form(
                         text(label)
                             .text_sm()
                             .line_height(px(19.25))
-                            .when(split && signup, |label| label.h(px(19.25)))
+                            .when(email_only || (split && signup), |label| label.h(px(19.25)))
                             .font_weight(FontWeight::MEDIUM),
                     )
                     .child((!signup && masked).then(|| {
@@ -470,6 +490,7 @@ fn form(
             if signup { "Sign in" } else { "Sign up" },
             "Account navigation is unavailable in this preview.",
             status,
+            align_to_baseline,
         ))
     };
 
