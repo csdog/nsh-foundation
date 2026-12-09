@@ -735,7 +735,7 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
             .border_l(px(2.0))
             .border_color(|| theme().border)
             .pl(px(typography.size))
-            .child(inline(&block["runs"], typography)),
+            .child(text_block(inline(&block["runs"], typography), line_height)),
         "table" => sample_table(block, typography, content_width),
         "math" => sample_math(block, typography, content_width),
         "figure" => {
@@ -759,13 +759,14 @@ fn sample_block(block: &'static Value, typography: Typography, content_width: f3
                         .object_fit(ResizeMode::Cover)
                         .aspect_ratio(if portrait { 3.0 / 4.0 } else { 16.0 / 9.0 }),
                 )
-                .child(
+                .child(text_block(
                     text(caption)
                         .font_family(typography.body)
                         .text_size(px(typography.size * 0.875))
                         .line_height(px(typography.size * 0.875 * typography.leading))
                         .text_color(|| theme().muted_foreground),
-                )
+                    typography.size * 0.875 * typography.leading,
+                ))
         }
         _ => text_block(inline(&block["runs"], typography), line_height),
     }
@@ -1264,6 +1265,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
             }
     };
     let frame_width = signal(estimated_width());
+    let frame_inset = if standalone { 0.0 } else { 1.0 };
     view()
         .flex_1()
         .relative()
@@ -1273,7 +1275,13 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                 frame_width.set(width);
             }
         })
-        .style_with(frame_style)
+        .style_with(move |style| {
+            if standalone {
+                style.min_h(px(0.0)).min_w(px(0.0)).bg(theme().background)
+            } else {
+                frame_style(style)
+            }
+        })
         .overflow_hidden()
         .test_id("typeset-preview")
         .child(dynamic(move || {
@@ -1307,9 +1315,9 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                 .child(
                     view()
                         .w_full()
-                        .px(px(23.0))
-                        .pt(px(if compact_content { 31.0 } else { 95.0 }))
-                        .pb(px(80.0))
+                        .px(px(24.0 - frame_inset))
+                        .pt(px(if compact_content { 32.0 } else { 96.0 } - frame_inset))
+                        .pb(px(if compact_content { 96.0 } else { 128.0 }))
                         .items_center()
                         .child(
                             view()
@@ -1331,7 +1339,9 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         .bg(|| theme().muted)
                                         .test_id("typeset-chat-question")
                                         .when(
-                                            cfg!(target_arch = "wasm32") && compact_content,
+                                            cfg!(target_arch = "wasm32")
+                                                && compact_content
+                                                && !standalone,
                                             |question| question.translate_y(px(1.0)),
                                         )
                                         .child(
@@ -1368,9 +1378,11 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         };
                                         typo.size * flow
                                     };
-                                    let text_offset = match (compact_content, tag) {
-                                        (true, "h2" | "h3") => 1.0,
-                                        (false, "p" | "h2" | "ul" | "ol") => -1.0,
+                                    let text_offset = match (standalone, compact_content, tag) {
+                                        (false, true, "h2" | "h3") => 1.0,
+                                        (true, true, "h1" | "p" | "ul" | "ol" | "blockquote")
+                                        | (_, false, "p" | "h2" | "ul" | "ol")
+                                        | (true, false, "blockquote") => -1.0,
                                         _ => 0.0,
                                     };
                                     sample_block(block, typo, content_width)
