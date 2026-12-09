@@ -17,10 +17,41 @@ impl LineInterpolation {
             .enumerate()
             .filter_map(|(i, value)| value.is_finite().then_some((i as f64, value)))
             .unzip();
+        let (xs, ys) = self.coordinates(x, y)?;
+        Some(Rows::from_columns(
+            xs.len(),
+            [("x".into(), xs), ("value".into(), ys)],
+        ))
+    }
+
+    /// Produces a paint series with shared `x` positions for the `lower` and
+    /// `upper` edges of an area. Each input pair is ordered lower, upper.
+    pub fn band_samples(self, values: impl IntoIterator<Item = [f64; 2]>) -> Option<Rows> {
+        let (x, edges): (Vec<_>, Vec<_>) = values
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, [lower, upper])| {
+                (lower.is_finite() && upper.is_finite()).then_some((i as f64, (lower, upper)))
+            })
+            .unzip();
+        let (lower, upper) = edges.into_iter().unzip();
+        let (_, lower) = self.coordinates(x.clone(), lower)?;
+        let (xs, upper) = self.coordinates(x, upper)?;
+        Some(Rows::from_columns(
+            xs.len(),
+            [
+                ("x".into(), xs),
+                ("lower".into(), lower),
+                ("upper".into(), upper),
+            ],
+        ))
+    }
+
+    fn coordinates(self, x: Vec<f64>, y: Vec<f64>) -> Option<(Vec<f64>, Vec<f64>)> {
         if x.len() < 2 {
             return None;
         }
-        let (xs, ys) = match self {
+        Some(match self {
             Self::Step => steps(&x, &y),
             Self::Natural if x.len() > 2 => {
                 let x_controls = natural_controls(&x);
@@ -39,11 +70,7 @@ impl LineInterpolation {
                 cubic_samples(&x, &y, &x_controls, &y_controls, true)?
             }
             _ => (x, y),
-        };
-        Some(Rows::from_columns(
-            xs.len(),
-            [("x".into(), xs), ("value".into(), ys)],
-        ))
+        })
     }
 }
 
@@ -239,5 +266,15 @@ mod interpolation_tests {
             .expect("finite values");
         assert_eq!(samples.column("x").map(|xs| xs[32]), Some(1.0));
         assert_eq!(samples.column("value").map(|ys| ys[32]), Some(4.0));
+    }
+
+    #[test]
+    fn area_band_shares_knots_for_both_edges() {
+        let band = LineInterpolation::Step
+            .band_samples([[1.0, 4.0], [f64::NAN, 9.0], [2.0, 8.0]])
+            .expect("two finite edge pairs");
+        assert_eq!(band.column("x"), Some([0.0, 1.0, 1.0, 2.0].as_slice()));
+        assert_eq!(band.column("lower"), Some([1.0, 1.0, 2.0, 2.0].as_slice()));
+        assert_eq!(band.column("upper"), Some([4.0, 4.0, 8.0, 8.0].as_slice()));
     }
 }

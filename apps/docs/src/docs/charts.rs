@@ -817,9 +817,9 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
     );
     let expanded = example == AreaSpec::Expanded;
     let curve = match example {
-        AreaSpec::Linear => Curve::Linear,
-        AreaSpec::Step => Curve::StepAfter,
-        _ => Curve::Natural,
+        AreaSpec::Linear => None,
+        AreaSpec::Step => Some(LineInterpolation::Step),
+        _ => Some(LineInterpolation::Natural),
     };
     let mut rows = monthly_values();
     if expanded {
@@ -862,20 +862,36 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
                 }
             };
             let mut mark = area()
-                .curve(curve)
+                .curve(Curve::Linear)
                 .y0(Some(AreaY0::from(RowAccessor::from_fn(move |row| {
                     edge(row, index + 1)
                 }))))
                 .y1(RowAccessor::from_fn(move |row| edge(row, index)))
                 .stroke_color(move || series_color(index))
-                .stroke_width(px(1.0));
+                .stroke_width(px(1.0))
+                .when_some(
+                    curve.and_then(|curve| {
+                        curve.band_samples(
+                            (0..rows.len()).map(|row| [edge(row, index + 1), edge(row, index)]),
+                        )
+                    }),
+                    |mark, samples| {
+                        mark.data(samples)
+                            .x(RowAccessor::key("x"))
+                            .y0(AreaY0::from(RowAccessor::key("lower")))
+                            .y1(RowAccessor::key("upper"))
+                            .hover_dot_class("hidden")
+                    },
+                );
             if example == AreaSpec::Gradient {
                 let color = series_color(index);
                 mark = mark.background_style(move |style| {
                     style
                         .bg_linear_to_b()
                         .gradient_from(color.opacity(0.32))
+                        .gradient_from_position(percentage(0.05))
                         .gradient_to(color.opacity(0.04))
+                        .gradient_to_position(percentage(0.95))
                 });
             } else {
                 let opacity = if expanded && index == 2 { 0.1 } else { 0.4 };
@@ -916,11 +932,13 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             series,
             ChartShape {
                 bar: None,
-                continuous_x: false,
+                continuous_x: true,
                 horizontal: false,
                 axes: example == AreaSpec::Axes,
                 row_labels: true,
-                axis_ticks: None,
+                axis_ticks: Some(
+                    Some((0..rows.len()).map(|index| index as f64).collect()).into_reactive(),
+                ),
                 series_labels: &[],
                 bounds,
                 indicator: ChartIndicator::Line,
@@ -1379,22 +1397,27 @@ fn date_range_chart(
                         ],
                     )
                 })
-                .collect(),
+                .collect::<Vec<_>>(),
         )
     });
     let marks = [1, 0].map(|index| {
+        let samples = computed(move || {
+            LineInterpolation::Natural.band_samples(rows.get().iter().map(|row| {
+                let values = row.2;
+                if index == 0 {
+                    [values[1], values[2]]
+                } else {
+                    [0.0, values[1]]
+                }
+            }))
+        });
         area()
-            .curve(Curve::Natural)
-            .y0(Some(if index == 0 {
-                AreaY0::from(RowAccessor::key("second"))
-            } else {
-                0.0.into()
-            }))
-            .y1(RowAccessor::key(if index == 0 {
-                "third"
-            } else {
-                "second"
-            }))
+            .curve(Curve::Linear)
+            .data(move || samples.get())
+            .x(RowAccessor::key("x"))
+            .y0(AreaY0::from(RowAccessor::key("lower")))
+            .y1(RowAccessor::key("upper"))
+            .hover_dot_class("hidden")
             .stroke_color(move || series_color(index))
             .stroke_width(px(1.0))
             .background_style(move |style| {
@@ -1414,7 +1437,7 @@ fn date_range_chart(
         series.to_vec(),
         ChartShape {
             bar: None,
-            continuous_x: false,
+            continuous_x: true,
             horizontal: false,
             axes: false,
             row_labels: true,
