@@ -452,9 +452,9 @@ const ACTIVITIES: [(&str, &str, [f64; 2]); 6] = [
 
 fn tooltip_example(title: &'static str, description: &'static str, example: Tooltip) -> View {
     let hovered = signal(None::<u32>);
-    let tapped = signal(None::<usize>);
-    let plot_width = signal(px(0.0));
-    let tooltip_width = signal(px(0.0));
+    let tapped = signal(None::<(usize, Points)>);
+    let plot_size = signal(Size::<Points>::default());
+    let tooltip_size = signal(Size::<Points>::default());
     let mut band = BandScale::default();
     band.padding_inner = percentage(0.2);
     band.padding_outer = percentage(0.1);
@@ -496,7 +496,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
             let index = hovered
                 .get()
                 .map(|index| index as usize)
-                .or_else(|| tapped.get())?;
+                .or_else(|| tapped.get().map(|(index, _)| index))?;
             let row = ACTIVITIES.get(index)?;
             Some(PlotAccessibilityValue {
                 text: Some(
@@ -559,9 +559,9 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                     view()
                         .relative()
                         .focusable(false)
-                        .on_layout(move |bounds: &Bounds<Points>| plot_width.set(bounds.size.width))
+                        .on_layout(move |bounds: &Bounds<Points>| plot_size.set(bounds.size))
                         .on_press(move |event: &PressEvent| {
-                            let width = plot_width.get_untracked().0;
+                            let width = plot_size.get_untracked().width.0;
                             let x = event.position.x.0;
                             if event.clicks == 0
                                 || hovered.get_untracked().is_some()
@@ -573,29 +573,57 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                             // is centered in one equal interval of the plot.
                             let band_width = width / ACTIVITIES.len() as f32;
                             let index = ((x / band_width) as usize).min(ACTIVITIES.len() - 1);
-                            tapped.set(Some(index));
+                            tapped.set(Some((index, event.position.y)));
                         })
                         .child(chart)
+                        .child(when(
+                            move || tapped.get().is_some(),
+                            || {
+                                view()
+                                    .style_with(|style| {
+                                        style
+                                            .absolute()
+                                            .left(px(4.0))
+                                            .right(px(4.0))
+                                            .top(px(5.0))
+                                            .bottom(px(-1.0))
+                                            .rounded(px(3.0))
+                                            .border(px(2.0))
+                                            .border_color(theme().ring.opacity(0.5))
+                                    })
+                                    .pointer_events(PointerEvents::None)
+                                    .accessibility_elements_hidden(true)
+                            },
+                        ))
                         .child(dynamic(move || {
-                            let index = tapped.get()?;
+                            let (index, press_y) = tapped.get()?;
+                            let offset = 10.0;
                             Some(
                                 view()
                                     .absolute()
-                                    .top(px(4.0))
+                                    .top(move || {
+                                        let below = press_y.0 + offset;
+                                        let height = tooltip_size.get().height.0;
+                                        if below + height <= plot_size.get().height.0 {
+                                            px(below)
+                                        } else {
+                                            px((press_y.0 - height - offset).max(0.0))
+                                        }
+                                    })
                                     .left(move || {
-                                        let plot_width = plot_width.get().0;
+                                        let plot_width = plot_size.get().width.0;
                                         let anchor = (index as f32 + 0.5) * plot_width
                                             / ACTIVITIES.len() as f32;
-                                        let right = anchor + 10.0;
-                                        let width = tooltip_width.get().0;
+                                        let right = anchor + offset;
+                                        let width = tooltip_size.get().width.0;
                                         if right + width <= plot_width {
                                             px(right)
                                         } else {
-                                            px((anchor - width - 10.0).max(0.0))
+                                            px((anchor - width - offset).max(0.0))
                                         }
                                     })
                                     .on_layout(move |bounds: &Bounds<Points>| {
-                                        tooltip_width.set(bounds.size.width)
+                                        tooltip_size.set(bounds.size)
                                     })
                                     .pointer_events(PointerEvents::None)
                                     .accessibility_elements_hidden(true)
