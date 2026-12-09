@@ -567,12 +567,23 @@ fn inline_euler_identity(size: f32) -> CanvasView {
         .label("e to the power of i pi plus one equals zero")
 }
 
+// Chromium advances its layout in units of 1/64 CSS pixel.
+fn css_layout_points(points: f32) -> f32 {
+    if cfg!(target_arch = "wasm32") {
+        (points * 64.0).floor() / 64.0
+    } else {
+        points
+    }
+}
+
 // The native text box encloses the last line at a whole point. Keep that
 // paint area while advancing the article by its fractional line height.
 fn rhythm_text(text: Text, line_height: f32, margin: Signal<Points>) -> Text {
     text.on_text_layout(move |geometry| {
-        let height = geometry.lines().len() as f32 * line_height;
-        let adjustment = px(height - height.ceil());
+        let lines = geometry.lines().len() as f32;
+        let painted_height = (lines * line_height).ceil();
+        let advance = lines * css_layout_points(line_height);
+        let adjustment = px(advance - painted_height);
         if margin.get_untracked() != adjustment {
             margin.set(adjustment);
         }
@@ -740,9 +751,8 @@ fn sample_block(
                 .when(
                     cfg!(target_arch = "wasm32") && fixed_code_height,
                     |surface| {
-                        // Chromium lays out line height and each inset in 1/64 CSS pixels.
-                        let css_pixels = |points: f32| (points * 64.0).floor() / 64.0;
-                        let advance = lines * css_pixels(leading) + 2.0 * css_pixels(inset);
+                        let advance =
+                            lines * css_layout_points(leading) + 2.0 * css_layout_points(inset);
                         surface.mb(px(advance - height))
                     },
                 )
@@ -1423,9 +1433,6 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         (false, true, "h2" | "h3") => 1.0,
                                         (true, true, "pre") if !chat => -1.0,
                                         (true, true, "table") if chat => -1.0,
-                                        (true, true, "math") if block["formula"] != "quadratic" => {
-                                            -1.0
-                                        }
                                         (true, true, "h1" | "p" | "ul" | "ol" | "blockquote")
                                         | (_, false, "p" | "h2" | "ul" | "ol")
                                         | (true, false, "blockquote") => -1.0,
@@ -1439,7 +1446,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         table_viewport_width,
                                         !chat,
                                     )
-                                    .mt(px(gap))
+                                    .mt(px(css_layout_points(gap)))
                                     .test_id(&format!("typeset-block-{}-{tag}", index + 1))
                                     .when(
                                         cfg!(target_arch = "wasm32") && text_offset != 0.0,
