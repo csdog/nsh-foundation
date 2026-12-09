@@ -2,9 +2,9 @@ use components::{
     button::{Button, ButtonSize, ButtonVariant, button},
     card::{Card, CardContent},
     chart::{
-        ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent,
-        ChartPlotOptions, ChartRow, ChartSeries, ChartTooltipContent, ChartTooltipRow,
-        LineInterpolation, format_value, natural_control_points,
+        ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartPlotOptions, ChartRow,
+        ChartSeries, ChartTooltipContent, ChartTooltipRow, LineInterpolation, format_value,
+        natural_control_points,
     },
     select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
 };
@@ -46,6 +46,14 @@ const CHART_HEADING_SPACE: f32 = 44.0;
 const CHART_TOOLBAR_SPACE: f32 = 34.0;
 const WIDE_CHART_SLOTS: usize = 12;
 pub(super) const CHART_FONT: &str = "Foundation Preview 11";
+
+fn chart_card_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .rounded(px(14.0))
+        .shadow_none()
+        .ring_inset()
+        .ring_color(|| theme().border)
+}
 
 fn wide_chart_grid() -> bool {
     window().width.0 >= WIDE_CHART_BREAKPOINT
@@ -1033,14 +1041,14 @@ fn icon_tooltip(label: SharedString, values: [f64; 3]) -> View {
                 .map(|(index, (rising, label))| {
                     view()
                         .style_with(|style| style.flex_row().items_center().gap(px(6.0)))
-                        .child(trend_icon(rising))
+                        .child(trend_icon(rising, 16.0))
                         .child(text(label).text_xs())
                         .child(text(format_value(values[index])).text_xs().tabular_nums())
                 }),
         )
 }
 
-fn trend_icon(rising: bool) -> CanvasView {
+fn trend_icon(rising: bool, size: f32) -> CanvasView {
     let path = if rising {
         "M16 7h6v6 M22 7l-8.5 8.5-5-5L2 17"
     } else {
@@ -1048,14 +1056,14 @@ fn trend_icon(rising: bool) -> CanvasView {
     };
     canvas(
         Painter::new()
-            .scale(16.0 / 24.0, 16.0 / 24.0)
+            .scale(size / 24.0, size / 24.0)
             .stroke_style_from_view(SvgPaint::CurrentColor)
             .line_width(2.0)
             .line_cap(LineCap::Round)
             .line_join(LineJoin::Round)
             .stroke_svg(path),
     )
-    .size(px(16.0))
+    .size(px(size))
     .flex_shrink_0()
     .accessibility_elements_hidden(true)
 }
@@ -1069,7 +1077,7 @@ fn trend_caption(gap: f32, line_height: f32) -> View {
                 .line_height(px(line_height))
                 .font_weight(FontWeight::MEDIUM),
         )
-        .child(trend_icon(true))
+        .child(trend_icon(true, 16.0))
 }
 
 fn area_example(title: &'static str, example: AreaSpec) -> View {
@@ -1110,7 +1118,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
         })
         .collect();
     let legend = matches!(example, AreaSpec::Legend | AreaSpec::Icons)
-        .then(|| ChartConfig::new(series.clone()));
+        .then(|| area_legend(example == AreaSpec::Icons));
     let colors = (0..count).rev();
     let marks = colors
         .map(|index| {
@@ -1214,8 +1222,42 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
         "January - June 2024",
         insets,
         plot,
-        legend.map(|config| view().child(ChartLegendContent::new(config))),
+        legend,
     )
+}
+
+fn area_legend(icons: bool) -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .justify_center()
+        .gap_4()
+        .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+        .children(
+            AREA_SERIES_LABELS
+                .into_iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    let marker = if icons {
+                        trend_icon(index == 1, 12.0)
+                            .text_color(|| theme().muted_foreground)
+                            .into_element()
+                    } else {
+                        view()
+                            .size(px(8.0))
+                            .flex_shrink_0()
+                            .rounded(px(2.0))
+                            .bg(series_color(index))
+                            .into_element()
+                    };
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(marker)
+                        .child(text(label).text_xs().line_height(px(16.0)))
+                }),
+        )
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1842,7 +1884,7 @@ fn cartesian_card(
                 ),
         ))
         .surface()
-        .rounded(px(14.0))
+        .style_with(chart_card_style)
 }
 
 // The reference includes both the start day and June 30.
@@ -2049,13 +2091,7 @@ fn interactive_area() -> View {
                 ),
         ))
         .surface()
-        .style_with(|style| {
-            style
-                .rounded(px(14.0))
-                .shadow_none()
-                .ring_inset()
-                .ring_color(theme().border)
-        })
+        .style_with(chart_card_style)
 }
 
 fn date_range_chart(
@@ -2642,13 +2678,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                 ),
         ))
         .surface()
-        .style_with(|style| {
-            style
-                .rounded(px(14.0))
-                .shadow_none()
-                .ring_inset()
-                .ring_color(theme().border)
-        })
+        .style_with(chart_card_style)
         .style_when(desktop, |style| style.min_h(px(424.0)))
 }
 
@@ -2953,7 +2983,7 @@ fn interactive_pie_card(
                 ))),
         ))
         .surface()
-        .rounded(px(14.0))
+        .style_with(chart_card_style)
         .min_h(|| px(interactive_pie_size().0 + 158.0))
 }
 
@@ -3180,7 +3210,7 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
                 }),
         ))
         .surface()
-        .rounded(px(14.0))
+        .style_with(chart_card_style)
         .min_h(move || {
             if example == PieSpec::Legend {
                 px(interactive_pie_size().0 + 118.0)
@@ -3534,7 +3564,7 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                 .child(chart_trend_footer()),
         ))
         .surface()
-        .rounded(px(14.0))
+        .style_with(chart_card_style)
         .min_h(px(430.0))
 }
 

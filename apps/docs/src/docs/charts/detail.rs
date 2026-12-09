@@ -21,7 +21,9 @@ use nsh_core::{
 };
 
 use super::gallery::{self, GalleryExample};
-use super::{chart_column_width, monthly_values, series_color, trend_icon, wide_chart_grid};
+use super::{
+    chart_card_style, chart_column_width, monthly_values, series_color, trend_icon, wide_chart_grid,
+};
 
 const RADAR_PLOT_SIZE: f32 = 250.0;
 
@@ -329,7 +331,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                                 .line_height(px(14.0))
                                 .font_weight(FontWeight::MEDIUM),
                         )
-                        .child(trend_icon(true)),
+                        .child(trend_icon(true, 16.0)),
                 )
                 .child(
                     text("January - June 2024")
@@ -371,13 +373,7 @@ fn detail_card(body: impl IntoElement) -> View {
             view().font_family("Foundation Preview 11").child(body),
         ))
         .surface()
-        .style_with(|style| {
-            style
-                .rounded(px(14.0))
-                .shadow_none()
-                .ring_inset()
-                .ring_color(theme().border)
-        })
+        .style_with(chart_card_style)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
