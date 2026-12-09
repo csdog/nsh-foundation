@@ -1120,7 +1120,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
     let legend = matches!(example, AreaSpec::Legend | AreaSpec::Icons)
         .then(|| area_legend(example == AreaSpec::Icons));
     let colors = (0..count).rev();
-    let marks = colors
+    let mut marks = colors
         .map(|index| {
             let edge = move |row: usize, first: usize| {
                 let values = rows[row].2;
@@ -1180,6 +1180,25 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
     let axes = example == AreaSpec::Axes;
     let grid_ticks = axes.then_some([0.0, 300.0, 600.0]);
     let touch_selection = axes.then(|| signal(None));
+    if !axes {
+        // Keep the first and last labels centered on their data points, even
+        // when half of their text extends beyond the plot.
+        marks.push(
+            plot_label()
+                .direction(LayoutDirection::Ltr)
+                .texts(
+                    rows.iter()
+                        .enumerate()
+                        .map(|(index, (_, label, _))| {
+                            PlotText::new(*label, index as f64, 0.0)
+                                .align(PlotTextAlign::Center)
+                                .class("pt-[10.5px] text-xs text-muted-foreground")
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .into_element(),
+        );
+    }
     let insets = [
         if axes { 40.0 } else { 12.0 },
         if expanded { 12.0 } else { 0.0 },
@@ -1196,9 +1215,8 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             horizontal: false,
             grid_ticks,
             touch_selection,
-            row_labels: !axes,
-            axis_ticks: (!axes)
-                .then(|| Some((0..rows.len()).map(|index| index as f64).collect()).into_reactive()),
+            row_labels: false,
+            axis_ticks: None,
             series_labels: &[],
             bounds,
             indicator: ChartIndicator::Line,
@@ -1220,6 +1238,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             "Showing total visitors for the last 6 months"
         },
         "January - June 2024",
+        1.0,
         insets,
         plot,
         legend,
@@ -1788,6 +1807,7 @@ fn bar_card(title: &'static str, example: BarSpec, plot: impl IntoElement) -> Vi
         title,
         "January - June 2024",
         "Showing total visitors for the last 6 months",
+        0.0,
         [left, top, right, bottom],
         plot,
         (example == BarSpec::Stacked).then(|| {
@@ -1823,6 +1843,7 @@ fn cartesian_card(
     title: &'static str,
     description: &'static str,
     period: &'static str,
+    trend_offset: f32,
     [left, top, right, bottom]: [f32; 4],
     plot: impl IntoElement,
     legend: Option<View>,
@@ -1873,7 +1894,11 @@ fn cartesian_card(
                 .child(
                     view()
                         .gap_2()
-                        .child(trend_caption(6.0, 20.0).h(px(14.0)))
+                        .child(
+                            trend_caption(6.0, 20.0)
+                                .h(px(14.0))
+                                .translate_y(px(trend_offset)),
+                        )
                         .child(
                             text(period)
                                 .text_sm()
@@ -2453,6 +2478,7 @@ fn line_example(title: &'static str, example: LineSpec) -> View {
         title,
         "January - June 2024",
         "Showing total visitors for the last 6 months",
+        0.0,
         insets,
         detailed_chart(
             title,
