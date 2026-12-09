@@ -110,6 +110,7 @@ pub(super) fn picker(
             move || {
                 let cover = selected.get_untracked().unwrap_or(0);
                 let laid_out = signal(false);
+                let entrance = animated_value(0.0);
                 overlay()
                     .test_id("blocks-dashboard-reviewer-popup")
                     .role(AccessibilityRole::Listbox)
@@ -120,7 +121,8 @@ pub(super) fn picker(
                     .align(Align::Start)
                     .margin(px(8.0))
                     .style_with(popup_style)
-                    .opacity(move || if laid_out.get() { 1.0_f32 } else { 0.0 })
+                    .bind_opacity(&entrance)
+                    .bind_scale(&entrance.interpolate(&[0.0, 1.0], &[0.95, 1.0]))
                     .on_press_outside(move |_: &Point<Points>| close())
                     .on_cancel(close)
                     .children(REVIEWERS.iter().copied().enumerate().map(|(index, name)| {
@@ -139,7 +141,17 @@ pub(super) fn picker(
                                 |style| style.bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x404040))),
                             )
                             .when(index == cover, |option| {
-                                option.on_layout(move |_: &Bounds<Points>| laid_out.set(true))
+                                option.on_layout(move |_: &Bounds<Points>| {
+                                    if laid_out.get_untracked() {
+                                        return;
+                                    }
+                                    laid_out.set(true);
+                                    if reduce_motion() {
+                                        entrance.set(1.0);
+                                    } else {
+                                        let _ = entrance.timing(1.0, 150.0, Easing::EASE);
+                                    }
+                                })
                             })
                             .on_mouse_move(move |_: &MouseEvent| {
                                 if active.get_untracked() != Some(index) {
