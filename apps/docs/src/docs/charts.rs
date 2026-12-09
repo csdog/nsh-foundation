@@ -2520,14 +2520,17 @@ fn radial_labels() -> CanvasView {
 }
 
 fn radial_example(title: &'static str, example: RadialSpec) -> View {
+    const STACKED_MOBILE_VISITORS: u16 = 570;
+    const STACKED_DESKTOP_VISITORS: u16 = 1260;
+
     let center_value = match example {
         RadialSpec::Text => Some(200),
         RadialSpec::Shape => Some(1260),
-        RadialSpec::Stacked => Some(1830),
+        RadialSpec::Stacked => Some(STACKED_MOBILE_VISITORS + STACKED_DESKTOP_VISITORS),
         _ => None,
     };
-    let track_color = || AdaptiveColor::new(rgb(0xf2f2f2), rgb(0x262626));
-    let marks: Vec<AnyElement> = if let Some(value) = center_value {
+    let track_color = || AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626));
+    let marks: Vec<AnyElement> = if center_value.is_some() {
         let (radius_in, radius_out, sweep, corner) = match example {
             RadialSpec::Text => (81.0, 89.0, 250.0, 4.0),
             RadialSpec::Shape => (68.0, 92.0, 100.0, 0.0),
@@ -2545,7 +2548,9 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                 .into_element()
         };
         if example == RadialSpec::Stacked {
-            let split = sweep * (570.0 / value as f32);
+            // The shadcn fixture scales the first sector against the largest series value.
+            let split =
+                sweep * f32::from(STACKED_MOBILE_VISITORS) / f32::from(STACKED_DESKTOP_VISITORS);
             vec![add_value(0.0, split, 1), add_value(split, sweep, 0)]
         } else {
             let (track_in, track_out) = if example == RadialSpec::Text {
@@ -2569,7 +2574,7 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                 radial_grid()
                     .circular(true)
                     .outer_radius(px(100.0))
-                    .rings(vec![0.37, 0.51, 0.65, 0.79, 0.93])
+                    .rings(vec![37.0, 51.0, 65.0, 79.0, 93.0])
                     .stroke_color(|| theme().border)
                     .stroke_width(px(1.0))
                     .into_element(),
@@ -2636,12 +2641,18 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                 .child(
                     view()
                         .px(px(24.0))
-                        .pt(px(22.0))
-                        .child(chart_card_heading(title)),
+                        .pt(px(23.0))
+                        .child(chart_card_heading(title).gap(px(9.0))),
                 )
                 .child(
                     view()
-                        .mt(px(30.0))
+                        .mt(|| {
+                            px(if window().width.0 >= 768.0 {
+                                25.0
+                            } else {
+                                24.0
+                            })
+                        })
                         .relative()
                         .items_center()
                         .justify_center()
@@ -2654,12 +2665,13 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                             chart_center_label(
                                 move || format_value(f64::from(value)),
                                 if stacked { 24.0 } else { 36.0 },
-                                if stacked { -13.0 } else { 6.0 },
+                                if stacked { -15.0 } else { 5.0 },
                             )
+                            .gap(px(if stacked { 4.0 } else { 0.0 }))
                             .z_index(2)
                         })),
                 )
-                .child(chart_trend_footer()),
+                .child(chart_trend_footer().mt(px(22.0))),
         ))
         .surface()
         .rounded(px(14.0))
