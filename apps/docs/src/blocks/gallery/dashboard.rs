@@ -14,7 +14,7 @@ use components::{
         DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
         dropdown_menu_separator,
     },
-    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectTriggerSize, SelectValue},
+    select::{Select, SelectContent, SelectItem, SelectTrigger, SelectValue},
     toast::{Toast, ToastKind, Toaster},
 };
 use nsh_base::{
@@ -25,7 +25,7 @@ use nsh_base::{
     tab, tabs,
 };
 use nsh_core::{
-    Checked,
+    Checked, SvgPaint,
     element::{RowAccessor, Rows, Style, StyleRefinement, input, reactive::Owner},
     geometry::Axis,
     keymap::Keystroke,
@@ -813,6 +813,7 @@ fn documents(
     let owner = Owner::current();
     view()
         .test_id("blocks-dashboard-documents")
+        .font_family(GEIST)
         .child(dynamic(move || {
             let columns = empty_button()
                 .variant(ButtonVariant::Outline)
@@ -821,6 +822,7 @@ fn documents(
                 .accessibility_label("Customize Columns")
                 .icon_start(icon(COLUMNS, false))
                 .icon_end(icon(CHEVRON_DOWN, false))
+                .style_with(|style| document_outline(style.h(px(32.0))))
                 .child(
                     text(move || {
                         if wide() {
@@ -850,6 +852,7 @@ fn documents(
                 .radius(8.0)
                 .accessibility_label("Add Section")
                 .icon_start(icon(PLUS, false))
+                .style_with(|style| document_outline(style.h(px(32.0))))
                 .child(when(wide, || {
                     text("Add Section")
                         .font_family(GEIST)
@@ -963,7 +966,17 @@ fn document_tabs(
                         .px_2()
                         .rounded(px(7.0))
                         .text_color(move || if active() { foreground() } else { muted() })
-                        .style_when(active, |style| style.bg(paper()))
+                        .border(px(1.0))
+                        .border_color(move || {
+                            if active() {
+                                AdaptiveColor::new(AdaptiveColor::TRANSPARENT.light, rgb(0x4e4e4e))
+                            } else {
+                                AdaptiveColor::TRANSPARENT
+                            }
+                        })
+                        .style_when(active, |style| {
+                            style.bg(AdaptiveColor::rgb(0xffffff, 0x2f2f2f)).shadow_xs()
+                        })
                         .focus_visible(|style| style.ring(px(2.0)).ring_color(border()))
                         .child(
                             text(label)
@@ -990,14 +1003,29 @@ fn compact_documents(selected: Signal<Option<SharedString>>) -> View {
         .fold(SelectContent::new(), |content, (id, label, _)| {
             content.item(SelectItem::new(id, label))
         });
-    view().flex_1().min_w(px(0.0)).max_w(px(168.0)).child(
-        Select::new(
-            "Document views",
-            SelectTrigger::new(SelectValue::new("Outline")),
-            content,
+    let outline = move || selected.with(|value| value.as_deref() == Some("outline"));
+    view()
+        .w(move || px(if outline() { 96.0 } else { 168.0 }))
+        .min_w(px(0.0))
+        .flex_shrink(1.0)
+        .child(
+            Select::new(
+                "Document views",
+                SelectTrigger::new(SelectValue::new("Outline")).surface(document_select_surface(
+                    move || {
+                        selected.with(|value| {
+                            DOCUMENT_VIEWS
+                                .iter()
+                                .find(|(id, _, _)| value.as_deref() == Some(*id))
+                                .map_or("Outline", |(_, label, _)| *label)
+                                .into()
+                        })
+                    },
+                )),
+                content,
+            )
+            .value(selected),
         )
-        .value(selected),
-    )
 }
 
 fn document_pagination(
@@ -1053,8 +1081,11 @@ fn document_pagination(
                             view().w(px(80.0)).child(
                                 Select::new(
                                     "Rows per page",
-                                    SelectTrigger::new(SelectValue::new("10"))
-                                        .size(SelectTriggerSize::Small),
+                                    SelectTrigger::new(SelectValue::new("10")).surface(
+                                        document_select_surface(move || {
+                                            pager.page_size().to_string().into()
+                                        }),
+                                    ),
                                     options,
                                 )
                                 .default_value(pager.page_size().to_string())
@@ -1126,6 +1157,7 @@ fn page_button(
         .size(ButtonSize::Icon)
         .radius(8.0)
         .icon_start(icon(path, false))
+        .style_with(document_outline)
         .disabled(disabled)
         .on_press(press)
 }
@@ -1492,20 +1524,81 @@ fn document_menu_style(style: StyleRefinement) -> StyleRefinement {
         .shadow_md()
 }
 
-fn table_tag(row: &Value, key: &str) -> Text {
-    let text_value = field(row, key);
-    text(if key == "status" {
-        format!(
-            "{} {text_value}",
-            if text_value == "Done" { "✓" } else { "◌" }
+fn document_outline(style: StyleRefinement) -> StyleRefinement {
+    style
+        .border_color(document_reviewer_border())
+        .bg(AdaptiveColor::new(rgb(0xffffff), rgba(0xffffff0b)))
+        .shadow_xs()
+}
+
+fn document_select_surface(value: impl Fn() -> SharedString + 'static) -> View {
+    view()
+        .style_with(document_reviewer_style)
+        .style_with(document_outline)
+        .focus_visible(document_control_focus)
+        .child(
+            text(value)
+                .font_family(GEIST)
+                .text_sm()
+                .min_w(px(0.0))
+                .flex_1()
+                .truncate()
+                .text_color(foreground()),
         )
-    } else {
-        text_value.to_owned()
-    })
-    .text_xs()
-    .text_color(muted())
-    .px_2()
-    .rounded_full()
-    .border(px(1.0))
-    .border_color(border())
+        .child(
+            icon(CHEVRON_DOWN, false)
+                .text_color(muted())
+                .flex_shrink_0()
+                .accessibility_elements_hidden(true),
+        )
+}
+
+fn table_tag(row: &Value, key: &str) -> View {
+    let label = field(row, key);
+    let status = (key == "status").then(|| {
+        let glyph = if label == "Done" {
+            // Tabler's filled check has a transparent checkmark inside the circle.
+            canvas(
+                Painter::new()
+                    .scale(0.5, 0.5)
+                    .fill_style_from_view(SvgPaint::CurrentColor)
+                    .fill_svg(concat!(
+                        "M17 3.34a10 10 0 1 1 -14.995 8.984l-.005 -.324l.005 -.324",
+                        "a10 10 0 0 1 14.995 -8.336zm-1.293 5.953a1 1 0 0 0 -1.32 -.083",
+                        "l-.094 .083l-3.293 3.292l-1.293 -1.292l-.094 -.083",
+                        "a1 1 0 0 0 -1.403 1.403l.083 .094l2 2l.094 .083",
+                        "a1 1 0 0 0 1.226 0l.094 -.083l4 -4l.083 -.094a1 1 0 0 0 -.083 -1.32z"
+                    )),
+            )
+            .size(px(12.0))
+            .text_color(AdaptiveColor::rgb(0x00c950, 0x05df72))
+        } else {
+            block_icon(
+                "M12 6v-3M16.25 7.75l2.15-2.15M18 12h3M16.25 16.25l2.15 2.15M12 18v3M7.75 16.25 5.6 18.4M6 12H3M7.75 7.75 5.6 5.6",
+                12.0,
+            )
+            .text_color(muted())
+        };
+        glyph.flex_shrink_0().accessibility_elements_hidden(true)
+    });
+    view()
+        .h(px(22.0))
+        .px(px(6.0))
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .rounded_full()
+        .border(px(1.0))
+        .border_color(AdaptiveColor::new(
+            rgb(0xe5e5e5),
+            rgb(0xffffff).opacity(0.1),
+        ))
+        .child(status)
+        .child(
+            text(label.to_owned())
+                .font_family(GEIST)
+                .font_weight(FontWeight::MEDIUM)
+                .text_xs()
+                .text_color(muted()),
+        )
 }
