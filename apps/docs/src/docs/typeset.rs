@@ -780,15 +780,17 @@ fn sample_block(
             let code = block["plain"].as_str().unwrap_or_default();
             let lines = code.split('\n').count() as f32;
             let leading = size * 1.5;
+            let text_leading = css_layout_points(leading);
+            let inset_x = css_layout_points(size);
             let inset = size * 0.75;
             let height = (lines + 1.0) * leading;
             let margin = if cfg!(target_arch = "wasm32") {
-                let advance = lines * css_layout_points(leading) + 2.0 * css_layout_points(inset);
+                let advance = lines * text_leading + 2.0 * css_layout_points(inset);
                 let box_height = if fixed_code_height {
                     height
                 } else {
                     // The measured text box rounds before the surrounding padding is added.
-                    (lines * leading).ceil() + 2.0 * inset
+                    (lines * text_leading).ceil() + 2.0 * inset
                 };
                 advance - box_height
             } else if !fixed_code_height {
@@ -796,11 +798,18 @@ fn sample_block(
             } else {
                 0.0
             };
-            code_surface(code, typography.mono, size, leading, [size, inset])
-                .when(fixed_code_height, |surface| surface.h(px(height)))
-                .mb(px(margin))
-                .rounded(px(11.0))
-                .bg(|| theme().muted)
+            code_surface(
+                code,
+                typography.mono,
+                size,
+                text_leading,
+                [inset_x, inset],
+                text_inset_offset(article_left, inset_x),
+            )
+            .when(fixed_code_height, |surface| surface.h(px(height)))
+            .mb(px(margin))
+            .rounded(px(11.0))
+            .bg(|| theme().muted)
         }
         "hr" => view().h(px(1.0)).bg(|| theme().border),
         "blockquote" => {
@@ -1083,7 +1092,7 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
     let lines = value.split('\n').count() as f32;
     let advance = lines * css_layout_points(line_height);
     let painted = (lines * line_height).ceil();
-    code_surface(value, face, 14.0, line_height, [12.0, 12.0])
+    code_surface(value, face, 14.0, line_height, [12.0, 12.0], px(0.0))
         .mb(px(advance - painted))
         .bg(AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x1b1b1b)))
         .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
@@ -1095,6 +1104,7 @@ fn code_surface(
     size: f32,
     leading: f32,
     inset: [f32; 2],
+    text_offset_x: Points,
 ) -> View {
     view()
         .w_full()
@@ -1117,6 +1127,9 @@ fn code_surface(
                                 .font_family(face)
                                 .text_size(px(size))
                                 .line_height(px(leading))
+                                .when(text_offset_x.0 != 0.0, |text| {
+                                    text.translate_x(text_offset_x)
+                                })
                                 .whitespace_nowrap(),
                         ),
                 ),
