@@ -14,7 +14,7 @@ use nsh_base::{
     theme,
 };
 use nsh_core::{
-    SvgPaint,
+    PressEvent, SvgPaint,
     canvas::{LineCap, LineJoin},
     element::{RowAccessor, Rows},
     prelude::*,
@@ -452,6 +452,9 @@ const ACTIVITIES: [(&str, &str, [f64; 2]); 6] = [
 
 fn tooltip_example(title: &'static str, description: &'static str, example: Tooltip) -> View {
     let hovered = signal(None::<u32>);
+    let tapped = signal(None::<usize>);
+    let plot_width = signal(px(0.0));
+    let tooltip_width = signal(px(0.0));
     let mut band = BandScale::default();
     band.padding_inner = percentage(0.2);
     band.padding_outer = percentage(0.1);
@@ -490,7 +493,11 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
         })
         .accessibility_label(title)
         .accessibility_value(move || {
-            let row = ACTIVITIES.get(hovered.get()? as usize)?;
+            let index = hovered
+                .get()
+                .map(|index| index as usize)
+                .or_else(|| tapped.get())?;
+            let row = ACTIVITIES.get(index)?;
             Some(PlotAccessibilityValue {
                 text: Some(
                     format!(
@@ -504,7 +511,12 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                 ..Default::default()
             })
         })
-        .on_hover_change(move |index: &Option<u32>| hovered.set(*index))
+        .on_hover_change(move |index: &Option<u32>| {
+            if index.is_some() {
+                tapped.set(None);
+            }
+            hovered.set(*index);
+        })
         .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
         .tooltip_placement(TooltipPlacement::Pointer)
         .tooltip_offset(px(8.0))
@@ -543,10 +555,57 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
         .child(
             view()
                 .style_with(|style| style.px(px(5.0)).pt(px(5.0)))
-                .child(chart),
+                .child(
+                    view()
+                        .relative()
+                        .focusable(false)
+                        .on_layout(move |bounds: &Bounds<Points>| plot_width.set(bounds.size.width))
+                        .on_press(move |event: &PressEvent| {
+                            let width = plot_width.get_untracked().0;
+                            let x = event.position.x.0;
+                            if event.clicks == 0
+                                || hovered.get_untracked().is_some()
+                                || !(0.0..width).contains(&x)
+                            {
+                                return;
+                            }
+                            // The outside padding is half the inside padding, so each band
+                            // is centered in one equal interval of the plot.
+                            let band_width = width / ACTIVITIES.len() as f32;
+                            let index = ((x / band_width) as usize).min(ACTIVITIES.len() - 1);
+                            tapped.set(Some(index));
+                        })
+                        .child(chart)
+                        .child(dynamic(move || {
+                            let index = tapped.get()?;
+                            Some(
+                                view()
+                                    .absolute()
+                                    .top(px(4.0))
+                                    .left(move || {
+                                        let plot_width = plot_width.get().0;
+                                        let anchor = (index as f32 + 0.5) * plot_width
+                                            / ACTIVITIES.len() as f32;
+                                        let right = anchor + 10.0;
+                                        let width = tooltip_width.get().0;
+                                        if right + width <= plot_width {
+                                            px(right)
+                                        } else {
+                                            px((anchor - width - 10.0).max(0.0))
+                                        }
+                                    })
+                                    .on_layout(move |bounds: &Bounds<Points>| {
+                                        tooltip_width.set(bounds.size.width)
+                                    })
+                                    .pointer_events(PointerEvents::None)
+                                    .accessibility_elements_hidden(true)
+                                    .child(tooltip_surface(example, index)),
+                            )
+                        })),
+                ),
         )
         .child(when(
-            move || hovered.get().is_none(),
+            move || hovered.get().is_none() && tapped.get().is_none(),
             move || {
                 let (wide, narrow) = match example {
                     Tooltip::NoLabel | Tooltip::Icons => (116.5, 30.5),

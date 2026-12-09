@@ -40,6 +40,26 @@ fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
 }
 
 #[test]
+fn tooltip_chart_press_selects_the_band_under_the_pointer() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/tooltip?preview=5&width=342",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let plot = "role:image[Tooltip - Label Formatter]";
+    app.wait_for(plot).unwrap();
+    for (x, date) in [(25.0, "July 15, 2024"), (260.0, "July 20, 2024")] {
+        app.press_at(plot, point(px(x), px(40.0))).unwrap();
+        assert!(app.screen().layout_nodes().iter().any(|node| {
+            node.text
+                .as_ref()
+                .is_some_and(|text| &*text.text.text == date)
+        }));
+    }
+}
+
+#[test]
 fn unknown_chart_preview_index_opens_the_gallery() {
     let mut app = Headless::start_at_page(
         config(Root::of::<App>(), 390.0),
