@@ -121,6 +121,69 @@ impl Category {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Preview {
+    pub(super) category: Category,
+    pub(super) appearance: Option<Appearance>,
+    index: usize,
+    width: Option<u16>,
+}
+
+impl Preview {
+    pub(super) fn from_query(category: Category, query: &str) -> Option<Self> {
+        let parameters = url::form_urlencoded::parse(query.as_bytes());
+        let get = |name| {
+            parameters
+                .clone()
+                .find_map(|(key, value)| (key == name).then_some(value))
+        };
+        let index = get("preview")?.parse::<usize>().ok()?.checked_sub(1)?;
+        let count = match category {
+            Category::Area | Category::Bar | Category::Line => 10,
+            Category::Pie => 11,
+            Category::Radar => 12,
+            Category::Radial => 6,
+            Category::Tooltip => 9,
+        };
+        if index >= count {
+            return None;
+        }
+        let appearance = match get("theme").as_deref() {
+            Some("light") => Some(Appearance::Light),
+            Some("dark") => Some(Appearance::Dark),
+            _ => None,
+        };
+        let width = get("width")
+            .and_then(|value| value.parse().ok())
+            .filter(|width| *width > 0);
+        Some(Self {
+            category,
+            appearance,
+            index,
+            width,
+        })
+    }
+}
+
+pub(super) fn preview(fixture: Preview) -> View {
+    let (featured, cards) = chart_examples(fixture.category);
+    let chart = featured.into_iter().chain(cards).nth(fixture.index);
+    view().flex_1().min_h(px(0.0)).child(
+        scroll().flex_1().scrollbar(false).child(
+            view()
+                .test_id("chart-standalone-preview")
+                .bg(|| theme().background)
+                .w(move || {
+                    let viewport = window().width.0;
+                    px(fixture
+                        .width
+                        .map_or(viewport, |width| f32::from(width).min(viewport)))
+                })
+                .child(chart.map(GalleryExample::into_chart)),
+        ),
+    )
+}
+
 pub(super) fn page(
     category: impl Fn() -> Category + Copy + 'static,
     navigate: impl Fn(Category) + Copy + 'static,
@@ -319,8 +382,8 @@ fn category_link(
         })
 }
 
-fn examples(category: Category) -> View {
-    let (featured, cards): (_, Vec<GalleryExample>) = match category {
+fn chart_examples(category: Category) -> (Option<GalleryExample>, Vec<GalleryExample>) {
+    match category {
         Category::Area => (
             Some(GalleryExample::new(
                 "Area Chart - Interactive",
@@ -426,8 +489,11 @@ fn examples(category: Category) -> View {
             .collect(),
         ),
         Category::Tooltip => (None, detail::tooltip_examples()),
-    };
+    }
+}
 
+fn examples(category: Category) -> View {
+    let (featured, cards) = chart_examples(category);
     let used_slots = cards.len() + usize::from(featured.is_some());
     let filled_in_last_row = cards.len() % 3;
     let empty_in_last_row = (3 - filled_in_last_row) % 3;

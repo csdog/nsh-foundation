@@ -83,6 +83,7 @@ pub(crate) enum DocsPage {
     Blocks(BlocksCategory),
     Relay,
     Charts(charts::Category),
+    ChartPreview(charts::Preview),
     Typeset,
     Create,
     Installation,
@@ -188,6 +189,7 @@ impl DocsPage {
             Self::Blocks(BlocksCategory::Signup) => return BLOCKS_SIGNUP_PATH,
             Self::Relay => return BLOCKS_RELAY_PATH,
             Self::Charts(category) => return category.path(),
+            Self::ChartPreview(preview) => return preview.category.path(),
             Self::Typeset => return TYPESET_PATH,
             Self::Create => return CREATE_PATH,
             Self::Installation => return INSTALLATION_PATH,
@@ -242,7 +244,7 @@ fn docs_location(url: &str) -> (DocsPage, Option<String>) {
                 .map_or("/", |start| &rest[start..])
         });
     let (address, fragment) = address.split_once('#').unwrap_or((address, ""));
-    let path = address.split_once('?').map_or(address, |(path, _)| path);
+    let (path, query) = address.split_once('?').unwrap_or((address, ""));
     if path.is_empty() || path == "/" {
         let legacy_path = if fragment == "blocks" {
             BLOCKS_RELAY_PATH.to_owned()
@@ -256,7 +258,13 @@ fn docs_location(url: &str) -> (DocsPage, Option<String>) {
             return (page, Some(format!("{}{query}", page.path())));
         }
     }
-    (DocsPage::from_path(path).unwrap_or_default(), None)
+    let page = DocsPage::from_path(path).unwrap_or_default();
+    if let DocsPage::Charts(category) = page
+        && let Some(preview) = charts::Preview::from_query(category, query)
+    {
+        return (DocsPage::ChartPreview(preview), None);
+    }
+    (page, None)
 }
 
 fn site_origin() -> Signal<Option<String>> {
@@ -295,8 +303,23 @@ pub(crate) fn page() -> View {
     let page = signal(None::<DocsPage>);
     let sidebar_offset = stored(Point::<Points>::default());
     spawn(async move {
-        let show = |url: &str| {
+        let mut previous_appearance = None;
+        let mut show = |url: &str| {
             let (target, canonical) = docs_location(url);
+            if let DocsPage::ChartPreview(preview) = target
+                && let Some(appearance) = preview.appearance
+            {
+                previous_appearance.get_or_insert_with(|| {
+                    if dark() {
+                        Appearance::Dark
+                    } else {
+                        Appearance::Light
+                    }
+                });
+                set_color_scheme(appearance);
+            } else if let Some(appearance) = previous_appearance.take() {
+                set_color_scheme(appearance);
+            }
             page.set(Some(target));
             if let Some(canonical) = canonical {
                 let _ = set_app_url_with(canonical, HistoryBehavior::Replace);
@@ -326,8 +349,12 @@ pub(crate) fn page() -> View {
         .flex_1()
         .child(when(
             move || {
-                page.get()
-                    .is_some_and(|page| !matches!(page, DocsPage::Blocks(_) | DocsPage::Relay))
+                page.get().is_some_and(|page| {
+                    !matches!(
+                        page,
+                        DocsPage::Blocks(_) | DocsPage::Relay | DocsPage::ChartPreview(_)
+                    )
+                })
             },
             move || docs_layout(page, navigate, toggle_theme, sidebar_offset),
         ))
@@ -335,6 +362,10 @@ pub(crate) fn page() -> View {
             move || page.get() == Some(DocsPage::Relay),
             move || crate::blocks::page(move || navigate(DocsPage::Drawer), toggle_theme),
         ))
+        .child(dynamic(move || match page.get() {
+            Some(DocsPage::ChartPreview(fixture)) => Some(charts::preview(fixture)),
+            _ => None,
+        }))
         .child(when(
             move || matches!(page.get(), Some(DocsPage::Blocks(_))),
             move || {

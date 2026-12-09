@@ -1,0 +1,154 @@
+"""Capture Charts examples one at a time at the reference iframe widths."""
+
+import argparse
+import asyncio
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+from statistics import mean
+from urllib.parse import urlencode
+
+from PIL import Image, ImageChops, ImageStat
+from playwright.async_api import async_playwright, expect
+
+from create_options import serve
+
+
+PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
+
+
+def compare(actual, reference):
+    with Image.open(reference) as expected:
+        box = (0, 0, min(actual.width, expected.width), min(actual.height, expected.height))
+        difference = ImageChops.difference(actual.crop(box), expected.convert("RGB").crop(box))
+        return {
+            "actual": actual.size,
+            "reference": expected.size,
+            "overlap": box[2:],
+            "meanRgb": round(mean(ImageStat.Stat(difference).mean), 4),
+        }
+
+
+async def capture_profile(browser, args, origin, coverage, profile, shade):
+    width, height = PROFILES[profile]
+    touch = profile == "phone"
+    key = f"{profile}-{shade}"
+    denied, errors = [], []
+    async with await browser.new_context(
+        viewport={"width": width, "height": height},
+        device_scale_factor=1,
+        is_mobile=touch,
+        has_touch=touch,
+        color_scheme=shade,
+        locale="en-US",
+        timezone_id="UTC",
+        reduced_motion="reduce",
+        service_workers="block",
+    ) as context:
+        async def route_local(route):
+            request = route.request
+            if request.method == "GET" and request.url.startswith(origin + "/"):
+                await route.continue_()
+            else:
+                denied.append((request.method, request.url))
+                await route.abort()
+
+        await context.route("**/*", route_local)
+        page = await context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        records = {}
+        for category, profiles in coverage.items():
+            path = f"/charts/{category}"
+            for index, (example, spec) in enumerate(profiles[key]["examples"].items(), 1):
+                frame_width, _ = spec["frameViewport"]
+                query = urlencode({"preview": index, "width": frame_width, "theme": shade})
+                url = f"{path}?{query}"
+                if not records:
+                    response = await page.goto(origin + url, wait_until="domcontentloaded")
+                    assert response and response.ok, (url, response)
+                else:
+                    await page.evaluate("""url => {
+                        history.replaceState(null, '', url);
+                        window.dispatchEvent(new PopStateEvent('popstate'));
+                    }""", url)
+
+                fixture = page.get_by_test_id("chart-standalone-preview")
+                name = spec["title"]
+                if example == "chart-bar-interactive":
+                    name = "Daily page views"
+                plot = fixture.get_by_role("img", name=name, exact=category != "radial")
+                await expect(plot).to_be_attached(timeout=20_000)
+                await expect(fixture.get_by_role("img")).to_have_count(1)
+                await expect(page.get_by_test_id("chart-examples")).to_have_count(0)
+                dark = page.locator(".nsh-scheme-dark")
+                if shade == "dark":
+                    await expect(dark.first).to_be_attached()
+                else:
+                    await expect(dark).to_have_count(0)
+                await page.evaluate("document.fonts.ready")
+                await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                bounds = await fixture.bounding_box()
+                assert bounds and bounds["x"] == bounds["y"] == 0, (key, example, bounds)
+                assert abs(bounds["width"] - frame_width) < 1, (key, example, bounds)
+
+                relative = Path(spec["capture"]["png"])
+                target = (args.output / relative).resolve()
+                expected = (args.reference / relative).resolve()
+                if not target.is_relative_to(args.output) or not expected.is_relative_to(args.reference):
+                    raise ValueError(f"Chart capture path leaves its directory: {relative}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                png = await fixture.screenshot(animations="disabled")
+                target.write_bytes(png)
+                with Image.open(BytesIO(png)) as image:
+                    records[example] = compare(image.convert("RGB"), expected)
+        assert not errors and not denied, (key, errors, denied)
+        print(f"{key}: {len(records)} standalone chart captures", flush=True)
+        return key, records
+
+
+async def run(args, origin):
+    reference_manifest = (args.reference / "coverage.json").read_bytes()
+    manifest = json.loads(reference_manifest)
+    results = {}
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=args.chromium)
+        chromium = browser.version
+        try:
+            for profile in PROFILES:
+                for shade in ("light", "dark"):
+                    key, records = await capture_profile(
+                        browser, args, origin, manifest["categories"], profile, shade
+                    )
+                    assert len(records) == manifest["exampleCount"], key
+                    results[key] = records
+        finally:
+            await browser.close()
+    (args.output / "report.json").write_text(json.dumps(results, indent=2) + "\n")
+    provenance = {
+        "chromium": chromium,
+        "siteEntrySha256": sha256((args.site / "index.html").read_bytes()).hexdigest(),
+        "referenceManifestSha256": sha256(reference_manifest).hexdigest(),
+        "deviceScaleFactor": 1,
+        "viewports": PROFILES,
+    }
+    (args.output / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", type=Path, required=True, help="Packaged NSH documentation site")
+    parser.add_argument("--reference", type=Path, required=True, help="shadcn Charts baseline directory")
+    parser.add_argument("--output", type=Path, required=True, help="Directory for captures and report")
+    parser.add_argument("--chromium", default="/usr/bin/chromium", help="Chromium executable")
+    args = parser.parse_args()
+    args.reference = args.reference.resolve()
+    args.output = args.output.resolve()
+    if args.output == args.reference:
+        parser.error("--output must differ from --reference")
+    with serve(args.site) as origin:
+        asyncio.run(run(args, origin))
+
+
+if __name__ == "__main__":
+    main()

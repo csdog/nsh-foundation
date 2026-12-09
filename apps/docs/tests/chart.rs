@@ -18,6 +18,40 @@ fn config(root: Root, width: f32) -> EngineConfig {
 }
 
 #[test]
+fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 1440.0),
+        "https://foundation.test/charts/tooltip?preview=5&width=419&theme=dark",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:chart-standalone-preview").unwrap();
+    assert_eq!(
+        app.screen().count("role:image[Tooltip - Label Formatter]"),
+        Ok(1)
+    );
+    assert_eq!(app.screen().count("id:chart-examples"), Ok(0));
+    let nodes = app.screen().layout_nodes();
+    let frame = nodes
+        .iter()
+        .find(|node| node.test_id.as_deref() == Some("chart-standalone-preview"))
+        .unwrap();
+    assert_eq!(frame.bounds.size.width, px(419.0));
+}
+
+#[test]
+fn unknown_chart_preview_index_opens_the_gallery() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/radial?preview=7",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:chart-examples").unwrap();
+    assert_eq!(app.screen().count("id:chart-standalone-preview"), Ok(0));
+}
+
+#[test]
 fn tooltip_gallery_formats_the_date_and_keeps_rows_compact() {
     let mut config = config(Root::of::<App>(), 1440.0);
     config.viewport.height = px(3000.0);

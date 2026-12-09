@@ -99,6 +99,20 @@ scripts/docs-web.sh
 python scripts/ui-baseline/run.py verify --platform web "${baseline_args[@]}"
 ```
 
+### Standalone Charts examples
+
+Capture individual Charts previews using the iframe widths in the shadcn
+Charts manifest. Use the normal category routes for whole-page comparisons.
+For example, `/charts/tooltip?preview=5&width=419&theme=dark` opens the fifth
+Tooltip example in a 419 px frame on a sufficiently wide viewport. Preview
+numbers are one-based and follow the gallery order.
+
+```sh
+python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation \
+  --reference ../nsh-foundation-baselines/shadcn-baselines/charts \
+  --output /tmp/nsh-chart-fixtures
+```
+
 ## Linux, Windows, Android, and iOS
 
 Use the pinned Native Shell CLI and the actual host listed below. For

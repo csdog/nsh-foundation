@@ -122,6 +122,10 @@ impl GalleryExample {
                     .body(move || super::super::code_panel(source.clone(), "rust", true)),
             )
     }
+
+    pub(super) fn into_chart(self) -> View {
+        self.chart
+    }
 }
 
 pub(super) fn daily_example(
