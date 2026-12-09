@@ -1060,12 +1060,13 @@ fn trend_icon(rising: bool) -> CanvasView {
     .accessibility_elements_hidden(true)
 }
 
-fn trend_caption() -> View {
+fn trend_caption(gap: f32, line_height: f32) -> View {
     view()
-        .style_with(|style| style.flex_row().items_center().gap(px(6.0)))
+        .style_with(move |style| style.flex_row().items_center().gap(px(gap)))
         .child(
             text("Trending up by 5.2% this month")
                 .text_sm()
+                .line_height(px(line_height))
                 .font_weight(FontWeight::MEDIUM),
         )
         .child(trend_icon(true))
@@ -1828,13 +1829,16 @@ fn cartesian_card(
                         })),
                 )
                 .child(
-                    view().gap_2().child(trend_caption().h(px(14.0))).child(
-                        text(period)
-                            .text_sm()
-                            .line_height(px(16.0))
-                            .translate_y(px(1.0))
-                            .text_color(|| theme().muted_foreground),
-                    ),
+                    view()
+                        .gap_2()
+                        .child(trend_caption(6.0, 20.0).h(px(14.0)))
+                        .child(
+                            text(period)
+                                .text_sm()
+                                .line_height(px(16.0))
+                                .translate_y(px(1.0))
+                                .text_color(|| theme().muted_foreground),
+                        ),
                 ),
         ))
         .surface()
@@ -2927,7 +2931,7 @@ fn interactive_pie_card(
                 .font_family(CHART_FONT)
                 .child(
                     view()
-                        .pt(|| px(if wide_chart_grid() { 24.0 } else { 23.0 }))
+                        .pt(px(23.0))
                         .px(px(24.0))
                         .child(chart_card_heading(title).gap(px(5.0)))
                         .child(
@@ -2945,12 +2949,12 @@ fn interactive_pie_card(
                 .child(chart.mt(px(24.0)).child(chart_center_label(
                     move || format_value(values[month_index()]),
                     30.0,
-                    5.0,
+                    7.0,
                 ))),
         ))
         .surface()
         .rounded(px(14.0))
-        .min_h(|| px(interactive_pie_size().0 + if wide_chart_grid() { 159.0 } else { 158.0 }))
+        .min_h(|| px(interactive_pie_size().0 + 158.0))
 }
 
 fn pie_example(title: &'static str, example: PieSpec) -> View {
@@ -3132,11 +3136,7 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
         });
 
     let chart = chart_tooltip_keys(
-        view()
-            .relative()
-            .items_center()
-            .justify_center()
-            .translate_x(|| px(if wide_chart_grid() { 1.0 } else { 0.0 })),
+        view().relative().items_center().justify_center(),
         hovered,
         dismissed,
     )
@@ -3153,7 +3153,7 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
                 .child(
                     view()
                         .px(px(24.0))
-                        .pt(|| px(if wide_chart_grid() { 24.0 } else { 23.0 }))
+                        .pt(px(23.0))
                         .child(chart_card_heading(title).gap(px(9.0))),
                 )
                 .child(
@@ -3176,16 +3176,16 @@ fn pie_example(title: &'static str, example: PieSpec) -> View {
                 .child(if example == PieSpec::Legend {
                     pie_legend()
                 } else {
-                    chart_trend_footer().mt(px(22.0)).gap(px(5.0))
+                    chart_trend_footer()
                 }),
         ))
         .surface()
         .rounded(px(14.0))
         .min_h(move || {
             if example == PieSpec::Legend {
-                px(interactive_pie_size().0 + if wide_chart_grid() { 119.0 } else { 118.0 })
+                px(interactive_pie_size().0 + 118.0)
             } else {
-                px(pie_plot_size().0 + if wide_chart_grid() { 181.0 } else { 180.0 })
+                px(pie_plot_size().0 + 180.0)
             }
         })
 }
@@ -3195,11 +3195,13 @@ fn chart_trend_footer() -> View {
         .mt(px(24.0))
         .gap_2()
         .items_center()
-        .child(trend_caption())
+        .child(
+            trend_caption(8.0, 14.0).text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa))),
+        )
         .child(
             text("Showing total visitors for the last 6 months")
                 .text_sm()
-                .line_height(px(16.0))
+                .line_height(px(14.0))
                 .text_color(|| theme().muted_foreground),
         )
 }
@@ -3510,13 +3512,7 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                 )
                 .child(
                     view()
-                        .mt(|| {
-                            px(if window().width.0 >= 768.0 {
-                                25.0
-                            } else {
-                                24.0
-                            })
-                        })
+                        .mt(px(24.0))
                         .relative()
                         .items_center()
                         .justify_center()
@@ -3535,17 +3531,11 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
                             .z_index(2)
                         })),
                 )
-                .child(chart_trend_footer().mt(px(22.0))),
+                .child(chart_trend_footer()),
         ))
         .surface()
         .rounded(px(14.0))
-        .min_h(|| {
-            px(if window().width.0 >= 768.0 {
-                431.0
-            } else {
-                430.0
-            })
-        })
+        .min_h(px(430.0))
 }
 
 #[cfg(test)]
