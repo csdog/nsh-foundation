@@ -271,6 +271,7 @@ fn gallery(
     let wide_footer = || window().width.0 >= 1280.0;
     let select = move |category| navigate(DocsPage::Blocks(category));
     let open_docs = move || navigate(DocsPage::Drawer);
+    let open_trace = move || navigate(DocsPage::Trace);
 
     view()
         .test_id("blocks-gallery")
@@ -288,7 +289,7 @@ fn gallery(
                     view()
                         .items_center()
                         .w_full()
-                        .child(hero(categories, open_docs))
+                        .child(hero(categories, open_docs, open_trace))
                         .child(
                             view()
                                 .w(|| px(surface_width()))
@@ -400,7 +401,13 @@ fn header(
         .flex_shrink_0()
         .child(
             view()
-                .h(|| px(if narrow() { 56.0 } else { 64.0 }))
+                .h(|| {
+                    px(if window().width.0 < 1024.0 {
+                        56.0
+                    } else {
+                        64.0
+                    })
+                })
                 .px(|| px(if window().width.0 < 360.0 { 16.0 } else { 24.0 }))
                 .flex_row()
                 .items_center()
@@ -573,61 +580,92 @@ fn header_actions(
         )
 }
 
-fn hero(categories: ElementRef, open_docs: impl Fn() + Copy + 'static) -> View {
+fn hero(
+    categories: ElementRef,
+    open_docs: impl Fn() + Copy + 'static,
+    open_trace: impl Fn() + 'static,
+) -> View {
+    let wide = || window().width.0 >= 1280.0;
+    let compact_copy = || window().width.0 < 640.0;
+    let spacing = || {
+        px(match window().width.0 {
+            width if width < 768.0 => 32.0,
+            width if width < 1024.0 => 64.0,
+            _ => 80.0,
+        })
+    };
     view()
         .test_id("blocks-hero")
         .items_center()
         .w_full()
-        .px(|| px(if narrow() { 32.0 } else { 24.0 }))
-        .min_h(|| px(if narrow() { 298.0 } else { 382.8 }))
-        .pt(|| px(if narrow() { 32.0 } else { 80.0 }))
-        .pb(|| px(if narrow() { 32.0 } else { 80.0 }))
+        .px(px(32.0))
+        .pt(spacing)
+        .pb(spacing)
         .child(
-            button("Trace, Code Block and AI Elements →", ButtonVariant::Secondary)
+            button("Trace, Code Block and AI Elements", ButtonVariant::Secondary)
                 .size(ButtonSize::ExtraSmall)
-                .style_with(|style| style.h(px(22.0)).text_size(px(12.0)))
-                .on_press(open_docs),
+                .icon_end(block_icon("M5 12h14m-7-7 7 7-7 7", 12.0))
+                .style_with(|style| {
+                    style
+                        .w(px(228.5))
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .gap(px(4.0))
+                        .font_family(GEIST)
+                        .text_size(px(12.0))
+                })
+                .on_press(open_trace),
         )
         .child(
             text("Building Blocks for the Web")
-                .mt(|| px(if narrow() { 8.0 } else { 16.0 }))
-                .max_w(|| px(if narrow() { 240.0 } else { 768.0 }))
+                .mt(move || px(if wide() { 16.0 } else { 8.0 }))
+                .max_w(|| px(if window().width.0 < 441.0 { 240.0 } else { 768.0 }))
                 .role(AccessibilityRole::Header)
                 .font_family(GEIST)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_center()
                 .style_when(narrow, |style| style.translate_y(px(-1.0)))
-                .text_size(|| px(if narrow() { 30.0 } else { 48.0 }))
-                .letter_spacing(|| px(if narrow() { -0.75 } else { -2.4 }))
-                .line_height(|| px(if narrow() { 36.0 } else { 52.8 })),
+                .text_size(move || px(if wide() { 48.0 } else { 30.0 }))
+                .letter_spacing(move || px(if wide() { -2.4 } else { -0.75 }))
+                .line_height(|| {
+                    px(match window().width.0 {
+                        width if width < 1024.0 => 36.0,
+                        width if width < 1280.0 => 33.0,
+                        _ => 52.8,
+                    })
+                }),
         )
         .child(
             text("Clean, modern building blocks. Copy and paste into your apps. Works with all React frameworks. Open Source. Free forever.")
-                .mt(|| px(if narrow() { 8.0 } else { 16.0 }))
+                .mt(move || px(if wide() { 16.0 } else { 8.0 }))
                 .max_w(px(540.0))
                 .font_family(GEIST)
                 .text_center()
                 .style_when(narrow, |style| style.translate_y(px(-1.0)))
-                .text_size(|| px(if narrow() { 16.0 } else { 18.0 }))
-                .line_height(|| px(if narrow() { 24.0 } else { 28.0 })),
+                .text_size(move || px(if compact_copy() { 16.0 } else { 18.0 }))
+                .line_height(move || px(if compact_copy() { 24.0 } else { 28.0 })),
         )
         .child(
             view()
-                .mt(|| px(if narrow() { 16.0 } else { 24.0 }))
+                .mt(move || px(if wide() { 24.0 } else { 16.0 }))
                 .flex_row()
                 .items_center()
                 .gap_2()
                 .child(
                     button("Browse Blocks", ButtonVariant::Default)
-                        .style_with(|style| style.h(px(35.0)).px(px(12.0)))
+                        .style_with(|style| {
+                            style.w(px(123.0)).h(px(35.0)).px(px(12.0)).font_family(GEIST)
+                        })
                         .on_press(move || reveal_categories(categories))
                         .style_when(narrow, |style| {
-                            style.h(px(34.0)).bg(AdaptiveColor::new(rgb(0x000000), rgb(0xe5e5e5)))
+                            style.bg(AdaptiveColor::new(rgb(0x000000), rgb(0xe5e5e5)))
                         }),
                 )
                 .child(
                     button("View Components", ButtonVariant::Secondary)
-                        .style_with(|style| style.h(px(35.0)).px(px(12.0)))
+                        .style_with(|style| {
+                            style.w(px(145.0)).h(px(36.0)).px(px(12.0)).font_family(GEIST)
+                        })
                         .on_press(open_docs),
                 ),
         )
@@ -767,16 +805,20 @@ fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View
 }
 
 fn toolbar_icon(path: &'static str) -> CanvasView {
+    block_icon(path, 16.0)
+}
+
+fn block_icon(path: &'static str, size: f32) -> CanvasView {
     canvas(
         Painter::new()
-            .scale(16.0 / 24.0, 16.0 / 24.0)
+            .scale(size / 24.0, size / 24.0)
             .stroke_style_from_view(SvgPaint::CurrentColor)
             .line_width(2.0)
             .line_cap(LineCap::Round)
             .line_join(LineJoin::Round)
             .stroke_svg(path),
     )
-    .size(px(16.0))
+    .size(px(size))
 }
 
 fn example_card(block: Block) -> View {
