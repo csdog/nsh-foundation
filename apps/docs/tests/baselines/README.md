@@ -99,6 +99,22 @@ scripts/docs-web.sh
 python scripts/ui-baseline/run.py verify --platform web "${baseline_args[@]}"
 ```
 
+### Create canvases and cards
+
+Use the `create` directory from the shadcn-baselines revision `e3d5f9c`
+or a descendant that includes its `coverage.json` and full canvas PNGs.
+
+```sh
+python scripts/ui-baseline/create_full_preview.py --site dist/nsh-foundation \
+  --reference /path/to/shadcn-baselines/create \
+  --out /tmp/nsh-create-fixtures
+```
+
+The report records position and size differences in `delta`, and differences
+at the four crop edges in `edgeDelta`. A geometry mismatch requires an edge
+to be off by more than one pixel, accounting for fractional reference crops.
+The pixel comparisons still use the original PNG boundaries.
+
 ### Standalone Charts examples
 
 Capture individual Charts previews using the iframe widths in the shadcn

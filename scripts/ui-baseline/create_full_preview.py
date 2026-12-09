@@ -191,8 +191,13 @@ async def check(page, origin, root, out, scene, profile, theme, expected):
             raise ValueError(f"Reference card is outside the canvas: {slug}")
         actual = [card["x"] - box["x"], card["y"] - box["y"], card["width"], card["height"]]
         delta = [round(a - b, 2) for a, b in zip(actual, (left, top, right - left, bottom - top))]
-        report["cards"][slug] = {"native": actual, "delta": delta}
-        report["geometryMismatches"] += any(abs(d) > 1 for d in delta)
+        x, y, width, height = actual
+        # The reference encloses fractional bounds with floor and ceil.
+        # Allow one pixel per edge even when the width differs by two pixels.
+        edges = (x, y, x + width, y + height)
+        edge_delta = [round(a - b, 2) for a, b in zip(edges, (left, top, right, bottom))]
+        report["cards"][slug] = {"native": actual, "delta": delta, "edgeDelta": edge_delta}
+        report["geometryMismatches"] += any(abs(d) > 1 for d in edge_delta)
     name = f"{scene}-{profile}-{theme}"
     touch = profile == "phone"
     report["horizontalTravel"] = await scroll_to_end(page, viewport, grid, "x", touch)

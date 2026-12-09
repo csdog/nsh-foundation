@@ -3601,8 +3601,17 @@ impl Finance<'_, '_> {
             primary.to_hex(),
             primary_foreground.to_hex(),
         );
-        self.shell("create-upcoming-payments-card", 707.9531, 658.3125)
-            .gap(px(style.specimen.padding))
+        let top_inset = if nova_default && !desktop { 1.0 } else { 0.0 };
+        let card = self.shell(
+            "create-upcoming-payments-card",
+            707.9531,
+            658.3125 + top_inset,
+        );
+        // Align the top edge while retaining the calendar's painted position.
+        let card = card.when(top_inset > 0.0, |card| {
+            card.mt(px(-top_inset)).pt(px(top_inset))
+        });
+        card.gap(px(style.specimen.padding))
             .child(
                 view()
                     .px(inset)
