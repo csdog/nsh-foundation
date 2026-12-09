@@ -418,6 +418,14 @@ fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
             app.wait_for(&format!("This preview does not connect to {provider}."))
                 .unwrap();
         }
+        if id == "signup-03" {
+            app.press("role:button[Terms of Service]").unwrap();
+            app.wait_for("Terms and privacy links are unavailable in this preview.")
+                .unwrap();
+            app.press("role:button[Sign in]").unwrap();
+            app.wait_for("Account navigation is unavailable in this preview.")
+                .unwrap();
+        }
         assert_eq!(app.browser().url(), Some(address.as_str()));
         assert!(app.screen().opened_urls().is_empty());
     }

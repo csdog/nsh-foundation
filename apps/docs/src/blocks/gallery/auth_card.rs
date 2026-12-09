@@ -1,6 +1,8 @@
-use super::{Button, ButtonVariant, GEIST, background, border, foreground, muted, toolbar_icon};
+use super::{Button, ButtonVariant, GEIST, background, border, muted, toolbar_icon};
 use components::input::input;
 use nsh_core::{AutoFill, ResizeMode, SvgPaint, element::StyleRefinement, prelude::*};
+
+const AUTH_INK: AdaptiveColor = AdaptiveColor::rgb(0x000000, 0xfafafa);
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum AuthExample {
@@ -49,7 +51,7 @@ impl AuthExample {
                 .p(padding)
                 .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626)))
                 .font_family(GEIST)
-                .text_color(foreground())
+                .text_color(AUTH_INK)
                 .child(
                     view()
                         .w_full()
@@ -89,7 +91,7 @@ impl AuthExample {
                     background()
                 })
                 .font_family(GEIST)
-                .text_color(foreground())
+                .text_color(AUTH_INK)
                 .child(
                     view()
                         .w_full()
@@ -107,6 +109,7 @@ impl AuthExample {
                 .justify_center()
                 .px(padding)
                 .bg(background())
+                .text_color(AUTH_INK)
                 .child(form);
         }
 
@@ -115,7 +118,7 @@ impl AuthExample {
             .flex_row()
             .bg(background())
             .font_family(GEIST)
-            .text_color(foreground())
+            .text_color(AUTH_INK)
             .child(
                 view()
                     .flex_1()
@@ -156,21 +159,15 @@ fn cover(width: impl Fn() -> f32 + 'static) -> View {
         )
 }
 
-fn terms(status: Signal<&'static str>) -> View {
+fn terms(status: Signal<&'static str>) -> Text {
     let message = "Terms and privacy links are unavailable in this preview.";
-    view()
-        .flex_row()
-        .flex_wrap()
-        .justify_center()
-        .items_center()
-        .gap_1()
+    hint("By clicking continue, you agree to our ")
         .px(px(24.0))
-        .text_color(muted())
-        .child(hint("By clicking continue, you agree to our"))
-        .child(local_action("Terms of Service", true, message, status))
-        .child(hint("and"))
-        .child(local_action("Privacy Policy", true, message, status))
-        .child(hint(".").ml(px(-4.0)))
+        .text_center()
+        .child(inline_action("Terms of Service", message, status))
+        .child(" and ")
+        .child(inline_action("Privacy Policy", message, status))
+        .child(".")
 }
 
 fn brand() -> View {
@@ -185,7 +182,7 @@ fn brand() -> View {
                 .rounded(px(6.0))
                 .items_center()
                 .justify_center()
-                .bg(AdaptiveColor::new(rgb(0x171717), rgb(0xe5e5e5)))
+                .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
                 .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x171717)))
                 .child(toolbar_icon(BRAND_MARK)),
         )
@@ -233,8 +230,9 @@ fn card_surface(style: StyleRefinement) -> StyleRefinement {
         .border(px(1.0))
         .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
         .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x171717)))
+        .shadow_sm()
         .font_family(GEIST)
-        .text_color(foreground())
+        .text_color(AUTH_INK)
 }
 
 fn control_style(style: StyleRefinement) -> StyleRefinement {
@@ -246,6 +244,7 @@ fn control_style(style: StyleRefinement) -> StyleRefinement {
         .rounded(px(8.0))
         .bg(AdaptiveColor::new(rgb(0xffffff), dark_border.opacity(0.3)))
         .border_color(AdaptiveColor::new(rgb(0xe5e5e5), dark_border))
+        .shadow_xs()
 }
 
 fn hint(message: &'static str) -> Text {
@@ -255,27 +254,18 @@ fn hint(message: &'static str) -> Text {
         .text_color(muted())
 }
 
-fn local_action(
-    label: &'static str,
-    underlined: bool,
-    message: &'static str,
-    status: Signal<&'static str>,
-) -> View {
+fn inline_action(label: &'static str, message: &'static str, status: Signal<&'static str>) -> View {
+    // Use an inline view so the action remains a distinct focus target.
     view()
+        .align_middle()
+        .copy_text(label)
         .role(AccessibilityRole::Button)
         .label(label)
         .focusable(true)
         .rounded(px(2.0))
         .focus_visible(|style| style.ring(px(2.0)).ring_color(muted()))
         .on_press(move || status.set(message))
-        .child(
-            text(label)
-                .text_sm()
-                .line_height(px(20.0))
-                .when(underlined, |label| {
-                    label.underline().underline_offset(px(4.0))
-                }),
-        )
+        .child(hint(label).underline().underline_offset(px(4.0)))
 }
 
 fn form(
@@ -334,15 +324,19 @@ fn form(
                         text(label)
                             .text_sm()
                             .line_height(px(19.25))
+                            .when(split && signup, |label| label.h(px(19.25)))
                             .font_weight(FontWeight::MEDIUM),
                     )
                     .child((!signup && masked).then(|| {
-                        local_action(
-                            "Forgot your password?",
-                            false,
-                            "Password recovery is unavailable in this preview.",
-                            status,
-                        )
+                        text("Forgot your password?")
+                            .text_sm()
+                            .role(AccessibilityRole::Button)
+                            .focusable(true)
+                            .rounded(px(2.0))
+                            .focus_visible(|style| style.ring(px(2.0)).ring_color(muted()))
+                            .on_press(move || {
+                                status.set("Password recovery is unavailable in this preview.");
+                            })
                     })),
             )
             .child(
@@ -362,7 +356,7 @@ fn form(
                             .font_family(GEIST)
                             .text_size(move || px(if mobile() { 16.0 } else { 14.0 }))
                             .placeholder_color(muted())
-                            .text_color(foreground())
+                            .text_color(AUTH_INK)
                     }),
             )
     };
@@ -393,7 +387,7 @@ fn form(
             style
                 .h(px(36.0))
                 .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xe5e5e5)))
-                .text_color(AdaptiveColor::new(rgb(0xffffff), rgb(0x171717)))
+                .text_color(AdaptiveColor::rgb(0xfafafa, 0x171717))
         })
         .on_press(submit);
     let provider_button = Button::new(match (signup, split) {
@@ -405,7 +399,7 @@ fn form(
     .variant(ButtonVariant::Outline)
     .radius(8.0)
     .style_with(control_style)
-    .style_with(|style| style.text_color(foreground()));
+    .style_with(|style| style.text_color(AUTH_INK));
     let provider_button = if split {
         provider_button.icon_start(github_mark())
     } else {
@@ -450,7 +444,7 @@ fn form(
                         .size(px(16.0))
                         .accessibility_elements_hidden(true),
                     )
-                    .style_with(|style| control_style(style).flex_1().text_color(foreground()))
+                    .style_with(|style| control_style(style).flex_1().text_color(AUTH_INK))
                     .on_press(move || {
                         status.set(match provider {
                             "Apple" => "This preview does not connect to Apple.",
@@ -466,23 +460,17 @@ fn form(
     let centered = split || covered || muted_card || email_only;
     let small_title = muted_card || email_only;
     let account = || {
-        view()
-            .flex_row()
-            .flex_wrap()
-            .justify_center()
-            .items_center()
-            .gap_1()
-            .child(hint(if signup {
-                "Already have an account?"
-            } else {
-                "Don't have an account?"
-            }))
-            .child(local_action(
-                if signup { "Sign in" } else { "Sign up" },
-                true,
-                "Account navigation is unavailable in this preview.",
-                status,
-            ))
+        hint(if signup {
+            "Already have an account? "
+        } else {
+            "Don't have an account? "
+        })
+        .text_center()
+        .child(inline_action(
+            if signup { "Sign in" } else { "Sign up" },
+            "Account navigation is unavailable in this preview.",
+            status,
+        ))
     };
 
     let header = view()
@@ -594,7 +582,7 @@ fn form(
                             .size(px(16.0)),
                         )
                         .style_with(move |style| {
-                            let style = control_style(style).text_color(foreground());
+                            let style = control_style(style).text_color(AUTH_INK);
                             if row { style.flex_1() } else { style }
                         })
                         .on_press(move || status.set(message))
