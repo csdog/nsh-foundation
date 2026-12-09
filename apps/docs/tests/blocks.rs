@@ -72,9 +72,25 @@ fn blocks_refresh_resets_example_and_preserves_preview_size() {
 }
 
 #[test]
+fn blocks_gallery_uses_thumbnail_links_below_desktop_breakpoint() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1023.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, "https://foundation.test/blocks/signup").unwrap();
+    app.first_render().unwrap();
+    let thumbnail = "id:signup-01 >> role:link[A simple signup form]";
+    app.wait_for(thumbnail).unwrap();
+    assert!(!app.shows("id:blocks-example-toolbar"));
+    app.press(thumbnail).unwrap();
+    assert_eq!(
+        app.screen().opened_urls(),
+        &["https://ui.shadcn.com/view/new-york-v4/signup-01"]
+    );
+}
+
+#[test]
 fn blocks_preview_toolbar_fits_at_desktop_breakpoint() {
     let mut config = EngineConfig::new(Root::of::<App>());
-    config.viewport = Size::new(px(768.0), px(1000.0));
+    config.viewport = Size::new(px(1024.0), px(1000.0));
     let mut app = Headless::start_at_page(config, "https://foundation.test/blocks/signup").unwrap();
     app.first_render().unwrap();
     let toolbar = "id:signup-01 >> id:blocks-example-toolbar";

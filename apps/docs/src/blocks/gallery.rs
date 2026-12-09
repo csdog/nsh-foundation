@@ -131,8 +131,12 @@ fn narrow() -> bool {
     window().width.0 < 768.0
 }
 
+fn thumbnail_gallery() -> bool {
+    window().width.0 < 1024.0
+}
+
 fn surface_width() -> f32 {
-    (window().width.0 - if narrow() { 48.0 } else { 104.0 }).clamp(0.0, 1336.0)
+    (window().width.0 - if thumbnail_gallery() { 48.0 } else { 80.0 }).clamp(0.0, 1336.0)
 }
 
 // The desktop gallery leaves a gutter at the right edge of its scroll area.
@@ -294,7 +298,7 @@ fn gallery(
                             view()
                                 .w(|| px(surface_width()))
                                 .pr(|| {
-                                    px(if narrow() {
+                                    px(if thumbnail_gallery() {
                                         0.0
                                     } else {
                                         DESKTOP_GALLERY_GUTTER
@@ -305,7 +309,7 @@ fn gallery(
                                     let examples = category().examples();
                                     let mut cards = view()
                                         .test_id("blocks-examples")
-                                        .gap(|| px(if narrow() { 48.0 } else { 102.0 }));
+                                        .gap(|| px(if thumbnail_gallery() { 48.0 } else { 102.0 }));
                                     for &block in examples {
                                         cards = cards.child(example_card(block));
                                     }
@@ -318,11 +322,14 @@ fn gallery(
                                 .w_full()
                                 .items_center()
                                 .pt(move || {
-                                    px(if !narrow() && category() != Category::Featured {
-                                        46.0
-                                    } else {
-                                        0.0
-                                    })
+                                    px(
+                                        if !thumbnail_gallery() && category() != Category::Featured
+                                        {
+                                            46.0
+                                        } else {
+                                            0.0
+                                        },
+                                    )
                                 })
                                 .child(when(
                                     move || category() == Category::Featured,
@@ -330,7 +337,7 @@ fn gallery(
                                         view()
                                             .w_full()
                                             .items_center()
-                                            .style_when(narrow, |row| {
+                                            .style_when(thumbnail_gallery, |row| {
                                                 row.mt(px(48.0)).py(px(24.0)).bg(
                                                     AdaptiveColor::new(
                                                         rgb(0xfcfcfc),
@@ -339,7 +346,7 @@ fn gallery(
                                                 )
                                             })
                                             .style_when(
-                                                || !narrow(),
+                                                || !thumbnail_gallery(),
                                                 |row| row.h(px(226.0)).pt(px(118.0)),
                                             )
                                             .child(
@@ -708,25 +715,7 @@ fn category_bar(
     select: impl Fn(Category) + Copy + 'static,
     categories: ElementRef,
 ) -> View {
-    let mut row = view()
-        .element_ref(&categories)
-        .test_id("blocks-categories")
-        .role(AccessibilityRole::Navigation)
-        .label("Block categories")
-        .flex_row()
-        .justify_between()
-        .items_center()
-        .mt(px(12.0))
-        .min_h(px(40.0))
-        .mb(|| px(if narrow() { 8.0 } else { 68.0 }));
-
-    let mut options = view().flex_row().style_when(narrow, |style| {
-        style
-            .flex_1()
-            .min_w(px(0.0))
-            .justify_between()
-            .translate_y(px(-3.0))
-    });
+    let mut options = view().flex_row();
     for item in Category::ALL {
         options = options.child(
             empty_button()
@@ -740,23 +729,13 @@ fn category_bar(
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || {
                             if category() == item {
-                                foreground()
+                                AdaptiveColor::rgb(0x000000, 0xfafafa)
                             } else {
                                 muted()
                             }
                         }),
                 )
-                .style_with(|style| {
-                    style.h(px(28.0)).px(|| {
-                        let padding = if narrow() {
-                            // Fit eight horizontal insets around the four measured labels.
-                            ((surface_width() - 232.0) / 8.0).clamp(2.0, 16.0)
-                        } else {
-                            16.0
-                        };
-                        px(padding)
-                    })
-                })
+                .style_with(|style| style.h(px(28.0)).px(px(16.0)).border(px(0.0)))
                 .on_press(move || select(item))
                 .accessibility_state(move || AccessibilityState {
                     current: (category() == item).then_some(AccessibilityCurrent::Page),
@@ -764,16 +743,53 @@ fn category_bar(
                 }),
         );
     }
-    row = row.child(options);
-    row.child(when(
-        || !narrow(),
-        move || {
-            button("Browse all blocks", ButtonVariant::Secondary).on_press(move || {
-                select(Category::Sidebar);
-                reveal_categories(categories);
+    view()
+        .element_ref(&categories)
+        .test_id("blocks-categories")
+        .role(AccessibilityRole::Navigation)
+        .label("Block categories")
+        .flex_row()
+        .justify_between()
+        .items_center()
+        .mt(px(12.0))
+        .min_h(px(40.0))
+        .mb(|| {
+            px(match window().width.0 {
+                width if width < 768.0 => 8.0,
+                width if width < 1024.0 => 56.0,
+                _ => 68.0,
             })
-        },
-    ))
+        })
+        .child(
+            scroll()
+                .test_id("blocks-category-scroll")
+                .horizontal()
+                .scrollbar(false)
+                .flex_1()
+                .min_w(px(0.0))
+                .h(px(28.0))
+                .style_when(thumbnail_gallery, |style| style.translate_y(px(-2.0)))
+                .child(options),
+        )
+        .child(when(
+            || !thumbnail_gallery(),
+            move || {
+                button("Browse all blocks", ButtonVariant::Secondary)
+                    .style_with(|style| {
+                        style
+                            .w(px(141.0))
+                            .h(px(32.0))
+                            .mr(px(16.0))
+                            .font_family(GEIST)
+                            .bg(AdaptiveColor::rgb(0xf5f5f5, 0x262626))
+                            .text_color(AdaptiveColor::rgb(0x171717, 0xfafafa))
+                    })
+                    .on_press(move || {
+                        select(Category::Sidebar);
+                        reveal_categories(categories);
+                    })
+            },
+        ))
 }
 
 fn frame_style(style: StyleRefinement) -> StyleRefinement {
@@ -860,7 +876,7 @@ fn example_card(block: Block) -> View {
     view()
         .test_id(block.id)
         .gap_2()
-        .child(when(narrow, move || {
+        .child(when(thumbnail_gallery, move || {
             view()
                 .gap_2()
                 .child(
@@ -915,7 +931,7 @@ fn example_card(block: Block) -> View {
                 )
         }))
         .child(when(
-            || !narrow(),
+            || !thumbnail_gallery(),
             move || {
                 let install = install.clone();
                 let mut devices = view()
