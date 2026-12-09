@@ -96,21 +96,26 @@ fn interactive_area_touch_updates_the_date_and_dismisses_outside() {
     app.first_render().unwrap();
     let plot = "role:image[Area Chart - Interactive]";
     app.wait_for(plot).unwrap();
-    let down = || TouchAction::Down {
+    let down = |x, y| TouchAction::Down {
         target: plot.into(),
-        position: Some(point(px(91.0), px(35.0))),
+        position: Some(point(px(x), px(y))),
     };
-    app.touch(&[TouchPointer::new(1, vec![down(), TouchAction::Up])])
-        .unwrap();
+    let outline = "id:chart-touch-focus-outline";
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![down(91.0, 35.0), TouchAction::Up],
+    )])
+    .unwrap();
     app.wait_for("id:chart-tooltip-content >> text:Apr 27")
         .unwrap();
+    assert_eq!(app.screen().count(outline), Ok(0));
 
     app.touch(&[TouchPointer::new(
         1,
         vec![
-            down(),
+            down(91.0, 35.0),
             TouchAction::Move {
-                position: point(px(143.0), px(35.0)),
+                position: point(px(143.0), px(125.0)),
             },
             TouchAction::Up,
         ],
@@ -118,6 +123,14 @@ fn interactive_area_touch_updates_the_date_and_dismisses_outside() {
     .unwrap();
     app.wait_for("id:chart-tooltip-content >> text:May 12")
         .unwrap();
+    assert_eq!(app.screen().count(outline), Ok(0));
+
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![down(143.0, 125.0), TouchAction::Up],
+    )])
+    .unwrap();
+    app.wait_for(outline).unwrap();
 
     app.touch(&[TouchPointer::new(
         1,
@@ -131,6 +144,7 @@ fn interactive_area_touch_updates_the_date_and_dismisses_outside() {
     )])
     .unwrap();
     assert_eq!(app.screen().count("id:chart-tooltip-content"), Ok(0));
+    assert_eq!(app.screen().count(outline), Ok(0));
 }
 
 #[test]

@@ -1284,6 +1284,10 @@ fn area_touch_plot(
 ) -> View {
     let selection_rows = rows.clone();
     let keyboard_rows = rows.clone();
+    let area_rows = rows.clone();
+    let area_edge = computed(move || {
+        LineInterpolation::Natural.samples(area_rows.get().iter().map(|row| row.2[0] + row.2[1]))
+    });
     let touch_keys = KeyCapture::keys(
         ["left", "right", "home", "end"]
             .into_iter()
@@ -1291,14 +1295,18 @@ fn area_touch_plot(
     );
     let anchor = element_ref();
     let measured = stored(None::<Measurement>);
+    let tap_origin = stored(None::<Point<Points>>);
     let request_id = stored(0_u64);
+    let outlined = signal(false);
     let tooltip_size = signal(size(px(0.0), px(0.0)));
     let dismiss = move || {
         request_id.replace(request_id.get().wrapping_add(1));
         measured.replace(None);
+        tap_origin.replace(None);
+        outlined.set(false);
         touched.set(None);
     };
-    let select = move |measurement: Measurement, position: Point<Points>| {
+    let select = move |measurement: Measurement, position: Point<Points>, completed_tap: bool| {
         let width = measurement.frame.size.width.0;
         let height = measurement.frame.size.height.0;
         if width <= 0.0 || height <= 0.0 {
@@ -1306,11 +1314,22 @@ fn area_touch_plot(
         }
         let last_index = selection_rows.get().len().saturating_sub(1);
         let x = (position.x.0 - measurement.page.x.0).clamp(0.0, width);
-        let index = (x / width * last_index as f32).round() as usize;
+        let y = (position.y.0 - measurement.page.y.0).clamp(0.0, height);
+        let column = x / width * last_index as f32;
+        if completed_tap {
+            outlined.set(area_edge.get().is_some_and(|edge| {
+                area_contains_touch(
+                    &edge,
+                    f64::from(column),
+                    (1.0 - f64::from(y / height)) * max_value,
+                )
+            }));
+        }
+        let index = column.round() as usize;
         touched.set(Some(AreaTouchSelection {
             index,
             x: index as f32 / last_index.max(1) as f32 * width,
-            y: (position.y.0 - measurement.page.y.0).clamp(0.0, height),
+            y,
             width,
             height,
         }));
@@ -1352,17 +1371,29 @@ fn area_touch_plot(
             if finger.pointer_type != PointerType::Touch || !finger.changed {
                 return;
             }
+            let position = finger.page;
             match event.phase {
                 TouchPhase::Cancel => return dismiss(),
-                TouchPhase::End => return,
                 TouchPhase::Start => {
                     measured.replace(None);
+                    tap_origin.replace(Some(position));
                 }
-                TouchPhase::Move => {}
+                TouchPhase::Move => {
+                    if tap_origin.get().is_some_and(|origin| {
+                        (position.x.0 - origin.x.0).hypot(position.y.0 - origin.y.0) > 8.0
+                    }) {
+                        tap_origin.replace(None);
+                    }
+                }
+                TouchPhase::End => {
+                    if tap_origin.replace(None).is_none() {
+                        return;
+                    }
+                }
             }
-            let position = finger.page;
+            let completed_tap = event.phase == TouchPhase::End;
             if let Some(measurement) = measured.get() {
-                select(measurement, position);
+                select(measurement, position, completed_tap);
                 return;
             }
             let id = request_id.get().wrapping_add(1);
@@ -1374,7 +1405,7 @@ fn area_touch_plot(
                     && request_id.get() == id
                 {
                     measured.replace(Some(measurement));
-                    select(measurement, position);
+                    select(measurement, position, completed_tap);
                 }
             });
         })
@@ -1395,10 +1426,6 @@ fn area_touch_plot(
             let selection = touched.get()?;
             let rows = rows.get();
             let row = rows.get(selection.index)?;
-            let peak = rows
-                .iter()
-                .map(|row| row.2[0] + row.2[1])
-                .fold(0.0, f64::max);
             let y = move |value| selection.height * (1.0 - (value / max_value) as f32);
             let labels = ["Desktop", "Mobile"];
             let entries = (0..2)
@@ -1415,17 +1442,27 @@ fn area_touch_plot(
                     .inset(px(0.0))
                     .pointer_events(PointerEvents::None)
                     .accessibility_elements_hidden(true)
-                    .child(
-                        view()
-                            .absolute()
-                            .left(px(-3.0))
-                            .right(px(-3.0))
-                            .top(px(y(peak) - 2.0))
-                            .bottom(px(-2.0))
-                            .rounded(px(3.0))
-                            .border(px(2.0))
-                            .border_color(AdaptiveColor::new(rgb(0xd0d0d0), rgb(0x424242))),
-                    )
+                    .child(when(
+                        move || outlined.get(),
+                        move || {
+                            let peak = area_edge
+                                .get()
+                                .and_then(|edge| {
+                                    edge.column("value")?.iter().copied().reduce(f64::max)
+                                })
+                                .unwrap_or_default();
+                            view()
+                                .test_id("chart-touch-focus-outline")
+                                .absolute()
+                                .left(px(-3.0))
+                                .right(px(-3.0))
+                                .top(px(y(peak) - 3.0))
+                                .bottom(px(-1.0))
+                                .rounded(px(3.0))
+                                .border(px(2.0))
+                                .border_color(AdaptiveColor::new(rgb(0xd0d0d0), rgb(0x424242)))
+                        },
+                    ))
                     .children([row.2[0] + row.2[1], row.2[1]].into_iter().enumerate().map(
                         |(index, value)| {
                             view()
@@ -1459,6 +1496,21 @@ fn area_touch_plot(
                     ),
             )
         }))
+}
+
+fn area_contains_touch(samples: &Rows, column: f64, value: f64) -> bool {
+    let (Some(xs), Some(ys)) = (samples.column("x"), samples.column("value")) else {
+        return false;
+    };
+    let right = xs.partition_point(|&x| x < column);
+    let upper = if right == 0 || right == xs.len() {
+        ys[right.min(xs.len() - 1)]
+    } else {
+        let left = right - 1;
+        let fraction = (column - xs[left]) / (xs[right] - xs[left]);
+        ys[left] + (ys[right] - ys[left]) * fraction
+    };
+    value <= upper
 }
 
 fn chart_touch_tooltip_offset(point: f32, tooltip: f32, available: f32) -> Points {
