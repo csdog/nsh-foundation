@@ -5,6 +5,8 @@ use components::{
 };
 use nsh_base::theme;
 use nsh_core::{
+    SvgPaint,
+    canvas::{LineCap, LineJoin},
     element::{ClipboardWrite, set_clipboard},
     prelude::*,
 };
@@ -88,8 +90,8 @@ impl GalleryExample {
                             .items_center()
                             .gap(px(6.0))
                             .text_color(|| theme().muted_foreground)
-                            .child(icon(glyph, false).size(px(14.0)))
-                            .child(text(label).text_xs()),
+                            .child(category_glyph(glyph))
+                            .child(text(label).text_size(px(13.0))),
                     )
                     .child(
                         view()
@@ -98,7 +100,7 @@ impl GalleryExample {
                             .gap(px(8.0))
                             .child(copy_button(title, source.clone()))
                             .child(when(
-                                || window().width.0 >= 640.0,
+                                || window().width.0 >= 768.0,
                                 || view().w(px(1.0)).h(px(16.0)).bg(|| theme().border),
                             ))
                             .child(DialogTrigger::render(
@@ -165,17 +167,47 @@ fn copy_button(title: &'static str, source: SharedString) -> View {
         })
 }
 
+fn category_glyph(path: &'static str) -> CanvasView {
+    canvas(
+        Painter::new()
+            .scale(0.6, 0.6)
+            .stroke_style_from_view(SvgPaint::CurrentColor)
+            .line_width(2.0)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .stroke_svg(path),
+    )
+    .size(px(14.4))
+    .accessibility_elements_hidden(true)
+}
+
 fn category_icon(category: Category) -> (&'static str, &'static str) {
+    // Lucide paths are covered by the icon licenses bundled with the site.
     match category {
-        Category::Area => ("Area Chart", "M2 2v12h12M3 12l4-5 3 2 4-5v8Z"),
-        Category::Bar => ("Bar Chart", "M2 2v12h12M5 10V7m3 3V4m3 6V6"),
-        Category::Line => ("Line Chart", "M2 2v12h12M4 10l3-3 3 2 4-4"),
+        Category::Area => (
+            "Area Chart",
+            "M3 3v16a2 2 0 0 0 2 2h16 M7 11.207a.5.5 0 0 1 .146-.353l2-2a.5.5 0 0 1 .708 0l3.292 3.292a.5.5 0 0 0 .708 0l4.292-4.292a.5.5 0 0 1 .854.353V16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1z",
+        ),
+        Category::Bar => (
+            "Bar Chart",
+            "M3 3v16a2 2 0 0 0 2 2h16 M16 5h2a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z M8 8h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z",
+        ),
+        Category::Line => ("Line Chart", "M3 3v16a2 2 0 0 0 2 2h16 m19 9-5 5-4-4-3 3"),
         Category::Pie => (
             "Pie Chart",
-            "M8 2a6 6 0 1 0 6 6H8V2Zm2 0v4h4a6 6 0 0 0-4-4Z",
+            "M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z M21.21 15.89A10 10 0 1 1 8 2.83",
         ),
-        Category::Radar => ("Radar Chart", "M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5Z"),
-        Category::Radial => ("Radial Chart", "M8 2a6 6 0 1 1-6 6m6-3a3 3 0 1 1-3 3"),
-        Category::Tooltip => ("Tooltip", "m2.5 2.5 11 4.5-5 1.5-1.5 5Z"),
+        Category::Radar => (
+            "Radar Chart",
+            "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16",
+        ),
+        Category::Radial => (
+            "Radial Chart",
+            "M19.07 4.93A10 10 0 0 0 6.99 3.34 M4 6h.01 M2.29 9.62a10 10 0 1 0 19.02-1.27 M16.24 7.76a6 6 0 1 0-8.01 8.91 M12 18h.01 M17.99 11.66a6 6 0 0 1-2.22 5.01 M14 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0 m13.41 10.59 5.66-5.66",
+        ),
+        Category::Tooltip => (
+            "Tooltip",
+            "M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z",
+        ),
     }
 }

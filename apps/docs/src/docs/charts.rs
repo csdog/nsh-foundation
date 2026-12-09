@@ -1,5 +1,5 @@
 use components::{
-    button::{Button, ButtonSize, ButtonVariant},
+    button::{Button, ButtonSize, ButtonVariant, button},
     card::{Card, CardContent},
     chart::{
         ChartConfig, ChartContainer, ChartIndicator, ChartKind, ChartLegendContent,
@@ -182,13 +182,18 @@ fn chart_hero_button(label: &'static str, variant: ButtonVariant) -> Button {
             style
                 .h(px(36.0))
                 .px(px(12.0))
-                .font_family("Foundation Preview 11")
+                .font_family(CHART_FONT)
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
         })
 }
 
 fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 'static) -> View {
+    const ANNOUNCEMENT: &str = "Trace, Code Block and AI Elements";
+    const DESCRIPTION: &str =
+        "A collection of ready-to-use chart components built with Native Shell.";
+    const EXAMPLES: &str =
+        "From basic charts to rich data displays, copy and paste into your apps.";
     let compact = || window().width.0 < 768.0;
     view()
         .test_id("charts-hero")
@@ -197,8 +202,30 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
         .pb(move || px(if compact() { 32.0 } else { 80.0 }))
         .gap(move || px(if compact() { 8.0 } else { 16.0 }))
         .child(
-            chart_hero_button("Trace, Code Block and AI Elements →", ButtonVariant::Secondary)
-                .style_with(|style| style.h(px(22.0)).px(px(8.0)).text_xs())
+            button()
+                .accessibility_label(ANNOUNCEMENT)
+                .variant(ButtonVariant::Secondary)
+                .radius(999.0)
+                .child(text(ANNOUNCEMENT).text_xs().font_weight(FontWeight::MEDIUM))
+                .icon_end(
+                    canvas(
+                        Painter::new()
+                            .stroke_style_from_view(SvgPaint::CurrentColor)
+                            .line_width(1.0)
+                            .line_cap(LineCap::Round)
+                            .line_join(LineJoin::Round)
+                            .stroke_svg("M2.5 6h7M6 2.5 9.5 6 6 9.5"),
+                    )
+                    .size(px(12.0)),
+                )
+                .style_with(|style| {
+                    style
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .gap(px(4.0))
+                        .border(px(0.0))
+                        .font_family(CHART_FONT)
+                })
                 .on_press(trace)
                 .role(AccessibilityRole::Link),
         )
@@ -211,7 +238,7 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
                 }
             })
             .role(AccessibilityRole::Header)
-            .font_family("Foundation Preview 11")
+            .font_family(CHART_FONT)
             .font_weight(FontWeight::SEMIBOLD)
             .text_center()
             .text_size(move || px(if compact() { 30.0 } else { 48.0 }))
@@ -219,14 +246,17 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
             .letter_spacing(move || px(if compact() { -0.75 } else { -2.4 })),
         )
         .child(
-            text("A collection of ready-to-use chart components built with Native Shell. From basic charts to rich data displays, copy and paste into your apps.")
-                .w_full()
-                .max_w(move || px(if compact() { 326.0 } else { 896.0 }))
-                .min_h(move || px(if compact() { 96.0 } else { 56.0 }))
-                .font_family("Foundation Preview 11")
-                .text_center()
-                .text_size(move || px(if compact() { 16.0 } else { 18.0 }))
-                .line_height(move || px(if compact() { 24.0 } else { 28.0 })),
+            text(move || {
+                let separation = if compact() { " " } else { "\n" };
+                format!("{DESCRIPTION}{separation}{EXAMPLES}")
+            })
+            .w_full()
+            .max_w(move || px(if compact() { 312.0 } else { 896.0 }))
+            .min_h(move || px(if compact() { 96.0 } else { 56.0 }))
+            .font_family(CHART_FONT)
+            .text_center()
+            .text_size(move || px(if compact() { 16.0 } else { 18.0 }))
+            .line_height(move || px(if compact() { 24.0 } else { 28.0 })),
         )
         .child(
             view()
@@ -235,14 +265,15 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
                 .items_center()
                 .gap_2()
                 .child(
-                    chart_hero_button("Browse Charts", ButtonVariant::Default)
-                        .on_press(move || {
+                    chart_hero_button("Browse Charts", ButtonVariant::Default).on_press(
+                        move || {
                             categories.reveal(
                                 RevealOptions::default()
                                     .vertical(ScrollAlignment::Start)
                                     .animated(!reduce_motion()),
                             );
-                        }),
+                        },
+                    ),
                 )
                 .child(
                     chart_hero_button("Documentation", ButtonVariant::Secondary)
@@ -257,7 +288,14 @@ fn category_link(
     navigate: impl Fn(Category) + 'static,
     option: Category,
 ) -> View {
-    Button::new(option.label())
+    button()
+        .accessibility_label(option.label())
+        .child(
+            text(option.label())
+                .text_base()
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_nowrap(),
+        )
         .size(ButtonSize::Small)
         .variant(ButtonVariant::Ghost)
         .on_press(move || navigate(option))
@@ -271,10 +309,8 @@ fn category_link(
                 .h(px(28.0))
                 .px(px(16.0))
                 .flex_shrink_0()
-                .font_family("Foundation Preview 11")
-                .text_base()
-                .font_weight(FontWeight::MEDIUM)
-                .whitespace_nowrap()
+                .border(px(0.0))
+                .font_family(CHART_FONT)
                 .text_color(if category() == option {
                     theme().foreground
                 } else {
