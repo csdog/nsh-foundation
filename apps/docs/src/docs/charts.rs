@@ -35,9 +35,12 @@ mod detail;
 pub(super) const CHARTS_PATH: &str = "/charts/area";
 
 const WIDE_CHART_BREAKPOINT: f32 = 1280.0;
+const TABLET_CHART_BREAKPOINT: f32 = 768.0;
+const THREE_COLUMN_CHART_BREAKPOINT: f32 = 1024.0;
 const WIDE_CHART_MAX_WIDTH: f32 = 1416.0;
 const WIDE_CHART_PADDING: f32 = 40.0;
 const WIDE_CHART_GAP: f32 = 40.0;
+const TABLET_CHART_GAP: f32 = 24.0;
 const WIDE_CHART_ROW: f32 = 504.0;
 const CHART_HEADING_SPACE: f32 = 44.0;
 const CHART_TOOLBAR_SPACE: f32 = 34.0;
@@ -48,14 +51,18 @@ fn wide_chart_grid() -> bool {
     window().width.0 >= WIDE_CHART_BREAKPOINT
 }
 
+fn tablet_chart_grid() -> bool {
+    (TABLET_CHART_BREAKPOINT..WIDE_CHART_BREAKPOINT).contains(&window().width.0)
+}
+
 fn chart_column_width() -> Points {
     let width = window().width.0.min(1440.0);
     if wide_chart_grid() {
         px((width.min(WIDE_CHART_MAX_WIDTH) - (WIDE_CHART_PADDING + WIDE_CHART_GAP) * 2.0) / 3.0)
-    } else if width >= 1100.0 {
-        px((width - 104.0 - 76.0) / 3.0)
-    } else if width >= 768.0 {
-        px((width - 104.0 - 38.0) / 2.0)
+    } else if width >= THREE_COLUMN_CHART_BREAKPOINT {
+        px((width - (WIDE_CHART_PADDING + TABLET_CHART_GAP) * 2.0) / 3.0)
+    } else if width >= TABLET_CHART_BREAKPOINT {
+        px((width - TABLET_CHART_GAP * 3.0) / 2.0)
     } else {
         px((width - 48.0).max(0.0))
     }
@@ -205,9 +212,11 @@ pub(super) fn page(
                         .px(px(24.0))
                         .pb(px(12.0))
                         .gap(px(16.0))
+                        // Tablet wrappers start ten points below the reference toolbar top.
+                        .style_when(tablet_chart_grid, |style| style.pb(px(14.0)))
                         .style_when(
-                            || window().width.0 >= 768.0,
-                            |style| style.px(px(52.0)).pb(px(24.0)),
+                            || window().width.0 >= THREE_COLUMN_CHART_BREAKPOINT,
+                            |style| style.px(px(WIDE_CHART_PADDING)),
                         )
                         .style_when(wide_chart_grid, |style| {
                             style
@@ -269,13 +278,7 @@ fn charts_footer() -> View {
         .web_element(WebElement::Footer)
         .test_id("charts-footer")
         .w_full()
-        .min_h(move || {
-            px(if window().width.0 >= 1024.0 {
-                96.0
-            } else {
-                56.0
-            })
-        })
+        .min_h(|| px(if wide_chart_grid() { 96.0 } else { 56.0 }))
         .px(px(20.0))
         .py(px(4.0))
         .justify_center()
@@ -318,13 +321,30 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
         "A collection of ready-to-use chart components built with Native Shell.";
     const EXAMPLES: &str =
         "From basic charts to rich data displays, copy and paste into your apps.";
-    let compact = || window().width.0 < 768.0;
+    let compact = || window().width.0 < TABLET_CHART_BREAKPOINT;
+    let small_tablet = || window().width.0 < THREE_COLUMN_CHART_BREAKPOINT;
     view()
         .test_id("charts-hero")
         .items_center()
-        .pt(move || px(if compact() { 30.0 } else { 86.0 }))
-        .pb(move || px(if compact() { 32.0 } else { 80.0 }))
-        .gap(move || px(if compact() { 8.0 } else { 16.0 }))
+        .pt(move || {
+            px(if compact() {
+                30.0
+            } else if small_tablet() {
+                62.0
+            } else {
+                86.0
+            })
+        })
+        .pb(move || {
+            px(if compact() {
+                32.0
+            } else if small_tablet() {
+                64.0
+            } else {
+                80.0
+            })
+        })
+        .gap(|| px(if wide_chart_grid() { 16.0 } else { 8.0 }))
         .child(
             button()
                 .accessibility_label(ANNOUNCEMENT)
@@ -365,9 +385,17 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
             .font_family(CHART_FONT)
             .font_weight(FontWeight::SEMIBOLD)
             .text_center()
-            .text_size(move || px(if compact() { 30.0 } else { 48.0 }))
-            .line_height(move || px(if compact() { 36.0 } else { 52.8 }))
-            .letter_spacing(move || px(if compact() { -0.75 } else { -2.4 })),
+            .text_size(|| px(if wide_chart_grid() { 48.0 } else { 30.0 }))
+            .line_height(move || {
+                px(if wide_chart_grid() {
+                    52.8
+                } else if small_tablet() {
+                    36.0
+                } else {
+                    33.0
+                })
+            })
+            .letter_spacing(|| px(if wide_chart_grid() { -2.4 } else { -0.75 })),
         )
         .child(
             text(move || {
@@ -563,7 +591,7 @@ fn examples(category: Category) -> View {
         .gap(px(17.0))
         .child(featured.map(|chart| {
             view()
-                .min_h(px(527.0))
+                .min_h(|| px(if tablet_chart_grid() { 511.0 } else { 527.0 }))
                 .child(chart.surface(category).mb(px(-CHART_TOOLBAR_SPACE)))
         }))
         .child(
@@ -571,6 +599,7 @@ fn examples(category: Category) -> View {
                 .flex_row()
                 .flex_wrap()
                 .gap(px(38.0))
+                .style_when(tablet_chart_grid, |style| style.gap(px(TABLET_CHART_GAP)))
                 .style_when(wide_chart_grid, |style| {
                     style.gap(px(WIDE_CHART_GAP)).mt(px(-CHART_HEADING_SPACE))
                 })
@@ -578,7 +607,13 @@ fn examples(category: Category) -> View {
                     view()
                         .w(chart_column_width)
                         .min_w(px(0.0))
-                        .min_h(px(506.0))
+                        .min_h(|| {
+                            px(if tablet_chart_grid() {
+                                WIDE_CHART_ROW
+                            } else {
+                                506.0
+                            })
+                        })
                         .style_when(wide_chart_grid, |style| {
                             style.min_h(px(WIDE_CHART_ROW)).pt(px(CHART_HEADING_SPACE))
                         })
