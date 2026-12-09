@@ -19,11 +19,29 @@ type Compare<T> = fn(&T, &T) -> Ordering;
 pub struct DataTableColumn<T> {
     label: &'static str,
     width: f32,
-    flexible: bool,
+    growth: ColumnGrowth,
     end_aligned: bool,
     hideable: bool,
     cell: Cell<T>,
     compare: Option<Compare<T>>,
+}
+
+#[derive(Clone, Copy)]
+enum ColumnGrowth {
+    Fixed,
+    Equal,
+    Proportional,
+}
+
+impl ColumnGrowth {
+    fn layout<E: Element>(self, cell: E, width: f32) -> E {
+        let cell = cell.min_w(px(width));
+        match self {
+            Self::Fixed => cell.w(px(width)).flex_shrink_0(),
+            Self::Equal => cell.flex_1(),
+            Self::Proportional => cell.w(px(width)).flex_shrink_0().flex_grow(width),
+        }
+    }
 }
 
 impl<T> DataTableColumn<T> {
@@ -35,7 +53,7 @@ impl<T> DataTableColumn<T> {
         Self {
             label,
             width,
-            flexible: false,
+            growth: ColumnGrowth::Fixed,
             end_aligned: false,
             hideable: true,
             cell: Box::new(move |row| cell(row).into_element()),
@@ -45,7 +63,13 @@ impl<T> DataTableColumn<T> {
 
     /// Takes an equal share of any space beyond the columns' minimum widths.
     pub fn flexible(mut self) -> Self {
-        self.flexible = true;
+        self.growth = ColumnGrowth::Equal;
+        self
+    }
+
+    /// Grows in proportion to its minimum width when the table has spare space.
+    pub fn grow_proportionally(mut self) -> Self {
+        self.growth = ColumnGrowth::Proportional;
         self
     }
 
@@ -65,11 +89,8 @@ impl<T> DataTableColumn<T> {
     }
 
     fn layout<E: Element>(&self, cell: E) -> E {
-        cell.min_w(px(self.width))
-            .when(self.flexible, |cell| cell.flex_1())
-            .when(!self.flexible, |cell| {
-                cell.w(px(self.width)).flex_shrink_0()
-            })
+        self.growth
+            .layout(cell, self.width)
             .when(self.end_aligned, |cell| cell.items_end())
             .when(!self.end_aligned, |cell| cell.items_start())
     }
@@ -115,6 +136,7 @@ pub struct DataTable<T> {
     filter: Option<(&'static str, fn(&T) -> &str)>,
     page_size: usize,
     row_height: f32,
+    selection_column: Option<(usize, f32)>,
     direction: LayoutDirection,
     labels: DataTableLabels,
     columns_trigger: Option<AnyElement>,
@@ -181,6 +203,7 @@ impl<T> DataTable<T> {
             filter: None,
             page_size: 10,
             row_height: 44.0,
+            selection_column: None,
             direction: LayoutDirection::Ltr,
             labels: DataTableLabels::default(),
             columns_trigger: None,
@@ -200,6 +223,13 @@ impl<T> DataTable<T> {
 
     pub fn row_height(mut self, height: f32) -> Self {
         self.row_height = height.max(0.0);
+        self
+    }
+
+    /// Places the selection column after the given number of data columns.
+    /// The selection column shares spare space with proportional columns.
+    pub fn selection_column(mut self, after: usize, minimum_width: f32) -> Self {
+        self.selection_column = Some((after.min(self.columns.len()), minimum_width.max(0.0)));
         self
     }
 
@@ -237,6 +267,7 @@ impl<T: 'static> DataTable<T> {
             filter,
             page_size,
             row_height,
+            selection_column,
             direction,
             labels,
             columns_trigger,
@@ -244,6 +275,15 @@ impl<T: 'static> DataTable<T> {
         } = self;
         let rows = Rc::new(rows);
         let columns = Rc::new(columns);
+        let (selection_index, selection_width) = selection_column.unwrap_or((0, 40.0));
+        let selection_growth = if selection_column.is_some() {
+            ColumnGrowth::Proportional
+        } else {
+            ColumnGrowth::Fixed
+        };
+        let mut column_order: Vec<_> = (0..columns.len()).map(Some).collect();
+        column_order.insert(selection_index, None);
+        let column_order = Rc::new(column_order);
         let hidden = signal(BTreeSet::<usize>::new());
         let selected = signal(BTreeSet::<usize>::new());
         let query = signal(String::new());
@@ -280,41 +320,44 @@ impl<T: 'static> DataTable<T> {
                     .collect::<Vec<_>>()
             })
         });
-        let select_page = Checkbox::new(labels.select_all)
-            .icon_only()
-            .disabled(move || visible_rows.with(Vec::is_empty))
-            .checked(move || {
-                visible_rows.with(|rows| {
-                    let count = selected
-                        .with(|selected| rows.iter().filter(|row| selected.contains(row)).count());
-                    match count {
-                        0 => CheckboxState::False,
-                        n if n == rows.len() => CheckboxState::True,
-                        _ => CheckboxState::Mixed,
-                    }
+        let mut select_page = Some(
+            Checkbox::new(labels.select_all)
+                .icon_only()
+                .disabled(move || visible_rows.with(Vec::is_empty))
+                .checked(move || {
+                    visible_rows.with(|rows| {
+                        let count = selected.with(|selected| {
+                            rows.iter().filter(|row| selected.contains(row)).count()
+                        });
+                        match count {
+                            0 => CheckboxState::False,
+                            n if n == rows.len() => CheckboxState::True,
+                            _ => CheckboxState::Mixed,
+                        }
+                    })
                 })
-            })
-            .on_change(move |checked| {
-                selected.update(|selected| {
-                    for id in visible_rows.get() {
-                        set_membership(selected, id, checked);
-                    }
-                })
-            });
+                .on_change(move |checked| {
+                    selected.update(|selected| {
+                        for id in visible_rows.get() {
+                            set_membership(selected, id, checked);
+                        }
+                    })
+                }),
+        );
         let header = table_row()
             .direction(direction)
             .items_center()
             .min_h(px(40.0))
             .border_b(px(1.0))
             .border_color(move || theme().border)
-            .child(
-                table_head()
-                    .w_10()
-                    .flex_shrink_0()
-                    .items_center()
-                    .child(select_page),
-            )
-            .children(columns.iter().enumerate().map(|(index, column)| {
+            .children(column_order.iter().map(|&index| {
+                let Some(index) = index else {
+                    return selection_growth.layout(
+                        table_head().items_center().child(select_page.take()),
+                        selection_width,
+                    );
+                };
+                let column = &columns[index];
                 let label = column.label;
                 let sort_button = || {
                     Button::new(label)
@@ -348,12 +391,16 @@ impl<T: 'static> DataTable<T> {
                         })
                 };
                 let content = if column.compare.is_some() {
-                    sort_button().into_element()
+                    Some(sort_button().into_element())
+                } else if column.label.is_empty() {
+                    None
                 } else {
-                    text(label)
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .into_element()
+                    Some(
+                        text(label)
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .into_element(),
+                    )
                 };
                 column
                     .layout(table_head().px_2().child(content))
@@ -366,6 +413,7 @@ impl<T: 'static> DataTable<T> {
         let body = table_body()
             .child(each(move || visible_rows.get(), |id| *id, {
                 let columns = columns.clone();
+                let column_order = column_order.clone();
                 move |id, index| {
                     let id = id.get_untracked();
                     let checked = move || selected.with(|selected| selected.contains(&id));
@@ -386,23 +434,28 @@ impl<T: 'static> DataTable<T> {
                             selected: checked(),
                             ..Default::default()
                         })
-                        .child(
-                            table_cell().w_10().flex_shrink_0().items_center().child(
-                                Checkbox::new(labels.select_row)
-                                    .icon_only()
-                                    .checked(move || {
-                                        if checked() {
-                                            CheckboxState::True
-                                        } else {
-                                            CheckboxState::False
-                                        }
-                                    })
-                                    .on_change(move |checked| {
-                                        selected.update(|set| set_membership(set, id, checked))
-                                    }),
-                            ),
-                        )
-                        .children(columns.iter().enumerate().map(|(index, column)| {
+                        .children(column_order.iter().map(|&index| {
+                            let Some(index) = index else {
+                                return selection_growth.layout(
+                                    table_cell().items_center().child(
+                                        Checkbox::new(labels.select_row)
+                                            .icon_only()
+                                            .checked(move || {
+                                                if checked() {
+                                                    CheckboxState::True
+                                                } else {
+                                                    CheckboxState::False
+                                                }
+                                            })
+                                            .on_change(move |checked| {
+                                                selected
+                                                    .update(|set| set_membership(set, id, checked))
+                                            }),
+                                    ),
+                                    selection_width,
+                                );
+                            };
+                            let column = &columns[index];
                             column
                                 .layout(table_cell().px_2().child((column.cell)(&rows[id])))
                                 .style_when(
@@ -428,12 +481,13 @@ impl<T: 'static> DataTable<T> {
             let columns = columns.clone();
             move || {
                 let minimum = hidden.with(|hidden| {
-                    40.0 + columns
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| !hidden.contains(i))
-                        .map(|(_, column)| column.width)
-                        .sum::<f32>()
+                    selection_width
+                        + columns
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| !hidden.contains(i))
+                            .map(|(_, column)| column.width)
+                            .sum::<f32>()
                 });
                 px(width.get().max(minimum))
             }

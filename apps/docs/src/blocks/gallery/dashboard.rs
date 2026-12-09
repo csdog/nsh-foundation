@@ -1017,27 +1017,40 @@ fn document_table(state: Dashboard) -> DataTable<Value> {
         "Dashboard documents",
         rows,
         vec![
-            DataTableColumn::new("Header", 152.0, |row: &Value| {
-                text(field(row, "header").to_owned()).text_sm().truncate()
+            DataTableColumn::new("", 44.0, |_: &Value| view()).always_visible(),
+            DataTableColumn::new("Header", 303.58, |row: &Value| {
+                text(field(row, "header").to_owned())
+                    .font_family(GEIST)
+                    .text_sm()
+                    .truncate()
             })
-            .flexible()
+            .grow_proportionally()
             .always_visible()
             .sortable(compare_titles),
-            DataTableColumn::new("Section Type", 135.0, |row: &Value| table_tag(row, "type")),
-            DataTableColumn::new("Status", 124.0, |row: &Value| table_tag(row, "status")),
-            DataTableColumn::new("Target", 65.0, |row: &Value| {
+            DataTableColumn::new("Section Type", 144.0, |row: &Value| table_tag(row, "type"))
+                .grow_proportionally(),
+            DataTableColumn::new("Status", 104.61, |row: &Value| table_tag(row, "status"))
+                .grow_proportionally(),
+            DataTableColumn::new("Target", 80.0, |row: &Value| {
                 text(field(row, "target").to_owned()).text_sm()
             })
+            .grow_proportionally()
             .align_end(),
-            DataTableColumn::new("Limit", 65.0, |row: &Value| {
+            DataTableColumn::new("Limit", 80.0, |row: &Value| {
                 text(field(row, "limit").to_owned()).text_sm()
             })
+            .grow_proportionally()
             .align_end(),
-            DataTableColumn::new("Reviewer", 156.0, |row: &Value| {
+            DataTableColumn::new("Reviewer", 168.0, |row: &Value| {
                 text(field(row, "reviewer").to_owned()).text_sm().truncate()
-            }),
+            })
+            .grow_proportionally(),
+            DataTableColumn::new("", 48.0, |_: &Value| view())
+                .grow_proportionally()
+                .always_visible(),
         ],
     )
+    .selection_column(1, 24.0)
     .row_height(53.0)
 }
 fn field<'a>(row: &'a Value, key: &str) -> &'a str {
