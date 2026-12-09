@@ -3532,18 +3532,19 @@ fn sample_waveform(width: f32, time: f32, scrolling: bool, offset: f32) -> Paint
         (count / 2).max(1) as f32
     };
     let wave = |index: usize| {
-        let index = index as f32;
-        let position = (index - half) / half;
+        // The scrolling display places the newest sample at the right edge.
+        let sample = if scrolling { count - 1 - index } else { index } as f32;
+        let position = (sample - half) / half;
         let (x, wave) = if scrolling {
             (
-                width - (index + 1.0) * STEP,
-                (time * 1.5 + index * 0.15).sin() * 0.25
-                    + (time * 0.8 - index * 0.1).sin() * 0.2
-                    + (time * 2.0 + index * 0.05).cos() * 0.15,
+                width - (index as f32 + 1.0) * STEP,
+                (time * 1.5 + sample * 0.15).sin() * 0.25
+                    + (time * 0.8 - sample * 0.1).sin() * 0.2
+                    + (time * 2.0 + sample * 0.05).cos() * 0.15,
             )
         } else {
             (
-                index * STEP,
+                sample * STEP,
                 (time * 1.5 + position * 3.0).sin() * 0.25
                     + (time * 0.8 - position * 2.0).sin() * 0.2
                     + (time * 2.0 + position).cos() * 0.15,
@@ -3636,7 +3637,8 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
     let right_to_left = style.direction == super::LayoutDirection::Rtl;
     let toggle = |off, on, active: Signal<bool>, highlight: bool| {
         let label = move || if active.get() { on } else { off };
-        button()
+        let filled = move || highlight && active.get();
+        let control = button()
             .accessibility_label(label)
             .variant(ButtonVariant::Outline)
             .size(ButtonSize::Small)
@@ -3645,7 +3647,7 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(button_font)
                     .line_height(button_line)
-                    .translate_y(px(-scale))
+                    .translate_y(px(-0.75 * scale))
                     .whitespace_nowrap(),
             )
             .style_with(move |button| {
@@ -3653,28 +3655,39 @@ pub(super) fn waveform(style: &ShowcaseStyle<'_>) -> View {
                     .h(button_height)
                     .rounded(button_radius)
                     .px(px(10.0 * scale))
-                    .bg(move || {
-                        if highlight && active.get() {
-                            primary
-                        } else {
-                            outline_fill
-                        }
-                    })
-                    .text_color(move || {
-                        if highlight && active.get() {
-                            primary_text
-                        } else {
-                            foreground
-                        }
-                    })
+                    .text_color(move || if filled() { primary_text } else { foreground })
                     .border_color(move || {
-                        if highlight && active.get() {
+                        if filled() {
                             AdaptiveColor::TRANSPARENT.light
                         } else {
                             input_border
                         }
                     })
+            });
+        if highlight {
+            inset_button_fill(
+                control,
+                move || {
+                    if filled() {
+                        primary.into()
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    }
+                },
+                button_radius,
+            )
+            .style_with(move |button| {
+                button.bg(move || {
+                    if filled() {
+                        AdaptiveColor::TRANSPARENT.light
+                    } else {
+                        outline_fill
+                    }
+                })
             })
+        } else {
+            control.style_with(move |button| button.bg(outline_fill))
+        }
     };
     frame(style, "create-live-waveform-card", 255.0)
         .child(

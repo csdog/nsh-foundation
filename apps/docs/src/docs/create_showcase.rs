@@ -223,7 +223,11 @@ impl ShowcaseStyle<'_> {
     }
 }
 
-fn inset_button_fill(button: Button, fill: Hsla, radius: Points) -> Button {
+fn inset_button_fill(
+    button: Button,
+    fill: impl IntoReactive<AdaptiveColor>,
+    radius: Points,
+) -> Button {
     // Absolute children are positioned inside the button's transparent 1px border.
     button
         .style_with(|button| button.bg(AdaptiveColor::TRANSPARENT))
