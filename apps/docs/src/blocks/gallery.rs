@@ -3,7 +3,11 @@ mod dashboard;
 mod settings_dialog;
 mod sidebar;
 
-use components::button::{Button, ButtonSize, ButtonVariant, button as empty_button};
+use crate::docs::{DocsPage, charts, component_search};
+use components::{
+    button::{Button, ButtonSize, ButtonVariant, button as empty_button},
+    command::CommandDialog,
+};
 
 use nsh_core::{
     AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint,
@@ -194,11 +198,8 @@ impl StandalonePreview {
 
 pub(crate) fn page(
     category: impl Fn() -> Category + Copy + 'static,
-    select: impl Fn(Category) + Copy + 'static,
-    open_relay: impl Fn() + Copy + 'static,
-    open_docs: impl Fn() + Copy + 'static,
+    navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + Copy + 'static,
-    open_create: impl Fn() + Copy + 'static,
 ) -> View {
     let preview = signal(None);
     spawn(async move {
@@ -249,28 +250,21 @@ pub(crate) fn page(
             }
             None => {}
         }
-        gallery(
-            category,
-            select,
-            open_relay,
-            open_docs,
-            toggle_theme,
-            open_create,
-        )
-        .into_element()
+        gallery(category, navigate, toggle_theme).into_element()
     }))
 }
 
 fn gallery(
     category: impl Fn() -> Category + Copy + 'static,
-    select: impl Fn(Category) + Copy + 'static,
-    open_relay: impl Fn() + Copy + 'static,
-    open_docs: impl Fn() + Copy + 'static,
+    navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + Copy + 'static,
-    open_create: impl Fn() + Copy + 'static,
 ) -> View {
     let gallery_scroll = element_ref();
     let categories = element_ref();
+    let search_open = signal(false);
+    let select = move |category| navigate(DocsPage::Blocks(category));
+    let open_docs = move || navigate(DocsPage::Drawer);
+    let open_relay = move || navigate(DocsPage::Relay);
 
     view()
         .test_id("blocks-gallery")
@@ -278,13 +272,7 @@ fn gallery(
         .min_h(px(0.0))
         .bg(background())
         .text_color(foreground())
-        .child(header(
-            select,
-            open_relay,
-            open_docs,
-            toggle_theme,
-            open_create,
-        ))
+        .child(header(navigate, toggle_theme, search_open))
         .child(
             scroll()
                 .element_ref(&gallery_scroll)
@@ -395,16 +383,21 @@ fn gallery(
                         ),
                 ),
         )
+        .child(
+            CommandDialog::new(search_open, move || component_search(navigate)).shortcut("mod+k"),
+        )
 }
 
 fn header(
-    select: impl Fn(Category) + Copy + 'static,
-    open_relay: impl Fn() + Copy + 'static,
-    open_docs: impl Fn() + Copy + 'static,
+    navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + Copy + 'static,
-    open_create: impl Fn() + Copy + 'static,
+    search_open: Signal<bool>,
 ) -> View {
     let menu = signal(false);
+    let open_docs = move || navigate(DocsPage::Drawer);
+    let open_relay = move || navigate(DocsPage::Relay);
+    let open_create = move || navigate(DocsPage::Create);
+    let open_blocks = move || navigate(DocsPage::Blocks(Category::Featured));
 
     view()
         .flex_shrink_0()
@@ -444,36 +437,28 @@ fn header(
                             .child(button("Home", ButtonVariant::Ghost).on_press(open_docs))
                             .child(button("Docs", ButtonVariant::Ghost).on_press(open_docs))
                             .child(button("Components", ButtonVariant::Ghost).on_press(open_docs))
-                            .child(
-                                button("Blocks", ButtonVariant::Ghost)
-                                    .on_press(move || select(Category::Featured)),
-                            )
+                            .child(button("Blocks", ButtonVariant::Ghost).on_press(open_blocks))
+                            .child(when(
+                                || window().width.0 >= 940.0,
+                                move || {
+                                    button("Charts", ButtonVariant::Ghost).on_press(move || {
+                                        navigate(DocsPage::Charts(charts::Category::Area));
+                                    })
+                                },
+                            ))
                             .child(button("Relay", ButtonVariant::Ghost).on_press(open_relay))
+                            .child(when(
+                                || window().width.0 >= 940.0,
+                                move || {
+                                    button("Typeset", ButtonVariant::Ghost).on_press(move || {
+                                        navigate(DocsPage::Typeset);
+                                    })
+                                },
+                            ))
                             .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
                     },
                 ))
-                .child(when(narrow, move || {
-                    mobile_header_actions(toggle_theme, open_create)
-                }))
-                .child(when(
-                    || !narrow(),
-                    move || {
-                        view()
-                            .flex_row()
-                            .gap_1()
-                            .items_center()
-                            .child(
-                                button("GitHub", ButtonVariant::Ghost)
-                                    .href("https://github.com/csdog/nsh-foundation"),
-                            )
-                            .child(
-                                button("◐", ButtonVariant::Ghost)
-                                    .accessibility_label("Theme")
-                                    .on_press(toggle_theme),
-                            )
-                            .child(button("+ New", ButtonVariant::Default).on_press(open_create))
-                    },
-                )),
+                .child(header_actions(toggle_theme, open_create, search_open)),
         )
         .child(when(
             move || narrow() && menu.get(),
@@ -486,23 +471,61 @@ fn header(
                     .child(button("Components", ButtonVariant::Ghost).on_press(open_docs))
                     .child(button("Blocks", ButtonVariant::Ghost).on_press(move || {
                         menu.set(false);
-                        select(Category::Featured);
+                        open_blocks();
                     }))
+                    .child(
+                        button("Search components", ButtonVariant::Ghost).on_press(move || {
+                            menu.set(false);
+                            search_open.set(true);
+                        }),
+                    )
                     .child(button("Relay chat demo", ButtonVariant::Ghost).on_press(open_relay))
                     .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
             },
         ))
 }
 
-fn mobile_header_actions(
+fn header_actions(
     toggle_theme: impl Fn() + 'static,
     open_create: impl Fn() + 'static,
+    search_open: Signal<bool>,
 ) -> View {
     let divider = || view().w(px(1.0)).h(px(16.0)).bg(border());
     view()
         .flex_row()
         .items_center()
         .gap(|| px(if window().width.0 < 360.0 { 8.0 } else { 12.0 }))
+        .child(when(
+            || window().width.0 >= 1120.0,
+            move || {
+                button("Search components…", ButtonVariant::Secondary)
+                    .accessibility_label("Search components")
+                    .radius(8.0)
+                    .style_with(|style| {
+                        style
+                            .w(px(256.0))
+                            .h(px(32.0))
+                            .px(px(12.0))
+                            .justify_start()
+                            .font_family(GEIST)
+                            .bg(AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x1f1f1f)))
+                    })
+                    .on_press(move || search_open.set(true))
+            },
+        ))
+        .child(when(
+            || !narrow() && window().width.0 < 1120.0,
+            move || {
+                empty_button()
+                    .variant(ButtonVariant::Ghost)
+                    .accessibility_label("Search components")
+                    .icon_start(toolbar_icon(
+                        "M21 21l-4.3-4.3 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+                    ))
+                    .style_with(|style| style.w(px(32.0)).h(px(32.0)).px(px(0.0)))
+                    .on_press(move || search_open.set(true))
+            },
+        ))
         .child(
             empty_button()
                 .accessibility_label("GitHub")
@@ -684,7 +707,7 @@ fn category_bar(
     }
     row = row.child(options);
     row.child(when(
-        move || !narrow() && category() == Category::Featured,
+        || !narrow(),
         move || {
             button("Browse all blocks", ButtonVariant::Secondary).on_press(move || {
                 select(Category::Sidebar);
@@ -718,6 +741,13 @@ fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View
                         AdaptiveColor::new(rgb(0xffffff), rgb(0x2f2f2f))
                     } else {
                         AdaptiveColor::new(rgb(0xf5f5f5), rgb(0x262626))
+                    }
+                })
+                .border_color(move || {
+                    if show_code.get() == code {
+                        AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x444444))
+                    } else {
+                        AdaptiveColor::TRANSPARENT
                     }
                 })
                 .text_color(move || {

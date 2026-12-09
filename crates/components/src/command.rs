@@ -133,7 +133,8 @@ impl Command {
                     handler(id.as_str());
                 }
                 if let Some(open) = dialog_open {
-                    open.set(false);
+                    // Selecting an item can navigate away and dispose the dialog's owner.
+                    open.try_set(false);
                 }
             })
             .on_cancel(move || {

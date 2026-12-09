@@ -6,6 +6,27 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[test]
+fn component_search_can_navigate_out_of_blocks() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, "https://foundation.test/blocks/signup").unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-gallery").unwrap();
+    app.press("role:button[Search components]").unwrap();
+    app.type_text(
+        "role:dialog[Command Palette] >> label:Search components",
+        "switch",
+    )
+    .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for("id:switch-docs-scroll").unwrap();
+    assert_eq!(
+        app.browser().url(),
+        Some("https://foundation.test/docs/components/switch")
+    );
+}
+
+#[test]
 fn project_sidebar_expands_workspaces_and_calendars_independently() {
     let address = "https://foundation.test/blocks/sidebar?preview=sidebar-15";
     let mut config = EngineConfig::new(Root::of::<App>());

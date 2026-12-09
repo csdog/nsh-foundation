@@ -3,7 +3,7 @@ use crate::{
     tsx_examples::{self, TsxExample},
 };
 
-mod charts;
+pub(crate) mod charts;
 mod create;
 mod install;
 mod typeset;
@@ -343,11 +343,8 @@ pub(crate) fn page() -> View {
                         Some(DocsPage::Blocks(category)) => category,
                         _ => BlocksCategory::Featured,
                     },
-                    move |category| navigate(DocsPage::Blocks(category)),
-                    move || navigate(DocsPage::Relay),
-                    move || navigate(DocsPage::Drawer),
+                    navigate,
                     toggle_theme,
-                    move || navigate(DocsPage::Create),
                 )
             },
         ))
@@ -450,7 +447,7 @@ fn docs_layout(
         )
 }
 
-fn component_search(navigate: impl Fn(DocsPage) + 'static) -> Command {
+pub(crate) fn component_search(navigate: impl Fn(DocsPage) + 'static) -> Command {
     let items = COMPONENTS
         .iter()
         .map(|&(_, label, path, _, _)| CommandItem::new(path, label))
