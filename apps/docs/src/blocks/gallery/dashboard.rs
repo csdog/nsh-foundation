@@ -1146,7 +1146,6 @@ fn document_reviewer(state: Dashboard, row: &Value) -> AnyElement {
     let trigger = view()
         .test_id("blocks-dashboard-reviewer")
         .style_with(document_reviewer_style)
-        .focus_visible(document_control_focus)
         .child(
             text(move || value.get().unwrap_or_else(|| ASSIGN.into()))
                 .font_family(GEIST)
@@ -1193,7 +1192,8 @@ fn document_reviewer(state: Dashboard, row: &Value) -> AnyElement {
         .child(
             Select::new(
                 "Reviewer",
-                SelectTrigger::new(SelectValue::new(ASSIGN)).surface(trigger),
+                SelectTrigger::new(SelectValue::new(ASSIGN))
+                    .surface(trigger.focus_visible(document_control_focus)),
                 content,
             )
             .value(value)
@@ -1212,8 +1212,12 @@ fn document_reviewer_style(style: StyleRefinement) -> StyleRefinement {
         .px_3()
         .rounded(px(8.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgba(0xffffff26)))
+        .border_color(document_reviewer_border())
         .bg(AdaptiveColor::new(rgba(0x00000000), rgba(0xffffff0b)))
+}
+
+fn document_reviewer_border() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0xe5e5e5), rgba(0xffffff26))
 }
 
 fn document_control_focus(style: StyleRefinement) -> StyleRefinement {

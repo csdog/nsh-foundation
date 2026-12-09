@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use nsh_core::{AccessibilityValue, element::StyleRefinement, keymap::Keystroke, prelude::*};
 
-use super::{GEIST, foreground, icon, paper};
+use super::{GEIST, document_reviewer_border, foreground, icon, paper};
 
 pub(super) const REVIEWERS: [&str; 2] = ["Eddie Lake", "Jamik Tashpulatov"];
 const ITEM_HEIGHT: f32 = 32.0;
@@ -25,13 +25,16 @@ pub(super) fn picker(
             REVIEWERS.iter().position(|&name| name == value)
         })
     });
-    let close = move || active.set(None);
+    let desktop = is_desktop();
+    let close = move || {
+        active.set(None);
+        anchor.focus();
+    };
     let choose = move |index: usize| {
         let choice = Some(SharedString::from(REVIEWERS[index]));
         value.set(choice.clone());
         save(choice);
         close();
-        anchor.focus();
     };
     let keys = |names: &[&str]| {
         KeyCapture::keys(
@@ -48,6 +51,25 @@ pub(super) fn picker(
                 .role(AccessibilityRole::Combobox)
                 .label("Reviewer")
                 .focusable(true)
+                .focus_visible(move |style| {
+                    let ring = AdaptiveColor::new(rgb(0xa1a1a1), rgb(0x737373));
+                    style
+                        .border_color(move || {
+                            if active.with(Option::is_some) {
+                                document_reviewer_border()
+                            } else {
+                                ring
+                            }
+                        })
+                        .outline(px(3.0))
+                        .outline_color(move || {
+                            if active.with(Option::is_some) {
+                                AdaptiveColor::TRANSPARENT
+                            } else {
+                                ring.opacity(0.5)
+                            }
+                        })
+                })
                 .element_ref(&anchor)
                 .accessibility_controls(move || active.get().map(|_| list))
                 .accessibility_active_descendant(move || active.get().map(|index| options[index]))
@@ -80,6 +102,9 @@ pub(super) fn picker(
                         }
                     } else {
                         active.set(Some(selected.get_untracked().unwrap_or(0)));
+                        if desktop {
+                            anchor.focus();
+                        }
                     }
                 })
                 .on_key_down(move |event: &KeyEvent| {
