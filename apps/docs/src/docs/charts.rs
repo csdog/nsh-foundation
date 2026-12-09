@@ -20,7 +20,7 @@ use nsh_base::{
 use nsh_core::{
     AccessibilityCurrent, AccessibilityState, Checked, RevealOptions, ScrollAlignment, SvgPaint,
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin},
-    element::{RowAccessor, RowText, Rows},
+    element::{RowAccessor, RowText, Rows, StyleRefinement},
     keyboard::KeyCapture,
     keymap::Keystroke,
     prelude::*,
@@ -696,10 +696,19 @@ fn detailed_chart_rows(
                     .placement(axis)
                     .format(axis_labels)
                     .when_some(shape.axis_ticks, |axis, ticks| axis.tick_values(ticks))
-                    .label_class(if shape.horizontal {
-                        "pr-2 text-xs text-muted-foreground"
-                    } else {
-                        "pt-2 text-xs text-muted-foreground"
+                    .label_class(move || {
+                        let class = if shape.horizontal {
+                            "pr-4 text-xs text-muted-foreground"
+                        } else if shape.bar.is_some() {
+                            if window().width.0 >= 768.0 {
+                                "pt-[14px] text-xs text-muted-foreground"
+                            } else {
+                                "pt-3 text-xs text-muted-foreground"
+                            }
+                        } else {
+                            "pt-2 text-xs text-muted-foreground"
+                        };
+                        Some(class.into())
                     }),
             )
         })
@@ -947,7 +956,7 @@ fn area_example(title: &'static str, example: AreaSpec) -> View {
             },
             marks,
         ),
-        legend,
+        legend.map(|config| view().child(ChartLegendContent::new(config))),
     )
 }
 
@@ -1000,7 +1009,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         _ => BarCornerRadii::all(px(match example {
             BarSpec::Active => 8.0,
             BarSpec::Horizontal | BarSpec::Mixed => 5.0,
-            BarSpec::Default => 6.0,
+            BarSpec::Default | BarSpec::Label => 8.0,
             _ => 4.0,
         })),
     };
@@ -1047,10 +1056,11 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             .label(RowText::from_fn(move |index| {
                 format_value(labels[index].2[0]).into()
             }))
-            .label_class("text-xs text-foreground"),
-        BarSpec::Negative => primary
-            .label(RowText::from_fn(move |index| labels[index].1.into()))
-            .label_class("text-xs text-foreground"),
+            .label_class(if example == BarSpec::CustomLabel {
+                "pl-2 text-xs text-foreground"
+            } else {
+                "pb-2 text-xs text-foreground"
+            }),
         BarSpec::Active => primary.inactive_opacity(Some(percentage(0.45))),
         BarSpec::Stacked => primary.stack("visitors"),
         _ => primary,
@@ -1077,7 +1087,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             .iter()
             .enumerate()
             .map(|(index, row)| {
-                PlotText::new(row.1, 0.0, index as f64)
+                PlotText::new(row.0, 0.0, index as f64)
                     .class("pl-2 -translate-y-1/2 text-xs text-background")
             })
             .collect::<Vec<_>>();
@@ -1088,6 +1098,25 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
                 .texts(months)
                 .into_element(),
         );
+    }
+    if negative {
+        let labels = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let value = row.2[0];
+                let below = value < 0.0;
+                PlotText::new(row.0, index as f64, value)
+                    .align(PlotTextAlign::Center)
+                    .class(if below {
+                        "pt-0.5 text-xs"
+                    } else {
+                        "pb-0.5 -translate-y-full text-xs"
+                    })
+                    .style(StyleRefinement::default().text_color(series_color(usize::from(below))))
+            })
+            .collect::<Vec<_>>();
+        marks.push(plot_label().texts(labels).into_element());
     }
     let legend = (example == BarSpec::Stacked).then(|| ChartConfig::new(series.clone()));
     let bounds = match example {
@@ -1160,7 +1189,11 @@ fn bar_card(
         "Showing total visitors for the last 6 months",
         [left, top, right, bottom],
         plot,
-        legend,
+        legend.map(|config| {
+            view()
+                .translate_y(px(-4.0))
+                .child(ChartLegendContent::new(config))
+        }),
     )
 }
 
@@ -1170,7 +1203,7 @@ fn cartesian_card(
     period: &'static str,
     [left, top, right, bottom]: [f32; 4],
     plot: impl IntoElement,
-    legend: Option<ChartConfig>,
+    legend: Option<View>,
 ) -> View {
     Card::new()
         .spacing(0.0)
@@ -1210,12 +1243,8 @@ fn cartesian_card(
                                 .pb(px(bottom))
                                 .child(plot),
                         )
-                        .child(legend.map(|config| {
-                            view()
-                                .absolute()
-                                .w_full()
-                                .bottom(px(0.0))
-                                .child(ChartLegendContent::new(config))
+                        .child(legend.map(|content| {
+                            view().absolute().w_full().bottom(px(0.0)).child(content)
                         })),
                 )
                 .child(
@@ -1793,11 +1822,15 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                 .axis(18)
                                 .plot_options(daily_plot_options(bar_chart))
                                 .tooltip(ChartIndicator::Dot);
-                            if kind == ChartKind::Line {
+                            let plot = if kind == ChartKind::Line {
                                 plot.monotone_line()
                             } else {
                                 plot
-                            }
+                            };
+                            plot.surface().style_when(
+                                move || bar_chart && !desktop(),
+                                |style| style.translate_x(px(-1.0 / 3.0)),
+                            )
                         }),
                 ),
         ))
