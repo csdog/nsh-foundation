@@ -22,12 +22,14 @@ use nsh_core::{
     prelude::*,
 };
 
-use super::{GEIST, background, border, foreground, muted, preview_width};
+use super::{GEIST, background, border, foreground, muted, preview_width, toolbar_icon};
 use crate::examples::toggle_examples::icon;
 
 const TOGGLE: &str = "M3 2.7h10c.8 0 1.3.5 1.3 1.3v8c0 .8-.5 1.3-1.3 1.3H3c-.8 0-1.3-.5-1.3-1.3V4c0-.8.5-1.3 1.3-1.3Zm3 0v10.6";
 const LOGO: &str =
     "M6.2 5 7 3h2l.8 2M4 5h8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z";
+const GALLERY_MARK: &str =
+    "M7 2h10 M5 6h14 M5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z";
 const WAVE: &str = "M1.5 8h2l1.5-4.5L8 13l2.5-10L12 8h2.5";
 const COMMAND: &str = "M5.5 5.5H4a1.5 1.5 0 1 1 1.5-1.5V12a1.5 1.5 0 1 1-1.5-1.5h8a1.5 1.5 0 1 1-1.5 1.5V4A1.5 1.5 0 1 1 12 5.5Z";
 const CHEVRON: &str = "M6.5 4.5 10 8l-3.5 3.5";
@@ -159,6 +161,18 @@ fn badge(path: &'static str) -> View {
         .bg(foreground())
         .text_color(background())
         .child(mark(path))
+}
+
+fn primary_badge(icon: CanvasView) -> View {
+    view()
+        .size(px(32.0))
+        .flex_shrink_0()
+        .rounded(px(8.0))
+        .items_center()
+        .justify_center()
+        .bg(AdaptiveColor::rgb(0x171717, 0x1447e6))
+        .text_color(rgb(0xfafafa))
+        .child(icon.accessibility_elements_hidden(true))
 }
 
 fn identity(name: &'static str, subtitle: &'static str) -> View {
@@ -361,7 +375,14 @@ fn team_menu(state: SidebarPreview, icons_only: bool, compact: bool) -> Dropdown
                 style.h(px(48.0))
             }
         })
-        .child(dynamic(move || badge(TEAMS[state.team.get()].2)));
+        .child(dynamic(move || {
+            let index = state.team.get();
+            primary_badge(if index == 0 {
+                toolbar_icon(GALLERY_MARK)
+            } else {
+                mark(TEAMS[index].2)
+            })
+        }));
     let trigger = if icons_only {
         trigger
     } else {
@@ -701,6 +722,13 @@ pub(super) fn surface(
     });
     let sheet_open = move || compact() && state.compact_open.get();
     let icons_only = move || workspace && !state.desktop_open.get();
+    let header_height = move || {
+        if !compact() && icons_only() {
+            48.0
+        } else {
+            64.0
+        }
+    };
     let desktop_tiles_height = move || {
         let navigation_width = if icons_only() || state.desktop_open.get() {
             layout.navigation_width(icons_only(), false)
@@ -769,13 +797,7 @@ pub(super) fn surface(
                 .child(
                     view()
                         .test_id("blocks-sidebar-header")
-                        .h(move || {
-                            px(if !compact() && icons_only() {
-                                48.0
-                            } else {
-                                64.0
-                            })
-                        })
+                        .h(move || px(header_height()))
                         .flex_shrink_0()
                         .flex_row()
                         .items_center()
@@ -838,7 +860,8 @@ pub(super) fn surface(
                                 px(if compact() {
                                     (width() - 32.0).max(0.0) * 27.0 / 16.0
                                         + if inset { 908.0 } else { 924.0 }
-                                } else if layout.has_search()
+                                } else if workspace
+                                    || layout.has_search()
                                     || matches!(
                                         layout,
                                         Layout::Floating
@@ -847,9 +870,7 @@ pub(super) fn surface(
                                             | Layout::FileTree
                                     )
                                 {
-                                    (height() - 64.0).max(0.0)
-                                } else if icons_only() {
-                                    880.0
+                                    (height() - header_height()).max(0.0)
                                 } else {
                                     864.0
                                 })

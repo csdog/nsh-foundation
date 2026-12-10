@@ -2,12 +2,11 @@ use components::{input::input, switch::switch};
 use nsh_core::{AccessibilityCurrent, keyboard::KeyCapture, keymap::Keystroke, prelude::*};
 
 use super::{
-    CHEVRON, SidebarPreview, TOGGLE, account_menu, background, border, foreground, highlight, mark,
-    nav_button, sidebar_fill, text_line,
+    CHEVRON, COMMAND, SidebarPreview, TOGGLE, account_menu, background, border, foreground,
+    highlight, mark, nav_button, primary_badge, sidebar_fill, text_line,
 };
 use crate::blocks::gallery::{GEIST, muted, toolbar_icon};
 
-const BRAND: &str = "M9 7V6a2 2 0 1 0-2 2h10a2 2 0 1 0-2-2v12a2 2 0 1 0 2-2H7a2 2 0 1 0 2 2V7";
 const FOLDERS: [(&str, &str); 5] = [
     (
         "Inbox",
@@ -167,16 +166,7 @@ fn rail(inbox: Inbox, mobile: bool) -> View {
         .border_r(px(1.0))
         .border_color(border())
         .p_2()
-        .child(
-            view()
-                .size(px(32.0))
-                .rounded(px(8.0))
-                .items_center()
-                .justify_center()
-                .bg(rgb(0x1847e6))
-                .text_color(rgb(0xffffff))
-                .child(toolbar_icon(BRAND)),
-        )
+        .child(primary_badge(mark(COMMAND)))
         .child(
             view()
                 .flex_1()

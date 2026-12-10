@@ -5,7 +5,7 @@ use components::input::input;
 use super::{
     CHEVRON, CHEVRON_DOWN, COMMAND, GEIST, MORE, PLATFORM, PROJECTS, SidebarPreview, TOGGLE,
     account_menu, background, border, foreground, group_label, identity, leaf, mark, muted,
-    nav_button, placeholder_style, sidebar_fill, sublist, text_line, tiles,
+    nav_button, placeholder_style, primary_badge, sidebar_fill, sublist, text_line, tiles,
 };
 use components::dropdown_menu::{
     DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -236,17 +236,7 @@ fn navigation(
                         .gap_2()
                         .flex_row()
                         .items_center()
-                        .child(
-                            view()
-                                .size(px(32.0))
-                                .rounded(px(8.0))
-                                .flex_shrink_0()
-                                .items_center()
-                                .justify_center()
-                                .bg(AdaptiveColor::new(rgb(0x171717), rgb(0x1447e6)))
-                                .text_color(rgb(0xfafafa))
-                                .child(mark(COMMAND)),
-                        )
+                        .child(primary_badge(mark(COMMAND)))
                         .child(identity("Acme Inc", "Enterprise")),
                 ),
         )

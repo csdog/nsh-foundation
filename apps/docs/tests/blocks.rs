@@ -339,6 +339,32 @@ fn project_sidebar_expands_workspaces_and_calendars_independently() {
 }
 
 #[test]
+fn workspace_sidebar_content_fills_the_viewport_above_the_bottom_inset() {
+    let address = "https://foundation.test/blocks/sidebar?preview=sidebar-07";
+    for viewport_height in [900.0, 1000.0] {
+        let mut config = EngineConfig::new(Root::of::<App>());
+        config.viewport = Size::new(px(1440.0), px(viewport_height));
+        let mut app = Headless::start_at_page(config, address).unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:blocks-sidebar-content").unwrap();
+
+        let content_height = |app: &Headless| {
+            app.screen()
+                .layout_nodes()
+                .iter()
+                .find(|node| node.test_id.as_deref() == Some("blocks-sidebar-content"))
+                .unwrap()
+                .bounds
+                .size
+                .height
+        };
+        assert_eq!(content_height(&app), px(viewport_height - 64.0));
+        app.press("role:button[Toggle sidebar]").unwrap();
+        assert_eq!(content_height(&app), px(viewport_height - 48.0));
+    }
+}
+
+#[test]
 fn inbox_sidebar_filters_samples_and_folders_without_navigating() {
     let address = "https://foundation.test/blocks/sidebar?preview=sidebar-09";
     let mut config = EngineConfig::new(Root::of::<App>());
