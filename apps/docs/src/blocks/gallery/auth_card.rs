@@ -331,7 +331,9 @@ fn form(
         };
         status.set(message);
     };
+    let fractional_label = email_only || matches!(example, SignupCard | SignupSplit | SignupMuted);
     let field = |label: &'static str, placeholder: &'static str, value: Signal<String>, masked| {
+        let paired_confirmation = example == SignupMuted && label == "Confirm Password";
         view()
             .gap_3()
             .child(
@@ -344,7 +346,14 @@ fn form(
                         text(label)
                             .text_sm()
                             .line_height(px(19.25))
-                            .when(email_only || (split && signup), |label| label.h(px(19.25)))
+                            // Match the field label's fractional line box. A narrow
+                            // paired confirmation label can still wrap onto two lines.
+                            .style_when(
+                                move || {
+                                    fractional_label && (!paired_confirmation || width() >= 384.0)
+                                },
+                                |style| style.h(px(19.25)),
+                            )
                             .font_weight(FontWeight::MEDIUM),
                     )
                     .child((!signup && masked).then(|| {
