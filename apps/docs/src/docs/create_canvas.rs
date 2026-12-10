@@ -120,6 +120,8 @@ impl PreviewCanvas {
                             .scroll(horizontal)
                             .axis(Axis::Horizontal)
                             .mode(ScrollbarMode::Always)
+                            // Native Shell reports the Web scroll offset from the physical left.
+                            .direction(LayoutDirection::Ltr)
                             .accessibility_label("Preview horizontal scrollbar")
                             .test_id("create-preview-horizontal-bar")
                             .thumb_style(move |style| style.bg(thumb).rounded_full())

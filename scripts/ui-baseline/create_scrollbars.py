@@ -105,6 +105,27 @@ async def verify_input(page, horizontal, vertical, phone):
     assert await horizontal.evaluate("el => el.scrollLeft") > start
 
 
+async def verify_rtl(browser, origin):
+    width, height = PROFILES["desktop"]
+    page = await browser.new_page(viewport={"width": width, "height": height})
+    try:
+        await page.goto(f"{origin}/create?item=preview-02&rtl=true", wait_until="domcontentloaded")
+        horizontal = page.get_by_test_id("create-dashboard-preview")
+        vertical = page.get_by_test_id("create-preview-vertical-scroll")
+        await expect(horizontal).to_be_visible()
+        await verify_input(page, horizontal, vertical, phone=False)
+        bar = page.get_by_test_id("create-preview-horizontal-bar")
+        thumb = bar.locator(":scope > div > div > div")
+        for offset in (0, 1):
+            await position(horizontal, True, offset)
+            track_bounds, thumb_bounds = await bar.bounding_box(), await thumb.bounding_box()
+            if not (track_bounds["x"] <= thumb_bounds["x"]
+                    and thumb_bounds["x"] + thumb_bounds["width"] <= track_bounds["x"] + track_bounds["width"] + 1):
+                raise AssertionError(f"RTL thumb outside its track at {offset}: {thumb_bounds}")
+    finally:
+        await page.close()
+
+
 async def capture(browser, args, origin, profile, theme, scene):
     width, height = PROFILES[profile]
     phone = profile == "phone"
@@ -170,6 +191,9 @@ async def run(args, origin):
         )
         report["chromium"] = browser.version
         try:
+            if args.verify and args.profile != "phone":
+                await verify_rtl(browser, origin)
+                report["rtlScrollbar"] = "passed"
             for profile in (args.profile,) if args.profile else PROFILES:
                 for theme in ("light", "dark"):
                     for scene in (args.preview,) if args.preview else PREVIEWS:
