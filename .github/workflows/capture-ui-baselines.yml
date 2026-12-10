@@ -105,7 +105,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo 'A full source commit SHA is required'; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: csdog/nsh-foundation
           ref: ${{ inputs.source_sha }}
@@ -119,7 +119,7 @@ jobs:
           pin="$REQUESTED_BASELINE"
           [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || exit 1
           echo "BASELINE_SHA=$pin" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: inputs.mode != 'visual-fixture'
         with:
           repository: csdog/nsh-foundation-baselines
@@ -131,7 +131,7 @@ jobs:
         shell: bash
         working-directory: baselines
         run: git submodule update --init --depth 1
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: inputs.platform != 'linux'
         with:
           python-version: '3.12'
@@ -237,7 +237,7 @@ jobs:
           python scripts/ui-baseline/visual_fixture_web.py --site target/ui-fixture-package/nsh-foundation --output target/ui-visual-fixture/web
       - name: Keep the desktop Select package for offline replay
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'visual-fixture' && inputs.case == 'web-form-select-recheck' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: web-select-package
           path: source/target/ui-fixture-package/web-select-package.tar.gz
@@ -248,7 +248,7 @@ jobs:
         if: inputs.platform == 'web' && inputs.mode == 'visual-fixture' && inputs.case == 'dropdown-menu-default-open'
         working-directory: source
         run: node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs target/ui-visual-fixture/web
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         if: inputs.platform == 'android'
         with:
           packages: platform-tools
@@ -325,7 +325,7 @@ jobs:
         if: inputs.platform == 'web' && inputs.mode == 'verify' && inputs.case == ''
         working-directory: source
         run: python scripts/ui-baseline/create_scrollbars.py --source nsh --verify --output target/create-scrollbars
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: inputs.platform == 'web' && inputs.mode == 'verify' && inputs.case == '' && !cancelled()
         with:
           name: create-scrollbars${{ inputs.artifact_suffix }}
@@ -338,7 +338,7 @@ jobs:
         env:
           PAGE_REFERENCE_REVISION: ${{ inputs.page_reference_revision }}
         run: '[[ "$PAGE_REFERENCE_REVISION" =~ ^[a-f0-9]{40}$ ]]'
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: inputs.mode == 'page-review'
         with:
           repository: csdog/shadcn-baselines
@@ -679,7 +679,7 @@ jobs:
               ;;
             *) echo '::error::Unknown motion capture platform.'; exit 1 ;;
           esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() && (failure() || inputs.mode != 'verify' || (inputs.platform == 'android' && inputs.case == 'slider-touch-dragged') || steps.screenshots.outputs.resizable_touch == 'true') }}
         with:
           name: ${{ inputs.artifact_name || format('{0}-{1}-report{2}', inputs.platform, inputs.mode == 'visual-fixture' && 'visual-fixture' || inputs.mode == 'motion' && 'motion' || 'ui', inputs.artifact_suffix) }}

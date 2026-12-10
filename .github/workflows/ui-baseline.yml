@@ -51,10 +51,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
       - name: Install the pinned Chromium shell
@@ -92,7 +92,7 @@ jobs:
           if [[ "$REFERENCE_CASE" == shadcn-native-content-layout-reference ]]; then
             node scripts/ui-baseline/capture_shadcn_form_reference.mjs "${args[0]}" --native-layout
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.case }}
           path: ${{ runner.temp }}/${{ inputs.case }}/
@@ -104,10 +104,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
       - name: Install the pinned Chromium shell
@@ -121,7 +121,7 @@ jobs:
           [[ "$(git hash-object "$lock")" == 7edeffc79960397171a5d578ade2f4e767677f71 ]]
           NSH_SHADCN_LOCKFILE="$lock" node scripts/ui-baseline/capture_shadcn_dropdown_menu.mjs \
             "$RUNNER_TEMP/shadcn-submenu-reference" --submenu
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: shadcn-submenu-reference
           path: ${{ runner.temp }}/shadcn-submenu-reference/
@@ -170,11 +170,11 @@ jobs:
             echo '::error::The Android Drawer probe requires its exact diagnostic branch and managed motion dispatch.'
             exit 1
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install -r scripts/ui-baseline/requirements.txt
