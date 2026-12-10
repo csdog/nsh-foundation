@@ -570,6 +570,14 @@ jobs:
                 local guest_log=target/ui-motion/android/android-logcat.log
                 guest_log_available=0
                 result=0
+                if [[ -z "$MOTION_DEVICE" && ( -z "$MOTION_CASE" || ",$MOTION_CASE," == *,sheet,* ) ]]; then
+                  # The managed emulator must not add asynchronous spelling marks to Sheet checkpoints.
+                  if ! timeout 10 adb -s "$device" shell settings --user 0 put secure spell_checker_enabled 0 ||
+                    [[ $(timeout 10 adb -s "$device" shell settings --user 0 get secure spell_checker_enabled | tr -d '\r') != 0 ]]; then
+                    echo '::error::Could not disable the spell checker on the managed Android motion emulator.'
+                    exit 1
+                  fi
+                fi
                 python scripts/ui-baseline/native_motion.py --platform android --device "$device" "${args[@]}" || result=$?
                 if [[ "$result" != 0 ]]; then
                   # NSH stops its host during teardown, so its later PID cannot diagnose a disconnect.
