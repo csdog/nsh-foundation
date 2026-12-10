@@ -51,7 +51,7 @@ fn chart_gallery_copies_the_renderer_and_its_actual_supporting_source() {
         .unwrap();
     let copied = app.screen().clipboard().unwrap();
     assert!(copied.starts_with("// Renderer call for this preview\n// interactive_area()"));
-    assert!(copied.contains(include_str!("../src/docs/charts.rs")));
+    assert!(copied.contains(include_str!("../src/docs/charts/mod.rs")));
     assert!(copied.contains(include_str!("../src/docs/charts/detail.rs")));
 }
 

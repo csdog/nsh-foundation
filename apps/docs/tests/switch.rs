@@ -51,7 +51,7 @@ fn labels_and_choice_cards_toggle_the_bound_switch_once() {
     assert_eq!(checked(&app, notifications), Some(Checked::True));
 }
 
-#[path = "../src/examples/composition/switch_rust.rs"]
+#[path = "../src/examples/switch_examples/composition_rust.rs"]
 mod switch_rust;
 
 #[component]
@@ -87,15 +87,15 @@ fn switch_composition_toggles_and_copies_all_three_examples() {
     for (tab, source) in [
         (
             "Rust",
-            include_str!("../src/examples/composition/switch_rust.rs"),
+            include_str!("../src/examples/switch_examples/composition_rust.rs"),
         ),
         (
             "RSX",
-            include_str!("../src/examples/composition/switch_rsx.rs"),
+            include_str!("../src/examples/switch_examples/composition_rsx.rs"),
         ),
         (
             "TSX",
-            include_str!("../src/examples/composition/switch.tsx"),
+            include_str!("../src/examples/switch_examples/composition.tsx"),
         ),
     ] {
         app.press(&format!("{region} >> {tab}")).unwrap();

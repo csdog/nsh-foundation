@@ -1,7 +1,14 @@
+#[path = "basic_rust.rs"]
 pub(crate) mod basic;
+#[path = "demo_rust.rs"]
 pub(crate) mod demo;
+#[path = "dropdown_rust.rs"]
 pub(crate) mod dropdown;
+#[path = "ellipsis_rust.rs"]
 pub(crate) mod ellipsis;
+#[path = "link_rust.rs"]
 pub(crate) mod link;
+#[path = "rtl_rust.rs"]
 pub(crate) mod rtl;
+#[path = "separator_rust.rs"]
 pub(crate) mod separator;

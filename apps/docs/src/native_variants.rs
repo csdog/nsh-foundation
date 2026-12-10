@@ -35,22 +35,22 @@ macro_rules! variant_text {
     ("examples/code_block_examples/mod.rs") => {
         include_str!(concat!(env!("OUT_DIR"), "/code_block.rs"))
     };
-    ("examples/trace_examples.rs") => {
+    ("examples/trace_examples/mod.rs") => {
         include_str!(concat!(env!("OUT_DIR"), "/trace.rs"))
     };
-    ("examples/typography_examples.rs") => {
+    ("examples/typography_examples/mod.rs") => {
         include_str!(concat!(env!("OUT_DIR"), "/typography.rs"))
     };
-    ("examples/input_examples.rs") => {
+    ("examples/input_examples/mod.rs") => {
         include_str!(concat!(env!("OUT_DIR"), "/input.rs"))
     };
-    ("examples/input_group_examples.rs") => {
+    ("examples/input_group_examples/mod.rs") => {
         include_str!(concat!(env!("OUT_DIR"), "/input_group.rs"))
     };
-    ("examples/toggle_group_examples.rs") => {
+    ("examples/toggle_group_examples/mod.rs") => {
         include_str!(concat!(env!("OUT_DIR"), "/toggle_group.rs"))
     };
-    ("examples/tooltip_examples.rs") => {
+    ("examples/tooltip_examples/mod.rs") => {
         include_str!(concat!(env!("OUT_DIR"), "/tooltip.rs"))
     };
     ($file:literal) => {

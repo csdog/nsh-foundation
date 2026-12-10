@@ -1,7 +1,14 @@
+#[path = "basic_rust.rs"]
 pub(crate) mod basic;
+#[path = "demo_rust.rs"]
 pub(crate) mod demo;
+#[path = "destructive_rust.rs"]
 pub(crate) mod destructive;
+#[path = "media_rust.rs"]
 pub(crate) mod media;
+#[path = "rtl_rust.rs"]
 pub(crate) mod rtl;
+#[path = "small_rust.rs"]
 pub(crate) mod small;
+#[path = "small_media_rust.rs"]
 pub(crate) mod small_media;

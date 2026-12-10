@@ -149,12 +149,12 @@ def component_items(registry, foundation):
     cargo_files = {}
     index = []
     overrides = {
-        "badge": "composition/badge_rsx.rs",
-        "button": "composition/button_rsx.rs",
-        "card": "composition/card_rsx.rs",
-        "carousel": "composition/carousel_rsx.rs",
-        "drawer": "drawer_rsx.rs",
-        "switch": "composition/switch_rsx.rs",
+        "avatar": "avatar_examples/featured_rsx.rs",
+        "badge": "badge_examples/composition_rsx.rs",
+        "button": "button_examples/composition_rsx.rs",
+        "card": "card_examples/composition_rsx.rs",
+        "carousel": "carousel_examples/composition_rsx.rs",
+        "switch": "switch_examples/composition_rsx.rs",
     }
     routes = (DOCS / "docs_routes.in").read_text(encoding="utf-8")
     components = re.findall(r'DocsPage::\w+,\s+"([^"]+)",\s+"/docs/components/([\w-]+)"', routes)
@@ -162,7 +162,7 @@ def component_items(registry, foundation):
     with ZipFile(registry / "components-registry.zip", "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr("registry/foundation.json", json_text(foundation))
         for label, name in sorted(components):
-            example = overrides.get(name, f"rsx/{name.replace('-', '_')}.rs")
+            example = overrides.get(name, f"{name.replace('-', '_')}_examples/demo_rsx.rs")
             source = (DOCS / "examples" / example).read_text(encoding="utf-8")
             files = {f"crates/components/examples/{name}.rs": source.rstrip() + "\n\nfn main() {}\n"}
             cargo_files.update(files)
@@ -206,11 +206,12 @@ def build(site):
         id: ((DOCS / path).read_text(encoding="utf-8"), export)
         for id, path, export in read_rows(DOCS / "tsx_examples.in", r'(\w+) => "([^"]+)", (\w+);')
     }
+    create = DOCS / "docs/create"
     palettes = {
-        name: json.loads((DOCS / "docs/themes" / f"{name}.json").read_text(encoding="utf-8"))
-        for name, _ in read_rows(DOCS / "docs/palettes.in", r'"([\w-]+)", "([^"]+)";')
+        name: json.loads((create / "themes" / f"{name}.json").read_text(encoding="utf-8"))
+        for name, _ in read_rows(create / "palettes.in", r'"([\w-]+)", "([^"]+)";')
     }
-    for id, label, example in read_rows(DOCS / "docs/starters.in", r'"([\w-]+)", "([^"]+)", (\w+);'):
+    for id, label, example in read_rows(create / "starters.in", r'"([\w-]+)", "([^"]+)", (\w+);'):
         directory = f"nsh-foundation-{id}"
         files = {**source, **starter_files(id, label, *examples[example])}
         items.append(

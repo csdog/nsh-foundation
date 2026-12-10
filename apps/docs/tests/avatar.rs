@@ -86,13 +86,13 @@ fn avatar_demo_shows_and_copies_the_actual_rsx_component() {
     app.press(&format!("{region} >> Copy")).unwrap();
     assert_eq!(
         app.screen().clipboard().unwrap(),
-        include_str!("../src/examples/rsx/avatar.rs"),
+        include_str!("../src/examples/avatar_examples/featured_rsx.rs"),
     );
     app.press(&format!("{region} >> TSX")).unwrap();
     app.press(&format!("{region} >> Copy")).unwrap();
     assert_eq!(
         app.screen().clipboard().unwrap(),
-        include_str!("../src/examples/rsx/avatar.tsx"),
+        include_str!("../src/examples/avatar_examples/featured.tsx"),
     );
 }
 
@@ -103,15 +103,11 @@ fn avatar_variants_offer_their_own_runnable_rsx_and_native_tsx() {
             (
                 $label,
                 include_str!(concat!(
-                    "../src/examples/avatar_examples/rsx/",
+                    "../src/examples/avatar_examples/",
                     $file,
-                    ".rs"
+                    "_rsx.rs"
                 )),
-                include_str!(concat!(
-                    "../src/examples/avatar_examples/tsx/",
-                    $file,
-                    ".tsx"
-                )),
+                include_str!(concat!("../src/examples/avatar_examples/", $file, ".tsx")),
             )
         };
     }

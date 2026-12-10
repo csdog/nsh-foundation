@@ -1,5 +1,5 @@
 import { mount, setColorScheme, View } from "nsh";
-import { SwitchExample } from "../src/examples/composition/switch";
+import { SwitchExample } from "../src/examples/switch_examples/composition";
 
 function SwitchMotion() {
   return (

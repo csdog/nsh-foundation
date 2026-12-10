@@ -1,6 +1,12 @@
+#[path = "action_rust.rs"]
 pub(crate) mod action;
+#[path = "basic_rust.rs"]
 pub(crate) mod basic;
+#[path = "colors_rust.rs"]
 pub(crate) mod colors;
+#[path = "demo_rust.rs"]
 pub(crate) mod demo;
+#[path = "destructive_rust.rs"]
 pub(crate) mod destructive;
+#[path = "rtl_rust.rs"]
 pub(crate) mod rtl;

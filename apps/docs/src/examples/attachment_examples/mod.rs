@@ -1,6 +1,12 @@
+#[path = "demo_rust.rs"]
 pub(crate) mod demo;
+#[path = "group_rust.rs"]
 pub(crate) mod group;
+#[path = "image_rust.rs"]
 pub(crate) mod image;
+#[path = "sizes_rust.rs"]
 pub(crate) mod sizes;
+#[path = "states_rust.rs"]
 pub(crate) mod states;
+#[path = "trigger_rust.rs"]
 pub(crate) mod trigger;

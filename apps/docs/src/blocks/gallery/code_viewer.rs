@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::collections::BTreeMap;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -10,33 +10,32 @@ use nsh_core::{AccessibilityState, Checked, prelude::*};
 use super::{GEIST, block_icon, border};
 
 struct SourceFile {
-    path: String,
-    content: String,
+    path: &'static str,
+    content: &'static str,
 }
 
-fn files_for(block: &str) -> Option<&'static [SourceFile]> {
-    static SOURCES: OnceLock<BTreeMap<String, Vec<SourceFile>>> = OnceLock::new();
-    // MIT-licensed shadcn registry files from the pinned Blocks Web reference.
-    SOURCES
-        .get_or_init(|| {
-            let entries: BTreeMap<String, Vec<(String, String)>> =
-                serde_json::from_str(include_str!("registry_sources.json"))
-                    .expect("bundled shadcn registry sources");
-            entries
-                .into_iter()
-                .map(|(block, files)| {
-                    let files = files
-                        .into_iter()
-                        .map(|(path, content)| SourceFile { path, content })
-                        .collect();
-                    (block, files)
-                })
-                .collect()
-        })
-        .get(block)
-        .map(Vec::as_slice)
-        .filter(|files| !files.is_empty())
+macro_rules! block_sources {
+    ($($block:literal => [$($path:literal,)*];)*) => {
+        fn files_for(block: &str) -> Option<&'static [SourceFile]> {
+            match block {
+                $($block => Some(&[$(
+                    SourceFile {
+                        path: $path,
+                        content: include_str!(concat!(
+                            env!("CARGO_MANIFEST_DIR"), "/../../vendors/shadcn/blocks/", $block, "/", $path
+                        )),
+                    },
+                )*]),)*
+                _ => None,
+            }
+        }
+    };
 }
+
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../vendors/shadcn/blocks/sources.in"
+));
 
 const FILE_ICON: &str = "M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z M13 2v7h7";
 const FOLDER_ICON: &str =
@@ -52,7 +51,7 @@ impl FileTree {
     fn new(files: &'static [SourceFile]) -> Self {
         let mut root = Self::default();
         for (index, file) in files.iter().enumerate() {
-            let (directory, name) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
+            let (directory, name) = file.path.rsplit_once('/').unwrap_or(("", file.path));
             let mut parent = &mut root;
             for folder in directory.split('/').filter(|name| !name.is_empty()) {
                 parent = parent.folders.entry(folder).or_default();
@@ -229,12 +228,12 @@ pub(super) fn panel(
                         } else {
                             view().child(block_icon(FILE_ICON, 16.0))
                         })
-                        .child(file_label(&file.path).flex_1().min_w(px(0.0)))
-                        .child(CodeBlockCopyButton::new(file.content.clone())),
+                        .child(file_label(file.path).flex_1().min_w(px(0.0)))
+                        .child(CodeBlockCopyButton::new(file.content)),
                 )
                 .child(
                     CodeBlock::new(
-                        CodeBlockContent::new(file.content.clone())
+                        CodeBlockContent::new(file.content)
                             .language(language)
                             .wrap(false)
                             .line_numbers(1)

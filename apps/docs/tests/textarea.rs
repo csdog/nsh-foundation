@@ -20,15 +20,11 @@ fn every_textarea_card_copies_its_own_rsx_and_tsx() {
             (
                 $name,
                 include_str!(concat!(
-                    "../src/examples/textarea_examples/rsx/",
+                    "../src/examples/textarea_examples/",
                     $file,
-                    ".rs"
+                    "_rsx.rs"
                 )),
-                include_str!(concat!(
-                    "../src/examples/textarea_examples/tsx/",
-                    $file,
-                    ".tsx"
-                )),
+                include_str!(concat!("../src/examples/textarea_examples/", $file, ".tsx")),
             )
         };
     }
@@ -37,8 +33,8 @@ fn every_textarea_card_copies_its_own_rsx_and_tsx() {
     for (name, rsx, tsx) in [
         (
             "Textarea demo",
-            include_str!("../src/examples/rsx/textarea.rs"),
-            include_str!("../src/examples/textarea_examples/tsx/demo.tsx"),
+            include_str!("../src/examples/textarea_examples/demo_rsx.rs"),
+            include_str!("../src/examples/textarea_examples/demo.tsx"),
         ),
         sources!("Field", "field"),
         sources!("Disabled", "disabled"),
