@@ -14,16 +14,16 @@ use nsh_base::{
     theme,
 };
 use nsh_core::{
-    PressEvent, SvgPaint,
+    Measurement, PointerType, PressEvent, SvgPaint, TouchEvent, TouchPhase,
     canvas::{LineCap, LineJoin},
-    element::{RowAccessor, Rows},
+    element::{RowAccessor, Rows, StyleRefinement},
     prelude::*,
 };
 
 use super::gallery::{self, GalleryExample};
 use super::{
-    BAR_BAND_PADDING, chart_card_style, chart_column_width, monthly_values, series_color,
-    trend_icon, wide_chart_grid,
+    BAR_BAND_PADDING, chart_card_style, chart_column_width, chart_touch_tooltip_offset,
+    monthly_values, series_color, trend_icon, wide_chart_grid,
 };
 
 const RADAR_PLOT_SIZE: f32 = 250.0;
@@ -117,12 +117,28 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         _ => 320.0,
     };
     let hovered = signal(None::<u32>);
+    let touched = signal(None::<RadarTouch>);
     let radius = if example == Radar::Labels { 92.0 } else { 96.0 };
     let series = [
         ChartSeries::new("desktop", "Desktop", || series_color(0)),
         ChartSeries::new("mobile", "Mobile", || series_color(1)),
     ];
     let legend = (example == Radar::Legend).then(|| ChartConfig::new(series.clone()));
+    let tooltip = move |index: usize| {
+        let row = rows.get(index)?;
+        let entries = series
+            .iter()
+            .take(if paired { 2 } else { 1 })
+            .enumerate()
+            .map(|(index, series)| ChartTooltipRow::new(series.clone(), row.2[index]))
+            .collect();
+        let content = ChartTooltipContent::new(row.0, entries);
+        Some(if paired {
+            content.indicator(ChartIndicator::Line)
+        } else {
+            content.hide_label()
+        })
+    };
     let marks = (0..if paired { 2 } else { 1 })
         .map(|index| {
             let fill = match (example, index) {
@@ -184,9 +200,11 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 4 | 5 => PlotTextAlign::Right,
                 _ => PlotTextAlign::Center,
             };
-            let month = PlotText::new(row.0, x, y)
-                .align(align)
-                .class("text-xs text-muted-foreground");
+            let month = PlotText::new(row.0, x, y).align(align).class(if custom {
+                "text-xs font-medium text-muted-foreground"
+            } else {
+                "text-xs text-muted-foreground"
+            });
             if custom {
                 vec![
                     PlotText::new(
@@ -195,7 +213,12 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                         y + domain * 17.0 / plot_size,
                     )
                     .align(align)
-                    .class("text-xs font-medium text-foreground"),
+                    .class("font-medium text-foreground")
+                    .style(
+                        StyleRefinement::default()
+                            .text_size(px(13.0))
+                            .line_height(px(17.0)),
+                    ),
                     month,
                 ]
             } else {
@@ -224,7 +247,11 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         })
         .accessibility_label(title)
         .accessibility_value(move || {
-            let row = rows.get(hovered.get()? as usize)?;
+            let index = touched
+                .get()
+                .map(|selection| selection.month)
+                .or_else(|| hovered.get().map(|index| index as usize))?;
+            let row = rows.get(index)?;
             Some(PlotAccessibilityValue {
                 text: Some(
                     if paired {
@@ -242,27 +269,23 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 ..Default::default()
             })
         })
-        .on_hover_change(move |index: &Option<u32>| hovered.set(*index))
+        .on_hover_change(move |index: &Option<u32>| {
+            if index.is_some() {
+                touched.set(None);
+            }
+            hovered.set(*index);
+        })
         .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
         .tooltip_placement(TooltipPlacement::Pointer)
         .tooltip_offset(px(8.0))
-        .tooltip_content(dynamic(move || {
-            let row = rows.get(hovered.get()? as usize)?;
-            let entries = series
-                .iter()
-                .take(if paired { 2 } else { 1 })
-                .enumerate()
-                .map(|(index, series)| ChartTooltipRow::new(series.clone(), row.2[index]))
-                .collect();
-            let tooltip = ChartTooltipContent::new(row.0, entries);
-            Some(
-                if paired {
-                    tooltip.indicator(ChartIndicator::Line)
-                } else {
-                    tooltip.hide_label()
+        .tooltip_content(dynamic({
+            let tooltip = tooltip.clone();
+            move || {
+                if touched.get().is_some() {
+                    return None;
                 }
-                .surface(),
-            )
+                tooltip(hovered.get()? as usize).map(|content| content.surface())
+            }
         }))
         .when(filled_grid, |chart| {
             chart.children((1..=4).rev().map(|step| {
@@ -322,7 +345,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 style.items_center()
             }
         })
-        .child(chart);
+        .child(radar_touch(chart, radius, touched, tooltip));
     let footer = view()
         .style_with(|style| style.items_center().mt(px(24.0)).pb(px(25.0)))
         .child(legend.map(|config| {
@@ -356,6 +379,121 @@ fn radar_example(title: &'static str, example: Radar) -> View {
         );
     detail_card(heading.child(body).child(footer))
         .min_h(move || px(if example == Radar::Dots { 431.0 } else { 447.0 }))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct RadarTouch {
+    month: usize,
+    position: Point<Points>,
+    frame: Size<Points>,
+}
+
+fn radar_touch(
+    chart: impl IntoElement,
+    radius: f32,
+    touched: Signal<Option<RadarTouch>>,
+    tooltip: impl Fn(usize) -> Option<ChartTooltipContent> + 'static,
+) -> View {
+    let anchor = element_ref();
+    let measured = stored(None::<Measurement>);
+    let revision = stored(0u64);
+    let tooltip_size = signal(size(px(0.0), px(0.0)));
+    let dismiss = move || {
+        revision.replace(revision.get().wrapping_add(1));
+        measured.replace(None);
+        touched.set(None);
+    };
+    let select = move |measurement: Measurement, position: Point<Points>| {
+        let frame = measurement.frame.size;
+        let position = position - measurement.page;
+        let horizontal = position.x.0 - frame.width.0 / 2.0;
+        let vertical = frame.height.0 / 2.0 - position.y.0;
+        if horizontal.hypot(vertical) > radius {
+            touched.set(None);
+        } else {
+            // The first month is at twelve o'clock, with the other months clockwise.
+            let angle = horizontal.atan2(vertical).rem_euclid(std::f32::consts::TAU);
+            let months = super::MONTHLY.len();
+            let month = (angle * months as f32 / std::f32::consts::TAU).round() as usize % months;
+            touched.set(Some(RadarTouch {
+                month,
+                position,
+                frame,
+            }));
+        }
+    };
+
+    view()
+        .relative()
+        .w_full()
+        .max_w(px(RADAR_PLOT_SIZE))
+        .element_ref(&anchor)
+        .on_touch(move |event: &TouchEvent| {
+            let [finger] = event.points.as_slice() else {
+                return dismiss();
+            };
+            if !finger.changed || finger.pointer_type != PointerType::Touch {
+                return;
+            }
+            if event.phase == TouchPhase::Cancel {
+                return dismiss();
+            }
+            if event.phase == TouchPhase::Start {
+                measured.replace(None);
+            }
+            let position = finger.page;
+            if let Some(measurement) = measured.get() {
+                return select(measurement, position);
+            }
+            let id = revision.get().wrapping_add(1);
+            revision.replace(id);
+            let measurement = anchor.measure();
+            spawn(async move {
+                if let Some(measurement) = measurement.await
+                    && revision.get() == id
+                {
+                    measured.replace(Some(measurement));
+                    select(measurement, position);
+                }
+            });
+        })
+        .child(chart)
+        .child(when(
+            move || touched.get().is_some(),
+            move || {
+                overlay()
+                    .anchor(&anchor)
+                    .size(px(0.0))
+                    .pointer_events(PointerEvents::None)
+                    .on_press_outside(move |_: &Point<Points>| dismiss())
+                    .on_cancel(dismiss)
+            },
+        ))
+        .child(dynamic(move || {
+            let selection = touched.get()?;
+            Some(
+                view()
+                    .absolute()
+                    .left(move || {
+                        chart_touch_tooltip_offset(
+                            selection.position.x.0,
+                            tooltip_size.get().width.0,
+                            selection.frame.width.0,
+                        )
+                    })
+                    .top(move || {
+                        chart_touch_tooltip_offset(
+                            selection.position.y.0,
+                            tooltip_size.get().height.0,
+                            selection.frame.height.0,
+                        )
+                    })
+                    .on_layout(move |bounds: &Bounds<Points>| tooltip_size.set(bounds.size))
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .child(tooltip(selection.month)?),
+            )
+        }))
 }
 
 fn detail_heading(title: &'static str, description: &'static str) -> View {

@@ -87,6 +87,55 @@ fn area_axes_touch_moves_between_months_and_leaves_the_selection_until_dismissal
 }
 
 #[test]
+fn radar_touch_selects_a_month_by_angle_and_dismisses_outside() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/radar?preview=4&width=342",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let plot = "role:image[Radar Chart - Custom Label]";
+    let tooltip = "id:chart-tooltip-content";
+    app.wait_for(plot).unwrap();
+    let january = TouchAction::Down {
+        target: plot.into(),
+        position: Some(point(px(125.0), px(44.0))),
+    };
+    app.touch(&[TouchPointer::new(1, vec![january, TouchAction::Up])])
+        .unwrap();
+    app.wait_for("id:chart-tooltip-content >> text:January")
+        .unwrap();
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: plot.into(),
+                position: Some(point(px(125.0), px(44.0))),
+            },
+            TouchAction::Move {
+                position: point(px(165.0), px(82.0)),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    app.wait_for("id:chart-tooltip-content >> text:February")
+        .unwrap();
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:chart-standalone-preview".into(),
+                position: Some(point(px(15.0), px(30.0))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert_eq!(app.screen().count(tooltip), Ok(0));
+}
+
+#[test]
 fn interactive_area_touch_updates_the_date_and_dismisses_outside() {
     let mut app = Headless::start_at_page(
         config(Root::of::<App>(), 390.0),
