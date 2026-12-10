@@ -442,12 +442,7 @@ async def capture_web(site, captures, cache):
         raise ValueError("Install the DejaVu core and extra font packages before recording Web baselines")
     async with async_playwright() as playwright:
         with serve(site) as origin:
-            browser = await playwright.chromium.launch(
-                args=["--disable-lcd-text", "--font-render-hinting=none"],
-                env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
-            )
-
-            async def worker(profile, theme, selected):
+            async def worker(browser, profile, theme, selected):
                 width, height = DESKTOP if profile == "desktop" else PHONE
                 context = await browser.new_context(
                     viewport={"width": width, "height": height},
@@ -478,14 +473,28 @@ async def capture_web(site, captures, cache):
                     await context.close()
                 print(f"Captured {len(selected)} Web {profile} {theme} images", flush=True)
 
-            renderer = f"Chromium {browser.version} · DejaVu · UTC · 1×"
-            try:
-                async with asyncio.TaskGroup() as tasks:
-                    for profile, theme in sorted({(item[1], item[2]) for item in captures}):
-                        selected = [(case, path) for case, p, t, path in captures if (p, t) == (profile, theme)]
-                        tasks.create_task(worker(profile, theme, selected))
-            finally:
-                await browser.close()
+            vertical = [item for item in captures if item[0].state.startswith("carousel-vertical-")]
+            ordinary = [item for item in captures if not item[0].state.startswith("carousel-vertical-")]
+            renderer = ""
+            # Partial raster can leave ±1 RGB differences around the arrow's
+            # rounded border after navigation. Keep existing baselines on their raster settings.
+            for batch, flags in ((ordinary, []), (vertical, ["--disable-partial-raster"])):
+                if not batch:
+                    continue
+                browser = await playwright.chromium.launch(
+                    args=["--disable-lcd-text", "--font-render-hinting=none", *flags],
+                    env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
+                )
+                renderer = f"Chromium {browser.version} · DejaVu · UTC · 1×"
+                try:
+                    async with asyncio.TaskGroup() as tasks:
+                        for profile, theme in sorted({(item[1], item[2]) for item in batch}):
+                            selected = [(case, path) for case, p, t, path in batch if (p, t) == (profile, theme)]
+                            tasks.create_task(worker(browser, profile, theme, selected))
+                finally:
+                    await browser.close()
+            if vertical:
+                renderer += " · vertical Carousel with partial raster disabled"
             return renderer
 
 

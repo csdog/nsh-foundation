@@ -87,7 +87,8 @@ fn main() -> io::Result<()> {
         ),
     ] {
         println!("cargo:rerun-if-changed={path}");
-        let source = fs::read_to_string(path)?;
+        // Match the same function boundaries in Windows and Unix checkouts.
+        let source = fs::read_to_string(path)?.replace("\r\n", "\n");
         for renderer in renderers {
             // rustfmt keeps module-level function braces on their own lines.
             let header = format!("\nfn {renderer}(");
