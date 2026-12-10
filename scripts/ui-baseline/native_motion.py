@@ -494,7 +494,11 @@ def record(platform, device, folder, capture):
     remote = f"/sdcard/nsh-baseline-{capture.pid}-{folder.name}.mp4"
     adb = ["adb", "-s", device]
     folder.mkdir(parents=True, exist_ok=True)
-    recording_end = folder / "settled.png"
+    # The Android nested Carousel test holds its final viewport past the settled
+    # screenshot so the display recorder can include that pose in the video.
+    recording_end = folder / (
+        "recording-end.png" if platform == "android" and folder.name == "carousel-nested" else "settled.png"
+    )
     if platform == "ios":
         start = time.time()
         record_ios(device, folder, capture, raw, recording_end)
@@ -526,6 +530,8 @@ def record(platform, device, folder, capture):
         subprocess.run([*adb, "pull", remote, str(raw)], check=True)
         subprocess.run([*adb, "shell", "rm", remote], check=True)
     if not recording_end.is_file():
+        raise RuntimeError(f"Missing {recording_end.stem} frame for {folder.name}")
+    if not (folder / "settled.png").is_file():
         raise RuntimeError(f"Missing settled frame for {folder.name}")
     if not raw.is_file() or raw.stat().st_size == 0:
         raise RuntimeError(f"Simulator did not write a recording for {folder.name}")
