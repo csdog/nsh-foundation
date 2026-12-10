@@ -17,11 +17,12 @@ pub fn preview() -> impl IntoElement {
         }))
         .child(view().role(AccessibilityRole::Button)
             .label(move || if open.get() { "Show less" } else { "Show more" })
-            .self_start().cursor_pointer().py_1().rounded(px(4.0))
+            .self_start().flex_row().items_center().gap_1().cursor_pointer().py_1().rounded(px(4.0))
             .accessibility_state(move || AccessibilityState { expanded: Some(open.get()), ..Default::default() })
             .focus_visible(|s| s.ring(px(2.0)).ring_color(nsh_base::theme().ring))
             .on_press(move || open.update(|value| *value = !*value))
-            .child(text(move || if open.get() { "Show less ⌃" } else { "Show more ⌄" }).text_xs()));
+            .child(text(move || if open.get() { "Show less" } else { "Show more" }).text_xs())
+            .child(components::ui::chevron_down(12.0).style_when(move || open.get(), |icon| icon.rotate(deg(180.0)))));
     view()
         .w_full()
         .max_w(px(384.0))

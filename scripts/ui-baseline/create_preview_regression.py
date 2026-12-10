@@ -102,7 +102,7 @@ async def verify(browser, origin, profile, width, height, out):
 
     try:
         await worker.enter()
-        await choose(worker, "Preview", "Components")
+        await choose(worker, "Preview", "Workspace")
         images = {}
         for index, (name, height) in enumerate(STYLES.items()):
             data = await select("Style", name, index)

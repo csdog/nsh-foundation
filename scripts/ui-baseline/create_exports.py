@@ -87,8 +87,11 @@ async def close_export(worker):
     await expect(dialog).not_to_be_visible()
 
 
-async def verify_route(context, url):
-    response = await context.request.get(url)
+async def verify_route(context, origin, path):
+    if not re.fullmatch(r"/(?:r/[a-z0-9-]+[.]json|starters/[a-z0-9-]+[.]zip)", path):
+        raise AssertionError(f"Unexpected local export route: {path!r}")
+    url = origin + path
+    response = await context.request.get(url, max_redirects=0)
     assert response.ok, (url, response.status)
     return response
 
@@ -154,7 +157,7 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
         assert index == order.index(name), (field, name, code, index)
         data = {"preset": code, "packed_index": index}
         if capture_previews:
-            await choose(worker, "Preview", "Charts" if field == "Chart color" else "Components")
+            await choose(worker, "Preview", "Charts" if field == "Chart color" else "Workspace")
             specimen = preview.get_by_test_id(
                 {"Chart color": "create-contribution-card", "Icon library": "create-preview-settings-icon"}
                 .get(field, "create-preview-card")
@@ -231,14 +234,18 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
                     install = re.search(r"add \./([^ ]+)\.json", command)
                     assert install, command
                     path = f"/r/{install.group(1)}.json"
-                path = urlsplit(path).path
+                parts = urlsplit(path)
+                local = urlsplit(origin)
+                if (parts.scheme or parts.netloc) and (parts.scheme, parts.netloc) != (local.scheme, local.netloc):
+                    raise AssertionError("Native Shell registry target leaves the local gallery")
+                path = parts.path
                 starter = Path(path).stem
                 assert config["name"] == f"nsh-foundation-{starter}"
                 assert json.loads(item["files"][0]["content"]) == config
                 assert item["files"][0]["target"] == f"~/nsh-foundation-{starter}/nsh.json"
                 assert f"add ./{starter}.json" in command
-                registry = await (await verify_route(context, origin + path)).json()
-                await verify_route(context, origin + f"/starters/{starter}.zip")
+                registry = await (await verify_route(context, origin, path)).json()
+                await verify_route(context, origin, f"/starters/{starter}.zip")
                 assert registry["name"] == starter
                 return {"starter": starter, "command": command, "registry": path}
             command = await clipboard(worker, "Copy create command")

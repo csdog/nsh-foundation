@@ -482,13 +482,13 @@ fn control(label: &'static str, axis: Axis, rtl: bool, next: bool) -> AnyElement
     }
 }
 
-fn arrow(axis: Axis, rtl: bool, next: bool) -> Text {
-    let glyph = if axis == Axis::Vertical {
-        if next { "⌄" } else { "⌃" }
+fn arrow(axis: Axis, rtl: bool, next: bool) -> CanvasView {
+    let angle = if axis == Axis::Vertical {
+        if next { 0.0 } else { 180.0 }
     } else if next != rtl {
-        "›"
+        -90.0
     } else {
-        "‹"
+        90.0
     };
-    text(glyph).text_base().font_weight(FontWeight::SEMIBOLD)
+    crate::ui::chevron_down(16.0).rotate(deg(angle))
 }

@@ -1,0 +1,300 @@
+"""Capture standalone Blocks and complete gallery pages against a pinned shadcn baseline."""
+
+import argparse
+import asyncio
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+import re
+from statistics import mean
+from urllib.parse import urlencode
+
+from PIL import Image, ImageChops, ImageStat
+from playwright.async_api import async_playwright, expect
+
+from create_options import serve
+
+
+PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
+ROUTES = {"all": "Featured", "sidebar": "Sidebar", "login": "Login", "signup": "Signup"}
+EXAMPLES = re.compile(r"(?:dashboard|sidebar|login|signup)-[0-9]{2}")
+
+
+def gallery_path(section):
+    return "/blocks" if section == "all" else f"/blocks/{section}"
+
+
+def fixture_id(slug):
+    family, _ = slug.split("-")
+    if family in ("login", "signup"):
+        return "blocks-auth-fixture"
+    return {
+        "dashboard-01": "blocks-native-dashboard",
+        "sidebar-09": "blocks-inbox-fixture",
+        "sidebar-13": "blocks-settings-fixture",
+        "sidebar-10": "blocks-projects-fixture",
+        "sidebar-12": "blocks-projects-fixture",
+        "sidebar-15": "blocks-projects-fixture",
+    }.get(slug, "blocks-native-sidebar")
+
+
+async def ready(page):
+    await page.evaluate("""async () => {
+        await document.fonts.ready;
+        const visible = [...document.images].filter(image => {
+            const box = image.getBoundingClientRect();
+            return box.height > 0 && box.bottom > 0 && box.top < innerHeight;
+        });
+        await Promise.all(visible.map(image => image.decode()));
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }""")
+
+
+async def screenshot(page, clip=None):
+    with Image.open(BytesIO(await page.screenshot(animations="disabled", clip=clip))) as png:
+        return png.convert("RGB")
+
+
+async def scroll_strips(page, scroll, rect, total):
+    left, top, width, visible = rect
+    bottom = top + visible
+    for offset in range(visible, total, visible):
+        actual = await scroll.evaluate("""(node, offset) => {
+            node.scrollTop = offset;
+            return Math.round(node.scrollTop);
+        }""", offset)
+        y = top + offset - actual
+        if not top <= y < bottom:
+            raise ValueError(f"Uncovered Blocks scroll offset: {offset}, {actual}")
+        await ready(page)
+        yield top + offset, await screenshot(
+            page, {"x": left, "y": y, "width": width, "height": bottom - y}
+        )
+
+
+async def capture_gallery(page, gallery, width, height):
+    scroll = gallery.locator(":scope > .nsh-scroll").first
+    await expect(scroll).to_be_visible()
+    top, total, visible = await scroll.evaluate("""node => [
+        Math.round(node.getBoundingClientRect().top), node.scrollHeight, node.clientHeight
+    ]""")
+    if not (0 < top < height and top + visible == height and total >= visible):
+        raise ValueError(f"Invalid Blocks scroll geometry: {top}, {total}, {visible}")
+    await ready(page)
+    output = Image.new("RGB", (width, top + total))
+    output.paste(await screenshot(page), (0, 0))
+    # Keep the header once, then capture only each newly exposed strip.
+    async for y, strip in scroll_strips(page, scroll, (0, top, width, visible), total):
+        output.paste(strip, (0, y))
+    return output
+
+
+async def capture_fixture_content(page, fixture):
+    viewport = await screenshot(page)
+    width, height = viewport.size
+    scrolls = fixture.locator(".nsh-scroll")
+    regions = await scrolls.evaluate_all("""nodes => nodes.map(node => {
+        const bounds = node.getBoundingClientRect();
+        return [Math.round(bounds.x), Math.round(bounds.y),
+                Math.round(bounds.width), node.clientHeight, node.scrollHeight];
+    })""")
+    for index, (left, top, span, visible, total) in enumerate(regions):
+        bottom = top + visible
+        # The main pane reaches the fixture's lower edge. Menus, navigation
+        # rails, and embedded panels keep their original viewport positions.
+        if not (total > visible > 0 and span > width / 2 and 0 <= left <= width - span
+                and 0 <= top and height - 8 <= bottom <= height):
+            continue
+        # Only the main pane continues below the viewport. The extended
+        # margins stay transparent so they are excluded from pixel comparison.
+        output = Image.new("RGBA", (width, height + total - visible))
+        output.paste(viewport, (0, 0))
+        async for y, strip in scroll_strips(
+            page, scrolls.nth(index), (left, top, span, visible), total
+        ):
+            output.paste(strip, (left, y))
+        if bottom < height:
+            footer = viewport.crop((left, bottom, left + span, height))
+            output.paste(footer, (left, top + total))
+        return output
+    return viewport
+
+
+async def show_gallery(page, origin, section, shade):
+    response = await page.goto(origin + gallery_path(section), wait_until="domcontentloaded")
+    assert response and response.ok, section
+    gallery = page.get_by_test_id("blocks-gallery")
+    nav = gallery.get_by_role("navigation", name="Block categories")
+    await expect(nav.get_by_role("button", name=ROUTES[section], exact=True)).to_have_attribute(
+        "aria-current", "page", timeout=30000
+    )
+    if shade == "dark":
+        dark = page.locator(".nsh-scheme-dark").first
+        if not await dark.count():
+            await gallery.get_by_role("button", name="Theme", exact=True).click()
+        await expect(dark).to_be_attached()
+    await page.mouse.move(0, 0)
+    return gallery
+
+
+async def capture_example(page, origin, slug, shade, *, complete=False):
+    section = slug.split("-")[0]
+    if section == "dashboard":
+        section = "all"
+    route = gallery_path(section) + "?" + urlencode({"preview": slug})
+    if shade == "dark":
+        await show_gallery(page, origin, section, shade)
+        # The scheme toggle is held by the mounted app. Navigate through
+        # another page so the Blocks preview re-reads its route parameter.
+        for path, test_id in (("/typeset", "typeset-page"), (route, fixture_id(slug))):
+            await page.evaluate("""path => {
+                history.pushState(history.state, "", path);
+                dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
+            }""", path)
+            await expect(page.get_by_test_id(test_id)).to_be_visible(timeout=15000)
+    else:
+        response = await page.goto(origin + route, wait_until="domcontentloaded")
+        assert response and response.ok, slug
+        await expect(page.get_by_test_id(fixture_id(slug))).to_be_visible(timeout=30000)
+    await expect(page.get_by_test_id("blocks-gallery")).to_have_count(0)
+    fixture = page.get_by_test_id(fixture_id(slug))
+    if complete and slug == "dashboard-01" and page.viewport_size["width"] >= 1024:
+        # The pinned desktop standalone capture uses the seven-day chart.
+        period = fixture.get_by_role("button", name="Last 7 days", exact=True)
+        await period.click()
+        await expect(period).to_have_attribute("aria-pressed", "true")
+        await page.mouse.move(0, 0)
+    await ready(page)
+    if complete:
+        return await capture_fixture_content(page, fixture)
+    return await screenshot(page)
+
+
+def contained(root, name):
+    path = (root / name).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"Blocks capture path leaves its directory: {name}")
+    return path
+
+
+def save(image, args, record):
+    name = record["file"]
+    baseline = contained(args.reference, name)
+    if sha256(baseline.read_bytes()).hexdigest() != record["sha256"]:
+        raise ValueError(f"Blocks baseline hash mismatch: {name}")
+    with Image.open(baseline) as png:
+        expected = png.convert("RGB")
+    if expected.size != (record["width"], record["height"]):
+        raise ValueError(f"Blocks baseline dimensions mismatch: {name}")
+    overlap = (min(image.width, expected.width), min(image.height, expected.height))
+    box = (0, 0, *overlap)
+    actual = image.crop(box)
+    difference = ImageChops.difference(actual.convert("RGB"), expected.crop(box))
+    mask = actual.getchannel("A") if actual.mode == "RGBA" else None
+    compared_pixels = overlap[0] * overlap[1] if mask is None else mask.histogram()[255]
+    target = contained(args.output, name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    image.save(target)
+    return {
+        "actual": image.size,
+        "reference": expected.size,
+        "overlap": overlap,
+        "comparedPixels": compared_pixels,
+        "referenceCoverage": round(compared_pixels / (expected.width * expected.height), 6),
+        "meanRgb": round(mean(ImageStat.Stat(difference, mask).mean), 4),
+        "upstreamMissingImages": record.get("upstreamMissingImages", []),
+    }
+
+
+async def capture_profile(browser, args, origin, profile, shade, tasks, records):
+    width, height = PROFILES[profile]
+    touch = profile == "phone"
+    async with await browser.new_context(
+        viewport={"width": width, "height": height}, device_scale_factor=1,
+        has_touch=touch, is_mobile=touch, service_workers="block", reduced_motion="reduce",
+        color_scheme=shade, locale="en-US", timezone_id="UTC",
+    ) as context:
+        denied = []
+
+        async def local_get(route):
+            request = route.request
+            if request.url.startswith(origin + "/") and request.method == "GET":
+                await route.continue_()
+            else:
+                denied.append((request.method, request.url))
+                await route.abort()
+
+        await context.route("**/*", local_get)
+        results = {}
+        for scope, item in tasks:
+            errors = []
+            page = await context.new_page()
+            try:
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                if scope == "gallery":
+                    gallery = await show_gallery(page, origin, item, shade)
+                    image = await capture_gallery(page, gallery, width, height)
+                else:
+                    image = await capture_example(page, origin, item, shade, complete=True)
+                assert not errors and not denied, (scope, item, profile, shade, errors, denied)
+                name = f"{scope}/{item}/{profile}-{shade}.png"
+                results[name] = save(image, args, records[name])
+                print(name, results[name]["meanRgb"], flush=True)
+            finally:
+                await page.close()
+        return results
+
+
+async def run(args, origin):
+    manifest = (args.reference / "coverage.json").read_bytes()
+    spec = json.loads(manifest)
+    slugs = spec["uniqueListedExamples"]
+    if len(set(slugs)) != len(slugs) or not all(EXAMPLES.fullmatch(slug) for slug in slugs):
+        raise ValueError("Invalid Blocks fixture inventory")
+    records = {record["file"]: record for record in spec["captures"]}
+    tasks = [("gallery", section) for section in ROUTES] + [("examples", slug) for slug in slugs]
+    expected = {f"{scope}/{item}/{profile}-{shade}.png"
+                for scope, item in tasks for profile in PROFILES for shade in ("light", "dark")}
+    if set(records) != expected or len(records) != len(spec["captures"]):
+        raise ValueError("Blocks manifest does not cover every profile and theme")
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=args.chromium)
+        try:
+            reports = await asyncio.gather(*(
+                capture_profile(browser, args, origin, profile, shade, tasks, records)
+                for profile in PROFILES for shade in ("light", "dark")
+            ))
+            version = browser.version
+        finally:
+            await browser.close()
+    report = {
+        "chromium": version,
+        "referenceManifestSha256": sha256(manifest).hexdigest(),
+        "siteEntrySha256": sha256((args.site / "index.html").read_bytes()).hexdigest(),
+        "deviceScaleFactor": 1,
+        "viewports": PROFILES,
+        "captures": {name: result for part in reports for name, result in part.items()},
+    }
+    contained(args.output, "report.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", type=Path, required=True, help="Packaged NSH documentation site")
+    parser.add_argument("--reference", type=Path, required=True, help="Pinned shadcn Blocks baseline directory")
+    parser.add_argument("--output", type=Path, required=True, help="Directory for captures and report")
+    parser.add_argument("--chromium", default="/usr/bin/chromium", help="Chromium executable")
+    args = parser.parse_args()
+    args.site = args.site.resolve()
+    args.reference = args.reference.resolve()
+    args.output = args.output.resolve()
+    if any(args.output.is_relative_to(root) or root.is_relative_to(args.output)
+           for root in (args.reference, args.site)):
+        parser.error("--output must be separate from the reference and packaged site")
+    with serve(args.site) as origin:
+        asyncio.run(run(args, origin))
+
+
+if __name__ == "__main__":
+    main()

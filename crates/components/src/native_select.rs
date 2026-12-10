@@ -214,7 +214,7 @@ impl NativeSelect {
                                 .text_color(move || if value.with(Option::is_none) { theme().muted_foreground } else { theme().foreground }),
                         )
                         .child(
-                            text("⌄").test_id("native-select-chevron").text_sm().flex_shrink_0()
+                            crate::ui::chevron_down(16.0).test_id("native-select-chevron")
                                 .text_color(|| theme().muted_foreground)
                                 .accessibility_elements_hidden(true),
                         ),

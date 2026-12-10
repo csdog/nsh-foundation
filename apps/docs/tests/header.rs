@@ -56,6 +56,39 @@ fn narrow_header_keeps_search_and_external_actions_available() {
 }
 
 #[test]
+fn labeled_charts_header_keeps_mobile_navigation_available() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(390.0), px(844.0));
+    config.environment.reduce_motion = true;
+    let mut app = Headless::start_at_page(config, "https://foundation.test/charts/area").unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:charts-page").unwrap();
+
+    app.press("id:docs-menu-trigger").unwrap();
+    app.wait_for("role:dialog[Menu]").unwrap();
+    app.press("role:button[Typeset]").unwrap();
+    assert_eq!(app.browser().url(), Some("https://foundation.test/typeset"));
+    app.browser().back().unwrap();
+    app.wait_for("id:charts-page").unwrap();
+
+    app.press("id:docs-header >> role:link[GitHub]").unwrap();
+    app.press("id:docs-header >> role:link[NSH Shell]").unwrap();
+    assert_eq!(
+        app.screen().opened_urls(),
+        [
+            "https://github.com/csdog/nsh-foundation",
+            "https://nsh.dev/"
+        ]
+    );
+    app.press("role:button[Search components]").unwrap();
+    app.wait_for(SEARCH_INPUT).unwrap();
+    app.press_key("escape").unwrap();
+    app.press("role:button[New]").unwrap();
+    app.wait_for("id:create-scroll").unwrap();
+    assert_eq!(app.browser().url(), Some("https://foundation.test/create"));
+}
+
+#[test]
 fn desktop_docs_installation_keeps_the_starter_examples() {
     let mut app = docs(1280.0);
     app.press("role:navigation[Getting Started] >> role:button[Installation]")
@@ -78,7 +111,8 @@ fn desktop_create_exports_the_selected_preset_and_native_configuration() {
     let mut app = docs(1280.0);
     app.press("role:button[New]").unwrap();
     app.wait_for("id:create-scroll").unwrap();
-    app.press("label:Appearance").unwrap();
+    app.press("id:create-customizer >> label:Appearance")
+        .unwrap();
     app.press("role:option[Dark]").unwrap();
     app.press("role:button[Copy preset]").unwrap();
     assert_eq!(app.screen().clipboard().as_deref(), Some("b0"));
@@ -116,4 +150,30 @@ fn desktop_create_exports_the_selected_preset_and_native_configuration() {
         serde_json::from_str::<serde_json::Value>(contents).unwrap(),
         config
     );
+}
+
+#[test]
+fn create_theme_changes_update_the_shareable_address() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    config.environment.reduce_motion = true;
+    let address = "https://foundation.test/create?campaign=docs#design";
+    let mut app = Headless::start_at_page(config, address).unwrap();
+    app.first_render().unwrap();
+    let theme = "id:create-customizer >> label:Theme";
+    app.wait_for(theme).unwrap();
+    app.press(theme).unwrap();
+    app.press("role:option[Blue]").unwrap();
+    app.press("role:button[Copy preset]").unwrap();
+
+    let updated = url::Url::parse(app.browser().url().unwrap()).unwrap();
+    let params: std::collections::HashMap<_, _> = updated.query_pairs().collect();
+    let preset = app.screen().clipboard().unwrap();
+    assert_eq!(params.get("preset").map(|s| s.as_ref()), Some(preset));
+    assert_eq!(params.get("campaign").map(|s| s.as_ref()), Some("docs"));
+    assert_eq!(updated.fragment(), Some("design"));
+
+    app.press(theme).unwrap();
+    app.press("role:option[Neutral]").unwrap();
+    assert_eq!(app.browser().url(), Some(address));
 }

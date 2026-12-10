@@ -7,7 +7,7 @@ use nsh_core::{
     prelude::*,
 };
 use nsh_engine::EngineConfig;
-use nsh_testing::Headless;
+use nsh_testing::{Headless, TouchAction, TouchPointer};
 
 fn config(root: Root, width: f32) -> EngineConfig {
     let mut config = EngineConfig::new(root);
@@ -15,6 +15,279 @@ fn config(root: Root, width: f32) -> EngineConfig {
     config.environment.os = Os::MacOs;
     config.environment.idiom = Idiom::Desktop;
     config
+}
+
+#[test]
+fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 1440.0),
+        "https://foundation.test/charts/tooltip?preview=5&width=419&theme=dark",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:chart-standalone-preview").unwrap();
+    assert_eq!(
+        app.screen().count("role:image[Tooltip - Label Formatter]"),
+        Ok(1)
+    );
+    assert_eq!(app.screen().count("id:chart-examples"), Ok(0));
+    let nodes = app.screen().layout_nodes();
+    let frame = nodes
+        .iter()
+        .find(|node| node.test_id.as_deref() == Some("chart-standalone-preview"))
+        .unwrap();
+    assert_eq!(frame.bounds.size.width, px(419.0));
+}
+
+#[test]
+fn chart_gallery_copies_the_renderer_and_its_actual_supporting_source() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 1440.0),
+        "https://foundation.test/charts/area",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.press("role:button[Copy Rust source for Area Chart - Interactive]")
+        .unwrap();
+    let copied = app.screen().clipboard().unwrap();
+    assert!(copied.starts_with("// Renderer call for this preview\n// interactive_area()"));
+    assert!(copied.contains(include_str!("../src/docs/charts.rs")));
+    assert!(copied.contains(include_str!("../src/docs/charts/detail.rs")));
+}
+
+#[test]
+fn area_axes_touch_moves_between_months_and_leaves_the_selection_until_dismissal() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/area?preview=10&width=342",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let plot = "role:image[Area Chart - Axes]";
+    app.wait_for(plot).unwrap();
+    let down = TouchAction::Down {
+        target: plot.into(),
+        position: Some(point(px(48.0), px(56.0))),
+    };
+    app.touch(&[TouchPointer::new(1, vec![down, TouchAction::Up])])
+        .unwrap();
+    app.wait_for("text:February").unwrap();
+
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: plot.into(),
+                position: Some(point(px(48.0), px(56.0))),
+            },
+            TouchAction::Move {
+                position: point(px(96.0), px(56.0)),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    app.wait_for("text:March").unwrap();
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:chart-standalone-preview".into(),
+                position: Some(point(px(15.0), px(30.0))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert_eq!(app.screen().count("id:chart-tooltip-content"), Ok(0));
+}
+
+#[test]
+fn radar_touch_selects_a_month_by_angle_and_dismisses_outside() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/radar?preview=4&width=342",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let plot = "role:image[Radar Chart - Custom Label]";
+    let tooltip = "id:chart-tooltip-content";
+    app.wait_for(plot).unwrap();
+    let january = TouchAction::Down {
+        target: plot.into(),
+        position: Some(point(px(125.0), px(44.0))),
+    };
+    app.touch(&[TouchPointer::new(1, vec![january, TouchAction::Up])])
+        .unwrap();
+    app.wait_for("id:chart-tooltip-content >> text:January")
+        .unwrap();
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: plot.into(),
+                position: Some(point(px(125.0), px(44.0))),
+            },
+            TouchAction::Move {
+                position: point(px(165.0), px(82.0)),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    app.wait_for("id:chart-tooltip-content >> text:February")
+        .unwrap();
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:chart-standalone-preview".into(),
+                position: Some(point(px(15.0), px(30.0))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert_eq!(app.screen().count(tooltip), Ok(0));
+}
+
+#[test]
+fn interactive_area_touch_updates_the_date_and_dismisses_outside() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/area?preview=1&width=342",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let plot = "role:image[Area Chart - Interactive]";
+    app.wait_for(plot).unwrap();
+    let down = |x, y| TouchAction::Down {
+        target: plot.into(),
+        position: Some(point(px(x), px(y))),
+    };
+    let outline = "id:chart-touch-focus-outline";
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![down(91.0, 35.0), TouchAction::Up],
+    )])
+    .unwrap();
+    app.wait_for("id:chart-tooltip-content >> text:Apr 27")
+        .unwrap();
+    assert_eq!(app.screen().count(outline), Ok(0));
+
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            down(91.0, 35.0),
+            TouchAction::Move {
+                position: point(px(143.0), px(125.0)),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    app.wait_for("id:chart-tooltip-content >> text:May 12")
+        .unwrap();
+    assert_eq!(app.screen().count(outline), Ok(0));
+
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![down(143.0, 125.0), TouchAction::Up],
+    )])
+    .unwrap();
+    app.wait_for(outline).unwrap();
+
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:chart-standalone-preview".into(),
+                position: Some(point(px(15.0), px(30.0))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert_eq!(app.screen().count("id:chart-tooltip-content"), Ok(0));
+    assert_eq!(app.screen().count(outline), Ok(0));
+}
+
+#[test]
+fn tooltip_chart_press_selects_a_band_and_an_outside_press_dismisses_it() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/tooltip?preview=5&width=342",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let plot = "role:image[Tooltip - Label Formatter]";
+    app.wait_for(plot).unwrap();
+    assert!(
+        app.screen()
+            .layout_nodes()
+            .iter()
+            .any(|node| { node.test_id.as_deref() == Some("chart-tooltip-content") })
+    );
+    for (x, date) in [(25.0, "July 15, 2024"), (260.0, "July 20, 2024")] {
+        app.press_at(plot, point(px(x), px(40.0))).unwrap();
+        assert!(app.screen().layout_nodes().iter().any(|node| {
+            node.text
+                .as_ref()
+                .is_some_and(|text| &*text.text.text == date)
+        }));
+    }
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:chart-standalone-preview".into(),
+                position: Some(point(px(15.0), px(30.0))),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert!(
+        !app.screen()
+            .layout_nodes()
+            .iter()
+            .any(|node| { node.test_id.as_deref() == Some("chart-tooltip-content") })
+    );
+}
+
+#[test]
+fn unknown_chart_preview_index_opens_the_gallery() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 390.0),
+        "https://foundation.test/charts/radial?preview=7",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:chart-examples").unwrap();
+    assert_eq!(app.screen().count("id:chart-standalone-preview"), Ok(0));
+}
+
+#[test]
+fn tooltip_gallery_formats_the_date_and_keeps_rows_compact() {
+    let mut config = config(Root::of::<App>(), 1440.0);
+    config.viewport.height = px(3000.0);
+    let mut app =
+        Headless::start_at_page(config, "https://foundation.test/charts/tooltip").unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:chart-examples").unwrap();
+
+    let nodes = app.screen().layout_nodes();
+    assert!(nodes.iter().any(|node| {
+        node.text
+            .as_ref()
+            .is_some_and(|text| &*text.text.text == "July 16, 2024")
+    }));
+    for height in [66.0, 44.0] {
+        assert!(nodes.iter().any(|node| {
+            node.test_id.as_deref() == Some("chart-tooltip-content")
+                && (node.bounds.size.height.0 - height).abs() < 1.0
+        }));
+    }
 }
 
 #[test]

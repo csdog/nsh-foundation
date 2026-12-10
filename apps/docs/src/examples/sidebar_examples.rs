@@ -229,14 +229,14 @@ fn platform(
                     let expanded = move || model.sections.with(|sections| sections[index]);
                     let heading = SidebarMenuButton::new(parts, title)
                         .icon(symbol(ICONS[index]))
-                        .suffix(symbol(move || {
-                            if expanded() {
-                                "⌄"
+                        .suffix(components::ui::chevron_down(16.0).rotate(move || {
+                            deg(if expanded() {
+                                0.0
                             } else if rtl {
-                                "‹"
+                                90.0
                             } else {
-                                "›"
-                            }
+                                -90.0
+                            })
                         }))
                         .surface()
                         .accessibility_state(move || AccessibilityState {

@@ -176,7 +176,10 @@ impl IntoElement for Accordion {
                                                         .flex_1(),
                                                 )
                                                 .child(
-                                                    text(move || if open() { "⌃" } else { "⌄" })
+                                                    crate::ui::chevron_down(14.0)
+                                                        .style_when(open, |icon| {
+                                                            icon.rotate(deg(180.0))
+                                                        })
                                                         .text_color(move || {
                                                             theme().muted_foreground
                                                         }),

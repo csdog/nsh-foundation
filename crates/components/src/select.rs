@@ -331,10 +331,8 @@ impl IntoElement for Select {
                     }),
             )
             .child(
-                text("⌄")
+                crate::ui::chevron_down(16.0)
                     .test_id("select-chevron")
-                    .text_size(px(16.0))
-                    .flex_shrink_0()
                     .text_color(move || theme().muted_foreground)
                     .accessibility_elements_hidden(true),
             );

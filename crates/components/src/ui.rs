@@ -1,6 +1,30 @@
-use nsh_core::prelude::*;
+use nsh_core::{
+    SvgPaint,
+    canvas::{LineCap, LineJoin},
+    prelude::*,
+};
 
 use crate::theme::theme;
+
+/// A decorative downward chevron sized in logical pixels.
+pub fn chevron_down(size: f32) -> CanvasView {
+    line_icon("M6 9l6 6 6-6", size)
+}
+
+pub(crate) fn line_icon(path: &'static str, size: f32) -> CanvasView {
+    canvas(
+        Painter::new()
+            .scale(size / 24.0, size / 24.0)
+            .stroke_style_from_view(SvgPaint::CurrentColor)
+            .line_width(2.0)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .stroke_svg(path),
+    )
+    .size(px(size))
+    .flex_shrink_0()
+    .accessibility_elements_hidden(true)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Variant {

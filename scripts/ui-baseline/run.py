@@ -64,6 +64,8 @@ class Case:
 
     @property
     def component(self):
+        if self.path == "/blocks/relay":
+            return "blocks"
         return self.path.rsplit("/", 1)[1]
 
     @property
@@ -86,7 +88,7 @@ def cases():
         route = next(case for case in components if case.name == name)
         components.append(Case(state, route.path, route.label, route.ready, state, name == "drawer"))
     return sorted(components + [
-        Case("blocks", "/blocks", "", "blocks-chat", full_page=True),
+        Case("blocks", "/blocks/relay", "", "blocks-chat", full_page=True),
         Case("create", "/create", "", "create-scroll", full_page=True),
         Case("installation", "/docs/installation", "", "installation-scroll", full_page=True),
     ], key=lambda case: case.name)
@@ -96,7 +98,7 @@ class LocalGallery(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         candidate = Path(super().translate_path(path))
         html = candidate.with_suffix(".html")
-        return str(html if not candidate.exists() and html.is_file() else candidate)
+        return str(html if not candidate.is_file() and html.is_file() else candidate)
 
     def log_message(self, *_):
         pass
@@ -213,6 +215,24 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
     card = page.get_by_role("tab", name="Preview", exact=True).first.locator("xpath=ancestor::*[@role='region'][1]")
     if case.preview:
         card = page.get_by_role("region", name=case.preview, exact=True)
+    capture_target = None
+
+    async def activate(control):
+        if touch:
+            await control.tap()
+        else:
+            await control.click()
+
+    async def disclosure(region, label, content, initially_open, expanded):
+        trigger = region.get_by_role("button", name=label, exact=True)
+        await expect(trigger).to_have_attribute("aria-expanded", str(initially_open).lower())
+        await activate(trigger)
+        if initially_open == expanded:
+            await expect(trigger).to_have_attribute("aria-expanded", str(not initially_open).lower())
+            await activate(trigger)
+        await expect(trigger).to_have_attribute("aria-expanded", str(expanded).lower())
+        await (expect(content).to_be_visible() if expanded else expect(content).to_be_hidden())
+
     if case.state == "drawer-open":
         await card.get_by_role("button", name="Open Drawer", exact=True).click()
         await page.get_by_role("dialog", name="Pick a delivery time").wait_for()
@@ -223,6 +243,93 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
     elif case.state == "carousel-next":
         await card.get_by_role("button", name="Next slide").click()
         await card.get_by_role("group", name="Slide 2 of 3", exact=True).wait_for()
+    elif case.state.startswith("carousel-vertical-"):
+        capture_target = card.get_by_test_id("tabs-panel")
+        previous = card.get_by_role("button", name="Previous slide", exact=True)
+        next_slide = card.get_by_role("button", name="Next slide", exact=True)
+        await expect(previous).to_be_disabled()
+        if case.state != "carousel-vertical-first":
+            first_slide = card.get_by_role("group", name="Slide 1 of 5", exact=True)
+            first = await first_slide.element_handle()
+            anchor = await previous.element_handle()
+            start = await first.evaluate("(node, anchor) => node.getBoundingClientRect().y - anchor.getBoundingClientRect().y", anchor)
+            await activate(next_slide)
+            await expect(previous).to_be_enabled()
+            await page.wait_for_function(
+                "({first, anchor, start}) => first.getBoundingClientRect().y - anchor.getBoundingClientRect().y < start - 4",
+                arg={"first": first, "anchor": anchor, "start": start},
+            )
+            if case.state == "carousel-vertical-previous":
+                await activate(previous)
+                await expect(previous).to_be_disabled()
+                await page.wait_for_function(
+                    "({first, anchor, start}) => Math.abs(first.getBoundingClientRect().y - anchor.getBoundingClientRect().y - start) < 2",
+                    arg={"first": first, "anchor": anchor, "start": start},
+                )
+        await expect(next_slide).to_be_enabled()
+        # The baseline records the slide and arrow states without the click's
+        # transient hover and focus styles.
+        await page.mouse.move(0, 0)
+        await capture_target.evaluate("(panel) => { if (panel.contains(document.activeElement)) document.activeElement.blur(); }")
+    elif case.state in ("date-picker-open", "date-picker-next-month"):
+        await card.scroll_into_view_if_needed()
+        await activate(card.get_by_role("button", name="Pick a date", exact=True))
+        overlay = page.get_by_role("dialog", name="Calendar", exact=True)
+        await expect(overlay).to_be_visible()
+        capture_target = overlay
+        initial = FIXED_TIME.replace(day=15)
+        initial_day = overlay.get_by_role("button", name=initial.date().isoformat(), exact=True)
+        await expect(initial_day).to_be_visible()
+        if case.state == "date-picker-next-month":
+            following = initial.replace(year=initial.year + (initial.month == 12),
+                                        month=initial.month % 12 + 1)
+            await activate(overlay.get_by_role("button", name="Next month", exact=True))
+            await expect(overlay.get_by_role("button", name=following.date().isoformat(), exact=True)).to_be_visible()
+            await expect(initial_day).to_be_hidden()
+    elif case.state in ("accordion-expanded", "accordion-collapsed"):
+        capture_target = card.get_by_test_id("tabs-panel")
+        await disclosure(card, "What are your shipping options?",
+                         card.get_by_text("We offer standard", exact=False),
+                         True, case.state == "accordion-expanded")
+    elif case.state.startswith("collapsible-demo-"):
+        capture_target = card.get_by_test_id("tabs-panel")
+        await disclosure(card, "Toggle details", card.get_by_text("Shipping address", exact=True),
+                         False, case.state == "collapsible-demo-expanded")
+    elif case.state in ("bubble-expanded", "bubble-collapsed"):
+        capture_target = card.get_by_test_id("tabs-panel")
+        more = card.get_by_role("button", name="Show more", exact=True)
+        less = card.get_by_role("button", name="Show less", exact=True)
+        details = card.get_by_text("The dialog and drawer are fine.", exact=False)
+        await expect(more).to_have_attribute("aria-expanded", "false")
+        await activate(more)
+        await expect(less).to_have_attribute("aria-expanded", "true")
+        if case.state == "bubble-collapsed":
+            await activate(less)
+            await expect(more).to_have_attribute("aria-expanded", "false")
+            await expect(details).to_be_hidden()
+        else:
+            await expect(details).to_be_visible()
+    elif case.state.startswith("sidebar-group-"):
+        sidebar = page.get_by_role("navigation", name="Workspace sidebar", exact=True)
+        if touch:
+            await activate(card.get_by_role("button", name="Toggle Sidebar", exact=True))
+        else:
+            sidebar = card.get_by_role("navigation", name="Workspace sidebar", exact=True)
+        capture_target = sidebar
+        await disclosure(sidebar, "Playground", sidebar.get_by_text("History", exact=True),
+                         True, case.state == "sidebar-group-expanded")
+    elif case.state.startswith("data-table-sort-"):
+        capture_target = card.get_by_test_id("tabs-panel")
+        sort = card.get_by_role("button", name="Email", exact=True)
+        rows = card.get_by_text(re.compile(r"^[a-z0-9]+@example\.com$"))
+        initial = ["ken99", "abe45", "monserrat44", "silas22", "carmella"]
+        await expect(rows).to_have_text([f"{entry}@example.com" for entry in initial])
+        if case.state != "data-table-sort-initial":
+            await activate(sort)
+            await expect(rows).to_have_text([f"{entry}@example.com" for entry in sorted(initial)])
+        if case.state == "data-table-sort-descending":
+            await activate(sort)
+            await expect(rows).to_have_text([f"{entry}@example.com" for entry in sorted(initial, reverse=True)])
     elif case.state == "drawer-nested":
         await page.get_by_test_id("nested-trigger").click()
         await page.get_by_role("button", name="Open Nested Drawer", exact=True).click()
@@ -283,7 +390,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         if panel["y"] + panel["height"] > anchor["y"] or panel["y"] < 0:
             raise AssertionError("The bottom-edge popover must flip above its trigger")
     clip = None
-    if not case.full_page:
+    if capture_target is None and not case.full_page:
         await card.scroll_into_view_if_needed()
         bounds = await card.bounding_box()
         viewport = await surface.bounding_box()
@@ -310,7 +417,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         if case.full_page or clip:
             await page.screenshot(**options, clip=clip)
         else:
-            await card.screenshot(**options)
+            await (capture_target if capture_target is not None else card).screenshot(**options)
 
     if case.state == "button-held":
         button = card.get_by_role("button", name="Save", exact=True)
@@ -335,12 +442,7 @@ async def capture_web(site, captures, cache):
         raise ValueError("Install the DejaVu core and extra font packages before recording Web baselines")
     async with async_playwright() as playwright:
         with serve(site) as origin:
-            browser = await playwright.chromium.launch(
-                args=["--disable-lcd-text", "--font-render-hinting=none"],
-                env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
-            )
-
-            async def worker(profile, theme, selected):
+            async def worker(browser, profile, theme, selected):
                 width, height = DESKTOP if profile == "desktop" else PHONE
                 context = await browser.new_context(
                     viewport={"width": width, "height": height},
@@ -371,14 +473,28 @@ async def capture_web(site, captures, cache):
                     await context.close()
                 print(f"Captured {len(selected)} Web {profile} {theme} images", flush=True)
 
-            renderer = f"Chromium {browser.version} · DejaVu · UTC · 1×"
-            try:
-                async with asyncio.TaskGroup() as tasks:
-                    for profile, theme in sorted({(item[1], item[2]) for item in captures}):
-                        selected = [(case, path) for case, p, t, path in captures if (p, t) == (profile, theme)]
-                        tasks.create_task(worker(profile, theme, selected))
-            finally:
-                await browser.close()
+            vertical = [item for item in captures if item[0].state.startswith("carousel-vertical-")]
+            ordinary = [item for item in captures if not item[0].state.startswith("carousel-vertical-")]
+            renderer = ""
+            # Partial raster can leave ±1 RGB differences around the arrow's
+            # rounded border after navigation. Keep existing baselines on their raster settings.
+            for batch, flags in ((ordinary, []), (vertical, ["--disable-partial-raster"])):
+                if not batch:
+                    continue
+                browser = await playwright.chromium.launch(
+                    args=["--disable-lcd-text", "--font-render-hinting=none", *flags],
+                    env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
+                )
+                renderer = f"Chromium {browser.version} · DejaVu · UTC · 1×"
+                try:
+                    async with asyncio.TaskGroup() as tasks:
+                        for profile, theme in sorted({(item[1], item[2]) for item in batch}):
+                            selected = [(case, path) for case, p, t, path in batch if (p, t) == (profile, theme)]
+                            tasks.create_task(worker(browser, profile, theme, selected))
+                finally:
+                    await browser.close()
+            if vertical:
+                renderer += " · vertical Carousel with partial raster disabled"
             return renderer
 
 

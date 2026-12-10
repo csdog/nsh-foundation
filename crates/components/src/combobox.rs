@@ -322,10 +322,8 @@ fn empty_message(message: &'static str) -> Text {
         .text_color(move || theme().muted_foreground)
 }
 
-fn drop_arrow() -> Text {
-    text("⌄")
-        .text_base()
-        .text_color(move || theme().muted_foreground)
+fn drop_arrow() -> CanvasView {
+    crate::ui::chevron_down(16.0).text_color(move || theme().muted_foreground)
 }
 
 fn chip(title: SharedString, key: SharedString, value: Signal<Vec<SharedString>>) -> View {

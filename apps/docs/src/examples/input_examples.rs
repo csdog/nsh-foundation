@@ -280,7 +280,7 @@ pub fn input_group() -> impl IntoElement {
 
 const EMAIL_HELP: &str = "Use an address like name@example.com.";
 
-fn valid_email(value: &str) -> bool {
+pub(crate) fn valid_email(value: &str) -> bool {
     let value = value.trim();
     let Some((name, host)) = value.split_once('@') else {
         return false;

@@ -99,5 +99,11 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
         }
         fs::copy(&index, page)?;
     }
+    for route in routes {
+        let directory = site.join(&route[1..]);
+        if directory.is_dir() {
+            fs::copy(&index, directory.join("index.html"))?;
+        }
+    }
     Ok(())
 }

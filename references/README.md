@@ -87,3 +87,8 @@ See [the upstream license](shadcn-LICENSE.md).
 The Create preview bundles renamed Latin subsets of the fonts from
 [Google Fonts at 3e6a55c](https://github.com/google/fonts/tree/3e6a55cf5c3a745ae5a90fef4229e9bcb8f1352a).
 Each subset's license accompanies it under `apps/docs/assets/create-fonts`.
+The Geist subset includes the curly double quotation marks used by Typeset
+and preserves the OpenType `tnum` feature for tabular numbers.
+The Inter subset fixes the optical-size axis at 14 and preserves the weight
+axis and the OpenType `tnum` feature for tabular numbers. It uses the
+[Inter Latin font served by the upstream Create preview](https://ui.shadcn.com/_next/static/immutable/media/07c7676b89ed2778-s.p.45535valc9rzk.woff2).

@@ -99,6 +99,64 @@ scripts/docs-web.sh
 python scripts/ui-baseline/run.py verify --platform web "${baseline_args[@]}"
 ```
 
+### Create canvases and cards
+
+Use the `create` directory from the shadcn-baselines revision `e3d5f9c`
+or a descendant that includes its `coverage.json` and full canvas PNGs.
+
+```sh
+python scripts/ui-baseline/create_full_preview.py --site dist/nsh-foundation \
+  --reference /path/to/shadcn-baselines/create \
+  --out /tmp/nsh-create-fixtures
+```
+
+The report records position and size differences in `delta`, and differences
+at the four crop edges in `edgeDelta`. A geometry mismatch requires an edge
+to be off by more than one pixel, accounting for fractional reference crops.
+The pixel comparisons still use the original PNG boundaries.
+
+### Standalone Charts examples
+
+Capture individual Charts previews using the iframe widths in the shadcn
+Charts manifest. Use the normal category routes for whole-page comparisons.
+For example, `/charts/tooltip?preview=5&width=419&theme=dark` opens the fifth
+Tooltip example in a 419 px frame on a sufficiently wide viewport. Preview
+numbers are one-based and follow the gallery order.
+
+For references cropped from a shadcn category page, the comparison aligns
+the standalone capture with the rendered iframe origin in the manifest.
+The report includes the pixel offset within the reference crop.
+
+```sh
+python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation \
+  --reference ../nsh-foundation-baselines/shadcn-baselines/charts \
+  --output /tmp/nsh-chart-fixtures
+```
+
+Run the same command with `--pages-only` and a separate `--output` to
+capture all seven category pages in light and dark at both viewport sizes.
+The page capture keeps the fixed header once and records the full
+scrollable gallery. The report includes both image sizes and the compared
+pixel area.
+
+### Typeset previews and blocks
+
+Capture each Typeset scene through its standalone preview route. The
+runner saves the full preview and each rendered block at its own bounds.
+Each block reports a comparison at its own crop origin and at the
+reference location within the preview. The second score includes layout
+changes from preceding blocks.
+
+```sh
+python scripts/ui-baseline/typeset_fixtures.py --site dist/nsh-foundation \
+  --reference ../nsh-foundation-baselines/shadcn-baselines/typeset \
+  --output /tmp/nsh-typeset-fixtures
+```
+
+Use `--pages-only` with a separate output directory to capture the complete
+Typeset designer for each scene. This uses the reference desktop and phone
+viewports and includes the controls, header, and visible part of the preview.
+
 ## Linux, Windows, Android, and iOS
 
 Use the pinned Native Shell CLI and the actual host listed below. For
@@ -261,6 +319,26 @@ Use `--shadcn-references ../nsh-foundation-baselines/shadcn-baselines` to add
 upstream screenshots to a local run. The report links the upstream sample
 and its coverage metadata. Upstream screenshots support visual review.
 The regression check compares the same NSH case and platform.
+
+### Blocks comparison on Web
+
+Package the docs once and capture the complete gallery pages and standalone
+Blocks from the same build.
+
+```sh
+scripts/docs-web.sh
+python scripts/ui-baseline/blocks_fixtures.py --site dist/nsh-foundation \
+  --reference ../nsh-foundation-baselines/shadcn-baselines/blocks \
+  --output /tmp/nsh-blocks-comparison
+```
+
+The report records the browser, site and reference manifest hashes, capture
+dimensions, and pixel difference over the overlapping area. Review the
+standalone examples at the recorded viewport. A taller upstream example has
+additional content beyond that comparison area. Complete gallery captures
+include the content below the fold. The report carries upstream image
+failures such as the unavailable mobile Signup thumbnails alongside the
+unmodified comparison score.
 
 ## Standalone Web overlay interactions
 

@@ -8,10 +8,14 @@ use components::{
 use nsh_base::Theme;
 use nsh_core::{
     Hsla,
+    canvas::LineCap,
     element::{ClipboardWrite, LayoutDirection, input, set_clipboard},
+    url_scheme::HistoryBehavior,
 };
 use serde_json::json;
 
+#[path = "create_canvas.rs"]
+mod create_canvas;
 #[path = "create_dashboard.rs"]
 mod create_dashboard;
 #[path = "create_preset.rs"]
@@ -21,6 +25,7 @@ mod create_preview;
 #[path = "create_showcase.rs"]
 mod create_showcase;
 
+use create_canvas::{CanvasCapture, PreviewCanvas};
 use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
 use create_preview::{PreviewStyle, contribution_history, settings_icon};
 
@@ -42,6 +47,7 @@ const PREVIEWS: &[Choice] = &[
     ("examples", "Examples"),
     ("charts", "Charts"),
     ("components", "Components"),
+    ("workspace", "Workspace"),
 ];
 const SCALES: &[Choice] = &[("75", "75%"), ("100", "100%"), ("125", "125%")];
 
@@ -58,6 +64,7 @@ struct Config {
     layout: &'static str,
     starter: &'static str,
     preview: &'static str,
+    capture_canvas: bool,
     scale: &'static str,
 }
 
@@ -75,6 +82,7 @@ impl Default for Config {
             layout: "single",
             starter: STARTERS[0].0,
             preview: "examples",
+            capture_canvas: false,
             scale: "100",
         }
     }
@@ -129,6 +137,14 @@ impl Config {
             Some("false") => self.cursor = "default",
             _ => {}
         }
+        self.preview = match parameter("item").as_deref() {
+            Some("preview") => "components",
+            Some("preview-02") => "examples",
+            Some("preview-03") => "placeholder",
+            Some("charts") => "charts",
+            Some("workspace") => "workspace",
+            _ => self.preview,
+        };
         if let Some(template) = parameter("template") {
             let (framework, layout) = template
                 .strip_suffix("-monorepo")
@@ -166,6 +182,39 @@ impl Config {
             self.direction == "rtl",
             self.cursor == "pointer"
         )
+    }
+
+    fn page_query(self) -> String {
+        let mut params = url::form_urlencoded::Serializer::new(String::new());
+        let defaults = Config::default();
+        if self.base != defaults.base {
+            params.append_pair("base", self.base);
+        }
+        if self.preset != defaults.preset {
+            params.append_pair("preset", &self.preset.encode());
+        }
+        if self.cursor == "pointer" {
+            params.append_pair("pointer", "true");
+        }
+        if self.direction == "rtl" {
+            params.append_pair("rtl", "true");
+        }
+        if self.layout == "monorepo" {
+            params.append_pair("template", &format!("{}-monorepo", self.framework));
+        } else if self.framework != defaults.framework {
+            params.append_pair("template", self.framework);
+        }
+        let item = match self.preview {
+            "components" => Some("preview"),
+            "placeholder" => Some("preview-03"),
+            "charts" => Some("charts"),
+            "workspace" => Some("workspace"),
+            _ => None,
+        };
+        if let Some(item) = item {
+            params.append_pair("item", item);
+        }
+        params.finish()
     }
 
     fn registry_url(self) -> String {
@@ -240,20 +289,28 @@ impl Config {
     }
 }
 
-fn load_create_url(config: Signal<Config>) {
-    let initial = config.get_untracked();
+fn load_create_url(config: Signal<Config>) -> Signal<Option<String>> {
+    let initial = config.get_untracked().page_query();
+    let page_query = signal(None);
     spawn(async move {
         if let Some(address) = app_url().await
             && let Ok(url) = url::Url::parse(&address)
             && url.path().trim_end_matches('/') == CREATE_PATH
-            && config.get_untracked() == initial
+            && config.get_untracked().page_query() == initial
         {
-            let mut next = initial;
-            if next.apply_query(&url).is_some() && next != initial {
+            let mut next = config.get_untracked();
+            next.capture_canvas = url
+                .query_pairs()
+                .any(|(key, value)| key == "display" && value == "canvas");
+            if next.apply_query(&url).is_some() {
                 config.set(next);
+                page_query.set(Some(next.page_query()));
+                return;
             }
         }
+        page_query.set(Some(initial));
     });
+    page_query
 }
 
 #[cfg(test)]
@@ -305,6 +362,24 @@ mod tests {
     }
 
     #[test]
+    fn imports_the_numbered_create_previews() {
+        let mut config = Config::default();
+        for (item, expected) in [
+            ("preview", "components"),
+            ("preview-02", "examples"),
+            ("preview-03", "placeholder"),
+            ("other", "placeholder"),
+            ("charts", "charts"),
+            ("workspace", "workspace"),
+        ] {
+            let url =
+                url::Url::parse(&format!("https://ui.shadcn.com/create?item={item}")).unwrap();
+            config.apply_query(&url).unwrap();
+            assert_eq!(config.preview, expected);
+        }
+    }
+
+    #[test]
     fn rejects_invalid_presets_before_applying_url_options() {
         let mut config = Config::default();
         let url = url::Url::parse("https://example.com/create?preset=bad%21&base=radix&rtl=true")
@@ -314,13 +389,60 @@ mod tests {
     }
 }
 
+fn sync_create_url(config: Signal<Config>, page_query: String) {
+    spawn(async move {
+        let Some(address) = app_url().await else {
+            return;
+        };
+        let Ok(current) = url::Url::parse(&address) else {
+            return;
+        };
+        if current.path().trim_end_matches('/') != CREATE_PATH
+            || config.get_untracked().page_query() != page_query
+        {
+            return;
+        }
+        let mut params = url::form_urlencoded::Serializer::new(String::new());
+        params.extend_pairs(current.query_pairs().filter(|(name, _)| {
+            !matches!(
+                name.as_ref(),
+                "base" | "item" | "preset" | "pointer" | "rtl" | "template"
+            )
+        }));
+        params.extend_pairs(url::form_urlencoded::parse(page_query.as_bytes()));
+        let query = params.finish();
+        let mut destination = CREATE_PATH.to_owned();
+        if !query.is_empty() {
+            destination.push('?');
+            destination.push_str(&query);
+        }
+        if let Some(fragment) = current.fragment() {
+            destination.push('#');
+            destination.push_str(fragment);
+        }
+        let _ = set_app_url_with(destination, HistoryBehavior::Replace);
+    });
+}
+
 pub(super) fn page() -> View {
     let initial = Config {
         appearance: if dark() { "dark" } else { "light" },
         ..Config::default()
     };
     let config = signal(initial);
-    load_create_url(config);
+    let initial_query = load_create_url(config);
+    let last_query = stored(None::<String>);
+    // Own URL updates at page scope so closing a picker or dialog cannot cancel them.
+    effect(move || {
+        let Some(initial) = initial_query.get() else {
+            return;
+        };
+        let query = config.get().page_query();
+        let previous = last_query.replace(Some(query.clone())).unwrap_or(initial);
+        if query != previous {
+            sync_create_url(config, query);
+        }
+    });
     effect(move || {
         let appearance = if dark() { "dark" } else { "light" };
         if config.get_untracked().appearance != appearance {
@@ -346,7 +468,7 @@ pub(super) fn page() -> View {
     let design_controls = move |compact: bool| {
         let mut controls = view()
             .px_3()
-            .gap(px(if compact { 10.0 } else { 13.0 }))
+            .gap(px(if compact { 10.0 } else { 11.0 }))
             .when(compact, |view| view.flex_row().items_center())
             .when(!compact, |view| view.py_3());
         for field in Field::CONTROLS {
@@ -356,7 +478,15 @@ pub(super) fn page() -> View {
                     Field::BaseColor | Field::Heading | Field::IconLibrary | Field::MenuColor
                 )
             {
-                controls = controls.child(view().h(px(1.0)).flex_shrink_0().bg(create_dock_rule()));
+                controls = controls.child(
+                    view()
+                        .h(px(1.0))
+                        .flex_shrink_0()
+                        .mx(px(-12.0))
+                        .mt(px(3.0))
+                        .mb(px(2.0))
+                        .bg(create_design_rule()),
+                );
             }
             let picker_row = move |preset| {
                 preset_picker(field, config, preset)
@@ -484,15 +614,21 @@ pub(super) fn page() -> View {
         .rounded(px(18.0))
         .overflow_hidden()
         .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x161616)))
+        .style_when(
+            || !create_is_compact(),
+            |style| style.bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d))),
+        )
         .text_color(rgb(0xf5f5f5))
         .child(when(
             move || !compact.get(),
             move || {
                 view()
                     .flex_shrink_0()
-                    .p_3()
+                    .px_3()
+                    .py(px(11.0))
+                    .bg(create_design_background())
                     .border_b(px(1.0))
-                    .border_color(create_dock_rule())
+                    .border_color(create_design_rule())
                     .child(create_menu_trigger(menu))
             },
         ))
@@ -510,7 +646,10 @@ pub(super) fn page() -> View {
                     .mb_3()
                     .flex_shrink_0()
             } else {
-                viewport.flex_1().min_h(px(0.0))
+                viewport
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .bg(create_design_background())
             };
             viewport.child(design_controls(compact))
         }))
@@ -519,6 +658,10 @@ pub(super) fn page() -> View {
                 .flex_shrink_0()
                 .border_t(px(1.0))
                 .border_color(create_dock_rule())
+                .style_when(
+                    || !create_is_compact(),
+                    |bar| bar.border_color(create_dock_footer_rule()),
+                )
                 .style_when(create_is_compact, |bar| bar.flex_row().items_center())
                 .child(
                     view()
@@ -535,7 +678,7 @@ pub(super) fn page() -> View {
                                 if create_is_compact() {
                                     "Open"
                                 } else {
-                                    "Open preset"
+                                    "Open Preset"
                                 }
                             })
                             .accessibility_label("Open preset")
@@ -551,7 +694,11 @@ pub(super) fn page() -> View {
                         .style_when(create_is_compact, |style| style.pl(px(8.0)))
                         .style_when(
                             || !create_is_compact(),
-                            |style| style.border_t(px(1.0)).border_color(create_dock_rule()),
+                            |style| {
+                                style
+                                    .border_t(px(1.0))
+                                    .border_color(create_dock_footer_rule())
+                            },
                         )
                         .child(DialogTrigger::render(export, create_export_trigger())),
                 ),
@@ -564,7 +711,10 @@ pub(super) fn page() -> View {
         .min_h(px(0.0))
         .min_w(px(0.0))
         .overflow_hidden()
-        .rounded(px(18.0))
+        .style_when(
+            move || !config.get().capture_canvas,
+            |style| style.rounded(px(18.0)),
+        )
         .child(
             DirectionProvider::new(
                 move || {
@@ -574,60 +724,67 @@ pub(super) fn page() -> View {
                         Direction::Ltr
                     }
                 },
-                move || preview(config.get(), saved, dashboard_state, showcase_state),
+                move || {
+                    let config = config.get();
+                    provide_context(CanvasCapture(config.capture_canvas));
+                    preview(config, saved, dashboard_state, showcase_state)
+                },
             )
             .style_with(|style| style.w_full().h_full().min_h(px(0.0))),
         )
-        .child(
-            view()
-                .test_id("create-preview-switch")
-                .absolute()
-                .bottom_3()
-                .right_3()
-                .p_1()
-                .gap_1()
-                .flex_row()
-                .rounded(px(14.0))
-                .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x191919)))
-                .children(
-                    [
-                        ("01", "Preview 01", "examples"),
-                        ("02", "Preview 02", "components"),
-                    ]
-                    .into_iter()
-                    .map(|(label, name, mode)| {
-                        Button::new(label)
-                            .accessibility_label(name)
-                            .size(ButtonSize::ExtraSmall)
-                            .on_press(move || config.update(|c| c.preview = mode))
-                            .h(px(28.0))
-                            .w(px(32.0))
-                            .rounded(px(10.0))
-                            .bg(move || {
-                                if config.get().preview == mode {
-                                    AdaptiveColor::new(rgb(0x444444), rgb(0x404040))
-                                } else {
-                                    AdaptiveColor::new(rgb(0x292929), rgb(0x191919))
-                                }
-                            })
-                            .text_color(move || {
-                                rgb(if config.get().preview == mode {
-                                    0xf5f5f5
-                                } else {
-                                    0xa3a3a3
+        .child(when(
+            move || !config.get().capture_canvas,
+            move || {
+                view()
+                    .test_id("create-preview-switch")
+                    .absolute()
+                    .bottom_3()
+                    .right_3()
+                    .p_1()
+                    .gap_1()
+                    .flex_row()
+                    .rounded(px(14.0))
+                    .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x191919)))
+                    .children(
+                        [
+                            ("01", "Preview 01", "examples"),
+                            ("02", "Preview 02", "components"),
+                        ]
+                        .into_iter()
+                        .map(|(label, name, mode)| {
+                            Button::new(label)
+                                .accessibility_label(name)
+                                .size(ButtonSize::ExtraSmall)
+                                .on_press(move || config.update(|config| config.preview = mode))
+                                .h(px(28.0))
+                                .w(px(32.0))
+                                .rounded(px(10.0))
+                                .bg(move || {
+                                    if config.get().preview == mode {
+                                        AdaptiveColor::new(rgb(0x444444), rgb(0x404040))
+                                    } else {
+                                        AdaptiveColor::new(rgb(0x292929), rgb(0x191919))
+                                    }
                                 })
-                            })
-                            .accessibility_state(move || AccessibilityState {
-                                pressed: Some(if config.get().preview == mode {
-                                    nsh_core::Checked::True
-                                } else {
-                                    nsh_core::Checked::False
-                                }),
-                                ..Default::default()
-                            })
-                    }),
-                ),
-        );
+                                .text_color(move || {
+                                    rgb(if config.get().preview == mode {
+                                        0xf5f5f5
+                                    } else {
+                                        0xa3a3a3
+                                    })
+                                })
+                                .accessibility_state(move || AccessibilityState {
+                                    pressed: Some(if config.get().preview == mode {
+                                        nsh_core::Checked::True
+                                    } else {
+                                        nsh_core::Checked::False
+                                    }),
+                                    ..Default::default()
+                                })
+                        }),
+                    )
+            },
+        ));
 
     view()
         .flex_1()
@@ -641,6 +798,20 @@ pub(super) fn page() -> View {
                 .flex_1()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
+                .style_when(
+                    move || config.get().preview == "placeholder",
+                    |style| {
+                        let background = AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a));
+                        style
+                            .bg(background)
+                            .bg_linear_to_b()
+                            .gradient_from(background)
+                            .gradient_to(AdaptiveColor::new(
+                                rgb(0xf8f8f8).opacity(0.4),
+                                rgb(0x161616).opacity(0.4),
+                            ))
+                    },
+                )
                 .px(move || px(if compact.get() { 16.0 } else { 24.0 }))
                 .pt(move || px(if compact.get() { 2.0 } else { 12.0 }))
                 .pb(move || px(if compact.get() { 16.0 } else { 24.0 }))
@@ -741,6 +912,18 @@ fn create_dock_rule() -> AdaptiveColor {
     AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x2c2c2c))
 }
 
+fn create_dock_footer_rule() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x3f3f3f), rgb(0x343434))
+}
+
+fn create_design_background() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x2e2e2e), rgb(0x161616))
+}
+
+fn create_design_rule() -> AdaptiveColor {
+    AdaptiveColor::new(rgb(0x424242), rgb(0x2c2c2c))
+}
+
 fn create_dock_button_style(
     style: nsh_core::element::StyleRefinement,
 ) -> nsh_core::element::StyleRefinement {
@@ -749,6 +932,10 @@ fn create_dock_button_style(
         .rounded(px(10.0))
         .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
         .border_color(AdaptiveColor::new(rgb(0x474747), rgb(0x3f3f3f)))
+        .style_when(
+            || !create_is_compact(),
+            |button| button.border_color(AdaptiveColor::new(rgb(0x494949), rgb(0x3f3f3f))),
+        )
         .text_color(rgb(0xf5f5f5))
 }
 
@@ -766,11 +953,29 @@ fn create_menu_trigger(menu: Dialog) -> DialogTrigger {
             .border(px(1.0))
             .bg(AdaptiveColor::new(rgb(0x2c2c2c), rgb(0x161616)))
             .border_color(AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c)))
+            .style_when(
+                || !create_is_compact(),
+                |style| {
+                    style
+                        .bg(create_design_background())
+                        .border_color(create_design_rule())
+                },
+            )
             .hover(|style| style.bg(rgb(0x383838)))
             .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
             .justify_between()
             .child(text("Menu").text_sm().font_weight(FontWeight::MEDIUM))
-            .child(text("☰").text_sm().accessibility_elements_hidden(true)),
+            .child(
+                canvas(
+                    Painter::new()
+                        .stroke_style(rgb(0xf5f5f5))
+                        .line_width(2.0)
+                        .line_cap(LineCap::Round)
+                        .stroke_svg("M2 5h12M2 11h12"),
+                )
+                .size(px(16.0))
+                .accessibility_elements_hidden(true),
+            ),
     )
 }
 
@@ -779,13 +984,22 @@ fn create_export_trigger() -> View {
         .focusable(true)
         .label("Get code")
         .flex_shrink_0()
-        .h(|| px(if create_is_compact() { 40.0 } else { 30.0 }))
+        .h(|| px(if create_is_compact() { 40.0 } else { 32.0 }))
         .px(px(8.0))
         .items_center()
         .justify_center()
         .bg(rgb(0xe5e5e5))
         .text_color(rgb(0x171717))
         .rounded(px(10.0))
+        .style_when(
+            || !create_is_compact(),
+            |button| {
+                button
+                    .rounded(px(11.0))
+                    .border(px(1.0))
+                    .border_color(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
+            },
+        )
         .hover(|style| style.bg(rgb(0xd4d4d4)))
         .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
         .child(
@@ -982,6 +1196,10 @@ fn picker_with_disabled(
     view()
         .min_w(px(138.0))
         .gap_1()
+        .style_when(
+            move || field.is_some() && !create_is_compact(),
+            |style| style.py(px(1.0)),
+        )
         .child(stacked_label.then(|| text(label).text_sm()))
         .child(
             Select::new(label, trigger, items)
@@ -999,8 +1217,11 @@ fn picker_with_disabled(
 
 fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
     let label = match field {
+        Field::BaseColor => "Base Color",
+        Field::ChartColor => "Chart Color",
         Field::Heading => "Heading",
         Field::Font => "Font",
+        Field::IconLibrary => "Icon Library",
         _ => field.label(),
     };
     view()
@@ -1015,21 +1236,64 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         .border(px(1.0))
         .border_color(AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c)))
         .bg(AdaptiveColor::new(rgb(0x2c2c2c), rgb(0x161616)))
+        .style_when(
+            || !create_is_compact(),
+            |style| {
+                style
+                    .bg(create_design_background())
+                    .rounded(px(10.0))
+                    .border(px(0.0))
+                    .ring(px(1.0))
+                    .ring_color(create_design_rule())
+                    .font_family("Foundation Preview 11")
+            },
+        )
         .text_color(rgb(0xf5f5f5))
-        .focus_visible(|style| style.border_color(rgb(0xa3a3a3)).ring(px(2.0)))
+        .focus_visible(|style| {
+            let style = style.border_color(rgb(0xa3a3a3)).ring(px(2.0));
+            if create_is_compact() {
+                style
+            } else {
+                style.ring_color(rgb(0xa3a3a3))
+            }
+        })
         .child(
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .gap(px(2.0))
+                .gap(|| px(if create_is_compact() { 2.0 } else { 0.0 }))
                 .accessibility_elements_hidden(true)
-                .child(text(label).text_xs().text_color(rgb(0xa3a3a3)))
+                .child(
+                    text(move || {
+                        if matches!(field, Field::MenuColor) && !create_is_compact() {
+                            "Menu"
+                        } else {
+                            label
+                        }
+                    })
+                    .text_xs()
+                    .text_color(|| {
+                        rgb(if create_is_compact() {
+                            0xa3a3a3
+                        } else {
+                            0xa1a1a1
+                        })
+                    }),
+                )
                 .child(
                     text(move || {
                         let preset = config.get().preset;
                         let (key, title) = preset.choice(field);
                         if matches!(field, Field::Heading) && key == "inherit" {
                             preset.choice(Field::Font).1
+                        } else if matches!(field, Field::MenuColor) && !create_is_compact() {
+                            match key {
+                                "default" => "Default / Solid",
+                                "inverted" => "Inverted / Solid",
+                                "default-translucent" => "Default / Translucent",
+                                "inverted-translucent" => "Inverted / Translucent",
+                                _ => title,
+                            }
                         } else {
                             title
                         }
@@ -1041,7 +1305,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         )
         .child(
             view()
-                .size(px(20.0))
+                .size(|| px(if create_is_compact() { 20.0 } else { 16.0 }))
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
@@ -1052,7 +1316,11 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                         Field::BaseColor | Field::Theme | Field::ChartColor => {
                             let dot = view().size(px(16.0)).rounded_full();
                             if preset.choice(field).0 == "neutral" {
-                                return dot.bg(rgb(0xa3a3a3));
+                                return dot.bg(rgb(if create_is_compact() {
+                                    0xa3a3a3
+                                } else {
+                                    0xa1a1a1
+                                }));
                             }
                             let palette = Theme::from_json(&preset.theme().to_string())
                                 .expect("valid bundled theme");
@@ -1065,10 +1333,32 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                         Field::Heading | Field::Font => view().child(
                             text("Aa")
                                 .text_size(px(16.0))
+                                .whitespace_nowrap()
                                 .font_family(preset.preview_font(matches!(field, Field::Heading))),
                         ),
                         Field::IconLibrary => {
                             view().child(settings_icon(preset.choice(field).0).size(px(16.0)))
+                        }
+                        Field::Radius | Field::MenuColor if !create_is_compact() => {
+                            let path = match field {
+                                Field::MenuColor => "M4 2h8M4 7h11M4 12h5",
+                                _ => match preset.choice(field).0 {
+                                    "none" => "M4 1h11v11",
+                                    "small" => "M4 1h8q3 0 3 3v8",
+                                    "large" => "M4 1q11 0 11 11",
+                                    _ => "M4 1h5q6 0 6 6v5",
+                                },
+                            };
+                            view().child(
+                                canvas(
+                                    Painter::new()
+                                        .stroke_style(rgb(0xf5f5f5))
+                                        .line_width(1.5)
+                                        .line_cap(LineCap::Round)
+                                        .stroke_svg(path),
+                                )
+                                .size(px(16.0)),
+                            )
                         }
                         Field::Style | Field::Radius => view()
                             .w(px(14.0))
@@ -1145,26 +1435,7 @@ fn preview(
         accent,
         accent_foreground,
     };
-    if config.preview == "examples" {
-        return create_dashboard::dashboard(
-            create_dashboard::DashboardStyle {
-                palette: &palette,
-                specimen: &specimen,
-                dark,
-                scale,
-                card_radius,
-                button_radius,
-                body: &body,
-                heading: &heading_font,
-                icon_library: icon_library.0,
-                direction,
-                pointer: config.cursor == "pointer",
-                menu: menu_style,
-            },
-            dashboard_state,
-        );
-    }
-    if config.preview == "components" {
+    if matches!(config.preview, "examples" | "components") {
         let vars = &mut preset_theme["cssVars"];
         // Native Shell chooses adaptive colors using the app's scheme.
         // Show this palette in either scheme inside the preview.
@@ -1176,12 +1447,82 @@ fn preview(
             dark,
         );
     }
+    if config.preview == "examples" {
+        return create_dashboard::dashboard(
+            create_dashboard::DashboardStyle {
+                palette: &palette,
+                specimen: &specimen,
+                dark,
+                scale,
+                card_radius,
+                button_radius,
+                body: &body,
+                body_name: config.preset.choice(Field::Font).1,
+                heading: &heading_font,
+                icon_library: icon_library.0,
+                direction,
+                pointer: config.cursor == "pointer",
+                menu: menu_style,
+            },
+            dashboard_state,
+        );
+    }
+    if config.preview == "placeholder" {
+        let backdrop = if dark {
+            color(palette.muted).opacity(0.3)
+        } else {
+            color(palette.muted)
+        };
+        return view()
+            .test_id("create-theme-preview")
+            .w_full()
+            .h_full()
+            .when(!config.capture_canvas, |view| view.bg(backdrop))
+            .child(
+                view().w_full().bg(color(palette.background)).child(
+                    text("Preview 03")
+                        .text_base()
+                        .line_height(px(24.0))
+                        .font_family(body)
+                        .text_color(rgb(if dark { 0xffffff } else { 0x000000 })),
+                ),
+            );
+    }
+    if config.preview == "components" {
+        let (heading_key, heading_name) = config.preset.choice(Field::Heading);
+        let body_name = config.preset.choice(Field::Font).1;
+        return create_showcase::showcase(
+            create_showcase::ShowcaseStyle {
+                palette: &palette,
+                specimen: &specimen,
+                dark,
+                scale,
+                card_radius,
+                button_radius,
+                body: &body,
+                heading: &heading_font,
+                body_name,
+                heading_name: if heading_key == "inherit" {
+                    body_name
+                } else {
+                    heading_name
+                },
+                style_name: config.preset.choice(Field::Style).1,
+                icon_library: icon_library.0,
+                direction,
+                pointer: config.cursor == "pointer",
+                menu: menu_style,
+            },
+            showcase_state,
+        );
+    }
     let content = if config.preview == "charts" {
         contribution_history(
             &palette,
             dark,
             &specimen,
             card_radius,
+            button_radius,
             scale,
             (&body, &heading_font),
             dashboard_state.contribution_open,
@@ -1291,35 +1632,6 @@ fn preview(
             )
             .child(when(move || saved.get(), move || text("Settings saved.")))
     };
-    if config.preview == "components" {
-        let (heading_key, heading_name) = config.preset.choice(Field::Heading);
-        let body_name = config.preset.choice(Field::Font).1;
-        return create_showcase::showcase(
-            create_showcase::ShowcaseStyle {
-                palette: &palette,
-                specimen: &specimen,
-                dark,
-                scale,
-                card_radius,
-                button_radius,
-                body: &body,
-                heading: &heading_font,
-                body_name,
-                heading_name: if heading_key == "inherit" {
-                    body_name
-                } else {
-                    heading_name
-                },
-                style_name: config.preset.choice(Field::Style).1,
-                icon_library: icon_library.0,
-                direction,
-                pointer: config.cursor == "pointer",
-                menu: menu_style,
-            },
-            content,
-            showcase_state,
-        );
-    }
     view()
         .test_id("create-theme-preview")
         .w_full()

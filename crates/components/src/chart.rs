@@ -2,10 +2,13 @@
 
 use std::rc::Rc;
 
+mod curve;
+pub use curve::{LineInterpolation, natural_control_points};
+
 use nsh_base::{
     plot::{
-        BandScale, BarCornerRadii, PlotAccessibilityValue, Scale, TickFormat, TooltipPlacement,
-        area, bar, grid, line, plot, plot_axis,
+        BandScale, BarCornerRadii, Curve, PlotAccessibilityValue, Scale, TickFormat,
+        TooltipPlacement, area, bar, grid, line, plot, plot_axis,
     },
     theme,
 };
@@ -76,9 +79,24 @@ pub struct ChartContainer {
     active_series: Reactive<Option<usize>>,
     show_grid: bool,
     tick_count: Option<u32>,
+    axis_label_class: &'static str,
     tooltip: Option<ChartIndicator>,
     legend: bool,
     rtl: bool,
+    monotone_line: bool,
+    plot_options: ChartPlotOptions,
+    plot_marks: Option<Box<dyn Fn() -> Option<AnyElement>>>,
+}
+
+/// Overrides for charts with prescribed scales or axis ticks.
+#[derive(Default)]
+pub struct ChartPlotOptions {
+    pub band: Option<Reactive<BandScale>>,
+    pub value_domain: Option<[f64; 2]>,
+    pub axis_values: Option<Reactive<Option<Vec<f64>>>>,
+    pub grid_values: Option<Vec<f64>>,
+    pub grid_color: Option<AdaptiveColor>,
+    pub bar_radius: Option<Points>,
 }
 
 impl ChartContainer {
@@ -92,9 +110,13 @@ impl ChartContainer {
             active_series: None.into_reactive(),
             show_grid: false,
             tick_count: None,
+            axis_label_class: "pt-2 text-xs text-muted-foreground",
             tooltip: None,
             legend: false,
             rtl: false,
+            monotone_line: false,
+            plot_options: ChartPlotOptions::default(),
+            plot_marks: None,
         }
     }
 
@@ -119,6 +141,12 @@ impl ChartContainer {
         self
     }
 
+    /// Sets the Tailwind classes on the horizontal axis labels.
+    pub fn axis_label_class(mut self, class: &'static str) -> Self {
+        self.axis_label_class = class;
+        self
+    }
+
     pub fn tooltip(mut self, indicator: ChartIndicator) -> Self {
         self.tooltip = Some(indicator);
         self
@@ -131,6 +159,24 @@ impl ChartContainer {
 
     pub fn rtl(mut self, rtl: bool) -> Self {
         self.rtl = rtl;
+        self
+    }
+
+    pub fn plot_options(mut self, options: ChartPlotOptions) -> Self {
+        self.plot_options = options;
+        self
+    }
+
+    /// Override the painted marks while retaining the plot's scales and interaction.
+    /// Return `None` to use the marks for the configured chart kind.
+    pub fn plot_marks(mut self, render: impl Fn() -> Option<AnyElement> + 'static) -> Self {
+        self.plot_marks = Some(Box::new(render));
+        self
+    }
+
+    /// Draw line charts with monotone cubic interpolation between the data points.
+    pub fn monotone_line(mut self) -> Self {
+        self.monotone_line = true;
         self
     }
 
@@ -164,17 +210,43 @@ impl ChartContainer {
         } else {
             LayoutDirection::Ltr
         };
-        let mut band = BandScale::default();
-        band.padding_inner = percentage(if rows.len() > 12 { 0.18 } else { 0.25 });
-        band.padding_outer = percentage(0.15);
-        band.group_padding = percentage(0.12);
-        band.reverse = self.rtl;
+        let band = self.plot_options.band.unwrap_or_else(|| {
+            let mut band = BandScale::default();
+            band.padding_inner = percentage(if rows.len() > 12 { 0.18 } else { 0.25 });
+            band.padding_outer = percentage(0.15);
+            band.group_padding = percentage(0.12);
+            Reactive::Static(band)
+        });
+        let rtl = self.rtl;
+        let monotone_line = self.kind == ChartKind::Line && self.monotone_line;
+        let row_count = rows.len();
 
         let hover_row = rows.clone();
         let accessible = self.config.0.clone();
         let mut plot = plot()
             .data(data)
-            .x_scale(Scale::Band(band))
+            .x_scale(move || {
+                if monotone_line {
+                    let domain = if row_count > 1 {
+                        [0.0, (row_count - 1) as f64]
+                    } else {
+                        [-0.5, 0.5]
+                    };
+                    return Scale::Linear {
+                        domain: Some(domain),
+                        reverse: rtl,
+                    };
+                }
+                let mut band = band.get();
+                band.reverse = rtl;
+                Scale::Band(band)
+            })
+            .when_some(self.plot_options.value_domain, |plot, domain| {
+                plot.y_scale(Scale::Linear {
+                    domain: Some(domain),
+                    reverse: false,
+                })
+            })
             .accessibility_label(self.name)
             .accessibility_value(move || {
                 let row = hover_row.get(hovered.get()? as usize)?;
@@ -204,22 +276,36 @@ impl ChartContainer {
                 plot.child(
                     grid()
                         .ticks(4)
+                        .when_some(self.plot_options.grid_values, |grid, values| grid.y(values))
                         .stroke_width(px(1.0))
-                        .stroke_color(move || theme().border),
+                        .stroke_color(move || {
+                            self.plot_options
+                                .grid_color
+                                .unwrap_or_else(|| theme().border)
+                        }),
                 )
             });
 
         let marks = self.config.0.clone();
         let kind = self.kind;
-        let radius = BarCornerRadii::all(px(if rows.len() > 12 { 1.0 } else { 4.0 }));
+        let mark_rows = rows.clone();
+        let radius = BarCornerRadii::all(
+            self.plot_options
+                .bar_radius
+                .unwrap_or_else(|| px(if rows.len() > 12 { 1.0 } else { 4.0 })),
+        );
         // Keep the viewport and keyboard focus while changing the visible marks.
+        let plot_marks = self.plot_marks;
         plot = plot.child(dynamic(move || {
+            if let Some(marks) = plot_marks.as_ref().and_then(|render| render()) {
+                return vec![marks];
+            }
             let selection = selected();
             marks
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| selection.is_none_or(|index| index == *i))
-                .map(|(_, series)| {
+                .map(|(index, series)| {
                     let value = RowAccessor::key(series.key);
                     let color = series.color.clone();
                     match kind {
@@ -232,6 +318,26 @@ impl ChartContainer {
                             .y(value)
                             .stroke_color(color)
                             .stroke_width(px(2.0))
+                            .when_some(
+                                monotone_line
+                                    .then(|| {
+                                        LineInterpolation::Monotone.samples(mark_rows.iter().map(
+                                            |row| {
+                                                row.values.get(index).copied().unwrap_or(f64::NAN)
+                                            },
+                                        ))
+                                    })
+                                    .flatten(),
+                                |line, samples| {
+                                    // Sampled mark rows are for painting only. Pointer and keyboard
+                                    // navigation keep using the plot's original rows.
+                                    line.data(samples)
+                                        .x(RowAccessor::key("x"))
+                                        .y(RowAccessor::key("value"))
+                                        .curve(Curve::Linear)
+                                        .hover_dot_class("hidden")
+                                },
+                            )
                             .into_element(),
                         ChartKind::Area => area()
                             .y1(value)
@@ -255,12 +361,15 @@ impl ChartContainer {
                             ticks
                         }
                     })
+                    .when_some(self.plot_options.axis_values, |axis, values| {
+                        axis.tick_values(values)
+                    })
                     .format(TickFormat::from_fn(move |value, _| {
                         tick_data
                             .get(value as usize)
                             .map_or_else(SharedString::default, |row| row.tick.clone())
                     }))
-                    .label_class("pt-2 text-xs text-muted-foreground"),
+                    .label_class(self.axis_label_class),
             );
         }
         if let Some(indicator) = self.tooltip {
@@ -384,16 +493,21 @@ impl ChartTooltipContent {
             .test_id("chart-tooltip-content")
             .direction(self.direction)
             .min_w(px(128.0))
-            .rounded(px(12.0))
+            .rounded(px(10.0))
             .border(px(1.0))
             .border_color(move || theme().border.opacity(0.5))
             .bg(move || theme().background)
             .shadow_xl()
             .px(px(10.0))
             .py(px(6.0))
-            .gap_1();
+            .gap(px(6.0));
         if !self.hide_label {
-            tooltip = tooltip.child(text(self.label).text_xs().font_weight(FontWeight::MEDIUM));
+            tooltip = tooltip.child(
+                text(self.label)
+                    .text_xs()
+                    .line_height(px(16.0))
+                    .font_weight(FontWeight::MEDIUM),
+            );
         }
         for item in self.entries {
             tooltip = tooltip.child(
@@ -405,10 +519,18 @@ impl ChartTooltipContent {
                     .child(
                         text(item.series.label)
                             .text_xs()
+                            .line_height(px(12.0))
                             .flex_1()
                             .text_color(move || theme().muted_foreground),
                     )
-                    .child(text(item.value).text_xs().font_weight(FontWeight::MEDIUM)),
+                    .child(
+                        text(item.value)
+                            .text_xs()
+                            .line_height(px(12.0))
+                            .font_family("monospace")
+                            .tabular_nums()
+                            .font_weight(FontWeight::MEDIUM),
+                    ),
             );
         }
         tooltip
@@ -469,7 +591,7 @@ fn marker(color: Reactive<AdaptiveColor>, style: ChartIndicator) -> Option<View>
     let marker = view().h(px(10.0)).flex_shrink_0().rounded(px(2.0));
     match style {
         ChartIndicator::Dot => Some(marker.w(px(10.0)).bg(color)),
-        ChartIndicator::Line => Some(marker.w(px(4.0)).bg(color)),
+        ChartIndicator::Line => Some(marker.w(px(4.0)).h(px(12.0)).bg(color)),
         ChartIndicator::Dashed => Some(
             marker
                 .w(px(6.0))

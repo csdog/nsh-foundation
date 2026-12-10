@@ -16,6 +16,7 @@ pub struct Checkbox {
     change: Option<Box<dyn Fn(bool)>>,
     icon_only: bool,
     card: bool,
+    outline: bool,
     id: Option<&'static str>,
 }
 
@@ -31,6 +32,7 @@ impl Checkbox {
             change: None,
             icon_only: false,
             card: false,
+            outline: false,
             id: None,
         }
     }
@@ -78,6 +80,12 @@ impl Checkbox {
         self
     }
 
+    /// Uses an outlined indicator when unchecked.
+    pub fn outline(mut self) -> Self {
+        self.outline = true;
+        self
+    }
+
     pub fn test_id(mut self, id: &'static str) -> Self {
         self.id = Some(id);
         self
@@ -102,10 +110,13 @@ impl Checkbox {
         let invalid = self.invalid;
         let invalid = computed(move || invalid.get());
         let change = self.change;
+        let outline = self.outline;
         let filled = move || state.get() != CheckboxState::False;
         let mark_background = move || {
             if filled() {
                 theme().primary
+            } else if outline {
+                AdaptiveColor::new(rgba(0xffffff00), rgba(0xffffff0b))
             } else {
                 theme().input.opacity(0.9)
             }
@@ -115,6 +126,8 @@ impl Checkbox {
                 theme().primary
             } else if invalid.get() {
                 theme().destructive.opacity(if dark() { 0.5 } else { 1.0 })
+            } else if outline {
+                theme().border
             } else {
                 AdaptiveColor::TRANSPARENT
             }
@@ -123,7 +136,7 @@ impl Checkbox {
             .w(px(16.0))
             .h(px(16.0))
             .flex_shrink_0()
-            .rounded(px(5.0))
+            .rounded(px(if outline { 4.0 } else { 5.0 }))
             .border(px(1.0))
             .bg(mark_background)
             .border_color(mark_border)
