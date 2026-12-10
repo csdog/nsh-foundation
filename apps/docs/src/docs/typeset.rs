@@ -868,25 +868,28 @@ fn sample_math(
     compact_content: bool,
 ) -> View {
     // The bundled examples use Latin Modern Math, with coordinates in points at 15 px.
+    const QUADRATIC_MAIN_BASELINE: f32 = 30.078_125;
+    const QUADRATIC_NUMERATOR_BASELINE: f32 = 19.9375;
+    const QUADRATIC_DENOMINATOR_BASELINE: f32 = 40.359_375;
     let (symbol_width, height, tokens, label): (f32, f32, &[_], _) = match block["formula"].as_str()
     {
         Some("quadratic") => (
             134.0,
             44.0,
             &[
-                ("𝑥", 0.0, 30.0, 15),
-                ("=", 13.0, 30.0, 15),
-                ("−", 29.0, 20.0, 15),
-                ("𝑏", 40.5, 20.0, 15),
-                ("±", 50.3, 20.0, 15),
-                ("𝑏", 77.6, 20.0, 15),
-                ("2", 84.2, 12.7, 10),
-                ("−", 93.5, 20.0, 15),
-                ("4", 108.5, 20.0, 15),
-                ("𝑎", 116.1, 20.0, 15),
-                ("𝑐", 124.0, 20.0, 15),
-                ("2", 73.5, 40.0, 15),
-                ("𝑎", 81.0, 40.0, 15),
+                ("𝑥", 0.0, QUADRATIC_MAIN_BASELINE, 15),
+                ("=", 13.0, QUADRATIC_MAIN_BASELINE, 15),
+                ("−", 29.0, QUADRATIC_NUMERATOR_BASELINE, 15),
+                ("𝑏", 40.5, QUADRATIC_NUMERATOR_BASELINE, 15),
+                ("±", 50.3, QUADRATIC_NUMERATOR_BASELINE, 15),
+                ("𝑏", 77.6, QUADRATIC_NUMERATOR_BASELINE, 15),
+                ("2", 84.2, 12.6875, 10),
+                ("−", 93.5, QUADRATIC_NUMERATOR_BASELINE, 15),
+                ("4", 108.5, QUADRATIC_NUMERATOR_BASELINE, 15),
+                ("𝑎", 116.1, QUADRATIC_NUMERATOR_BASELINE, 15),
+                ("𝑐", 124.0, QUADRATIC_NUMERATOR_BASELINE, 15),
+                ("2", 73.5, QUADRATIC_DENOMINATOR_BASELINE, 15),
+                ("𝑎", 81.0, QUADRATIC_DENOMINATOR_BASELINE, 15),
             ],
             "x equals negative b plus or minus the square root of b squared minus four a c, all divided by two a",
         ),
