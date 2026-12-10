@@ -115,6 +115,34 @@ at the four crop edges in `edgeDelta`. A geometry mismatch requires an edge
 to be off by more than one pixel, accounting for fractional reference crops.
 The pixel comparisons still use the original PNG boundaries.
 
+### Create scrollbar viewports
+
+The normal Create designer has separate scroll surfaces for the preview and
+customizer. Keep the full browser viewport, including the preview frame,
+for scrollbar captures. Playwright's default launch hides Chromium's native
+scrollbars. The scrollbar runner removes that flag for both sites.
+
+```sh
+python scripts/ui-baseline/create_scrollbars.py --source nsh --verify \
+  --site dist/nsh-foundation --reference /path/to/shadcn-baselines/create/scrollbars \
+  --output /tmp/nsh-create-scrollbars
+```
+
+The 48 screenshots cover six positions in each of the first two previews
+at desktop and phone widths in both color schemes. The report records scroll
+offsets, available travel, scrollbar settings and viewport pixel differences.
+Verification checks desktop thumb dragging and phone swipes. The isolated
+canvas remains available for card comparisons. Use `--source shadcn` to
+recapture reference viewports and record the Chromium version in the report.
+
+### Complete Web page review in Actions
+
+Dispatch **NSH UI baseline** with platform `web`, mode `page-review`, and
+the full `page_reference_revision` from `csdog/shadcn-baselines`. The job
+builds the site once, then archives the Create, Blocks, Charts and Typeset
+whole-page and standalone reports. Review viewport geometry, missing reference
+assets and pixel differences before publishing updated NSH baseline images.
+
 ### Standalone Charts examples
 
 Capture individual Charts previews using the iframe widths in the shadcn

@@ -202,17 +202,21 @@ async def check(page, origin, root, out, scene, profile, theme, expected):
     touch = profile == "phone"
     report["horizontalTravel"] = await scroll_to_end(page, viewport, grid, "x", touch)
     report["verticalTravel"] = await scroll_to_end(page, viewport, grid, "y", touch)
-    for direction, dimension, key in (("x", "width", "horizontalTravel"), ("y", "height", "verticalTravel")):
-        legal = (box[dimension] - viewport[dimension], box[dimension] - viewport[dimension] + 2)
-        if report[key] < legal[0] - 2 or report[key] > legal[1] + 2:
-            raise AssertionError(f"{scene} stopped early on {direction}: {report[key]} vs {legal}")
+    gallery_id = "create-dashboard-preview" if scene == "preview-01" else "create-showcase-preview"
+    horizontal = page.get_by_test_id(gallery_id)
+    vertical = page.get_by_test_id("create-preview-vertical-scroll")
+    horizontal_extent = await horizontal.evaluate("el => el.scrollWidth - el.clientWidth")
+    vertical_extent = await vertical.evaluate("el => el.scrollHeight - el.clientHeight")
+    for axis, travel, extent in (("x", report["horizontalTravel"], horizontal_extent),
+                                 ("y", report["verticalTravel"], vertical_extent)):
+        if abs(travel - extent) > 2:
+            raise AssertionError(f"{scene} stopped early on {axis}: {travel} vs {extent}")
 
     # Capture the same canvas in isolation so the fixed preview buttons and
     # rounded frame do not cover pixels at the scroll edges.
     item = "preview-02" if scene == "preview-01" else "preview"
     await page.goto(f"{origin}/create?item={item}&display=canvas", wait_until="domcontentloaded")
     await expect(page.get_by_test_id("create-preview-switch")).to_have_count(0)
-    gallery_id = "create-dashboard-preview" if scene == "preview-01" else "create-showcase-preview"
     await expect(page.get_by_test_id(gallery_id)).to_be_attached()
     if theme == "dark":
         await set_dark(page)

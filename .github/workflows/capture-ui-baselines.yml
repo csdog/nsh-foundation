@@ -27,6 +27,8 @@ on:
         type: string
       windows_close_review_slot:
         type: string
+      page_reference_revision:
+        type: string
 
 permissions:
   contents: read
@@ -313,9 +315,56 @@ jobs:
           else
             "${command[@]}"
           fi
+      - name: Verify Create scrollbars in the designer
+        if: inputs.platform == 'web' && inputs.mode == 'verify' && inputs.case == ''
+        working-directory: source
+        run: python scripts/ui-baseline/create_scrollbars.py --source nsh --verify --output target/create-scrollbars
+      - uses: actions/upload-artifact@v4
+        if: inputs.platform == 'web' && inputs.mode == 'verify' && inputs.case == '' && !cancelled()
+        with:
+          name: create-scrollbars${{ inputs.artifact_suffix }}
+          path: source/target/create-scrollbars/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Validate the page reference revision
+        if: inputs.mode == 'page-review'
+        shell: bash
+        env:
+          PAGE_REFERENCE_REVISION: ${{ inputs.page_reference_revision }}
+        run: '[[ "$PAGE_REFERENCE_REVISION" =~ ^[a-f0-9]{40}$ ]]'
+      - uses: actions/checkout@v4
+        if: inputs.mode == 'page-review'
+        with:
+          repository: csdog/shadcn-baselines
+          ref: ${{ inputs.page_reference_revision }}
+          path: page-reference
+          persist-credentials: false
+      - name: Capture the complete Web page matrices
+        if: inputs.mode == 'page-review'
+        working-directory: source
+        shell: bash
+        env:
+          PAGE_REFERENCE_REVISION: ${{ inputs.page_reference_revision }}
+        run: |
+          [[ "$(git -C ../page-reference rev-parse HEAD)" == "$PAGE_REFERENCE_REVISION" ]]
+          out=target/ui-baseline/web
+          refs=../page-reference
+          mkdir -p "$out"
+          printf '%s\n' "$PAGE_REFERENCE_REVISION" > "$out/shadcn-revision.txt"
+          chromium="$(find "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" -type f -name chrome-headless-shell -print -quit)"
+          test -x "$chromium"
+          python scripts/ui-baseline/create_full_preview.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/create" --out "$out/create"
+          python scripts/ui-baseline/create_scrollbars.py --source nsh --verify --reference "$refs/create/scrollbars" --output "$out/create-scrollbars"
+          python scripts/ui-baseline/blocks_fixtures.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/blocks" --output "$out/blocks"
+          for mode in fixtures pages; do
+            args=()
+            if [[ "$mode" == pages ]]; then args+=(--pages-only); fi
+            python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/charts" --output "$out/charts-$mode" "${args[@]}"
+            python scripts/ui-baseline/typeset_fixtures.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/typeset" --output "$out/typeset-$mode" "${args[@]}"
+          done
       - name: Capture and compare screenshots
         id: screenshots
-        if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
+        if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture' && inputs.mode != 'page-review'
         shell: bash
         working-directory: source
         env:
