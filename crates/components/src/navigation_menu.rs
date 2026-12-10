@@ -485,7 +485,7 @@ fn trigger_surface(
                 .font_weight(FontWeight::MEDIUM)
                 .selectable(false),
         )
-        .child(crate::ui::chevron_down(16.0).style_when(open, |style| style.rotate(deg(180.0))))
+        .child(crate::ui::chevron_down(12.0).style_when(open, |style| style.rotate(deg(180.0))))
         .child(when(
             move || indicator && open(),
             || {
