@@ -244,6 +244,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         await card.get_by_role("button", name="Next slide").click()
         await card.get_by_role("group", name="Slide 2 of 3", exact=True).wait_for()
     elif case.state.startswith("carousel-vertical-"):
+        capture_target = card.get_by_test_id("tabs-panel")
         previous = card.get_by_role("button", name="Previous slide", exact=True)
         next_slide = card.get_by_role("button", name="Next slide", exact=True)
         await expect(previous).to_be_disabled()
@@ -266,6 +267,10 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
                     arg={"first": first, "anchor": anchor, "start": start},
                 )
         await expect(next_slide).to_be_enabled()
+        # The baseline records the slide and arrow states without the click's
+        # transient hover and focus styles.
+        await page.mouse.move(0, 0)
+        await capture_target.evaluate("(panel) => { if (panel.contains(document.activeElement)) document.activeElement.blur(); }")
     elif case.state in ("date-picker-open", "date-picker-next-month"):
         await card.scroll_into_view_if_needed()
         await activate(card.get_by_role("button", name="Pick a date", exact=True))
@@ -282,10 +287,12 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             await expect(overlay.get_by_role("button", name=following.date().isoformat(), exact=True)).to_be_visible()
             await expect(initial_day).to_be_hidden()
     elif case.state in ("accordion-expanded", "accordion-collapsed"):
+        capture_target = card.get_by_test_id("tabs-panel")
         await disclosure(card, "What are your shipping options?",
                          card.get_by_text("We offer standard", exact=False),
                          True, case.state == "accordion-expanded")
     elif case.state.startswith("collapsible-demo-"):
+        capture_target = card.get_by_test_id("tabs-panel")
         await disclosure(card, "Toggle details", card.get_by_text("Shipping address", exact=True),
                          False, case.state == "collapsible-demo-expanded")
     elif case.state in ("bubble-expanded", "bubble-collapsed"):
@@ -306,12 +313,13 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         sidebar = page.get_by_role("navigation", name="Workspace sidebar", exact=True)
         if touch:
             await activate(card.get_by_role("button", name="Toggle Sidebar", exact=True))
-            capture_target = sidebar
         else:
             sidebar = card.get_by_role("navigation", name="Workspace sidebar", exact=True)
+        capture_target = sidebar
         await disclosure(sidebar, "Playground", sidebar.get_by_text("History", exact=True),
                          True, case.state == "sidebar-group-expanded")
     elif case.state.startswith("data-table-sort-"):
+        capture_target = card.get_by_test_id("tabs-panel")
         sort = card.get_by_role("button", name="Email", exact=True)
         rows = card.get_by_text(re.compile(r"^[a-z0-9]+@example\.com$"))
         initial = ["ken99", "abe45", "monserrat44", "silas22", "carmella"]

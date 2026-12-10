@@ -20,7 +20,7 @@ use nsh_core::{
 mod finance;
 
 use super::PreviewCanvas;
-use super::create_preview::{PreviewStyle, contribution_history};
+use super::create_preview::{PreviewStyle, contribution_history, resizable_textarea};
 use finance::{Finance, FinanceState};
 
 #[derive(Clone, Copy)]
@@ -573,7 +573,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                         ),
                 )
                 .child(
-                    view().gap_2().child(field_label("Notes")).child(
+                    view().gap_2().child(field_label("Notes")).child(resizable_textarea(
                         input()
                             .multiline(true)
                             .label("Notes")
@@ -582,7 +582,6 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                             .placeholder("Add any notes for this payout configuration...")
                             .w_full()
                             .min_w(px(0.0))
-                            .h(px(100.0))
                             .px(px(10.0))
                             .py_2()
                             .text_size(px(note_size * scale))
@@ -600,7 +599,13 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                                     .ring(px(3.0))
                                     .ring_color(ring.opacity(0.3))
                             }),
-                    ),
+                        100.0,
+                        "Resize Notes",
+                        "create-payout-notes-resize",
+                        style.direction,
+                        style.dark,
+                        ring,
+                    )),
                 ),
         )
         .child(
