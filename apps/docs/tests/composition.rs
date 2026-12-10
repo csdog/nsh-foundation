@@ -108,3 +108,48 @@ fn composition_tabs_copy_the_rsx_and_native_tsx_sources() {
         assert_eq!(app.screen().clipboard().unwrap(), rsx);
     }
 }
+
+#[test]
+fn gallery_variant_tabs_copy_the_standalone_implementation() {
+    for (page, title, source, renderer) in [
+        (
+            "switch",
+            "Description",
+            include_str!("../src/examples/switch_examples/variants_rust.rs"),
+            "sample::description()",
+        ),
+        (
+            "carousel",
+            "Orientation",
+            include_str!("../src/examples/carousel_examples/variants_rust.rs"),
+            "sample::orientation()",
+        ),
+        (
+            "chart",
+            "Basic",
+            include_str!("../src/examples/chart_examples/variants_rust.rs"),
+            "sample::basic()",
+        ),
+    ] {
+        let mut app = Headless::start_at_page(
+            EngineConfig::new(Root::of::<App>()),
+            &format!("https://foundation.test/docs/components/{page}"),
+        )
+        .unwrap();
+        app.first_render().unwrap();
+        let region = format!("role:region[{title}]");
+
+        app.press(&format!("{region} >> Rust")).unwrap();
+        app.press(&format!("{region} >> Copy")).unwrap();
+        assert_eq!(app.screen().clipboard().unwrap(), source, "{page}");
+
+        app.press(&format!("{region} >> RSX")).unwrap();
+        app.press(&format!("{region} >> Copy")).unwrap();
+        let copied = app.screen().clipboard().unwrap();
+        assert!(copied.contains(renderer), "{page}");
+        assert!(
+            copied.ends_with(&format!("mod sample {{\n{source}\n}}\n")),
+            "{page}"
+        );
+    }
+}

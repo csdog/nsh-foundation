@@ -101,23 +101,23 @@ gallery_variants! {
     Card variant_card_image "Image" => card_examples::image, "examples/card_examples/image_rust.rs", sample::preview();
     Card variant_card_rtl "RTL" => card_examples::login, "examples/card_examples/login_rust.rs", sample::rtl();
 
-    Carousel variant_carousel_carousel_demo "Carousel demo" => carousel_examples, "examples/carousel_examples/mod.rs", sample::demo();
-    Carousel variant_carousel_sizes "Sizes" => carousel_examples, "examples/carousel_examples/mod.rs", sample::sizes();
-    Carousel variant_carousel_spacing "Spacing" => carousel_examples, "examples/carousel_examples/mod.rs", sample::spacing();
-    Carousel variant_carousel_orientation "Orientation" => carousel_examples, "examples/carousel_examples/mod.rs", sample::orientation();
-    Carousel variant_carousel_api "API" => carousel_examples, "examples/carousel_examples/mod.rs", sample::api();
-    Carousel variant_carousel_autoplay "Autoplay" => carousel_examples, "examples/carousel_examples/mod.rs", sample::autoplay();
-    Carousel variant_carousel_rtl "RTL" => carousel_examples, "examples/carousel_examples/mod.rs", sample::rtl();
+    Carousel variant_carousel_carousel_demo "Carousel demo" => carousel_examples, "examples/carousel_examples/variants_rust.rs", sample::demo();
+    Carousel variant_carousel_sizes "Sizes" => carousel_examples, "examples/carousel_examples/variants_rust.rs", sample::sizes();
+    Carousel variant_carousel_spacing "Spacing" => carousel_examples, "examples/carousel_examples/variants_rust.rs", sample::spacing();
+    Carousel variant_carousel_orientation "Orientation" => carousel_examples, "examples/carousel_examples/variants_rust.rs", sample::orientation();
+    Carousel variant_carousel_api "API" => carousel_examples, "examples/carousel_examples/variants_rust.rs", sample::api();
+    Carousel variant_carousel_autoplay "Autoplay" => carousel_examples, "examples/carousel_examples/variants_rust.rs", sample::autoplay();
+    Carousel variant_carousel_rtl "RTL" => carousel_examples, "examples/carousel_examples/variants_rust.rs", sample::rtl();
 
     Chart variant_chart_line_chart "Line Chart" => chart_examples::trends, "examples/chart_examples/trends_rust.rs", sample::line();
     Chart variant_chart_area_chart "Area Chart" => chart_examples::trends, "examples/chart_examples/trends_rust.rs", sample::area();
-    Chart variant_chart_basic "Basic" => chart_examples, "examples/chart_examples/mod.rs", sample::basic();
-    Chart variant_chart_grid "Grid" => chart_examples, "examples/chart_examples/mod.rs", sample::with_grid();
-    Chart variant_chart_axis "Axis" => chart_examples, "examples/chart_examples/mod.rs", sample::with_axis();
-    Chart variant_chart_add_tooltip "Add Tooltip" => chart_examples, "examples/chart_examples/mod.rs", sample::with_tooltip();
-    Chart variant_chart_legend "Legend" => chart_examples, "examples/chart_examples/mod.rs", sample::with_legend();
-    Chart variant_chart_tooltip_styles "Tooltip styles" => chart_examples, "examples/chart_examples/mod.rs", sample::tooltip_styles();
-    Chart variant_chart_rtl "RTL" => chart_examples, "examples/chart_examples/mod.rs", sample::rtl();
+    Chart variant_chart_basic "Basic" => chart_examples, "examples/chart_examples/variants_rust.rs", sample::basic();
+    Chart variant_chart_grid "Grid" => chart_examples, "examples/chart_examples/variants_rust.rs", sample::with_grid();
+    Chart variant_chart_axis "Axis" => chart_examples, "examples/chart_examples/variants_rust.rs", sample::with_axis();
+    Chart variant_chart_add_tooltip "Add Tooltip" => chart_examples, "examples/chart_examples/variants_rust.rs", sample::with_tooltip();
+    Chart variant_chart_legend "Legend" => chart_examples, "examples/chart_examples/variants_rust.rs", sample::with_legend();
+    Chart variant_chart_tooltip_styles "Tooltip styles" => chart_examples, "examples/chart_examples/variants_rust.rs", sample::tooltip_styles();
+    Chart variant_chart_rtl "RTL" => chart_examples, "examples/chart_examples/variants_rust.rs", sample::rtl();
 
     Checkbox variant_checkbox_invalid_state "Invalid State" => checkbox_examples, "examples/checkbox_examples/mod.rs", sample::invalid();
     Checkbox variant_checkbox_basic "Basic" => checkbox_examples, "examples/checkbox_examples/mod.rs", sample::basic();
@@ -414,13 +414,13 @@ gallery_variants! {
     Spinner variant_spinner_empty "Empty" => spinner_examples, "examples/spinner_examples/mod.rs", sample::empty();
     Spinner variant_spinner_rtl "RTL" => spinner_examples, "examples/spinner_examples/mod.rs", sample::rtl();
 
-    Switch variant_switch_switch_demo "Switch demo" => switch_examples, "examples/switch_examples/mod.rs", sample::demo();
-    Switch variant_switch_description "Description" => switch_examples, "examples/switch_examples/mod.rs", sample::description();
-    Switch variant_switch_choice_card "Choice Card" => switch_examples, "examples/switch_examples/mod.rs", sample::choice_card();
-    Switch variant_switch_disabled "Disabled" => switch_examples, "examples/switch_examples/mod.rs", sample::disabled();
-    Switch variant_switch_invalid "Invalid" => switch_examples, "examples/switch_examples/mod.rs", sample::invalid();
-    Switch variant_switch_size "Size" => switch_examples, "examples/switch_examples/mod.rs", sample::sizes();
-    Switch variant_switch_rtl "RTL" => switch_examples, "examples/switch_examples/mod.rs", sample::rtl();
+    Switch variant_switch_switch_demo "Switch demo" => switch_examples, "examples/switch_examples/variants_rust.rs", sample::demo();
+    Switch variant_switch_description "Description" => switch_examples, "examples/switch_examples/variants_rust.rs", sample::description();
+    Switch variant_switch_choice_card "Choice Card" => switch_examples, "examples/switch_examples/variants_rust.rs", sample::choice_card();
+    Switch variant_switch_disabled "Disabled" => switch_examples, "examples/switch_examples/variants_rust.rs", sample::disabled();
+    Switch variant_switch_invalid "Invalid" => switch_examples, "examples/switch_examples/variants_rust.rs", sample::invalid();
+    Switch variant_switch_size "Size" => switch_examples, "examples/switch_examples/variants_rust.rs", sample::sizes();
+    Switch variant_switch_rtl "RTL" => switch_examples, "examples/switch_examples/variants_rust.rs", sample::rtl();
 
     Table variant_table_footer "Footer" => table_examples, "examples/table_examples/mod.rs", sample::footer();
     Table variant_table_actions "Actions" => table_examples, "examples/table_examples/mod.rs", sample::actions();

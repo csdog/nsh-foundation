@@ -1238,7 +1238,7 @@ fn carousel_page() -> View {
                 DocsPage::Carousel,
                 $title,
                 carousel_examples::$example(),
-                include_str!("examples/carousel_examples/mod.rs"),
+                include_str!("examples/carousel_examples/variants_rust.rs"),
                 include_str!(concat!(
                     "../../../vendors/shadcn/carousel/carousel-",
                     $name,
@@ -1292,7 +1292,7 @@ fn chart_page() -> View {
                 DocsPage::Chart,
                 $title,
                 chart_examples::$example(),
-                include_str!("examples/chart_examples/mod.rs"),
+                include_str!("examples/chart_examples/variants_rust.rs"),
                 include_str!(concat!(
                     "../../../vendors/shadcn/chart/chart-",
                     $name,
@@ -3245,7 +3245,7 @@ fn switch_page() -> View {
                 DocsPage::Switch,
                 $label,
                 switch_examples::$function(),
-                include_str!("examples/switch_examples/mod.rs"),
+                include_str!("examples/switch_examples/variants_rust.rs"),
                 include_str!(concat!(
                     "../../../vendors/shadcn/switch/switch-",
                     $file,
