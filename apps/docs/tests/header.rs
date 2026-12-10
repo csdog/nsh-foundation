@@ -151,3 +151,29 @@ fn desktop_create_exports_the_selected_preset_and_native_configuration() {
         config
     );
 }
+
+#[test]
+fn create_theme_changes_update_the_shareable_address() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1000.0));
+    config.environment.reduce_motion = true;
+    let address = "https://foundation.test/create?campaign=docs#design";
+    let mut app = Headless::start_at_page(config, address).unwrap();
+    app.first_render().unwrap();
+    let theme = "id:create-customizer >> label:Theme";
+    app.wait_for(theme).unwrap();
+    app.press(theme).unwrap();
+    app.press("role:option[Blue]").unwrap();
+    app.press("role:button[Copy preset]").unwrap();
+
+    let updated = url::Url::parse(app.browser().url().unwrap()).unwrap();
+    let params: std::collections::HashMap<_, _> = updated.query_pairs().collect();
+    let preset = app.screen().clipboard().unwrap();
+    assert_eq!(params.get("preset").map(|s| s.as_ref()), Some(preset));
+    assert_eq!(params.get("campaign").map(|s| s.as_ref()), Some("docs"));
+    assert_eq!(updated.fragment(), Some("design"));
+
+    app.press(theme).unwrap();
+    app.press("role:option[Neutral]").unwrap();
+    assert_eq!(app.browser().url(), Some(address));
+}

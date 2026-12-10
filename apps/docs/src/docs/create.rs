@@ -9,7 +9,7 @@ use nsh_base::Theme;
 use nsh_core::{
     Hsla,
     canvas::LineCap,
-    element::{ClipboardWrite, LayoutDirection, input, reactive::Owner, set_clipboard},
+    element::{ClipboardWrite, LayoutDirection, input, set_clipboard},
     url_scheme::HistoryBehavior,
 };
 use serde_json::json;
@@ -184,6 +184,39 @@ impl Config {
         )
     }
 
+    fn page_query(self) -> String {
+        let mut params = url::form_urlencoded::Serializer::new(String::new());
+        let defaults = Config::default();
+        if self.base != defaults.base {
+            params.append_pair("base", self.base);
+        }
+        if self.preset != defaults.preset {
+            params.append_pair("preset", &self.preset.encode());
+        }
+        if self.cursor == "pointer" {
+            params.append_pair("pointer", "true");
+        }
+        if self.direction == "rtl" {
+            params.append_pair("rtl", "true");
+        }
+        if self.layout == "monorepo" {
+            params.append_pair("template", &format!("{}-monorepo", self.framework));
+        } else if self.framework != defaults.framework {
+            params.append_pair("template", self.framework);
+        }
+        let item = match self.preview {
+            "components" => Some("preview"),
+            "placeholder" => Some("preview-03"),
+            "charts" => Some("charts"),
+            "workspace" => Some("workspace"),
+            _ => None,
+        };
+        if let Some(item) = item {
+            params.append_pair("item", item);
+        }
+        params.finish()
+    }
+
     fn registry_url(self) -> String {
         format!("https://ui.shadcn.com/init?{}", self.query())
     }
@@ -256,23 +289,28 @@ impl Config {
     }
 }
 
-fn load_create_url(config: Signal<Config>) {
-    let initial = config.get_untracked();
+fn load_create_url(config: Signal<Config>) -> Signal<Option<String>> {
+    let initial = config.get_untracked().page_query();
+    let page_query = signal(None);
     spawn(async move {
         if let Some(address) = app_url().await
             && let Ok(url) = url::Url::parse(&address)
             && url.path().trim_end_matches('/') == CREATE_PATH
-            && config.get_untracked() == initial
+            && config.get_untracked().page_query() == initial
         {
-            let mut next = initial;
+            let mut next = config.get_untracked();
             next.capture_canvas = url
                 .query_pairs()
                 .any(|(key, value)| key == "display" && value == "canvas");
-            if next.apply_query(&url).is_some() && next != initial {
+            if next.apply_query(&url).is_some() {
                 config.set(next);
+                page_query.set(Some(next.page_query()));
+                return;
             }
         }
+        page_query.set(Some(initial));
     });
+    page_query
 }
 
 #[cfg(test)]
@@ -351,12 +389,7 @@ mod tests {
     }
 }
 
-fn select_gallery_preview(config: Signal<Config>, mode: &'static str) {
-    config.update(|config| config.preview = mode);
-    sync_create_url(config, mode);
-}
-
-fn sync_create_url(config: Signal<Config>, mode: &'static str) {
+fn sync_create_url(config: Signal<Config>, page_query: String) {
     spawn(async move {
         let Some(address) = app_url().await else {
             return;
@@ -364,8 +397,9 @@ fn sync_create_url(config: Signal<Config>, mode: &'static str) {
         let Ok(current) = url::Url::parse(&address) else {
             return;
         };
-        let state = config.get_untracked();
-        if current.path().trim_end_matches('/') != CREATE_PATH || state.preview != mode {
+        if current.path().trim_end_matches('/') != CREATE_PATH
+            || config.get_untracked().page_query() != page_query
+        {
             return;
         }
         let mut params = url::form_urlencoded::Serializer::new(String::new());
@@ -375,53 +409,40 @@ fn sync_create_url(config: Signal<Config>, mode: &'static str) {
                 "base" | "item" | "preset" | "pointer" | "rtl" | "template"
             )
         }));
-        let defaults = Config::default();
-        if state.base != defaults.base {
-            params.append_pair("base", state.base);
-        }
-        if state.preset != defaults.preset {
-            params.append_pair("preset", &state.preset.encode());
-        }
-        if state.cursor == "pointer" {
-            params.append_pair("pointer", "true");
-        }
-        if state.direction == "rtl" {
-            params.append_pair("rtl", "true");
-        }
-        if state.layout == "monorepo" {
-            params.append_pair("template", &format!("{}-monorepo", state.framework));
-        } else if state.framework != defaults.framework {
-            params.append_pair("template", state.framework);
-        }
-        let item = match mode {
-            "components" => Some("preview"),
-            "placeholder" => Some("preview-03"),
-            "charts" => Some("charts"),
-            "workspace" => Some("workspace"),
-            _ => None,
-        };
-        if let Some(item) = item {
-            params.append_pair("item", item);
-        }
+        params.extend_pairs(url::form_urlencoded::parse(page_query.as_bytes()));
         let query = params.finish();
-        let destination = if query.is_empty() {
-            CREATE_PATH.to_owned()
-        } else {
-            format!("{CREATE_PATH}?{query}")
-        };
+        let mut destination = CREATE_PATH.to_owned();
+        if !query.is_empty() {
+            destination.push('?');
+            destination.push_str(&query);
+        }
+        if let Some(fragment) = current.fragment() {
+            destination.push('#');
+            destination.push_str(fragment);
+        }
         let _ = set_app_url_with(destination, HistoryBehavior::Replace);
     });
 }
 
 pub(super) fn page() -> View {
-    // URL reads must survive closing either dialog that changes the preset.
-    let page_owner = Owner::current();
     let initial = Config {
         appearance: if dark() { "dark" } else { "light" },
         ..Config::default()
     };
     let config = signal(initial);
-    load_create_url(config);
+    let initial_query = load_create_url(config);
+    let last_query = stored(None::<String>);
+    // Own URL updates at page scope so closing a picker or dialog cannot cancel them.
+    effect(move || {
+        let Some(initial) = initial_query.get() else {
+            return;
+        };
+        let query = config.get().page_query();
+        let previous = last_query.replace(Some(query.clone())).unwrap_or(initial);
+        if query != previous {
+            sync_create_url(config, query);
+        }
+    });
     effect(move || {
         let appearance = if dark() { "dark" } else { "light" };
         if config.get_untracked().appearance != appearance {
@@ -734,7 +755,7 @@ pub(super) fn page() -> View {
                             Button::new(label)
                                 .accessibility_label(name)
                                 .size(ButtonSize::ExtraSmall)
-                                .on_press(move || select_gallery_preview(config, mode))
+                                .on_press(move || config.update(|config| config.preview = mode))
                                 .h(px(28.0))
                                 .w(px(32.0))
                                 .rounded(px(10.0))
@@ -827,7 +848,6 @@ pub(super) fn page() -> View {
                             .is_some()
                         {
                             config.set(imported);
-                            page_owner.run(|| sync_create_url(config, imported.preview));
                             preset_status.set("");
                             open_preset.close();
                         } else {
@@ -869,8 +889,6 @@ pub(super) fn page() -> View {
                                     appearance: if dark() { "dark" } else { "light" },
                                     ..Config::default()
                                 });
-                                page_owner
-                                    .run(|| sync_create_url(config, Config::default().preview));
                                 preset_input.set(String::new());
                                 preset_status.set("");
                                 saved.set(false);
@@ -1191,12 +1209,7 @@ fn picker_with_disabled(
                         && let Some(&(key, _)) =
                             options.iter().find(|&&(key, _)| key == selected.as_ref())
                     {
-                        let before = config.get_untracked().preview;
                         config.update(|config| write(config, key));
-                        let after = config.get_untracked().preview;
-                        if before != after {
-                            sync_create_url(config, after);
-                        }
                     }
                 }),
         )
