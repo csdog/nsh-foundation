@@ -15,11 +15,8 @@ use crate::examples::toggle_examples::icon;
 
 use super::{CHART_FONT, Category, daily_interactive};
 
-macro_rules! renderer {
-    ($render:ident) => {
-        include_str!(concat!(env!("OUT_DIR"), "/", stringify!($render), ".rs"))
-    };
-}
+const CHARTS_SOURCE: &str = include_str!("../charts.rs");
+const DETAIL_SOURCE: &str = include_str!("detail.rs");
 
 macro_rules! variant_example {
     ($render:ident, $title:ident, $kind:ident, $variant:ident) => {{
@@ -30,46 +27,27 @@ macro_rules! variant_example {
             stringify!($kind),
             $variant,
         );
-        GalleryExample::new(
-            $title,
-            gallery::renderer!($render),
-            call,
-            $render($title, $variant),
-        )
+        GalleryExample::new($title, call, $render($title, $variant))
     }};
 }
 
-pub(super) use {renderer, variant_example};
+pub(super) use variant_example;
 
 pub(super) struct GalleryExample {
     title: &'static str,
-    source: SharedString,
+    call: String,
     chart: View,
 }
 
 impl GalleryExample {
-    pub(super) fn new(
-        title: &'static str,
-        renderer: &'static str,
-        call: String,
-        chart: View,
-    ) -> Self {
-        Self {
-            title,
-            source: format!(
-                "// Gallery source excerpt\nfn example() -> View {{\n    {call}\n}}\n\n{renderer}"
-            )
-            .into(),
-            chart,
-        }
+    pub(super) fn new(title: &'static str, call: String, chart: View) -> Self {
+        Self { title, call, chart }
     }
 
     pub(super) fn surface(self, category: Category) -> View {
-        let Self {
-            title,
-            source,
-            chart,
-        } = self;
+        let Self { title, call, chart } = self;
+        let copy_call: SharedString = call.into();
+        let view_call = copy_call.clone();
         let dialog = Dialog::new(signal(false));
         let (label, glyph) = category_icon(category);
         view()
@@ -98,7 +76,7 @@ impl GalleryExample {
                             .flex_row()
                             .items_center()
                             .gap(px(8.0))
-                            .child(copy_button(title, source.clone()))
+                            .child(copy_button(title, copy_call))
                             .child(when(
                                 || window().width.0 >= 768.0,
                                 || view().w(px(1.0)).h(px(16.0)).bg(|| theme().border),
@@ -119,7 +97,7 @@ impl GalleryExample {
             .child(
                 DialogContent::new(dialog, DialogHeader::new(DialogTitle::new(title)))
                     .max_width(720.0)
-                    .body(move || super::super::code_panel(source.clone(), "rust", true)),
+                    .body(move || super::super::code_panel(chart_source(&view_call), "rust", true)),
             )
     }
 
@@ -140,13 +118,18 @@ pub(super) fn daily_example(
     };
     GalleryExample::new(
         title,
-        renderer!(daily_interactive),
         format!("daily_interactive({title:?}, {plot_name:?}, ChartKind::{variant})"),
         daily_interactive(title, plot_name, kind),
     )
 }
 
-fn copy_button(title: &'static str, source: SharedString) -> View {
+fn chart_source(call: &str) -> String {
+    format!(
+        "// Renderer call for this preview\n// {call}\n\n// apps/docs/src/docs/charts.rs\n{CHARTS_SOURCE}\n\n// apps/docs/src/docs/charts/detail.rs\n{DETAIL_SOURCE}"
+    )
+}
+
+fn copy_button(title: &'static str, call: SharedString) -> View {
     const COPY: &str = "M5.5 5h6a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 11.5 13h-6A1.5 1.5 0 0 1 4 11.5v-5A1.5 1.5 0 0 1 5.5 5z M2.5 9H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v1";
     let copied = signal(false);
     let label = SharedString::from(format!("Copy Rust source for {title}"));
@@ -164,7 +147,7 @@ fn copy_button(title: &'static str, source: SharedString) -> View {
             icon(if copied.get() { "m2.5 7 3 3 6-6" } else { COPY }, false).size(px(14.0))
         }))
         .on_press(move || {
-            let value = source.to_string();
+            let value = chart_source(&call);
             spawn(async move {
                 copied.set(set_clipboard(value).await != ClipboardWrite::Failed);
             });

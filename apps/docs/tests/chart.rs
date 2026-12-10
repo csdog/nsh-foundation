@@ -40,6 +40,22 @@ fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
 }
 
 #[test]
+fn chart_gallery_copies_the_renderer_and_its_actual_supporting_source() {
+    let mut app = Headless::start_at_page(
+        config(Root::of::<App>(), 1440.0),
+        "https://foundation.test/charts/area",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.press("role:button[Copy Rust source for Area Chart - Interactive]")
+        .unwrap();
+    let copied = app.screen().clipboard().unwrap();
+    assert!(copied.starts_with("// Renderer call for this preview\n// interactive_area()"));
+    assert!(copied.contains(include_str!("../src/docs/charts.rs")));
+    assert!(copied.contains(include_str!("../src/docs/charts/detail.rs")));
+}
+
+#[test]
 fn area_axes_touch_moves_between_months_and_leaves_the_selection_until_dismissal() {
     let mut app = Headless::start_at_page(
         config(Root::of::<App>(), 390.0),

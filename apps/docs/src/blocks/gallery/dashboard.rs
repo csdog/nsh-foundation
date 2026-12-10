@@ -1306,7 +1306,7 @@ fn anchored_document_menu(trigger: View) -> AnyElement {
                             panel.focus();
                         }
                     })
-                    .on_press_outside(move |_: &Point<Points>| open.set(false))
+                    .on_press_outside(move |_: &Point<Points>| dismiss())
                     .on_cancel(dismiss)
                     .capture_keys(KeyCapture::keys(
                         ["up", "down", "home", "end", "escape", "tab", "shift-tab"]

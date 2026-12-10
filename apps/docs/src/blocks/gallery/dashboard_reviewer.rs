@@ -43,7 +43,7 @@ pub(super) fn picker(
                 .filter_map(|key| Keystroke::parse(key, os()).ok()),
         )
     };
-    let open_keys = keys(&["up", "down", "home", "end", "escape", "tab", "shift-tab"]);
+    let open_keys = keys(&["up", "down", "home", "end", "escape"]);
     let closed_keys = keys(&["up", "down"]);
     view()
         .child(
@@ -110,6 +110,10 @@ pub(super) fn picker(
                     }
                 })
                 .on_key_down(move |event: &KeyEvent| {
+                    if event.key.as_ref() == "Tab" && !event.default_prevented {
+                        active.set(None);
+                        return;
+                    }
                     if !event.default_prevented {
                         return;
                     }
@@ -150,7 +154,7 @@ pub(super) fn picker(
                     .style_with(popup_style)
                     .bind_opacity(&entrance)
                     .bind_scale(&entrance.interpolate(&[0.0, 1.0], &[0.95, 1.0]))
-                    .on_press_outside(move |_: &Point<Points>| close())
+                    .on_press_outside(move |_: &Point<Points>| active.set(None))
                     .on_cancel(close)
                     .children(REVIEWERS.iter().copied().enumerate().map(|(index, name)| {
                         view()

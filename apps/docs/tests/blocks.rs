@@ -2,13 +2,13 @@ use std::time::Duration;
 
 use docs::App;
 use nsh_core::{
-    Size,
+    EventKind, EventPayload, Size,
     element::Root,
     platform::{Idiom, Os},
     prelude::*,
 };
 use nsh_engine::EngineConfig;
-use nsh_testing::Headless;
+use nsh_testing::{Headless, TouchAction, TouchPointer};
 
 #[test]
 fn component_search_can_navigate_out_of_blocks() {
@@ -183,6 +183,16 @@ fn dashboard_phone_web_row_menu_stays_anchored_to_the_button() {
     app.wait_for_gone(panel, Duration::from_secs(2)).unwrap();
     app.press_key("enter").unwrap();
     app.wait_for(panel).unwrap();
+
+    let outside = TouchAction::Down {
+        target: "id:blocks-native-dashboard".into(),
+        position: Some(point(px(2.0), px(2.0))),
+    };
+    app.touch(&[TouchPointer::new(1, vec![outside, TouchAction::Up])])
+        .unwrap();
+    app.wait_for_gone(panel, Duration::from_secs(2)).unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for(panel).unwrap();
 }
 
 #[test]
@@ -255,6 +265,39 @@ fn dashboard_document_edits_follow_records_across_pages_and_reordering() {
             .unwrap(),
         Some("180")
     );
+}
+
+#[test]
+fn dashboard_reviewer_tab_moves_focus_out_of_the_open_list() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(1440.0), px(1700.0));
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/blocks?preview=dashboard-01",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let reviewer = "role:row >> nth=8 >> role:combobox[Reviewer]";
+    let list = "id:blocks-dashboard-reviewer-popup";
+    let target = app.screen().press_target(reviewer).unwrap().unwrap();
+    for shift in [false, true] {
+        app.press(reviewer).unwrap();
+        app.wait_for(list).unwrap();
+        // The headless Web adapter advances Tab but doesn't emit raw key events.
+        let mut event = KeyEvent::default();
+        event.key = "Tab".into();
+        event.modifiers.shift = shift;
+        app.engine()
+            .control()
+            .dispatch_event(target, EventKind::KeyDown, EventPayload::Key(event));
+        app.press_key(if shift { "shift+tab" } else { "tab" })
+            .unwrap();
+        app.wait_for_gone(list, Duration::from_secs(2)).unwrap();
+        app.press_key("enter").unwrap();
+        assert!(!app.shows(list));
+    }
 }
 
 #[test]

@@ -40,6 +40,7 @@ use super::{ShowcaseStyle, inset_button_fill};
 
 #[derive(Clone, Copy)]
 pub(super) struct Drafts {
+    owner: Owner,
     shipping: ShippingDraft,
     invite: InviteDraft,
     report: ReportDraft,
@@ -95,6 +96,7 @@ struct ProfileDraft {
 impl Drafts {
     pub(super) fn new() -> Self {
         Self {
+            owner: Owner::current(),
             shipping: ShippingDraft {
                 street: signal(String::new()),
                 suite: signal(String::new()),
@@ -227,6 +229,7 @@ fn accepts_upload_metadata(file: &PickedFile) -> bool {
 fn file_button(
     style: &ShowcaseStyle<'_>,
     picker: PreviewPicker,
+    owner: Owner,
     pending: Signal<bool>,
     result: Signal<&'static str>,
 ) -> View {
@@ -263,13 +266,16 @@ fn file_button(
         if matches!(picker, PreviewPicker::Upload) {
             request = request.filter(FileFilter::new("Documents and images", UPLOAD_EXTENSIONS));
         }
-        let chosen = pick_files(request);
-        spawn(async move {
-            let files = chosen.await;
-            pending.set(false);
-            if !files.is_empty() {
-                result.set(picker.status(&files));
-            }
+        // A theme edit can rebuild the card while the system picker is open.
+        owner.run(|| {
+            let chosen = pick_files(request);
+            spawn(async move {
+                let files = chosen.await;
+                pending.set(false);
+                if !files.is_empty() {
+                    result.set(picker.status(&files));
+                }
+            });
         });
     })
 }
@@ -2393,6 +2399,7 @@ pub(super) fn report_bug(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                     file_button(
                         style,
                         PreviewPicker::Attachment,
+                        drafts.owner,
                         draft.attachment_pending,
                         message,
                     )
@@ -3114,6 +3121,7 @@ pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                     .child(file_button(
                         style,
                         PreviewPicker::Upload,
+                        drafts.owner,
                         drafts.upload_pending,
                         message,
                     ))

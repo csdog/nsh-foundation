@@ -589,7 +589,6 @@ pub(super) fn tooltip_examples() -> Vec<GalleryExample> {
     .map(|(title, description, example)| {
         GalleryExample::new(
             title,
-            gallery::renderer!(tooltip_example),
             format!("tooltip_example({title:?}, {description:?}, Tooltip::{example:?})"),
             tooltip_example(title, description, example),
         )

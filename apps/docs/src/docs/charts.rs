@@ -482,7 +482,6 @@ fn chart_examples(category: Category) -> (Option<GalleryExample>, Vec<GalleryExa
         Category::Area => (
             Some(GalleryExample::new(
                 "Area Chart - Interactive",
-                gallery::renderer!(interactive_area),
                 "interactive_area()".into(),
                 interactive_area(),
             )),
