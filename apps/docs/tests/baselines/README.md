@@ -139,8 +139,10 @@ recapture reference viewports and record the Chromium version in the report.
 
 Dispatch **NSH UI baseline** with platform `web`, mode `page-review`, and
 the full `page_reference_revision` from `csdog/shadcn-baselines`. The job
-builds the site once, then archives the Create, Blocks, Charts and Typeset
-whole-page and standalone reports. Review viewport geometry, missing reference
+builds the site once and uses Chrome for Testing 156 to match the Chromium
+release series used to capture the page references. It archives the browser
+version and the Create, Blocks, Charts and Typeset whole-page and standalone
+reports. Review viewport geometry, missing reference
 assets and pixel differences before publishing updated NSH baseline images.
 
 ### Standalone Charts examples
