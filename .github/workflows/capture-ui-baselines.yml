@@ -461,6 +461,8 @@ jobs:
                 --windows-display-probe target/wgc-sheet-probe/wgc-sheet-probe.exe
               ;;
             android)
+              # Leave CPU time for the guest's Launcher and System UI during the Rust build.
+              export CARGO_BUILD_JOBS=2
               if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
                 sudo apt-get -o Acquire::Retries=3 update
                 sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
@@ -555,7 +557,7 @@ jobs:
                   log_boot_id before
                   bash scripts/ui-baseline/boot-android.sh --stop
                   reboot_status=0
-                  bash scripts/ui-baseline/boot-android.sh || reboot_status=$?
+                  bash scripts/ui-baseline/boot-android.sh --fresh || reboot_status=$?
                   cp "$RUNNER_TEMP/nsh-emulator.log" target/ui-motion/android/emulator.log
                   if [[ "$reboot_status" != 0 ]]; then exit "$reboot_status"; fi
                   log_boot_id after

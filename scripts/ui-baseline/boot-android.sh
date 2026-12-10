@@ -63,8 +63,23 @@ if [[ "${1:-}" == --stop ]]; then
   exit 1
 fi
 
+startup=()
+case "${1:-}" in
+  '') ;;
+  --fresh)
+    # The retry runs on the disposable AVD created under RUNNER_TEMP.
+    if [[ "${ANDROID_AVD_HOME:-}" != "$RUNNER_TEMP/nsh-avd" ||
+          ! -d "$ANDROID_AVD_HOME" || ! -O "$ANDROID_AVD_HOME" || -L "$ANDROID_AVD_HOME" ]]; then
+      echo '::error::A fresh Android boot requires the managed runner AVD directory.'
+      exit 1
+    fi
+    startup=(-wipe-data)
+    ;;
+  *) echo "Unknown Android emulator option: $1" >&2; exit 2 ;;
+esac
+
 "$ANDROID_HOME/emulator/emulator" -avd nsh-baseline -port 5554 -no-window -no-audio \
-  -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+  -no-snapshot -no-boot-anim -gpu swiftshader_indirect "${startup[@]}" \
   > "$log" 2>&1 &
 emulator_pid=$!
 if ! emulator_started=$(emulator_start_time "$emulator_pid"); then
