@@ -570,7 +570,8 @@ jobs:
                 local guest_log=target/ui-motion/android/android-logcat.log
                 guest_log_available=0
                 result=0
-                if [[ -z "$MOTION_DEVICE" && ( -z "$MOTION_CASE" || ",$MOTION_CASE," == *,sheet,* ) ]]; then
+                if [[ -z "$MOTION_DEVICE" &&
+                  ( -z "$MOTION_CASE" || ",$MOTION_CASE," == *,sheet,* || ",$MOTION_CASE," == *,sheet-close,* ) ]]; then
                   # The managed emulator must not add asynchronous spelling marks to Sheet checkpoints.
                   if ! timeout 10 adb -s "$device" shell settings --user 0 put secure spell_checker_enabled 0 ||
                     [[ $(timeout 10 adb -s "$device" shell settings --user 0 get secure spell_checker_enabled | tr -d '\r') != 0 ]]; then

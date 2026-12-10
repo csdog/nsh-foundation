@@ -20,6 +20,7 @@ on:
         required: true
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -53,10 +54,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           submodules: ${{ inputs.kind == 'static' }}
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: ${{ inputs.kind == 'static' && '*-ui-report-*' || '*-motion-report-first-attempt-*' }}
-          path: reports
+      - name: Download reports by artifact name
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_PATTERN: ${{ inputs.kind == 'static' && '*-ui-report-*' || '*-motion-report-first-attempt-*' }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "$REPORT_PATTERN" --dir reports
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

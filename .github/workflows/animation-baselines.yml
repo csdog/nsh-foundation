@@ -87,6 +87,9 @@ jobs:
     needs: [plan, capture]
     if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0'
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.cases) }}
@@ -103,10 +106,11 @@ jobs:
           path: baseline
           persist-credentials: false
           sparse-checkout: animations
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: ${{ format('{0}-motion-report-*-attempt-*', matrix.tag) }}
-          path: motion-reports
+      - name: Download motion reports by artifact name
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOTION_TAG: ${{ matrix.tag }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "$MOTION_TAG-motion-report-*-attempt-*" --dir motion-reports
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -178,6 +182,9 @@ jobs:
   publish:
     needs: [plan, capture, compare]
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/publish-baselines.yml
     with:
       kind: animation

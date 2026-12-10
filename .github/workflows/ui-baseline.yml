@@ -202,6 +202,9 @@ jobs:
   publish:
     needs: [plan, capture]
     if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/publish-baselines.yml
     with:
       kind: static
