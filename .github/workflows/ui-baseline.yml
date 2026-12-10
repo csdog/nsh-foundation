@@ -18,7 +18,7 @@ on:
       mode:
         description: Verify, capture, record motion, review or publish a component, or capture a visual fixture
         type: choice
-        options: [verify, review, capture, motion, component-review, publish, visual-fixture]
+        options: [verify, review, capture, motion, component-review, publish, visual-fixture, page-review]
         default: verify
       case:
         description: Case names or globs for static captures, or an exact motion case
@@ -31,6 +31,9 @@ on:
         type: string
       baseline_revision:
         description: Approved baseline commit SHA (defaults to baseline main)
+        type: string
+      page_reference_revision:
+        description: Full csdog/shadcn-baselines commit SHA for page-review
         type: string
 
 permissions:
@@ -139,6 +142,7 @@ jobs:
       CASE: ${{ inputs.case }}
       DEVICE: ${{ inputs.device }}
       BASELINE_REVISION: ${{ inputs.baseline_revision }}
+      PAGE_REFERENCE_REVISION: ${{ inputs.page_reference_revision }}
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       count: ${{ steps.plan.outputs.count }}
@@ -192,6 +196,7 @@ jobs:
       case: ${{ matrix.case }}
       component: ${{ matrix.component }}
       device: ${{ matrix.device }}
+      page_reference_revision: ${{ inputs.page_reference_revision }}
       artifact_suffix: ${{ matrix.suffix }}
 
   publish:

@@ -325,7 +325,7 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
                 .child(cards::contributions(&style, compact))
                 .child(cards::not_found(&style)),
         ));
-    canvas.render("create-showcase-preview", backdrop, border, row)
+    canvas.render("create-showcase-preview", backdrop, border, style.dark, row)
 }
 
 fn style_overview(style: &ShowcaseStyle<'_>, compact: bool) -> View {

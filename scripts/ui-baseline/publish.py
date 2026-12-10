@@ -72,6 +72,12 @@ def plan():
         if not SLUG.fullmatch(component):
             raise SystemExit("An exact component slug is required")
         requested[component] = set(PLATFORMS if platform == "all" else (platform,))
+    elif mode == "page-review":
+        if (os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or platform != "web"
+                or component or os.environ["CASE"] or os.environ["DEVICE"]
+                or not SHA.fullmatch(os.environ.get("PAGE_REFERENCE_REVISION", ""))):
+            raise SystemExit("Page review requires the Web platform and a full shadcn reference SHA")
+        matrix.append(dict(platform="web", mode=mode, case="", component="", device="", suffix="-pages"))
     elif mode == "visual-fixture":
         case = os.environ["CASE"].strip()
         fixtures = json.loads(Path(__file__).with_name("visual-fixtures.json").read_text(encoding="utf-8"))

@@ -1,4 +1,7 @@
-use nsh_core::{Hsla, element::LayoutDirection, prelude::*};
+use nsh_base::{ScrollbarMode, scrollbar};
+use nsh_core::{Hsla, element::LayoutDirection, geometry::Axis, platform::Os, prelude::*};
+
+const DESKTOP_SCROLLBAR_HEIGHT: f32 = 15.0;
 
 use super::{create_is_compact, create_preview::PreviewStyle};
 
@@ -43,7 +46,14 @@ impl PreviewCanvas {
         }
     }
 
-    pub(super) fn render(self, id: &'static str, backdrop: Hsla, border: Hsla, row: View) -> View {
+    pub(super) fn render(
+        self,
+        id: &'static str,
+        backdrop: Hsla,
+        border: Hsla,
+        dark: bool,
+        row: View,
+    ) -> View {
         let content = row
             .test_id("create-preview-grid")
             .flex_row()
@@ -53,8 +63,14 @@ impl PreviewCanvas {
             .gap(self.gap)
             .p(self.gap);
         let isolated = use_context::<CanvasCapture>().is_some_and(|capture| capture.0);
+        let has_scrollbar = !isolated && os() == Os::Web && is_desktop();
+        let horizontal = element_ref();
+        let remaining = signal(f32::INFINITY);
+        let track = if dark { rgb(0x2c2c2c) } else { rgb(0xfcfcfc) };
+        let thumb = if dark { rgb(0x9f9f9f) } else { rgb(0x8b8b8b) };
         view()
             .key(id)
+            .relative()
             .test_id("create-theme-preview")
             .w_full()
             .h_full()
@@ -68,6 +84,7 @@ impl PreviewCanvas {
             .child(
                 scroll()
                     .test_id(id)
+                    .element_ref(&horizontal)
                     .horizontal()
                     .direction(self.direction)
                     .w_full()
@@ -81,8 +98,42 @@ impl PreviewCanvas {
                             .flex_shrink_0()
                             .direction(self.direction)
                             .scrollbar(false)
-                            .child(content),
+                            .when(has_scrollbar, |viewport| {
+                                viewport.on_scroll(move |event: &ScrollEvent| {
+                                    let end = event.content_size.height - event.size.height;
+                                    remaining.set((end.0 - event.offset.y.0).max(0.0));
+                                })
+                            })
+                            .child(
+                                view().child(content).child(
+                                    has_scrollbar
+                                        .then(|| view().h(px(DESKTOP_SCROLLBAR_HEIGHT)).bg(track)),
+                                ),
+                            ),
                     ),
             )
+            .child(has_scrollbar.then(|| {
+                when(
+                    move || remaining.get() < DESKTOP_SCROLLBAR_HEIGHT,
+                    move || {
+                        scrollbar()
+                            .scroll(horizontal)
+                            .axis(Axis::Horizontal)
+                            .mode(ScrollbarMode::Always)
+                            // Native Shell reports the Web scroll offset from the physical left.
+                            .direction(LayoutDirection::Ltr)
+                            .accessibility_label("Preview horizontal scrollbar")
+                            .test_id("create-preview-horizontal-bar")
+                            .thumb_style(move |style| style.bg(thumb).rounded_full())
+                            .absolute()
+                            .left(px(0.0))
+                            .right(px(0.0))
+                            .bottom(move || px(-remaining.get()))
+                            .h(px(DESKTOP_SCROLLBAR_HEIGHT))
+                            .p(px(4.0))
+                            .bg(track)
+                    },
+                )
+            }))
     }
 }

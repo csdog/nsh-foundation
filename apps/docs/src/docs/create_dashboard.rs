@@ -274,6 +274,7 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
         "create-dashboard-preview",
         backdrop,
         border,
+        style.dark,
         view()
             .font_family(style.body.to_owned())
             .child(

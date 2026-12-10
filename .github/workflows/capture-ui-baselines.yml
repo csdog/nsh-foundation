@@ -27,6 +27,8 @@ on:
         type: string
       windows_close_review_slot:
         type: string
+      page_reference_revision:
+        type: string
 
 permissions:
   contents: read
@@ -169,11 +171,17 @@ jobs:
           Join-Path $env:NSH_INSTALL_DIR 'bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Set up the Web renderer
         if: inputs.platform == 'web'
+        env:
+          BASELINE_MODE: ${{ inputs.mode }}
         run: |
           sudo apt-get update
           sudo apt-get install -y clang llvm fonts-dejavu-core fonts-dejavu-extra
           rustup target add wasm32-unknown-unknown
-          python -m playwright install --with-deps --only-shell chromium
+          if [[ "$BASELINE_MODE" == page-review ]]; then
+            python -m playwright install-deps chromium
+          else
+            python -m playwright install --with-deps --only-shell chromium
+          fi
       - name: Build Web docs
         if: inputs.platform == 'web' && inputs.mode != 'visual-fixture'
         working-directory: source
@@ -313,9 +321,66 @@ jobs:
           else
             "${command[@]}"
           fi
+      - name: Verify Create scrollbars in the designer
+        if: inputs.platform == 'web' && inputs.mode == 'verify' && inputs.case == ''
+        working-directory: source
+        run: python scripts/ui-baseline/create_scrollbars.py --source nsh --verify --output target/create-scrollbars
+      - uses: actions/upload-artifact@v4
+        if: inputs.platform == 'web' && inputs.mode == 'verify' && inputs.case == '' && !cancelled()
+        with:
+          name: create-scrollbars${{ inputs.artifact_suffix }}
+          path: source/target/create-scrollbars/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Validate the page reference revision
+        if: inputs.mode == 'page-review'
+        shell: bash
+        env:
+          PAGE_REFERENCE_REVISION: ${{ inputs.page_reference_revision }}
+        run: '[[ "$PAGE_REFERENCE_REVISION" =~ ^[a-f0-9]{40}$ ]]'
+      - uses: actions/checkout@v4
+        if: inputs.mode == 'page-review'
+        with:
+          repository: csdog/shadcn-baselines
+          ref: ${{ inputs.page_reference_revision }}
+          path: page-reference
+          persist-credentials: false
+      - name: Install the page-reference Chromium
+        if: inputs.mode == 'page-review'
+        shell: bash
+        run: |
+          version=156.0.8078.80
+          archive="$RUNNER_TEMP/page-reference-chrome.zip"
+          curl --fail --location --retry 3 --max-time 180 \
+            "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip?generation=1793228525740273" -o "$archive"
+          printf '%s  %s\n' b711c720f774be355197f32edf37e0651418ba036d92446ee2da19ac017540a7 "$archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/page-reference-browser"
+      - name: Capture the complete Web page matrices
+        if: inputs.mode == 'page-review'
+        working-directory: source
+        shell: bash
+        env:
+          PAGE_REFERENCE_REVISION: ${{ inputs.page_reference_revision }}
+        run: |
+          [[ "$(git -C ../page-reference rev-parse HEAD)" == "$PAGE_REFERENCE_REVISION" ]]
+          out=target/ui-baseline/web
+          refs=../page-reference
+          mkdir -p "$out"
+          printf '%s\n' "$PAGE_REFERENCE_REVISION" > "$out/shadcn-revision.txt"
+          chromium="$RUNNER_TEMP/page-reference-browser/chrome-linux64/chrome"
+          "$chromium" --version | tee "$out/chromium-version.txt"
+          python scripts/ui-baseline/create_full_preview.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/create" --out "$out/create"
+          python scripts/ui-baseline/create_scrollbars.py --source nsh --verify --chromium "$chromium" --reference "$refs/create/scrollbars" --output "$out/create-scrollbars"
+          python scripts/ui-baseline/blocks_fixtures.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/blocks" --output "$out/blocks"
+          for mode in fixtures pages; do
+            args=()
+            if [[ "$mode" == pages ]]; then args+=(--pages-only); fi
+            python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/charts" --output "$out/charts-$mode" "${args[@]}"
+            python scripts/ui-baseline/typeset_fixtures.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/typeset" --output "$out/typeset-$mode" "${args[@]}"
+          done
       - name: Capture and compare screenshots
         id: screenshots
-        if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture'
+        if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture' && inputs.mode != 'page-review'
         shell: bash
         working-directory: source
         env:
