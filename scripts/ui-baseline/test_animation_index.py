@@ -2,7 +2,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from animation import index, latest_motion_report, selection
+from PIL import Image
+
+from animation import compare, index, latest_motion_report, selection
 
 
 class AnimationIndexTest(TestCase):
@@ -37,6 +39,27 @@ class AnimationIndexTest(TestCase):
                     case_index = (root / "animations" / platform / case / "Index.md").read_text()
                     for phase in phases:
                         self.assertIn(f"![{phase}](./{phase}.png)", case_index)
+
+
+class AnimationComparisonTest(TestCase):
+    def test_different_checkpoints_link_to_their_pngs_in_the_report(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            reference, candidate, output = (root / folder for folder in ("reference", "candidate", "output"))
+            for folder in (reference, candidate):
+                (folder / "sheet").mkdir(parents=True)
+                for phase in selection("android", "sheet")["sheet"]:
+                    color = "white" if folder == candidate and phase == "opening" else "black"
+                    Image.new("RGB", (10, 10), color).save(folder / "sheet" / f"{phase}.png")
+
+            self.assertEqual(compare("android", "sheet", reference, candidate, output), 1)
+            report = output / "report.md"
+            contents = report.read_text()
+            self.assertIn("[100.000%](sheet/opening.png)", contents)
+            self.assertIn("| sheet | settled | 0.000% |", contents)
+            self.assertNotIn("差异帧预览", contents)
+            self.assertTrue((output / "sheet/opening.png").is_file())
+            self.assertFalse((output / "comparison.gif").exists())
 
 
 class MotionReportTest(TestCase):
