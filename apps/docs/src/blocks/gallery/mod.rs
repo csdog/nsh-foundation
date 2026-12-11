@@ -14,7 +14,7 @@ use components::{
 use nsh_core::{
     AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint, WebElement,
     canvas::{LineCap, LineJoin},
-    element::{ClipboardWrite, ImageSrc, StyleRefinement, app_url, set_clipboard},
+    element::{ClipboardWrite, ImageSrc, StyleRefinement, app_url, set_clipboard_text},
     prelude::*,
 };
 
@@ -1142,7 +1142,7 @@ fn example_card(block: Block) -> View {
                                         })
                                         .on_press(
                                             move || {
-                                                let copy = set_clipboard(format!(
+                                                let copy = set_clipboard_text(format!(
                                                     "npx shadcn add {}",
                                                     block.id
                                                 ));

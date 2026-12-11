@@ -26,7 +26,7 @@ use nsh_base::{
 use nsh_core::{
     BlendMode, LiveRegion, SvgPaint,
     canvas::{CanvasGradient, Composite, LineCap, LineJoin},
-    element::{ClipboardWrite, RowAccessor, Rows, pick_files, set_clipboard},
+    element::{ClipboardWrite, RowAccessor, Rows, pick_files, set_clipboard_text},
     file_dialog::FileFilter,
     geometry::Axis,
     keymap::Keystroke,
@@ -443,7 +443,7 @@ fn status(message: Signal<&'static str>) -> impl IntoElement {
 }
 
 fn copy_text(content: &'static str, message: Signal<&'static str>, success: &'static str) {
-    let result = set_clipboard(content);
+    let result = set_clipboard_text(content);
     spawn(async move {
         message.set(if result.await == ClipboardWrite::Failed {
             "Could not copy to clipboard."

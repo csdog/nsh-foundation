@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.async_api import async_playwright, expect
 
 from create_options import BASE_FAMILIES, DESIGN, PROJECT, PageAudit, PROFILES, check_report, choose, serve, slug
-from create_comparison import allowed_reference_url, fetch_public
+from create_comparison import allowed_reference_url, fetch_public, expect_picker_value
 
 
 PACKED = [
@@ -112,11 +112,11 @@ async def check_initial_create_url(worker):
     await expect(page.get_by_test_id("create-theme-preview")).to_be_visible(timeout=45000)
     for field, value in {"Component library": "Radix UI", "Direction": "Right to left",
                          "Button cursor": "Pointer"}.items():
-        await expect(worker.picker(field)).to_have_attribute("aria-valuetext", value)
+        await expect_picker_value(worker.picker(field), value)
     await open_export(worker)
     try:
-        await expect(worker.picker("Framework")).to_have_attribute("aria-valuetext", "Vite")
-        await expect(worker.picker("Project layout")).to_have_attribute("aria-valuetext", "Monorepo")
+        await expect_picker_value(worker.picker("Framework"), "Vite")
+        await expect_picker_value(worker.picker("Project layout"), "Monorepo")
         command = await clipboard(worker, "Copy create command")
         assert command == "pnpm dlx shadcn@latest init --preset b0 --base radix --rtl --pointer --template vite --monorepo"
     finally:

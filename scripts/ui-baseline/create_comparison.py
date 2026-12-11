@@ -30,6 +30,11 @@ CARDS = {
 }
 
 
+async def expect_picker_value(picker, value):
+    # A custom picker can include its field label before the selected value.
+    await expect(picker).to_have_text(re.compile(rf"(?:^|\n){re.escape(value)}$"), use_inner_text=True)
+
+
 def allowed_reference_url(url):
     try:
         parts = urlsplit(url)
@@ -310,7 +315,7 @@ async def native_case(rec, origin, mobile, theme="light"):
     if theme == "dark":
         await expect(page.locator(".nsh-scheme-dark").first).to_be_attached()
         appearance = page.get_by_role("combobox", name="Appearance", exact=True)
-        await expect(appearance).to_have_attribute("aria-valuetext", "Dark")
+        await expect_picker_value(appearance, "Dark")
     picker = page.get_by_role("combobox", name="Theme", exact=True)
     await expect(picker).to_have_count(1)
     cards = {key: page.get_by_test_id(f"create-{key}-card") for key in CARDS}
@@ -336,7 +341,7 @@ async def native_case(rec, origin, mobile, theme="light"):
     rec.report["blue_option"] = await blue.bounding_box()
     await rec.transition("theme-blue", blue.tap if mobile else blue.click)
     await expect(blue).not_to_be_visible()
-    await expect(picker).to_have_attribute("aria-valuetext", "Blue")
+    await expect_picker_value(picker, "Blue")
     await rec.still("theme-blue-settled")
     trigger = page.get_by_role("button", name="Get code", exact=True)
     await rec.transition("export-open", trigger.tap if mobile else trigger.click)

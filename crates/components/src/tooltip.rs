@@ -6,6 +6,7 @@ use nsh_base::theme;
 use nsh_core::{
     TransformKind,
     element::{__hint_tooltip, ElNode, Overlay},
+    keymap::When,
     prelude::*,
 };
 
@@ -87,12 +88,32 @@ impl TooltipContent {
     pub fn attach<E: Interactive + Accessible>(self, trigger: E) -> E {
         let description = element_ref();
         let visible = signal(false);
+        let (hint, hide) = self.overlay(description, visible);
+        // Native Shell 0.9 no longer binds Escape for hints.
+        effect(move || {
+            if visible.get() {
+                on_key_with(
+                    "escape",
+                    KeyOptions {
+                        when: When::NotEditing,
+                        pass_through: true,
+                        for_focus: true,
+                        ..Default::default()
+                    },
+                    move |_| hide(),
+                );
+            }
+        });
         trigger
             .accessibility_described_by(move || visible.get().then_some(description))
-            .tooltip(Hint(self.overlay(description, visible)))
+            .tooltip(Hint(hint))
     }
 
-    fn overlay(self, description: ElementRef, visible: Signal<bool>) -> Overlay {
+    fn overlay(
+        self,
+        description: ElementRef,
+        visible: Signal<bool>,
+    ) -> (Overlay, impl Fn() + Copy + 'static) {
         let direction = use_direction();
         let preferred = direction.map(move |direction| self.side.placement(direction));
         let actual = signal(preferred.get());
@@ -102,7 +123,24 @@ impl TooltipContent {
         let scale = animated_value(0.95);
         let square = px(8.0);
 
-        overlay()
+        let hide = move || {
+            transition.update(|id| *id += 1);
+            let id = transition.get_untracked();
+            visible.set(false);
+            if reduce_motion() {
+                mounted.set(false);
+                opacity.set(0.0);
+            } else {
+                let _ = opacity.timing(0.0, MOTION_MS, Easing::EaseIn);
+                let _ = scale.timing(0.95, MOTION_MS, Easing::EaseIn);
+                set_timeout(Duration::from_millis(MOTION_MS as u64), move || {
+                    if transition.try_get() == Some(id) {
+                        mounted.try_set(false);
+                    }
+                });
+            }
+        };
+        let hint = overlay()
             .hint(self.delay)
             .hint_open(move || Some(mounted.get()))
             .placement(preferred)
@@ -122,23 +160,7 @@ impl TooltipContent {
                     let _ = scale.timing(1.0, MOTION_MS, Easing::EaseOut);
                 }
             })
-            .on_hint_hide(move |_: &HintReason| {
-                transition.update(|id| *id += 1);
-                let id = transition.get_untracked();
-                visible.set(false);
-                if reduce_motion() {
-                    mounted.set(false);
-                    opacity.set(0.0);
-                } else {
-                    let _ = opacity.timing(0.0, MOTION_MS, Easing::EaseIn);
-                    let _ = scale.timing(0.95, MOTION_MS, Easing::EaseIn);
-                    set_timeout(Duration::from_millis(MOTION_MS as u64), move || {
-                        if transition.try_get() == Some(id) {
-                            mounted.try_set(false);
-                        }
-                    });
-                }
-            })
+            .on_hint_hide(move |_: &HintReason| hide())
             .on_position(move |position: &OverlayPosition| actual.set(position.placement))
             .child(
                 view()
@@ -183,7 +205,8 @@ impl TooltipContent {
                             }),
                     )
                     .child(self.content),
-            )
+            );
+        (hint, hide)
     }
 }
 
