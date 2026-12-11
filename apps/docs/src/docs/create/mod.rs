@@ -7,9 +7,10 @@ use components::{
 };
 use nsh_base::{PopoverEvent, Theme, popover};
 use nsh_core::{
-    AccessibilityValue, Hsla,
+    AccessibilityValue, Hsla, KeyCapture, KeyEvent, RevealOptions, ScrollAlignment,
     canvas::LineCap,
     element::{ClipboardWrite, LayoutDirection, input, set_clipboard_text},
+    keymap::Keystroke,
     platform::Os,
     url_scheme::HistoryBehavior,
 };
@@ -1207,6 +1208,124 @@ fn compact_design_picker(
 ) -> View {
     let open = signal(false);
     let groups = design_groups(field, options);
+    let rows = stored(
+        groups
+            .iter()
+            .flat_map(|(_, choices)| choices.iter().copied())
+            .filter(|&(key, _)| disabled != Some(key))
+            .map(|choice| (choice, element_ref()))
+            .collect::<Vec<_>>(),
+    );
+    let listbox = element_ref();
+    let active = signal(None::<usize>);
+    let typed = stored((String::new(), 0.0));
+    let close = move || {
+        open.set(false);
+        if hovered_option
+            .get_untracked()
+            .is_some_and(|(owner, _)| owner == field)
+        {
+            hovered_option.set(None);
+        }
+    };
+    let choose = move |key| {
+        config.update(|state| state.set_design_option(field, key));
+        close();
+    };
+    let highlight = move |index| {
+        active.set(index);
+        if let Some(row) =
+            index.and_then(|index| rows.with(|rows| rows.get(index).map(|row| row.1)))
+        {
+            row.reveal(
+                RevealOptions::default()
+                    .vertical(ScrollAlignment::Nearest)
+                    .animated(false),
+            );
+        }
+    };
+    let selected_index = move || {
+        let key = config.get_untracked().preset.choice(field).0;
+        rows.with(|rows| rows.iter().position(|&((value, _), _)| value == key))
+    };
+    let closed_keys = compact_picker_keys(false);
+    let open_keys = compact_picker_keys(true);
+    let on_key = move |event: &KeyEvent| {
+        let key = event.key.as_ref();
+        let is_open = open.get_untracked();
+        if key == "Tab" && is_open {
+            close();
+            return;
+        }
+        if !event.default_prevented {
+            return;
+        }
+        let activation = matches!(key, "Enter" | " ");
+        if !is_open && (activation || matches!(key, "ArrowUp" | "ArrowDown")) {
+            if !event.repeat {
+                open.set(true);
+            }
+            return;
+        }
+        let current = is_open
+            .then(|| active.get_untracked())
+            .flatten()
+            .or_else(selected_index);
+        let continuing_word = key == " "
+            && typed.with(|(text, at)| !text.is_empty() && event.timestamp - *at <= 700.0);
+        if is_open && activation && !continuing_word {
+            if !event.repeat
+                && let Some(key) = current.and_then(|index| {
+                    rows.with(|rows| rows.get(index).map(|&((value, _), _)| value))
+                })
+            {
+                choose(key);
+            }
+            return;
+        }
+        let next = rows.with(|rows| {
+            let len = rows.len();
+            if len == 0 {
+                return None;
+            }
+            let page = (compact_picker_height().0 / 32.0).floor() as usize;
+            match key {
+                "ArrowUp" => Some(current.map_or(len - 1, |i| (i + len - 1) % len)),
+                "ArrowDown" => Some(current.map_or(0, |i| (i + 1) % len)),
+                "Home" if is_open => Some(0),
+                "End" if is_open => Some(len - 1),
+                "PageUp" if is_open => Some(current.unwrap_or(0).saturating_sub(page)),
+                "PageDown" if is_open => Some((current.unwrap_or(0) + page).min(len - 1)),
+                _ if (key.len() == 1 && key.as_bytes()[0].is_ascii_alphanumeric())
+                    || continuing_word =>
+                {
+                    typed.with(|(text, at)| {
+                        let new_word = text.is_empty() || event.timestamp - *at > 700.0;
+                        if new_word {
+                            text.clear();
+                        }
+                        text.push_str(&key.to_ascii_lowercase());
+                        *at = event.timestamp;
+                        let start = current.map_or(0, |i| (i + usize::from(new_word)) % len);
+                        (0..len)
+                            .map(|offset| (start + offset) % len)
+                            .find(|&i| rows[i].0.1.to_ascii_lowercase().starts_with(text.as_str()))
+                    })
+                }
+                _ => None,
+            }
+        });
+        if let Some(index) = next {
+            if is_open {
+                highlight(Some(index));
+            } else {
+                choose(rows.with(|rows| {
+                    let ((value, _), _) = rows[index];
+                    value
+                }));
+            }
+        }
+    };
     view().min_w(px(0.0)).child(
         popover()
             .anchor(dock)
@@ -1217,27 +1336,43 @@ fn compact_design_picker(
             .open(move || Some(open.get()))
             .on_open_change(move |event: &PopoverEvent| {
                 if let PopoverEvent::OpenChange(next, _) = event {
-                    open.set(*next);
-                    if !next
-                        && hovered_option
-                            .get_untracked()
-                            .is_some_and(|(active, _)| active == field)
-                    {
-                        hovered_option.set(None);
+                    if *next {
+                        open.set(true);
+                    } else {
+                        close();
                     }
                 }
+            })
+            .on_open(move || {
+                typed.replace((String::new(), 0.0));
+                highlight(selected_index());
             })
             .trigger(
                 design_picker_surface(field, config)
                     .role(AccessibilityRole::Combobox)
                     .label(field.label())
+                    .accessibility_controls(move || open.get().then_some(listbox))
+                    .accessibility_active_descendant(move || {
+                        open.get()
+                            .then(|| active.get())
+                            .flatten()
+                            .and_then(|index| rows.with(|rows| rows.get(index).map(|row| row.1)))
+                    })
                     .accessibility_value(move || {
                         Some(AccessibilityValue {
                             text: Some(config.get().preset.choice(field).1.into()),
                             ..Default::default()
                         })
                     })
-                    .focusable(true),
+                    .focusable(true)
+                    .capture_keys(move || {
+                        if open.get() {
+                            open_keys.clone()
+                        } else {
+                            closed_keys.clone()
+                        }
+                    })
+                    .on_key_down(on_key),
             )
             .popup_class(DESIGN_POPUP)
             .popup_style(|style| style.w(|| px((window().width.0 - 24.0).max(1.0))))
@@ -1259,6 +1394,13 @@ fn compact_design_picker(
                     }
                     list = list.children(choices.iter().map(|&(key, title)| {
                         let is_disabled = disabled == Some(key);
+                        let option = rows.with(|rows| {
+                            rows.iter()
+                                .enumerate()
+                                .find_map(|(index, &((value, _), row))| {
+                                    (value == key).then_some((index, row))
+                                })
+                        });
                         let selected = move || config.get().preset.choice(field).0 == key;
                         view()
                             .role(AccessibilityRole::Option)
@@ -1269,13 +1411,19 @@ fn compact_design_picker(
                                 ..Default::default()
                             })
                             .disabled(is_disabled)
-                            .focusable(!is_disabled)
+                            .focusable(false)
                             .app_class(
                                 "min-h-8 px-2 rounded-md focus:bg-white/10 disabled:opacity-50",
                             )
                             .flex_row()
                             .items_center()
                             .gap_2()
+                            .when_some(option, |item, (index, row)| {
+                                item.element_ref(&row).style_when(
+                                    move || active.get() == Some(index),
+                                    |style| style.bg(rgba(0xffffff1a)),
+                                )
+                            })
                             .when(!is_disabled, |row| {
                                 row.on_mouse_move(move |event: &MouseEvent| {
                                     if open.get_untracked()
@@ -1293,11 +1441,7 @@ fn compact_design_picker(
                                     },
                                 )
                             })
-                            .on_press(move || {
-                                config.update(|state| state.set_design_option(field, key));
-                                hovered_option.set(None);
-                                open.set(false);
-                            })
+                            .on_press(move || choose(key))
                             .child(text(title).text_sm().min_w(px(0.0)).truncate().flex_1())
                             .child(
                                 text(move || if selected() { "✓" } else { "" })
@@ -1308,12 +1452,33 @@ fn compact_design_picker(
                 }
                 scroll()
                     .test_id("create-design-popup")
+                    .element_ref(&listbox)
                     .role(AccessibilityRole::Listbox)
                     .label(field.label())
-                    .max_h(|| px((window().height.0 - 172.0).clamp(80.0, 376.0)))
+                    .max_h(compact_picker_height)
                     .scrollbar(false)
                     .child(list)
             }),
+    )
+}
+
+fn compact_picker_height() -> Points {
+    px((window().height.0 - 172.0).clamp(80.0, 376.0))
+}
+
+fn compact_picker_keys(open: bool) -> KeyCapture {
+    KeyCapture::keys(
+        ["up", "down", "enter", "space"]
+            .into_iter()
+            .chain(
+                open.then_some(["home", "end", "pageup", "pagedown"])
+                    .into_iter()
+                    .flatten(),
+            )
+            .map(str::to_owned)
+            .chain(('0'..='9').map(|key| key.to_string()))
+            .chain(('a'..='z').flat_map(|key| [key.to_string(), format!("shift-{key}")]))
+            .filter_map(|key| Keystroke::parse(&key, os()).ok()),
     )
 }
 

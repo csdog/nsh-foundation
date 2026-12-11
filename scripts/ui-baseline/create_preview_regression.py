@@ -182,6 +182,46 @@ async def verify_picker_hover(worker):
     assert await worker.selected("Radius", radius) == "Default"
 
 
+async def verify_compact_keyboard(browser, origin, out):
+    context = await browser.new_context(viewport={"width": 720, "height": 900})
+    worker = PageAudit(await context.new_page(), "nsh", "desktop", out, origin)
+    page = worker.page
+    try:
+        await worker.enter()
+        style = worker.picker("Style")
+        await style.press("Enter")
+        await expect(worker.menu()).to_be_visible()
+        await expect(style).to_have_attribute("aria-activedescendant", re.compile(".+"))
+        await style.press("ArrowDown")
+        await style.press("Enter")
+        await expect(worker.menu()).not_to_be_visible()
+        assert await worker.selected("Style", style) == "Maia"
+        await expect(style).to_be_focused()
+
+        font = worker.picker("Body font")
+        await font.press("ArrowDown")
+        await expect(worker.menu()).to_be_visible()
+        await font.press("End")
+        last = await worker.row("Body font", "Instrument Serif")
+        menu_bounds = await worker.menu().bounding_box()
+        last_bounds = await last.bounding_box()
+        assert menu_bounds["y"] <= last_bounds["y"] <= menu_bounds["y"] + menu_bounds["height"]
+        await font.press("j")
+        await font.press("e")
+        await font.press("Enter")
+        await expect(worker.menu()).not_to_be_visible()
+        assert await worker.selected("Body font", font) == "JetBrains Mono"
+        await font.press("Space")
+        await expect(worker.menu()).to_be_visible()
+        await font.press("Tab")
+        await expect(worker.menu()).not_to_be_visible()
+        assert await worker.selected("Body font", font) == "JetBrains Mono"
+    finally:
+        if worker.capture.cdp:
+            await worker.capture.end()
+        await context.close()
+
+
 async def verify(browser, origin, profile, width, height, out):
     mobile = profile == "mobile"
     context = await browser.new_context(
@@ -352,6 +392,7 @@ async def run(args, origin):
         browser = await playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
         try:
             report = {}
+            await verify_compact_keyboard(browser, origin, args.out / "compact-keyboard")
             for profile, width, height in PROFILES:
                 report[profile] = await verify(browser, origin, profile, width, height, args.out)
         finally:
