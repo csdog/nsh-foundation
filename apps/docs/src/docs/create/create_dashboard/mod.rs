@@ -449,6 +449,8 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                 EXPAND
                     .render(style.icon_library)
                     .size(px(16.0))
+                    .flex_shrink_0()
+                    .accessibility_elements_hidden(true)
                     .text_color(muted),
             ),
     );
