@@ -24,6 +24,12 @@ use nsh_core::{
     prelude::*,
 };
 
+use super::super::create_icons::{
+    ACTIVITY, ADD, ALERT, BELL, BOOK, BRUSH, BUILDING, CALENDAR, CAMERA, CARD, CHECK, CLOSE, CLOUD,
+    DASHBOARD, DOCUMENT, EXPAND, FORWARD, GAUGE, GLOBE, HELP, LOCK, MESSAGE, MORE, NEXT, PIE,
+    PreviewIcon, REFRESH, REPEAT, REPORT, SEARCH, SHIELD, SUN, TARGET, THERMOMETER, TIMER,
+    TRANSFER, TREND, USER, VOLUME, WALLET,
+};
 use super::{CURRENCIES, DashboardStyle, dashboard_desktop};
 
 #[derive(Clone, Copy)]
@@ -224,21 +230,6 @@ impl Finance<'_, '_> {
             })
     }
 
-    fn line_icon(path: &str, size: f32) -> CanvasView {
-        canvas(
-            Painter::new()
-                .scale(size / 24.0, size / 24.0)
-                .stroke_style_from_view(SvgPaint::CurrentColor)
-                .line_width(2.0)
-                .line_cap(LineCap::Round)
-                .line_join(LineJoin::Round)
-                .stroke_svg(path),
-        )
-        .size(px(size))
-        .flex_shrink_0()
-        .accessibility_elements_hidden(true)
-    }
-
     fn outline(&self, label: &'static str) -> Button {
         let radius = self.0.button_radius;
         let height = self.0.specimen.button_height;
@@ -368,7 +359,7 @@ impl Finance<'_, '_> {
                     .text_size(|| px(if window().width.0 < 768.0 { 16.0 } else { 14.0 }))
                     .line_height(px(20.0 * style.scale)),
             )
-            .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
+            .child(EXPAND.render(style.icon_library).text_color(muted));
         let mut content =
             SelectContent::new().classes(self.0.menu.popup_class(), self.0.menu.select_row_class());
         for &(value, title) in values {
@@ -642,7 +633,7 @@ impl Finance<'_, '_> {
                             .justify_center()
                             .rounded(px((radius.0 - 2.0).max(0.0)))
                             .bg(muted)
-                            .child(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0)),
+                            .child(CLOSE.render(style.icon_library)),
                     ),
             )
             .child(
@@ -911,7 +902,7 @@ impl Finance<'_, '_> {
                 .translate_y(text_baseline)
                 .truncate(),
             )
-            .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
+            .child(EXPAND.render(style.icon_library).text_color(muted));
         self.shell("create-preferences-card", 405.0, 405.0)
             .child(
                 view()
@@ -942,7 +933,7 @@ impl Finance<'_, '_> {
                             .items_center()
                             .justify_center()
                             .accessibility_elements_hidden(true)
-                            .child(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0)),
+                            .child(CLOSE.render(style.icon_library)),
                     ),
             )
             .child(
@@ -1155,22 +1146,10 @@ impl Finance<'_, '_> {
             ("Focus", 62.25, [100.0, 85.0, 0.0, 0.0]),
         ];
         let controls = [
-            (
-                "Brightness",
-                "M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0z",
-            ),
-            (
-                "Color Temp",
-                "M14 14.76V4a2 2 0 1 0-4 0v10.76a4 4 0 1 0 4 0z M12 12v5",
-            ),
-            (
-                "Volume",
-                "M11 5 6 9H3v6h3l5 4V5z M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12",
-            ),
-            (
-                "Fade",
-                "M10 2h4m4 4 2-2m-8 5v4m8 1a8 8 0 1 1-16 0 8 8 0 1 1 16 0z",
-            ),
+            ("Brightness", SUN),
+            ("Color Temp", THERMOMETER),
+            ("Volume", VOLUME),
+            ("Fade", TIMER),
         ];
 
         self.shell("create-kitchen-island-card", 337.0, 373.0)
@@ -1266,7 +1245,7 @@ impl Finance<'_, '_> {
                                     .border(px(1.0))
                                     .rounded(radius)
                                     .border_color(border)
-                                    .child(Self::line_icon(path, 16.0))
+                                    .child(path.render(style.icon_library))
                                     .child(
                                         view().flex_1().min_w(px(0.0)).child(
                                             text(label)
@@ -1326,7 +1305,7 @@ impl Finance<'_, '_> {
         let account = signal("Billing");
 
         let group = |heading: &'static str,
-                     entries: &[(&'static str, &'static str)],
+                     entries: &[(&'static str, PreviewIcon)],
                      selection: Signal<&'static str>| {
             view()
                 .child(
@@ -1368,7 +1347,11 @@ impl Finance<'_, '_> {
                         .style_when(selected, move |s| {
                             s.bg(accent).text_color(accent_foreground)
                         })
-                        .child(Self::line_icon(path, 16.0).translate_x(item_shift))
+                        .child(
+                            path.render(style.icon_library)
+                                .translate_x(item_shift)
+                                .test_id("create-sidebar-item-icon"),
+                        )
                         .child(
                             text(label)
                                 .min_w(px(0.0))
@@ -1409,21 +1392,21 @@ impl Finance<'_, '_> {
                 group(
                     "Overview",
                     &[
-                        ("Dashboard", "M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1z M15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z M15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1z M4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z"),
-                        ("Transactions", "M8 3 4 7l4 4 M4 7h16 m16 21 4-4-4-4 M20 17H4"),
-                        ("Investments", "M22 7 13.5 15.5 8.5 10.5 2 17 M16 7 22 7 22 13"),
-                        ("Accounts", "M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2 M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2 M10 6h4 M10 10h4 M10 14h4 M10 18h4"),
-                        ("Spending", "M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z M21.21 15.89A10 10 0 1 1 8 2.83"),
+                        ("Dashboard", DASHBOARD),
+                        ("Transactions", TRANSFER),
+                        ("Investments", TREND),
+                        ("Accounts", BUILDING),
+                        ("Spending", PIE),
                     ],
                     overview,
                 ),
                 group(
                     "Planning",
                     &[
-                        ("Goals", "M22 12a10 10 0 1 0 -20 0a10 10 0 1 0 20 0z M18 12a6 6 0 1 0 -12 0a6 6 0 1 0 12 0z M14 12a2 2 0 1 0 -4 0a2 2 0 1 0 4 0z"),
-                        ("Budget", "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1 M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"),
-                        ("Reports", "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M8 18v-2 M12 18v-4 M16 18v-6"),
-                        ("Documents", "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M10 9H8 M16 13H8 M16 17H8"),
+                        ("Goals", TARGET),
+                        ("Budget", WALLET),
+                        ("Reports", REPORT),
+                        ("Documents", DOCUMENT),
                     ],
                     overview,
                 ),
@@ -1433,21 +1416,21 @@ impl Finance<'_, '_> {
                 group(
                     "Account",
                     &[
-                        ("Profile", "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M16 7a4 4 0 1 0 -8 0a4 4 0 1 0 8 0z"),
-                        ("Billing", "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M2 10L22 10"),
-                        ("Notifications", "M10.268 21a2 2 0 0 0 3.464 0 M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"),
-                        ("Security", "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"),
-                        ("Appearance", "m14.622 17.897-10.68-2.913 M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15"),
+                        ("Profile", USER),
+                        ("Billing", CARD),
+                        ("Notifications", BELL),
+                        ("Security", SHIELD),
+                        ("Appearance", BRUSH),
                     ],
                     account,
                 ),
                 group(
                     "Support",
                     &[
-                        ("Help Center", "M22 12a10 10 0 1 0 -20 0a10 10 0 1 0 20 0z M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01"),
-                        ("Contact Us", "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"),
-                        ("Documentation", "M12 7v14 M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"),
-                        ("Status", "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"),
+                        ("Help Center", HELP),
+                        ("Contact Us", MESSAGE),
+                        ("Documentation", BOOK),
+                        ("Status", ACTIVITY),
                     ],
                     account,
                 ),
@@ -1504,6 +1487,7 @@ impl Finance<'_, '_> {
             ],
         ];
         let style = self.0;
+        let library = style.icon_library;
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
         let radius = style.button_radius;
@@ -1605,16 +1589,6 @@ impl Finance<'_, '_> {
                                 view().children(data[category.get()].into_iter().enumerate().map(
                                     |(index, (title, answer))| {
                                         let expanded = move || question.get() == Some(index);
-                                        let chevron = |path: &str| {
-                                            Painter::new()
-                                                .stroke_style_from_view(SvgPaint::CurrentColor)
-                                                .line_width(1.5)
-                                                .line_cap(LineCap::Round)
-                                                .line_join(LineJoin::Round)
-                                                .stroke_svg(path)
-                                        };
-                                        let up = chevron("M4 9l4-4 4 4");
-                                        let down = chevron("M4 6l4 4 4-4");
                                         view()
                                             .when(index < 2, |row| {
                                                 row.border_b(px(1.0)).border_color(border)
@@ -1662,16 +1636,13 @@ impl Finance<'_, '_> {
                                                             .flex_shrink_0()
                                                             .text_color(muted)
                                                             .accessibility_elements_hidden(true)
-                                                            .child(when(expanded, move || {
-                                                                canvas(up.clone()).size(px(16.0))
-                                                            }))
-                                                            .child(when(
-                                                                move || !expanded(),
-                                                                move || {
-                                                                    canvas(down.clone())
-                                                                        .size(px(16.0))
-                                                                },
-                                                            )),
+                                                            .child(
+                                                                EXPAND
+                                                                    .render(library)
+                                                                    .style_when(expanded, |icon| {
+                                                                        icon.rotate(deg(180.0))
+                                                                    }),
+                                                            ),
                                                     ),
                                             )
                                             .child(when(expanded, move || {
@@ -1745,29 +1716,34 @@ impl Finance<'_, '_> {
             (
                 "Change transfer limit",
                 "Adjust how much you can send from your balance.",
-                "m12 14 4-4 M3.34 19a10 10 0 1 1 17.32 0",
+                GAUGE,
                 -1.0,
             ),
             (
                 "Scheduled transfers",
                 "Set up a transfer to send at a later date.",
-                "M8 2v4 M16 2v4 M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M3 10h18",
+                CALENDAR,
                 0.0,
             ),
             (
                 "Direct Debits",
                 "Set up and manage regular payments.",
-                "m17 2 4 4-4 4 M3 11v-1a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3",
+                REPEAT,
                 -1.0,
             ),
             (
                 "Recurring card payments",
                 "Manage your repeated card transactions.",
-                "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5",
+                REFRESH,
                 -1.0,
             ),
         ];
-        let breadcrumb_separator = || Self::line_icon("m9 18 6-6-6-6", 14.0).text_color(muted);
+        let breadcrumb_separator = || {
+            FORWARD
+                .render(style.icon_library)
+                .size(px(14.0))
+                .text_color(muted)
+        };
         self.shell("create-payments-card", 431.0, 473.0)
             .px(inset)
             .pt(inset)
@@ -1809,7 +1785,7 @@ impl Finance<'_, '_> {
                                     .size(ButtonSize::IconSmall)
                                     .style_with(|s| s.size(px(28.0)))
                                     .icon_start(
-                                        Self::line_icon("M5 12h.01m7 0h.01m7 0h.01", 16.0)
+                                        MORE.render(style.icon_library)
                                             .text_color(muted)
                                             .translate_x(breadcrumb_inset),
                                     )
@@ -1860,7 +1836,7 @@ impl Finance<'_, '_> {
                                 view()
                                     .self_start()
                                     .mt(px(2.0))
-                                    .child(Self::line_icon(path, 16.0)),
+                                    .child(path.render(style.icon_library)),
                             )
                             .child(
                                 view()
@@ -1882,7 +1858,7 @@ impl Finance<'_, '_> {
                                             }),
                                     ),
                             )
-                            .child(Self::line_icon("m9 18 6-6-6-6", 16.0).text_color(muted))
+                            .child(FORWARD.render(style.icon_library).text_color(muted))
                     }),
             )
             .child(when(
@@ -1923,9 +1899,11 @@ impl Finance<'_, '_> {
                             .gap_1()
                             .flex_1()
                             .child(style.title("Front Door"))
-                            .child(style.muted("Smart Lock Pro").when(nova_default, |detail| {
-                                detail.translate_y(px(2.0))
-                            })),
+                            .child(
+                                style
+                                    .muted("Smart Lock Pro")
+                                    .when(nova_default, |detail| detail.translate_y(px(2.0))),
+                            ),
                     )
                     .child(
                         view()
@@ -1933,22 +1911,23 @@ impl Finance<'_, '_> {
                             .items_center()
                             .gap(px(6.0))
                             .pt_4()
-                            .child(style.muted("Locked").when(nova_default, |status| {
-                                status.translate_x(px(2.0 * end))
-                            }))
                             .child(
-                                Self::line_icon(
-                                    "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M7 11V7a5 5 0 0 1 10 0v4",
-                                    16.0,
-                                )
-                                .when(nova_default, |icon| icon.translate_x(px(end)))
-                                .text_color(muted),
+                                style
+                                    .muted("Locked")
+                                    .when(nova_default, |status| status.translate_x(px(2.0 * end))),
+                            )
+                            .child(
+                                LOCK.render(style.icon_library)
+                                    .when(nova_default, |icon| icon.translate_x(px(end)))
+                                    .text_color(muted),
                             ),
                     ),
             )
             .child(
                 self.body()
-                    .when(nova_default, |body| body.px(px(style.specimen.padding - 1.0)))
+                    .when(nova_default, |body| {
+                        body.px(px(style.specimen.padding - 1.0))
+                    })
                     .flex_1()
                     .child(
                         self.tile()
@@ -2039,7 +2018,7 @@ impl Finance<'_, '_> {
                 .line_height(line)
                 .translate_y(baseline),
             )
-            .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
+            .child(EXPAND.render(style.icon_library).text_color(muted));
         let options = SelectContent::new()
             .classes(style.menu.popup_class(), style.menu.select_row_class())
             .item(SelectItem::new("market", "Market Order"))
@@ -2219,11 +2198,7 @@ impl Finance<'_, '_> {
                     .gap_3()
                     .child(
                         self.input_group(
-                            Self::line_icon(
-                                "M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0z M21 21l-4.3-4.3",
-                                16.0,
-                            )
-                            .text_color(muted),
+                            SEARCH.render(style.icon_library).text_color(muted),
                             self.outlined_input("Search holdings or tickers", search)
                                 .placeholder("Search holdings or tickers..."),
                             0.0,
@@ -2501,12 +2476,7 @@ impl Finance<'_, '_> {
                                     .border_color(button_edge)
                             })
                             .icon_start(
-                                Self::line_icon(
-                                    "M12 15a1 1 0 1 1 0 2a1 1 0 1 1 0-2z \
-                                     M5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z \
-                                     M7 10V7a5 5 0 0 1 10 0v3",
-                                    16.0,
-                                )
+                                LOCK.render(style.icon_library)
                                 .when(nova_default, |icon| icon.translate_y(px(1.0))),
                             )
                             .on_press(move || message.set("Demo security settings updated"))
@@ -2532,7 +2502,7 @@ impl Finance<'_, '_> {
                                     .self_start()
                                     .pt(px(13.0))
                                     .text_color(style.color(style.palette.destructive))
-                                    .child(Self::line_icon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M12 7v5m0 4h.01", 16.0)),
+                                    .child(ALERT.render(style.icon_library)),
                             )
                             .child(
                                 view()
@@ -2548,7 +2518,7 @@ impl Finance<'_, '_> {
                                             .truncate(),
                                     ),
                             )
-                            .child(Self::line_icon("M5 12h14m-7-7 7 7-7 7", 16.0)),
+                            .child(NEXT.render(style.icon_library)),
                     )
                     .child(when(
                         move || !message.get().is_empty(),
@@ -2804,7 +2774,7 @@ impl Finance<'_, '_> {
                     .overflow_hidden()
                     .whitespace_nowrap(),
                 )
-                .child(Self::line_icon("m6 9 6 6 6-6", 16.0).text_color(muted));
+                .child(EXPAND.render(style.icon_library).text_color(muted));
             let options = choices.iter().fold(
                 SelectContent::new()
                     .classes(style.menu.popup_class(), style.menu.select_row_class()),
@@ -2894,7 +2864,7 @@ impl Finance<'_, '_> {
                                     .rounded(px((radius.0 - 2.0).max(0.0)))
                                     .bg(muted_surface)
                             })
-                            .icon_start(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0))
+                            .icon_start(CLOSE.render(style.icon_library))
                             .on_press(move || closed.set(true)),
                     ),
             )
@@ -3256,7 +3226,7 @@ impl Finance<'_, '_> {
                             .size(ButtonSize::IconSmall)
                             .variant(ButtonVariant::Ghost)
                             .style_with(move |s| s.size(px(28.0)).rounded(close_radius).bg(muted))
-                            .icon_start(Self::line_icon("M6 6l12 12 M18 6 6 18", 16.0))
+                            .icon_start(CLOSE.render(style.icon_library))
                             .on_press(move || closed.set(true)),
                     ),
             )
@@ -3486,7 +3456,7 @@ impl Finance<'_, '_> {
         height: (f32, f32),
         title: &'static str,
         hint: &'static str,
-        icon_path: &'static str,
+        icon: PreviewIcon,
         action: &'static str,
     ) -> View {
         let style = self.0;
@@ -3522,7 +3492,7 @@ impl Finance<'_, '_> {
                     .when(nova_default && connect_bank, |icon| {
                         icon.translate_y(px(1.0))
                     })
-                    .child(Self::line_icon(icon_path, 16.0)),
+                    .child(icon.render(style.icon_library)),
             )
             .child(
                 view()
@@ -3572,6 +3542,7 @@ impl Finance<'_, '_> {
 
     pub(super) fn upcoming_payments(&self) -> View {
         let style = self.0;
+        let library = style.icon_library;
         let date = self.1.payment_date;
         let desktop = dashboard_desktop();
         let rtl = style.direction == LayoutDirection::Rtl;
@@ -3670,11 +3641,7 @@ impl Finance<'_, '_> {
                                             CalendarItemKind::Previous | CalendarItemKind::Next => {
                                                 let previous =
                                                     entry.kind == CalendarItemKind::Previous;
-                                                let path = if previous != rtl {
-                                                    "m15 18-6-6 6-6"
-                                                } else {
-                                                    "m9 18 6-6-6-6"
-                                                };
+                                                let points_left = previous != rtl;
                                                 let padding = px((nav_height - 16.0) / 2.0);
                                                 return view()
                                                     .self_stretch()
@@ -3686,10 +3653,15 @@ impl Finance<'_, '_> {
                                                     .when(previous, |item| item.items_start())
                                                     .when(!previous, |item| item.items_end())
                                                     .child(
-                                                        Self::line_icon(path, 16.0).when(
-                                                            nova_default && desktop,
-                                                            |icon| icon.translate_y(px(1.0)),
-                                                        ),
+                                                        FORWARD
+                                                            .render(library)
+                                                            .when(points_left, |icon| {
+                                                                icon.rotate(deg(180.0))
+                                                            })
+                                                            .when(
+                                                                nova_default && desktop,
+                                                                |icon| icon.translate_y(px(1.0)),
+                                                            ),
                                                     );
                                             }
                                             CalendarItemKind::Weekday => {
@@ -4174,26 +4146,16 @@ impl Finance<'_, '_> {
                 "Spotify Artist URL",
                 state.spotify_url,
                 "Spotify artist URL",
-                "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M12 8v8m-4-4h8",
+                ADD,
             ),
-            (
-                "Instagram Handle",
-                state.instagram,
-                "@handle",
-                "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z M15 13a3 3 0 1 1-6 0 3 3 0 1 1 6 0z",
-            ),
+            ("Instagram Handle", state.instagram, "@handle", CAMERA),
             (
                 "SoundCloud URL",
                 state.soundcloud_url,
                 "soundcloud.com/username",
-                "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z",
+                CLOUD,
             ),
-            (
-                "Website",
-                state.website,
-                "https://yoursite.com",
-                "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20 M2 12h20",
-            ),
+            ("Website", state.website, "https://yoursite.com", GLOBE),
         ];
         self.shell("create-social-links-card", 411.0, 411.0)
             .gap(padding)
@@ -4221,7 +4183,7 @@ impl Finance<'_, '_> {
                             )
                             .child(
                                 self.input_group(
-                                    Self::line_icon(icon, 16.0)
+                                    icon.render(style.icon_library)
                                         .text_color(muted)
                                         .translate_y(desktop_baseline),
                                     self.outlined_input(label, value).placeholder(placeholder),
@@ -4286,6 +4248,7 @@ impl Finance<'_, '_> {
 
     pub(super) fn notification_settings(&self) -> View {
         let style = self.0;
+        let library = style.icon_library;
         let checked = self.1.notifications;
         let padding = px(style.specimen.padding);
         let inset = px((padding.0 - 1.0).max(0.0));
@@ -4412,7 +4375,7 @@ impl Finance<'_, '_> {
                                         .accessibility_elements_hidden(true)
                                         .child(when(
                                             move || selected() || mixed(),
-                                            || Self::line_icon("M20 6 9 17l-5-5", 14.0),
+                                            move || CHECK.render(library).size(px(14.0)),
                                         )),
                                 )
                                 .child(

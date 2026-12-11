@@ -91,7 +91,7 @@ fonts! {
 }
 
 #[repr(usize)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     MenuColor,
     MenuAccent,

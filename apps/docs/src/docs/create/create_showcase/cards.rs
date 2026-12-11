@@ -24,8 +24,8 @@ use nsh_base::{
     tab, table, table_body, table_cell, table_head, table_header, table_row, tabs,
 };
 use nsh_core::{
-    BlendMode, LiveRegion, SvgPaint,
-    canvas::{CanvasGradient, Composite, LineCap, LineJoin},
+    BlendMode, LiveRegion,
+    canvas::{CanvasGradient, Composite, LineCap},
     element::{ClipboardWrite, RowAccessor, Rows, pick_files, set_clipboard_text},
     file_dialog::FileFilter,
     geometry::Axis,
@@ -35,6 +35,9 @@ use nsh_core::{
 };
 
 use super::super::charts::{BAR_BAND_PADDING, PAIRED_BAR_GAP, paired_bar_width_for_band};
+use super::super::create_icons::{
+    ADD, CHECK, COPY, EXPAND, MORE, PreviewIcon, SEARCH, SERVER, UPLOAD,
+};
 use super::super::create_preview::resizable_textarea;
 use super::{ShowcaseStyle, inset_button_fill};
 
@@ -427,7 +430,7 @@ fn outlined_select(
                 .min_w(px(0.0))
                 .truncate(),
         )
-        .child(line_icon("m4.5 6.5 3.5 3.5 3.5-3.5").text_color(muted));
+        .child(EXPAND.render(style.icon_library).text_color(muted));
     select_with_surface(style, name, fallback, choices, value, surface)
 }
 
@@ -564,12 +567,12 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     )
             }),
         );
-    let icon_control = |name, glyph| {
+    let icon_control = |name, glyph: PreviewIcon| {
         Button::new(name)
             .variant(ButtonVariant::Ghost)
             .size(ButtonSize::IconSmall)
             .style_with(move |button| button.rounded(radius).border(px(0.0)).text_color(ink))
-            .icon_start(line_icon(glyph))
+            .icon_start(glyph.render(style.icon_library))
     };
     let menu_action = |label, message| {
         menu_item()
@@ -609,7 +612,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         .child(style.muted("Your workspaces in the cloud").line_height(px(21.0 * scale))),
                 )
                 .child(
-                    icon_control("New codespace", "M8 3v10M3 8h10")
+                    icon_control("New codespace", ADD)
                         .on_press(move || status_message.set("Codespace preview created.")),
                 )
                 .child(
@@ -619,7 +622,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         .offset(px(4.0))
                         .margin(px(8.0))
                         .popup_class(tone.popup_class())
-                        .trigger(icon_control("Codespace options", "M3 8h.01m5 0h.01m5 0h.01").surface())
+                        .trigger(icon_control("Codespace options", MORE).surface())
                         .child(menu_action("New with options...", "Codespace options preview selected."))
                         .child(menu_action("Configure container", "Container setup preview selected."))
                         .child(menu_action("Set up prebuilds", "Prebuild setup preview selected."))
@@ -649,7 +652,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                 .items_center()
                                 .justify_center()
                                 .text_color(ink)
-                                .child(line_icon("M2 3h12v4H2z M2 9h12v4H2z M4 5h.01M4 11h.01")),
+                                .child(SERVER.render(style.icon_library)),
                         )
                         .child(label(style, "No codespaces").font_weight(FontWeight::MEDIUM).line_height(inline))
                         .child(
@@ -752,17 +755,15 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                 .style_with(style.input_style()),
                         )
                         .child(
-                            icon_control(
-                                "Copy repository address or identifier",
-                                "M6 5h7v9H6z M3 11V2h7",
-                            )
-                            .on_press(move || {
-                                copy_text(
-                                    REPOSITORY[method.get_untracked()].1,
-                                    status_message,
-                                    "Repository reference copied.",
-                                );
-                            }),
+                            icon_control("Copy repository address or identifier", COPY).on_press(
+                                move || {
+                                    copy_text(
+                                        REPOSITORY[method.get_untracked()].1,
+                                        status_message,
+                                        "Repository reference copied.",
+                                    );
+                                },
+                            ),
                         ),
                 )
                 .child(
@@ -986,20 +987,6 @@ pub(super) fn invoice(style: &ShowcaseStyle<'_>) -> View {
         )
 }
 
-fn line_icon(path: &'static str) -> CanvasView {
-    canvas(
-        Painter::new()
-            .stroke_style_from_view(SvgPaint::CurrentColor)
-            .line_width(1.4)
-            .line_cap(LineCap::Round)
-            .line_join(LineJoin::Round)
-            .stroke_svg(path),
-    )
-    .size(px(16.0))
-    .flex_shrink_0()
-    .accessibility_elements_hidden(true)
-}
-
 pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let message = signal("");
     let scale = style.scale;
@@ -1028,7 +1015,7 @@ pub(super) fn observability(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .child(
                     style
                         .button("Create Query", ButtonVariant::Default)
-                        .icon_end(line_icon("M8 3v10M3 8h10"))
+                        .icon_end(ADD.render(style.icon_library))
                         .style_with(move |button| {
                             button
                                 .pl(px(10.0 * scale))
@@ -1077,6 +1064,7 @@ fn observability_image(style: &ShowcaseStyle<'_>) -> View {
 
 fn preview_check_mark(style: &ShowcaseStyle<'_>, checked: Signal<bool>) -> View {
     let primary = style.color(style.palette.primary);
+    let library = style.icon_library;
     let foreground = style.color(style.palette.primary_foreground);
     let border = style.color(style.palette.input);
     let ring = style.color(style.palette.ring);
@@ -1095,11 +1083,7 @@ fn preview_check_mark(style: &ShowcaseStyle<'_>, checked: Signal<bool>) -> View 
         .accessibility_elements_hidden(true)
         .child(when(
             move || checked.get(),
-            move || {
-                line_icon("m3 7 3.5 3.5 6-6")
-                    .size(px(14.0))
-                    .text_color(foreground)
-            },
+            move || CHECK.render(library).size(px(14.0)).text_color(foreground),
         ))
 }
 
@@ -1557,7 +1541,6 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
 
 pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
     const INVITE_URL: &str = "https://app.co/invite/x8f2k";
-    const COPY: &str = "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2";
 
     let draft = drafts.invite;
     let message = signal("");
@@ -1605,7 +1588,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                     .when(!compact, |label| label.translate_y(px(-scale)))
                     .truncate(),
             )
-            .child(line_icon("M4 6.5 8 10l4-3.5").text_color(muted));
+            .child(EXPAND.render(style.icon_library).text_color(muted));
         view()
             .flex_row()
             .items_center()
@@ -1666,7 +1649,7 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                 .child(
                     outline_button(style, "Add another")
                         .style_with(move |button| button.bg(outline_fill))
-                        .icon_start(line_icon("M8 3v10M3 8h10"))
+                        .icon_start(ADD.render(style.icon_library))
                         .on_press(move || draft.added.set(true))
                         .w_full(),
                 )
@@ -1717,18 +1700,9 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                         .size(ButtonSize::IconExtraSmall)
                                         .style_with(|button| button.rounded(px(7.0)))
                                         .icon_start(
-                                            canvas(
-                                                Painter::new()
-                                                    .scale(16.0 / 24.0, 16.0 / 24.0)
-                                                    .stroke_style_from_view(SvgPaint::CurrentColor)
-                                                    .line_width(2.0)
-                                                    .line_cap(LineCap::Round)
-                                                    .line_join(LineJoin::Round)
-                                                    .stroke_svg(COPY),
-                                            )
-                                            .size(px(16.0))
-                                            .text_color(muted)
-                                            .accessibility_elements_hidden(true),
+                                            COPY.render(style.icon_library)
+                                                .text_color(muted)
+                                                .test_id("create-invite-copy-icon"),
                                         )
                                         .on_press(move || {
                                             copy_text(INVITE_URL, message, "Invite link copied.");
@@ -1752,7 +1726,6 @@ pub(super) fn invite(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
 }
 
 pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
-    const CHECK_CIRCLE: &str = "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z";
     let message = signal("");
     let scale = style.scale;
     let foreground = style.color(style.palette.card_foreground);
@@ -1855,21 +1828,9 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .py(px(9.0))
                     .when(index != 0, |row| row.translate_y(px(-1.0)))
                     .child(
-                        canvas(
-                            Painter::new()
-                                .scale(20.0 / 24.0, 20.0 / 24.0)
-                                .fill_style(primary)
-                                .fill_svg(CHECK_CIRCLE)
-                                .stroke_style(on_primary)
-                                .line_width(2.0)
-                                .line_cap(LineCap::Round)
-                                .line_join(LineJoin::Round)
-                                .stroke_svg(CHECK_CIRCLE)
-                                .stroke_svg("m9 12 2 2 4-4"),
-                        )
-                        .size(px(20.0))
-                        .flex_shrink_0()
-                        .accessibility_elements_hidden(true),
+                        view().size(px(20.0)).flex_shrink_0().rounded_full().bg(primary)
+                            .items_center().justify_center()
+                            .child(CHECK.render(style.icon_library).size(px(14.0)).text_color(on_primary)),
                     )
                     .child(
                         feature
@@ -3070,7 +3031,11 @@ pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
             .child(
                 view()
                     .gap_1()
-                    .child(style.heading("File Upload", 16.0).line_height(px(22.0 * scale)))
+                    .child(
+                        style
+                            .heading("File Upload", 16.0)
+                            .line_height(px(22.0 * scale)),
+                    )
                     .child(
                         style
                             .muted("Drag and drop or browse")
@@ -3101,9 +3066,11 @@ pub(super) fn file_upload(style: &ShowcaseStyle<'_>, drafts: Drafts) -> View {
                                     .items_center()
                                     .justify_center()
                                     .text_color(ink)
-                                    .child(line_icon(
-                                        "M4.5 10.5a3.2 3.2 0 1 1 .3-6.4A4 4 0 0 1 12 5a2.8 2.8 0 0 1 .2 5.5M8 14V7.5M5.7 9.8 8 7.5l2.3 2.3",
-                                    )),
+                                    .child(
+                                        UPLOAD
+                                            .render(style.icon_library)
+                                            .test_id("create-upload-icon"),
+                                    ),
                             )
                             .child(
                                 label(style, "Upload files")
@@ -3971,7 +3938,7 @@ pub(super) fn not_found(style: &ShowcaseStyle<'_>) -> View {
                 .ring_color(ring.opacity(0.3))
         })
         .px(px(8.0 * scale))
-        .child(line_icon("m14 14-3-3M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z").text_color(muted))
+        .child(SEARCH.render(style.icon_library).text_color(muted))
         .child(
             nsh_core::element::input()
                 .element_ref(&search)

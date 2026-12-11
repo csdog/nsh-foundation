@@ -1,5 +1,7 @@
 //! Styled select composition over Native Shell's listbox and touch sheet.
 
+use std::rc::Rc;
+
 use nsh_base::{
     SelectEntry, SelectEvent, SelectGroup as NativeGroup, SelectItem as NativeItem, select,
 };
@@ -91,6 +93,7 @@ pub struct SelectContent {
     max_height: f32,
     popup_class: Option<SharedString>,
     item_class: Option<SharedString>,
+    item_content_class: Option<SharedString>,
 }
 
 impl Default for SelectContent {
@@ -103,6 +106,7 @@ impl Default for SelectContent {
             max_height: 320.0,
             popup_class: None,
             item_class: None,
+            item_content_class: None,
         }
     }
 }
@@ -125,6 +129,12 @@ impl SelectContent {
 
     pub fn item(mut self, item: SelectItem) -> Self {
         self.items.push(item.0);
+        self
+    }
+
+    /// Styles the content that receives item hover events.
+    pub fn item_content_class(mut self, class: impl Into<SharedString>) -> Self {
+        self.item_content_class = Some(class.into());
         self
     }
 
@@ -161,6 +171,7 @@ impl SelectContent {
 }
 
 type OnChange = Box<dyn Fn(Option<SharedString>)>;
+type OnItemHover = Rc<dyn Fn(Option<&str>)>;
 
 pub struct Select {
     label: SharedString,
@@ -172,6 +183,7 @@ pub struct Select {
     disabled: Reactive<bool>,
     invalid: Reactive<bool>,
     on_change: Option<OnChange>,
+    on_item_hover: Option<OnItemHover>,
 }
 
 impl Select {
@@ -190,6 +202,7 @@ impl Select {
             disabled: false.into_reactive(),
             invalid: false.into_reactive(),
             on_change: None,
+            on_item_hover: None,
         }
     }
 
@@ -222,12 +235,24 @@ impl Select {
         self.on_change = Some(Box::new(on_change));
         self
     }
+
+    /// Reports an enabled item under the pointer. Leaving the item or closing
+    /// the list reports `None`.
+    pub fn on_item_hover(mut self, on_hover: impl Fn(Option<&str>) + 'static) -> Self {
+        self.on_item_hover = Some(Rc::new(on_hover));
+        self
+    }
 }
 
 impl IntoElement for Select {
     fn into_element(self) -> AnyElement {
         let value = self.value.unwrap_or_else(|| signal(self.default_value));
         let open = self.open;
+        let on_item_hover = self.on_item_hover.clone();
+        let clear_hover = on_item_hover.clone();
+        let hover_state = on_item_hover
+            .as_ref()
+            .map(|_| (stored(false), stored(None::<SharedString>)));
         let invalid = computed(move || self.invalid.get());
         let direction = use_direction();
         let SelectContent {
@@ -238,6 +263,7 @@ impl IntoElement for Select {
             max_height,
             popup_class,
             item_class,
+            item_content_class,
         } = self.content;
         let placeholder = self.trigger.value.0;
         let labels = items.clone();
@@ -356,8 +382,18 @@ impl IntoElement for Select {
                 .value(move || value.get())
                 .open(move || open.map(|open| open.get()))
                 .on_open_change(move |event: &SelectEvent| {
-                    if let (Some(open), SelectEvent::OpenChange(next, _)) = (open, event) {
-                        open.set(*next);
+                    if let SelectEvent::OpenChange(next, _) = event {
+                        if let Some(open) = open {
+                            open.set(*next);
+                        }
+                        if let Some((hover_open, hovered)) = hover_state {
+                            hover_open.replace(*next);
+                            if !next && hovered.replace(None).is_some()
+                                && let Some(clear) = &clear_hover
+                            {
+                                clear(None);
+                            }
+                        }
                     }
                 })
                 .disabled(self.disabled)
@@ -392,7 +428,8 @@ impl IntoElement for Select {
                 .render_item(move |entry: &SelectEntry| {
                     let dir = item_direction.clone();
                     let current = entry.value.clone();
-                    view().flex_row().items_center().gap_2().w_full().min_w(px(0.0))
+                    let row = view().flex_row().items_center().gap_2().w_full().min_w(px(0.0))
+                        .when_some(item_content_class.clone(), |row, class| row.app_class(class))
                         .direction(dir.clone().map(LayoutDirection::from))
                         .child(text(entry.title.clone()).text_sm().min_w(px(0.0)).truncate().flex_1()
                             .style_when(move || dir.get() == Direction::Rtl, |style| style.text_right()))
@@ -400,7 +437,31 @@ impl IntoElement for Select {
                             view().w(px(16.0)).flex_shrink_0().items_center().accessibility_elements_hidden(true)
                                 .child(text(move || if value.with(|value| value.as_ref() == Some(&current)) { "✓" } else { "" })
                                     .text_sm().test_id("select-item-mark")),
-                        )
+                        );
+                    let (Some(hover), Some((hover_open, hovered))) =
+                        (on_item_hover.clone().filter(|_| !entry.disabled), hover_state)
+                    else {
+                        return row;
+                    };
+                    let leave = hover.clone();
+                    let key = entry.value.clone();
+                    let leaving = key.clone();
+                    row.on_mouse_move(move |event: &MouseEvent| {
+                        if hover_open.get()
+                            && event.pointer_type == PointerType::Mouse
+                            && event.pressed_button.is_none()
+                            && hovered.get().as_ref() != Some(&key)
+                        {
+                            hovered.replace(Some(key.clone()));
+                            hover(Some(key.as_str()));
+                        }
+                    })
+                    .on_mouse_leave(move |_: &MouseEvent| {
+                        if hovered.get().as_ref() == Some(&leaving) {
+                            hovered.replace(None);
+                            leave(None);
+                        }
+                    })
                 })
                 .render_group(move |group: &NativeGroup| {
                     let dir = group_direction.clone();
