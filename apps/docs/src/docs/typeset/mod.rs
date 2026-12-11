@@ -10,7 +10,7 @@ use components::{
 use nsh_base::{table, table_body, table_cell, table_head, table_header, table_row, theme};
 use nsh_core::{
     AccessibilityState, Checked, SvgPaint, WebElement,
-    element::{StyleRefinement, app_url, pixel_ratio, round_to_nearest_pixel, set_clipboard},
+    element::{StyleRefinement, app_url, pixel_ratio, round_to_nearest_pixel, set_clipboard_text},
     prelude::*,
 };
 use serde_json::Value;
@@ -1288,7 +1288,7 @@ fn copy_export(label: &'static str, value: impl Fn() -> String + 'static) -> Vie
         .on_press(move || {
             let value = value();
             spawn(async move {
-                copied.set(set_clipboard(value).await != nsh_core::element::ClipboardWrite::Failed);
+                copied.set(set_clipboard_text(value).await != nsh_core::element::ClipboardWrite::Failed);
             });
         })
 }

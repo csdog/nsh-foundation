@@ -12,7 +12,7 @@ SCHEMA = "https://ui.shadcn.com/schema"
 HOMEPAGE = "https://nsh-foundation.r8smtvbm6v.chatgpt.site"
 TSX_README = """# {label} Native Shell starter
 
-Install [Native Shell CLI 0.8.0](https://nsh.dev/docs/installation/).
+Install [Native Shell CLI 0.9.0](https://nsh.dev/docs/installation/).
 From this directory:
 
     nsh check

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use nsh_base::theme;
-use nsh_core::{element::set_clipboard, prelude::*};
+use nsh_core::{element::set_clipboard_text, prelude::*};
 
 use components::{
     attachment::{
@@ -204,7 +204,7 @@ pub fn actions() -> View {
                 MessageFooter::new()
                     .child(
                         icon_button("Copy", "▢", ButtonSize::Icon).on_press(move || {
-                            let _ = set_clipboard(COPY_TEXT);
+                            let _ = set_clipboard_text(COPY_TEXT);
                             copied.set(true);
                             announce_for_accessibility("Message copied");
                         }),

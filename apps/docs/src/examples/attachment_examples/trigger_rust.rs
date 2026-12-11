@@ -1,6 +1,6 @@
 use components::attachment::*;
 use nsh_base::{dialog, theme};
-use nsh_core::{element::set_clipboard, prelude::*};
+use nsh_core::{element::set_clipboard_text, prelude::*};
 
 pub fn preview() -> impl IntoElement {
     let visible = signal(true);
@@ -18,7 +18,7 @@ pub fn preview() -> impl IntoElement {
                     .child(AttachmentAction::new("Copy link", "⧉", move || {
                         spawn(async move {
                             if let Some(url) = app_url().await {
-                                let _ = set_clipboard(url);
+                                let _ = set_clipboard_text(url);
                                 copied.set(true);
                             }
                         });

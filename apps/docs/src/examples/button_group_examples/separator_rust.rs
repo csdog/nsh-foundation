@@ -2,7 +2,7 @@ use components::{
     button::{Button, ButtonSize, ButtonVariant},
     button_group::{ButtonGroup, ButtonGroupSeparator},
 };
-use nsh_core::{element::set_clipboard, prelude::*};
+use nsh_core::{element::set_clipboard_text, prelude::*};
 
 pub fn preview() -> impl IntoElement {
     let status = signal("");
@@ -18,7 +18,7 @@ pub fn preview() -> impl IntoElement {
         .child(
             ButtonGroup::new("Clipboard actions")
                 .child(button("Copy").on_press(move || {
-                    let _ = set_clipboard("Button Group sample");
+                    let _ = set_clipboard_text("Button Group sample");
                     copied.set(true);
                     status.set("Sample text copied");
                 }))

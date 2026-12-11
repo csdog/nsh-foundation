@@ -494,6 +494,9 @@ fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
             app.press("role:button[Sign in]").unwrap();
             app.wait_for("Account navigation is unavailable in this preview.")
                 .unwrap();
+            app.press("role:button[Privacy Policy]").unwrap();
+            app.wait_for("Terms and privacy links are unavailable in this preview.")
+                .unwrap();
         }
         assert_eq!(app.browser().url(), Some(address.as_str()));
         assert!(app.screen().opened_urls().is_empty());

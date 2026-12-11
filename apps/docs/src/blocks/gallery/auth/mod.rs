@@ -77,7 +77,7 @@ impl AuthExample {
                                     },
                                 )),
                         )
-                        .child(terms(status, align_to_baseline)),
+                        .child(terms(status)),
                 );
         }
         if muted_card || email_only {
@@ -100,7 +100,7 @@ impl AuthExample {
                         .gap(px(24.0))
                         .child(muted_card.then(|| view().items_center().child(brand())))
                         .child(form)
-                        .child(terms(status, align_to_baseline)),
+                        .child(terms(status)),
                 );
         }
         if !split {
@@ -160,28 +160,25 @@ fn cover(width: impl Fn() -> f32 + 'static) -> View {
         )
 }
 
-fn terms(
-    status: Signal<&'static str>,
-    align_to_baseline: impl Fn() -> bool + Copy + 'static,
-) -> Text {
+fn terms(status: Signal<&'static str>) -> View {
     let message = "Terms and privacy links are unavailable in this preview.";
-    hint("By clicking continue, you agree to our ")
+    view()
         .px(px(24.0))
-        .text_center()
-        .child(inline_action(
-            "Terms of Service",
-            message,
-            status,
-            align_to_baseline,
-        ))
-        .child(" and ")
-        .child(inline_action(
-            "Privacy Policy",
-            message,
-            status,
-            align_to_baseline,
-        ))
-        .child(".")
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_center()
+        .gap_x(px(4.0))
+        .child(hint("By clicking continue, you agree to our").text_center())
+        .child(inline_action("Terms of Service", message, status, || true))
+        .child(hint("and"))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .child(inline_action("Privacy Policy", message, status, || true))
+                .child(hint(".")),
+        )
 }
 
 fn brand() -> View {

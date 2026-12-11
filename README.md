@@ -27,8 +27,8 @@ To consume the components from another project, add `components` as a path depen
 
 ## Run
 
-Use the [Native Shell CLI](https://nsh.dev/docs/installation/) v0.8.0, Rust with the `wasm32-unknown-unknown` target, and Clang for compiling the Web runtime's C dependencies.
-If there is no release binary for your platform, install the pinned CLI with `cargo install --locked nsh-cli --version '=0.8.0'`.
+Use the [Native Shell CLI](https://nsh.dev/docs/installation/) v0.9.0, Rust with the `wasm32-unknown-unknown` target, and Clang for compiling the Web runtime's C dependencies.
+If there is no release binary for your platform, install the pinned CLI with `cargo install --locked nsh-cli --version '=0.9.0'`.
 
 ```sh
 rustup target add wasm32-unknown-unknown

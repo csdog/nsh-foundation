@@ -9,7 +9,7 @@ use nsh_base::Theme;
 use nsh_core::{
     Hsla,
     canvas::LineCap,
-    element::{ClipboardWrite, LayoutDirection, input, set_clipboard},
+    element::{ClipboardWrite, LayoutDirection, input, set_clipboard_text},
     url_scheme::HistoryBehavior,
 };
 use serde_json::json;
@@ -553,7 +553,7 @@ pub(super) fn page() -> View {
         .accessibility_label("Copy preset")
         .style_with(create_dock_button_style)
         .on_press(move || {
-            let copy = set_clipboard(config.get_untracked().preset.encode());
+            let copy = set_clipboard_text(config.get_untracked().preset.encode());
             spawn(async move {
                 use components::toast::{Toast, ToastKind};
                 let (message, kind) = if copy.await == ClipboardWrite::Failed {
@@ -1083,7 +1083,7 @@ fn copy_button(
     Button::new(label)
         .variant(ButtonVariant::Outline)
         .on_press(move || {
-            let copy = set_clipboard(content());
+            let copy = set_clipboard_text(content());
             spawn(async move {
                 status.set(if copy.await == ClipboardWrite::Failed {
                     "Could not copy to the clipboard."

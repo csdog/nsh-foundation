@@ -21,7 +21,7 @@ from windows_owned_desktop import (CONTROL_SIZE, PHASES, SIZE, bind_checkpoint_p
                                    verified_polls, verify_copy_timing)
 
 
-REVIEW_RUNTIMES = {"nsh 0.7.0 (3f8ecd8)", "nsh 0.8.0 (9a8afff)"}
+REVIEW_RUNTIMES = {"nsh 0.7.0 (3f8ecd8)", "nsh 0.8.0 (9a8afff)", "nsh 0.9.0 (24aaed6)"}
 
 FIRST_REVIEW_FRAMES = {
     "open": "eae3d3ad82153561215a3bd7811e5f05bcebee6fc248f929acd9d7035b1d9d90",

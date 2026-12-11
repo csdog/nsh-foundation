@@ -7,7 +7,7 @@ use nsh_base::theme;
 use nsh_core::{
     SvgPaint,
     canvas::{LineCap, LineJoin},
-    element::{ClipboardWrite, set_clipboard},
+    element::{ClipboardWrite, set_clipboard_text},
     prelude::*,
 };
 
@@ -149,7 +149,7 @@ fn copy_button(title: &'static str, call: SharedString) -> View {
         .on_press(move || {
             let value = chart_source(&call);
             spawn(async move {
-                copied.set(set_clipboard(value).await != ClipboardWrite::Failed);
+                copied.set(set_clipboard_text(value).await != ClipboardWrite::Failed);
             });
         })
 }

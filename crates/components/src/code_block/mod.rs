@@ -10,7 +10,7 @@ use nsh_core::{
     canvas::{LineCap, LineJoin},
     element::{
         ClipboardWrite, LayoutDirection, StyleRefinement, announce_for_accessibility, idiom,
-        set_clipboard,
+        set_clipboard_text,
     },
     platform::Idiom,
     prelude::*,
@@ -313,7 +313,7 @@ impl IntoElement for CodeBlockCopyButton {
             .disabled(self.disabled)
             .icon_start(dynamic(move || copy_icon(copied.get())))
             .on_press(move || {
-                let write = set_clipboard(self.value.get().to_string());
+                let write = set_clipboard_text(self.value.get().to_string());
                 spawn(async move {
                     if write.await != ClipboardWrite::Failed && !copied.get_untracked() {
                         copied.set(true);
