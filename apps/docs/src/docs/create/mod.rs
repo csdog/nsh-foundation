@@ -49,6 +49,8 @@ const PREVIEWS: &[Choice] = &[
 ];
 const SCALES: &[Choice] = &[("75", "75%"), ("100", "100%"), ("125", "125%")];
 
+type HoveredOption = Signal<Option<(Field, &'static str)>>;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Config {
     preset: Preset,
@@ -438,6 +440,7 @@ pub(super) fn page() -> View {
         ..Config::default()
     };
     let config = signal(initial);
+    let hovered_option: HoveredOption = signal(None);
     let initial_query = load_create_url(config);
     let last_query = stored(None::<String>);
     let dialog_pending = stored(false);
@@ -520,7 +523,7 @@ pub(super) fn page() -> View {
                 );
             }
             let picker_row = move |preset| {
-                preset_picker(field, config, preset)
+                preset_picker(field, config, preset, hovered_option)
                     .when(compact, |view| view.w(px(144.0)).flex_shrink_0())
             };
             if matches!(field, Field::Theme | Field::ChartColor) {
@@ -756,7 +759,10 @@ pub(super) fn page() -> View {
                     }
                 },
                 move || {
-                    let config = config.get();
+                    let mut config = config.get();
+                    if let Some((field, choice)) = hovered_option.get() {
+                        config.set_design_option(field, choice);
+                    }
                     provide_context(CanvasCapture(config.capture_canvas));
                     preview(config, saved, dashboard_state, showcase_state)
                 },
@@ -1130,7 +1136,12 @@ fn copy_button(
         })
 }
 
-fn preset_picker(field: Field, config: Signal<Config>, preset: Preset) -> View {
+fn preset_picker(
+    field: Field,
+    config: Signal<Config>,
+    preset: Preset,
+    hovered_option: HoveredOption,
+) -> View {
     let disabled =
         (matches!(field, Field::MenuAccent) && preset.translucent_menu()).then_some("bold");
     let options: Vec<_> = field
@@ -1143,7 +1154,7 @@ fn preset_picker(field: Field, config: Signal<Config>, preset: Preset) -> View {
         field.label(),
         &options,
         disabled,
-        Some(field),
+        Some((field, hovered_option)),
         config,
         move |c| c.preset.choice(field).0,
         move |c, value| c.set_design_option(field, value),
@@ -1164,12 +1175,13 @@ fn picker_with_disabled(
     label: &'static str,
     options: &[Choice],
     disabled: Option<&'static str>,
-    field: Option<Field>,
+    design: Option<(Field, HoveredOption)>,
     config: Signal<Config>,
     read: impl Fn(Config) -> &'static str + 'static,
     write: impl Fn(&mut Config, &'static str) + 'static,
 ) -> View {
     let value = signal(Some(SharedString::from(read(config.get_untracked()))));
+    let field = design.map(|(field, _)| field);
     effect(move || {
         let current = read(config.get());
         if !value
@@ -1224,6 +1236,23 @@ fn picker_with_disabled(
     if let Some(field) = field {
         trigger = trigger.surface(design_picker_surface(field, config));
     }
+    let mut select = Select::new(label, trigger, items).value(value);
+    if let Some((field, hovered_option)) = design {
+        select = select.on_item_hover(move |key| {
+            let current = hovered_option.get_untracked();
+            let next = key.and_then(|key| {
+                field
+                    .options()
+                    .iter()
+                    .find_map(|&(option, _)| (option == key).then_some((field, option)))
+            });
+            if current != next
+                && (next.is_some() || current.is_some_and(|(owner, _)| owner == field))
+            {
+                hovered_option.set(next);
+            }
+        });
+    }
     view()
         .min_w(px(138.0))
         .gap_1()
@@ -1232,18 +1261,13 @@ fn picker_with_disabled(
             |style| style.py(px(1.0)),
         )
         .child(stacked_label.then(|| text(label).text_sm()))
-        .child(
-            Select::new(label, trigger, items)
-                .value(value)
-                .on_change(move |selected| {
-                    if let Some(selected) = selected
-                        && let Some(&(key, _)) =
-                            options.iter().find(|&&(key, _)| key == selected.as_ref())
-                    {
-                        config.update(|config| write(config, key));
-                    }
-                }),
-        )
+        .child(select.on_change(move |selected| {
+            if let Some(selected) = selected
+                && let Some(&(key, _)) = options.iter().find(|&&(key, _)| key == selected.as_ref())
+            {
+                config.update(|config| write(config, key));
+            }
+        }))
 }
 
 fn design_picker_surface(field: Field, config: Signal<Config>) -> View {

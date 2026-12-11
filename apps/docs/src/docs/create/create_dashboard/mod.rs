@@ -11,7 +11,6 @@ use components::{
 use nsh_base::{Theme, menu, menu_item, table, table_body, table_cell, table_row};
 use nsh_core::{
     Hsla,
-    canvas::{LineCap, LineJoin},
     element::{LayoutDirection, announce_for_accessibility, input},
     prelude::*,
 };
@@ -19,7 +18,7 @@ use nsh_core::{
 mod finance;
 
 use super::PreviewCanvas;
-use super::create_icons::{ADD, EXPAND};
+use super::create_icons::{ADD, CAR, CARD, CART, CHART, CLOSE, COFFEE, EXPAND, MORE, TV, WALLET};
 use super::create_preview::{PreviewStyle, contribution_history, resizable_textarea};
 use finance::{Finance, FinanceState};
 
@@ -160,7 +159,7 @@ pub(super) struct DashboardStyle<'a> {
     pub body: &'a str,
     pub body_name: &'a str,
     pub heading: &'a str,
-    pub icon_library: &'a str,
+    pub icon_library: &'static str,
     pub direction: LayoutDirection,
     pub pointer: bool,
     pub menu: DashboardMenu,
@@ -342,7 +341,7 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                             (241.5, 264.25),
                             "Connect Bank",
                             "Link your payout method to receive monthly royalty distributions automatically.",
-                            "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M2 10h20",
+                            CARD,
                             "Set Up Payouts",
                         )
                         .when(nova_default, |card| card.translate_y(px(-1.0))),
@@ -362,7 +361,7 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                         (241.5, 241.5),
                         "Explore Catalog",
                         "Check your ISRC codes, metadata, and visual assets before going live.",
-                        "M2 10v4m4-7v10m4-14v18m4-15v12m4-9v6m4-5v4",
+                        CHART,
                         "View Catalog",
                     ))
                     .child(finance.new_milestone())
@@ -483,8 +482,7 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                         .items_center()
                         .justify_center()
                         .accessibility_elements_hidden(true)
-                        .child(canvas(Painter::new().stroke_style(foreground).line_width(1.4)
-                            .line_cap(LineCap::Round).stroke_svg("M4 4l8 8m0-8-8 8")).size(px(16.0))),
+                        .child(CLOSE.render(style.icon_library).text_color(foreground)),
                 ),
         )
         .child(
@@ -873,35 +871,23 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
             "Food & Drink",
             "Today, 10:24 AM",
             "-$6.50",
-            "M10 2v2 M14 2v2 M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1 M6 2v2",
+            COFFEE,
         ),
         (
             "Whole Foods Market",
             "Groceries",
             "Yesterday",
             "-$142.30",
-            "M7 21a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M18 21a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12",
+            CART,
         ),
-        (
-            "Stripe Payout",
-            "Income",
-            "Oct 12",
-            "+$4,200.00",
-            "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1 M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
-        ),
-        (
-            "Uber Technologies",
-            "Transport",
-            "Oct 11",
-            "-$24.10",
-            "M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2 M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M9 17h6 M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
-        ),
+        ("Stripe Payout", "Income", "Oct 12", "+$4,200.00", WALLET),
+        ("Uber Technologies", "Transport", "Oct 11", "-$24.10", CAR),
         (
             "Netflix Subscription",
             "Entertainment",
             "Oct 10",
             "-$19.99",
-            "M4 7h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M17 2l-5 5-5-5",
+            TV,
         ),
     ];
     let border = style.color(style.palette.border);
@@ -928,102 +914,121 @@ fn recent_transactions(style: &DashboardStyle<'_>, state: DashboardState) -> Vie
     } else {
         style.color(style.palette.card)
     };
-    let rows = transactions.into_iter().enumerate().map(|(index, (name, category, date, amount, icon))| {
-        let action = |label, status| {
-            menu_item()
-                .min_h(px(32.0))
-                .px_2()
-                .rounded(px(8.0))
-                .text_color(tone.foreground)
-                .hover(move |s| s.bg(tone.accent).text_color(tone.accent_foreground))
-                .focus(move |s| s.bg(tone.accent).text_color(tone.accent_foreground))
-                .accessibility_label(label)
+    let rows = transactions.into_iter().enumerate().map(
+        |(index, (name, category, date, amount, icon))| {
+            let action = |label, status| {
+                menu_item()
+                    .min_h(px(32.0))
+                    .px_2()
+                    .rounded(px(8.0))
+                    .text_color(tone.foreground)
+                    .hover(move |s| s.bg(tone.accent).text_color(tone.accent_foreground))
+                    .focus(move |s| s.bg(tone.accent).text_color(tone.accent_foreground))
+                    .accessibility_label(label)
                     .on_select(move || {
                         let message = format!("{status}: {name}");
                         announce_for_accessibility(message.clone());
                         detail.set(message);
                     })
-                .child(text(label).text_sm())
-        };
-        table_row()
-            .items_center()
-            .min_h(px(if index == 0 || index == 4 { 56.5 } else { 57.0 }))
-            .when(index != 4, |row| row.border_b(px(1.0)).border_color(border))
-            .child(
-                table_cell().w(px(56.0)).flex_shrink_0().px_2().child(
-                    view()
-                        .size(px(40.0))
-                        .rounded(radius)
-                        .bg(background)
-                        .items_center()
-                        .justify_center()
-                        .accessibility_elements_hidden(true)
-                        .child(
-                            canvas(Painter::new().scale(16.0 / 24.0, 16.0 / 24.0)
-                                .stroke_style(ink).line_width(2.0)
-                                .line_cap(LineCap::Round).line_join(LineJoin::Round)
-                                .stroke_svg(icon))
-                                .size(px(16.0)),
-                        ),
-                ),
-            )
-            .child(
-                table_cell().min_w(px(0.0)).flex_1().flex_grow(0.4093).child(
-                    view()
-                        .px_2()
-                        .translate_y(text_baseline)
-                        .child(text(name).text_size(body).line_height(line).truncate().font_weight(FontWeight::MEDIUM))
-                        .child(style.muted(category).line_height(line).truncate()),
-                ),
-            )
-            .child(
-                table_cell().min_w(px(0.0)).flex_1().flex_grow(0.3352).child(
-                    view().px_2().translate_y(text_baseline).child(style.muted(date).line_height(line).truncate()),
-                ),
-            )
-            .child(
-                table_cell().min_w(px(0.0)).flex_1().flex_grow(0.2555).child(
-                    view().px_2().items_end().translate_y(text_baseline).child(
-                        text(amount)
-                            .text_size(body)
-                            .line_height(line)
-                            .tabular_nums()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .when(amount.starts_with('+'), |value| value.text_color(rgb(0x00bc7d))),
+                    .child(text(label).text_sm())
+            };
+            table_row()
+                .items_center()
+                .min_h(px(if index == 0 || index == 4 { 56.5 } else { 57.0 }))
+                .when(index != 4, |row| row.border_b(px(1.0)).border_color(border))
+                .child(
+                    table_cell().w(px(56.0)).flex_shrink_0().px_2().child(
+                        view()
+                            .size(px(40.0))
+                            .rounded(radius)
+                            .bg(background)
+                            .items_center()
+                            .justify_center()
+                            .accessibility_elements_hidden(true)
+                            .child(
+                                icon.render(style.icon_library)
+                                    .text_color(ink)
+                                    .test_id("create-transaction-icon"),
+                            ),
                     ),
-                ),
-            )
-            .child(
-                table_cell().w(px(44.0)).flex_shrink_0().px_2().child(
-                    menu()
-                        .direction(direction)
-                        .align(Align::End)
-                        .offset(px(4.0))
-                        .margin(px(8.0))
-                        .popup_class(tone.popup_class())
-                        .popup_starting_class("opacity-0")
-                        .popup_ending_class("opacity-0")
-                        .trigger(
-                            Button::new("")
-                                .icon_start(
-                                    canvas(Painter::new().scale(16.0 / 24.0, 16.0 / 24.0).fill_style(ink)
-                                        .fill_svg("M3 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M17 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0"))
-                                        .size(px(16.0)),
+                )
+                .child(
+                    table_cell()
+                        .min_w(px(0.0))
+                        .flex_1()
+                        .flex_grow(0.4093)
+                        .child(
+                            view()
+                                .px_2()
+                                .translate_y(text_baseline)
+                                .child(
+                                    text(name)
+                                        .text_size(body)
+                                        .line_height(line)
+                                        .truncate()
+                                        .font_weight(FontWeight::MEDIUM),
                                 )
-                                .accessibility_label(format!("Actions for {name}"))
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::IconSmall)
-                                .style_with(|button| button.size(px(28.0)))
-                                .surface(),
-                        )
-                        .child(action("View details", "Transaction details"))
-                        .child(action("Add note", "Note preview"))
-                        .child(action("Categorize", "Category preview"))
-                        .child(dropdown_menu_separator())
-                        .child(action("Dispute", "Dispute preview")),
-                ),
-            )
-    });
+                                .child(style.muted(category).line_height(line).truncate()),
+                        ),
+                )
+                .child(
+                    table_cell()
+                        .min_w(px(0.0))
+                        .flex_1()
+                        .flex_grow(0.3352)
+                        .child(
+                            view()
+                                .px_2()
+                                .translate_y(text_baseline)
+                                .child(style.muted(date).line_height(line).truncate()),
+                        ),
+                )
+                .child(
+                    table_cell()
+                        .min_w(px(0.0))
+                        .flex_1()
+                        .flex_grow(0.2555)
+                        .child(
+                            view().px_2().items_end().translate_y(text_baseline).child(
+                                text(amount)
+                                    .text_size(body)
+                                    .line_height(line)
+                                    .tabular_nums()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .when(amount.starts_with('+'), |value| {
+                                        value.text_color(rgb(0x00bc7d))
+                                    }),
+                            ),
+                        ),
+                )
+                .child(
+                    table_cell().w(px(44.0)).flex_shrink_0().px_2().child(
+                        menu()
+                            .direction(direction)
+                            .align(Align::End)
+                            .offset(px(4.0))
+                            .margin(px(8.0))
+                            .popup_class(tone.popup_class())
+                            .popup_starting_class("opacity-0")
+                            .popup_ending_class("opacity-0")
+                            .trigger(
+                                Button::new("")
+                                    .icon_start(MORE.render(style.icon_library).text_color(ink))
+                                    .accessibility_label(format!("Actions for {name}"))
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(ButtonSize::IconSmall)
+                                    .style_with(|button| button.size(px(28.0)))
+                                    .surface(),
+                            )
+                            .child(action("View details", "Transaction details"))
+                            .child(action("Add note", "Note preview"))
+                            .child(action("Categorize", "Category preview"))
+                            .child(dropdown_menu_separator())
+                            .child(action("Dispute", "Dispute preview")),
+                    ),
+                )
+        },
+    );
     style
         .card("create-transactions-card")
         .child(

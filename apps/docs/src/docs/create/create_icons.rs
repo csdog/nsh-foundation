@@ -24,7 +24,7 @@ impl PreviewIcon {
 // The Hugeicons Free 4.5.0 subset uses the same generated SVG data URIs as
 // nsh-icon-hugeicons. Its upstream license is alongside the assets.
 
-const COPY: PreviewIcon = PreviewIcon(
+pub(super) const COPY: PreviewIcon = PreviewIcon(
     "Copy",
     [
         Lucide::Copy,
@@ -38,7 +38,7 @@ const COPY: PreviewIcon = PreviewIcon(
     ],
 );
 
-const ALERT: PreviewIcon = PreviewIcon(
+pub(super) const ALERT: PreviewIcon = PreviewIcon(
     "Alert",
     [
         Lucide::CircleAlert,
@@ -94,7 +94,7 @@ const BAG: PreviewIcon = PreviewIcon(
     ],
 );
 
-const MORE: PreviewIcon = PreviewIcon(
+pub(super) const MORE: PreviewIcon = PreviewIcon(
     "More",
     [
         Lucide::Ellipsis,
@@ -164,7 +164,7 @@ const PREVIOUS: PreviewIcon = PreviewIcon(
     ],
 );
 
-const NEXT: PreviewIcon = PreviewIcon(
+pub(super) const NEXT: PreviewIcon = PreviewIcon(
     "Next",
     [
         Lucide::ArrowRight,
@@ -178,7 +178,7 @@ const NEXT: PreviewIcon = PreviewIcon(
     ],
 );
 
-const CHECK: PreviewIcon = PreviewIcon(
+pub(super) const CHECK: PreviewIcon = PreviewIcon(
     "Check",
     [
         Lucide::Check,
@@ -206,7 +206,7 @@ pub(super) const EXPAND: PreviewIcon = PreviewIcon(
     ],
 );
 
-const FORWARD: PreviewIcon = PreviewIcon(
+pub(super) const FORWARD: PreviewIcon = PreviewIcon(
     "Forward",
     [
         Lucide::ChevronRight,
@@ -252,3 +252,64 @@ pub(super) const GRID: [PreviewIcon; 16] = [
     COPY, ALERT, TRASH, SHARE, BAG, MORE, LOADING, ADD, REMOVE, PREVIOUS, NEXT, CHECK, EXPAND,
     FORWARD, SEARCH, SETTINGS,
 ];
+
+macro_rules! preview_icons {
+    ($($name:ident, $label:literal, $lucide:ident, $tabler:ident, $phosphor:ident, $remix:ident, $hugeicons:literal;)*) => {
+        $(
+            pub(super) const $name: PreviewIcon = PreviewIcon(
+                $label,
+                [
+                    Lucide::$lucide,
+                    Tabler::$tabler,
+                    Phosphor::$phosphor,
+                    Remix::$remix,
+                    Icon::new(
+                        $hugeicons,
+                        include_str!(concat!("../../../assets/create-icons/hugeicons/", $hugeicons, ".uri")),
+                    ),
+                ],
+            );
+        )*
+    };
+}
+
+preview_icons! {
+    CLOSE, "Close", X, X, X, CloseLine, "cancel-01";
+    LOCK, "Lock", LockKeyhole, Lock, Lock, LockLine, "lock-keyhole";
+    COFFEE, "Coffee", Coffee, Coffee, Coffee, CupLine, "coffee-02";
+    CART, "Cart", ShoppingCart, ShoppingCart, ShoppingCart, ShoppingCart2Line, "shopping-cart-01";
+    WALLET, "Wallet", Wallet, Wallet, Wallet, Wallet3Line, "wallet-02";
+    CAR, "Car", CarFront, Car, Car, CarLine, "car-front";
+    TV, "Television", Tv, DeviceTv, Television, TvLine, "tv-01";
+    SERVER, "Server", Server, Server, HardDrives, ServerLine, "server-stack-01";
+    UPLOAD, "Cloud upload", CloudUpload, CloudUpload, CloudArrowUp, UploadCloud2Line, "cloud-upload";
+    SUN, "Brightness", Sun, Sun, Sun, SunLine, "sun-01";
+    THERMOMETER, "Temperature", Thermometer, Temperature, Thermometer, TempHotLine, "temperature";
+    VOLUME, "Volume", Volume2, Volume, SpeakerHigh, VolumeUpLine, "volume-high";
+    TIMER, "Timer", Timer, Stopwatch, Timer, TimerLine, "timer-01";
+    DASHBOARD, "Dashboard", LayoutDashboard, LayoutDashboard, SquaresFour, DashboardLine, "dashboard-square-01";
+    TRANSFER, "Transfer", ArrowRightLeft, ArrowsExchange, ArrowsLeftRight, ArrowLeftRightLine, "arrow-left-right";
+    TREND, "Trend", TrendingUp, TrendingUp, TrendUp, LineChartLine, "chart-increase";
+    BUILDING, "Accounts", Building2, Building, Buildings, BuildingLine, "building-03";
+    PIE, "Spending", ChartPie, ChartPie, ChartPie, PieChartLine, "pie-chart";
+    TARGET, "Goal", Target, Target, Target, Focus3Line, "target-02";
+    REPORT, "Report", FileChartColumn, FileAnalytics, FileText, FileChartLine, "file-validation";
+    DOCUMENT, "Document", FileText, FileText, FileText, FileTextLine, "file-01";
+    USER, "Profile", User, User, User, UserLine, "user";
+    CARD, "Payment card", CreditCard, CreditCard, CreditCard, BankCardLine, "credit-card";
+    BELL, "Notifications", Bell, Bell, Bell, Notification3Line, "notification-01";
+    SHIELD, "Security", Shield, Shield, Shield, ShieldLine, "shield-01";
+    GAUGE, "Limit", Gauge, Gauge, Gauge, Dashboard3Line, "dashboard-speed-01";
+    CALENDAR, "Calendar", CalendarDays, Calendar, Calendar, CalendarLine, "calendar-03";
+    REPEAT, "Repeat", Repeat, Repeat, Repeat, RepeatLine, "repeat";
+    REFRESH, "Refresh", RefreshCw, Refresh, ArrowsClockwise, RefreshLine, "refresh";
+    CHART, "Chart", AudioLines, ChartBar, ChartBar, BarChartLine, "chart-bar-line";
+    CAMERA, "Camera", Camera, Camera, Camera, CameraLine, "camera-01";
+    CLOUD, "Cloud", Cloud, Cloud, Cloud, CloudLine, "cloud";
+    GLOBE, "Globe", Globe, World, Globe, GlobalLine, "global";
+    BRUSH, "Appearance", Paintbrush, Brush, PaintBrush, BrushLine, "paint-brush-01";
+    HELP, "Help", CircleQuestionMark, HelpCircle, Question, QuestionLine, "help-circle";
+    MESSAGE, "Contact", MessageSquare, Message, Chat, Chat3Line, "message-01";
+    BOOK, "Documentation", BookOpen, Book, BookOpen, BookOpenLine, "book-open-01";
+    ACTIVITY, "Status", Activity, Activity, Pulse, PulseLine, "activity-01";
+}

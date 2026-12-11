@@ -7,6 +7,7 @@ from itertools import combinations
 from pathlib import Path
 import io
 import json
+import re
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 from playwright.async_api import async_playwright, expect
@@ -79,6 +80,75 @@ async def verify_default_preview_icons(worker, out):
     return {"swatches": swatches, "report_icons": reports}
 
 
+async def verify_card_icons(worker):
+    previews = {
+        "Preview 01": {"create-transaction-icon": 5, "create-sidebar-item-icon": 18},
+        "Preview 02": {"create-invite-copy-icon": 1, "create-upload-icon": 1},
+    }
+    results = {}
+    for preview, cases in previews.items():
+        await worker.press(worker.page.get_by_role("button", name=preview, exact=True))
+        results[preview] = {}
+        for library in ICONS:
+            await choose(worker, "Icon library", library)
+            for test_id, count in cases.items():
+                images = worker.page.get_by_test_id(test_id).locator("img")
+                await expect(images).to_have_count(count)
+                await expect(images.first).to_have_attribute("src", re.compile(r"^data:image/svg\+xml,"))
+                sources = await images.evaluate_all("(nodes) => nodes.map((node) => node.src)")
+                results[preview].setdefault(test_id, {})[library] = tuple(
+                    sha256(source.encode()).hexdigest() for source in sources
+                )
+        for test_id, libraries in results[preview].items():
+            assert len(set(libraries.values())) == len(ICONS), (preview, test_id)
+            assert all(len(set(sources)) > 1 for sources in zip(*libraries.values())), (preview, test_id)
+    await choose(worker, "Icon library", "Lucide")
+    return results
+
+
+async def verify_picker_hover(worker):
+    page = worker.page
+    icon = page.get_by_test_id("create-report-icon").locator("img")
+    selected_icon = await icon.get_attribute("src")
+    selected_url = page.url
+    library = worker.picker("Icon library")
+    await worker.opened(library)
+    hugeicons = await worker.row("Icon library", "Hugeicons")
+    await hugeicons.hover()
+    await expect(icon).not_to_have_attribute("src", selected_icon)
+    await expect(hugeicons).not_to_have_attribute("aria-selected", "true")
+    assert await worker.selected("Icon library", library) == "Lucide"
+    assert page.url == selected_url
+    hovered_icon = await icon.get_attribute("src")
+
+    await page.mouse.move(2, 2)
+    await expect(worker.menu()).to_be_visible()
+    await expect(icon).to_have_attribute("src", selected_icon)
+    await hugeicons.hover()
+    await expect(icon).to_have_attribute("src", hovered_icon)
+    await worker.close_menu()
+    await expect(icon).to_have_attribute("src", selected_icon)
+    assert page.url == selected_url
+
+    await choose(worker, "Icon library", "Hugeicons")
+    await expect(icon).to_have_attribute("src", hovered_icon)
+    assert await worker.selected("Icon library", library) == "Hugeicons"
+    await choose(worker, "Icon library", "Lucide")
+
+    radius = worker.picker("Radius")
+    card = page.get_by_test_id("create-contribution-card")
+    selected_radius = await card.evaluate("(node) => getComputedStyle(node).borderTopLeftRadius")
+    await worker.opened(radius)
+    none = await worker.row("Radius", "None")
+    await none.hover()
+    await expect(card).to_have_css("border-top-left-radius", "0px")
+    await expect(none).not_to_have_attribute("aria-selected", "true")
+    await page.mouse.click(2, 2)
+    await expect(worker.menu()).not_to_be_visible()
+    await expect(card).to_have_css("border-top-left-radius", selected_radius)
+    assert await worker.selected("Radius", radius) == "Default"
+
+
 async def verify(browser, origin, profile, width, height, out):
     mobile = profile == "mobile"
     context = await browser.new_context(
@@ -121,7 +191,11 @@ async def verify(browser, origin, profile, width, height, out):
 
     try:
         await worker.enter()
+        if not mobile:
+            await verify_picker_hover(worker)
+            result["hover_preview"] = True
         result["default_preview_icons"] = await verify_default_preview_icons(worker, out / profile)
+        result["card_icons"] = await verify_card_icons(worker)
         await choose(worker, "Preview", "Workspace")
         images = {}
         for index, (name, height) in enumerate(STYLES.items()):

@@ -18,14 +18,13 @@ use components::{
 use nsh_base::{Theme, checkbox, menu, menu_item, radio, radio_group};
 use nsh_core::{
     Checked, Hsla, LiveRegion, PointerEvents,
-    canvas::{LineCap, LineJoin},
     element::{LayoutDirection, StyleRefinement},
     prelude::*,
 };
 
 mod cards;
 
-use super::create_icons::{GRID, SEARCH};
+use super::create_icons::{CHECK, EXPAND, GRID, SEARCH};
 use super::create_preset::{Field, Preset};
 use super::create_preview::PreviewStyle;
 use super::{PreviewCanvas, create_dashboard::DashboardMenu};
@@ -42,7 +41,7 @@ pub(super) struct ShowcaseStyle<'a> {
     pub body_name: &'a str,
     pub heading_name: &'a str,
     pub style_name: &'a str,
-    pub icon_library: &'a str,
+    pub icon_library: &'static str,
     pub direction: LayoutDirection,
     pub pointer: bool,
     pub menu: DashboardMenu,
@@ -614,19 +613,7 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
         (true, false) => 4.0,
         (false, _) => 12.0,
     });
-    let icon = |path: &'static str, color| {
-        canvas(
-            Painter::new()
-                .scale(16.0 / 24.0, 16.0 / 24.0)
-                .stroke_style(color)
-                .line_width(2.0)
-                .line_cap(LineCap::Round)
-                .line_join(LineJoin::Round)
-                .stroke_svg(path),
-        )
-        .size(px(16.0))
-        .accessibility_elements_hidden(true)
-    };
+    let library = style.icon_library;
     let button = |label, variant| {
         style.button(label, variant).style_with(move |button| {
             let button = button.px(px(10.0));
@@ -680,18 +667,7 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
                 .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
                 .indicator(when(
                     move || selected.get(),
-                    move || {
-                        canvas(
-                            Painter::new()
-                                .stroke_style(on_primary)
-                                .line_width(1.4)
-                                .line_cap(LineCap::Round)
-                                .line_join(LineJoin::Round)
-                                .stroke_svg("m1.8 5.2 2.3 2.2 4.2-4.5"),
-                        )
-                        .size(px(10.0))
-                        .accessibility_elements_hidden(true)
-                    },
+                    move || CHECK.render(library).size(px(12.0)).text_color(on_primary),
                 ))
         }),
     );
@@ -706,7 +682,12 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
                 .border_color(outline_border)
                 .rounded(radius)
         })
-        .icon_start(icon("m6 15 6-6 6 6", secondary_ink))
+        .icon_start(
+            EXPAND
+                .render(library)
+                .rotate(deg(180.0))
+                .text_color(secondary_ink),
+        )
         .surface();
     let menu_action = move |label, danger| {
         menu_item()
