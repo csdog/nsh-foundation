@@ -171,6 +171,7 @@ jobs:
           Join-Path $env:NSH_INSTALL_DIR 'bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Set up the Web renderer
         if: inputs.platform == 'web'
+        working-directory: source
         env:
           BASELINE_MODE: ${{ inputs.mode }}
         run: |
@@ -256,6 +257,7 @@ jobs:
       - name: Boot the Android baseline emulator
         if: inputs.platform == 'android'
         shell: bash
+        working-directory: source
         run: |
           image='system-images;android-35;google_apis;x86_64'
           ndk='27.3.13750724'
@@ -266,11 +268,12 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           avdmanager create avd --force --name nsh-baseline --package "$image" --device pixel_6 <<< no
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx nsh-baseline
-          bash source/scripts/ui-baseline/boot-android.sh
+          bash scripts/ui-baseline/boot-android.sh
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
       - name: Prepare the iOS simulator toolchain
         if: inputs.platform == 'ios'
+        working-directory: source
         run: |
           rustup target add aarch64-apple-ios-sim
           xcrun simctl list devices booted available
