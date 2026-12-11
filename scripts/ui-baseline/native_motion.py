@@ -507,10 +507,8 @@ def record(platform, device, folder, capture):
         (folder / "display.png").write_bytes(display)
         require_visible(comparable(folder / "ready.png"), [comparable(BytesIO(display))], "ready")
         start = time.time()
-        size = " --size 720x1600" if device == "emulator-5554" and folder.name == "sheet" else ""
-        # Reduce encoder work on the managed phone. The comparison already decodes at 660 pixels wide.
         recorder = subprocess.Popen(
-            [*adb, "shell", f"echo $$; exec screenrecord{size} --time-limit 40 {remote}"],
+            [*adb, "shell", f"echo $$; exec screenrecord --time-limit 40 {remote}"],
             stdout=subprocess.PIPE, text=True,
         )
         pid = None

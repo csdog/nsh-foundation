@@ -59,8 +59,8 @@ Windows 若在相邻采样中分别观察到遮罩和面板变化，且间隔跨
 
 ## 复验与审核
 
-1. 在源码仓库运行 [Animation baselines](../.github/workflows/animation-baselines.yml)。
-   相关 PR 默认运行 `verify`。它固定一次基准仓库的 `main` SHA，读取对应平台的
+1. 在源码仓库手动运行 [Animation baselines](../.github/workflows/animation-baselines.yml)，
+   模式默认为 `verify`。它固定一次基准仓库的 `main` SHA，读取对应平台的
    检查点。用 `baseline_revision` 可回放已批准的历史提交。
    默认矩阵在固定提交中有桌面基准时纳入该平台。显式验证 Linux 或 Windows 时，缺少基准会失败。
    Sheet 在各平台入库后才纳入默认矩阵。首次采集使用 `mode=review`、`component=sheet`。
@@ -68,7 +68,7 @@ Windows 若在相邻采样中分别观察到遮罩和面板变化，且间隔跨
    或用 `component=sheet,sheet-close` 在同一轮采集中审核两段动画。
 2. 有意更新动画时，运行 `mode=review`，可选 `platform` 和 `component`。
    每个平台分别采集 first、repeat 两轮。核对两份报告、检查点及原生录屏。
-   缺帧、尺寸不一致和超阈值都会使检查失败。失败附件包含并排差异图与差异帧 GIF。
+   缺帧、尺寸不一致和超阈值都会使检查失败。失败附件按检查点保存并排差异图。
 3. Web 和桌面比对允许 RGB 任一通道差值超过 8 的像素占比至多 0.5%。
    桌面 Drawer 的开关中间帧允许通道差值超过 22 的像素占比至多 6%，
    因为一帧的时间偏差会同时改变遮罩亮度和面板边缘。
