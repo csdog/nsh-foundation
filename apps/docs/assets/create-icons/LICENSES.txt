@@ -46,7 +46,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 hugeicons
-https://unpkg.com/@hugeicons/core-free-icons@4.4.0/dist/esm/Settings01Icon.js
+https://registry.npmjs.org/@hugeicons/core-free-icons/-/core-free-icons-4.5.0.tgz
 
 MIT License
 

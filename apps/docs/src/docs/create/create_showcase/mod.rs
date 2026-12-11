@@ -17,7 +17,7 @@ use components::{
 };
 use nsh_base::{Theme, checkbox, menu, menu_item, radio, radio_group};
 use nsh_core::{
-    Checked, Hsla, LiveRegion, PointerEvents, SvgPaint,
+    Checked, Hsla, LiveRegion, PointerEvents,
     canvas::{LineCap, LineJoin},
     element::{LayoutDirection, StyleRefinement},
     prelude::*,
@@ -25,8 +25,9 @@ use nsh_core::{
 
 mod cards;
 
+use super::create_icons::GRID;
 use super::create_preset::{Field, Preset};
-use super::create_preview::{PreviewStyle, settings_icon};
+use super::create_preview::PreviewStyle;
 use super::{PreviewCanvas, create_dashboard::DashboardMenu};
 
 pub(super) struct ShowcaseStyle<'a> {
@@ -555,33 +556,9 @@ fn typography(style: &ShowcaseStyle<'_>, state: ShowcaseState) -> View {
 }
 
 fn icon_grid(style: &ShowcaseStyle<'_>) -> View {
-    let icons = [
-        (
-            "Copy",
-            "M9 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z M3 16V4a2 2 0 0 1 2-2h12",
-        ),
-        (
-            "Alert",
-            "M12 8v4m0 4h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
-        ),
-        ("Trash", "M4 6h16M9 6V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6"),
-        ("Share", "M12 16V3m-4 4 4-4 4 4M6 11H4v10h16V11h-2"),
-        ("Bag", "M5 7h14l2 14H3L5 7Zm4 2V5a3 3 0 0 1 6 0v4"),
-        ("More", "M5 12h.01 M12 12h.01 M19 12h.01"),
-        ("Loading", "M21 12a9 9 0 1 1-9-9"),
-        ("Add", "M12 5v14M5 12h14"),
-        ("Remove", "M5 12h14"),
-        ("Previous", "M20 12H4m6-6-6 6 6 6"),
-        ("Next", "M4 12h16m-6-6 6 6-6 6"),
-        ("Check", "m5 12 5 5 9-10"),
-        ("Expand", "m6 9 6 6 6-6"),
-        ("Forward", "m9 6 6 6-6 6"),
-        ("Search", "m20 20-4-4 M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"),
-    ];
     let border = style.color(style.palette.border);
     let radius = px(style.button_radius.0.min(6.0));
     let library = style.icon_library;
-    let weight = if library == "hugeicons" { 1.5 } else { 2.0 };
     let cell = |label, glyph| {
         view().flex_1().min_w(px(0.0)).items_center().child(
             view()
@@ -597,41 +574,18 @@ fn icon_grid(style: &ShowcaseStyle<'_>) -> View {
                 .child(glyph),
         )
     };
-    let symbol = |path| {
-        canvas(
-            Painter::new()
-                .scale(16.0 / 24.0, 16.0 / 24.0)
-                .stroke_style_from_view(SvgPaint::CurrentColor)
-                .line_width(weight)
-                .line_cap(LineCap::Round)
-                .line_join(LineJoin::Round)
-                .stroke_svg(path),
+    let row = |icons: &[super::create_icons::PreviewIcon]| {
+        view().flex_row().gap_4().children(
+            icons
+                .iter()
+                .map(|&glyph| cell(glyph.0, glyph.render(library))),
         )
-        .size(px(16.0))
     };
     style
         .card("create-icon-grid")
         .gap_4()
-        .child(
-            view().flex_row().gap_4().children(
-                icons[..8]
-                    .iter()
-                    .copied()
-                    .map(|(label, path)| cell(label, symbol(path))),
-            ),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap_4()
-                .children(
-                    icons[8..]
-                        .iter()
-                        .copied()
-                        .map(|(label, path)| cell(label, symbol(path))),
-                )
-                .child(cell("Settings", settings_icon(library).size(px(16.0)))),
-        )
+        .child(row(&GRID[..8]))
+        .child(row(&GRID[8..]))
 }
 
 fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -> View {
