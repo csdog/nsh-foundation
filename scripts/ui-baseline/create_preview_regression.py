@@ -114,12 +114,14 @@ async def verify_picker_hover(worker):
     library = worker.picker("Icon library")
     await worker.opened(library)
     hugeicons = await worker.row("Icon library", "Hugeicons")
-    await hugeicons.hover()
+    await hugeicons.hover(position={"x": 2, "y": 2})
     await expect(icon).not_to_have_attribute("src", selected_icon)
     await expect(hugeicons).not_to_have_attribute("aria-selected", "true")
     assert await worker.selected("Icon library", library) == "Lucide"
     assert page.url == selected_url
     hovered_icon = await icon.get_attribute("src")
+    await hugeicons.hover()
+    await expect(icon).to_have_attribute("src", hovered_icon)
 
     await page.mouse.move(2, 2)
     await expect(worker.menu()).to_be_visible()

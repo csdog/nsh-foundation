@@ -93,6 +93,7 @@ pub struct SelectContent {
     max_height: f32,
     popup_class: Option<SharedString>,
     item_class: Option<SharedString>,
+    item_content_class: Option<SharedString>,
 }
 
 impl Default for SelectContent {
@@ -105,6 +106,7 @@ impl Default for SelectContent {
             max_height: 320.0,
             popup_class: None,
             item_class: None,
+            item_content_class: None,
         }
     }
 }
@@ -127,6 +129,12 @@ impl SelectContent {
 
     pub fn item(mut self, item: SelectItem) -> Self {
         self.items.push(item.0);
+        self
+    }
+
+    /// Styles the content that receives item hover events.
+    pub fn item_content_class(mut self, class: impl Into<SharedString>) -> Self {
+        self.item_content_class = Some(class.into());
         self
     }
 
@@ -255,6 +263,7 @@ impl IntoElement for Select {
             max_height,
             popup_class,
             item_class,
+            item_content_class,
         } = self.content;
         let placeholder = self.trigger.value.0;
         let labels = items.clone();
@@ -420,6 +429,7 @@ impl IntoElement for Select {
                     let dir = item_direction.clone();
                     let current = entry.value.clone();
                     let row = view().flex_row().items_center().gap_2().w_full().min_w(px(0.0))
+                        .when_some(item_content_class.clone(), |row, class| row.app_class(class))
                         .direction(dir.clone().map(LayoutDirection::from))
                         .child(text(entry.title.clone()).text_sm().min_w(px(0.0)).truncate().flex_1()
                             .style_when(move || dir.get() == Direction::Rtl, |style| style.text_right()))

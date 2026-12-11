@@ -1194,10 +1194,13 @@ fn picker_with_disabled(
     });
     let mut content = SelectContent::new().align_item_with_trigger(false);
     if field.is_some() {
-        content = content.max_height(376.0).classes(
-            "p-1.5 md:w-[208px] bg-[#363636] text-[#f5f5f5] rounded-xl border border-[#4a4a4a] shadow-lg transition duration-100",
-            "min-h-8 px-2 rounded-md focus:bg-white/10 focus:text-white disabled:opacity-50",
-        );
+        content = content
+            .max_height(376.0)
+            .classes(
+                "p-1.5 md:w-[208px] bg-[#363636] text-[#f5f5f5] rounded-xl border border-[#4a4a4a] shadow-lg transition duration-100",
+                "rounded-md focus:bg-white/10 focus:text-white disabled:opacity-50",
+            )
+            .item_content_class("min-h-8 px-2");
     }
     let item = |(id, name)| SelectItem::new(id, name).disabled(disabled == Some(id));
     let groups = field.map_or(&[][..], Field::picker_groups);
