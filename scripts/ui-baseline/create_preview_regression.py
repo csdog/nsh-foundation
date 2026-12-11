@@ -1,4 +1,4 @@
-"""Verify the rendered Create styles and bundled icon-library glyphs."""
+"""Verify Create picker behavior, rendered styles and bundled icon glyphs."""
 
 import argparse
 import asyncio
@@ -106,6 +106,37 @@ async def verify_card_icons(worker):
     return results
 
 
+async def verify_picker_placement(worker):
+    dock = worker.page.get_by_test_id("create-dock")
+    fields = ("Style", "Icon library") if worker.mobile else ("Style",)
+    for field in fields:
+        picker = worker.picker(field)
+        selected = await worker.selected(field, picker)
+        await worker.opened(picker)
+        menu = worker.menu()
+        await menu.evaluate("(node) => Promise.all(node.getAnimations().map(a => a.finished))")
+        popup = await menu.bounding_box()
+        if worker.mobile:
+            anchor = await dock.bounding_box()
+            popup_center = popup["x"] + popup["width"] / 2
+            dock_center = anchor["x"] + anchor["width"] / 2
+            assert abs(popup_center - dock_center) <= 2, (field, popup, anchor)
+            assert popup["y"] + popup["height"] <= anchor["y"] - 8, (field, popup, anchor)
+        else:
+            anchor = await picker.bounding_box()
+            assert 18 <= popup["x"] - anchor["x"] - anchor["width"] <= 30, (field, popup, anchor)
+            assert abs(popup["y"] - anchor["y"]) <= 10, (field, popup, anchor)
+        await worker.close_menu()
+        assert await worker.selected(field, picker) == selected
+
+    if worker.mobile:
+        field = "Body font"
+        picker = worker.picker(field)
+        selected = await worker.selected(field, picker)
+        await choose(worker, field, "Instrument Serif")
+        await choose(worker, field, selected)
+
+
 async def verify_picker_hover(worker):
     page = worker.page
     icon = page.get_by_test_id("create-report-icon").locator("img")
@@ -193,6 +224,8 @@ async def verify(browser, origin, profile, width, height, out):
 
     try:
         await worker.enter()
+        await verify_picker_placement(worker)
+        result["picker_placement"] = "above_dock" if mobile else "right_of_trigger"
         if not mobile:
             await verify_picker_hover(worker)
             result["hover_preview"] = True

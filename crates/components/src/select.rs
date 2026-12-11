@@ -90,6 +90,7 @@ pub struct SelectContent {
     cover: Reactive<bool>,
     align: Align,
     placement: Placement,
+    offset: Points,
     max_height: f32,
     popup_class: Option<SharedString>,
     item_class: Option<SharedString>,
@@ -103,6 +104,7 @@ impl Default for SelectContent {
             cover: true.into_reactive(),
             align: Align::Start,
             placement: Placement::Bottom,
+            offset: px(4.0),
             max_height: 320.0,
             popup_class: None,
             item_class: None,
@@ -161,6 +163,11 @@ impl SelectContent {
 
     pub fn placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
+        self
+    }
+
+    pub fn offset(mut self, offset: Points) -> Self {
+        self.offset = offset;
         self
     }
 
@@ -260,6 +267,7 @@ impl IntoElement for Select {
             cover,
             align,
             placement,
+            offset,
             max_height,
             popup_class,
             item_class,
@@ -406,7 +414,7 @@ impl IntoElement for Select {
                 .cover(move || Some(cover.get()))
                 .align(align)
                 .placement(placement)
-                .offset(px(4.0))
+                .offset(offset)
                 .margin(px(8.0))
                 .trigger(trigger)
                 .items(items)

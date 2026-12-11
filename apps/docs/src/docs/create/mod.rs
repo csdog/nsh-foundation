@@ -5,9 +5,9 @@ use components::{
     select::{Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue},
     theme::provide_theme_override,
 };
-use nsh_base::Theme;
+use nsh_base::{PopoverEvent, Theme, popover};
 use nsh_core::{
-    Hsla,
+    AccessibilityValue, Hsla,
     canvas::LineCap,
     element::{ClipboardWrite, LayoutDirection, input, set_clipboard_text},
     platform::Os,
@@ -497,6 +497,7 @@ pub(super) fn page() -> View {
     let templates: Vec<_> = STARTERS.iter().map(|&(id, label, _)| (id, label)).collect();
 
     let compact = computed(create_is_compact);
+    let dock_anchor = element_ref();
     let base_color = computed(move || config.get().preset.choice(Field::BaseColor).0);
     let menu_color = computed(move || config.get().preset.choice(Field::MenuColor).0);
     let design_controls = move |compact: bool| {
@@ -523,8 +524,14 @@ pub(super) fn page() -> View {
                 );
             }
             let picker_row = move |preset| {
-                preset_picker(field, config, preset, hovered_option)
-                    .when(compact, |view| view.w(px(144.0)).flex_shrink_0())
+                preset_picker(
+                    field,
+                    config,
+                    preset,
+                    hovered_option,
+                    compact.then_some(dock_anchor),
+                )
+                .when(compact, |view| view.w(px(144.0)).flex_shrink_0())
             };
             if matches!(field, Field::Theme | Field::ChartColor) {
                 controls = controls.child(dynamic(move || {
@@ -630,6 +637,7 @@ pub(super) fn page() -> View {
 
     let dock = view()
         .test_id("create-dock")
+        .element_ref(&dock_anchor)
         .w_full()
         .flex_shrink_0()
         .min_h(px(0.0))
@@ -1141,6 +1149,7 @@ fn preset_picker(
     config: Signal<Config>,
     preset: Preset,
     hovered_option: HoveredOption,
+    dock: Option<ElementRef>,
 ) -> View {
     let disabled =
         (matches!(field, Field::MenuAccent) && preset.translucent_menu()).then_some("bold");
@@ -1150,6 +1159,10 @@ fn preset_picker(
         .copied()
         .filter(|&(key, _)| preset.available(field, key) || disabled == Some(key))
         .collect();
+    if let Some(dock) = dock {
+        // The base Select presents a sheet on touch screens. Anchor this menu to the dock.
+        return compact_design_picker(field, config, dock, &options, disabled, hovered_option);
+    }
     picker_with_disabled(
         field.label(),
         &options,
@@ -1158,6 +1171,149 @@ fn preset_picker(
         config,
         move |c| c.preset.choice(field).0,
         move |c, value| c.set_design_option(field, value),
+    )
+}
+
+const DESIGN_POPUP: &str = "p-1.5 md:w-[208px] bg-[#363636] text-[#f5f5f5] rounded-xl border border-[#4a4a4a] shadow-lg transition duration-100";
+
+fn design_groups(field: Field, options: &[Choice]) -> Vec<(&'static str, Vec<Choice>)> {
+    let groups = field.picker_groups();
+    if groups.is_empty() {
+        return vec![("", options.to_vec())];
+    }
+    let mut grouped = Vec::new();
+    if matches!(field, Field::Heading)
+        && let Some(inherit) = options.iter().copied().find(|choice| choice.0 == "inherit")
+    {
+        grouped.push(("", vec![inherit]));
+    }
+    grouped.extend(groups.iter().filter_map(|&(label, keys)| {
+        let choices: Vec<_> = keys
+            .iter()
+            .filter_map(|key| options.iter().copied().find(|choice| choice.0 == *key))
+            .collect();
+        (!choices.is_empty()).then_some((label, choices))
+    }));
+    grouped
+}
+
+fn compact_design_picker(
+    field: Field,
+    config: Signal<Config>,
+    dock: ElementRef,
+    options: &[Choice],
+    disabled: Option<&'static str>,
+    hovered_option: HoveredOption,
+) -> View {
+    let open = signal(false);
+    let groups = design_groups(field, options);
+    view().min_w(px(0.0)).child(
+        popover()
+            .anchor(dock)
+            .placement(Placement::Top)
+            .align(Align::Center)
+            .offset(px(12.0))
+            .margin(px(12.0))
+            .open(move || Some(open.get()))
+            .on_open_change(move |event: &PopoverEvent| {
+                if let PopoverEvent::OpenChange(next, _) = event {
+                    open.set(*next);
+                    if !next
+                        && hovered_option
+                            .get_untracked()
+                            .is_some_and(|(active, _)| active == field)
+                    {
+                        hovered_option.set(None);
+                    }
+                }
+            })
+            .trigger(
+                design_picker_surface(field, config)
+                    .role(AccessibilityRole::Combobox)
+                    .label(field.label())
+                    .accessibility_value(move || {
+                        Some(AccessibilityValue {
+                            text: Some(config.get().preset.choice(field).1.into()),
+                            ..Default::default()
+                        })
+                    })
+                    .focusable(true),
+            )
+            .popup_class(DESIGN_POPUP)
+            .popup_style(|style| style.w(|| px((window().width.0 - 24.0).max(1.0))))
+            .child({
+                let mut list = view().w_full();
+                let mut seen_header = false;
+                for (group, choices) in &groups {
+                    if !group.is_empty() {
+                        list = list.child(
+                            view()
+                                .px_2()
+                                .py_1()
+                                .when(seen_header, |header| {
+                                    header.mt_1().border_t(px(1.0)).border_color(rgb(0x4a4a4a))
+                                })
+                                .child(text(*group).text_xs().text_color(rgb(0xa3a3a3))),
+                        );
+                        seen_header = true;
+                    }
+                    list = list.children(choices.iter().map(|&(key, title)| {
+                        let is_disabled = disabled == Some(key);
+                        let selected = move || config.get().preset.choice(field).0 == key;
+                        view()
+                            .role(AccessibilityRole::Option)
+                            .label(title)
+                            .accessibility_state(move || AccessibilityState {
+                                selected: selected(),
+                                disabled: is_disabled,
+                                ..Default::default()
+                            })
+                            .disabled(is_disabled)
+                            .focusable(!is_disabled)
+                            .app_class(
+                                "min-h-8 px-2 rounded-md focus:bg-white/10 disabled:opacity-50",
+                            )
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .when(!is_disabled, |row| {
+                                row.on_mouse_move(move |event: &MouseEvent| {
+                                    if open.get_untracked()
+                                        && event.pointer_type == PointerType::Mouse
+                                        && event.pressed_button.is_none()
+                                    {
+                                        hovered_option.set(Some((field, key)));
+                                    }
+                                })
+                                .on_mouse_leave(
+                                    move |_: &MouseEvent| {
+                                        if hovered_option.get_untracked() == Some((field, key)) {
+                                            hovered_option.set(None);
+                                        }
+                                    },
+                                )
+                            })
+                            .on_press(move || {
+                                config.update(|state| state.set_design_option(field, key));
+                                hovered_option.set(None);
+                                open.set(false);
+                            })
+                            .child(text(title).text_sm().min_w(px(0.0)).truncate().flex_1())
+                            .child(
+                                text(move || if selected() { "✓" } else { "" })
+                                    .text_sm()
+                                    .accessibility_elements_hidden(true),
+                            )
+                    }));
+                }
+                scroll()
+                    .test_id("create-design-popup")
+                    .role(AccessibilityRole::Listbox)
+                    .label(field.label())
+                    .max_h(|| px((window().height.0 - 172.0).clamp(80.0, 376.0)))
+                    .scrollbar(false)
+                    .child(list)
+            }),
     )
 }
 
@@ -1196,42 +1352,38 @@ fn picker_with_disabled(
     if field.is_some() {
         content = content
             .max_height(376.0)
+            .placement(Placement::Right)
+            .align(Align::Start)
+            .offset(px(20.0))
             .classes(
-                "p-1.5 md:w-[208px] bg-[#363636] text-[#f5f5f5] rounded-xl border border-[#4a4a4a] shadow-lg transition duration-100",
+                DESIGN_POPUP,
                 "rounded-md focus:bg-white/10 focus:text-white disabled:opacity-50",
             )
             .item_content_class("min-h-8 px-2");
     }
     let item = |(id, name)| SelectItem::new(id, name).disabled(disabled == Some(id));
-    let groups = field.map_or(&[][..], Field::picker_groups);
-    let items = if groups.is_empty() {
-        options
-            .iter()
-            .copied()
-            .fold(content, |content, choice| content.item(item(choice)))
-    } else {
-        let ordered_items = |keys: &'static [&'static str]| {
-            keys.iter()
-                .filter_map(move |key| options.iter().copied().find(|choice| choice.0 == *key))
-        };
-        if matches!(field, Some(Field::Heading)) {
-            for choice in ordered_items(&["inherit"]) {
-                content = content.item(item(choice));
-            }
-        }
-        for &(group, keys) in groups {
-            if group.is_empty() {
-                for choice in ordered_items(keys) {
-                    content = content.item(item(choice));
-                }
+    let items = if let Some(field) = field {
+        let mut content = content;
+        for (label, choices) in design_groups(field, options) {
+            if label.is_empty() {
+                content = choices
+                    .into_iter()
+                    .fold(content, |content, choice| content.item(item(choice)));
             } else {
-                let group = ordered_items(keys).fold(SelectGroup::new(group), |group, choice| {
-                    group.item(item(choice))
-                });
+                let group = choices
+                    .into_iter()
+                    .fold(SelectGroup::new(label), |group, choice| {
+                        group.item(item(choice))
+                    });
                 content = content.group(group);
             }
         }
         content
+    } else {
+        options
+            .iter()
+            .copied()
+            .fold(content, |content, choice| content.item(item(choice)))
     };
     let options = options.to_vec();
     let stacked_label = field.is_none();
