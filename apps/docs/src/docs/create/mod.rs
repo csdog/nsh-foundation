@@ -1301,12 +1301,17 @@ fn compact_design_picker(
                 {
                     typed.with(|(text, at)| {
                         let new_word = text.is_empty() || event.timestamp - *at > 700.0;
+                        let character = key.to_ascii_lowercase();
+                        let repeated = !new_word && *text == character;
                         if new_word {
                             text.clear();
                         }
-                        text.push_str(&key.to_ascii_lowercase());
+                        if !repeated {
+                            text.push_str(&character);
+                        }
                         *at = event.timestamp;
-                        let start = current.map_or(0, |i| (i + usize::from(new_word)) % len);
+                        let start =
+                            current.map_or(0, |i| (i + usize::from(new_word || repeated)) % len);
                         (0..len)
                             .map(|offset| (start + offset) % len)
                             .find(|&i| rows[i].0.1.to_ascii_lowercase().starts_with(text.as_str()))

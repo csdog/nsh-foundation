@@ -206,6 +206,13 @@ async def verify_compact_keyboard(browser, origin, out):
         menu_bounds = await worker.menu().bounding_box()
         last_bounds = await last.bounding_box()
         assert menu_bounds["y"] <= last_bounds["y"] <= menu_bounds["y"] + menu_bounds["height"]
+        await font.press("i")
+        await font.press("i")
+        await font.press("Enter")
+        await expect(worker.menu()).not_to_be_visible()
+        assert await worker.selected("Body font", font) == "IBM Plex Sans"
+        await font.press("ArrowDown")
+        await expect(worker.menu()).to_be_visible()
         await font.press("Shift+J")
         await font.press("e")
         await font.press("Enter")
