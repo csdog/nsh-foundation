@@ -208,17 +208,16 @@ class PageAudit:
         if self.source == "nsh":
             # Native Shell supplies a description when the option label differs
             # from the trigger's text (for example, an inherited heading font).
-            description = await picker.evaluate("""element =>
-                (element.getAttribute("aria-describedby") || "").split(" ")
+            value = await picker.evaluate("""element => {
+                const description = (element.getAttribute("aria-describedby") || "").split(" ")
                     .map(id => document.getElementById(id)?.textContent?.trim())
-                    .filter(Boolean).join(" ")
+                    .filter(Boolean).join(" ");
+                // The full label survives truncation in the trigger's painted text.
+                const label = element.querySelector(':scope > [data-testid="select-value"]')
+                    || element.querySelector(':scope > [aria-hidden="true"] > [aria-label]:nth-child(2)');
+                return description || label?.getAttribute("aria-label") || "";
+            }
             """)
-            if description:
-                return description
-            lines = (await picker.inner_text()).strip().splitlines()
-            if not lines:
-                return ""
-            value = lines[1] if len(lines) > 1 else lines[0]
             return SUBTITLES.get(value, value)
         return (await picker.inner_text()).strip().replace("\n", " ")
 
