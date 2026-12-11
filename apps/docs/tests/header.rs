@@ -1,5 +1,12 @@
+use std::time::Duration;
+
 use docs::App;
-use nsh_core::{Size, element::Root, platform::Os, prelude::*};
+use nsh_core::{
+    Size,
+    element::Root,
+    platform::{Idiom, Os},
+    prelude::*,
+};
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
@@ -156,6 +163,7 @@ fn desktop_create_exports_the_selected_preset_and_native_configuration() {
 fn create_theme_changes_update_the_shareable_address() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1440.0), px(1000.0));
+    config.environment.idiom = Idiom::Desktop;
     config.environment.reduce_motion = true;
     let address = "https://foundation.test/create?campaign=docs#design";
     let mut app = Headless::start_at_page(config, address).unwrap();
@@ -176,4 +184,26 @@ fn create_theme_changes_update_the_shareable_address() {
     app.press(theme).unwrap();
     app.press("role:option[Neutral]").unwrap();
     assert_eq!(app.browser().url(), Some(address));
+}
+
+#[test]
+fn touch_create_preview_selection_updates_the_shareable_address() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(390.0), px(844.0));
+    config.environment.idiom = Idiom::Phone;
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/create?campaign=docs#design",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let preview = "id:create-customizer >> label:Preview";
+    app.wait_for(preview).unwrap();
+    app.press(preview).unwrap();
+    app.press("role:option[Charts]").unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert_eq!(
+        app.browser().url(),
+        Some("https://foundation.test/create?campaign=docs&item=charts#design")
+    );
 }
