@@ -17,13 +17,15 @@ use serde_json::json;
 
 mod create_canvas;
 mod create_dashboard;
+mod create_icons;
 mod create_preset;
 mod create_preview;
 mod create_showcase;
 
 use create_canvas::{CanvasCapture, PreviewCanvas};
+use create_icons::SETTINGS;
 use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
-use create_preview::{PreviewStyle, contribution_history, settings_icon};
+use create_preview::{PreviewStyle, contribution_history};
 
 macro_rules! starters {
     ($($id:literal, $label:literal, $example:ident;)*) => {
@@ -1356,7 +1358,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                                 .font_family(preset.preview_font(matches!(field, Field::Heading))),
                         ),
                         Field::IconLibrary => {
-                            view().child(settings_icon(preset.choice(field).0).size(px(16.0)))
+                            view().child(SETTINGS.render(preset.choice(field).0).size(px(16.0)))
                         }
                         Field::Radius | Field::MenuColor if !create_is_compact() => {
                             let path = match field {
@@ -1602,7 +1604,9 @@ fn preview(
                             .bg(color(palette.accent))
                             .text_color(color(palette.accent_foreground))
                             .child(
-                                settings_icon(icon_library.0)
+                                SETTINGS
+                                    .render(icon_library.0)
+                                    .size(px(24.0))
                                     .test_id("create-preview-settings-icon"),
                             )
                             .child(

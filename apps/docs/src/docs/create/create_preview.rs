@@ -1,11 +1,7 @@
 use components::button::Button;
 use nsh_base::Theme;
 use nsh_core::{
-    AccessibilityActionDef, AccessibilityValue, Hsla, SvgPaint,
-    canvas::{LineCap, LineJoin},
-    element::Input,
-    keymap::Keystroke,
-    prelude::*,
+    AccessibilityActionDef, AccessibilityValue, Hsla, element::Input, keymap::Keystroke, prelude::*,
 };
 
 use super::create_canvas::preview_is_compact;
@@ -311,48 +307,4 @@ pub(super) fn contribution_history(
                         }),
                 ),
         )
-}
-
-pub(super) fn settings_icon(library: &str) -> CanvasView {
-    let (path, stroke, scale) = match library {
-        "hugeicons" => (
-            include_str!("../../../assets/create-icons/hugeicons.path"),
-            1.5,
-            1.0,
-        ),
-        "tabler" => (
-            include_str!("../../../assets/create-icons/tabler.path"),
-            2.0,
-            1.0,
-        ),
-        "phosphor" => (
-            include_str!("../../../assets/create-icons/phosphor.path"),
-            0.0,
-            24.0 / 256.0,
-        ),
-        "remixicon" => (
-            include_str!("../../../assets/create-icons/remixicon.path"),
-            0.0,
-            1.0,
-        ),
-        _ => (
-            include_str!("../../../assets/create-icons/lucide.path"),
-            2.0,
-            1.0,
-        ),
-    };
-    let painter = Painter::new().scale(scale, scale);
-    let painter = if stroke > 0.0 {
-        painter
-            .stroke_style_from_view(SvgPaint::CurrentColor)
-            .line_width(stroke)
-            .line_cap(LineCap::Round)
-            .line_join(LineJoin::Round)
-            .stroke_svg(path)
-    } else {
-        painter
-            .fill_style_from_view(SvgPaint::CurrentColor)
-            .fill_svg(path)
-    };
-    canvas(painter).size(px(24.0)).flex_shrink_0()
 }

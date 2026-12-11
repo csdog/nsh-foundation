@@ -1117,27 +1117,9 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     } else {
         "Upload your first master to start reaching listeners on Spotify, Apple Music, and more."
     };
-    let icon = Painter::new().scale(16.0 / 24.0, 16.0 / 24.0);
-    let icon = match style.icon_library {
-        "remixicon" => icon
-            .fill_style(ink)
-            .fill_svg("M11 11V5h2v6h6v2h-6v6h-2v-6H5v-2z"),
-        "hugeicons" => icon
-            .stroke_style(ink)
-            .line_width(1.5)
-            .line_cap(LineCap::Round)
-            .stroke_svg("M12 4v16M4 12h16"),
-        "phosphor" => icon
-            .stroke_style(ink)
-            .line_width(1.5)
-            .line_cap(LineCap::Round)
-            .stroke_svg("M12 3v18M3 12h18"),
-        _ => icon
-            .stroke_style(ink)
-            .line_width(2.0)
-            .line_cap(LineCap::Round)
-            .stroke_svg("M12 5v14M5 12h14"),
-    };
+    let icon = super::create_icons::ADD
+        .render(style.icon_library)
+        .text_color(ink);
     style
         .card("create-distribute-card")
         .items_center()
@@ -1151,7 +1133,7 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                 .items_center()
                 .justify_center()
                 .accessibility_elements_hidden(true)
-                .child(canvas(icon).size(px(16.0))),
+                .child(icon),
         )
         .child(
             view()
