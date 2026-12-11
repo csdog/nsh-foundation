@@ -13,7 +13,7 @@ import re
 from PIL import Image, ImageChops, ImageStat
 from playwright.async_api import async_playwright, expect
 
-from create_comparison import drag
+from create_comparison import drag, expect_picker_value
 from create_options import serve
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
@@ -135,9 +135,9 @@ async def scroll_to_end(page, viewport, grid, axis, touch):
 
 async def set_dark(page):
     appearance = page.get_by_role("combobox", name="Appearance", exact=True)
-    if await appearance.get_attribute("aria-valuetext") != "Dark":
+    if (await appearance.inner_text()).strip() != "Dark":
         await page.get_by_role("button", name="Theme", exact=True).click()
-    await expect(appearance).to_have_attribute("aria-valuetext", "Dark")
+    await expect_picker_value(appearance, "Dark")
 
 
 async def check_placeholder(page, origin, root, out, scene, profile, theme, expected):

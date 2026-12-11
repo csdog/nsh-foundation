@@ -95,7 +95,9 @@ impl TooltipContent {
                 on_key_with(
                     "escape",
                     KeyOptions {
-                        when: When::Always,
+                        when: When::NotEditing,
+                        pass_through: true,
+                        for_focus: true,
                         ..Default::default()
                     },
                     move |_| hide(),

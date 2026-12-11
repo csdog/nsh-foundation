@@ -206,11 +206,20 @@ class PageAudit:
 
     async def selected(self, field, picker):
         if self.source == "nsh":
-            value = await picker.get_attribute("aria-valuetext")
-            if value is not None:
-                return value
-            snapshot = await picker.aria_snapshot()
-            return snapshot.partition(": ")[2].strip().strip('"')
+            # Native Shell supplies a description when the option label differs
+            # from the trigger's text (for example, an inherited heading font).
+            description = await picker.evaluate("""element =>
+                (element.getAttribute("aria-describedby") || "").split(" ")
+                    .map(id => document.getElementById(id)?.textContent?.trim())
+                    .filter(Boolean).join(" ")
+            """)
+            if description:
+                return description
+            lines = (await picker.inner_text()).strip().splitlines()
+            if not lines:
+                return ""
+            value = lines[1] if len(lines) > 1 else lines[0]
+            return SUBTITLES.get(value, value)
         return (await picker.inner_text()).strip().replace("\n", " ")
 
     async def label(self, option, snapshot=None):
