@@ -19,6 +19,7 @@ use nsh_core::{
 mod finance;
 
 use super::PreviewCanvas;
+use super::create_icons::{ADD, EXPAND};
 use super::create_preview::{PreviewStyle, contribution_history, resizable_textarea};
 use finance::{Finance, FinanceState};
 
@@ -259,6 +260,7 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
         style.button_radius,
         style.scale,
         (style.body, style.heading),
+        style.icon_library,
         state.contribution_open,
     )
     .max_w(track)
@@ -444,16 +446,10 @@ fn payout_threshold(style: &DashboardStyle<'_>, state: DashboardState) -> View {
                     .truncate(),
             )
             .child(
-                canvas(
-                    Painter::new()
-                        .stroke_style(muted)
-                        .line_width(1.4)
-                        .line_cap(LineCap::Round)
-                        .stroke_svg("M4.5 6.5 8 10l3.5-3.5"),
-                )
-                .size(px(16.0))
-                .flex_shrink_0()
-                .accessibility_elements_hidden(true),
+                EXPAND
+                    .render(style.icon_library)
+                    .size(px(16.0))
+                    .text_color(muted),
             ),
     );
     style
@@ -1117,9 +1113,7 @@ fn distribute_track(style: &DashboardStyle<'_>, state: DashboardState) -> View {
     } else {
         "Upload your first master to start reaching listeners on Spotify, Apple Music, and more."
     };
-    let icon = super::create_icons::ADD
-        .render(style.icon_library)
-        .text_color(ink);
+    let icon = ADD.render(style.icon_library).text_color(ink);
     style
         .card("create-distribute-card")
         .items_center()

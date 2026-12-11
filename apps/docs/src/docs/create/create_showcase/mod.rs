@@ -25,7 +25,7 @@ use nsh_core::{
 
 mod cards;
 
-use super::create_icons::GRID;
+use super::create_icons::{GRID, SEARCH};
 use super::create_preset::{Field, Preset};
 use super::create_preview::PreviewStyle;
 use super::{PreviewCanvas, create_dashboard::DashboardMenu};
@@ -767,19 +767,19 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
                 .child(dropdown_menu_separator())
                 .child(menu_action("Delete Conversation", true))
         });
-    let search = icon(
-        "m21 21-4.35-4.35 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
-        style.color(style.palette.muted_foreground),
-    )
-    .absolute()
-    .when(direction == LayoutDirection::Rtl, |icon| {
-        icon.left(px(10.0))
-    })
-    .when(direction != LayoutDirection::Rtl, |icon| {
-        icon.right(px(10.0))
-    })
-    .top(px(8.0))
-    .pointer_events(PointerEvents::None);
+    let search = SEARCH
+        .render(style.icon_library)
+        .size(px(16.0))
+        .text_color(style.color(style.palette.muted_foreground))
+        .absolute()
+        .when(direction == LayoutDirection::Rtl, |icon| {
+            icon.left(px(10.0))
+        })
+        .when(direction != LayoutDirection::Rtl, |icon| {
+            icon.right(px(10.0))
+        })
+        .top(px(8.0))
+        .pointer_events(PointerEvents::None);
     let slider = Slider::new([500.0])
         .range(0.0, 1000.0)
         .step(10.0)

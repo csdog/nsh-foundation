@@ -23,7 +23,7 @@ mod create_preview;
 mod create_showcase;
 
 use create_canvas::{CanvasCapture, PreviewCanvas};
-use create_icons::SETTINGS;
+use create_icons::{SETTINGS, TRASH};
 use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
 use create_preview::{PreviewStyle, contribution_history};
 
@@ -269,6 +269,16 @@ impl Config {
         .expect("native config is serializable")
             + "\n"
     }
+
+    fn native_starter_item(self) -> String {
+        let (library, _) = self.preset.choice(Field::IconLibrary);
+        if library == "lucide" {
+            self.starter.to_owned()
+        } else {
+            format!("{}-{library}", self.starter)
+        }
+    }
+
     fn native_registry_preset(self) -> String {
         serde_json::to_string_pretty(&json!({
             "$schema": "https://ui.shadcn.com/schema/registry-item.json",
@@ -1069,7 +1079,7 @@ fn export_controls(
         )
         .child(heading("Native Shell"))
         .child(picker("Starter", templates, config, |c| c.starter, |c, v| c.starter = v))
-        .child(muted("Paste the copied nsh.json into the starter. For a registry install, save the preset JSON as nsh-preset.json and apply it after the starter item."))
+        .child(muted("The starter includes the selected icon library. For a registry install, save the preset JSON as nsh-preset.json and apply it after the starter item. For a ZIP download, paste the copied nsh.json into the starter."))
         .child(dynamic(move || {
             let preset = config.get().preset;
             let body = preset.choice(Field::Font).1;
@@ -1082,7 +1092,7 @@ fn export_controls(
             text(format!("To use {families} in your app, add the original font files as described in the starter README.")).text_sm().text_color(|| theme().muted_foreground)
         }))
         .child(dynamic(move || {
-            let starter = config.get().starter;
+            let starter = config.get().native_starter_item();
             view().flex_row().flex_wrap().gap_2()
                 .child(artifact_link("Download Native Shell starter", ButtonVariant::Default,
                     format!("/starters/{starter}.zip"), origin))
@@ -1096,7 +1106,7 @@ fn export_controls(
             }))
             .child(copy_button("Copy Native Shell install command", status, move || {
                 format!("npx shadcn@latest add ./{}.json && npx shadcn@latest add ./nsh-preset.json",
-                    config.get_untracked().starter)
+                    config.get_untracked().native_starter_item())
             })))
         .child(text(move || status.get()).text_sm().text_color(|| theme().muted_foreground))
 }
@@ -1326,7 +1336,22 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         )
         .child(
             view()
-                .size(|| px(if create_is_compact() { 20.0 } else { 16.0 }))
+                .h(move || {
+                    px(
+                        if matches!(field, Field::IconLibrary) || create_is_compact() {
+                            20.0
+                        } else {
+                            16.0
+                        },
+                    )
+                })
+                .w(move || {
+                    if matches!(field, Field::IconLibrary) {
+                        px(40.0)
+                    } else {
+                        px(if create_is_compact() { 20.0 } else { 16.0 })
+                    }
+                })
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
@@ -1358,7 +1383,16 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                                 .font_family(preset.preview_font(matches!(field, Field::Heading))),
                         ),
                         Field::IconLibrary => {
-                            view().child(SETTINGS.render(preset.choice(field).0).size(px(16.0)))
+                            let library = preset.choice(field).0;
+                            view()
+                                .test_id("create-icon-library-swatch")
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .children(
+                                    [SETTINGS, TRASH]
+                                        .map(|icon| icon.render(library).size(px(18.0))),
+                                )
                         }
                         Field::Radius | Field::MenuColor if !create_is_compact() => {
                             let path = match field {
@@ -1546,6 +1580,7 @@ fn preview(
             button_radius,
             scale,
             (&body, &heading_font),
+            icon_library.0,
             dashboard_state.contribution_open,
         )
     } else {

@@ -52,7 +52,7 @@ const ALERT: PreviewIcon = PreviewIcon(
     ],
 );
 
-const TRASH: PreviewIcon = PreviewIcon(
+pub(super) const TRASH: PreviewIcon = PreviewIcon(
     "Trash",
     [
         Lucide::Trash,
@@ -192,7 +192,7 @@ const CHECK: PreviewIcon = PreviewIcon(
     ],
 );
 
-const EXPAND: PreviewIcon = PreviewIcon(
+pub(super) const EXPAND: PreviewIcon = PreviewIcon(
     "Expand",
     [
         Lucide::ChevronDown,
@@ -220,7 +220,7 @@ const FORWARD: PreviewIcon = PreviewIcon(
     ],
 );
 
-const SEARCH: PreviewIcon = PreviewIcon(
+pub(super) const SEARCH: PreviewIcon = PreviewIcon(
     "Search",
     [
         Lucide::Search,

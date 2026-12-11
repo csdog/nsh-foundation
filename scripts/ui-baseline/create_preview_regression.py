@@ -47,10 +47,10 @@ async def specimen(worker, node, path, padding=0):
     return image, box
 
 
-def icon_mask(image, dark=False):
+def icon_mask(image, dark=False, minimum_ink=20):
     data = bytes(255 if (sum(pixel) > 500 if dark else sum(pixel) < 440) else 0
                  for pixel in image.getdata())
-    assert min(data) == 0 and data.count(255) >= 20, "The icon is blank or clipped"
+    assert min(data) == 0 and data.count(255) >= minimum_ink, "The icon is blank or clipped"
     return sha256(data).hexdigest(), data.count(255)
 
 
@@ -58,6 +58,25 @@ def surface_inset(image):
     ink = image.getpixel((image.width // 2, 1))
     return next(x for x in range(24)
                 if sum(abs(a-b) for a, b in zip(image.getpixel((x, 1)), ink)) < 105)
+
+
+async def verify_default_preview_icons(worker, out):
+    dashboard = worker.page.get_by_test_id("create-dashboard-preview")
+    swatch = worker.page.get_by_test_id("create-icon-library-swatch")
+    report = dashboard.get_by_test_id("create-report-icon")
+    swatches, reports = {}, {}
+    for name in ICONS:
+        await choose(worker, "Icon library", name)
+        await expect(dashboard).to_be_visible()
+        folder = out / "default-preview-icons" / slug(name)
+        swatch_image, _ = await specimen(worker, swatch, folder / "swatch.webp")
+        report_image, _ = await specimen(worker, report, folder / "report.webp")
+        swatches[name] = icon_mask(swatch_image, dark=True)[0]
+        reports[name] = icon_mask(report_image, dark=True, minimum_ink=6)[0]
+    assert len(set(swatches.values())) == len(ICONS), swatches
+    assert len(set(reports.values())) > 1, reports
+    await choose(worker, "Icon library", "Lucide")
+    return {"swatches": swatches, "report_icons": reports}
 
 
 async def verify(browser, origin, profile, width, height, out):
@@ -102,6 +121,7 @@ async def verify(browser, origin, profile, width, height, out):
 
     try:
         await worker.enter()
+        result["default_preview_icons"] = await verify_default_preview_icons(worker, out / profile)
         await choose(worker, "Preview", "Workspace")
         images = {}
         for index, (name, height) in enumerate(STYLES.items()):
