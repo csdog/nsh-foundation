@@ -1,4 +1,4 @@
-"""Verify the rendered Create styles and bundled icon-library glyphs."""
+"""Verify Create picker behavior, rendered styles and bundled icon glyphs."""
 
 import argparse
 import asyncio
@@ -106,6 +106,37 @@ async def verify_card_icons(worker):
     return results
 
 
+async def verify_picker_placement(worker):
+    dock = worker.page.get_by_test_id("create-dock")
+    fields = ("Style", "Icon library") if worker.mobile else ("Style",)
+    for field in fields:
+        picker = worker.picker(field)
+        selected = await worker.selected(field, picker)
+        await worker.opened(picker)
+        menu = worker.menu()
+        await menu.evaluate("(node) => Promise.all(node.getAnimations().map(a => a.finished))")
+        popup = await menu.bounding_box()
+        if worker.mobile:
+            anchor = await dock.bounding_box()
+            popup_center = popup["x"] + popup["width"] / 2
+            dock_center = anchor["x"] + anchor["width"] / 2
+            assert abs(popup_center - dock_center) <= 2, (field, popup, anchor)
+            assert popup["y"] + popup["height"] <= anchor["y"] - 8, (field, popup, anchor)
+        else:
+            anchor = await picker.bounding_box()
+            assert 18 <= popup["x"] - anchor["x"] - anchor["width"] <= 30, (field, popup, anchor)
+            assert abs(popup["y"] - anchor["y"]) <= 10, (field, popup, anchor)
+        await worker.close_menu()
+        assert await worker.selected(field, picker) == selected
+
+    if worker.mobile:
+        field = "Body font"
+        picker = worker.picker(field)
+        selected = await worker.selected(field, picker)
+        await choose(worker, field, "Instrument Serif")
+        await choose(worker, field, selected)
+
+
 async def verify_picker_hover(worker):
     page = worker.page
     icon = page.get_by_test_id("create-report-icon").locator("img")
@@ -151,6 +182,53 @@ async def verify_picker_hover(worker):
     assert await worker.selected("Radius", radius) == "Default"
 
 
+async def verify_compact_keyboard(browser, origin, out):
+    context = await browser.new_context(viewport={"width": 720, "height": 900})
+    worker = PageAudit(await context.new_page(), "nsh", "desktop", out, origin)
+    page = worker.page
+    try:
+        await worker.enter()
+        style = worker.picker("Style")
+        await style.press("Enter")
+        await expect(worker.menu()).to_be_visible()
+        await expect(style).to_have_attribute("aria-activedescendant", re.compile(".+"))
+        await style.press("ArrowDown")
+        await style.press("Enter")
+        await expect(worker.menu()).not_to_be_visible()
+        assert await worker.selected("Style", style) == "Maia"
+        await expect(style).to_be_focused()
+
+        font = worker.picker("Body font")
+        await font.press("ArrowDown")
+        await expect(worker.menu()).to_be_visible()
+        await font.press("End")
+        last = await worker.row("Body font", "Instrument Serif")
+        menu_bounds = await worker.menu().bounding_box()
+        last_bounds = await last.bounding_box()
+        assert menu_bounds["y"] <= last_bounds["y"] <= menu_bounds["y"] + menu_bounds["height"]
+        await font.press("i")
+        await font.press("i")
+        await font.press("Enter")
+        await expect(worker.menu()).not_to_be_visible()
+        assert await worker.selected("Body font", font) == "IBM Plex Sans"
+        await font.press("ArrowDown")
+        await expect(worker.menu()).to_be_visible()
+        await font.press("Shift+J")
+        await font.press("e")
+        await font.press("Enter")
+        await expect(worker.menu()).not_to_be_visible()
+        assert await worker.selected("Body font", font) == "JetBrains Mono"
+        await font.press("Space")
+        await expect(worker.menu()).to_be_visible()
+        await font.press("Tab")
+        await expect(worker.menu()).not_to_be_visible()
+        assert await worker.selected("Body font", font) == "JetBrains Mono"
+    finally:
+        if worker.capture.cdp:
+            await worker.capture.end()
+        await context.close()
+
+
 async def verify(browser, origin, profile, width, height, out):
     mobile = profile == "mobile"
     context = await browser.new_context(
@@ -193,6 +271,8 @@ async def verify(browser, origin, profile, width, height, out):
 
     try:
         await worker.enter()
+        await verify_picker_placement(worker)
+        result["picker_placement"] = "above_dock" if mobile else "right_of_trigger"
         if not mobile:
             await verify_picker_hover(worker)
             result["hover_preview"] = True
@@ -319,6 +399,7 @@ async def run(args, origin):
         browser = await playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
         try:
             report = {}
+            await verify_compact_keyboard(browser, origin, args.out / "compact-keyboard")
             for profile, width, height in PROFILES:
                 report[profile] = await verify(browser, origin, profile, width, height, args.out)
         finally:
