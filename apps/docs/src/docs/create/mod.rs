@@ -1477,7 +1477,7 @@ fn compact_picker_keys(open: bool) -> KeyCapture {
             )
             .map(str::to_owned)
             .chain(('0'..='9').map(|key| key.to_string()))
-            .chain(('a'..='z').flat_map(|key| [key.to_string(), format!("shift-{key}")]))
+            .chain(('a'..='z').flat_map(|key| [key.to_string(), format!("shift+{key}")]))
             .filter_map(|key| Keystroke::parse(&key, os()).ok()),
     )
 }
