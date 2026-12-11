@@ -1,0 +1,7 @@
+icon_libraries! {
+    "lucide", "Lucide", "nsh-icon-lucide", "Lucide::Settings";
+    "hugeicons", "Hugeicons", "nsh-icon-hugeicons", "Hugeicons::Settings01";
+    "tabler", "Tabler", "nsh-icon-tabler", "Tabler::Settings";
+    "phosphor", "Phosphor", "nsh-icon-phosphor", "Phosphor::Gear";
+    "remixicon", "Remix Icon", "nsh-icon-remix", "Remix::Settings3Line";
+}

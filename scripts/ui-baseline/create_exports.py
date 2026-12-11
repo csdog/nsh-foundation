@@ -2,10 +2,13 @@
 
 import argparse
 import asyncio
+from io import BytesIO
 import json
 from pathlib import Path
 import re
+import tomllib
 from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile
 
 from playwright.async_api import async_playwright, expect
 
@@ -23,6 +26,13 @@ BASES = dict(zip(["Base UI", "Radix UI", "React Aria", "UI SDK"], ["base", "radi
 FRAMEWORKS = dict(zip(["Next.js", "Vite", "TanStack Start", "React Router", "Astro", "Laravel"],
                       ["next", "vite", "start", "react-router", "astro", "laravel"]))
 MANAGERS = {"pnpm": "pnpm dlx", "npm": "npx", "Yarn": "yarn dlx", "Bun": "bunx --bun"}
+ICON_LIBRARIES = {
+    "Lucide": ("lucide", "nsh-icon-lucide"),
+    "Hugeicons": ("hugeicons", "nsh-icon-hugeicons"),
+    "Tabler": ("tabler", "nsh-icon-tabler"),
+    "Phosphor": ("phosphor", "nsh-icon-phosphor"),
+    "Remix Icon": ("remixicon", "nsh-icon-remix"),
+}
 BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 FONT_ORDER = ["Inter", "Noto Sans", "Nunito Sans", "Figtree", "Roboto", "Raleway", "DM Sans",
               "Public Sans", "Outfit", "JetBrains Mono", "Geist", "Geist Mono", "Lora",
@@ -30,6 +40,7 @@ FONT_ORDER = ["Inter", "Noto Sans", "Nunito Sans", "Figtree", "Roboto", "Raleway
               "Manrope", "Space Grotesk", "Montserrat", "IBM Plex Sans", "Source Sans 3",
               "Instrument Sans", "EB Garamond", "Instrument Serif"]
 EXACT_ORDERS = {
+    "Icon library": list(ICON_LIBRARIES),
     "Body font": FONT_ORDER,
     "Heading font": ["Inherit", *FONT_ORDER],
     "Menu color": ["Default", "Inverted", "Default translucent", "Inverted translucent"],
@@ -96,6 +107,39 @@ async def verify_route(context, origin, path):
     return response
 
 
+async def native_starter(worker, context, origin, icon_library):
+    config = json.loads(await clipboard(worker, "Copy nsh.json"))
+    preset = json.loads(await clipboard(worker, "Copy Native Shell registry preset"))
+    command = await clipboard(worker, "Copy Native Shell install command")
+    starter = config["name"].removeprefix("nsh-foundation-")
+    key, icon_crate = ICON_LIBRARIES[icon_library]
+    item_name = starter if key == "lucide" else f"{starter}-{key}"
+    path = f"/r/{item_name}.json"
+    link = worker.page.get_by_role("link", name="Open Native Shell registry item", exact=True)
+    await expect(link).to_be_visible()
+    href = await link.get_attribute("href")
+    if href:
+        parts = urlsplit(href)
+        local = urlsplit(origin)
+        assert not (parts.scheme or parts.netloc) or (parts.scheme, parts.netloc) == (local.scheme, local.netloc)
+        assert parts.path == path, href
+    assert f"add ./{item_name}.json" in command, command
+    assert json.loads(preset["files"][0]["content"]) == config
+    assert preset["files"][0]["target"] == f"~/{config['name']}/nsh.json"
+    registry = await (await verify_route(context, origin, path)).json()
+    assert registry["name"] == item_name
+    files = {entry["path"]: entry["content"] for entry in registry["files"]}
+    deps = tomllib.loads(files["app/Cargo.toml"])["dependencies"]
+    assert {name for name in deps if name.startswith("nsh-icon")} == {"nsh-icon", icon_crate}, deps
+    assert "<StarterIcon />" in files["App.tsx"]
+    assert f'nsh_icon::icon({icon_crate.replace("-", "_")}::' in files["app/src/lib.rs"]
+    zip_path = f"/starters/{item_name}.zip"
+    response = await verify_route(context, origin, zip_path)
+    with ZipFile(BytesIO(await response.body())) as archive:
+        for filename in ("app/Cargo.toml", "app/src/lib.rs", "App.tsx"):
+            assert archive.read(f"{config['name']}/{filename}").decode() == files[filename]
+    return {"starter": starter, "command": command, "registry": path, "zip": zip_path, "icon_crate": icon_crate}
+
 def registry_parameters(url):
     if not allowed_reference_url(url):
         raise AssertionError("Copied registry URL must use approved HTTPS without credentials or a port")
@@ -156,6 +200,13 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
         index = decode(code)[field]
         assert index == order.index(name), (field, name, code, index)
         data = {"preset": code, "packed_index": index}
+        if field == "Icon library":
+            await open_export(worker)
+            try:
+                await worker.scroll_export()
+                data.update(await native_starter(worker, context, origin, name))
+            finally:
+                await close_export(worker)
         if capture_previews:
             await choose(worker, "Preview", "Charts" if field == "Chart color" else "Workspace")
             specimen = preview.get_by_test_id(
@@ -224,30 +275,9 @@ async def run_profile(browser, origin, profile, width, height, out, capture_prev
 
         async def project_check(field, name):
             if field == "Starter":
-                config = json.loads(await clipboard(worker, "Copy nsh.json"))
-                item = json.loads(await clipboard(worker, "Copy Native Shell registry preset"))
-                command = await clipboard(worker, "Copy Native Shell install command")
-                link = page.get_by_role("link", name="Open Native Shell registry item", exact=True)
-                await expect(link).to_be_visible()
-                path = await link.get_attribute("href")
-                if not path:
-                    install = re.search(r"add \./([^ ]+)\.json", command)
-                    assert install, command
-                    path = f"/r/{install.group(1)}.json"
-                parts = urlsplit(path)
-                local = urlsplit(origin)
-                if (parts.scheme or parts.netloc) and (parts.scheme, parts.netloc) != (local.scheme, local.netloc):
-                    raise AssertionError("Native Shell registry target leaves the local gallery")
-                path = parts.path
-                starter = Path(path).stem
-                assert config["name"] == f"nsh-foundation-{starter}"
-                assert json.loads(item["files"][0]["content"]) == config
-                assert item["files"][0]["target"] == f"~/nsh-foundation-{starter}/nsh.json"
-                assert f"add ./{starter}.json" in command
-                registry = await (await verify_route(context, origin, path)).json()
-                await verify_route(context, origin, f"/starters/{starter}.zip")
-                assert registry["name"] == starter
-                return {"starter": starter, "command": command, "registry": path}
+                picker = worker.picker("Icon library")
+                icon_library = await worker.selected("Icon library", picker)
+                return await native_starter(worker, context, origin, icon_library)
             command = await clipboard(worker, "Copy create command")
             if field == "Framework":
                 assert command.split("--template ")[1].split()[0] == FRAMEWORKS[name], command

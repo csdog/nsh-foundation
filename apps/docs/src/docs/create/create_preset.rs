@@ -4,6 +4,14 @@ use std::sync::LazyLock;
 
 pub type Choice = (&'static str, &'static str);
 
+macro_rules! icon_libraries {
+    ($($key:literal, $label:literal, $crate_name:literal, $icon:literal;)*) => {
+        const ICON_LIBRARIES: &[Choice] = &[$(($key, $label),)*];
+    };
+}
+
+include!("icon_libraries.in");
+
 pub const BASES: &[Choice] = &[
     ("base", "Base UI"),
     ("radix", "Radix UI"),
@@ -155,13 +163,7 @@ impl Field {
                 ("large", "Large"),
             ],
             Self::Font => FONTS,
-            Self::IconLibrary => &[
-                ("lucide", "Lucide"),
-                ("hugeicons", "Hugeicons"),
-                ("tabler", "Tabler"),
-                ("phosphor", "Phosphor"),
-                ("remixicon", "Remix Icon"),
-            ],
+            Self::IconLibrary => ICON_LIBRARIES,
             Self::Theme | Self::ChartColor => COLORS,
             Self::BaseColor => BASE_COLORS,
             Self::Style => &[

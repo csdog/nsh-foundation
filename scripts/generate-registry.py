@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "apps/docs/src"
 SCHEMA = "https://ui.shadcn.com/schema"
 HOMEPAGE = "https://nsh-foundation.r8smtvbm6v.chatgpt.site"
+ICON_VERSION = "0.2.4"
+# Use the pinned fork revision until the Hugeicons set is released on crates.io.
+HUGEICONS_SOURCE = 'git = "https://github.com/csdog/nsh-icon.git", rev = "badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c"'
 TSX_README = """# {label} Native Shell starter
 
 Install [Native Shell CLI 0.9.0](https://nsh.dev/docs/installation/).
@@ -20,6 +23,10 @@ From this directory:
 
 Edit `Example.tsx` to change the example. The native components are
 in `crates/components` and their TSX registration is in `app/src/lib.rs`.
+
+The app uses {icon_label} through `{icon_crate}`. `App.tsx` uses
+`<StarterIcon />` from its native module. Change its icon in
+`app/src/lib.rs` using `{icon_rust_crate}` and `nsh_icon::icon`.
 
 ## Fonts from a Create preset
 
@@ -65,8 +72,12 @@ def workspace(app=None):
     return re.sub(r"^members = .*", f"members = {json.dumps(members)}", manifest, count=1, flags=re.M)
 
 
-def starter_files(id, label, source, export):
+def starter_files(id, label, source, export, library):
     prefix = f"nsh-foundation-{id}"
+    icon_key, icon_label, icon_crate, icon = library
+    icon_rust_crate = icon_crate.replace("-", "_")
+    # Keep the renderer and set on the same source to share one native module.
+    icon_dependency = f"{{ {HUGEICONS_SOURCE} }}" if icon_key == "hugeicons" else f'"={ICON_VERSION}"'
     config = {
         "name": prefix,
         "id": f"com.example.nshfoundation.{id}",
@@ -87,22 +98,36 @@ publish = false
 [dependencies]
 components.workspace = true
 nsh-core.workspace = true
+nsh-icon = {icon_dependency}
+{icon_crate} = {icon_dependency}
 """,
         "app/src/lib.rs": f"""use nsh_core::prelude::*;
+
+/// A sample from the selected icon library.
+#[component]
+fn StarterIcon() -> impl IntoElement {{
+    nsh_icon::icon({icon_rust_crate}::{icon})
+}}
 
 #[native_module("nsh-foundation/native")]
 fn native(registry: &mut Registry) {{
     components::{id}::tsx::register(registry);
+    registry.register::<StarterIcon>();
 }}
 """,
         "nsh.json": json.dumps(config, indent=2) + "\n",
         "tsconfig.json": (ROOT / "tsconfig.json").read_text(encoding="utf-8"),
-        "App.tsx": f"""import {{ mount, View }} from "nsh";
+        "App.tsx": f"""import {{ mount, Text, View }} from "nsh";
+import {{ StarterIcon }} from "nsh-foundation/native";
 import {{ {export} }} from "./Example";
 
 function App() {{
   return (
-    <View class="bg-background text-foreground" style={{{{ flex: 1, padding: 24, alignItems: "center", justifyContent: "center" }}}}>
+    <View class="bg-background text-foreground" style={{{{ flex: 1, padding: 24, alignItems: "center", justifyContent: "center", gap: 16 }}}}>
+      <View class="flex-row items-center gap-2">
+        <StarterIcon />
+        <Text>{{{json.dumps(label)}}}</Text>
+      </View>
       <{export} />
     </View>
   );
@@ -111,7 +136,10 @@ function App() {{
 mount(App);
 """,
         "Example.tsx": source,
-        "README.md": TSX_README.format(label=label),
+        "README.md": TSX_README.format(
+            label=label, icon_label=icon_label, icon_crate=icon_crate,
+            icon_rust_crate=icon_rust_crate,
+        ),
     }
 
 
@@ -207,26 +235,36 @@ def build(site):
         for id, path, export in read_rows(DOCS / "tsx_examples.in", r'(\w+) => "([^"]+)", (\w+);')
     }
     create = DOCS / "docs/create"
+    icon_libraries = list(read_rows(
+        create / "icon_libraries.in",
+        r'"([\w-]+)", "([^"]+)", "([\w-]+)", "(\w+::\w+)";',
+    ))
     palettes = {
         name: json.loads((create / "themes" / f"{name}.json").read_text(encoding="utf-8"))
         for name, _ in read_rows(create / "palettes.in", r'"([\w-]+)", "([^"]+)";')
     }
     for id, label, example in read_rows(create / "starters.in", r'"([\w-]+)", "([^"]+)", (\w+);'):
         directory = f"nsh-foundation-{id}"
-        files = {**source, **starter_files(id, label, *examples[example])}
-        items.append(
-            registry_entry(id, f"{label} starter", f"A Native Shell TSX app with {label}.", files, directory)
-        )
-        write_starter(starters / f"{id}.zip", directory, files)
-        for name, palette in palettes.items():
-            for appearance in ("light", "dark"):
-                config = json.loads(files["nsh.json"])
-                config.update(theme=palette, appearance=appearance)
-                write_starter(
-                    starters / name / appearance / f"{id}.zip",
-                    directory,
-                    {**files, "nsh.json": json_text(config)},
-                )
+        for library in icon_libraries:
+            key, icon_label, _, _ = library
+            name = id if key == "lucide" else f"{id}-{key}"
+            files = {**source, **starter_files(id, label, *examples[example], library)}
+            items.append(registry_entry(
+                name, f"{label} starter ({icon_label})",
+                f"A Native Shell TSX app with {label} and {icon_label} icons.", files, directory,
+            ))
+            write_starter(starters / f"{name}.zip", directory, files)
+            # The existing palette downloads use the default Lucide set.
+            if key == "lucide":
+                for palette_name, palette in palettes.items():
+                    for appearance in ("light", "dark"):
+                        config = json.loads(files["nsh.json"])
+                        config.update(theme=palette, appearance=appearance)
+                        write_starter(
+                            starters / palette_name / appearance / f"{id}.zip",
+                            directory,
+                            {**files, "nsh.json": json_text(config)},
+                        )
 
     index = []
     for item in items:
