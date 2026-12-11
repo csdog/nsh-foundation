@@ -215,7 +215,7 @@ class PageAudit:
                 // The full label survives truncation in the trigger's painted text.
                 const label = element.querySelector(':scope > [data-testid="select-value"]')
                     || element.querySelector(':scope > [aria-hidden="true"] > [aria-label]:nth-child(2)');
-                return element.getAttribute("aria-valuetext") || description || label?.getAttribute("aria-label") || "";
+                return description || element.getAttribute("aria-valuetext") || label?.getAttribute("aria-label") || "";
             }
             """)
             if not value:

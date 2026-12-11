@@ -428,31 +428,39 @@ pub(super) fn page() -> View {
     let config = signal(initial);
     let initial_query = load_create_url(config);
     let last_query = stored(None::<String>);
+    let dialog_pending = stored(false);
     let export = Dialog::new(signal(false));
     let open_preset = Dialog::new(signal(false));
     let menu = Dialog::new(signal(false));
+    let dialog_open = move || export.open.get() || open_preset.open.get() || menu.open.get();
     // Own URL updates at page scope so closing a picker or dialog cannot cancel them.
     effect(move || {
         let Some(initial) = initial_query.get() else {
             return;
         };
-        let touch_web = os() == Os::Web && !is_desktop();
-        if touch_web && (export.open.get() || open_preset.open.get() || menu.open.get()) {
+        let web = os() == Os::Web;
+        if web && dialog_open() {
+            dialog_pending.replace(true);
             return;
         }
+        let wait_for_history = dialog_pending.get() || (web && !is_desktop());
         let query = config.get().page_query();
         let previous = last_query.get().unwrap_or(initial);
         if query == previous {
             return;
         }
         let update = move || {
+            if (web && dialog_open()) || config.get_untracked().page_query() != query {
+                return;
+            }
+            dialog_pending.replace(false);
             last_query.replace(Some(query.clone()));
             sync_create_url(config, query);
         };
-        if touch_web {
-            // Native Shell 0.9 gives touch popups a temporary history entry.
+        if wait_for_history {
+            // Native Shell 0.9 gives dialogs and touch popups temporary history entries.
             // Wait for their exit transitions and history pop before replacing the page URL.
-            set_timeout(std::time::Duration::from_millis(400), update);
+            set_timeout(std::time::Duration::from_millis(750), update);
         } else {
             update();
         }

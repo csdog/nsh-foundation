@@ -184,6 +184,19 @@ fn create_theme_changes_update_the_shareable_address() {
     app.press(theme).unwrap();
     app.press("role:option[Neutral]").unwrap();
     assert_eq!(app.browser().url(), Some(address));
+
+    app.press("role:button[Get code]").unwrap();
+    app.press("role:dialog[Get code] >> label:Framework")
+        .unwrap();
+    app.press("role:option[Vite]").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("role:dialog[Get code]", Duration::from_secs(2))
+        .unwrap();
+    app.wait(Duration::from_millis(900)).unwrap();
+    assert_eq!(
+        app.browser().url(),
+        Some("https://foundation.test/create?campaign=docs&template=vite#design")
+    );
 }
 
 #[test]
@@ -201,7 +214,7 @@ fn touch_create_preview_selection_updates_the_shareable_address() {
     app.wait_for(preview).unwrap();
     app.press(preview).unwrap();
     app.press("role:option[Charts]").unwrap();
-    app.wait(Duration::from_millis(500)).unwrap();
+    app.wait(Duration::from_millis(900)).unwrap();
     assert_eq!(
         app.browser().url(),
         Some("https://foundation.test/create?campaign=docs&item=charts#design")

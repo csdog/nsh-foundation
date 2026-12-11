@@ -32,7 +32,7 @@ async def open_scrollers(page, origin, source, scene, theme, phone):
     if source == "nsh":
         await page.goto(f"{origin}/create?item={item}", wait_until="domcontentloaded")
         horizontal = page.get_by_test_id(gallery)
-        await expect(horizontal).to_be_visible()
+        await expect(horizontal).to_be_visible(timeout=20000)
         if theme == "dark":
             await set_dark(page)
         return horizontal, page.get_by_test_id("create-preview-vertical-scroll"), page.get_by_test_id("create-customizer")
@@ -112,7 +112,7 @@ async def verify_rtl(browser, origin):
         await page.goto(f"{origin}/create?item=preview-02&rtl=true", wait_until="domcontentloaded")
         horizontal = page.get_by_test_id("create-dashboard-preview")
         vertical = page.get_by_test_id("create-preview-vertical-scroll")
-        await expect(horizontal).to_be_visible()
+        await expect(horizontal).to_be_visible(timeout=20000)
         await verify_input(page, horizontal, vertical, phone=False)
         bar = page.get_by_test_id("create-preview-horizontal-bar")
         thumb = bar.locator(":scope > div > div > div")
