@@ -632,8 +632,11 @@ def revision(repo, requested=None):
 def baseline_files(args, baseline_commit):
     platform = args.platform
     if baseline_commit:
-        return set(git(args.baselines, "ls-tree", "-r", "--name-only", baseline_commit, "--", platform).splitlines())
-    return {path.relative_to(GOLDENS).as_posix() for path in (GOLDENS / platform).rglob("*.png")}
+        paths = git(args.baselines, "ls-tree", "-r", "--name-only", baseline_commit, "--", platform).splitlines()
+    else:
+        paths = (path.relative_to(GOLDENS).as_posix() for path in (GOLDENS / platform).rglob("*.png"))
+    # The page-review workflow captures this separate inventory with its own browser and reports.
+    return {path for path in paths if not path.startswith("web/page-review/")}
 
 
 def copy_git_files(repo, commit, files, output):

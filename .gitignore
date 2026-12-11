@@ -1,7 +1,7 @@
 /target/
 /.nsh/
 /dist/
-/references/shadcn-ui/
+/vendors/shadcn/upstream/
 .DS_Store
 .env
 .env.*

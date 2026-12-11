@@ -21,7 +21,7 @@ The original rollout is archived. [Component plan](archive/PLAN.md) · [Release 
 | [crates/components](crates/components) | Reusable Rust components and standalone component tests. |
 | [crates/rsx-macro](crates/rsx-macro) | TSX-style `rsx!` procedural macro. |
 | [apps/docs](apps/docs) | Native Shell `App` entry point, gallery layout, previews, demo assets, and gallery tests. |
-| [references](references) | Upstream TSX samples and design references. |
+| [vendors](vendors) | Upstream shadcn registry sources and third-party design references. |
 
 To consume the components from another project, add `components` as a path dependency pointing to `crates/components`. Import components through `components`. The gallery entry point is [App.tsx](App.tsx), which hosts the Rust gallery and runs the examples in its TSX tabs.
 
@@ -151,7 +151,7 @@ and `DrawerOverlay`, and exposes `swipe_handle` to style its interactive
 | Snap Points | Drag or operate the handle to switch between 31 rem and full height. |
 | Responsive | Edit a profile in a centered dialog from 768 px upward and a bottom drawer on narrower windows. |
 
-Drawer state, positioning, gestures, and slots live in the component library. The gallery owns the Drawer examples and page layout. [Drawer component](crates/components/src/drawer.rs) · [Drawer previews](apps/docs/src/examples/drawer.rs) · [Gallery layout](apps/docs/src/docs.rs) · [Upstream references](references/README.md)
+Drawer state, positioning, gestures, and slots live in the component library. The gallery owns the Drawer examples and page layout. [Drawer component](crates/components/src/drawer.rs) · [Drawer previews](apps/docs/src/examples/drawer_examples/mod.rs) · [Gallery layout](apps/docs/src/docs.rs) · [Upstream references](vendors/shadcn/README.md)
 
 ```sh
 cargo fmt --all --check

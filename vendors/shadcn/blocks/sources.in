@@ -1,0 +1,160 @@
+// File order follows the upstream registry and the Blocks code viewer.
+block_sources! {
+    "dashboard-01" => [
+        "app/dashboard/page.tsx",
+        "app/dashboard/data.json",
+        "components/app-sidebar.tsx",
+        "components/chart-area-interactive.tsx",
+        "components/data-table.tsx",
+        "components/nav-documents.tsx",
+        "components/nav-main.tsx",
+        "components/nav-secondary.tsx",
+        "components/nav-user.tsx",
+        "components/section-cards.tsx",
+        "components/site-header.tsx",
+    ];
+    "login-01" => [
+        "app/login/page.tsx",
+        "components/login-form.tsx",
+    ];
+    "login-02" => [
+        "app/login/page.tsx",
+        "components/login-form.tsx",
+    ];
+    "login-03" => [
+        "app/login/page.tsx",
+        "components/login-form.tsx",
+    ];
+    "login-04" => [
+        "app/login/page.tsx",
+        "components/login-form.tsx",
+    ];
+    "login-05" => [
+        "app/login/page.tsx",
+        "components/login-form.tsx",
+    ];
+    "sidebar-01" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/search-form.tsx",
+        "components/version-switcher.tsx",
+    ];
+    "sidebar-02" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/search-form.tsx",
+        "components/version-switcher.tsx",
+    ];
+    "sidebar-03" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+    ];
+    "sidebar-04" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+    ];
+    "sidebar-05" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/search-form.tsx",
+    ];
+    "sidebar-06" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/nav-main.tsx",
+        "components/sidebar-opt-in-form.tsx",
+    ];
+    "sidebar-07" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/nav-main.tsx",
+        "components/nav-projects.tsx",
+        "components/nav-user.tsx",
+        "components/team-switcher.tsx",
+    ];
+    "sidebar-08" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/nav-main.tsx",
+        "components/nav-projects.tsx",
+        "components/nav-secondary.tsx",
+        "components/nav-user.tsx",
+    ];
+    "sidebar-09" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/nav-user.tsx",
+    ];
+    "sidebar-10" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/nav-actions.tsx",
+        "components/nav-favorites.tsx",
+        "components/nav-main.tsx",
+        "components/nav-secondary.tsx",
+        "components/nav-workspaces.tsx",
+        "components/team-switcher.tsx",
+    ];
+    "sidebar-11" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+    ];
+    "sidebar-12" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/calendars.tsx",
+        "components/date-picker.tsx",
+        "components/nav-user.tsx",
+    ];
+    "sidebar-13" => [
+        "app/dashboard/page.tsx",
+        "components/settings-dialog.tsx",
+    ];
+    "sidebar-14" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+    ];
+    "sidebar-15" => [
+        "app/dashboard/page.tsx",
+        "components/calendars.tsx",
+        "components/date-picker.tsx",
+        "components/nav-favorites.tsx",
+        "components/nav-main.tsx",
+        "components/nav-secondary.tsx",
+        "components/nav-user.tsx",
+        "components/nav-workspaces.tsx",
+        "components/sidebar-left.tsx",
+        "components/sidebar-right.tsx",
+        "components/team-switcher.tsx",
+    ];
+    "sidebar-16" => [
+        "app/dashboard/page.tsx",
+        "components/app-sidebar.tsx",
+        "components/nav-main.tsx",
+        "components/nav-projects.tsx",
+        "components/nav-secondary.tsx",
+        "components/nav-user.tsx",
+        "components/search-form.tsx",
+        "components/site-header.tsx",
+    ];
+    "signup-01" => [
+        "app/signup/page.tsx",
+        "components/signup-form.tsx",
+    ];
+    "signup-02" => [
+        "app/signup/page.tsx",
+        "components/signup-form.tsx",
+    ];
+    "signup-03" => [
+        "app/signup/page.tsx",
+        "components/signup-form.tsx",
+    ];
+    "signup-04" => [
+        "app/signup/page.tsx",
+        "components/signup-form.tsx",
+    ];
+    "signup-05" => [
+        "app/signup/page.tsx",
+        "components/signup-form.tsx",
+    ];
+}

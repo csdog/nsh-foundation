@@ -54,7 +54,9 @@ fn basic_variant_copies_its_rsx_implementation_and_runs_it() {
     app.press(&format!("{panel} >> Copy")).unwrap();
     let code = app.screen().clipboard().unwrap();
     assert!(code.contains("rsx!"));
-    assert!(code.contains(include_str!("../src/examples/accordion_examples/basic.rs")));
+    assert!(code.contains(include_str!(
+        "../src/examples/accordion_examples/basic_rust.rs"
+    )));
     app.press(&format!("{panel} >> Run example")).unwrap();
     app.press(&format!("{panel} >> Can I change my subscription plan?"))
         .unwrap();
@@ -186,7 +188,7 @@ fn rsx_tab_runs_the_same_file_that_is_copied() {
     app.press(&format!("{region} >> Copy")).unwrap();
     assert_eq!(
         app.screen().clipboard().unwrap(),
-        include_str!("../src/examples/rsx/accordion.rs"),
+        include_str!("../src/examples/accordion_examples/demo_rsx.rs"),
     );
     app.press(&format!("{region} >> Run example")).unwrap();
     app.wait_for("Orders ship on weekdays.").unwrap();

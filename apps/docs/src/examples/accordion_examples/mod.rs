@@ -1,7 +1,14 @@
+#[path = "basic_rust.rs"]
 pub(crate) mod basic;
+#[path = "borders_rust.rs"]
 pub(crate) mod borders;
+#[path = "card_rust.rs"]
 pub(crate) mod card;
+#[path = "demo_rust.rs"]
 pub(crate) mod demo;
+#[path = "disabled_rust.rs"]
 pub(crate) mod disabled;
+#[path = "multiple_rust.rs"]
 pub(crate) mod multiple;
+#[path = "rtl_rust.rs"]
 pub(crate) mod rtl;

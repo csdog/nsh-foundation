@@ -5,11 +5,23 @@
 - Put reusable components in `crates/components`. The library must remain independent of the documentation app.
 - For new or updated components, group base styles in functions that take and return `StyleRefinement`, and apply them with Native Shell's `.style_with(...)`. Example: `div().style_with(panel_style)`.
 - Define public component inputs as named Rust props structs. Use Native Shell TSX-style tags and camelCase attributes in `rsx!` examples.
-- Put the Web entry point, gallery layout, preview examples, and demonstration assets in `apps/docs`. Keep upstream sources and design references in `references`.
+- Put the Web entry point, gallery layout, preview examples, and demonstration assets in `apps/docs`. Keep shadcn sources in `vendors/shadcn/<component>` and third-party design assets under their vendor in `vendors`.
 - Put tests that start the gallery in `apps/docs/tests` and standalone component tests in `crates/components/tests`.
-- Use the upstream Base UI Drawer docs and pinned source listed in `references/README.md` as the behavior baseline.
+- Use the upstream Base UI Drawer docs and pinned source listed in `vendors/shadcn/README.md` as the behavior baseline.
 - From the workspace root, verify changes with `cargo fmt --all --check`, `cargo test --workspace`, and `scripts/docs-web.sh`. For interaction changes, exercise applicable examples in a browser at desktop and mobile widths.
 - Keep downloaded upstream checkouts and generated builds out of Git.
+
+## Documentation source layout
+
+- Group examples under `apps/docs/src/examples/<component>_examples/`. Put an
+  authored variant's Rust, RSX, and TSX files together as
+  `<variant>_rust.rs`, `<variant>_rsx.rs`, and `<variant>.tsx`. Keep shared
+  renderers and module declarations with their component. Generated TSX and
+  RSX wrappers use the gallery registration tables.
+- Group page implementations under `apps/docs/src/docs/<page>/`, with Blocks
+  examples under `apps/docs/src/blocks/gallery/`. Preserve shadcn registry
+  paths inside `vendors/shadcn/blocks/<block>/` so the Blocks code viewer can
+  present the upstream file tree.
 
 ## Drawer examples
 
@@ -123,9 +135,9 @@ export function DrawerExample() {
 }
 ```
 
-Keep the guide in sync with the [Rust snippet](apps/docs/src/examples/drawer_rust.rs),
-[RSX example](apps/docs/src/examples/drawer_rsx.rs), and
-[Native Shell TSX example](apps/docs/src/examples/drawer.tsx).
+Keep the guide in sync with the [Rust snippet](apps/docs/src/examples/drawer_examples/demo_rust.rs),
+[RSX example](apps/docs/src/examples/drawer_examples/demo_rsx.rs), and
+[Native Shell TSX example](apps/docs/src/examples/drawer_examples/demo.tsx).
 
 ## Component documentation
 
@@ -166,7 +178,7 @@ the Rust demo as a whole.
 
 - List the affected component routes, states, input methods, and breakpoints.
   Record the expected result for each case from the requested behavior and
-  the repository's baseline. [Pinned references](references/README.md)
+  the repository's baseline. [Pinned references](vendors/shadcn/README.md)
 - Verify at a desktop width and a mobile width. Use 1280 × 900 and 390 × 844
   as starting points. For responsive changes, also check both sides of the
   actual breakpoint. For a regression, reproduce the original interaction

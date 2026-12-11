@@ -316,7 +316,7 @@ def compare(platform, component, reference, candidate, output):
         raise SystemExit(f"No animation cases match {component!r} on {platform}")
     output.mkdir(parents=True, exist_ok=True)
     rows = ["# 动画逐帧比对", "", "| 用例 | 阶段 | 差异 |", "| --- | --- | --- |"]
-    failed, differences = 0, []
+    failed = 0
     for case, phases in cases.items():
         for phase in phases:
             threshold, tolerance = TOLERANCE[platform]
@@ -361,8 +361,6 @@ def compare(platform, component, reference, candidate, output):
             mask = maximum.point(lambda level: 255 if level > threshold else 0)
             ratio = mask.histogram()[255] / (compare_left.width * compare_left.height)
             result = f"{ratio:.3%}"
-            if b != preferred:
-                result += f" · 匹配采样帧 {b.relative_to(candidate).as_posix()}"
             if pose_missing or ratio > tolerance:
                 failed += 1
                 diff = output / rel
@@ -375,19 +373,13 @@ def compare(platform, component, reference, candidate, output):
                 review.paste(overlay, (left.width * 2, 0))
                 review.thumbnail((1800, 900))
                 review.save(diff)
-                differences.append(review)
-                result = f"[{'面板或遮罩超出中间帧容差' if pose_missing else result}]({rel.as_posix()})"
+                result = f"[{result}]({rel.as_posix()})"
+                if pose_missing:
+                    result += " · 面板或遮罩超出中间帧容差"
+            if b != preferred:
+                result += f" · 匹配采样帧 {b.relative_to(candidate).as_posix()}"
             rows.append(f"| {case} | {phase} | {result} |")
-    if differences:
-        preview = differences[0]
-        preview.save(output / "comparison.gif", save_all=True, append_images=differences[1:],
-                     duration=250, loop=0)
-        rows.extend(["", "[差异帧预览](comparison.gif)"])
     write(output / "report.md", rows)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as file:
-            file.write("\n".join(rows) + "\n")
     return int(bool(failed))
 
 

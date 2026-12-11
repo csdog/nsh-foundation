@@ -3,13 +3,13 @@ use nsh_core::{element::Root, prelude::*};
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
-#[path = "../src/examples/composition/badge_rust.rs"]
+#[path = "../src/examples/badge_examples/composition_rust.rs"]
 mod badge_rust;
-#[path = "../src/examples/composition/button_rust.rs"]
+#[path = "../src/examples/button_examples/composition_rust.rs"]
 mod button_rust;
-#[path = "../src/examples/composition/card_rust.rs"]
+#[path = "../src/examples/card_examples/composition_rust.rs"]
 mod card_rust;
-#[path = "../src/examples/composition/carousel_rust.rs"]
+#[path = "../src/examples/carousel_examples/composition_rust.rs"]
 mod carousel_rust;
 
 #[component]
@@ -45,7 +45,7 @@ fn a_registered_gallery_demo_runs_the_rust_source_shown_in_its_tab() {
     app.press(&format!("{region} >> Copy")).unwrap();
     assert_eq!(
         app.screen().clipboard().unwrap(),
-        include_str!("../src/examples/accordion_examples/demo.rs"),
+        include_str!("../src/examples/accordion_examples/demo_rust.rs"),
     );
     app.press(&format!("{region} >> Run example")).unwrap();
     app.press(&format!("{region} >> What is your return policy?"))
@@ -59,22 +59,22 @@ fn composition_tabs_copy_the_rsx_and_native_tsx_sources() {
         (
             "button",
             "Button",
-            include_str!("../src/examples/composition/button_rsx.rs"),
+            include_str!("../src/examples/button_examples/composition_rsx.rs"),
         ),
         (
             "badge",
             "Badge",
-            include_str!("../src/examples/composition/badge_rsx.rs"),
+            include_str!("../src/examples/badge_examples/composition_rsx.rs"),
         ),
         (
             "card",
             "Card",
-            include_str!("../src/examples/composition/card_rsx.rs"),
+            include_str!("../src/examples/card_examples/composition_rsx.rs"),
         ),
         (
             "carousel",
             "Carousel",
-            include_str!("../src/examples/composition/carousel_rsx.rs"),
+            include_str!("../src/examples/carousel_examples/composition_rsx.rs"),
         ),
     ] {
         let mut app = Headless::start_at_page(
@@ -90,8 +90,12 @@ fn composition_tabs_copy_the_rsx_and_native_tsx_sources() {
             assert!(app.shows("Saved."));
         }
         let tsx = match page {
-            "button" => Some(include_str!("../src/examples/composition/button.tsx")),
-            "badge" => Some(include_str!("../src/examples/composition/badge.tsx")),
+            "button" => Some(include_str!(
+                "../src/examples/button_examples/composition.tsx"
+            )),
+            "badge" => Some(include_str!(
+                "../src/examples/badge_examples/composition.tsx"
+            )),
             _ => None,
         };
         if let Some(tsx) = tsx {
@@ -102,5 +106,50 @@ fn composition_tabs_copy_the_rsx_and_native_tsx_sources() {
         app.press(&format!("{region} >> RSX")).unwrap();
         app.press(&format!("{region} >> Copy")).unwrap();
         assert_eq!(app.screen().clipboard().unwrap(), rsx);
+    }
+}
+
+#[test]
+fn gallery_variant_tabs_copy_the_standalone_implementation() {
+    for (page, title, source, renderer) in [
+        (
+            "switch",
+            "Description",
+            include_str!("../src/examples/switch_examples/variants_rust.rs"),
+            "sample::description()",
+        ),
+        (
+            "carousel",
+            "Orientation",
+            include_str!("../src/examples/carousel_examples/variants_rust.rs"),
+            "sample::orientation()",
+        ),
+        (
+            "chart",
+            "Basic",
+            include_str!("../src/examples/chart_examples/variants_rust.rs"),
+            "sample::basic()",
+        ),
+    ] {
+        let mut app = Headless::start_at_page(
+            EngineConfig::new(Root::of::<App>()),
+            &format!("https://foundation.test/docs/components/{page}"),
+        )
+        .unwrap();
+        app.first_render().unwrap();
+        let region = format!("role:region[{title}]");
+
+        app.press(&format!("{region} >> Rust")).unwrap();
+        app.press(&format!("{region} >> Copy")).unwrap();
+        assert_eq!(app.screen().clipboard().unwrap(), source, "{page}");
+
+        app.press(&format!("{region} >> RSX")).unwrap();
+        app.press(&format!("{region} >> Copy")).unwrap();
+        let copied = app.screen().clipboard().unwrap();
+        assert!(copied.contains(renderer), "{page}");
+        assert!(
+            copied.ends_with(&format!("mod sample {{\n{source}\n}}\n")),
+            "{page}"
+        );
     }
 }

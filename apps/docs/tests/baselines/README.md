@@ -144,6 +144,9 @@ release series used to capture the page references. It archives the browser
 version and the Create, Blocks, Charts and Typeset whole-page and standalone
 reports. Review viewport geometry, missing reference
 assets and pixel differences before publishing updated NSH baseline images.
+Publish these reports and captures under `web/page-review/` in the baseline
+repository. Regular Web verification checks the component baseline inventory
+and leaves the page-review captures to the dedicated workflow.
 
 ### Standalone Charts examples
 

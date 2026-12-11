@@ -15,7 +15,7 @@ use crate::examples::toggle_examples::icon;
 
 use super::{CHART_FONT, Category, daily_interactive};
 
-const CHARTS_SOURCE: &str = include_str!("../charts.rs");
+const CHARTS_SOURCE: &str = include_str!("mod.rs");
 const DETAIL_SOURCE: &str = include_str!("detail.rs");
 
 macro_rules! variant_example {
@@ -125,7 +125,7 @@ pub(super) fn daily_example(
 
 fn chart_source(call: &str) -> String {
     format!(
-        "// Renderer call for this preview\n// {call}\n\n// apps/docs/src/docs/charts.rs\n{CHARTS_SOURCE}\n\n// apps/docs/src/docs/charts/detail.rs\n{DETAIL_SOURCE}"
+        "// Renderer call for this preview\n// {call}\n\n// apps/docs/src/docs/charts/mod.rs\n{CHARTS_SOURCE}\n\n// apps/docs/src/docs/charts/detail.rs\n{DETAIL_SOURCE}"
     )
 }
 

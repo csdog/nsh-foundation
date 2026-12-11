@@ -204,7 +204,7 @@ fn code_tabs_copy_the_selected_language_and_can_return_to_preview() {
     );
     assert_eq!(
         app.screen().clipboard().unwrap(),
-        include_str!("../src/examples/drawer_rust.rs"),
+        include_str!("../src/examples/drawer_examples/demo_rust.rs"),
     );
     interact(&mut app, &format!("{region} >> Run example"));
     interact(&mut app, &format!("{region} >> role:button[Open Drawer]"));
@@ -219,7 +219,10 @@ fn code_tabs_copy_the_selected_language_and_can_return_to_preview() {
     assert_highlighted_line(&app, "use components::rsx;");
     interact(&mut app, &format!("{region} >> Copy"));
     let source = app.screen().clipboard().unwrap();
-    assert_eq!(source, include_str!("../src/examples/drawer_rsx.rs"));
+    assert_eq!(
+        source,
+        include_str!("../src/examples/drawer_examples/demo_rsx.rs")
+    );
     assert!(source.contains("<DrawerContent accessibilityLabel=\"Move Goal\">"));
     assert!(source.contains("<Div style={{ padding: 16, gap: 8 }}>"));
     interact(&mut app, &format!("{region} >> Run example"));
@@ -231,7 +234,10 @@ fn code_tabs_copy_the_selected_language_and_can_return_to_preview() {
     assert!(app.shows("Native Shell"));
     interact(&mut app, &format!("{region} >> Copy"));
     let source = app.screen().clipboard().unwrap();
-    assert_eq!(source, include_str!("../src/examples/drawer.tsx"));
+    assert_eq!(
+        source,
+        include_str!("../src/examples/drawer_examples/demo.tsx")
+    );
     assert!(source.contains("<DrawerTrigger"));
     interact(&mut app, &format!("{region} >> Preview"));
     interact(&mut app, "id:delivery-trigger");
@@ -394,7 +400,7 @@ fn independently_styled_trigger_and_close_compose_with_lazy_content() {
     assert!(app.shows("Body build 2"));
 }
 
-#[path = "../src/examples/drawer_rsx.rs"]
+#[path = "../src/examples/drawer_examples/demo_rsx.rs"]
 mod drawer_rsx;
 
 #[component]

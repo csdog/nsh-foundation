@@ -14,6 +14,24 @@ from run import snapshot_baselines
 
 
 class StaticBaselineLayoutTest(unittest.TestCase):
+    def test_page_reviews_are_outside_the_regular_web_inventory(self):
+        regular = "web/create/create-desktop-light.png"
+        standalone = "web/blocks/blocks-phone-dark.png"
+        page_review = "web/page-review/create/scrollbars/preview-01/desktop-light/top.png"
+        paths = (regular, standalone, page_review)
+        args = SimpleNamespace(platform="web", baselines=Path("baselines"))
+
+        with patch.object(run, "git", return_value="\n".join(paths)):
+            self.assertEqual(run.baseline_files(args, "approved"), {regular, standalone})
+
+        with TemporaryDirectory() as scratch:
+            for name in paths:
+                path = Path(scratch) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            with patch.object(run, "GOLDENS", Path(scratch)):
+                self.assertEqual(run.baseline_files(args, None), {regular, standalone})
+
     def test_android_replays_originals_from_the_requested_git_revision(self):
         filename = "dropdown-menu-open-phone-dark.png"
         with TemporaryDirectory() as scratch:

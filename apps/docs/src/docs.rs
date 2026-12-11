@@ -20,19 +20,19 @@ use crate::examples::{
     accordion_examples, alert_dialog_examples, alert_examples, aspect_ratio_examples,
     attachment_examples, avatar_examples, avatar_rsx, avatar_rust, badge_examples,
     breadcrumb_examples, bubble_examples, button_examples, button_group_examples,
-    calendar_examples, card_examples, carousel_examples, chart_examples, chart_trends,
-    checkbox_examples, code_block_examples, collapsible_examples, combobox_examples,
-    command_examples, composition, context_menu_examples, data_table_examples,
-    date_picker_examples, dialog_examples, drawer, drawer_rsx, drawer_rust, dropdown_menu_examples,
-    empty_examples, field_examples, hover_card_examples, input_examples, input_group_examples,
-    input_otp_examples, item_examples, kbd_examples, label_examples, marker_examples,
-    menubar_examples, message_examples, message_scroller_examples, native_select_examples,
-    navigation_menu_examples, pagination_examples, popover_examples, progress_examples,
-    questionnaire_examples, radio_group_examples, resizable_examples, scroll_area_examples,
-    select_examples, separator_examples, sheet_examples, sidebar_examples, skeleton_examples,
-    slider_examples, spinner_examples, switch_examples, table_examples, tabs_examples,
-    textarea_examples, toast_examples, toggle_examples, toggle_group_examples, tooltip_examples,
-    trace_examples, typography_examples,
+    calendar_examples, card_examples, carousel_examples, chart_examples, checkbox_examples,
+    code_block_examples, collapsible_examples, combobox_examples, command_examples,
+    context_menu_examples, data_table_examples, date_picker_examples, dialog_examples, drawer,
+    drawer_rsx, drawer_rust, dropdown_menu_examples, empty_examples, field_examples,
+    hover_card_examples, input_examples, input_group_examples, input_otp_examples, item_examples,
+    kbd_examples, label_examples, marker_examples, menubar_examples, message_examples,
+    message_scroller_examples, native_select_examples, navigation_menu_examples,
+    pagination_examples, popover_examples, progress_examples, questionnaire_examples,
+    radio_group_examples, resizable_examples, scroll_area_examples, select_examples,
+    separator_examples, sheet_examples, sidebar_examples, skeleton_examples, slider_examples,
+    spinner_examples, switch_examples, table_examples, tabs_examples, textarea_examples,
+    toast_examples, toggle_examples, toggle_group_examples, tooltip_examples, trace_examples,
+    typography_examples,
 };
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -65,16 +65,16 @@ const SECTIONS: [&str; 13] = [
     "API Reference",
 ];
 
-const DRAWER_SOURCE: &str = include_str!("examples/drawer.rs");
+const DRAWER_SOURCE: &str = include_str!("examples/drawer_examples/mod.rs");
 
-const TSX_SIZED: &str = include_str!("../../../references/drawer-tsx/drawer-custom-size.tsx");
-const TSX_FLOATING: &str = include_str!("../../../references/drawer-tsx/drawer-floating.tsx");
-const TSX_POSITION: &str = include_str!("../../../references/drawer-tsx/drawer-sides.tsx");
-const TSX_HANDLE: &str = include_str!("../../../references/drawer-tsx/drawer-swipe-handle.tsx");
-const TSX_NESTED: &str = include_str!("../../../references/drawer-tsx/drawer-nested.tsx");
-const TSX_NON_MODAL: &str = include_str!("../../../references/drawer-tsx/drawer-non-modal.tsx");
-const TSX_SNAP: &str = include_str!("../../../references/drawer-tsx/drawer-snap-points.tsx");
-const TSX_RESPONSIVE: &str = include_str!("../../../references/drawer-tsx/drawer-dialog.tsx");
+const TSX_SIZED: &str = include_str!("../../../vendors/shadcn/drawer/drawer-custom-size.tsx");
+const TSX_FLOATING: &str = include_str!("../../../vendors/shadcn/drawer/drawer-floating.tsx");
+const TSX_POSITION: &str = include_str!("../../../vendors/shadcn/drawer/drawer-sides.tsx");
+const TSX_HANDLE: &str = include_str!("../../../vendors/shadcn/drawer/drawer-swipe-handle.tsx");
+const TSX_NESTED: &str = include_str!("../../../vendors/shadcn/drawer/drawer-nested.tsx");
+const TSX_NON_MODAL: &str = include_str!("../../../vendors/shadcn/drawer/drawer-non-modal.tsx");
+const TSX_SNAP: &str = include_str!("../../../vendors/shadcn/drawer/drawer-snap-points.tsx");
+const TSX_RESPONSIVE: &str = include_str!("../../../vendors/shadcn/drawer/drawer-dialog.tsx");
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum DocsPage {
@@ -571,10 +571,10 @@ fn accordion_page() -> View {
                 include_str!(concat!(
                     "examples/accordion_examples/",
                     stringify!($name),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/accordion-tsx/accordion-",
+                    "../../../vendors/shadcn/accordion/accordion-",
                     stringify!($name),
                     ".tsx"
                 )),
@@ -617,10 +617,10 @@ fn alert_page() -> View {
                 include_str!(concat!(
                     "examples/alert_examples/",
                     stringify!($name),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/alert-tsx/alert-",
+                    "../../../vendors/shadcn/alert/alert-",
                     stringify!($name),
                     ".tsx"
                 )),
@@ -673,10 +673,10 @@ fn alert_dialog_page() -> View {
                 include_str!(concat!(
                     "examples/alert_dialog_examples/",
                     stringify!($module),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/alert-dialog-tsx/alert-dialog-",
+                    "../../../vendors/shadcn/alert-dialog/alert-dialog-",
                     $name,
                     ".tsx"
                 )),
@@ -719,10 +719,10 @@ fn aspect_ratio_page() -> View {
                 include_str!(concat!(
                     "examples/aspect_ratio_examples/",
                     stringify!($name),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/aspect-ratio-tsx/aspect-ratio-",
+                    "../../../vendors/shadcn/aspect-ratio/aspect-ratio-",
                     stringify!($name),
                     ".tsx"
                 )),
@@ -758,10 +758,10 @@ fn attachment_page() -> View {
                 include_str!(concat!(
                     "examples/attachment_examples/",
                     stringify!($name),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/attachment-tsx/attachment-",
+                    "../../../vendors/shadcn/attachment/attachment-",
                     stringify!($name),
                     ".tsx"
                 )),
@@ -855,10 +855,10 @@ fn badge_page() -> View {
                 include_str!(concat!(
                     "examples/badge_examples/",
                     stringify!($module),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/badge-tsx/badge-",
+                    "../../../vendors/shadcn/badge/badge-",
                     $name,
                     ".tsx"
                 )),
@@ -872,10 +872,10 @@ fn badge_page() -> View {
     )
     .child(example_with_rsx(
         "Badge composition",
-        composition::badge_rsx::example(),
-        composition::badge_rust::CODE,
+        badge_examples::composition_rsx::example(),
+        badge_examples::composition_rust::CODE,
         Some(tsx_examples::badge::EXAMPLE),
-        Some(composition::badge_rsx::CODE),
+        Some(badge_examples::composition_rsx::CODE),
     ))
     .child(install::section(DocsPage::Badge))
     .child(heading("Usage"))
@@ -908,10 +908,10 @@ fn breadcrumb_page() -> View {
                 include_str!(concat!(
                     "examples/breadcrumb_examples/",
                     stringify!($module),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/breadcrumb-tsx/breadcrumb-",
+                    "../../../vendors/shadcn/breadcrumb/breadcrumb-",
                     $name,
                     ".tsx"
                 )),
@@ -954,10 +954,10 @@ fn bubble_page() -> View {
                 include_str!(concat!(
                     "examples/bubble_examples/",
                     stringify!($module),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/bubble-tsx/bubble-",
+                    "../../../vendors/shadcn/bubble/bubble-",
                     $name,
                     ".tsx"
                 )),
@@ -1004,10 +1004,10 @@ fn button_page() -> View {
                 include_str!(concat!(
                     "examples/button_examples/",
                     stringify!($module),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/button-tsx/button-",
+                    "../../../vendors/shadcn/button/button-",
                     $name,
                     ".tsx"
                 )),
@@ -1021,10 +1021,10 @@ fn button_page() -> View {
     )
     .child(example_with_rsx(
         "Button composition",
-        composition::button_rsx::example(),
-        composition::button_rust::CODE,
+        button_examples::composition_rsx::example(),
+        button_examples::composition_rust::CODE,
         Some(tsx_examples::button::EXAMPLE),
-        Some(composition::button_rsx::CODE),
+        Some(button_examples::composition_rsx::CODE),
     ))
     .child(install::section(DocsPage::Button))
     .child(heading("Usage"))
@@ -1076,10 +1076,10 @@ fn button_group_page() -> View {
                 include_str!(concat!(
                     "examples/button_group_examples/",
                     stringify!($module),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/button-group-tsx/button-group-",
+                    "../../../vendors/shadcn/button-group/button-group-",
                     $name,
                     ".tsx"
                 )),
@@ -1094,8 +1094,8 @@ fn button_group_page() -> View {
     .child(example(DocsPage::ButtonGroup,
         "Button Group demo",
         button_examples::group_demo::preview(),
-        include_str!("examples/button_examples/group_demo.rs"),
-        include_str!("../../../references/button-group-tsx/button-group-demo.tsx"),
+        include_str!("examples/button_examples/group_demo_rust.rs"),
+        include_str!("../../../vendors/shadcn/button-group/button-group-demo.tsx"),
     ))
     .child(install::section(DocsPage::ButtonGroup))
     .child(heading("Usage"))
@@ -1137,10 +1137,10 @@ fn calendar_page() -> View {
                 include_str!(concat!(
                     "examples/calendar_examples/",
                     stringify!($module),
-                    ".rs"
+                    "_rust.rs"
                 )),
                 include_str!(concat!(
-                    "../../../references/calendar-tsx/calendar-",
+                    "../../../vendors/shadcn/calendar/calendar-",
                     $name,
                     ".tsx"
                 )),
@@ -1193,9 +1193,9 @@ fn card_page() -> View {
                 include_str!(concat!(
                     "examples/card_examples/",
                     stringify!($module),
-                    ".rs"
+                    "_rust.rs"
                 )),
-                include_str!(concat!("../../../references/card-tsx/card-", $name, ".tsx")),
+                include_str!(concat!("../../../vendors/shadcn/card/card-", $name, ".tsx")),
             )
         };
     }
@@ -1206,10 +1206,10 @@ fn card_page() -> View {
     )
     .child(example_with_rsx(
         "Card composition",
-        composition::card_rsx::example(),
-        composition::card_rust::CODE,
+        card_examples::composition_rsx::example(),
+        card_examples::composition_rust::CODE,
         Some(crate::native_examples::source("Card composition").unwrap().tsx),
-        Some(composition::card_rsx::CODE),
+        Some(card_examples::composition_rsx::CODE),
     ))
     .child(install::section(DocsPage::Card))
     .child(heading("Composition"))
@@ -1238,9 +1238,9 @@ fn carousel_page() -> View {
                 DocsPage::Carousel,
                 $title,
                 carousel_examples::$example(),
-                include_str!("examples/carousel_examples.rs"),
+                include_str!("examples/carousel_examples/variants_rust.rs"),
                 include_str!(concat!(
-                    "../../../references/carousel-tsx/carousel-",
+                    "../../../vendors/shadcn/carousel/carousel-",
                     $name,
                     ".tsx"
                 )),
@@ -1254,10 +1254,10 @@ fn carousel_page() -> View {
     )
     .child(example_with_rsx(
         "Carousel composition",
-        view().max_w(px(360.0)).w_full().child(composition::carousel_rsx::example()),
-        composition::carousel_rust::CODE,
+        view().max_w(px(360.0)).w_full().child(carousel_examples::composition_rsx::example()),
+        carousel_examples::composition_rust::CODE,
         Some(crate::native_examples::source("Carousel composition").unwrap().tsx),
-        Some(composition::carousel_rsx::CODE),
+        Some(carousel_examples::composition_rsx::CODE),
     ))
     .child(install::section(DocsPage::Carousel))
     .child(heading("Composition"))
@@ -1292,9 +1292,9 @@ fn chart_page() -> View {
                 DocsPage::Chart,
                 $title,
                 chart_examples::$example(),
-                include_str!("examples/chart_examples.rs"),
+                include_str!("examples/chart_examples/variants_rust.rs"),
                 include_str!(concat!(
-                    "../../../references/chart-tsx/chart-",
+                    "../../../vendors/shadcn/chart/chart-",
                     $name,
                     ".tsx"
                 )),
@@ -1311,16 +1311,16 @@ fn chart_page() -> View {
     .child(heading("Line Chart"))
     .child(example(DocsPage::Chart,
         "Line Chart",
-        chart_trends::line(),
-        include_str!("examples/chart_trends.rs"),
-        include_str!("../../../references/chart-tsx/chart-line-default.tsx"),
+        chart_examples::trends::line(),
+        include_str!("examples/chart_examples/trends_rust.rs"),
+        include_str!("../../../vendors/shadcn/chart/chart-line-default.tsx"),
     ))
     .child(heading("Area Chart"))
     .child(example(DocsPage::Chart,
         "Area Chart",
-        chart_trends::area(),
-        include_str!("examples/chart_trends.rs"),
-        include_str!("../../../references/chart-tsx/chart-area-default.tsx"),
+        chart_examples::trends::area(),
+        include_str!("examples/chart_examples/trends_rust.rs"),
+        include_str!("../../../vendors/shadcn/chart/chart-area-default.tsx"),
     ))
     .child(heading("Your First Chart"))
     .child(demo!(basic, "example", "Basic"))
@@ -1352,9 +1352,9 @@ fn checkbox_page() -> View {
                 DocsPage::Checkbox,
                 $title,
                 checkbox_examples::$example(),
-                include_str!("examples/checkbox_examples.rs"),
+                include_str!("examples/checkbox_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/checkbox-tsx/checkbox-",
+                    "../../../vendors/shadcn/checkbox/checkbox-",
                     $name,
                     ".tsx"
                 )),
@@ -1395,7 +1395,7 @@ fn code_block_page() -> View {
                 $title,
                 code_block_examples::$function(),
                 include_str!("examples/code_block_examples/mod.rs"),
-                include_str!(concat!("../../../references/code-block-tsx/code-block-", $name, ".tsx")),
+                include_str!(concat!("../../../vendors/shadcn/code-block/code-block-", $name, ".tsx")),
             )))+
         };
     }
@@ -1408,7 +1408,7 @@ fn code_block_page() -> View {
         "Code Block demo",
         code_block_examples::demo(),
         include_str!("examples/code_block_examples/mod.rs"),
-        include_str!("../../../references/code-block-tsx/code-block-demo.tsx"),
+        include_str!("../../../vendors/shadcn/code-block/code-block-demo.tsx"),
     ))
     .child(install::section(DocsPage::CodeBlock))
     .child(heading("Composition"))
@@ -1453,9 +1453,9 @@ fn collapsible_page() -> View {
                 DocsPage::Collapsible,
                 $title,
                 collapsible_examples::$example(),
-                include_str!("examples/collapsible_examples.rs"),
+                include_str!("examples/collapsible_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/collapsible-tsx/collapsible-",
+                    "../../../vendors/shadcn/collapsible/collapsible-",
                     $name,
                     ".tsx"
                 )),
@@ -1491,8 +1491,8 @@ fn combobox_page() -> View {
             $page$(.child(heading($title)).child(example(DocsPage::Combobox,
                 $title,
                 combobox_examples::$function(),
-                include_str!("examples/combobox_examples.rs"),
-                include_str!(concat!("../../../references/combobox-tsx/combobox-", $name, ".tsx")),
+                include_str!("examples/combobox_examples/mod.rs"),
+                include_str!(concat!("../../../vendors/shadcn/combobox/combobox-", $name, ".tsx")),
             )))+
         };
     }
@@ -1504,8 +1504,8 @@ fn combobox_page() -> View {
     .child(example(DocsPage::Combobox,
         "Combobox demo",
         combobox_examples::demo(),
-        include_str!("examples/combobox_examples.rs"),
-        include_str!("../../../references/combobox-tsx/combobox-demo.tsx"),
+        include_str!("examples/combobox_examples/mod.rs"),
+        include_str!("../../../vendors/shadcn/combobox/combobox-demo.tsx"),
     ))
     .child(install::section(DocsPage::Combobox))
     .child(heading("Usage"))
@@ -1538,9 +1538,9 @@ fn command_page() -> View {
                 DocsPage::Command,
                 $title,
                 command_examples::$example(),
-                include_str!("examples/command_examples.rs"),
+                include_str!("examples/command_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/command-tsx/command-",
+                    "../../../vendors/shadcn/command/command-",
                     stringify!($example),
                     ".tsx"
                 )),
@@ -1581,9 +1581,9 @@ fn context_menu_page() -> View {
                 DocsPage::ContextMenu,
                 $title,
                 context_menu_examples::$example(),
-                include_str!("examples/context_menu_examples.rs"),
+                include_str!("examples/context_menu_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/context-menu-tsx/context-menu-",
+                    "../../../vendors/shadcn/context-menu/context-menu-",
                     $source,
                     ".tsx"
                 )),
@@ -1628,7 +1628,7 @@ fn context_menu_page() -> View {
 }
 
 fn data_table_page() -> View {
-    const RUST: &str = include_str!("examples/data_table_examples.rs");
+    const RUST: &str = include_str!("examples/data_table_examples/mod.rs");
     component_article(
         DocsPage::DataTable,
         "Build interactive tables with typed rows, sorting, filtering, and pagination.",
@@ -1638,7 +1638,7 @@ fn data_table_page() -> View {
         "Data Table demo",
         data_table_examples::demo(),
         RUST,
-        include_str!("../../../references/data-table-tsx/data-table-demo.tsx"),
+        include_str!("../../../vendors/shadcn/data-table/data-table-demo.tsx"),
     ))
     .child(install::section(DocsPage::DataTable))
     .child(heading("Set up Table Features"))
@@ -1655,7 +1655,7 @@ fn data_table_page() -> View {
         "Pagination",
         data_table_examples::pagination(),
         RUST,
-        include_str!("../../../references/data-table-tsx/data-table-pagination.tsx"),
+        include_str!("../../../vendors/shadcn/data-table/data-table-pagination.tsx"),
     ))
     .child(heading("Sorting"))
     .child(muted("Attach a comparator with sortable(). Clicking the Email header switches between ascending and descending order."))
@@ -1672,7 +1672,7 @@ fn data_table_page() -> View {
         "RTL",
         data_table_examples::rtl(),
         RUST,
-        include_str!("../../../references/data-table-tsx/data-table-rtl.tsx"),
+        include_str!("../../../vendors/shadcn/data-table/data-table-rtl.tsx"),
     ))
 }
 
@@ -1683,9 +1683,9 @@ fn date_picker_page() -> View {
                 DocsPage::DatePicker,
                 $title,
                 date_picker_examples::$example(),
-                include_str!("examples/date_picker_examples.rs"),
+                include_str!("examples/date_picker_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/date-picker-tsx/date-picker-",
+                    "../../../vendors/shadcn/date-picker/date-picker-",
                     $source,
                     ".tsx"
                 )),
@@ -1728,9 +1728,9 @@ fn dialog_page() -> View {
                 DocsPage::Dialog,
                 $title,
                 dialog_examples::$example(),
-                include_str!("examples/dialog_examples.rs"),
+                include_str!("examples/dialog_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/dialog-tsx/dialog-",
+                    "../../../vendors/shadcn/dialog/dialog-",
                     $source,
                     ".tsx"
                 )),
@@ -1774,8 +1774,8 @@ fn direction_page() -> View {
         DocsPage::Direction,
         "Direction demo",
         card_examples::login::direction(),
-        include_str!("examples/card_examples/login.rs"),
-        include_str!("../../../references/card-tsx/card-rtl.tsx"),
+        include_str!("examples/card_examples/login_rust.rs"),
+        include_str!("../../../vendors/shadcn/card/card-rtl.tsx"),
     ))
     .child(install::section(DocsPage::Direction))
     .child(heading("Usage"))
@@ -1793,9 +1793,9 @@ fn dropdown_menu_page() -> View {
                 DocsPage::DropdownMenu,
                 $title,
                 dropdown_menu_examples::$example(),
-                include_str!("examples/dropdown_menu_examples.rs"),
+                include_str!("examples/dropdown_menu_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/dropdown-menu-tsx/dropdown-menu-",
+                    "../../../vendors/shadcn/dropdown-menu/dropdown-menu-",
                     $source,
                     ".tsx"
                 )),
@@ -1850,9 +1850,9 @@ fn empty_page() -> View {
                 DocsPage::Empty,
                 $title,
                 empty_examples::$example(),
-                include_str!("examples/empty_examples.rs"),
+                include_str!("examples/empty_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/empty-tsx/empty-",
+                    "../../../vendors/shadcn/empty/empty-",
                     $source,
                     ".tsx"
                 )),
@@ -1898,9 +1898,9 @@ fn field_page() -> View {
                 DocsPage::Field,
                 $title,
                 field_examples::$example(),
-                include_str!("examples/field_examples.rs"),
+                include_str!("examples/field_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/field-tsx/field-",
+                    "../../../vendors/shadcn/field/field-",
                     $source,
                     ".tsx"
                 )),
@@ -1965,9 +1965,9 @@ fn hover_card_page() -> View {
                 DocsPage::HoverCard,
                 $title,
                 hover_card_examples::$example(),
-                include_str!("examples/hover_card_examples.rs"),
+                include_str!("examples/hover_card_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/hover-card-tsx/hover-card-",
+                    "../../../vendors/shadcn/hover-card/hover-card-",
                     $source,
                     ".tsx"
                 )),
@@ -2011,9 +2011,9 @@ fn input_page() -> View {
                 DocsPage::Input,
                 $title,
                 input_examples::$example(),
-                include_str!("examples/input_examples.rs"),
+                include_str!("examples/input_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/input-tsx/input-",
+                    "../../../vendors/shadcn/input/input-",
                     $source,
                     ".tsx"
                 )),
@@ -2075,9 +2075,9 @@ fn input_group_page() -> View {
                 DocsPage::InputGroup,
                 $title,
                 input_group_examples::$example(),
-                include_str!("examples/input_group_examples.rs"),
+                include_str!("examples/input_group_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/input-group-tsx/input-group-",
+                    "../../../vendors/shadcn/input-group/input-group-",
                     $source,
                     ".tsx"
                 )),
@@ -2134,9 +2134,9 @@ fn input_otp_page() -> View {
                 DocsPage::InputOtp,
                 $title,
                 input_otp_examples::$example(),
-                include_str!("examples/input_otp_examples.rs"),
+                include_str!("examples/input_otp_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/input-otp-tsx/input-otp-",
+                    "../../../vendors/shadcn/input-otp/input-otp-",
                     $source,
                     ".tsx"
                 )),
@@ -2188,9 +2188,9 @@ fn item_page() -> View {
                 DocsPage::Item,
                 $title,
                 item_examples::$example(),
-                include_str!("examples/item_examples.rs"),
+                include_str!("examples/item_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/item-tsx/item-",
+                    "../../../vendors/shadcn/item/item-",
                     $source,
                     ".tsx"
                 )),
@@ -2250,8 +2250,8 @@ fn kbd_page() -> View {
                 DocsPage::Kbd,
                 $title,
                 kbd_examples::$example(),
-                include_str!("examples/kbd_examples.rs"),
-                include_str!(concat!("../../../references/kbd-tsx/kbd-", $source, ".tsx")),
+                include_str!("examples/kbd_examples/mod.rs"),
+                include_str!(concat!("../../../vendors/shadcn/kbd/kbd-", $source, ".tsx")),
             )
         };
     }
@@ -2292,8 +2292,8 @@ fn label_page() -> View {
     .child(example(DocsPage::Label,
         "Label demo",
         label_examples::demo(),
-        include_str!("examples/label_examples.rs"),
-        include_str!("../../../references/label-tsx/label-demo.tsx"),
+        include_str!("examples/label_examples/mod.rs"),
+        include_str!("../../../vendors/shadcn/label/label-demo.tsx"),
     ))
     .child(install::section(DocsPage::Label))
     .child(heading("Usage"))
@@ -2306,15 +2306,15 @@ view()
     .child(example(DocsPage::Label,
         "Label in Field",
         field_examples::demo(),
-        include_str!("examples/field_examples.rs"),
-        include_str!("../../../references/field-tsx/field-demo.tsx"),
+        include_str!("examples/field_examples/mod.rs"),
+        include_str!("../../../vendors/shadcn/field/field-demo.tsx"),
     ))
     .child(heading("RTL"))
     .child(example(DocsPage::Label,
         "RTL",
         label_examples::rtl(),
-        include_str!("examples/label_examples.rs"),
-        include_str!("../../../references/label-tsx/label-rtl.tsx"),
+        include_str!("examples/label_examples/mod.rs"),
+        include_str!("../../../vendors/shadcn/label/label-rtl.tsx"),
     ))
     .child(heading("API Reference"))
     .child(api_row("Label", "Create a text label with new or supply formatted content with render."))
@@ -2329,9 +2329,9 @@ fn marker_page() -> View {
                 DocsPage::Marker,
                 $label,
                 marker_examples::$name(),
-                include_str!("examples/marker_examples.rs"),
+                include_str!("examples/marker_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/marker-tsx/marker-",
+                    "../../../vendors/shadcn/marker/marker-",
                     $source,
                     ".tsx"
                 )),
@@ -2375,9 +2375,9 @@ fn menubar_page() -> View {
                 DocsPage::Menubar,
                 $label,
                 menubar_examples::$name(),
-                include_str!("examples/menubar_examples.rs"),
+                include_str!("examples/menubar_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/menubar-tsx/menubar-",
+                    "../../../vendors/shadcn/menubar/menubar-",
                     $source,
                     ".tsx"
                 )),
@@ -2421,9 +2421,9 @@ fn message_page() -> View {
                 DocsPage::Message,
                 $label,
                 message_examples::$name(),
-                include_str!("examples/message_examples.rs"),
+                include_str!("examples/message_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/message-tsx/message-",
+                    "../../../vendors/shadcn/message/message-",
                     $source,
                     ".tsx"
                 )),
@@ -2470,9 +2470,9 @@ fn message_scroller_page() -> View {
                 DocsPage::MessageScroller,
                 $label,
                 message_scroller_examples::$name(),
-                include_str!("examples/message_scroller_examples.rs"),
+                include_str!("examples/message_scroller_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/message-scroller-tsx/message-scroller-",
+                    "../../../vendors/shadcn/message-scroller/message-scroller-",
                     $source,
                     ".tsx"
                 )),
@@ -2526,9 +2526,9 @@ fn native_select_page() -> View {
                 DocsPage::NativeSelect,
                 $label,
                 native_select_examples::$name(),
-                include_str!("examples/native_select_examples.rs"),
+                include_str!("examples/native_select_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/native-select-tsx/native-select-",
+                    "../../../vendors/shadcn/native-select/native-select-",
                     $source,
                     ".tsx"
                 )),
@@ -2571,8 +2571,8 @@ fn navigation_menu_page() -> View {
     .child(example(DocsPage::NavigationMenu,
         "Navigation Menu demo",
         navigation_menu_examples::demo(),
-        include_str!("examples/navigation_menu_examples.rs"),
-        include_str!("../../../references/navigation-menu-tsx/navigation-menu-demo.tsx"),
+        include_str!("examples/navigation_menu_examples/mod.rs"),
+        include_str!("../../../vendors/shadcn/navigation-menu/navigation-menu-demo.tsx"),
     ))
     .child(install::section(DocsPage::NavigationMenu))
     .child(heading("Usage"))
@@ -2594,8 +2594,8 @@ fn navigation_menu_page() -> View {
     .child(example(DocsPage::NavigationMenu,
         "RTL",
         navigation_menu_examples::rtl(),
-        include_str!("examples/navigation_menu_examples.rs"),
-        include_str!("../../../references/navigation-menu-tsx/navigation-menu-rtl.tsx"),
+        include_str!("examples/navigation_menu_examples/mod.rs"),
+        include_str!("../../../vendors/shadcn/navigation-menu/navigation-menu-rtl.tsx"),
     ))
     .child(heading("API Reference"))
     .child(api_row("NavigationMenu / NavigationMenuList", "Group top-level links and triggers under a named navigation landmark. Enable indicator to mark the open trigger."))
@@ -2610,9 +2610,9 @@ fn pagination_page() -> View {
                 DocsPage::Pagination,
                 $name,
                 pagination_examples::$function(),
-                include_str!("examples/pagination_examples.rs"),
+                include_str!("examples/pagination_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/pagination-tsx/pagination-",
+                    "../../../vendors/shadcn/pagination/pagination-",
                     $reference,
                     ".tsx"
                 )),
@@ -2656,9 +2656,9 @@ fn popover_page() -> View {
                 DocsPage::Popover,
                 $name,
                 popover_examples::$function(),
-                include_str!("examples/popover_examples.rs"),
+                include_str!("examples/popover_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/popover-tsx/popover-",
+                    "../../../vendors/shadcn/popover/popover-",
                     $reference,
                     ".tsx"
                 )),
@@ -2703,9 +2703,9 @@ fn progress_page() -> View {
                 DocsPage::Progress,
                 $name,
                 progress_examples::$function(),
-                include_str!("examples/progress_examples.rs"),
+                include_str!("examples/progress_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/progress-tsx/progress-",
+                    "../../../vendors/shadcn/progress/progress-",
                     $reference,
                     ".tsx"
                 )),
@@ -2742,9 +2742,9 @@ fn questionnaire_page() -> View {
                 DocsPage::Questionnaire,
                 $name,
                 questionnaire_examples::$function(),
-                include_str!("examples/questionnaire_examples.rs"),
+                include_str!("examples/questionnaire_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/questionnaire-tsx/questionnaire-",
+                    "../../../vendors/shadcn/questionnaire/questionnaire-",
                     $file,
                     ".tsx"
                 )),
@@ -2800,9 +2800,9 @@ fn radio_group_page() -> View {
                 DocsPage::RadioGroup,
                 $name,
                 radio_group_examples::$function(),
-                include_str!("examples/radio_group_examples.rs"),
+                include_str!("examples/radio_group_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/radio-group-tsx/radio-group-",
+                    "../../../vendors/shadcn/radio-group/radio-group-",
                     $file,
                     ".tsx"
                 )),
@@ -2847,9 +2847,9 @@ fn resizable_page() -> View {
                 DocsPage::Resizable,
                 $name,
                 resizable_examples::$function(),
-                include_str!("examples/resizable_examples.rs"),
+                include_str!("examples/resizable_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/resizable-tsx/resizable-",
+                    "../../../vendors/shadcn/resizable/resizable-",
                     $file,
                     ".tsx"
                 )),
@@ -2887,9 +2887,9 @@ fn scroll_area_page() -> View {
                 DocsPage::ScrollArea,
                 $name,
                 scroll_area_examples::$function(),
-                include_str!("examples/scroll_area_examples.rs"),
+                include_str!("examples/scroll_area_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/scroll-area-tsx/scroll-area-",
+                    "../../../vendors/shadcn/scroll-area/scroll-area-",
                     $file,
                     ".tsx"
                 )),
@@ -2925,9 +2925,9 @@ fn select_page() -> View {
                 DocsPage::Select,
                 $name,
                 select_examples::$function(),
-                include_str!("examples/select_examples.rs"),
+                include_str!("examples/select_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/select-tsx/select-",
+                    "../../../vendors/shadcn/select/select-",
                     $file,
                     ".tsx"
                 )),
@@ -2976,9 +2976,9 @@ fn separator_page() -> View {
                 DocsPage::Separator,
                 $name,
                 separator_examples::$function(),
-                include_str!("examples/separator_examples.rs"),
+                include_str!("examples/separator_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/separator-tsx/separator-",
+                    "../../../vendors/shadcn/separator/separator-",
                     $file,
                     ".tsx"
                 )),
@@ -3016,9 +3016,9 @@ fn sheet_page() -> View {
                 DocsPage::Sheet,
                 $title,
                 sheet_examples::$example(),
-                include_str!("examples/sheet_examples.rs"),
+                include_str!("examples/sheet_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/sheet-tsx/sheet-",
+                    "../../../vendors/shadcn/sheet/sheet-",
                     $source,
                     ".tsx"
                 )),
@@ -3062,9 +3062,9 @@ fn sidebar_page() -> View {
                 DocsPage::Sidebar,
                 $label,
                 sidebar_examples::$function(),
-                include_str!("examples/sidebar_examples.rs"),
+                include_str!("examples/sidebar_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/sidebar-tsx/sidebar-",
+                    "../../../vendors/shadcn/sidebar/sidebar-",
                     $file,
                     ".tsx"
                 )),
@@ -3108,9 +3108,9 @@ fn skeleton_page() -> View {
                 DocsPage::Skeleton,
                 $label,
                 skeleton_examples::$function(),
-                include_str!("examples/skeleton_examples.rs"),
+                include_str!("examples/skeleton_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/skeleton-tsx/skeleton-",
+                    "../../../vendors/shadcn/skeleton/skeleton-",
                     $file,
                     ".tsx"
                 )),
@@ -3154,9 +3154,9 @@ fn slider_page() -> View {
                 DocsPage::Slider,
                 $label,
                 slider_examples::$function(),
-                include_str!("examples/slider_examples.rs"),
+                include_str!("examples/slider_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/slider-tsx/slider-",
+                    "../../../vendors/shadcn/slider/slider-",
                     $file,
                     ".tsx"
                 )),
@@ -3199,9 +3199,9 @@ fn spinner_page() -> View {
                 DocsPage::Spinner,
                 $label,
                 spinner_examples::$function(),
-                include_str!("examples/spinner_examples.rs"),
+                include_str!("examples/spinner_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/spinner-tsx/spinner-",
+                    "../../../vendors/shadcn/spinner/spinner-",
                     $file,
                     ".tsx"
                 )),
@@ -3245,9 +3245,9 @@ fn switch_page() -> View {
                 DocsPage::Switch,
                 $label,
                 switch_examples::$function(),
-                include_str!("examples/switch_examples.rs"),
+                include_str!("examples/switch_examples/variants_rust.rs"),
                 include_str!(concat!(
-                    "../../../references/switch-tsx/switch-",
+                    "../../../vendors/shadcn/switch/switch-",
                     $file,
                     ".tsx"
                 )),
@@ -3261,10 +3261,10 @@ fn switch_page() -> View {
     )
     .child(example_with_rsx(
         "Switch composition",
-        composition::switch_rsx::example(),
-        composition::switch_rust::CODE,
+        switch_examples::composition_rsx::example(),
+        switch_examples::composition_rust::CODE,
         Some(tsx_examples::switch::EXAMPLE),
-        Some(composition::switch_rsx::CODE),
+        Some(switch_examples::composition_rsx::CODE),
     ))
     .child(install::section(DocsPage::Switch))
     .child(heading("Usage"))
@@ -3295,9 +3295,9 @@ fn table_page() -> View {
                 DocsPage::Table,
                 $label,
                 table_examples::$function(),
-                include_str!("examples/table_examples.rs"),
+                include_str!("examples/table_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/table-tsx/table-",
+                    "../../../vendors/shadcn/table/table-",
                     $file,
                     ".tsx"
                 )),
@@ -3342,8 +3342,8 @@ fn tabs_page() -> View {
                 DocsPage::Tabs,
                 $label,
                 tabs_examples::$function(),
-                include_str!("examples/tabs_examples.rs"),
-                include_str!(concat!("../../../references/tabs-tsx/tabs-", $file, ".tsx")),
+                include_str!("examples/tabs_examples/mod.rs"),
+                include_str!(concat!("../../../vendors/shadcn/tabs/tabs-", $file, ".tsx")),
             )
         };
     }
@@ -3385,7 +3385,7 @@ fn textarea_page() -> View {
             example_with_rsx(
                 $title,
                 textarea_examples::$function(),
-                DemoSource::compiled(include_str!("examples/textarea_examples.rs"), || {
+                DemoSource::compiled(include_str!("examples/textarea_examples/mod.rs"), || {
                     textarea_examples::$function().into_element()
                 }),
                 Some(tsx_examples::$tsx::EXAMPLE),
@@ -3426,9 +3426,9 @@ fn toast_page() -> View {
                 DocsPage::Toast,
                 $label,
                 toast_examples::$function(toaster),
-                include_str!("examples/toast_examples.rs"),
+                include_str!("examples/toast_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/toast-tsx/toast-",
+                    "../../../vendors/shadcn/toast/toast-",
                     $file,
                     ".tsx"
                 )),
@@ -3471,9 +3471,9 @@ fn toggle_page() -> View {
                 DocsPage::Toggle,
                 $label,
                 toggle_examples::$function(),
-                include_str!("examples/toggle_examples.rs"),
+                include_str!("examples/toggle_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/toggle-tsx/toggle-",
+                    "../../../vendors/shadcn/toggle/toggle-",
                     $file,
                     ".tsx"
                 )),
@@ -3516,9 +3516,9 @@ fn toggle_group_page() -> View {
                 DocsPage::ToggleGroup,
                 $label,
                 toggle_group_examples::$function(),
-                include_str!("examples/toggle_group_examples.rs"),
+                include_str!("examples/toggle_group_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/toggle-group-tsx/toggle-group-",
+                    "../../../vendors/shadcn/toggle-group/toggle-group-",
                     $file,
                     ".tsx"
                 )),
@@ -3570,9 +3570,9 @@ fn tooltip_page() -> View {
                 DocsPage::Tooltip,
                 $label,
                 tooltip_examples::$function(),
-                include_str!("examples/tooltip_examples.rs"),
+                include_str!("examples/tooltip_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/tooltip-tsx/tooltip-",
+                    "../../../vendors/shadcn/tooltip/tooltip-",
                     stringify!($function),
                     ".tsx"
                 )),
@@ -3614,14 +3614,14 @@ fn trace_page() -> View {
                 trace_examples::$function(),
                 include_str!($file),
                 include_str!(concat!(
-                    "../../../references/trace-tsx/trace-",
+                    "../../../vendors/shadcn/trace/trace-",
                     $name,
                     ".tsx"
                 )),
             )
         };
         ($function:ident, $name:literal, $label:literal) => {
-            demo!($function, $name, $label, "examples/trace_examples.rs")
+            demo!($function, $name, $label, "examples/trace_examples/mod.rs")
         };
     }
 
@@ -3682,9 +3682,9 @@ fn typography_page() -> View {
                 DocsPage::Typography,
                 $label,
                 typography_examples::$function(),
-                include_str!("examples/typography_examples.rs"),
+                include_str!("examples/typography_examples/mod.rs"),
                 include_str!(concat!(
-                    "../../../references/typography-tsx/typography-",
+                    "../../../vendors/shadcn/typography/typography-",
                     $name,
                     ".tsx"
                 )),
