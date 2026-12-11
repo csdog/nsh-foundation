@@ -10,6 +10,7 @@ use nsh_core::{
     Hsla,
     canvas::LineCap,
     element::{ClipboardWrite, LayoutDirection, input, set_clipboard_text},
+    platform::Os,
     url_scheme::HistoryBehavior,
 };
 use serde_json::json;
@@ -427,15 +428,33 @@ pub(super) fn page() -> View {
     let config = signal(initial);
     let initial_query = load_create_url(config);
     let last_query = stored(None::<String>);
+    let export = Dialog::new(signal(false));
+    let open_preset = Dialog::new(signal(false));
+    let menu = Dialog::new(signal(false));
     // Own URL updates at page scope so closing a picker or dialog cannot cancel them.
     effect(move || {
         let Some(initial) = initial_query.get() else {
             return;
         };
+        let touch_web = os() == Os::Web && !is_desktop();
+        if touch_web && (export.open.get() || open_preset.open.get() || menu.open.get()) {
+            return;
+        }
         let query = config.get().page_query();
-        let previous = last_query.replace(Some(query.clone())).unwrap_or(initial);
-        if query != previous {
+        let previous = last_query.get().unwrap_or(initial);
+        if query == previous {
+            return;
+        }
+        let update = move || {
+            last_query.replace(Some(query.clone()));
             sync_create_url(config, query);
+        };
+        if touch_web {
+            // Native Shell 0.9 gives touch popups a temporary history entry.
+            // Wait for their exit transitions and history pop before replacing the page URL.
+            set_timeout(std::time::Duration::from_millis(400), update);
+        } else {
+            update();
         }
     });
     effect(move || {
@@ -452,9 +471,6 @@ pub(super) fn page() -> View {
     let toaster = Toaster::new();
     let dashboard_state = create_dashboard::DashboardState::new();
     let showcase_state = create_showcase::ShowcaseState::new();
-    let export = Dialog::new(signal(false));
-    let open_preset = Dialog::new(signal(false));
-    let menu = Dialog::new(signal(false));
     let templates: Vec<_> = STARTERS.iter().map(|&(id, label, _)| (id, label)).collect();
 
     let compact = computed(create_is_compact);

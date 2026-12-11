@@ -73,7 +73,7 @@ async def choose(worker, field, name):
         return
     await worker.opened(picker)
     await worker.press(await worker.row(field, name))
-    await worker.close_menu()
+    await expect(worker.menu()).not_to_be_visible(timeout=4200)
     actual = await worker.selected(field, picker)
     assert actual == name, (field, name, actual)
 
@@ -215,9 +215,16 @@ class PageAudit:
                 // The full label survives truncation in the trigger's painted text.
                 const label = element.querySelector(':scope > [data-testid="select-value"]')
                     || element.querySelector(':scope > [aria-hidden="true"] > [aria-label]:nth-child(2)');
-                return description || label?.getAttribute("aria-label") || "";
+                return element.getAttribute("aria-valuetext") || description || label?.getAttribute("aria-label") || "";
             }
             """)
+            if not value:
+                snapshot = await picker.aria_snapshot()
+                value = snapshot.splitlines()[0].partition(": ")[2].strip().strip('"') if snapshot else ""
+            if not value:
+                lines = (await picker.inner_text()).strip().splitlines()
+                if lines:
+                    value = lines[1] if len(lines) > 1 else lines[0]
             return SUBTITLES.get(value, value)
         return (await picker.inner_text()).strip().replace("\n", " ")
 
