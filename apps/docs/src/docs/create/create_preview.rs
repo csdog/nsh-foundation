@@ -5,6 +5,7 @@ use nsh_core::{
 };
 
 use super::create_canvas::preview_is_compact;
+use super::create_icons::PreviewIconLibrary;
 
 pub(super) fn resizable_textarea(
     input: Input,
@@ -169,7 +170,7 @@ pub(super) fn contribution_history(
     button_radius: Points,
     scale: f32,
     fonts: (&str, &str),
-    icon_library: &str,
+    icon_library: PreviewIconLibrary,
     show_report: Signal<bool>,
 ) -> View {
     let (body, heading) = fonts;

@@ -18,6 +18,7 @@ use nsh_core::{
 mod finance;
 
 use super::PreviewCanvas;
+use super::create_icons::PreviewIconLibrary;
 use super::create_icons::{ADD, CAR, CARD, CART, CHART, CLOSE, COFFEE, EXPAND, MORE, TV, WALLET};
 use super::create_preview::{PreviewStyle, contribution_history, resizable_textarea};
 use finance::{Finance, FinanceState};
@@ -159,7 +160,7 @@ pub(super) struct DashboardStyle<'a> {
     pub body: &'a str,
     pub body_name: &'a str,
     pub heading: &'a str,
-    pub icon_library: &'static str,
+    pub icon_library: PreviewIconLibrary,
     pub direction: LayoutDirection,
     pub pointer: bool,
     pub menu: DashboardMenu,
