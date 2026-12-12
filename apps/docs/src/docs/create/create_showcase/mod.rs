@@ -24,6 +24,7 @@ use nsh_core::{
 
 mod cards;
 
+use super::create_icons::PreviewIconLibrary;
 use super::create_icons::{CHECK, EXPAND, GRID, SEARCH};
 use super::create_preset::{Field, Preset};
 use super::create_preview::PreviewStyle;
@@ -41,7 +42,7 @@ pub(super) struct ShowcaseStyle<'a> {
     pub body_name: &'a str,
     pub heading_name: &'a str,
     pub style_name: &'a str,
-    pub icon_library: &'static str,
+    pub icon_library: PreviewIconLibrary,
     pub direction: LayoutDirection,
     pub pointer: bool,
     pub menu: DashboardMenu,

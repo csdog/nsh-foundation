@@ -1,23 +1,35 @@
-use nsh_core::element::Svg;
+use nsh_core::element::{IntoReactive, Memo, Svg};
 use nsh_icon::{Icon, icon};
 use nsh_icon_lucide::Lucide;
 use nsh_icon_phosphor::Phosphor;
 use nsh_icon_remix::Remix;
 use nsh_icon_tabler::Tabler;
 
+use super::Choice;
+
+pub(super) type PreviewIconLibrary = Memo<Choice>;
+
 #[derive(Clone, Copy)]
 pub(super) struct PreviewIcon(pub &'static str, [Icon; 5]);
 
 impl PreviewIcon {
-    pub(super) fn render(self, library: &str) -> Svg {
+    pub(super) fn render(self, library: impl IntoReactive<Choice>) -> Svg {
+        icon(
+            library
+                .into_reactive()
+                .map(move |(key, _)| self.variant(key).src()),
+        )
+    }
+
+    fn variant(self, library: &str) -> Icon {
         let [lucide, tabler, phosphor, remix, hugeicons] = self.1;
-        icon(match library {
+        match library {
             "tabler" => tabler,
             "phosphor" => phosphor,
             "remixicon" => remix,
             "hugeicons" => hugeicons,
             _ => lucide,
-        })
+        }
     }
 }
 

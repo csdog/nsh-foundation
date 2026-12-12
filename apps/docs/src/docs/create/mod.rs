@@ -24,7 +24,7 @@ mod create_preview;
 mod create_showcase;
 
 use create_canvas::{CanvasCapture, PreviewCanvas};
-use create_icons::{SETTINGS, TRASH};
+use create_icons::{PreviewIconLibrary, SETTINGS, TRASH};
 use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
 use create_preview::{PreviewStyle, contribution_history};
 
@@ -747,6 +747,33 @@ pub(super) fn page() -> View {
                 ),
         );
 
+    let preview_icons = computed(move || {
+        if let Some((Field::IconLibrary, key)) = hovered_option.get()
+            && let Some(choice) = Field::IconLibrary
+                .options()
+                .iter()
+                .find(|choice| choice.0 == key)
+        {
+            return *choice;
+        }
+        config.get().preset.choice(Field::IconLibrary)
+    });
+    let preview_config = computed(move || {
+        let mut current = config.get();
+        // The icon source is a separate binding. Keep the structural preview
+        // stable when only the hovered or selected library changes.
+        current.preset.set(
+            Field::IconLibrary,
+            Preset::default().choice(Field::IconLibrary).0,
+        );
+        if let Some((field, choice)) = hovered_option.get()
+            && field != Field::IconLibrary
+        {
+            current.set_design_option(field, choice);
+        }
+        current
+    });
+
     let workshop = view()
         .test_id("create-preview-viewport")
         .relative()
@@ -768,12 +795,15 @@ pub(super) fn page() -> View {
                     }
                 },
                 move || {
-                    let mut config = config.get();
-                    if let Some((field, choice)) = hovered_option.get() {
-                        config.set_design_option(field, choice);
-                    }
+                    let config = preview_config.get();
                     provide_context(CanvasCapture(config.capture_canvas));
-                    preview(config, saved, dashboard_state, showcase_state)
+                    preview(
+                        config,
+                        preview_icons,
+                        saved,
+                        dashboard_state,
+                        showcase_state,
+                    )
                 },
             )
             .style_with(|style| style.w_full().h_full().min_h(px(0.0))),
@@ -1732,7 +1762,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                                 .font_family(preset.preview_font(matches!(field, Field::Heading))),
                         ),
                         Field::IconLibrary => {
-                            let library = preset.choice(field).0;
+                            let library = preset.choice(field);
                             view()
                                 .test_id("create-icon-library-swatch")
                                 .flex_row()
@@ -1740,7 +1770,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                                 .gap_1()
                                 .children(
                                     [SETTINGS, TRASH]
-                                        .map(|icon| icon.render(library).size(px(18.0))),
+                                        .map(|icon| icon.render(move || library).size(px(18.0))),
                                 )
                         }
                         Field::Radius | Field::MenuColor if !create_is_compact() => {
@@ -1778,6 +1808,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
 
 fn preview(
     config: Config,
+    icon_library: PreviewIconLibrary,
     saved: Signal<bool>,
     dashboard_state: create_dashboard::DashboardState,
     showcase_state: create_showcase::ShowcaseState,
@@ -1806,7 +1837,6 @@ fn preview(
     };
     let card_radius = shape(specimen.card_radius);
     let button_radius = shape(specimen.button_radius);
-    let icon_library = config.preset.choice(Field::IconLibrary);
     let direction = if config.direction == "rtl" {
         LayoutDirection::Rtl
     } else {
@@ -1863,7 +1893,7 @@ fn preview(
                 body: &body,
                 body_name: config.preset.choice(Field::Font).1,
                 heading: &heading_font,
-                icon_library: icon_library.0,
+                icon_library,
                 direction,
                 pointer: config.cursor == "pointer",
                 menu: menu_style,
@@ -1912,7 +1942,7 @@ fn preview(
                     heading_name
                 },
                 style_name: config.preset.choice(Field::Style).1,
-                icon_library: icon_library.0,
+                icon_library,
                 direction,
                 pointer: config.cursor == "pointer",
                 menu: menu_style,
@@ -1929,7 +1959,7 @@ fn preview(
             button_radius,
             scale,
             (&body, &heading_font),
-            icon_library.0,
+            icon_library,
             dashboard_state.contribution_open,
         )
     } else {
@@ -1974,7 +2004,7 @@ fn preview(
                     })
                     .text_color(menu_fg)
                     .child(
-                        text(icon_library.1)
+                        text(move || icon_library.get().1)
                             .font_family(body.clone())
                             .text_size(px(13.0 * scale)),
                     )
@@ -1989,7 +2019,7 @@ fn preview(
                             .text_color(color(palette.accent_foreground))
                             .child(
                                 SETTINGS
-                                    .render(icon_library.0)
+                                    .render(icon_library)
                                     .size(px(24.0))
                                     .test_id("create-preview-settings-icon"),
                             )
