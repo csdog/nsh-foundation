@@ -468,7 +468,7 @@ impl CodeBlockContent {
         let diff = self.diff;
         let highlighted = self.highlighted;
         let anchor = element_ref();
-        let syntax_ready = highlight::ready(language, self.viewport, anchor);
+        let (syntax_ready, check_layout) = highlight::ready(language, self.viewport, anchor);
         let color = computed({
             let source = source.clone();
             move || {
@@ -619,6 +619,10 @@ impl CodeBlockContent {
             .min_w(px(0.0))
             .when(floating, |view| view.pr(px(42.0)))
             .element_ref(&anchor)
+            .when(
+                cfg!(target_arch = "wasm32") && self.viewport.is_some(),
+                |v| v.on_layout(move |_: &Bounds<Points>| check_layout()),
+            )
             .label("Code")
             .child(content)
     }

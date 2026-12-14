@@ -80,7 +80,7 @@ async def check(browser, origin):
     await page.close()
 
 
-async def check_highlighting(browser, origin):
+async def check_highlighting(browser, origin, *, resize=False):
     page = await browser.new_page(viewport=PROFILES["phone"], is_mobile=True, has_touch=True)
     await page.goto(origin + "/")
     root = page.get_by_test_id(ROUTES["home"][1])
@@ -89,7 +89,11 @@ async def check_highlighting(browser, origin):
     grammar = """() => performance.getEntriesByType('resource')
         .some(r => r.name.includes('/nsh-syntaxes.'))"""
     assert not await page.evaluate(grammar)
-    await root.get_by_text("Usage", exact=True).first.scroll_into_view_if_needed()
+    if resize:
+        # Reveal Usage by changing the viewport alone. No scroll event is required.
+        await page.set_viewport_size({"width": PROFILES["phone"]["width"], "height": 2400})
+    else:
+        await root.get_by_text("Usage", exact=True).first.scroll_into_view_if_needed()
     await page.wait_for_function(grammar, timeout=10000)
     await page.wait_for_function("""() => [...document.querySelectorAll('[aria-label=Code] span')]
         .some(node => node.textContent === "use" && getComputedStyle(node).color === "rgb(167, 29, 93)")""",
@@ -143,6 +147,7 @@ async def main(args):
                 await check(browser, origin)
                 await check_fonts(browser, origin)
                 await check_highlighting(browser, origin)
+                await check_highlighting(browser, origin, resize=True)
                 if args.all_articles:
                     await check_articles(browser, origin)
         finally:

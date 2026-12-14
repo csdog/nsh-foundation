@@ -20,42 +20,55 @@ pub(super) fn ready(
     language: &str,
     viewport: Option<ElementRef>,
     anchor: ElementRef,
-) -> impl Fn() -> bool + Copy + use<> {
+) -> (impl Fn() -> bool + Copy + use<>, impl Fn() + Copy + use<>) {
     use nsh_core::prelude::*;
 
     let ready = signal(WEB_SYNTAXES.get().is_some_and(Option::is_some));
-    if !language.is_empty() && language != "ansi" && WEB_SYNTAXES.get().is_none() {
-        let loading = stored(false);
-        let check = move || {
-            if loading.get() {
-                return;
-            }
-            loading.replace(true);
-            spawn(async move {
+    let needed = !language.is_empty() && language != "ansi" && WEB_SYNTAXES.get().is_none();
+    let busy = stored(false);
+    let pending = stored(false);
+    let check = move || {
+        if !needed || ready.get_untracked() {
+            return;
+        }
+        if busy.replace(true) {
+            pending.replace(true);
+            return;
+        }
+        spawn(async move {
+            loop {
                 next_frame().await;
+                // Coalesce events up to this frame. A change during measurement
+                // needs another sample even if scrolling has since stopped.
+                pending.replace(false);
                 if viewport.is_some()
                     && let Some(bounds) = anchor.measure().await
                     && (bounds.page.y.0 > window().height.0 + 24.0
                         || bounds.page.y.0 + bounds.frame.size.height.0 < -80.0)
                 {
-                    loading.replace(false);
+                    if pending.get() {
+                        continue;
+                    }
+                    busy.replace(false);
                     return;
                 }
-                if WEB_SYNTAXES.get().is_none() {
-                    let bytes = nsh_core::runtime_data::load("syntaxes").await;
-                    WEB_SYNTAXES.get_or_init(|| {
-                        bytes.and_then(|bytes| syntect::dumps::from_uncompressed_data(&bytes).ok())
-                    });
-                }
-                ready.set(WEB_SYNTAXES.get().is_some_and(Option::is_some));
-            });
-        };
-        if let Some(viewport) = viewport {
-            nsh_core::element::watch_scroll(move || viewport.node(), move |_| check());
-        }
-        check();
+                break;
+            }
+            if WEB_SYNTAXES.get().is_none() {
+                let bytes = nsh_core::runtime_data::load("syntaxes").await;
+                WEB_SYNTAXES.get_or_init(|| {
+                    bytes.and_then(|bytes| syntect::dumps::from_uncompressed_data(&bytes).ok())
+                });
+            }
+            ready.set(WEB_SYNTAXES.get().is_some_and(Option::is_some));
+        });
+    };
+    if needed && let Some(viewport) = viewport {
+        // NSH reports viewport and content size changes here as well as offsets.
+        nsh_core::element::watch_scroll(move || viewport.node(), move |_| check());
     }
-    move || ready.get()
+    check();
+    (move || ready.get(), check)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -63,8 +76,8 @@ pub(super) fn ready(
     _: &str,
     _: Option<ElementRef>,
     _: ElementRef,
-) -> impl Fn() -> bool + Copy + use<> {
-    || true
+) -> (impl Fn() -> bool + Copy + use<>, impl Fn() + Copy + use<>) {
+    (|| true, || {})
 }
 
 // Keep the final newline so multiline grammars see the same input as in
