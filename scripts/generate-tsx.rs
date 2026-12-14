@@ -138,10 +138,24 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
     let index = site.join("index.html");
     let html = fs::read_to_string(&index)?;
     // Use the canonical Site asset URL without an authentication redirect.
-    let normalized = html.replace(
+    let mut normalized = html.replace(
         "/assets/@docs/nsh-shell-favicon.",
         "/assets/%40docs/nsh-shell-favicon.",
     );
+    // Typeset runs in a worker. Apply shadcn's macOS font smoothing in the host document.
+    if !normalized.contains("id=\"typeset-font-smoothing\"") {
+        normalized = normalized.replacen(
+            "</head>",
+            r#"<style id="typeset-font-smoothing">
+[data-testid="typeset-page"] {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+</style>
+</head>"#,
+            1,
+        );
+    }
     if html != normalized {
         fs::write(&index, &normalized)?;
         for suffix in ["gz", "br"] {

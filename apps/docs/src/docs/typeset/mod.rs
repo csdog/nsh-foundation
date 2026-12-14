@@ -250,10 +250,25 @@ impl Typography {
     }
 }
 
+// The shadcn site uses black on light surfaces and white in the export pane.
+// Keep these overrides local so the surrounding docs retain their own palette.
+fn preview_foreground() -> AdaptiveColor {
+    let palette = theme();
+    palette
+        .color("typeset-foreground")
+        .unwrap_or_else(|| AdaptiveColor::new(nsh_core::Hsla::black(), palette.foreground.dark))
+}
+
+fn export_foreground() -> AdaptiveColor {
+    theme()
+        .color("typeset-export-foreground")
+        .unwrap_or_else(|| AdaptiveColor::new(preview_foreground().light, nsh_core::Hsla::white()))
+}
+
 fn dark_panel(style: StyleRefinement) -> StyleRefinement {
     style
         .bg(control_background())
-        .text_color(rgb(0xf5f5f5))
+        .text_color(|| theme().foreground.dark)
         .rounded(px(18.0))
         .p(px(11.0))
 }
@@ -321,7 +336,11 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .child(text(label).text_xs().text_color(rgb(0xa1a1a1)))
+                .child(
+                    text(label)
+                        .text_xs()
+                        .text_color(|| theme().muted_foreground.dark),
+                )
                 .child(
                     text(move || {
                         if index == 1 {
@@ -332,7 +351,7 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
                     })
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(0xf5f5f5))
+                    .text_color(|| theme().foreground.dark)
                     .truncate(),
                 )
                 .accessibility_elements_hidden(true),
@@ -347,7 +366,7 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
                     mark.me(px(if mobile { 4.0 } else { -2.0 }))
                         .translate_y(px(-1.0))
                 })
-                .text_color(rgb(0xf5f5f5))
+                .text_color(|| theme().foreground.dark)
                 .accessibility_elements_hidden(true)
                 .child(marker),
         );
@@ -379,7 +398,7 @@ fn panel_button(
                 .h(px(height))
                 .bg(background)
                 .border_color(border)
-                .text_color(rgb(0xf5f5f5))
+                .text_color(|| theme().foreground.dark)
                 .rounded(px(10.0))
         })
         .on_press(action)
@@ -556,7 +575,7 @@ fn inline_with_prefix(
             "link" => text(content)
                 .font_weight(FontWeight::MEDIUM)
                 .underline()
-                .text_decoration_color(AdaptiveColor::new(rgb(0xb2b2b2), rgb(0x515151))),
+                .text_decoration_color(|| preview_foreground().opacity(0.3)),
             _ => text(content),
         };
         line = line.child(span);
@@ -1130,7 +1149,7 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
     code_surface(value, face, 14.0, line_height, [inset, inset], px(0.0))
         .h(px(lines * css_layout_points(line_height) + 2.0 * inset))
         .bg(AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x1b1b1b)))
-        .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
+        .text_color(export_foreground)
 }
 
 fn code_surface(
@@ -1283,7 +1302,7 @@ fn copy_export(label: &'static str, value: impl Fn() -> String + 'static) -> Vie
                 .pe(px(10.0))
                 .bg(AdaptiveColor::new(rgb(0xffffff), rgb(0x141414)))
                 .border_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x2e2e2e)))
-                .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
+                .text_color(export_foreground)
         })
         .on_press(move || {
             let value = value();
@@ -1298,13 +1317,27 @@ fn export_tab(label: &'static str, is_prompt: bool, prompt: Signal<bool>) -> Vie
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Small)
         .style_with(move |style| {
-            style.rounded(px(9.0)).h(px(26.0)).px(px(10.0)).bg(move || {
-                if prompt.get() == is_prompt {
-                    theme().card
-                } else {
-                    theme().muted
-                }
-            })
+            style
+                .rounded(px(9.0))
+                .h(px(26.0))
+                .px(px(10.0))
+                .bg(move || {
+                    if prompt.get() == is_prompt {
+                        theme().card
+                    } else {
+                        theme().muted
+                    }
+                })
+                .text_color(move || {
+                    if prompt.get() == is_prompt {
+                        preview_foreground()
+                    } else {
+                        AdaptiveColor::new(
+                            preview_foreground().light.opacity(0.6),
+                            theme().muted_foreground.dark,
+                        )
+                    }
+                })
         })
         .on_press(move || prompt.set(is_prompt))
         .accessibility_state(move || AccessibilityState {
@@ -1322,7 +1355,7 @@ fn export_step(label: &'static str) -> Text {
         .text_sm()
         .line_height(px(20.0))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
+        .text_color(export_foreground)
 }
 
 fn export_prose(before: &'static str, code: &'static str, after: &'static str) -> View {
@@ -1375,7 +1408,7 @@ fn export_body(
             text(selected_framework)
                 .min_w(px(0.0))
                 .text_sm()
-                .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xffffff)))
+                .text_color(export_foreground)
                 .truncate()
                 .accessibility_elements_hidden(true),
         )
@@ -1519,7 +1552,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                     cfg!(target_arch = "wasm32") && article_offset != 0.0,
                                     |article| article.translate_x(px(article_offset)),
                                 )
-                                .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+                                .text_color(preview_foreground)
                                 .child(chat.then(|| {
                                     view()
                                         .w(px(content_width * 0.65))
@@ -1540,10 +1573,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                             text(CHAT_QUESTION)
                                                 .font_family(UI_FONT)
                                                 .text_size(px(question_size))
-                                                .text_color(AdaptiveColor::new(
-                                                    rgb(0x000000),
-                                                    rgb(0xffffff),
-                                                ))
+                                                .text_color(export_foreground)
                                                 .line_height(px(question_size * 1.5)),
                                         )
                                 }))
@@ -1628,7 +1658,7 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
                 .w(px(if mobile { 42.0 } else { 122.0 }))
                 .h(px(36.0))
                 .bg(dock)
-                .text_color(rgb(0xa1a1a1))
+                .text_color(|| theme().muted_foreground.dark)
                 .rounded(px(14.0))
         })
         .icon_start(icon(OPEN_IN_NEW_TAB, false));
@@ -1682,9 +1712,9 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
                                 })
                                 .text_color(move || {
                                     if scene.get() == index {
-                                        rgb(0xfafafa)
+                                        theme().foreground.dark
                                     } else {
-                                        rgb(0xa1a1a1)
+                                        theme().muted_foreground.dark
                                     }
                                 })
                         })
