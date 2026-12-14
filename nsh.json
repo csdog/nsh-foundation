@@ -8,11 +8,13 @@
   "web": {
     "base": "/"
   },
-  "icon": {
-    "web": "apps/docs/assets/favicon.png"
-  },
+  "icon": "apps/docs/assets/favicon.png",
+  "singleInstance": true,
   "window": {
-    "title": "nsh-foundation · Components"
+    "title": "NSH Foundation",
+    "defaultSize": { "width": 1280, "height": 840 },
+    "minSize": { "width": 360, "height": 480 },
+    "restoreBounds": true
   },
   "appearance": "light"
 }

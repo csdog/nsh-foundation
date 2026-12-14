@@ -153,3 +153,54 @@ fn documentation_copy_button_sits_above_the_source_at_each_width() {
         assert!((code.right().0 - copy.right().0 - 16.0).abs() < 1.0);
     }
 }
+
+#[test]
+fn folded_code_is_local_and_copy_is_complete_on_each_native_profile() {
+    use nsh_testing::{StubNetwork, StubResponse};
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    for (os, width) in [
+        (Os::Linux, 1280.0),
+        (Os::Windows, 1280.0),
+        (Os::Android, 390.0),
+        (Os::Ios, 390.0),
+    ] {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<App>());
+        config.viewport = Size::new(px(width), px(900.0));
+        config.environment.os = os;
+        config.clock = Clock::manual(std::time::UNIX_EPOCH);
+        let network = Arc::new(StubNetwork::new::<StubResponse>([]));
+        config.network = Some(network.clone());
+        // start_at_page forces Os::Web. Navigate through the native gallery instead.
+        let mut app = Headless::start(config).unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:drawer-docs-scroll").unwrap();
+        app.press("role:button[Search components]").unwrap();
+        app.type_text(
+            "role:dialog[Command Palette] >> label:Search components",
+            "Code Block",
+        )
+        .unwrap();
+        let start = Instant::now();
+        app.press("role:option[Code Block]").unwrap();
+        app.wait_for("id:code-block-docs-scroll").unwrap();
+        let ready = start.elapsed();
+        let copy = "role:region[Show More] >> role:button[Copy]";
+        app.press(copy).unwrap();
+        let source = app.screen().clipboard().unwrap().to_owned();
+        assert!(!source.is_empty());
+        app.run_for(Duration::from_secs(2)).unwrap();
+        let expand = Instant::now();
+        app.press("role:region[Show More] >> role:button[Show more]")
+            .unwrap();
+        app.wait_for("role:region[Show More] >> role:button[Show less]")
+            .unwrap();
+        let expanded = expand.elapsed();
+        app.press(copy).unwrap();
+        assert_eq!(app.screen().clipboard().as_deref(), Some(source.as_str()));
+        let requests = network.requests().len();
+        eprintln!("{os:?} ready={ready:?} expand={expanded:?} engine_http={requests}");
+        assert_eq!(requests, 0);
+    }
+}

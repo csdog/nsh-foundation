@@ -21,6 +21,21 @@ impl DemoSource {
     }
 }
 
+// Stable const evaluation does not support string patterns in a match.
+pub(crate) const fn same_label(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a.as_bytes()[i] != b.as_bytes()[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// Declares a standalone example file with an `example()` entry point.
 macro_rules! documented_example {
     ($name:ident, $path:literal) => {

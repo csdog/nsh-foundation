@@ -2,6 +2,14 @@ use std::{env, fs, io, path::PathBuf};
 
 fn main() -> io::Result<()> {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    // Generate identifiers once from the same table that drives the sidebar.
+    println!("cargo:rerun-if-changed=src/docs_routes.in");
+    macro_rules! docs_routes {
+        ($($name:ident = $path:literal;)* $((DocsPage::$page:ident, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
+            concat!("web_articles! {", $("WebArticle", stringify!($page), " => ", stringify!($article), ", ", stringify!($scroll), ";",)* "}")
+        };
+    }
+    fs::write(out.join("articles.rs"), include!("src/docs_routes.in"))?;
     let examples = PathBuf::from("src/examples");
     for (name, source, dependency, module) in [
         (
