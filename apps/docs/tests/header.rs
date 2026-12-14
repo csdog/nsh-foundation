@@ -34,6 +34,35 @@ fn desktop_search_shortcut_navigates_to_components() {
 }
 
 #[test]
+fn create_follows_typeset_in_the_header_and_mobile_menu() {
+    for width in [320.0, 939.0, 940.0, 1100.0, 1280.0] {
+        let mut app = docs(width);
+        let container = if width < 940.0 {
+            app.press("id:docs-menu-trigger").unwrap();
+            "role:dialog[Menu]"
+        } else {
+            "id:docs-header"
+        };
+        let button = |name| format!("{container} >> role:button[{name}]");
+        let bounds = |name| app.screen().layout(&button(name)).unwrap().unwrap().bounds;
+        let typeset = bounds("Typeset");
+        let create = bounds("Create");
+        if width < 940.0 {
+            assert!(typeset.bottom() <= create.origin.y);
+        } else {
+            assert!(typeset.right() <= create.origin.x);
+            assert!(
+                create.right() <= bounds("Search components").origin.x,
+                "overlap at {width}"
+            );
+        }
+        app.press(&button("Create")).unwrap();
+        app.wait_for("id:create-scroll").unwrap();
+        assert_eq!(app.browser().url(), Some("https://foundation.test/create"));
+    }
+}
+
+#[test]
 fn narrow_header_keeps_search_and_external_actions_available() {
     let mut app = docs(320.0);
     app.press("role:link[GitHub]").unwrap();
