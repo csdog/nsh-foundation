@@ -91,9 +91,9 @@ macro_rules! gallery_variants {
             }
         )*
 
-        pub(crate) fn source(page: DocsPage, title: &str) -> Option<VariantSource> {
-            match (page, title) {
-                $((DocsPage::$page, $title) => Some($id::SOURCE),)*
+        pub(crate) const fn source(page: DocsPage, title: &str) -> Option<VariantSource> {
+            match page {
+                $(DocsPage::$page if crate::demo_source::same_label(title, $title) => Some($id::SOURCE),)*
                 _ => None,
             }
         }

@@ -435,7 +435,7 @@ fn sync_create_url(config: Signal<Config>, page_query: String) {
     });
 }
 
-pub(super) fn page() -> View {
+pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
     let initial = Config {
         appearance: if dark() { "dark" } else { "light" },
         ..Config::default()
@@ -773,6 +773,23 @@ pub(super) fn page() -> View {
         }
         current
     });
+
+    if let Some(web) = web {
+        let fonts = computed(move || {
+            let preset = preview_config.get().preset;
+            (
+                preset.choice(Field::Font).0,
+                preset.choice(Field::Heading).0,
+            )
+        });
+        effect(move || {
+            let (body, heading) = fonts.get();
+            web.emit(DesignerEvent::LoadFont(body.into()));
+            if heading != "inherit" && heading != body {
+                web.emit(DesignerEvent::LoadFont(heading.into()));
+            }
+        });
+    }
 
     let workshop = view()
         .test_id("create-preview-viewport")

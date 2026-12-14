@@ -72,6 +72,19 @@ Open `/blocks` for Relay, the responsive chat block. Create and switch conversat
 
 If the CLI reports a stale generated package name after a crate rename, move aside `.nsh/rust` and run the package command again. Native Shell regenerates that directory.
 
+### App icon and desktop tray
+
+The gallery uses [the 1024 px PNG](apps/docs/assets/favicon.png) for all
+package targets. Linux and Windows also ship a [32 px tray icon](apps/docs/assets/tray.png)
+taken from the Web package's `icons/32.*.png`. Refresh it when replacing the app icon.
+
+On Windows and Linux, clicking the tray icon or launching a second instance
+brings the existing window forward. The tray menu opens Components or Create
+and can quit the app. Closing the last window still exits. Linux needs a
+panel with StatusNotifierItem support. The gallery restores its window bounds
+on launch. These settings belong to the gallery and leave library consumers
+and generated starter projects unchanged.
+
 ## Git hooks
 
 Install the repository hooks once per checkout with `git config core.hooksPath .husky`.

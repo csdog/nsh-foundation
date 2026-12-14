@@ -42,10 +42,10 @@ macro_rules! gallery_examples {
             $(registry.register::<bindings::$component>();)*
         }
 
-        pub(crate) fn source(label: &str) -> Option<ExampleSource> {
+        pub(crate) const fn source(label: &str) -> Option<ExampleSource> {
             match label {
                 $(
-                    $label => Some(ExampleSource {
+                    name if crate::demo_source::same_label(name, $label) => Some(ExampleSource {
                         render_rust: || $factory().into_element(),
                         rsx: $factory::CODE,
                         tsx: TsxExample::gallery(stringify!($component), gallery_tsx!($component)),

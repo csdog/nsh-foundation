@@ -365,6 +365,7 @@ impl CodeBlockLine {
 pub struct CodeBlockContent {
     source: Reactive<SharedString>,
     language: &'static str,
+    viewport: Option<ElementRef>,
     variants: Vec<CodeLineVariant>,
     highlighted: &'static [usize],
     diff: bool,
@@ -381,6 +382,7 @@ impl CodeBlockContent {
         Self {
             source: source.into_reactive(),
             language: "",
+            viewport: None,
             variants: Vec::new(),
             highlighted: &[],
             diff: false,
@@ -403,6 +405,12 @@ impl CodeBlockContent {
         let mut content = Self::new(source);
         content.variants = lines.into_iter().map(|line| line.variant).collect();
         content
+    }
+
+    /// Defer the web grammar download until this block approaches the viewport.
+    pub fn highlight_in(mut self, viewport: ElementRef) -> Self {
+        self.viewport = Some(viewport);
+        self
     }
 
     pub fn language(mut self, language: &'static str) -> Self {
@@ -453,13 +461,14 @@ impl CodeBlockContent {
         let source = self.source;
         let language = self.language;
         let wrap = computed(move || self.wrap.get());
-        let limit = self.limit;
+        let limit = computed(move || self.limit.get());
         let variants = self.variants;
         let numbered = self.numbered;
         let first = self.first;
         let diff = self.diff;
         let highlighted = self.highlighted;
-        let syntax_ready = highlight::ready(language);
+        let anchor = element_ref();
+        let (syntax_ready, check_layout) = highlight::ready(language, self.viewport, anchor);
         let color = computed({
             let source = source.clone();
             move || {
@@ -467,8 +476,9 @@ impl CodeBlockContent {
                     return Vec::new();
                 }
                 let source_text = source.get();
+                let source_text = highlight::prefix(&source_text, limit.get());
                 if language == "ansi" {
-                    return highlight::ansi(&source_text);
+                    return highlight::ansi(source_text);
                 }
                 let syntax_source = diff.then(|| {
                     source_text
@@ -478,7 +488,7 @@ impl CodeBlockContent {
                         .join("\n")
                 });
                 highlight::syntax(
-                    syntax_source.as_deref().unwrap_or(&source_text),
+                    syntax_source.as_deref().unwrap_or(source_text),
                     language,
                     dark(),
                 )
@@ -487,8 +497,7 @@ impl CodeBlockContent {
         let render = move || {
             let source_text = source.get();
             let raw = source_text.split('\n');
-            let lines = raw.clone().count();
-            let count = limit.get().unwrap_or(lines).min(lines);
+            let count = raw.clone().take(limit.get().unwrap_or(usize::MAX)).count();
             let wraps = wrap.get();
             let gutter =
                 font * 0.62 * (first.saturating_add(count as u32).to_string().len().max(3) as f32);
@@ -609,6 +618,11 @@ impl CodeBlockContent {
             .w_full()
             .min_w(px(0.0))
             .when(floating, |view| view.pr(px(42.0)))
+            .element_ref(&anchor)
+            .when(
+                cfg!(target_arch = "wasm32") && self.viewport.is_some(),
+                |v| v.on_layout(move |_: &Bounds<Points>| check_layout()),
+            )
             .label("Code")
             .child(content)
     }

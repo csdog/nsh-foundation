@@ -11,4 +11,19 @@ if [ "$#" -eq 0 ]; then
     cp apps/docs/assets/create-icons/LICENSES.txt dist/nsh-foundation/create-icon-licenses.txt
     exec python3 scripts/generate-registry.py dist/nsh-foundation
 fi
+# nsh package builds native binaries with the generated Cargo runner
+# profile. Leave dev, test and the separate Web profile untouched.
+if [[ $1 == package ]]; then
+    target=
+    previous=
+    for arg in "$@"; do
+        if [[ $previous == --target ]]; then target=$arg; fi
+        if [[ $arg == --target=* ]]; then target=${arg#--target=}; fi
+        previous=$arg
+    done
+    case "$target" in
+        android|ios|ios-simulator) export CARGO_PROFILE_RUNNER_OPT_LEVEL=${CARGO_PROFILE_RUNNER_OPT_LEVEL:-s} ;;
+        linux|windows) export CARGO_PROFILE_RUNNER_OPT_LEVEL=${CARGO_PROFILE_RUNNER_OPT_LEVEL:-3} ;;
+    esac
+fi
 exec nsh "$@"

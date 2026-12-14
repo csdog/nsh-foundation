@@ -1,3 +1,4 @@
+use nsh_core::prelude::ElementRef;
 use std::sync::OnceLock;
 
 use syntect::{
@@ -15,28 +16,81 @@ pub(super) struct Token {
 static WEB_SYNTAXES: OnceLock<Option<SyntaxSet>> = OnceLock::new();
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn ready(language: &str) -> impl Fn() -> bool + Copy + use<> {
+pub(super) fn ready(
+    language: &str,
+    viewport: Option<ElementRef>,
+    anchor: ElementRef,
+) -> (impl Fn() -> bool + Copy + use<>, impl Fn() + Copy + use<>) {
     use nsh_core::prelude::*;
 
     let ready = signal(WEB_SYNTAXES.get().is_some_and(Option::is_some));
-    if !language.is_empty() && language != "ansi" && WEB_SYNTAXES.get().is_none() {
+    let needed = !language.is_empty() && language != "ansi" && WEB_SYNTAXES.get().is_none();
+    let busy = stored(false);
+    let pending = stored(false);
+    let check = move || {
+        if !needed || ready.get_untracked() {
+            return;
+        }
+        if busy.replace(true) {
+            pending.replace(true);
+            return;
+        }
         spawn(async move {
-            // Paint the plain listing first, then use the grammar file
-            // shipped by Native Shell for all syntax highlighting.
-            next_frame().await;
-            let bytes = nsh_core::runtime_data::load("syntaxes").await;
-            let loaded = WEB_SYNTAXES.get_or_init(|| {
-                bytes.and_then(|bytes| syntect::dumps::from_uncompressed_data(&bytes).ok())
-            });
-            ready.set(loaded.is_some());
+            loop {
+                next_frame().await;
+                // Coalesce events up to this frame. A change during measurement
+                // needs another sample even if scrolling has since stopped.
+                pending.replace(false);
+                if viewport.is_some()
+                    && let Some(bounds) = anchor.measure().await
+                    && (bounds.page.y.0 > window().height.0 + 24.0
+                        || bounds.page.y.0 + bounds.frame.size.height.0 < -80.0)
+                {
+                    if pending.get() {
+                        continue;
+                    }
+                    busy.replace(false);
+                    return;
+                }
+                break;
+            }
+            if WEB_SYNTAXES.get().is_none() {
+                let bytes = nsh_core::runtime_data::load("syntaxes").await;
+                WEB_SYNTAXES.get_or_init(|| {
+                    bytes.and_then(|bytes| syntect::dumps::from_uncompressed_data(&bytes).ok())
+                });
+            }
+            ready.set(WEB_SYNTAXES.get().is_some_and(Option::is_some));
         });
+    };
+    if needed && let Some(viewport) = viewport {
+        // NSH reports viewport and content size changes here as well as offsets.
+        nsh_core::element::watch_scroll(move || viewport.node(), move |_| check());
     }
-    move || ready.get()
+    check();
+    (move || ready.get(), check)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn ready(_: &str) -> impl Fn() -> bool + Copy + use<> {
-    || true
+pub(super) fn ready(
+    _: &str,
+    _: Option<ElementRef>,
+    _: ElementRef,
+) -> (impl Fn() -> bool + Copy + use<>, impl Fn() + Copy + use<>) {
+    (|| true, || {})
+}
+
+// Keep the final newline so multiline grammars see the same input as in
+// the expanded block. Copy and export still use the complete source.
+pub(super) fn prefix(source: &str, limit: Option<usize>) -> &str {
+    match limit {
+        None => source,
+        Some(0) => "",
+        Some(n) => source
+            .match_indices('\n')
+            .nth(n - 1)
+            .map_or(source, |(i, _)| &source[..=i]),
+    }
 }
 
 pub(super) fn syntax(source: &str, language: &str, dark: bool) -> Vec<Vec<Token>> {
@@ -62,21 +116,26 @@ pub(super) fn syntax(source: &str, language: &str, dark: bool) -> Vec<Vec<Token>
     let mut parser = HighlightLines::new(grammar, &themes.themes[theme_name]);
     LinesWithEndings::from(source)
         .map(|line| {
-            parser
-                .highlight_line(line, grammars)
-                .ok()
-                .into_iter()
-                .flatten()
-                .filter_map(|(style, text)| {
-                    let text = text.trim_end_matches(['\r', '\n']);
-                    let c = style.foreground;
-                    (!text.is_empty()).then(|| Token {
+            let mut tokens: Vec<Token> = Vec::new();
+            for (style, text) in parser.highlight_line(line, grammars).unwrap_or_default() {
+                let text = text.trim_end_matches(['\r', '\n']);
+                if text.is_empty() {
+                    continue;
+                }
+                let c = style.foreground;
+                let rgba = Some(u32::from_be_bytes([c.r, c.g, c.b, c.a]));
+                // Each run becomes a text node. Only foreground is rendered.
+                if let Some(last) = tokens.last_mut().filter(|last| last.rgba == rgba) {
+                    last.text.push_str(text);
+                } else {
+                    tokens.push(Token {
                         text: text.to_owned(),
-                        rgba: Some(u32::from_be_bytes([c.r, c.g, c.b, c.a])),
+                        rgba,
                         dim: false,
-                    })
-                })
-                .collect()
+                    });
+                }
+            }
+            tokens
         })
         .collect()
 }
@@ -138,4 +197,35 @@ pub fn strip_ansi(source: &str) -> String {
         .map(|line| line.into_iter().map(|token| token.text).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+
+    #[test]
+    fn folded_source_keeps_line_endings() {
+        let source = "α\r\nβ\nγ";
+        assert_eq!(prefix(source, Some(0)), "");
+        assert_eq!(prefix(source, Some(1)), "α\r\n");
+        assert_eq!(prefix(source, Some(2)), "α\r\nβ\n");
+        assert_eq!(prefix(source, Some(5)), source);
+        assert_eq!(prefix(source, None), source);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn syntax_runs_preserve_visible_text() {
+        let source = "fn main() { let value = 42; }";
+        for dark in [true, false] {
+            let lines = syntax(source, "rust", dark);
+            let row = &lines[0];
+            assert_eq!(
+                row.iter().map(|t| t.text.as_str()).collect::<String>(),
+                source
+            );
+            assert!(row.len() > 1);
+            assert!(row.windows(2).all(|pair| pair[0].rgba != pair[1].rgba));
+        }
+    }
 }

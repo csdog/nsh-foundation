@@ -402,6 +402,10 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             clip = {"x": bounds["x"], "y": top, "width": bounds["width"], "height": bottom - top}
     if case.state != "button-held":
         await page.mouse.move(0, 0)
+    if case.name == "create":
+        # fonts.ready may resolve before a lazy preview face has been registered.
+        await page.wait_for_function("""() => [...document.fonts].some(
+            font => font.family === 'Foundation Preview 01' && font.status === 'loaded')""")
     await page.evaluate("""async () => {
         await document.fonts.ready;
         const images = [...document.images].filter(image => image.getBoundingClientRect().top < innerHeight);

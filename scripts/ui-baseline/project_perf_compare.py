@@ -2,7 +2,18 @@
 
 import argparse
 import json
+import statistics
 from pathlib import Path
+
+
+def route_metrics(case):
+    # Compute the sum per navigation before taking the median. A page may
+    # request a shared side module as well as its own route module.
+    totals = [
+        sum(module["encoded_body_bytes"] for module in trial["client"]["page"]["wasm"])
+        for trial in case["trials"]
+    ]
+    return {**case["summary"], "loaded_wasm_bytes": statistics.median(totals)}
 
 
 def compare(before, after):
@@ -29,13 +40,14 @@ def compare(before, after):
         lines.append(f"| Main Wasm ({encoding}) | {a['wasm_bytes'][encoding]:,} B | {b['wasm_bytes'][encoding]:,} B |")
     lines.extend([
         "",
-        "| Profile | Route | Activity | First view ms | Client MB | Fonts MB |"
+        "| Profile | Route | Activity | First view ms | Client MB | Loaded Wasm MB | Fonts MB |"
         " V8 heap MB | Wasm linear MB | FPS | p95 frame ms |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ])
     metrics = (
         ("ready_ms", 1, 0),
         ("encoded_body_bytes", 1_000_000, 2),
+        ("loaded_wasm_bytes", 1_000_000, 2),
         ("font_bytes", 1_000_000, 2),
         ("v8_used_bytes", 1_000_000, 2),
         ("wasm_linear_bytes", 1_000_000, 2),
@@ -49,7 +61,7 @@ def compare(before, after):
             current = after["profiles"][profile][case]
             if len(previous["trials"]) != len(current["trials"]):
                 raise ValueError(f"Benchmark runs use different trial counts for {profile}/{case}")
-            a, b = previous["summary"], current["summary"]
+            a, b = route_metrics(previous), route_metrics(current)
             if a["activity"] != b["activity"]:
                 raise ValueError(f"Benchmark runs use different activities for {profile}/{case}")
             values = [f"{a[key] / scale:.{places}f} → {b[key] / scale:.{places}f}"
