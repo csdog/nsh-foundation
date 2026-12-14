@@ -3902,6 +3902,7 @@ fn docs_header(
                         .child(button("Typeset", Variant::Ghost, move || {
                             navigate(DocsPage::Typeset)
                         }))
+                        .child(button("Create", Variant::Ghost, open_create))
                 })),
         )
         .child(
@@ -3912,7 +3913,7 @@ fn docs_header(
                 .gap_1()
                 .child(when(desktop_navigation, move || dynamic(desktop_sections)))
                 .child(dynamic(move || {
-                    if desktop_navigation() {
+                    if window().width.0 >= 1100.0 {
                         Button::new("Search components…")
                             .accessibility_label("Search components")
                             .variant(ButtonVariant::Outline)
@@ -4120,6 +4121,7 @@ fn mobile_navigation(
                         [
                             ("Charts", DocsPage::Charts(charts::Category::Area)),
                             ("Typeset", DocsPage::Typeset),
+                            ("Create", DocsPage::Create),
                         ]
                         .into_iter()
                         .map(move |(label, target)| {
