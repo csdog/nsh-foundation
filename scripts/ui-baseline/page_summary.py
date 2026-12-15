@@ -79,6 +79,15 @@ def summarize(root):
         error = mean(c["meanRgb"] if "meanRgb" in c else c["meanRgbDifference"] for c in cases)
         lines.append(f"| {name} | {exact} / {len(cases)} | {mismatch} | {error:.4f} |")
         complete &= exact == len(cases)
+        if name == "Blocks gallery":
+            blocks = json.loads((root / "blocks/report.json").read_bytes())
+            for listing, result in blocks.get("supplementalSignup", {}).items():
+                original = blocks["captures"][listing]
+                diagnostics.append(
+                    f"Blocks {listing} — original mean RGB error {original['meanRgb']:.4f}, "
+                    f"supplemental with {len(result['sources'])} standalone previews "
+                    f"{result['meanRgb']:.4f} (diagnostic only)."
+                )
         if name == "Charts pages":
             cards = [card for case in cases for card in case.get("cards", {}).values()]
             if cards:

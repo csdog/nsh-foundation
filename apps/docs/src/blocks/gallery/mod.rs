@@ -676,7 +676,7 @@ fn hero(
                 .font_family(GEIST)
                 .text_color(AdaptiveColor::rgb(0x000000, 0xfafafa))
                 .text_center()
-                .style_when(narrow, |style| style.translate_y(px(-1.0)))
+                .translate_y(px(-1.0))
                 .text_size(move || px(if compact_copy() { 16.0 } else { 18.0 }))
                 .line_height(move || px(if compact_copy() { 24.0 } else { 28.0 })),
         )
@@ -730,7 +730,10 @@ fn category_bar(
     categories: ElementRef,
 ) -> View {
     let mut options = view().flex_row();
+    // Web rounds each measured text box up. Give back the fraction after
+    // each label so the following categories keep their natural positions.
     for item in Category::ALL {
+        let rounding = signal(0.0);
         options = options.child(
             empty_button()
                 .variant(ButtonVariant::Ghost)
@@ -738,6 +741,17 @@ fn category_bar(
                 .accessibility_label(item.label())
                 .child(
                     text(item.label())
+                        .on_text_layout(move |geometry| {
+                            if cfg!(target_arch = "wasm32")
+                                && let Some(line) = geometry.lines().first()
+                            {
+                                let width = line.width.0;
+                                let excess = width.ceil() - width;
+                                if rounding.get_untracked() != excess {
+                                    rounding.set(excess);
+                                }
+                            }
+                        })
                         .font_family(GEIST)
                         .text_size(px(16.0))
                         .font_weight(FontWeight::MEDIUM)
@@ -749,7 +763,13 @@ fn category_bar(
                             }
                         }),
                 )
-                .style_with(|style| style.h(px(28.0)).px(px(16.0)).border(px(0.0)))
+                .style_with(move |style| {
+                    style
+                        .h(px(28.0))
+                        .px(px(16.0))
+                        .border(px(0.0))
+                        .mr(move || px(-rounding.get()))
+                })
                 .on_press(move || select(item))
                 .accessibility_state(move || AccessibilityState {
                     current: (category() == item).then_some(AccessibilityCurrent::Page),
@@ -782,7 +802,7 @@ fn category_bar(
                 .flex_1()
                 .min_w(px(0.0))
                 .h(px(28.0))
-                .style_when(thumbnail_gallery, |style| style.translate_y(px(-2.0)))
+                .style_when(thumbnail_gallery, |style| style.translate_y(px(-3.0)))
                 .child(options),
         )
         .child(when(
@@ -913,6 +933,22 @@ fn open_in_v0(address: &'static str) -> View {
         .href(address)
 }
 
+// The mobile gallery clamps a wrapped line, so the ellipsis follows the
+// last complete word. Keep native truncation as a fallback for long words.
+fn mobile_caption(description: &str, width: f32) -> String {
+    const FONT: &str = r#"500 14px "Foundation Preview 11""#;
+    let full = format!("{description}.");
+    if width > 0.0 && measure_text(FONT, &full).0 > width {
+        for (end, _) in description.rmatch_indices(' ') {
+            let candidate = format!("{}…", &description[..end]);
+            if measure_text(FONT, &candidate).0.round() <= width {
+                return candidate;
+            }
+        }
+    }
+    full
+}
+
 fn example_card(block: Block) -> View {
     let show_code = signal(false);
     let selected_file = signal(0);
@@ -930,6 +966,7 @@ fn example_card(block: Block) -> View {
         .test_id(block.id)
         .gap_2()
         .child(when(thumbnail_gallery, move || {
+            let caption_width = signal(0.0);
             view()
                 .gap_2()
                 .child(
@@ -940,7 +977,12 @@ fn example_card(block: Block) -> View {
                         .items_center()
                         .gap(px(8.0))
                         .child(
-                            text(format!("{}.", block.description))
+                            text(move || mobile_caption(block.description, caption_width.get()))
+                                .on_layout(move |bounds: &Bounds<Points>| {
+                                    if caption_width.get_untracked() != bounds.size.width.0 {
+                                        caption_width.set(bounds.size.width.0);
+                                    }
+                                })
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .font_family(GEIST)

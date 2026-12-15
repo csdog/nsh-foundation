@@ -10,11 +10,11 @@ import re
 from statistics import mean
 from urllib.parse import urlencode
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageStat
 from playwright.async_api import async_playwright, expect
 
 from create_options import serve
-from page_pixels import same_pixels
+from page_pixels import reference_rgb, same_pixels
 
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
@@ -222,21 +222,25 @@ def save(image, args, record):
     if image.mode != "RGB":
         raise ValueError("Blocks captures must be opaque RGB")
     name = record["file"]
-    baseline = contained(args.reference, name)
-    if sha256(baseline.read_bytes()).hexdigest() != record["sha256"]:
-        raise ValueError(f"Blocks baseline hash mismatch: {name}")
-    with Image.open(baseline) as png:
-        expected = png.convert("RGB")
-    if expected.size != (record["width"], record["height"]):
-        raise ValueError(f"Blocks baseline dimensions mismatch: {name}")
+    expected = read_reference(args.reference, record)
+    target = contained(args.output, name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    image.save(target)
+    return {**compare(image, expected), "upstreamMissingImages": record.get("upstreamMissingImages", [])}
+
+
+def read_reference(root, record):
+    return reference_rgb(contained(root, record["file"]), {
+        "sha256": record["sha256"], "pixels": [record["width"], record["height"]]
+    })
+
+
+def compare(image, expected):
     overlap = (min(image.width, expected.width), min(image.height, expected.height))
     box = (0, 0, *overlap)
     actual = image.crop(box)
     difference = ImageChops.difference(actual, expected.crop(box))
     compared_pixels = overlap[0] * overlap[1]
-    target = contained(args.output, name)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    image.save(target)
     return {
         "actual": image.size,
         "samePixels": same_pixels(image, expected),
@@ -245,8 +249,82 @@ def save(image, args, record):
         "comparedPixels": compared_pixels,
         "referenceCoverage": round(compared_pixels / (expected.width * expected.height), 6),
         "meanRgb": round(mean(ImageStat.Stat(difference).mean), 4),
-        "upstreamMissingImages": record.get("upstreamMissingImages", []),
     }
+
+
+def signup_frames(page):
+    """Locate the paired border rows in the upstream 390px phone listing."""
+    if page.width != PROFILES["phone"][0]:
+        raise ValueError("Unexpected Signup phone width")
+    # 24px gallery gutters and a 1px border. Exclude rounded corners
+    # when locating the horizontal rules. Dark borders vary over the page.
+    rows = []
+    for y in range(page.height):
+        low, high = page.crop((40, y, page.width - 40, y + 1)).getextrema()[0]
+        if high - low <= 2 and abs(page.getpixel((0, y))[0] - low) >= 16:
+            rows.append(y)
+    if len(rows) != 10:
+        raise ValueError("Cannot identify five Signup thumbnail frames")
+    boxes = []
+    for top, bottom in zip(rows[::2], rows[1::2]):
+        box = (25, top + 1, page.width - 25, bottom)
+        if abs(bottom - top - 1 - (page.width - 50) * 5 / 8) > 1:
+            raise ValueError("Unexpected Signup thumbnail aspect ratio")
+        boxes.append(box)
+    return boxes
+
+
+def signup_reference(page, sources):
+    """Build a supplemental reference exclusively from upstream pixels."""
+    boxes = signup_frames(page)
+    derived = page.copy()
+    for box, source in zip(boxes, sources, strict=True):
+        size = (box[2] - box[0], box[3] - box[1])
+        # Match the gallery's 1440x900 object-cover and rounded-xl border.
+        cover = ImageOps.fit(source, (1440, 900), method=Image.Resampling.LANCZOS)
+        mask = Image.new("L", size)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), 11, fill=255)
+        derived.paste(cover.resize(size, Image.Resampling.LANCZOS), box, mask)
+    return derived, boxes
+
+
+def signup_diagnostics(args, records):
+    results = {}
+    for shade in ("light", "dark"):
+        name = f"gallery/signup/phone-{shade}.png"
+        listing = records[name]
+        failures = listing.get("upstreamMissingImages", [])
+        if not failures:
+            continue
+        slugs = [f"signup-{index:02d}" for index in range(1, 6)]
+        expected = {f"https://ui.shadcn.com/r/styles/new-york/{slug}-{shade}.png" for slug in slugs}
+        if (len(failures) != len(slugs)
+                or {item["url"] for item in failures if item["status"] == 404} != expected
+                or [item["slug"] for item in listing["embeddedExamples"]] != slugs):
+            raise ValueError("Unexpected missing Signup previews")
+        inputs = [f"examples/{slug}/desktop-{shade}.png" for slug in slugs]
+        derived, boxes = signup_reference(
+            read_reference(args.reference, listing),
+            (read_reference(args.reference, records[path]) for path in inputs),
+        )
+        target = contained(args.output, f"supplemental/signup/phone-{shade}.png")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        derived.save(target)
+        with Image.open(contained(args.output, name)) as png:
+            actual = png.convert("RGB")
+        results[name] = {
+            "originalSha256": listing["sha256"],
+            "supplementalSha256": sha256(target.read_bytes()).hexdigest(),
+            "fit": "center cover 1440x900, Lanczos to inner frame, radius 11px",
+            "sources": [{"file": path, "sha256": records[path]["sha256"], "box": box}
+                        for path, box in zip(inputs, boxes)],
+            **compare(actual, derived),
+        }
+    if results:
+        contained(args.output, "supplemental/signup/report.json").write_text(
+            json.dumps(results, indent=2) + "\n"
+        )
+    return results
 
 
 async def capture_profile(browser, args, origin, profile, shade, tasks, records):
@@ -321,6 +399,7 @@ async def run(args, origin):
         "viewports": PROFILES,
         "captures": {name: result for part in reports for name, result in part.items()},
     }
+    report["supplementalSignup"] = signup_diagnostics(args, records)
     contained(args.output, "report.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
