@@ -94,7 +94,6 @@ const MATH_SCRIPT_FONT: &str = "10.5px 'Latin Modern Math'";
 const TYPESET_CSS: &str = include_str!("../../../../../vendors/shadcn/typeset/typeset.css");
 const CHAT_QUESTION: &str =
     "My Next.js dev server takes forever to start. How do I figure out what's actually slow?";
-const OPEN_IN_NEW_TAB: &str = "M8.8 3h4.2v4.2M13 3 7.3 8.7M12 8.2v4a.8.8 0 0 1-.8.8H3.8a.8.8 0 0 1-.8-.8V4.8a.8.8 0 0 1 .8-.8h4";
 
 static SAMPLE_DATA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
@@ -313,8 +312,8 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
         _ => icon(
             match index {
                 0 => "M1.3 8h13.4M3.4 6 1.3 8l2.1 2M12.6 6l2.1 2-2.1 2",
-                4 => "M2 7V5h8v2M6 5v8M5 13h2M10 10V9h4v1M12 9v5M11 14h2",
-                5 => "M3 2.5h10M3 13.5h10M5.25 11.2l2.5-5.6 2.5 5.6M6.3 9h2.9",
+                4 => "M1.5 5.7Q1.5 4 3.2 4h5.3q1.5 0 1.5 1.7M5.7 4v9M4.2 13h3M9 9V8h5v1M11.5 8v6M10.5 14h2",
+                5 => "M2 2.5h10M2 13.5h10M4.25 11l2.4-5.6q.35-.7.7 0L9.75 11M5.1 9h3.8",
                 _ => "M3 2h10M3 14h10M8 4.5v7M6 6.5l2-2 2 2M6 9.5l2 2 2-2",
             },
             false,
@@ -364,7 +363,7 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
                 .items_center()
                 .justify_center()
                 .when(font_marker, |mark| {
-                    mark.me(px(if mobile { 4.0 } else { -2.0 }))
+                    mark.me(px(if mobile { 6.0 } else { -2.0 }))
                         .translate_y(px(-1.0))
                 })
                 .text_color(|| theme().foreground.dark)
@@ -631,6 +630,42 @@ fn text_block(text: Text, line_height: f32) -> View {
     view().child(text.line_height(px(css_layout_points(line_height))))
 }
 
+// Web rounds both edges of a block, but the text runs keep fractional
+// advances. When the rounded box gained more than half a physical pixel,
+// avoid moving the whole paragraph up if the lines already span that phase.
+fn paragraph_shift(height: f32, leading: f32, ratio: f32) -> f32 {
+    let step = leading * ratio;
+    let measured = height * ratio;
+    let lines = (measured / step).round();
+    let excess = measured - lines * step;
+    let phase = (step - step.round()).abs() * (lines - 1.0);
+    if phase >= 0.5 && excess > 0.5 && excess < 1.0 {
+        0.0
+    } else {
+        -1.0
+    }
+}
+
+fn paragraph_block(block: View, leading: f32) -> View {
+    if !cfg!(target_arch = "wasm32") {
+        return block;
+    }
+    let leading = css_layout_points(leading);
+    let ratio = pixel_ratio().max(f32::MIN_POSITIVE);
+    if (leading * ratio).fract() == 0.0 {
+        return block.translate_y(px(-1.0));
+    }
+    let offset = signal(-1.0);
+    block
+        .on_layout(move |bounds: &Bounds<Points>| {
+            let shift = paragraph_shift(bounds.size.height.0, leading, ratio);
+            if offset.get_untracked() != shift {
+                offset.set(shift);
+            }
+        })
+        .translate_y(move || px(offset.get()))
+}
+
 fn heading_metrics(tag: &str) -> Option<(f32, f32)> {
     match tag {
         "h1" => Some((1.75, 1.3)),
@@ -776,6 +811,12 @@ fn sample_block(
         return text_block(
             inline(&block["runs"], typography)
                 .font_family(typography.heading)
+                .role(AccessibilityRole::Header)
+                .accessibility_level(match tag {
+                    "h1" => 1_u32,
+                    "h2" => 2,
+                    _ => 3,
+                })
                 .text_size(px(size))
                 .font_weight(FontWeight::SEMIBOLD),
             size * leading,
@@ -810,6 +851,7 @@ fn sample_block(
             let padding = css_layout_points(typography.size);
             let offset = text_inset_offset(article_left, border + padding);
             view()
+                .web_element(WebElement::Blockquote)
                 .border_l(px(border))
                 .border_color(|| theme().border)
                 .pl(px(padding))
@@ -828,6 +870,7 @@ fn sample_block(
                 asset!("typeset-article-1.jpg")
             };
             view()
+                .web_element(WebElement::Figure)
                 .gap(px(typography.size * 0.75))
                 .items_center()
                 .child(
@@ -840,13 +883,16 @@ fn sample_block(
                         .object_fit(ResizeMode::Cover)
                         .aspect_ratio(if portrait { 3.0 / 4.0 } else { 16.0 / 9.0 }),
                 )
-                .child(text_block(
-                    text(caption)
-                        .font_family(typography.body)
-                        .text_size(px(typography.size * 0.875))
-                        .text_color(|| theme().muted_foreground),
-                    typography.size * 0.875 * typography.leading,
-                ))
+                .child(
+                    text_block(
+                        text(caption)
+                            .font_family(typography.body)
+                            .text_size(px(typography.size * 0.875))
+                            .text_color(|| theme().muted_foreground),
+                        typography.size * 0.875 * typography.leading,
+                    )
+                    .web_element(WebElement::Figcaption),
+                )
         }
         _ => {
             let paragraph = inline(&block["runs"], typography);
@@ -859,7 +905,12 @@ fn sample_block(
             } else {
                 paragraph
             };
-            text_block(paragraph, line_height)
+            if tag == "p" {
+                let text = paragraph.web_element(WebElement::P);
+                paragraph_block(text_block(text, line_height), line_height)
+            } else {
+                text_block(paragraph, line_height)
+            }
         }
     }
 }
@@ -1291,6 +1342,7 @@ fn copy_export(label: &'static str, value: impl Fn() -> String + 'static) -> Vie
             text(caption)
                 .text_size(px(12.8))
                 .line_height(px(12.8 * (10.0 / 7.0)))
+                .when(cfg!(target_arch = "wasm32"), |caption| caption.translate_y(px(-1.0)))
                 .font_weight(FontWeight::MEDIUM)
                 .accessibility_elements_hidden(true),
         )
@@ -1544,6 +1596,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                         .items_center()
                         .child(
                             view()
+                                .web_element(WebElement::Article)
                                 .w_full()
                                 .max_w(px(content_width))
                                 .when(
@@ -1600,7 +1653,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         (false, "blockquote") if standalone && !article => -1.0,
                                         (true, "h1" | "pre" | "blockquote")
                                         | (false, "h2")
-                                        | (_, "p" | "ul" | "ol") => -1.0,
+                                        | (_, "ul" | "ol") => -1.0,
                                         _ => 0.0,
                                     };
                                     let painted_block = if tag == "table" {
@@ -1653,7 +1706,10 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
                 .rounded(px(14.0))
         });
     let open = if mobile {
-        open.icon_start(icon(OPEN_IN_NEW_TAB, false))
+        open.icon_start(icon(
+            "M9.8 2.7H13V6M13 2.7 7.5 8.2M12.6 8.4v1.7c0 2.2-.9 3.1-3.1 3.1H5.1C2.9 13.2 2 12.3 2 10.1V5.8c0-2.2.9-3.1 3.1-3.1H7",
+            false,
+        ))
     } else {
         open.child(
             text("Open in New Tab")
@@ -1865,4 +1921,20 @@ pub(super) fn page() -> View {
                 )
             }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::paragraph_shift;
+
+    #[test]
+    fn rounding_preserves_short_lines_and_adapts_after_reflow() {
+        // Same text line advance at two different wrapping widths.
+        assert_eq!(paragraph_shift(132.0, 26.25, 1.0), 0.0);
+        assert_eq!(paragraph_shift(131.0, 26.25, 1.0), -1.0);
+        assert_eq!(paragraph_shift(27.0, 26.25, 1.0), -1.0);
+        assert_eq!(paragraph_shift(178.0, 29.53125, 1.0), 0.0);
+        assert_eq!(paragraph_shift(89.0, 14.765625, 2.0), 0.0);
+        assert_eq!(paragraph_shift(60.0, 20.0, 1.0), -1.0);
+    }
 }

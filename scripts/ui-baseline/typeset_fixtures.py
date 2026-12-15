@@ -111,6 +111,20 @@ async def capture(browser, args, origin, scene, profile, spec):
         scroller = preview.get_by_test_id("typeset-preview-scroll")
         affected = scroller.locator('[data-testid^="typeset-block-"]')
         await expect(affected).to_have_count(len(spec["components"]))
+        # Validate the document outline on both the designer and standalone route.
+        article = scroller.locator("article")
+        await expect(article).to_have_count(1)
+        tags = [component["id"].split("-", 1)[1] for component in spec["components"]]
+        for tag in ("h1", "h2", "h3", "p", "blockquote", "figure"):
+            await expect(article.locator(tag)).to_have_count(tags.count(tag))
+        await expect(article.locator("figure > figcaption")).to_have_count(tags.count("figure"))
+        # A paragraph owns its text. NSH also inserts separate canvas hosts
+        # for inline math and background layers behind inline code.
+        await expect(article.locator("p > div.nsh-autoselect")).to_have_count(0)
+        if scene == "docs":
+            await expect(article.get_by_role(
+                "img", name="e to the power of i pi plus one equals zero", exact=True
+            )).to_have_count(1)
         await page.evaluate("document.fonts.ready")
         await scroller.locator("img").evaluate_all("imgs => Promise.all(imgs.map(img => img.decode()))")
         await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
