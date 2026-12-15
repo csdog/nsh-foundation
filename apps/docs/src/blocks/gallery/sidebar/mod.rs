@@ -426,7 +426,7 @@ fn account_menu(state: SidebarPreview, icons_only: bool, compact: bool) -> Dropd
             }
         })
         .child(
-            image(ImageSrc::from("asset:/@docs/avatar-shadcn.jpg"))
+            image(ImageSrc::from("asset:/@docs/blocks-avatar-shadcn.png"))
                 .size(px(32.0))
                 .rounded(px(8.0))
                 .flex_shrink_0()
