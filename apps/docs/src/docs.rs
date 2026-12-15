@@ -352,6 +352,9 @@ include!(concat!(env!("OUT_DIR"), "/articles.rs"));
 
 #[derive(Clone, PartialEq, Event)]
 pub enum DesignerEvent {
+    /// Keep the compact header trigger in sync when the dialog closes.
+    #[args(open)]
+    ExportChange(bool),
     /// Request a font for the current or hovered preset.
     #[args(name)]
     LoadFont(SharedString),
@@ -371,10 +374,20 @@ fn designer_background(
         ))
 }
 
+#[derive(Clone, PartialEq, Props)]
+pub struct WebDesignerProps {
+    /// Open state shared with the compact header through the web shell.
+    pub export_open: Prop<bool>,
+}
+
 /// The Create workshop is a separate web chunk.
 #[component]
-pub fn WebDesigner(cx: Scope<DesignerEvent>) -> impl IntoElement {
-    create::page(Some(cx))
+pub fn WebDesigner(props: WebDesignerProps, cx: Scope<DesignerEvent>) -> impl IntoElement {
+    let events = cx.clone();
+    let export = export_binding(props.export_open, move |open| {
+        events.emit(DesignerEvent::ExportChange(open))
+    });
+    create::page(Some(cx), export)
 }
 
 /// Typography samples use the same optional fonts as Create.
@@ -383,7 +396,32 @@ pub fn WebTypeset() -> impl IntoElement {
     typeset::page()
 }
 
-type RouteSlot = (Prop<Option<Slot>>, Scope<crate::WebGalleryEvent>);
+// Web chunks have separate Rust contexts. Mirror the shell prop and
+// emit only changes originating in this component.
+fn export_binding(prop: Prop<bool>, emit: impl Fn(bool) + 'static) -> Signal<bool> {
+    let open = signal(prop.get_untracked());
+    effect(move || open.set(prop.get()));
+    effect(move || {
+        let value = open.get();
+        if value != prop.get_untracked() {
+            emit(value);
+        }
+    });
+    open
+}
+
+#[derive(Clone, Copy)]
+struct CreateExport(Signal<bool>);
+
+fn export_in_header() -> bool {
+    (360.0..768.0).contains(&window().width.0)
+}
+
+type RouteSlot = (
+    Prop<Option<Slot>>,
+    Scope<crate::WebGalleryEvent>,
+    Prop<bool>,
+);
 
 pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
     use nsh_core::url_scheme::HistoryBehavior;
@@ -487,6 +525,20 @@ fn docs_layout<const SPLIT: bool>(
     let search_open = signal(false);
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
     let is_create = move || page.get() == Some(DocsPage::Create);
+    let export = CreateExport(if let Some((_, scope, prop)) = web.as_ref() {
+        let events = scope.clone();
+        export_binding(*prop, move |open| {
+            events.emit(crate::WebGalleryEvent::ExportChange(open))
+        })
+    } else {
+        signal(false)
+    });
+    provide_context(export);
+    effect(move || {
+        if !is_create() {
+            export.0.set(false);
+        }
+    });
     let is_editorial = move || {
         matches!(
             page.get(),
@@ -517,7 +569,7 @@ fn docs_layout<const SPLIT: bool>(
             create::installation,
         ));
     if SPLIT {
-        if let Some((content, scope)) = web {
+        if let Some((content, scope, _)) = web {
             let kind = move || match page.get() {
                 Some(DocsPage::Create) => "create",
                 Some(DocsPage::Typeset) => "typeset",
@@ -547,7 +599,7 @@ fn docs_layout<const SPLIT: bool>(
                 move || page.get() == Some(DocsPage::Typeset),
                 typeset::page,
             ))
-            .child(when(is_create, || create::page(None)))
+            .child(when(is_create, move || create::page(None, export.0)))
             .child(dynamic(move || page.get().and_then(article_for)));
     }
     view()
@@ -3979,6 +4031,22 @@ fn docs_header(
                         .on_press(toggle_theme)
                         .size(px(44.0)),
                 )
+                .child(when(
+                    move || page == DocsPage::Create && export_in_header(),
+                    || {
+                        let CreateExport(open) =
+                            use_context::<CreateExport>().expect("gallery context");
+                        components::dialog::DialogTrigger::render(
+                            components::dialog::Dialog::new(open),
+                            header_icon(
+                                "Get code",
+                                icon("M5 4L1 8L5 12M11 4L15 8L11 12M9 2L7 14", false),
+                            )
+                            .surface()
+                            .size(px(44.0)),
+                        )
+                    },
+                ))
                 .child(dynamic(move || {
                     if desktop_navigation() {
                         Button::new("New")

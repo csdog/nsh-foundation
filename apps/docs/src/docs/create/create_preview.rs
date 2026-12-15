@@ -242,8 +242,10 @@ pub(super) fn contribution_history(
                                 )
                                 .child(
                                     text(month)
+                                        .w_full()
+                                        .text_center()
                                         .text_xs()
-                                        .text_color(muted)
+                                        .text_color(rgb(0x666666))
                                         .when(nova_default, |label| label.translate_y(px(2.0))),
                                 )
                         }),

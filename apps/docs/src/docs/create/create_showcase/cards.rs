@@ -1437,14 +1437,14 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                         .get(value as usize)
                         .map_or_else(SharedString::default, |row| row.0[..3].into())
                 }))
-                .label_class("pt-2.5 text-xs text-muted-foreground"),
+                .label_class("pt-2.5 text-xs text-center text-[#666666]"),
         );
     let chart = view()
         .w_full()
         .flex_shrink_0()
         .h(move || px(chart_height()))
-        .pt(px(7.0 * scale))
-        .gap(px((if compact { 32.0 } else { 31.0 }) * scale))
+        .pt(px(8.0 * scale))
+        .gap(px(31.0 * scale))
         .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
         .child(chart)
         .child(
@@ -1454,7 +1454,7 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .justify_center()
                 .items_end()
                 .gap(inset)
-                .translate_y(px((if compact { -3.0 } else { -2.0 }) * scale))
+                .translate_y(px(-2.0 * scale))
                 .children(
                     [("Desktop", desktop), ("Mobile", mobile)].map(|(name, color)| {
                         view()
@@ -1478,7 +1478,6 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             view()
                 .w_full()
                 .p(inset)
-                .pb(px((if compact { 14.0 } else { 15.0 }) * scale))
                 .gap(inset)
                 .child(
                     view()
@@ -1534,6 +1533,7 @@ pub(super) fn traffic(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         .child(
             footer(style)
                 .p(inset)
+                .when(compact, |footer| footer.pb(px(15.0 * scale)))
                 .bg(wash)
                 .child(action(style, "View report", message, "Traffic report preview selected.").w_full()),
         )

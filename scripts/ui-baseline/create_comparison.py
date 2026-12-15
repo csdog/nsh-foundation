@@ -392,7 +392,8 @@ async def check_breakpoint(browser, origin):
         customizer = page.get_by_test_id("create-dock").or_(page.get_by_test_id("create-customizer")).first
         await expect(preview).to_be_visible(timeout=45000)
         geometry = {}
-        for width, height, direction in [(768, 900, "right"), (767, 900, "above"), (844, 390, "above")]:
+        for width, height, direction in [(768, 900, "right"), (767, 900, "above"), (390, 844, "above"),
+                                         (320, 844, "above"), (844, 390, "above")]:
             await page.set_viewport_size({"width": width, "height": height})
             await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
             canvas = await preview.bounding_box()
@@ -404,8 +405,15 @@ async def check_breakpoint(browser, origin):
                 raise AssertionError("The desktop preview should be next to the customizer")
             if direction == "above" and canvas["y"] + canvas["height"] > controls["y"]:
                 raise AssertionError("The narrow preview should be above the customizer")
-            if direction == "above":
-                await expect(page.get_by_role("button", name="Get code", exact=True)).to_be_in_viewport()
+            trigger = page.get_by_role("button", name="Get code", exact=True)
+            await expect(trigger).to_have_count(1)
+            parent = page.get_by_test_id("docs-header") if 360 <= width < 768 else customizer
+            await expect(parent.get_by_role("button", name="Get code", exact=True)).to_be_in_viewport()
+            await trigger.click()
+            dialog = page.get_by_role("dialog", name="Get code")
+            await expect(dialog).to_be_visible()
+            await dialog.get_by_role("button", name="Close", exact=True).click()
+            await expect(dialog).not_to_be_visible()
         return geometry
     finally:
         await page.close()

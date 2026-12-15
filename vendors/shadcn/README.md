@@ -7,6 +7,7 @@ live in [the docs app](../../apps/docs/src/examples/). The
 preserve each registry item's file paths and display order.
 
 - [shadcn/ui source](https://github.com/shadcn-ui/ui), MIT. The local checkout is `vendors/shadcn/upstream/`, commit `f50887ae68d0fdcbfbe86b57be08af94a4c88a68`.
+- [Create icon library logos](create/) come from the [shadcn/ui icon library picker](https://github.com/shadcn-ui/ui/blob/d28738b183c5eaa69d8d540826e450f30d39ab6c/apps/v4/app/(app)/(create)/components/icon-library-picker.tsx) under the [MIT license](LICENSE.md). SVG attribute names use XML spelling.
 - [Base UI Drawer docs](https://ui.shadcn.com/docs/components/base/drawer). In the checkout, see `apps/v4/content/docs/components/base/drawer.mdx`, `apps/v4/registry/bases/base/ui/drawer.tsx` and `apps/v4/examples/base/drawer-*.tsx`.
 - [Base UI Accordion docs](https://ui.shadcn.com/docs/components/base/accordion). The [Accordion upstream TSX examples](accordion/) use the seven examples from the pinned checkout under the [MIT license](accordion/LICENSE.md). The imports use `@/components/ui`, and the RTL example sets `dir` directly.
 - [Base UI Alert docs](https://ui.shadcn.com/docs/components/base/alert). The [Alert upstream TSX examples](alert/) use the six examples from the pinned checkout under the [MIT license](alert/LICENSE.md). The imports use `@/components/ui`, and the RTL example sets `dir` directly.
