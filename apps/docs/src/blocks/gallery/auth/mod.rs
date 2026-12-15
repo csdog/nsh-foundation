@@ -163,8 +163,7 @@ fn cover(width: impl Fn() -> f32 + 'static) -> View {
 }
 
 fn terms(status: Signal<&'static str>) -> View {
-    let message = "Terms and privacy links are unavailable in this preview.";
-    let action = move |label: &'static str| {
+    let action = move |label: &'static str, message: &'static str| {
         hint(label)
             .underline()
             .underline_offset(px(4.0))
@@ -179,9 +178,15 @@ fn terms(status: Signal<&'static str>) -> View {
     view().px(px(24.0)).translate_y(px(-1.0)).child(
         hint("By clicking continue, you agree to our ")
             .text_center()
-            .child(action("Terms of Service"))
+            .child(action(
+                "Terms of Service",
+                "Terms of Service is unavailable in this preview.",
+            ))
             .child(hint(" and "))
-            .child(action("Privacy Policy"))
+            .child(action(
+                "Privacy Policy",
+                "Privacy Policy is unavailable in this preview.",
+            ))
             .child(hint(".")),
     )
 }

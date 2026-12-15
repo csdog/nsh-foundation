@@ -489,13 +489,13 @@ fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
         }
         if id == "signup-03" {
             app.press("text:Terms of Service").unwrap();
-            app.wait_for("Terms and privacy links are unavailable in this preview.")
+            app.wait_for("Terms of Service is unavailable in this preview.")
                 .unwrap();
             app.press("role:button[Sign in]").unwrap();
             app.wait_for("Account navigation is unavailable in this preview.")
                 .unwrap();
             app.press("text:Privacy Policy").unwrap();
-            app.wait_for("Terms and privacy links are unavailable in this preview.")
+            app.wait_for("Privacy Policy is unavailable in this preview.")
                 .unwrap();
         }
         assert_eq!(app.browser().url(), Some(address.as_str()));
@@ -514,15 +514,14 @@ fn auth_policy_links_are_keyboard_accessible() {
     .unwrap();
     app.first_render().unwrap();
     app.wait_for("id:blocks-auth-fixture").unwrap();
-    // Start from the end and activate Privacy, then Terms.
-    for _ in 0..2 {
+    for expected in [
+        "Privacy Policy is unavailable in this preview.",
+        "Terms of Service is unavailable in this preview.",
+        "Account navigation is unavailable in this preview.",
+    ] {
         app.press_key("shift+tab").unwrap();
         app.press_key("enter").unwrap();
-        app.wait_for("Terms and privacy links are unavailable in this preview.")
-            .unwrap();
-        app.press("role:button[Sign up]").unwrap();
-        app.wait_for("Account navigation is unavailable in this preview.")
-            .unwrap();
+        app.wait_for(expected).unwrap();
     }
     assert!(app.screen().opened_urls().is_empty());
 }
