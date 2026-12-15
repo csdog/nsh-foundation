@@ -40,6 +40,41 @@ fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
 }
 
 #[test]
+fn standalone_cards_use_the_frame_size_without_page_clip_rounding() {
+    for (viewport, chart, index, width, expected) in [
+        (1440.0, "radar", 1, 419, 446.0),
+        (390.0, "radar", 2, 342, 430.0),
+        (390.0, "radar", 12, 342, 446.0),
+        (1440.0, "tooltip", 1, 419, 325.5625),
+        (1440.0, "tooltip", 1, 342, 282.25),
+        (390.0, "tooltip", 1, 342, 282.25),
+        (1440.0, "bar", 1, 1336, 423.0),
+        (1440.0, "line", 1, 1336, 423.0),
+    ] {
+        let url = format!("https://foundation.test/charts/{chart}?preview={index}&width={width}");
+        let mut app = Headless::start_at_page(config(Root::of::<App>(), viewport), &url).unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:chart-standalone-preview").unwrap();
+        let nodes = app.screen().layout_nodes();
+        let frame = nodes
+            .iter()
+            .find(|node| node.test_id.as_deref() == Some("chart-standalone-preview"))
+            .unwrap();
+        let height = frame.bounds.size.height.0;
+        // The headless font wraps the description sooner than Geist.
+        // Include all lines in the card instead of clipping the second one.
+        let extra_lines = nodes
+            .iter()
+            .find(|node| node.test_id.as_deref() == Some("chart-detail-description"))
+            .map_or(0.0, |node| node.bounds.size.height.0 - 20.0);
+        assert!(
+            (height - expected - extra_lines).abs() <= 0.5,
+            "{url} height {height}"
+        );
+    }
+}
+
+#[test]
 fn chart_gallery_copies_the_renderer_and_its_actual_supporting_source() {
     let mut app = Headless::start_at_page(
         config(Root::of::<App>(), 1440.0),

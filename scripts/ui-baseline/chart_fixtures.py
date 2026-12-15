@@ -15,7 +15,7 @@ from playwright.async_api import async_playwright, expect
 
 from blocks_fixtures import capture_gallery
 from create_options import serve
-from page_pixels import reference_position, reference_rgb, same_pixels
+from page_pixels import reference_position, reference_rgb, same_pixels, same_rounded_size
 
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
@@ -176,7 +176,17 @@ async def capture_profile(browser, args, origin, coverage, profile, shade):
                 png = await fixture.screenshot(animations="disabled")
                 target.write_bytes(png)
                 with Image.open(BytesIO(png)) as image:
-                    records[example] = compare(image.convert("RGB"), expected, spec)
+                    result = compare(image.convert("RGB"), expected, spec)
+                # The outer page clip includes fractional iframe edges. Compare
+                # the actual card to its logical size separately at DPR 1.
+                actual = [bounds["width"], bounds["height"]]
+                reference = spec["cardFrameBounds"][2:]
+                result["cardLayout"] = {
+                    "actual": actual,
+                    "reference": reference,
+                    "roundedSizeMatches": same_rounded_size(actual, reference),
+                }
+                records[example] = result
         assert not errors and not denied, (key, errors, denied)
         scope = "chart category pages" if args.pages_only else "standalone chart captures"
         print(f"{key}: {len(records)} {scope}", flush=True)

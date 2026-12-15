@@ -178,7 +178,11 @@ numbers are one-based and follow the gallery order.
 
 For references cropped from a shadcn category page, the comparison aligns
 the standalone capture with the rendered iframe origin in the manifest.
-The report includes the pixel offset within the reference crop.
+The report includes the pixel offset within the reference crop. Compare the
+measured fixture width and height to the manifest's `cardFrameBounds` rounded
+to the nearest device pixel at 1×. This `cardLayout` diagnostic distinguishes
+a layout change from a larger clip around a fractional iframe edge. The
+strict result still checks the entire unmodified screenshot against the PNG.
 
 ```sh
 python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation \

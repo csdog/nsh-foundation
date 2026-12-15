@@ -1613,17 +1613,22 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
         .accessibility_label("Open in New Tab")
         .style_with(move |style| {
             style
-                .w(px(if mobile { 42.0 } else { 122.0 }))
+                .w(px(if mobile { 42.0 } else { 123.0 }))
                 .h(px(36.0))
+                .px(px(0.0))
+                .shadow_lg()
                 .bg(dock)
                 .text_color(|| theme().muted_foreground.dark)
                 .rounded(px(14.0))
-        })
-        .icon_start(icon(OPEN_IN_NEW_TAB, false));
+        });
     let open = if mobile {
-        open
+        open.icon_start(icon(OPEN_IN_NEW_TAB, false))
     } else {
-        open.child(text("Open in New Tab").text_xs())
+        open.child(
+            text("Open in New Tab")
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM),
+        )
     };
     let open = open
         .disabled(move || origin.get().is_none())
@@ -1656,10 +1661,10 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
                     button()
                         .accessibility_label(label)
                         .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::IconExtraSmall)
+                        .size(ButtonSize::ExtraSmall)
                         .style_with(move |style| {
                             style
-                                .w(px(if index == 0 { 29.0 } else { 32.0 }))
+                                .px(px(6.8))
                                 .h(px(28.0))
                                 .rounded(px(10.0))
                                 .bg(move || {
@@ -1677,7 +1682,11 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
                                     }
                                 })
                         })
-                        .child(text(format!("{:02}", index + 1)).text_xs())
+                        .child(
+                            text(format!("{:02}", index + 1))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
                         .on_press(move || scene.set(index))
                         .accessibility_state(move || AccessibilityState {
                             pressed: Some(if scene.get() == index {

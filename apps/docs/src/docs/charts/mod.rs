@@ -2719,7 +2719,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                     view()
                         .style_with(|style| style.px(px(20.0)).pt(px(24.0)).pb(px(4.0)))
                         .style_when(desktop, |style| {
-                            style.px(px(36.0)).pt(px(48.0)).pb(px(29.0))
+                            style.px(px(36.0)).pt(px(48.0)).pb(px(28.0))
                         })
                         .child({
                             let rows = DAILY_VISITORS
@@ -2762,7 +2762,6 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         ))
         .surface()
         .style_with(chart_card_style)
-        .style_when(desktop, |style| style.min_h(px(424.0)))
 }
 
 fn daily_bar_marks(selected: Signal<usize>) -> CanvasView {

@@ -378,7 +378,6 @@ fn radar_example(title: &'static str, example: Radar) -> View {
                 ),
         );
     detail_card(heading.child(body).child(footer))
-        .min_h(move || px(if example == Radar::Dots { 431.0 } else { 447.0 }))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -511,6 +510,7 @@ fn detail_heading(title: &'static str, description: &'static str) -> View {
             )
             .child(
                 text(description)
+                    .test_id("chart-detail-description")
                     .text_sm()
                     .line_height(px(20.0))
                     .text_color(|| theme().muted_foreground),
@@ -623,13 +623,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
     swimming_corners.top_right = px(4.0);
     let chart = plot()
         .w_full()
-        .h(|| {
-            px(if window().width.0 >= 768.0 {
-                168.0
-            } else {
-                124.0
-            })
-        })
+        .h_full()
         .data(Rows::from_columns(
             ACTIVITIES.len(),
             [
@@ -730,13 +724,23 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                         .fill_color(|| series_color(1)),
                 ),
         );
+    // Use the card's content width, including when a standalone preview
+    // is narrower than the browser. Reserve the axis inside the 16:9 plot.
     let preview = view()
-        .style_with(|style| style.relative().mt(px(24.0)).mx(px(25.0)))
+        .relative()
+        .mt(px(24.0))
+        .mx(px(25.0))
+        .mb(px(25.0))
+        .aspect_ratio(16.0 / 9.0)
         .child(
             view()
-                .style_with(move |style| style.px(px(plot_inset)).pt(px(plot_inset)))
+                .size_full()
+                .px(px(plot_inset))
+                .pt(px(plot_inset))
+                .pb(px(35.0))
                 .child(
                     view()
+                        .size_full()
                         .relative()
                         .focusable(false)
                         .element_ref(&plot_anchor)
@@ -847,24 +851,16 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                         px((plot_size.get().width.0 + 2.0 * plot_inset) * 0.25 + 12.5)
                     })
                     .translate_y(move || {
-                        px(if window().width.0 < 768.0 {
-                            narrow
-                        } else {
-                            wide
-                        })
+                        // Interpolate between compact and full plot heights.
+                        let progress = ((plot_size.get().height.0 - 124.0) / 44.0).clamp(0.0, 1.0);
+                        px(narrow + (wide - narrow) * progress)
                     })
                     .pointer_events(PointerEvents::None)
                     .accessibility_elements_hidden(true)
                     .child(tooltip_surface(example, 1))
             },
         ));
-    detail_card(detail_heading(title, description).child(preview)).min_h(|| {
-        px(if window().width.0 >= 768.0 {
-            327.0
-        } else {
-            283.0
-        })
-    })
+    detail_card(detail_heading(title, description).child(preview))
 }
 
 fn tooltip_surface(example: Tooltip, index: usize) -> View {

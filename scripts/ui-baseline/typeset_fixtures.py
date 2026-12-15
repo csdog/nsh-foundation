@@ -90,12 +90,17 @@ async def capture(browser, args, origin, scene, profile, spec):
         preview = page.get_by_test_id("typeset-preview")
         await expect(preview).to_be_visible(timeout=25000)
         controls = preview.get_by_test_id("typeset-scene-controls")
+        open_button = preview.get_by_role("button", name="Open in New Tab", exact=True)
         if args.pages_only:
+            await expect(open_button).to_be_enabled()
+            await expect(open_button).to_have_text("" if touch else "Open in New Tab")
+            await expect(open_button.locator("canvas, svg, img")).to_have_count(1 if touch else 0)
             await expect(controls.get_by_role("button", name=scene.title(), exact=True)).to_have_attribute(
                 "aria-pressed", "true"
             )
         else:
             await expect(controls).to_have_count(0)
+            await expect(open_button).to_have_count(0)
         dark = page.locator(".nsh-scheme-dark").first
         if theme == "dark":
             if not await dark.count():
