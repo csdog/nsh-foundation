@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from datetime import datetime, timezone
 from hashlib import sha256
 from itertools import combinations
 from pathlib import Path
@@ -194,6 +195,40 @@ async def verify_picker_hover(worker):
     await expect(worker.menu()).not_to_be_visible()
     await expect(card).to_have_css("border-top-left-radius", selected_radius)
     assert await worker.selected("Radius", radius) == "Default"
+
+
+async def verify_payment_calendar(browser, origin, profile, width, height):
+    """A sixth calendar week must push the payment list down without clipping it."""
+    mobile = profile == "mobile"
+    context = await browser.new_context(
+        viewport={"width": width, "height": height}, timezone_id="UTC",
+        is_mobile=mobile, has_touch=mobile, reduced_motion="reduce",
+    )
+    try:
+        page = await context.new_page()
+        # December 2026 has five rows. January 2027 has six.
+        await page.clock.set_fixed_time(datetime(2026, 12, 8, 12, tzinfo=timezone.utc))
+        await page.goto(origin + "/create?item=preview-02&display=canvas")
+        card = page.get_by_test_id("create-upcoming-payments-card")
+        await expect(card).to_be_visible(timeout=30000)
+
+        async def measure(month):
+            await expect(card.get_by_text(month, exact=True)).to_be_visible()
+            box = await card.bounding_box()
+            last = await card.get_by_text("Apr 22, 2024", exact=True).bounding_box()
+            assert box and last, f"Missing payment details in {month}"
+            inset = box["y"] + box["height"] - last["y"] - last["height"]
+            assert inset > 0, f"Last payment clipped in {month}"
+            return box["height"], inset
+
+        height_before, inset_before = await measure("December")
+        await card.get_by_role("button", name="Next month", exact=True).press("Enter")
+        expanded, inset = await measure("January")
+        assert expanded > height_before and abs(inset - inset_before) <= 1, (expanded, inset)
+        await card.get_by_role("button", name="Previous month", exact=True).press("Enter")
+        assert await measure("December") == (height_before, inset_before)
+    finally:
+        await context.close()
 
 
 async def verify_compact_keyboard(browser, origin, out):
@@ -416,6 +451,7 @@ async def run(args, origin):
             report = {}
             await verify_compact_keyboard(browser, origin, args.out / "compact-keyboard")
             for profile, width, height in PROFILES:
+                await verify_payment_calendar(browser, origin, profile, width, height)
                 report[profile] = await verify(browser, origin, profile, width, height, args.out)
         finally:
             await browser.close()

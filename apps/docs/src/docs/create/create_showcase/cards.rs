@@ -1826,7 +1826,7 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .gap_2()
                     .px(px(1.0))
                     .py(px(9.0))
-                    .when(index != 0, |row| row.translate_y(px(-1.0)))
+                    .when(index == 1, |row| row.translate_y(px(-1.0)))
                     .child(
                         view().size(px(20.0)).flex_shrink_0().items_center().justify_center()
                             .child(view().size(px(15.0)).rounded_full().bg(primary)
@@ -1843,7 +1843,6 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
             })))
             .child(
                 outline(style)
-                    .translate_y(px(-1.0))
                     .px(px(10.0))
                     .py_2()
                     .child(
@@ -3239,7 +3238,7 @@ pub(super) fn analytics(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     )
 }
 
-pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
+pub(super) fn usage(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let rows = [
         ("Edge Requests", "$1.83K", 0.6734),
         ("Fast Data Transfer", "$952.51", 0.5218),
@@ -3263,66 +3262,73 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
             .child(
                 style
                     .heading("5 days remaining in cycle", 14.0)
+                    .when(compact && style.is_nova_at_default_zoom(), |text| {
+                        text.translate_y(px(1.0))
+                    })
                     .line_height(px(19.25 * scale))
                     .px_1(),
             )
             .child(
-                view().children(rows.into_iter().map(|(name, total, fraction)| {
-                    let painter = Painter::new()
-                        .line_width(1.92)
-                        .line_cap(LineCap::Round)
-                        .stroke_style(ink.opacity(0.2))
-                        .arc(8.0, 8.0, 6.8, 0.0, std::f32::consts::TAU)
-                        .stroke()
-                        .begin_path()
-                        .stroke_style(ink)
-                        .arc(
-                            8.0,
-                            8.0,
-                            6.8,
-                            -std::f32::consts::FRAC_PI_2,
-                            std::f32::consts::TAU * fraction - std::f32::consts::FRAC_PI_2,
-                        )
-                        .stroke();
-                    view()
-                        .min_h(px(38.0 * scale))
-                        .role(AccessibilityRole::Button)
-                        .label(name)
-                        .accessibility_description(total)
-                        .focusable(true)
-                        .focus_visible(move |item| item.ring(px(2.0)).ring_color(ring))
-                        .on_press(move || selected.set(Some((name, total))))
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .px(px(1.0))
-                        .child(
-                            canvas(painter)
-                                .size(px(16.0))
-                                .flex_shrink_0()
-                                .accessibility_elements_hidden(true),
-                        )
-                        .child(
-                            label(style, name)
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .truncate()
-                                .line_height(px(19.25 * scale))
-                                .font_weight(FontWeight::MEDIUM),
-                        )
-                        .child(
-                            style
-                                .muted(total)
-                                .font_family("Foundation Preview 12")
-                                .text_size(px(12.0 * scale))
-                                .line_height(px(16.0 * scale))
-                                .whitespace_nowrap()
-                                .translate_x(px(inline_end))
-                                .font_weight(FontWeight::MEDIUM)
-                                .tabular_nums()
-                                .flex_shrink_0(),
-                        )
-                })),
+                view()
+                    .when(!compact && style.is_nova_at_default_zoom(), |rows| {
+                        rows.mt(px(1.0))
+                    })
+                    .children(rows.into_iter().map(|(name, total, fraction)| {
+                        let painter = Painter::new()
+                            .line_width(1.92)
+                            .line_cap(LineCap::Round)
+                            .stroke_style(ink.opacity(0.2))
+                            .arc(8.0, 8.0, 6.8, 0.0, std::f32::consts::TAU)
+                            .stroke()
+                            .begin_path()
+                            .stroke_style(ink)
+                            .arc(
+                                8.0,
+                                8.0,
+                                6.8,
+                                -std::f32::consts::FRAC_PI_2,
+                                std::f32::consts::TAU * fraction - std::f32::consts::FRAC_PI_2,
+                            )
+                            .stroke();
+                        view()
+                            .min_h(px(38.0 * scale))
+                            .role(AccessibilityRole::Button)
+                            .label(name)
+                            .accessibility_description(total)
+                            .focusable(true)
+                            .focus_visible(move |item| item.ring(px(2.0)).ring_color(ring))
+                            .on_press(move || selected.set(Some((name, total))))
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.0))
+                            .px(px(1.0))
+                            .child(
+                                canvas(painter)
+                                    .size(px(16.0))
+                                    .flex_shrink_0()
+                                    .accessibility_elements_hidden(true),
+                            )
+                            .child(
+                                label(style, name)
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .truncate()
+                                    .line_height(px(19.25 * scale))
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(
+                                style
+                                    .muted(total)
+                                    .font_family("Foundation Preview 12")
+                                    .text_size(px(12.0 * scale))
+                                    .line_height(px(16.0 * scale))
+                                    .whitespace_nowrap()
+                                    .translate_x(px(inline_end))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .tabular_nums()
+                                    .flex_shrink_0(),
+                            )
+                    })),
             )
             .child(when(
                 move || selected.with(Option::is_some),
@@ -3852,7 +3858,11 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 view()
                     .flex_row()
                     .items_start()
-                    .gap_2()
+                    .gap(px(if compact && style.is_nova_at_default_zoom() {
+                        8.5
+                    } else {
+                        8.0
+                    }))
                     .child(
                         nsh_base::checkbox()
                             .accessibility_label(PRIVATE_PROFILE)
