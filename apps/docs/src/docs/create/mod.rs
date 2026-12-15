@@ -550,50 +550,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
                 controls = controls.child(picker_row(Preset::default()));
             }
         }
-        controls
-            .child(picker(
-                "Component library",
-                BASES,
-                config,
-                |c| c.base,
-                |c, v| c.base = v,
-            ))
-            .child(picker(
-                "Direction",
-                DIRECTIONS,
-                config,
-                |c| c.direction,
-                |c, v| c.direction = v,
-            ))
-            .child(picker(
-                "Button cursor",
-                CURSORS,
-                config,
-                |c| c.cursor,
-                |c, v| c.cursor = v,
-            ))
-            .child(picker(
-                "Preview",
-                PREVIEWS,
-                config,
-                |c| c.preview,
-                |c, v| c.preview = v,
-            ))
-            .child(picker(
-                "Appearance",
-                APPEARANCES,
-                config,
-                |c| c.appearance,
-                |c, v| c.appearance = v,
-            ))
-            .child(picker(
-                "Zoom",
-                SCALES,
-                config,
-                |c| c.scale,
-                |c, v| c.scale = v,
-            ))
-            .child(when(compact, move || create_menu_trigger(menu)))
+        controls.child(when(compact, move || compact_menu_trigger(menu, config)))
     };
 
     let preset = Button::new(move || format!("--preset {}", config.get().preset.encode()))
@@ -955,10 +912,52 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
             }),
         )
         .child(
-            DialogContent::new(menu, DialogHeader::new(DialogTitle::new("Create menu"))).body(
-                move || {
+            DialogContent::new(menu, DialogHeader::new(DialogTitle::new("Create menu")))
+                .scrollable(move || {
                     view()
                         .gap_2()
+                        .child(picker(
+                            "Component library",
+                            BASES,
+                            config,
+                            |c| c.base,
+                            |c, v| c.base = v,
+                        ))
+                        .child(picker(
+                            "Direction",
+                            DIRECTIONS,
+                            config,
+                            |c| c.direction,
+                            |c, v| c.direction = v,
+                        ))
+                        .child(picker(
+                            "Button cursor",
+                            CURSORS,
+                            config,
+                            |c| c.cursor,
+                            |c, v| c.cursor = v,
+                        ))
+                        .child(picker(
+                            "Preview",
+                            PREVIEWS,
+                            config,
+                            |c| c.preview,
+                            |c, v| c.preview = v,
+                        ))
+                        .child(picker(
+                            "Appearance",
+                            APPEARANCES,
+                            config,
+                            |c| c.appearance,
+                            |c, v| c.appearance = v,
+                        ))
+                        .child(picker(
+                            "Zoom",
+                            SCALES,
+                            config,
+                            |c| c.scale,
+                            |c, v| c.scale = v,
+                        ))
                         .child(
                             Button::new("Open in shadcn")
                                 .variant(ButtonVariant::Outline)
@@ -990,8 +989,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
                                 menu.close();
                             },
                         ))
-                },
-            ),
+                }),
         )
         .child(toaster.viewport())
 }
@@ -1030,6 +1028,54 @@ fn create_dock_button_style(
             |button| button.border_color(AdaptiveColor::new(rgb(0x494949), rgb(0x3f3f3f))),
         )
         .text_color(rgb(0xf5f5f5))
+}
+
+// The compact rail ends with the selected component library. It opens the
+// same project and preview settings as the desktop Menu button.
+fn compact_menu_trigger(menu: Dialog, config: Signal<Config>) -> DialogTrigger {
+    DialogTrigger::render(
+        menu,
+        view()
+            .label("Create menu")
+            .focusable(true)
+            .w(px(144.0))
+            .h(px(60.0))
+            .flex_shrink_0()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .px(px(10.0))
+            .rounded(px(12.0))
+            .border(px(1.0))
+            .border_color(create_design_rule())
+            .bg(create_design_background())
+            .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
+            .child(
+                view()
+                    .gap(px(2.0))
+                    .child(text("Base").text_xs().text_color(rgb(0xa3a3a3)))
+                    .child(
+                        text(move || {
+                            let base = config.get().base;
+                            BASES
+                                .iter()
+                                .find(|(key, _)| *key == base)
+                                .map_or(base, |(_, label)| *label)
+                        })
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                    ),
+            )
+            .child(
+                canvas(
+                    Painter::new()
+                        .fill_style(rgb(0xf5f5f5))
+                        .fill_svg("M2 1Q8 1 8 7V15Q2 15 2 9ZM10 5Q15 5 15 10V15Q10 15 10 10Z"),
+                )
+                .size(px(16.0))
+                .accessibility_elements_hidden(true),
+            ),
+    )
 }
 
 fn create_menu_trigger(menu: Dialog) -> DialogTrigger {
@@ -1649,6 +1695,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         Field::Heading => "Heading",
         Field::Font => "Font",
         Field::IconLibrary => "Icon Library",
+        Field::MenuAccent => "Menu Accent",
         _ => field.label(),
     };
     view()
@@ -1790,9 +1837,10 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                                         .map(|icon| icon.render(move || library).size(px(18.0))),
                                 )
                         }
-                        Field::Radius | Field::MenuColor if !create_is_compact() => {
+                        Field::Radius | Field::MenuColor | Field::MenuAccent => {
                             let path = match field {
                                 Field::MenuColor => "M4 2h8M4 7h11M4 12h5",
+                                Field::MenuAccent => "M2 7L8 1L14 7L8 13ZM1 7H14M5 1L8 4M14 10Q11 14 14 15Q17 14 14 10Z",
                                 _ => match preset.choice(field).0 {
                                     "none" => "M4 1h11v11",
                                     "small" => "M4 1h8q3 0 3 3v8",
@@ -1811,13 +1859,12 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                                 .size(px(16.0)),
                             )
                         }
-                        Field::Style | Field::Radius => view()
+                        Field::Style => view()
                             .w(px(14.0))
                             .h(px(12.0))
                             .rounded(px(4.0))
                             .border(px(1.0))
                             .border_color(rgb(0xf5f5f5)),
-                        _ => view().child(text("⌄").text_sm()),
                     }
                 })),
         )

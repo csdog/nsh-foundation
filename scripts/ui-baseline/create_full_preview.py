@@ -13,7 +13,7 @@ import re
 from PIL import Image, ImageChops, ImageStat
 from playwright.async_api import async_playwright, expect
 
-from create_comparison import drag, expect_picker_value
+from create_comparison import drag
 from create_options import serve
 from page_pixels import reference_rgb, same_pixels
 
@@ -135,10 +135,10 @@ async def scroll_to_end(page, viewport, grid, axis, touch):
 
 
 async def set_dark(page):
-    appearance = page.get_by_role("combobox", name="Appearance", exact=True)
-    if (await appearance.inner_text()).strip() != "Dark":
+    dark = page.locator(".nsh-scheme-dark").first
+    if not await dark.count():
         await page.get_by_role("button", name="Theme", exact=True).click()
-    await expect_picker_value(appearance, "Dark")
+    await expect(dark).to_be_attached()
 
 
 async def check_placeholder(page, origin, root, out, scene, profile, theme, expected):

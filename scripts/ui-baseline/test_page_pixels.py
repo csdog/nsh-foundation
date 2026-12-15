@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
-from page_summary import summarize
+from page_summary import scroll_summary, summarize
 from page_regions import region_scores
 from page_pixels import reference_position, reference_rgb, same_pixels
 
@@ -22,6 +22,25 @@ class PagePixelTests(unittest.TestCase):
         self.assertFalse(same_pixels(actual, rgb))
         actual.putpixel((4, 5), (255, 255, 254, 255))
         self.assertFalse(same_pixels(actual, rgb))
+
+    def test_scroll_positions_and_travel_are_independent(self):
+        def cases(extent, offset):
+            return {"desktop": {"top": {
+                "vertical": {"extent": extent, "offset": 0},
+                "horizontal": {"extent": 20, "offset": offset},
+                "customizer": {"extent": 80, "offset": 0},
+            }}}
+        reference = cases(1468, 0)
+        self.assertTrue(scroll_summary(reference, reference)[1])
+        with self.assertRaisesRegex(ValueError, "scenarios"):
+            scroll_summary(reference, {})
+        with self.assertRaisesRegex(ValueError, "states"):
+            scroll_summary(reference, {"desktop": {}})
+        report, aligned = scroll_summary(cases(1465, 1), reference)
+        self.assertFalse(aligned)
+        self.assertIn("1 / 3 exact", report)
+        self.assertIn("vertical | -3 | +0", report)
+        self.assertIn("horizontal | +0 | +1", report)
 
     def test_zero_overlap_error_is_not_exact(self):
         cases = [
