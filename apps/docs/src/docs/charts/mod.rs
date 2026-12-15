@@ -771,11 +771,13 @@ fn detailed_chart_rows(
     let tick_rows = rows.clone();
     let tooltip_rows = rows.clone();
     let series_count = series.len();
-    let paired_bar_width = shape
+    // The mixed horizontal chart uses the continuous band width so its
+    // five category labels and bars share the same centers.
+    let band_step = shape
         .bar
-        .filter(|example| matches!(example, BarSpec::Multiple | BarSpec::Stacked))
+        .filter(|example| *example != BarSpec::Mixed)
         .map(|_| signal(0.0_f32));
-    let row_count = paired_bar_width.map_or(1.0, |_| rows.get().len().max(1) as f32);
+    let row_count = band_step.map_or(1.0, |_| rows.get().len().max(1) as f32);
     let axis_labels = TickFormat::from_fn(move |value, _| {
         tick_rows
             .get()
@@ -790,7 +792,7 @@ fn detailed_chart_rows(
         if let Some(example) = shape.bar {
             Scale::Band(bar_band_options(
                 example,
-                paired_bar_width.map_or(0.0, |width| width.get() / row_count),
+                band_step.map_or(0.0, |step| step.get()),
             ))
         } else if shape.continuous_x {
             Scale::Linear {
@@ -938,14 +940,8 @@ fn detailed_chart_rows(
                     .label_class(move || {
                         let class = if shape.horizontal {
                             "pr-4 text-xs text-muted-foreground"
-                        } else if paired_bar_width.is_some() {
-                            "pt-[13px] text-xs text-muted-foreground"
                         } else if shape.bar.is_some() {
-                            if window().width.0 >= 768.0 {
-                                "pt-[14px] text-xs text-muted-foreground"
-                            } else {
-                                "pt-3 text-xs text-muted-foreground"
-                            }
+                            "pt-[13px] text-xs text-muted-foreground"
                         } else if interactive_range {
                             "pt-[11px] text-xs text-muted-foreground"
                         } else {
@@ -959,37 +955,38 @@ fn detailed_chart_rows(
             Some(palette) => plot.color_scale(ColorScale::Ordinal(palette)),
             None => plot,
         });
-    let plot =
-        if let Some(width) = paired_bar_width.filter(|_| shape.bar == Some(BarSpec::Multiple)) {
-            plot.child(
-                view()
-                    .absolute()
-                    .inset(px(0.0))
-                    .pointer_events(PointerEvents::None)
-                    .translate_x(move || {
-                        let available = width.get() / row_count * (1.0 - BAR_BAND_PADDING);
-                        let bar_width = paired_bar_width_for_band(available);
-                        // Keep the spare width on the trailing side, as the
-                        // reference does after rounding the two bars down.
-                        px(if bar_width > 0.0 {
-                            (bar_width * 2.0 + PAIRED_BAR_GAP - available) / 2.0
-                        } else {
-                            0.0
-                        })
-                    })
-                    .children(marks),
-            )
+    let plot = if let (Some(step), Some(example)) = (band_step, shape.bar) {
+        // BandScale centers capped bands. Recharts leaves the unused
+        // fraction after the bar. Keep the ticks and hit regions centered.
+        let offset = move || px(bar_band_offset(example, step.get()));
+        let layer = view()
+            .absolute()
+            .inset(px(0.0))
+            .pointer_events(PointerEvents::None)
+            .children(marks);
+        plot.child(if shape.horizontal {
+            layer.translate_y(offset)
         } else {
-            plot.children(marks)
-        };
+            layer.translate_x(offset)
+        })
+    } else {
+        plot.children(marks)
+    };
     if interactive_range {
         chart_tooltip_keys(view().size_full(), hovered, dismissed)
             .child(plot)
             .into_element()
-    } else if let Some(width) = paired_bar_width {
+    } else if let Some(step) = band_step {
         view()
             .size_full()
-            .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+            .on_layout(move |bounds: &Bounds<Points>| {
+                let extent = if shape.horizontal {
+                    bounds.size.height
+                } else {
+                    bounds.size.width
+                };
+                step.set(extent.0 / row_count);
+            })
             .child(plot)
             .into_element()
     } else {
@@ -1004,16 +1001,18 @@ pub(super) fn paired_bar_width_for_band(available: f32) -> f32 {
     ((available - PAIRED_BAR_GAP) / 2.0).floor().max(0.0)
 }
 
+fn bar_band_offset(example: BarSpec, step: f32) -> f32 {
+    let available = step * (1.0 - BAR_BAND_PADDING);
+    bar_band_options(example, step)
+        .max_band_width
+        .map_or(0.0, |width| (width.0 - available) / 2.0)
+}
+
 fn bar_band_options(example: BarSpec, step: f32) -> BandScale {
-    let padding = if example == BarSpec::Default {
-        0.22
-    } else {
-        BAR_BAND_PADDING
-    };
     let mut bands = BandScale::default();
-    bands.padding_inner = percentage(padding);
-    bands.padding_outer = percentage(padding / 2.0);
-    let available = step * (1.0 - padding);
+    bands.padding_inner = percentage(BAR_BAND_PADDING);
+    bands.padding_outer = percentage(BAR_BAND_PADDING / 2.0);
+    let available = step * (1.0 - BAR_BAND_PADDING);
     if example == BarSpec::Multiple {
         // The reference keeps a four-point gap and rounds each bar down to
         // whole points, leaving any remainder inside the category spacing.
@@ -1025,7 +1024,7 @@ fn bar_band_options(example: BarSpec, step: f32) -> BandScale {
         } else {
             bands.group_padding = percentage(0.16);
         }
-    } else if example == BarSpec::Stacked && available >= 1.0 {
+    } else if available >= 1.0 {
         bands.max_band_width = Some(px(available.floor()));
     }
     bands
@@ -1622,6 +1621,43 @@ fn chart_touch_tooltip_offset(point: f32, tooltip: f32, available: f32) -> Point
     })
 }
 
+const ACTIVE_BAR_INDEX: usize = 2;
+const ACTIVE_BAR_RADIUS: f32 = 8.0;
+
+fn active_bar_outline(count: usize, fraction: f32) -> CanvasView {
+    let plot_size = signal(Size::new(px(0.0), px(0.0)));
+    canvas(move || {
+        let size = plot_size.get();
+        let step = size.width.0 / count as f32;
+        let width = (step * (1.0 - BAR_BAND_PADDING)).floor();
+        let height = size.height.0 * fraction;
+        if width <= 0.0 || height <= 0.0 {
+            return Painter::new();
+        }
+        // The outline shares the translated layer with the mark.
+        let left = (ACTIVE_BAR_INDEX as f32 + 0.5) * step - width / 2.0;
+        Painter::new()
+            .stroke_style(resolved_series_color(ACTIVE_BAR_INDEX))
+            .line_width(2.0)
+            .line_dash(&[px(4.0), px(4.0)])
+            .begin_path()
+            .round_rect(
+                Bounds::new(
+                    Point::new(px(left), px(size.height.0 - height)),
+                    Size::new(px(width), px(height)),
+                ),
+                px(ACTIVE_BAR_RADIUS),
+            )
+            .stroke()
+    })
+    .test_id("chart-active-bar-outline")
+    .absolute()
+    .inset(px(0.0))
+    .on_layout(move |bounds: &Bounds<Points>| plot_size.set(bounds.size))
+    .pointer_events(PointerEvents::None)
+    .accessibility_elements_hidden(true)
+}
+
 fn bar_example(title: &'static str, example: BarSpec) -> View {
     let horizontal = matches!(
         example,
@@ -1637,7 +1673,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
     };
     if example == BarSpec::Active {
         rows[0].2[0] = 187.0;
-        rows[2].2[0] = 275.0;
+        rows[ACTIVE_BAR_INDEX].2[0] = 275.0;
     }
     if negative {
         for (row, value) in rows
@@ -1669,7 +1705,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         }
         BarSpec::Negative => BarCornerRadii::default(),
         _ => BarCornerRadii::all(px(match example {
-            BarSpec::Active => 8.0,
+            BarSpec::Active => ACTIVE_BAR_RADIUS,
             BarSpec::Horizontal | BarSpec::Mixed => 5.0,
             BarSpec::Default | BarSpec::Label => 8.0,
             _ => 4.0,
@@ -1700,7 +1736,7 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
             Some(OrdinalScale::new(
                 rows.iter().map(|row| row.0),
                 (0..rows.len()).map(|index| {
-                    if example == BarSpec::Active && index == 2 {
+                    if example == BarSpec::Active && index == ACTIVE_BAR_INDEX {
                         resolved_series_color(index).opacity(0.8)
                     } else {
                         resolved_series_color(index)
@@ -1787,6 +1823,10 @@ fn bar_example(title: &'static str, example: BarSpec) -> View {
         BarSpec::Mixed => [0.0, 280.0],
         _ => [0.0, 320.0],
     };
+    if example == BarSpec::Active {
+        let fraction = (rows[ACTIVE_BAR_INDEX].2[0] / bounds[1]) as f32;
+        marks.push(active_bar_outline(rows.len(), fraction).into_element());
+    }
     let chart = detailed_chart(
         title,
         rows,
@@ -1837,8 +1877,7 @@ fn bar_card(title: &'static str, example: BarSpec, plot: impl IntoElement) -> Vi
         BarSpec::Label => [0.0, 20.0, 0.0, 30.0],
         BarSpec::Negative => [5.0, 5.0, 5.0, 5.0],
         BarSpec::Stacked => [5.0, 5.0, 5.0, 63.0],
-        BarSpec::Multiple => [5.0, 5.0, 5.0, 35.0],
-        _ => [5.0, 5.0, 5.0, 34.0],
+        _ => [5.0, 5.0, 5.0, 35.0],
     };
     cartesian_card(
         title,
@@ -3677,6 +3716,22 @@ fn radial_example(title: &'static str, example: RadialSpec) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounded_bar_bands_preserve_the_leading_gap() {
+        for (example, step, expected) in [
+            (BarSpec::Default, 359.0 / 6.0, 47.0),
+            (BarSpec::Horizontal, 164.0 / 6.0, 21.0),
+            (BarSpec::Active, 282.0 / 5.0, 45.0),
+            (BarSpec::Multiple, 359.0 / 6.0, 46.0),
+        ] {
+            let width = bar_band_options(example, step).max_band_width.unwrap().0;
+            assert_eq!(width, expected);
+            let left = (step - width) / 2.0 + bar_band_offset(example, step);
+            assert!((left - step * BAR_BAND_PADDING / 2.0).abs() < 0.001);
+            assert_eq!(bar_band_offset(example, 0.0), 0.0);
+        }
+    }
 
     #[test]
     fn category_paths_accept_direct_navigation_and_reject_unknown_sections() {

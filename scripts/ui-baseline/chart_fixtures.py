@@ -187,6 +187,17 @@ async def capture_profile(browser, args, origin, coverage, profile, shade):
                     "roundedSizeMatches": same_rounded_size(actual, reference),
                 }
                 records[example] = result
+                if example == "chart-bar-active":
+                    # The decorative outline must leave hit testing to the plot.
+                    outline = fixture.get_by_test_id("chart-active-bar-outline")
+                    await expect(outline).to_be_visible()
+                    if not touch:
+                        tooltip = page.get_by_test_id("chart-tooltip-content")
+                        await plot.hover()
+                        await expect(tooltip).to_contain_text("Firefox")
+                        await expect(tooltip).to_contain_text("275")
+                        await page.mouse.move(0, 0)
+                        await expect(tooltip).not_to_be_visible()
         assert not errors and not denied, (key, errors, denied)
         scope = "chart category pages" if args.pages_only else "standalone chart captures"
         print(f"{key}: {len(records)} {scope}", flush=True)
