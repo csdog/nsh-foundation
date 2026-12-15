@@ -15,7 +15,7 @@ from playwright.async_api import async_playwright, expect
 
 from blocks_fixtures import capture_gallery
 from create_options import serve
-from page_pixels import reference_rgb, same_pixels
+from page_pixels import reference_position, reference_rgb, same_pixels
 
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
@@ -90,6 +90,18 @@ async def capture_category(page, origin, path, shade, profile, args):
     target, expected = capture_paths(args, record["png"])
     result = compare(image, expected, record)
     image.save(target)
+    # A standalone chart cannot detect a misplaced plot in a fractional grid track.
+    result["cards"] = {}
+    for name, spec in profile["examples"].items():
+        if spec["strategy"] != "category-page-crop":
+            continue
+        card = spec["capture"]
+        reference = (args.reference / card["png"]).resolve()
+        if not reference.is_relative_to(args.reference):
+            raise ValueError(f"Chart reference leaves its directory: {reference}")
+        result["cards"][name] = reference_position(
+            image, spec["pageClip"], reference_rgb(reference, card)
+        )
     return result
 
 

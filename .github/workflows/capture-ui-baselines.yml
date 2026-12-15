@@ -381,7 +381,7 @@ jobs:
             python scripts/ui-baseline/chart_fixtures.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/charts" --output "$out/charts-$mode" "${args[@]}"
             python scripts/ui-baseline/typeset_fixtures.py --site dist/nsh-foundation --chromium "$chromium" --reference "$refs/typeset" --output "$out/typeset-$mode" "${args[@]}"
           done
-          python scripts/ui-baseline/page_summary.py "$out" | tee "$out/page-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          python scripts/ui-baseline/page_summary.py "$out" --reference "$refs" | tee "$out/page-summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Capture and compare screenshots
         id: screenshots
         if: inputs.mode != 'motion' && inputs.mode != 'visual-fixture' && inputs.mode != 'page-review'
