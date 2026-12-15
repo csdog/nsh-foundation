@@ -833,12 +833,13 @@ fn sample_block(
             let inset_x = css_layout_points(size);
             let inset = css_layout_points(size * 0.75);
             let height = lines * text_leading + 2.0 * inset;
+            let origin = code_origin_adjustment(compact_content);
             code_surface(
                 code,
                 typography.mono,
                 size,
                 text_leading,
-                [inset_x, inset],
+                [inset_x, inset + origin, inset - origin],
                 [text_inset_offset(article_left, inset_x), px(0.0)],
             )
             .when(fixed_code_height, |surface| surface.h(px(height)))
@@ -1191,7 +1192,7 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
         face,
         14.0,
         line_height,
-        [inset, inset],
+        [inset, inset, inset],
         [px(0.0), px(baseline)],
     )
     .h(px(lines * css_layout_points(line_height) + 2.0 * inset))
@@ -1199,14 +1200,32 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
     .text_color(export_foreground)
 }
 
+// The desktop code surface begins on the containing pixel. NSH rounds
+// both edges, so move the outer box by half a pixel, then compensate in
+// its padding and flow margins to keep lines and following blocks in place.
+fn code_origin_adjustment(compact: bool) -> f32 {
+    if cfg!(target_arch = "wasm32") && !compact {
+        0.5 / pixel_ratio().max(1.0)
+    } else {
+        0.0
+    }
+}
+
 fn code_surface(
     value: impl Into<SharedString>,
     face: &'static str,
     size: f32,
     leading: f32,
-    inset: [f32; 2],
+    [horizontal, top, bottom]: [f32; 3],
     [text_offset_x, text_offset_y]: [Points; 2],
 ) -> View {
+    // Compensate for half the extra leading when a line rounds up. NSH
+    // rounds the origin separately. Preserve the overall scroll height.
+    let adjustment = if cfg!(target_arch = "wasm32") && text_offset_y == px(0.0) {
+        (leading.round() - leading).max(0.0) * 0.5
+    } else {
+        0.0
+    };
     view()
         .w_full()
         .min_w(px(0.0))
@@ -1221,8 +1240,9 @@ fn code_surface(
                 .child(
                     view()
                         .flex_shrink_0()
-                        .px(px(inset[0]))
-                        .py(px(inset[1]))
+                        .px(px(horizontal))
+                        .pt(px(top - adjustment))
+                        .pb(px(bottom + adjustment))
                         .child(
                             text(value.into())
                                 .font_family(face)
@@ -1679,8 +1699,14 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                             |block| block.translate_y(px(text_offset)),
                                         )
                                     };
+                                    let origin = if tag == "pre" {
+                                        code_origin_adjustment(compact_content)
+                                    } else {
+                                        0.0
+                                    };
                                     painted_block
-                                        .mt(px(css_layout_points(gap)))
+                                        .mt(px(css_layout_points(gap) - origin))
+                                        .when(origin > 0.0, |block| block.mb(px(origin)))
                                         .test_id(&format!("typeset-block-{}-{tag}", index + 1))
                                 })),
                         ),
