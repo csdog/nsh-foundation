@@ -47,6 +47,9 @@ const CHART_TOOLBAR_SPACE: f32 = 34.0;
 const WIDE_CHART_SLOTS: usize = 12;
 pub(super) const CHART_FONT: &str = "Foundation Preview 11";
 
+const CHART_INK: AdaptiveColor = AdaptiveColor::rgb(0x000000, 0xfafafa);
+const TREND_LABEL: &str = "Trending up by 5.2% this month";
+
 fn chart_card_style(style: StyleRefinement) -> StyleRefinement {
     style
         .rounded(px(14.0))
@@ -306,7 +309,7 @@ fn chart_hero_button(label: &'static str, variant: ButtonVariant) -> Button {
                 .font_weight(FontWeight::MEDIUM);
             if variant == ButtonVariant::Default {
                 style
-                    .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+                    .bg(CHART_INK)
                     .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x000000)))
             } else {
                 style
@@ -325,7 +328,7 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
     view()
         .test_id("charts-hero")
         .items_center()
-        .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+        .text_color(CHART_INK)
         .pt(move || {
             px(if compact() {
                 30.0
@@ -471,7 +474,7 @@ fn category_link(
                 .border(px(0.0))
                 .font_family(CHART_FONT)
                 .text_color(if category() == option {
-                    AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa))
+                    CHART_INK
                 } else {
                     theme().muted_foreground
                 })
@@ -1119,13 +1122,48 @@ fn trend_icon(rising: bool, size: f32) -> CanvasView {
     .accessibility_elements_hidden(true)
 }
 
-fn trend_caption(gap: f32, line_height: f32) -> View {
-    view()
-        .style_with(move |style| style.flex_row().items_center().gap(px(gap)))
+// Keep the label and icon in one line box. Centering two flex children
+// separately rounds the width of the text before the browser places it.
+fn centered_trend_caption() -> Text {
+    // For this fixed Geist Medium run, NSH centers a 205.14px advance.
+    // Blink paints 205.0625px. Restore the lost fraction of the left edge
+    // after Blink quantizes the inline position to 1/64 CSS px.
+    const WEB_CAPTION_OFFSET: f32 = 3.0 / 64.0;
+    text(TREND_LABEL)
+        .when(cfg!(target_arch = "wasm32"), |label| {
+            label.translate_x(px(WEB_CAPTION_OFFSET))
+        })
+        .w_full()
+        .text_center()
+        .text_sm()
+        .line_height(px(16.0))
+        .text_color(CHART_INK)
+        .font_weight(FontWeight::MEDIUM)
         .child(
-            text("Trending up by 5.2% this month")
+            view()
+                .align_middle()
+                .w(px(24.0))
+                .h(px(14.0))
+                .items_end()
+                .justify_center()
+                // The inline middle anchor sits below the line-box center.
+                .when(cfg!(target_arch = "wasm32"), |icon| {
+                    icon.translate_y(px(-1.0))
+                })
+                .child(trend_icon(true, 16.0)),
+        )
+}
+
+fn trend_caption() -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .text_color(CHART_INK)
+        .child(
+            text(TREND_LABEL)
                 .text_sm()
-                .line_height(px(line_height))
+                .line_height(px(20.0))
                 .font_weight(FontWeight::MEDIUM),
         )
         .child(trend_icon(true, 16.0))
@@ -1304,7 +1342,7 @@ fn area_legend(icons: bool) -> View {
         .flex_wrap()
         .justify_center()
         .gap_4()
-        .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+        .text_color(CHART_INK)
         .children(
             AREA_SERIES_LABELS
                 .into_iter()
@@ -1955,6 +1993,7 @@ fn cartesian_card(
                                 .role(AccessibilityRole::Header)
                                 .text_base()
                                 .line_height(px(16.0))
+                                .text_color(CHART_INK)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .translate_y(px(-1.0)),
                         )
@@ -1986,11 +2025,7 @@ fn cartesian_card(
                 .child(
                     view()
                         .gap_2()
-                        .child(
-                            trend_caption(6.0, 20.0)
-                                .h(px(14.0))
-                                .translate_y(px(trend_offset)),
-                        )
+                        .child(trend_caption().h(px(14.0)).translate_y(px(trend_offset)))
                         .child(
                             text(period)
                                 .text_sm()
@@ -2135,7 +2170,7 @@ fn interactive_area() -> View {
         ChartSeries::new("mobile", AREA_SERIES_LABELS[1], || series_color(1)),
     ];
     let desktop = || window().width.0 >= 640.0;
-    let foreground = AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa));
+    let foreground = CHART_INK;
     Card::new()
         .spacing(0.0)
         .content(CardContent::new(
@@ -2663,7 +2698,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         }),
     ]);
     let desktop = || window().width.0 >= 640.0;
-    let foreground = AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa));
+    let foreground = CHART_INK;
     let controls = view().style_with(|style| style.flex_row()).children(
         ["Desktop", "Mobile"]
             .into_iter()
@@ -3367,9 +3402,7 @@ fn chart_trend_footer() -> View {
         .mt(px(24.0))
         .gap_2()
         .items_center()
-        .child(
-            trend_caption(8.0, 14.0).text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa))),
-        )
+        .child(centered_trend_caption())
         .child(
             text("Showing total visitors for the last 6 months")
                 .w_full()

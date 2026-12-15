@@ -22,8 +22,8 @@ use nsh_core::{
 
 use super::gallery::{self, GalleryExample};
 use super::{
-    BAR_BAND_PADDING, chart_card_style, chart_column_width, chart_touch_tooltip_offset,
-    monthly_values, series_color, trend_icon, wide_chart_grid,
+    BAR_BAND_PADDING, CHART_INK, centered_trend_caption, chart_card_style, chart_column_width,
+    chart_touch_tooltip_offset, monthly_values, series_color, wide_chart_grid,
 };
 
 const RADAR_PLOT_SIZE: f32 = 250.0;
@@ -357,17 +357,7 @@ fn radar_example(title: &'static str, example: Radar) -> View {
             view()
                 .w_full()
                 .style_with(|style| style.items_center().gap(px(8.0)))
-                .child(
-                    view()
-                        .style_with(|style| style.flex_row().items_center().gap(px(8.0)))
-                        .child(
-                            text("Trending up by 5.2% this month")
-                                .text_sm()
-                                .line_height(px(14.0))
-                                .font_weight(FontWeight::MEDIUM),
-                        )
-                        .child(trend_icon(true, 16.0)),
-                )
+                .child(centered_trend_caption())
                 .child(
                     text("January - June 2024")
                         .w_full()
@@ -505,7 +495,7 @@ fn detail_heading(title: &'static str, description: &'static str) -> View {
                     .text_base()
                     .line_height(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+                    .text_color(CHART_INK)
                     .translate_y(px(-1.0)),
             )
             .child(
