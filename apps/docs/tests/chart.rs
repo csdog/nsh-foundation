@@ -40,6 +40,26 @@ fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
 }
 
 #[test]
+fn active_bar_outline_tracks_the_plot_and_keeps_one_accessible_chart() {
+    for (viewport, width) in [(390.0, 342), (1440.0, 419)] {
+        let url = format!("https://foundation.test/charts/bar?preview=9&width={width}");
+        let mut app = Headless::start_at_page(config(Root::of::<App>(), viewport), &url).unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:chart-active-bar-outline").unwrap();
+        assert_eq!(app.screen().count("role:image[Bar Chart - Active]"), Ok(1));
+        let nodes = app.screen().layout_nodes();
+        let outline = nodes
+            .iter()
+            .find(|node| node.test_id.as_deref() == Some("chart-active-bar-outline"))
+            .unwrap();
+        // Card padding and border account for 50 px, plot insets for 10 px.
+        assert_eq!(outline.bounds.size.width, px(width as f32 - 60.0));
+        let height = (width as f32 - 50.0) * 9.0 / 16.0 - 40.0;
+        assert!((outline.bounds.size.height.0 - height).abs() <= 1.0);
+    }
+}
+
+#[test]
 fn standalone_cards_use_the_frame_size_without_page_clip_rounding() {
     for (viewport, chart, index, width, expected) in [
         (1440.0, "radar", 1, 419, 446.0),
