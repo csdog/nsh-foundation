@@ -19,6 +19,12 @@ from page_pixels import same_pixels
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
 ROUTES = {"all": "Featured", "sidebar": "Sidebar", "login": "Login", "signup": "Signup"}
+# Capture complete compositor frames, including asynchronously decoded avatars.
+CHROMIUM_ARGS = [
+    "--disable-partial-raster",
+    "--disable-checker-imaging",
+    "--disable-gpu-rasterization",
+]
 EXAMPLES = re.compile(r"(?:dashboard|sidebar|login|signup)-[0-9]{2}")
 
 
@@ -69,6 +75,13 @@ async def scroll_strips(page, scroll, rect, total):
         if not top <= y < bottom:
             raise ValueError(f"Uncovered Blocks scroll offset: {offset}, {actual}")
         await ready(page)
+        # The transient desktop thumb appears on scroll, even with reduced
+        # motion. Let it fade naturally before stitching this strip.
+        await page.wait_for_function(
+            """node => [...node.querySelectorAll(':scope > .nsh-bar > div')]
+                .every(thumb => getComputedStyle(thumb).opacity === '0')""",
+            arg=await scroll.element_handle(), timeout=5000,
+        )
         yield top + offset, await screenshot(
             page, {"x": left, "y": y, "width": width, "height": bottom - y}
         )
@@ -107,9 +120,35 @@ async def capture_fixture_content(page, fixture):
         if not (total > visible > 0 and span > width / 2 and 0 <= left <= width - span
                 and 0 <= top and height - 8 <= bottom <= height):
             continue
-        # Only the main pane continues below the viewport. The extended
-        # margins stay transparent so they are excluded from pixel comparison.
-        output = Image.new("RGBA", (width, height + total - visible))
+        full_height = height + total - visible
+        if span == width:
+            output = Image.new("RGB", (width, full_height))
+        else:
+            # Expose the fixture's own backdrop below its fixed rails. Keep
+            # .nsh-root at the original viewport size: resizing it relayouts
+            # the rails and changes vh-based content. No styles persist into
+            # the scroll captures. Reject any change to the original frame.
+            test_id = await fixture.get_attribute("data-testid")
+            if not re.fullmatch(r"blocks-[a-z-]+", test_id or ""):
+                raise ValueError(f"Invalid Blocks fixture ID: {test_id}")
+            style = f"""
+                .nsh-root {{ overflow: visible !important }}
+                html, body, [data-testid="{test_id}"] {{ min-height: {full_height}px !important }}
+            """
+            data = await page.screenshot(full_page=True, animations="disabled", style=style)
+            with Image.open(BytesIO(data)) as png:
+                output = png.convert("RGB")
+            # Chromium can rasterize shadows in the scroll pane differently
+            # during a full-page shot. Use that shot only below the fixed
+            # rails. Check both rails and the entire restored viewport.
+            if output.size != (width, full_height) or not same_pixels(
+                await screenshot(page), viewport
+            ):
+                raise ValueError(f"Blocks full capture changed the viewport: {test_id}")
+            for x0, x1 in ((0, left), (left + span, width)):
+                bounds = (x0, 0, x1, height)
+                if x0 < x1 and not same_pixels(output.crop(bounds), viewport.crop(bounds)):
+                    raise ValueError(f"Blocks full capture changed a fixed rail: {test_id}")
         output.paste(viewport, (0, 0))
         async for y, strip in scroll_strips(
             page, scrolls.nth(index), (left, top, span, visible), total
@@ -180,6 +219,8 @@ def contained(root, name):
 
 
 def save(image, args, record):
+    if image.mode != "RGB":
+        raise ValueError("Blocks captures must be opaque RGB")
     name = record["file"]
     baseline = contained(args.reference, name)
     if sha256(baseline.read_bytes()).hexdigest() != record["sha256"]:
@@ -191,9 +232,8 @@ def save(image, args, record):
     overlap = (min(image.width, expected.width), min(image.height, expected.height))
     box = (0, 0, *overlap)
     actual = image.crop(box)
-    difference = ImageChops.difference(actual.convert("RGB"), expected.crop(box))
-    mask = actual.getchannel("A") if actual.mode == "RGBA" else None
-    compared_pixels = overlap[0] * overlap[1] if mask is None else mask.histogram()[255]
+    difference = ImageChops.difference(actual, expected.crop(box))
+    compared_pixels = overlap[0] * overlap[1]
     target = contained(args.output, name)
     target.parent.mkdir(parents=True, exist_ok=True)
     image.save(target)
@@ -204,7 +244,7 @@ def save(image, args, record):
         "overlap": overlap,
         "comparedPixels": compared_pixels,
         "referenceCoverage": round(compared_pixels / (expected.width * expected.height), 6),
-        "meanRgb": round(mean(ImageStat.Stat(difference, mask).mean), 4),
+        "meanRgb": round(mean(ImageStat.Stat(difference).mean), 4),
         "upstreamMissingImages": record.get("upstreamMissingImages", []),
     }
 
@@ -261,7 +301,9 @@ async def run(args, origin):
     if set(records) != expected or len(records) != len(spec["captures"]):
         raise ValueError("Blocks manifest does not cover every profile and theme")
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(executable_path=args.chromium)
+        browser = await playwright.chromium.launch(
+            executable_path=args.chromium, args=CHROMIUM_ARGS
+        )
         try:
             reports = await asyncio.gather(*(
                 capture_profile(browser, args, origin, profile, shade, tasks, records)
@@ -272,6 +314,7 @@ async def run(args, origin):
             await browser.close()
     report = {
         "chromium": version,
+        "chromiumArgs": CHROMIUM_ARGS,
         "referenceManifestSha256": sha256(manifest).hexdigest(),
         "siteEntrySha256": sha256((args.site / "index.html").read_bytes()).hexdigest(),
         "deviceScaleFactor": 1,

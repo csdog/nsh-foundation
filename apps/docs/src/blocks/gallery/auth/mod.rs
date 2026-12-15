@@ -546,6 +546,12 @@ fn form(
                 .text_size(px(if example == LoginCovered { 16.0 } else { 14.0 }))
                 .line_height(px(if example == LoginCovered { 24.0 } else { 20.0 }))
                 .when(centered, |text| text.text_center())
+                // Balance the two clauses when the card cannot fit the
+                // description on one line (48px gutters + 50px card inset).
+                .style_when(
+                    move || example == SignupCovered && width() < 394.0,
+                    |style| style.max_w(px(160.0)),
+                )
         }))
         .child(email_only.then(account));
 

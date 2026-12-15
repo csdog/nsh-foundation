@@ -5,7 +5,6 @@ use nsh_core::{
 };
 
 use super::create_canvas::preview_is_compact;
-use super::create_icons::PreviewIconLibrary;
 
 pub(super) fn resizable_textarea(
     input: Input,
@@ -170,7 +169,6 @@ pub(super) fn contribution_history(
     button_radius: Points,
     scale: f32,
     fonts: (&str, &str),
-    icon_library: PreviewIconLibrary,
     show_report: Signal<bool>,
 ) -> View {
     let (body, heading) = fonts;
@@ -288,16 +286,6 @@ pub(super) fn contribution_history(
                 .bg(footer)
                 .child(
                     Button::new("View Full Report")
-                        .icon_end(
-                            super::create_icons::EXPAND
-                                .render(icon_library)
-                                .size(px(16.0))
-                                .test_id("create-report-icon")
-                                .style_when(
-                                    move || show_report.get(),
-                                    |icon| icon.rotate(deg(180.0)),
-                                ),
-                        )
                         .on_press(move || show_report.update(|open| *open = !*open))
                         .accessibility_state(move || AccessibilityState {
                             expanded: Some(show_report.get()),

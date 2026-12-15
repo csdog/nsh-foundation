@@ -116,7 +116,7 @@ async def scroll_case(page, root, cdp, touch):
 async def desktop_create(page, origin, output):
     worker = PageAudit(page, "nsh", "desktop", output, origin)
     picker = worker.picker("Icon library")
-    glyph = page.get_by_test_id("create-report-icon").locator("img")
+    glyph = page.get_by_test_id("create-transaction-icon").first.locator("img")
     selected = await glyph.get_attribute("src")
     await worker.opened(picker)
     points = []
@@ -132,7 +132,7 @@ async def desktop_create(page, origin, output):
 
 async def phone_create(page, origin, output):
     worker = PageAudit(page, "nsh", "mobile", output, origin)
-    glyph = page.get_by_test_id("create-report-icon").locator("img")
+    glyph = page.get_by_test_id("create-transaction-icon").first.locator("img")
     selected = await glyph.get_attribute("src")
     await page.evaluate(START_FRAME_TRACE)
     for library in ("Hugeicons", "Lucide") * 4:

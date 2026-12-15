@@ -389,13 +389,19 @@ python scripts/ui-baseline/blocks_fixtures.py --site dist/nsh-foundation \
   --output /tmp/nsh-blocks-comparison
 ```
 
-The report records the browser, site and reference manifest hashes, capture
-dimensions, and pixel difference over the overlapping area. Review the
-standalone examples at the recorded viewport. A taller upstream example has
-additional content beyond that comparison area. Complete gallery captures
-include the content below the fold. The report carries upstream image
-failures such as the unavailable mobile Signup thumbnails alongside the
-unmodified comparison score.
+Record the Chromium version and flags, site entry and reference manifest
+hashes, capture dimensions, compared pixels and reference coverage. Run twice
+in independent browser launches before accepting any candidate. A dimension
+mismatch always fails exact comparison regardless of overlap error.
+
+Keep the original viewport for each standalone example. For long content,
+scroll the main pane and wait for the transient scrollbar to fade between
+strips. Keep the fixed rails once. A temporary full-page screenshot extends
+the fixture background below the rails without resizing the NSH viewport.
+Verify both rails and the restored viewport pixel for pixel. Reject any
+transparent capture. Gallery pages keep the header once and capture below
+the fold. Upstream image failures such as unavailable mobile Signup
+thumbnails remain in the comparison score.
 
 ## Standalone Web overlay interactions
 

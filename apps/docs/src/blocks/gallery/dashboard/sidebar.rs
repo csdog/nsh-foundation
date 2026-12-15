@@ -261,7 +261,7 @@ fn account(state: Dashboard, compact: bool) -> DropdownMenu {
         .accessibility_label("shadcn account menu")
         .style_with(|style| row_style(style).h(px(48.0)).w_full())
         .child(
-            image(ImageSrc::from("asset:/@docs/avatar-shadcn.jpg"))
+            image(ImageSrc::from("asset:/@docs/blocks-avatar-shadcn.png"))
                 .size(px(32.0))
                 .rounded(px(8.0))
                 .grayscale(1.0)
