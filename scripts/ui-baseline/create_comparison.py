@@ -392,7 +392,8 @@ async def check_breakpoint(browser, origin):
         customizer = page.get_by_test_id("create-dock").or_(page.get_by_test_id("create-customizer")).first
         await expect(preview).to_be_visible(timeout=45000)
         geometry = {}
-        for width, height, direction in [(768, 900, "right"), (767, 900, "above"), (844, 390, "above")]:
+        for width, height, direction in [(768, 900, "right"), (767, 900, "above"), (390, 844, "above"),
+                                         (320, 844, "above"), (844, 390, "above")]:
             await page.set_viewport_size({"width": width, "height": height})
             await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
             canvas = await preview.bounding_box()
@@ -404,8 +405,44 @@ async def check_breakpoint(browser, origin):
                 raise AssertionError("The desktop preview should be next to the customizer")
             if direction == "above" and canvas["y"] + canvas["height"] > controls["y"]:
                 raise AssertionError("The narrow preview should be above the customizer")
-            if direction == "above":
-                await expect(page.get_by_role("button", name="Get code", exact=True)).to_be_in_viewport()
+            trigger = page.get_by_role("button", name="Get code", exact=True)
+            await expect(trigger).to_have_count(1)
+            parent = page.get_by_test_id("docs-header") if 360 <= width < 768 else customizer
+            await expect(parent.get_by_role("button", name="Get code", exact=True)).to_be_in_viewport()
+            await trigger.click()
+            dialog = page.get_by_role("dialog", name="Get code")
+            await expect(dialog).to_be_visible()
+            await dialog.get_by_role("button", name="Close", exact=True).click()
+            await expect(dialog).not_to_be_visible()
+            if width == 767:
+                # Blocks unmounts the gallery layout without reloading the Web shell.
+                for path, target in (("/blocks", page.get_by_test_id("blocks-gallery")), ("/create", preview)):
+                    await page.evaluate("""path => {
+                        history.pushState(history.state, "", path);
+                        dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
+                    }""", path)
+                    await expect(target).to_be_visible(timeout=30000)
+                await expect(dialog).not_to_be_visible()
+                await trigger.click()
+                await expect(dialog).to_be_visible()
+                await page.keyboard.press("Escape")
+                await expect(dialog).not_to_be_visible()
+        # Move the trigger while the dialog is open, in both directions.
+        for width in (390, 768):
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await page.set_viewport_size({"width": width, "height": 844})
+            parent = page.get_by_test_id("docs-header") if width == 390 else customizer
+            active = parent.get_by_role("button", name="Get code", exact=True)
+            await expect(active).to_have_count(1)
+            await page.keyboard.press("Escape")
+            await expect(dialog).not_to_be_visible()
+            await expect(active).to_be_focused()
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await page.route("**/designer.*.js", lambda route: route.abort())
+        await page.reload()
+        await expect(page.get_by_text("Could not load page. Reload to retry.")).to_be_visible(timeout=15000)
+        await expect(trigger).to_have_count(0)
         return geometry
     finally:
         await page.close()

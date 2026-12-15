@@ -24,7 +24,7 @@ mod create_preview;
 mod create_showcase;
 
 use create_canvas::{CanvasCapture, PreviewCanvas};
-use create_icons::{PreviewIconLibrary, SETTINGS, TRASH};
+use create_icons::{PreviewIconLibrary, SETTINGS};
 use create_preset::{BASES, Choice, FRAMEWORKS, Field, MANAGERS, Preset};
 use create_preview::{PreviewStyle, contribution_history};
 
@@ -435,7 +435,7 @@ fn sync_create_url(config: Signal<Config>, page_query: String) {
     });
 }
 
-pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
+pub(super) fn page(web: Option<Scope<DesignerEvent>>, export_open: Signal<bool>) -> View {
     let initial = Config {
         appearance: if dark() { "dark" } else { "light" },
         ..Config::default()
@@ -445,7 +445,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
     let initial_query = load_create_url(config);
     let last_query = stored(None::<String>);
     let dialog_pending = stored(false);
-    let export = Dialog::new(signal(false));
+    let export = Dialog::new(export_open);
     let open_preset = Dialog::new(signal(false));
     let menu = Dialog::new(signal(false));
     let dialog_open = move || export.open.get() || open_preset.open.get() || menu.open.get();
@@ -665,7 +665,10 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
                         .p_3()
                         .gap_2()
                         .style_when(create_is_compact, |bar| {
-                            bar.flex_1().flex_row().items_center().pr(px(0.0))
+                            bar.flex_1()
+                                .flex_row()
+                                .items_center()
+                                .pr(|| px(if export_in_header() { 12.0 } else { 0.0 }))
                         })
                         .child(preset)
                         .child(DialogTrigger::render(
@@ -679,25 +682,33 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
                             })
                             .accessibility_label("Open preset")
                             .style_with(create_dock_button_style)
-                            .surface(),
+                            .surface()
+                            .style_when(export_in_header, |button| button.w(px(80.0))),
                         ))
-                        .child(shuffle),
+                        .child(shuffle.style_when(export_in_header, |button| button.w(px(80.0)))),
                 )
-                .child(
-                    view()
-                        .p_3()
-                        .flex_shrink_0()
-                        .style_when(create_is_compact, |style| style.pl(px(8.0)))
-                        .style_when(
-                            || !create_is_compact(),
-                            |style| {
-                                style
-                                    .border_t(px(1.0))
-                                    .border_color(create_dock_footer_rule())
-                            },
-                        )
-                        .child(DialogTrigger::render(export, create_export_trigger())),
-                ),
+                .child(when(
+                    || !export_in_header(),
+                    move || {
+                        view()
+                            .p_3()
+                            .flex_shrink_0()
+                            .style_when(create_is_compact, |style| style.pl(px(8.0)))
+                            .style_when(
+                                || !create_is_compact(),
+                                |style| {
+                                    style
+                                        .border_t(px(1.0))
+                                        .border_color(create_dock_footer_rule())
+                                },
+                            )
+                            .child(export_action(
+                                create_export_trigger(),
+                                export.open,
+                                move || export.open.set(true),
+                            ))
+                    },
+                )),
         );
 
     let preview_icons = computed(move || {
@@ -754,10 +765,16 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
         .style_when(
             move || !config.get().capture_canvas,
             |style| {
-                style
-                    .rounded(px(18.0))
-                    .ring(px(1.0))
-                    .ring_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x222222)))
+                style.rounded(px(18.0)).ring(px(1.0)).ring_color(|| {
+                    AdaptiveColor::new(
+                        rgb(if create_is_compact() {
+                            0xe5e5e5
+                        } else {
+                            0xf5f5f5
+                        }),
+                        rgb(0x212121),
+                    )
+                })
             },
         )
         .child(
@@ -1766,22 +1783,9 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
         )
         .child(
             view()
-                .h(move || {
-                    px(
-                        if matches!(field, Field::IconLibrary) || create_is_compact() {
-                            20.0
-                        } else {
-                            16.0
-                        },
-                    )
-                })
-                .w(move || {
-                    if matches!(field, Field::IconLibrary) {
-                        px(40.0)
-                    } else {
-                        px(16.0)
-                    }
-                })
+                .h(|| px(if create_is_compact() { 20.0 } else { 16.0 }))
+                .w(px(16.0))
+                .style_when(create_is_compact, |style| style.me(px(4.0)))
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
@@ -1813,16 +1817,10 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                                 .font_family(preset.preview_font(matches!(field, Field::Heading))),
                         ),
                         Field::IconLibrary => {
-                            let library = preset.choice(field);
+                            let logo = create_icons::library_logo(preset.choice(field).0);
                             view()
                                 .test_id("create-icon-library-swatch")
-                                .flex_row()
-                                .items_center()
-                                .gap_1()
-                                .children(
-                                    [SETTINGS, TRASH]
-                                        .map(|icon| icon.render(move || library).size(px(18.0))),
-                                )
+                                .child(svg(nsh_core::element::ImageSrc::svg_markup(logo)).size(px(16.0)))
                         }
                         Field::Radius | Field::MenuColor | Field::MenuAccent => {
                             let path = match field {

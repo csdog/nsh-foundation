@@ -9,6 +9,27 @@ use super::Choice;
 
 pub(super) type PreviewIconLibrary = Memo<Choice>;
 
+// Brand marks identify the picker option. Sample controls below use each
+// library's own glyphs, including when previewing an uncommitted selection.
+pub(super) fn library_logo(library: &str) -> &'static str {
+    macro_rules! logo {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../../../../vendors/shadcn/create/",
+                $name,
+                ".svg"
+            ))
+        };
+    }
+    match library {
+        "tabler" => logo!("tabler"),
+        "phosphor" => logo!("phosphor"),
+        "remixicon" => logo!("remixicon"),
+        "hugeicons" => logo!("hugeicons"),
+        _ => logo!("lucide"),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct PreviewIcon(pub &'static str, [Icon; 5]);
 

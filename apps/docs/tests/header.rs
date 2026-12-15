@@ -232,6 +232,30 @@ fn create_theme_changes_update_the_shareable_address() {
 }
 
 #[test]
+fn create_export_follows_the_available_space_and_keeps_one_trigger() {
+    let mut app = docs(390.0);
+    app.press("role:button[New]").unwrap();
+    app.wait_for("id:create-dock").unwrap();
+    for (width, container) in [
+        (390.0, "docs-header"),
+        (320.0, "create-dock"),
+        (768.0, "create-dock"),
+        (360.0, "docs-header"),
+    ] {
+        app.set_viewport(Size::new(px(width), px(844.0))).unwrap();
+        let trigger = format!("id:{container} >> role:button[Get code]");
+        app.wait_for(&trigger).unwrap();
+        assert_eq!(app.screen().count("role:button[Get code]"), Ok(1));
+        app.press(&trigger).unwrap();
+        app.wait_for("role:dialog[Get code]").unwrap();
+        app.press("role:dialog[Get code] >> role:button[Close]")
+            .unwrap();
+        app.wait_for_gone("role:dialog[Get code]", Duration::from_secs(2))
+            .unwrap();
+    }
+}
+
+#[test]
 fn touch_create_preview_selection_updates_the_shareable_address() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(390.0), px(844.0));

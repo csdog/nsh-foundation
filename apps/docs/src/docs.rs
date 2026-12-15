@@ -352,6 +352,9 @@ include!(concat!(env!("OUT_DIR"), "/articles.rs"));
 
 #[derive(Clone, PartialEq, Event)]
 pub enum DesignerEvent {
+    /// Notify the gallery on mount and when the dialog changes.
+    #[args(open)]
+    DesignerStatus(bool),
     /// Request a font for the current or hovered preset.
     #[args(name)]
     LoadFont(SharedString),
@@ -371,10 +374,27 @@ fn designer_background(
         ))
 }
 
+#[derive(Clone, PartialEq, Props)]
+pub struct WebDesignerProps {
+    /// New requests originate in the compact gallery header.
+    pub export_request: Prop<u32>,
+}
+
 /// The Create workshop is a separate web chunk.
 #[component]
-pub fn WebDesigner(cx: Scope<DesignerEvent>) -> impl IntoElement {
-    create::page(Some(cx))
+pub fn WebDesigner(props: WebDesignerProps, cx: Scope<DesignerEvent>) -> impl IntoElement {
+    let export = signal(false);
+    // A newly mounted designer must not replay an earlier route's request.
+    let previous = stored(props.export_request.get_untracked());
+    effect(move || {
+        let id = props.export_request.get();
+        if previous.replace(id) != id {
+            export.set(true);
+        }
+    });
+    let events = cx.clone();
+    effect(move || events.emit(DesignerEvent::DesignerStatus(export.get())));
+    create::page(Some(cx), export)
 }
 
 /// Typography samples use the same optional fonts as Create.
@@ -383,13 +403,62 @@ pub fn WebTypeset() -> impl IntoElement {
     typeset::page()
 }
 
-type RouteSlot = (Prop<Option<Slot>>, Scope<crate::WebGalleryEvent>);
+#[derive(Clone, Copy)]
+struct CreateExport {
+    open: Signal<bool>,
+    ready: Signal<bool>,
+    request: Stored<Box<dyn Fn()>>,
+}
+
+// Only one trigger is mounted. Restore focus to the currently visible one
+// even if the viewport crossed a breakpoint while the dialog was open.
+fn export_action(control: View, open: Signal<bool>, request: impl Fn() + 'static) -> View {
+    let trigger = element_ref();
+    let was_open = stored(open.get_untracked());
+    effect(move || {
+        let active = open.get();
+        if was_open.replace(active) && !active {
+            spawn(async move {
+                next_frame().await;
+                if !open.get_untracked() {
+                    trigger.focus();
+                }
+            });
+        }
+    });
+    control
+        .role(AccessibilityRole::Button)
+        .element_ref(&trigger)
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(open.get()),
+            has_popup: true,
+            ..Default::default()
+        })
+        .on_press(move || {
+            if !open.get_untracked() {
+                request();
+            }
+        })
+}
+
+fn export_in_header() -> bool {
+    (360.0..768.0).contains(&window().width.0)
+}
+
+type RouteSlot = (
+    Prop<Option<Slot>>,
+    Scope<crate::WebGalleryEvent>,
+    Prop<bool>,
+    Prop<bool>,
+);
 
 pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
     use nsh_core::url_scheme::HistoryBehavior;
 
     let page = signal(None::<DocsPage>);
     let sidebar_offset = stored(Point::<Points>::default());
+    // Blocks unmounts docs_layout while the Web shell retains the last request.
+    let export_sequence = stored(0u32);
     spawn(async move {
         let mut previous_appearance = None;
         let mut show = |url: &str| {
@@ -446,7 +515,16 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
                     )
                 })
             },
-            move || docs_layout::<SPLIT>(page, navigate, toggle_theme, sidebar_offset, web.clone()),
+            move || {
+                docs_layout::<SPLIT>(
+                    page,
+                    navigate,
+                    toggle_theme,
+                    sidebar_offset,
+                    export_sequence,
+                    web.clone(),
+                )
+            },
         ))
         .child(when(
             move || page.get() == Some(DocsPage::Relay),
@@ -476,6 +554,7 @@ fn docs_layout<const SPLIT: bool>(
     navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + Copy + 'static,
     sidebar_offset: Stored<Point<Points>>,
+    sequence: Stored<u32>,
     web: Option<RouteSlot>,
 ) -> View {
     let sections = DrawerSections {
@@ -487,6 +566,33 @@ fn docs_layout<const SPLIT: bool>(
     let search_open = signal(false);
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
     let is_create = move || page.get() == Some(DocsPage::Create);
+    let open = signal(false);
+    let ready = signal(!SPLIT);
+    let request: Box<dyn Fn()> = if let Some((_, scope, status, loaded)) = web.as_ref() {
+        let (status, loaded) = (*status, *loaded);
+        effect(move || {
+            ready.set(loaded.get());
+            open.set(status.get());
+        });
+        let events = scope.clone();
+        Box::new(move || {
+            let id = sequence.get().wrapping_add(1);
+            sequence.replace(id);
+            events.emit(crate::WebGalleryEvent::RequestExport(id));
+        })
+    } else {
+        effect(move || {
+            if !is_create() {
+                open.set(false);
+            }
+        });
+        Box::new(move || open.set(true))
+    };
+    provide_context(CreateExport {
+        open,
+        ready,
+        request: stored(request),
+    });
     let is_editorial = move || {
         matches!(
             page.get(),
@@ -517,7 +623,7 @@ fn docs_layout<const SPLIT: bool>(
             create::installation,
         ));
     if SPLIT {
-        if let Some((content, scope)) = web {
+        if let Some((content, scope, _, _)) = web {
             let kind = move || match page.get() {
                 Some(DocsPage::Create) => "create",
                 Some(DocsPage::Typeset) => "typeset",
@@ -547,7 +653,7 @@ fn docs_layout<const SPLIT: bool>(
                 move || page.get() == Some(DocsPage::Typeset),
                 typeset::page,
             ))
-            .child(when(is_create, || create::page(None)))
+            .child(when(is_create, move || create::page(None, open)))
             .child(dynamic(move || page.get().and_then(article_for)));
     }
     view()
@@ -3866,6 +3972,7 @@ fn docs_header(
     use crate::examples::toggle_examples::icon;
 
     let open_create = move || navigate(DocsPage::Create);
+    let export = use_context::<CreateExport>().expect("gallery context");
     let labeled = move || labeled_mobile_header(page);
     view()
         .test_id("docs-header")
@@ -3979,6 +4086,21 @@ fn docs_header(
                         .on_press(toggle_theme)
                         .size(px(44.0)),
                 )
+                .child(when(
+                    move || page == DocsPage::Create && export_in_header() && export.ready.get(),
+                    move || {
+                        export_action(
+                            header_icon(
+                                "Get code",
+                                icon("M5 4L1 8L5 12M11 4L15 8L11 12M9 2L7 14", false),
+                            )
+                            .surface()
+                            .size(px(44.0)),
+                            export.open,
+                            move || export.request.with(|request| request()),
+                        )
+                    },
+                ))
                 .child(dynamic(move || {
                     if desktop_navigation() {
                         Button::new("New")
