@@ -184,7 +184,7 @@ async def trial(browser, origin, output):
     worker = PageAudit(page, "nsh", "desktop", output, origin)
     try:
         await page.goto(origin + ROUTE, wait_until="domcontentloaded")
-        glyph = page.get_by_test_id("create-report-icon").locator("img")
+        glyph = page.get_by_test_id("create-transaction-icon").first.locator("img")
         await expect(glyph).to_be_visible(timeout=45000)
         ready_ms = await page.evaluate("() => Math.round(performance.now())")
         await asyncio.sleep(0.7)

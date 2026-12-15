@@ -260,7 +260,6 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
         style.button_radius,
         style.scale,
         (style.body, style.heading),
-        style.icon_library,
         state.contribution_open,
     )
     .max_w(track)

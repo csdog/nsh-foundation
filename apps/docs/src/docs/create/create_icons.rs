@@ -291,7 +291,7 @@ preview_icons! {
     COFFEE, "Coffee", Coffee, Coffee, Coffee, CupLine, "coffee-02";
     CART, "Cart", ShoppingCart, ShoppingCart, ShoppingCart, ShoppingCart2Line, "shopping-cart-01";
     WALLET, "Wallet", Wallet, Wallet, Wallet, Wallet3Line, "wallet-02";
-    CAR, "Car", CarFront, Car, Car, CarLine, "car-front";
+    CAR, "Car", Car, Car, Car, CarLine, "car-front";
     TV, "Television", Tv, DeviceTv, Television, TvLine, "tv-01";
     SERVER, "Server", Server, Server, HardDrives, ServerLine, "server-stack-01";
     UPLOAD, "Cloud upload", CloudUpload, CloudUpload, CloudArrowUp, UploadCloud2Line, "cloud-upload";
@@ -312,7 +312,7 @@ preview_icons! {
     BELL, "Notifications", Bell, Bell, Bell, Notification3Line, "notification-01";
     SHIELD, "Security", Shield, Shield, Shield, ShieldLine, "shield-01";
     GAUGE, "Limit", Gauge, Gauge, Gauge, Dashboard3Line, "dashboard-speed-01";
-    CALENDAR, "Calendar", CalendarDays, Calendar, Calendar, CalendarLine, "calendar-03";
+    CALENDAR, "Calendar", Calendar, Calendar, Calendar, CalendarLine, "calendar-03";
     REPEAT, "Repeat", Repeat, Repeat, Repeat, RepeatLine, "repeat";
     REFRESH, "Refresh", RefreshCw, Refresh, ArrowsClockwise, RefreshLine, "refresh";
     CHART, "Chart", AudioLines, ChartBar, ChartBar, BarChartLine, "chart-bar-line";

@@ -61,23 +61,37 @@ def surface_inset(image):
                 if sum(abs(a-b) for a, b in zip(image.getpixel((x, 1)), ink)) < 105)
 
 
+async def verify_contribution_report(worker):
+    card = worker.page.get_by_test_id("create-contribution-card")
+    button = card.get_by_role("button", name="View Full Report", exact=True)
+    details = card.get_by_text("6 contributions scheduled over the last 6 months.", exact=True)
+    await expect(button).to_have_attribute("aria-expanded", "false")
+    await expect(button.locator("img")).to_have_count(0)
+    await worker.press(button)
+    await expect(button).to_have_attribute("aria-expanded", "true")
+    await expect(details).to_be_visible()
+    await worker.press(button)
+    await expect(button).to_have_attribute("aria-expanded", "false")
+    await expect(details).to_have_count(0)
+
+
 async def verify_default_preview_icons(worker, out):
     dashboard = worker.page.get_by_test_id("create-dashboard-preview")
     swatch = worker.page.get_by_test_id("create-icon-library-swatch")
-    report = dashboard.get_by_test_id("create-report-icon")
-    swatches, reports = {}, {}
+    transaction = dashboard.get_by_test_id("create-transaction-icon").first
+    swatches, transactions = {}, {}
     for name in ICONS:
         await choose(worker, "Icon library", name)
         await expect(dashboard).to_be_visible()
         folder = out / "default-preview-icons" / slug(name)
         swatch_image, _ = await specimen(worker, swatch, folder / "swatch.webp")
-        report_image, _ = await specimen(worker, report, folder / "report.webp")
+        transaction_image, _ = await specimen(worker, transaction, folder / "transaction.webp")
         swatches[name] = icon_mask(swatch_image, dark=True)[0]
-        reports[name] = icon_mask(report_image, dark=True, minimum_ink=6)[0]
+        transactions[name] = icon_mask(transaction_image, minimum_ink=6)[0]
     assert len(set(swatches.values())) == len(ICONS), swatches
-    assert len(set(reports.values())) > 1, reports
+    assert len(set(transactions.values())) > 1, transactions
     await choose(worker, "Icon library", "Lucide")
-    return {"swatches": swatches, "report_icons": reports}
+    return {"swatches": swatches, "transaction_icons": transactions}
 
 
 async def verify_card_icons(worker):
@@ -139,7 +153,7 @@ async def verify_picker_placement(worker):
 
 async def verify_picker_hover(worker):
     page = worker.page
-    icon = page.get_by_test_id("create-report-icon").locator("img")
+    icon = page.get_by_test_id("create-transaction-icon").first.locator("img")
     selected_icon = await icon.get_attribute("src")
     selected_url = page.url
     library = worker.picker("Icon library")
@@ -276,6 +290,7 @@ async def verify(browser, origin, profile, width, height, out):
         if not mobile:
             await verify_picker_hover(worker)
             result["hover_preview"] = True
+        await verify_contribution_report(worker)
         result["default_preview_icons"] = await verify_default_preview_icons(worker, out / profile)
         result["card_icons"] = await verify_card_icons(worker)
         await choose(worker, "Preview", "Workspace")

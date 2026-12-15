@@ -2023,7 +2023,6 @@ fn preview(
             button_radius,
             scale,
             (&body, &heading_font),
-            icon_library,
             dashboard_state.contribution_open,
         )
     } else {
