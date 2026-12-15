@@ -14,6 +14,7 @@ from PIL import Image, ImageChops, ImageStat
 from playwright.async_api import async_playwright, expect
 
 from create_options import serve
+from page_pixels import same_pixels
 
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
@@ -198,6 +199,7 @@ def save(image, args, record):
     image.save(target)
     return {
         "actual": image.size,
+        "samePixels": same_pixels(image, expected),
         "reference": expected.size,
         "overlap": overlap,
         "comparedPixels": compared_pixels,

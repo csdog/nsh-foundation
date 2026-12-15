@@ -175,7 +175,10 @@ fn button(label: &'static str, variant: ButtonVariant) -> Button {
         .variant(variant)
         .radius(999.0)
         .style_with(move |style| {
-            let style = style.text_size(px(14.0));
+            let style = style
+                .font_family(GEIST)
+                .text_size(px(14.0))
+                .font_weight(FontWeight::MEDIUM);
             match variant {
                 ButtonVariant::Default => style
                     .bg(AdaptiveColor::new(rgb(0x080808), rgb(0xfafafa)))
@@ -435,10 +438,10 @@ fn header(
                             text("Menu")
                                 .font_family(GEIST)
                                 .text_size(px(18.0))
-                                .font_weight(FontWeight::SEMIBOLD),
+                                .font_weight(FontWeight::MEDIUM),
                         )
                         .style_with(|style| {
-                            style.h(px(32.0)).px(px(0.0)).border(px(0.0)).gap(px(8.0))
+                            style.h(px(32.0)).px(px(0.0)).border(px(0.0)).gap(px(10.0))
                         })
                         .on_press(move || menu.update(|open| *open = !*open))
                         .accessibility_state(move || AccessibilityState {
@@ -933,7 +936,7 @@ fn example_card(block: Block) -> View {
                         .px_2()
                         .flex_row()
                         .justify_between()
-                        .gap(px(24.0))
+                        .gap(px(16.0))
                         .child(
                             text(format!("{}.", block.description))
                                 .flex_1()

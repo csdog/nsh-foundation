@@ -14,6 +14,7 @@ from PIL import Image, ImageChops, ImageStat
 from playwright.async_api import async_playwright, expect
 
 from create_options import serve
+from page_pixels import reference_rgb, same_pixels
 
 
 def contained_path(root, name):
@@ -40,23 +41,23 @@ def score(actual, expected):
     return round(mean(ImageStat.Stat(difference).mean), 4)
 
 
-def save_capture(image, output, reference, scene=None, region=None):
+def save_capture(image, output, reference, metadata, scene=None, region=None):
+    expected = reference_rgb(reference, metadata)
     output.parent.mkdir(parents=True, exist_ok=True)
     image.save(output)
-    with Image.open(reference) as png:
-        expected = png.convert("RGB")
-        record = {
-            "actual": image.size,
-            "reference": expected.size,
-            "meanRgb": score(image, expected),
-        }
-        if region is not None:
-            x, y, right, bottom = region
-            if not (0 <= x < right and 0 <= y < bottom):
-                raise ValueError(f"Invalid Typeset reference region: {region}")
-            aligned = scene.crop((x, y, min(right, scene.width), min(bottom, scene.height)))
-            record["referencePositionMeanRgb"] = score(aligned, expected)
-        return record
+    record = {
+        "actual": image.size,
+        "samePixels": same_pixels(image, expected),
+        "reference": expected.size,
+        "meanRgb": score(image, expected),
+    }
+    if region is not None:
+        x, y, right, bottom = region
+        if not (0 <= x < right and 0 <= y < bottom):
+            raise ValueError(f"Invalid Typeset reference region: {region}")
+        aligned = scene.crop((x, y, min(right, scene.width), min(bottom, scene.height)))
+        record["referencePositionMeanRgb"] = score(aligned, expected)
+    return record
 
 
 async def capture(browser, args, origin, scene, profile, spec):
@@ -119,10 +120,7 @@ async def capture(browser, args, origin, scene, profile, spec):
             record = spec["page"]
             path = record["file"]
             expected = contained_path(args.reference, path)
-            if sha256(expected.read_bytes()).hexdigest() != record["sha256"]:
-                raise ValueError(f"Typeset designer page baseline hash mismatch: {expected}")
-            result = save_capture(shot, contained_path(args.output, path), expected)
-            assert list(result["reference"]) == record["pixels"], (path, result)
+            result = save_capture(shot, contained_path(args.output, path), expected, record)
             assert not errors and not denied, (scene, profile, errors, denied)
             print(f"{scene}-{profile}: designer page", flush=True)
             return result
@@ -139,7 +137,7 @@ async def capture(browser, args, origin, scene, profile, spec):
         path = spec["preview"]["file"]
         record = {
             "preview": save_capture(
-                preview_image, contained_path(args.output, path), contained_path(args.reference, path)
+                preview_image, contained_path(args.output, path), contained_path(args.reference, path), spec["preview"]
             ),
             "components": {},
         }
@@ -154,7 +152,7 @@ async def capture(browser, args, origin, scene, profile, spec):
             record["components"][component["id"]] = save_capture(
                 shot.crop((x, y, end_x, end_y)),
                 contained_path(args.output, path), contained_path(args.reference, path),
-                preview_image, component["bounds"],
+                component, preview_image, component["bounds"],
             )
         assert not errors and not denied, (scene, profile, errors, denied)
         print(f"{scene}-{profile}: {len(record['components'])} blocks", flush=True)

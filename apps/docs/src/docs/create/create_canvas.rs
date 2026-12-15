@@ -79,7 +79,8 @@ impl PreviewCanvas {
             .overflow_hidden()
             .bg(backdrop)
             .when(!isolated, |frame| {
-                frame.rounded(px(18.0)).border(px(1.0)).border_color(border)
+                // A border inside the scroll frame takes two pixels from both axes.
+                frame.rounded(px(18.0)).ring(px(1.0)).ring_color(border)
             })
             .child(
                 scroll()

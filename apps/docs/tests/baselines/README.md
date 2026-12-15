@@ -148,6 +148,13 @@ Publish these reports and captures under `web/page-review/` in the baseline
 repository. Regular Web verification checks the component baseline inventory
 and leaves the page-review captures to the dedicated workflow.
 
+The job also writes `page-summary.md` alongside the suite directories. Run
+`python scripts/ui-baseline/page_summary.py target/ui-baseline/web --require-exact`
+to require exact matches across all suites. A successful capture alone only
+confirms the run finished. Exact matches require identical dimensions and RGB
+pixels across the full image. Masked regions, crop offsets and rounded overlap
+scores cannot establish exact parity. Review missing upstream images separately.
+
 ### Standalone Charts examples
 
 Capture individual Charts previews using the iframe widths in the shadcn

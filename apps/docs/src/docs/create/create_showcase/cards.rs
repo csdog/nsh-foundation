@@ -1828,9 +1828,10 @@ pub(super) fn agent(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .py(px(9.0))
                     .when(index != 0, |row| row.translate_y(px(-1.0)))
                     .child(
-                        view().size(px(20.0)).flex_shrink_0().rounded_full().bg(primary)
-                            .items_center().justify_center()
-                            .child(CHECK.render(style.icon_library).size(px(14.0)).text_color(on_primary)),
+                        view().size(px(20.0)).flex_shrink_0().items_center().justify_center()
+                            .child(view().size(px(15.0)).rounded_full().bg(primary)
+                                .items_center().justify_center()
+                                .child(CHECK.render(style.icon_library).size(px(10.0)).text_color(on_primary))),
                     )
                     .child(
                         feature
@@ -3256,7 +3257,7 @@ pub(super) fn usage(style: &ShowcaseStyle<'_>) -> View {
     } else {
         scale
     };
-    frame(style, "create-usage-card", 295.25).child(
+    frame(style, "create-usage-card", 296.0).child(
         body(style)
             .gap_4()
             .child(
@@ -3883,7 +3884,14 @@ pub(super) fn contributions(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                 .surface()
                                 .test_id("create-private-profile-label"),
                             )
-                            .child(style.muted(DESCRIPTION).line_height(px(21.0 * style.scale))),
+                            .child(
+                                style
+                                    .muted(DESCRIPTION)
+                                    .when(compact && style.is_nova_at_default_zoom(), |text| {
+                                        text.letter_spacing(px(-0.025))
+                                    })
+                                    .line_height(px(21.0 * style.scale)),
+                            ),
                     ),
             )
             .child(status(message)),

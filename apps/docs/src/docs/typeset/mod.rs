@@ -540,7 +540,6 @@ fn inline_with_prefix(
     let mut line = text("")
         .font_family(typography.body)
         .text_size(px(typography.size))
-        .line_height(px(typography.size * typography.leading))
         .child(prefix)
         .child(space_adjustment.map(|adjustment| text(" ").letter_spacing(adjustment)));
     let mut space = true;
@@ -623,25 +622,10 @@ fn text_inset_offset(left: f32, inset: f32) -> Points {
     }
 }
 
-// The native text box encloses the last line at a whole point. Keep that
-// paint area while advancing the article by its fractional line height.
-fn rhythm_text(text: Text, line_height: f32, margin: Signal<Points>) -> Text {
-    text.on_text_layout(move |geometry| {
-        let lines = geometry.lines().len() as f32;
-        let painted_height = (lines * line_height).ceil();
-        let advance = lines * css_layout_points(line_height);
-        let adjustment = px(advance - painted_height);
-        if margin.get_untracked() != adjustment {
-            margin.set(adjustment);
-        }
-    })
-}
-
+// NSH keeps fractional line advances. Match Chromium's layout precision once
+// instead of subtracting a rounding margin from every paragraph and list item.
 fn text_block(text: Text, line_height: f32) -> View {
-    let margin = signal(px(0.0));
-    view()
-        .mb(move || margin.get())
-        .child(rhythm_text(text, line_height, margin))
+    view().child(text.line_height(px(css_layout_points(line_height))))
 }
 
 fn heading_metrics(tag: &str) -> Option<(f32, f32)> {
@@ -790,7 +774,6 @@ fn sample_block(
             inline(&block["runs"], typography)
                 .font_family(typography.heading)
                 .text_size(px(size))
-                .line_height(px(size * leading))
                 .font_weight(FontWeight::SEMIBOLD),
             size * leading,
         );
@@ -804,22 +787,8 @@ fn sample_block(
             let leading = size * 1.5;
             let text_leading = css_layout_points(leading);
             let inset_x = css_layout_points(size);
-            let inset = size * 0.75;
-            let height = (lines + 1.0) * leading;
-            let margin = if cfg!(target_arch = "wasm32") {
-                let advance = lines * text_leading + 2.0 * css_layout_points(inset);
-                let box_height = if fixed_code_height {
-                    height
-                } else {
-                    // The measured text box rounds before the surrounding padding is added.
-                    (lines * text_leading).ceil() + 2.0 * inset
-                };
-                advance - box_height
-            } else if !fixed_code_height {
-                height - height.ceil()
-            } else {
-                0.0
-            };
+            let inset = css_layout_points(size * 0.75);
+            let height = lines * text_leading + 2.0 * inset;
             code_surface(
                 code,
                 typography.mono,
@@ -829,7 +798,6 @@ fn sample_block(
                 text_inset_offset(article_left, inset_x),
             )
             .when(fixed_code_height, |surface| surface.h(px(height)))
-            .mb(px(margin))
             .rounded(px(11.0))
             .bg(|| theme().muted)
         }
@@ -873,7 +841,6 @@ fn sample_block(
                     text(caption)
                         .font_family(typography.body)
                         .text_size(px(typography.size * 0.875))
-                        .line_height(px(typography.size * 0.875 * typography.leading))
                         .text_color(|| theme().muted_foreground),
                     typography.size * 0.875 * typography.leading,
                 ))
@@ -1067,7 +1034,7 @@ fn sample_table(
         } else {
             inline(cell, typography)
         };
-        content.line_height(px(leading)).tabular_nums()
+        content.tabular_nums()
     };
     let mut column_left = 0.0;
     let offsets: Vec<_> = widths
@@ -1362,7 +1329,6 @@ fn export_prose(before: &'static str, code: &'static str, after: &'static str) -
     text_block(
         text("")
             .text_sm()
-            .line_height(px(22.75))
             .text_color(|| theme().muted_foreground)
             .child(text(before))
             .child(text(code).font_family(MONO_FONT))

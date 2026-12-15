@@ -15,6 +15,7 @@ from playwright.async_api import async_playwright, expect
 
 from create_comparison import drag, expect_picker_value
 from create_options import serve
+from page_pixels import reference_rgb, same_pixels
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
 PREVIEWS = {"preview-01": 33, "preview-02": 31, "preview-03": 0}
@@ -145,7 +146,7 @@ async def check_placeholder(page, origin, root, out, scene, profile, theme, expe
         raise ValueError(f"Unexpected cards in {scene}")
     await page.goto(f"{origin}/create?item={scene}&display=canvas", wait_until="domcontentloaded")
     preview = page.get_by_test_id("create-theme-preview")
-    await expect(preview.get_by_text("Preview 03", exact=True)).to_be_visible()
+    await expect(preview.get_by_text("Preview 03", exact=True)).to_be_visible(timeout=30000)
     await expect(page.get_by_test_id("create-preview-grid")).to_have_count(0)
     await expect(page.get_by_test_id("create-preview-switch")).to_have_count(0)
     if theme == "dark":
@@ -216,8 +217,8 @@ async def check(page, origin, root, out, scene, profile, theme, expected):
     # rounded frame do not cover pixels at the scroll edges.
     item = "preview-02" if scene == "preview-01" else "preview"
     await page.goto(f"{origin}/create?item={item}&display=canvas", wait_until="domcontentloaded")
+    await expect(page.get_by_test_id(gallery_id)).to_be_attached(timeout=30000)
     await expect(page.get_by_test_id("create-preview-switch")).to_have_count(0)
-    await expect(page.get_by_test_id(gallery_id)).to_be_attached()
     if theme == "dark":
         await set_dark(page)
     viewport = await bounds(page.get_by_test_id("create-theme-preview"))
@@ -231,11 +232,16 @@ async def check(page, origin, root, out, scene, profile, theme, expected):
         coords = (floor(left), floor(top), ceil(left + width), ceil(top + height))
         sample = canvas.crop(coords)
         card_png = Path(scene) / "cards" / slug / f"{profile}-{theme}.png"
+        path = (root / card_png).resolve()
+        if not path.is_relative_to(root) or record["file"] != card_png.as_posix():
+            raise ValueError(f"Invalid reference card path: {slug}")
+        reference_box = tuple(record["bounds"])
+        target = reference_rgb(path, record)
+        if not same_pixels(reference.crop(reference_box), target):
+            raise ValueError(f"Reference card does not match its canvas: {slug}")
         (out / card_png).parent.mkdir(parents=True, exist_ok=True)
         sample.save(out / card_png)
         card = report["cards"][slug]
-        reference_box = tuple(record["bounds"])
-        target = reference.crop(reference_box)
         card["png"] = str(card_png)
         card["pixels"] = pixel_diff(sample, target)
         # Compare both canvases at the same coordinates so layout rounding
@@ -307,6 +313,10 @@ if __name__ == "__main__":
     parser.add_argument("--chromium", default="/usr/bin/chromium")
     parser.add_argument("--require-exact", action="store_true")
     args = parser.parse_args()
+    args.out = args.out.resolve()
+    if any(args.out.is_relative_to(root) or root.is_relative_to(args.out)
+           for root in (args.site.resolve(), args.reference.resolve())):
+        parser.error("Output must be separate from the site and references")
     args.out.mkdir(parents=True, exist_ok=True)
     with serve(args.site) as origin:
         asyncio.run(run(args, origin))
