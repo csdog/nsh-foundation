@@ -832,15 +832,20 @@ fn sample_block(
             let text_leading = css_layout_points(leading);
             let inset_x = css_layout_points(size);
             let inset = css_layout_points(size * 0.75);
+            let inset = inset + code_outset();
             let height = lines * text_leading + 2.0 * inset;
-            let origin = code_origin_adjustment(compact_content);
+            let baseline = if compact_content && cfg!(target_arch = "wasm32") {
+                -1.0
+            } else {
+                0.0
+            };
             code_surface(
                 code,
                 typography.mono,
                 size,
                 text_leading,
-                [inset_x, inset + origin, inset - origin],
-                [text_inset_offset(article_left, inset_x), px(0.0)],
+                [inset_x, inset],
+                [text_inset_offset(article_left, inset_x), px(baseline)],
             )
             .when(fixed_code_height, |surface| surface.h(px(height)))
             .rounded(px(11.0))
@@ -1192,7 +1197,7 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
         face,
         14.0,
         line_height,
-        [inset, inset, inset],
+        [inset, inset],
         [px(0.0), px(baseline)],
     )
     .h(px(lines * css_layout_points(line_height) + 2.0 * inset))
@@ -1200,11 +1205,11 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
     .text_color(export_foreground)
 }
 
-// The desktop code surface begins on the containing pixel. NSH rounds
-// both edges, so move the outer box by half a pixel, then compensate in
-// its padding and flow margins to keep lines and following blocks in place.
-fn code_origin_adjustment(compact: bool) -> f32 {
-    if cfg!(target_arch = "wasm32") && !compact {
+// CSS clips include every pixel touched by the code box. NSH rounds
+// edges to the nearest pixel. Expand each vertical edge by half a pixel
+// and compensate in the flow margins so the surrounding text stays put.
+fn code_outset() -> f32 {
+    if cfg!(target_arch = "wasm32") {
         0.5 / pixel_ratio().max(1.0)
     } else {
         0.0
@@ -1216,7 +1221,7 @@ fn code_surface(
     face: &'static str,
     size: f32,
     leading: f32,
-    [horizontal, top, bottom]: [f32; 3],
+    [horizontal, vertical]: [f32; 2],
     [text_offset_x, text_offset_y]: [Points; 2],
 ) -> View {
     // Compensate for half the extra leading when a line rounds up. NSH
@@ -1241,8 +1246,8 @@ fn code_surface(
                     view()
                         .flex_shrink_0()
                         .px(px(horizontal))
-                        .pt(px(top - adjustment))
-                        .pb(px(bottom + adjustment))
+                        .pt(px(vertical - adjustment))
+                        .pb(px(vertical + adjustment))
                         .child(
                             text(value.into())
                                 .font_family(face)
@@ -1671,7 +1676,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         (_, "table") if chat => -1.0,
                                         (true, "blockquote") if article || chat => 0.0,
                                         (false, "blockquote") if standalone && !article => -1.0,
-                                        (true, "h1" | "pre" | "blockquote")
+                                        (true, "h1" | "blockquote")
                                         | (false, "h2")
                                         | (_, "ul" | "ol") => -1.0,
                                         _ => 0.0,
@@ -1699,14 +1704,10 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                             |block| block.translate_y(px(text_offset)),
                                         )
                                     };
-                                    let origin = if tag == "pre" {
-                                        code_origin_adjustment(compact_content)
-                                    } else {
-                                        0.0
-                                    };
+                                    let origin = if tag == "pre" { code_outset() } else { 0.0 };
                                     painted_block
                                         .mt(px(css_layout_points(gap) - origin))
-                                        .when(origin > 0.0, |block| block.mb(px(origin)))
+                                        .when(origin > 0.0, |block| block.mb(px(-origin)))
                                         .test_id(&format!("typeset-block-{}-{tag}", index + 1))
                                 })),
                         ),
