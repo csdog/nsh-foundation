@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 from io import BytesIO
+from math import floor
 from statistics import mean
 
 from PIL import Image, ImageChops, ImageStat
@@ -15,6 +16,11 @@ def reference_rgb(path, record):
         if png.format != "PNG" or list(png.size) != record["pixels"]:
             raise ValueError(f"Baseline dimensions mismatch: {path}")
         return png.convert("RGB")
+
+
+def same_rounded_size(actual, reference):
+    """Compare logical dimensions at 1×, rounding ties toward the next pixel."""
+    return [floor(n + 0.5) for n in actual] == [floor(n + 0.5) for n in reference]
 
 
 def same_pixels(actual, reference):

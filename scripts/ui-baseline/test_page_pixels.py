@@ -8,7 +8,7 @@ from PIL import Image
 
 from page_summary import scroll_summary, summarize
 from page_regions import region_scores
-from page_pixels import reference_position, reference_rgb, same_pixels
+from page_pixels import reference_position, reference_rgb, same_pixels, same_rounded_size
 
 
 class PagePixelTests(unittest.TestCase):
@@ -54,6 +54,14 @@ class PagePixelTests(unittest.TestCase):
             table, complete = summarize(Path("."))
         self.assertFalse(complete)
         self.assertIn("1 / 2 exact, mean RGB error on overlap N/A", table)
+
+    def test_fractional_card_bounds_round_both_directions_at_one_x(self):
+        actual = [418.5, 325.5625]
+        reference = [419, 326]
+        self.assertTrue(same_rounded_size(actual, reference))
+        self.assertTrue(same_rounded_size(reference, actual))
+        self.assertFalse(same_rounded_size([418.49, 325.5625], reference))
+        self.assertFalse(same_rounded_size(actual, [419, 325.49]))
 
     def test_rounded_card_dimensions_do_not_override_the_page_crop(self):
         card = {

@@ -15,7 +15,7 @@ from playwright.async_api import async_playwright, expect
 
 from blocks_fixtures import capture_gallery
 from create_options import serve
-from page_pixels import reference_position, reference_rgb, same_pixels
+from page_pixels import reference_position, reference_rgb, same_pixels, same_rounded_size
 
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
@@ -184,7 +184,7 @@ async def capture_profile(browser, args, origin, coverage, profile, shade):
                 result["cardLayout"] = {
                     "actual": actual,
                     "reference": reference,
-                    "roundedSizeMatches": actual == [floor(n + 0.5) for n in reference],
+                    "roundedSizeMatches": same_rounded_size(actual, reference),
                 }
                 records[example] = result
         assert not errors and not denied, (key, errors, denied)
