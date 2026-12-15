@@ -702,7 +702,11 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>, export_open: Signal<bool>)
                                         .border_color(create_dock_footer_rule())
                                 },
                             )
-                            .child(DialogTrigger::render(export, create_export_trigger()))
+                            .child(export_action(
+                                create_export_trigger(),
+                                export.open,
+                                move || export.open.set(true),
+                            ))
                     },
                 )),
         );

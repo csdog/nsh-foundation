@@ -74,6 +74,8 @@ pub fn App() -> impl IntoElement {
 
 #[derive(Clone, PartialEq, Props)]
 pub struct WebGalleryProps {
+    /// The active designer has mounted and reported its initial status.
+    pub designer_ready: Prop<bool>,
     /// Whether the Create export dialog is open in the designer chunk.
     pub export_open: Prop<bool>,
     /// The selected example rendered by the Native Shell TSX entry point.
@@ -84,9 +86,9 @@ pub struct WebGalleryProps {
 
 #[derive(Clone, PartialEq, Event)]
 pub enum WebGalleryEvent {
-    /// Forward the compact header action to the active designer.
-    #[args(open)]
-    ExportChange(bool),
+    /// Request the export dialog from the active designer.
+    #[args(id)]
+    RequestExport(u32),
     /// Selects an example by ID. An empty ID closes the current example.
     #[args(id)]
     RunTsx(SharedString),
@@ -103,5 +105,10 @@ pub fn WebGallery(props: WebGalleryProps, cx: Scope<WebGalleryEvent>) -> impl In
         slot: props.example,
         scope: cx.clone(),
     });
-    docs::page::<true>(Some((props.content, cx, props.export_open)))
+    docs::page::<true>(Some((
+        props.content,
+        cx,
+        props.export_open,
+        props.designer_ready,
+    )))
 }

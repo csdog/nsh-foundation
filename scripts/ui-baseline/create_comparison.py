@@ -414,6 +414,22 @@ async def check_breakpoint(browser, origin):
             await expect(dialog).to_be_visible()
             await dialog.get_by_role("button", name="Close", exact=True).click()
             await expect(dialog).not_to_be_visible()
+        # Move the trigger while the dialog is open, in both directions.
+        for width in (390, 768):
+            await trigger.click()
+            await expect(dialog).to_be_visible()
+            await page.set_viewport_size({"width": width, "height": 844})
+            parent = page.get_by_test_id("docs-header") if width == 390 else customizer
+            active = parent.get_by_role("button", name="Get code", exact=True)
+            await expect(active).to_have_count(1)
+            await page.keyboard.press("Escape")
+            await expect(dialog).not_to_be_visible()
+            await expect(active).to_be_focused()
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await page.route("**/designer.*.js", lambda route: route.abort())
+        await page.reload()
+        await expect(page.get_by_text("Could not load page. Reload to retry.")).to_be_visible(timeout=15000)
+        await expect(trigger).to_have_count(0)
         return geometry
     finally:
         await page.close()

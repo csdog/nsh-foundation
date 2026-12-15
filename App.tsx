@@ -6,13 +6,14 @@ import { article, loadFont } from "./.nsh/loaders.generated";
 function App() {
   const content = signal<() => JSX.Element>(() => null);
   const example = signal<() => JSX.Element>(() => null);
-  const exportOpen = signal(false);
-  const updateExport = ({ open }: { open: boolean }) => exportOpen.set(open);
+  // Forward Rust events between independently loaded Web modules.
+  const request = signal({ id: 0 });
+  const designer = signal<{ open: boolean } | null>(null);
   let route = 0;
   let run = 0;
   const loadPage = async ({ kind, path }: { kind: string; path: string }) => {
     const current = ++route;
-    exportOpen.set(false);
+    designer.set(null);
     ++run;
     example.set(() => null);
     content.set(() => null);
@@ -29,9 +30,9 @@ function App() {
           content.set(() => (
             <Content
               onLoadFont={loadFont}
-              exportOpen={exportOpen()}
-              onExportChange={(event) => {
-                if (current === route) updateExport(event);
+              exportRequest={request().id}
+              onDesignerStatus={(event) => {
+                if (current === route) designer.set(event);
               }}
             />
           ));
@@ -60,8 +61,9 @@ function App() {
   return (
     <WebGallery
       onLoadPage={loadPage}
-      exportOpen={exportOpen()}
-      onExportChange={updateExport}
+      designerReady={designer() !== null}
+      exportOpen={designer()?.open ?? false}
+      onRequestExport={(event) => request.set(event)}
       content={<View style={{ flex: 1 }}>{content()()}</View>}
       onRunTsx={runTsx}
       example={<View>{example()()}</View>}

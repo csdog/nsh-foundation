@@ -352,9 +352,9 @@ include!(concat!(env!("OUT_DIR"), "/articles.rs"));
 
 #[derive(Clone, PartialEq, Event)]
 pub enum DesignerEvent {
-    /// Keep the compact header trigger in sync when the dialog closes.
+    /// Notify the gallery on mount and when the dialog changes.
     #[args(open)]
-    ExportChange(bool),
+    DesignerStatus(bool),
     /// Request a font for the current or hovered preset.
     #[args(name)]
     LoadFont(SharedString),
@@ -376,17 +376,24 @@ fn designer_background(
 
 #[derive(Clone, PartialEq, Props)]
 pub struct WebDesignerProps {
-    /// Open state shared with the compact header through the web shell.
-    pub export_open: Prop<bool>,
+    /// New requests originate in the compact gallery header.
+    pub export_request: Prop<u32>,
 }
 
 /// The Create workshop is a separate web chunk.
 #[component]
 pub fn WebDesigner(props: WebDesignerProps, cx: Scope<DesignerEvent>) -> impl IntoElement {
-    let events = cx.clone();
-    let export = export_binding(props.export_open, move |open| {
-        events.emit(DesignerEvent::ExportChange(open))
+    let export = signal(false);
+    // A newly mounted designer must not replay an earlier route's request.
+    let previous = stored(props.export_request.get_untracked());
+    effect(move || {
+        let id = props.export_request.get();
+        if previous.replace(id) != id {
+            export.set(true);
+        }
     });
+    let events = cx.clone();
+    effect(move || events.emit(DesignerEvent::DesignerStatus(export.get())));
     create::page(Some(cx), export)
 }
 
@@ -396,22 +403,43 @@ pub fn WebTypeset() -> impl IntoElement {
     typeset::page()
 }
 
-// Web chunks have separate Rust contexts. Mirror the shell prop and
-// emit only changes originating in this component.
-fn export_binding(prop: Prop<bool>, emit: impl Fn(bool) + 'static) -> Signal<bool> {
-    let open = signal(prop.get_untracked());
-    effect(move || open.set(prop.get()));
-    effect(move || {
-        let value = open.get();
-        if value != prop.get_untracked() {
-            emit(value);
-        }
-    });
-    open
+#[derive(Clone, Copy)]
+struct CreateExport {
+    open: Signal<bool>,
+    ready: Signal<bool>,
+    request: Stored<Box<dyn Fn()>>,
 }
 
-#[derive(Clone, Copy)]
-struct CreateExport(Signal<bool>);
+// Only one trigger is mounted. Restore focus to the currently visible one
+// even if the viewport crossed a breakpoint while the dialog was open.
+fn export_action(control: View, open: Signal<bool>, request: impl Fn() + 'static) -> View {
+    let trigger = element_ref();
+    let was_open = stored(open.get_untracked());
+    effect(move || {
+        let active = open.get();
+        if was_open.replace(active) && !active {
+            spawn(async move {
+                next_frame().await;
+                if !open.get_untracked() {
+                    trigger.focus();
+                }
+            });
+        }
+    });
+    control
+        .role(AccessibilityRole::Button)
+        .element_ref(&trigger)
+        .accessibility_state(move || AccessibilityState {
+            expanded: Some(open.get()),
+            has_popup: true,
+            ..Default::default()
+        })
+        .on_press(move || {
+            if !open.get_untracked() {
+                request();
+            }
+        })
+}
 
 fn export_in_header() -> bool {
     (360.0..768.0).contains(&window().width.0)
@@ -420,6 +448,7 @@ fn export_in_header() -> bool {
 type RouteSlot = (
     Prop<Option<Slot>>,
     Scope<crate::WebGalleryEvent>,
+    Prop<bool>,
     Prop<bool>,
 );
 
@@ -525,19 +554,33 @@ fn docs_layout<const SPLIT: bool>(
     let search_open = signal(false);
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
     let is_create = move || page.get() == Some(DocsPage::Create);
-    let export = CreateExport(if let Some((_, scope, prop)) = web.as_ref() {
+    let open = signal(false);
+    let ready = signal(!SPLIT);
+    let request: Box<dyn Fn()> = if let Some((_, scope, status, loaded)) = web.as_ref() {
+        let (status, loaded) = (*status, *loaded);
+        effect(move || {
+            ready.set(loaded.get());
+            open.set(status.get());
+        });
         let events = scope.clone();
-        export_binding(*prop, move |open| {
-            events.emit(crate::WebGalleryEvent::ExportChange(open))
+        let sequence = stored(0u32);
+        Box::new(move || {
+            let id = sequence.get().wrapping_add(1);
+            sequence.replace(id);
+            events.emit(crate::WebGalleryEvent::RequestExport(id));
         })
     } else {
-        signal(false)
-    });
-    provide_context(export);
-    effect(move || {
-        if !is_create() {
-            export.0.set(false);
-        }
+        effect(move || {
+            if !is_create() {
+                open.set(false);
+            }
+        });
+        Box::new(move || open.set(true))
+    };
+    provide_context(CreateExport {
+        open,
+        ready,
+        request: stored(request),
     });
     let is_editorial = move || {
         matches!(
@@ -569,7 +612,7 @@ fn docs_layout<const SPLIT: bool>(
             create::installation,
         ));
     if SPLIT {
-        if let Some((content, scope, _)) = web {
+        if let Some((content, scope, _, _)) = web {
             let kind = move || match page.get() {
                 Some(DocsPage::Create) => "create",
                 Some(DocsPage::Typeset) => "typeset",
@@ -599,7 +642,7 @@ fn docs_layout<const SPLIT: bool>(
                 move || page.get() == Some(DocsPage::Typeset),
                 typeset::page,
             ))
-            .child(when(is_create, move || create::page(None, export.0)))
+            .child(when(is_create, move || create::page(None, open)))
             .child(dynamic(move || page.get().and_then(article_for)));
     }
     view()
@@ -3918,6 +3961,7 @@ fn docs_header(
     use crate::examples::toggle_examples::icon;
 
     let open_create = move || navigate(DocsPage::Create);
+    let export = use_context::<CreateExport>().expect("gallery context");
     let labeled = move || labeled_mobile_header(page);
     view()
         .test_id("docs-header")
@@ -4032,18 +4076,17 @@ fn docs_header(
                         .size(px(44.0)),
                 )
                 .child(when(
-                    move || page == DocsPage::Create && export_in_header(),
-                    || {
-                        let CreateExport(open) =
-                            use_context::<CreateExport>().expect("gallery context");
-                        components::dialog::DialogTrigger::render(
-                            components::dialog::Dialog::new(open),
+                    move || page == DocsPage::Create && export_in_header() && export.ready.get(),
+                    move || {
+                        export_action(
                             header_icon(
                                 "Get code",
                                 icon("M5 4L1 8L5 12M11 4L15 8L11 12M9 2L7 14", false),
                             )
                             .surface()
                             .size(px(44.0)),
+                            export.open,
+                            move || export.request.with(|request| request()),
                         )
                     },
                 ))
