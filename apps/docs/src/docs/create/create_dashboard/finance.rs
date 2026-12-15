@@ -1717,25 +1717,21 @@ impl Finance<'_, '_> {
                 "Change transfer limit",
                 "Adjust how much you can send from your balance.",
                 GAUGE,
-                -1.0,
             ),
             (
                 "Scheduled transfers",
                 "Set up a transfer to send at a later date.",
                 CALENDAR,
-                0.0,
             ),
             (
                 "Direct Debits",
                 "Set up and manage regular payments.",
                 REPEAT,
-                -1.0,
             ),
             (
                 "Recurring card payments",
                 "Manage your repeated card transactions.",
                 REFRESH,
-                -1.0,
             ),
         ];
         let breadcrumb_separator = || {
@@ -1815,52 +1811,42 @@ impl Finance<'_, '_> {
                             .translate_y(breadcrumb_baseline),
                     ),
             )
-            .children(
-                rows.into_iter()
-                    .map(|(title, description, path, baseline)| {
-                        self.tile()
-                            .role(AccessibilityRole::Button)
-                            .label(title)
-                            .accessibility_description(description)
-                            .focusable(true)
-                            .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
-                            .on_press(move || active.set(title))
-                            .bg(fill)
-                            .flex_row()
-                            .items_center()
-                            .px(px(13.0))
-                            .pt(px(11.0))
-                            .pb(px(10.25))
-                            .gap(px(10.0))
+            .children(rows.into_iter().map(|(title, description, path)| {
+                self.tile()
+                    .role(AccessibilityRole::Button)
+                    .label(title)
+                    .accessibility_description(description)
+                    .focusable(true)
+                    .focus_visible(move |s| s.ring(px(2.0)).ring_color(ring))
+                    .on_press(move || active.set(title))
+                    .bg(fill)
+                    .flex_row()
+                    .items_center()
+                    .px(px(13.0))
+                    .pt(px(11.0))
+                    .pb(px(if nova_default { 11.0 } else { 10.25 }))
+                    .gap(px(10.0))
+                    .child(
+                        view()
+                            .self_start()
+                            .mt(px(2.0))
+                            .child(path.render(style.icon_library)),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
                             .child(
-                                view()
-                                    .self_start()
-                                    .mt(px(2.0))
-                                    .child(path.render(style.icon_library)),
+                                text(title)
+                                    .text_size(text_size)
+                                    .line_height(px(19.25 * scale))
+                                    .font_weight(FontWeight::MEDIUM),
                             )
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .gap_1()
-                                    .child(
-                                        text(title)
-                                            .text_size(text_size)
-                                            .line_height(px(19.25 * scale))
-                                            .font_weight(FontWeight::MEDIUM),
-                                    )
-                                    .child(
-                                        style
-                                            .muted(description)
-                                            .line_height(px(21.0 * scale))
-                                            .when(nova_default, |copy| {
-                                                copy.translate_y(px(baseline))
-                                            }),
-                                    ),
-                            )
-                            .child(FORWARD.render(style.icon_library).text_color(muted))
-                    }),
-            )
+                            .child(style.muted(description).line_height(px(21.0 * scale))),
+                    )
+                    .child(FORWARD.render(style.icon_library).text_color(muted))
+            }))
             .child(when(
                 move || !active.get().is_empty(),
                 move || {
@@ -3560,6 +3546,11 @@ impl Finance<'_, '_> {
         let font = style.body.to_owned();
         let radius = style.button_radius;
         let caption_baseline = px(if desktop { 0.0 } else { -1.0 });
+        let title_baseline = if nova_default {
+            px(0.0)
+        } else {
+            caption_baseline
+        };
         let caption_offset = if nova_default && !desktop {
             inline_end
         } else {
@@ -3592,13 +3583,13 @@ impl Finance<'_, '_> {
                         style
                             .title("Upcoming Payments")
                             .line_height(px(22.0 * scale))
-                            .translate_y(caption_baseline),
+                            .translate_y(title_baseline),
                     )
                     .child(
                         style
                             .muted("Select a date to view scheduled payments.")
                             .line_height(px(20.0 * scale))
-                            .translate_y(px(caption_baseline.0 - 1.0)),
+                            .translate_y(px(title_baseline.0 - 1.0)),
                     ),
             )
             .child(
@@ -3607,7 +3598,7 @@ impl Finance<'_, '_> {
                     // Preserve the lower inset when a sixth calendar row
                     // expands the card beyond its five-week minimum.
                     .pb(if desktop && nova_default {
-                        inset + px(3.0)
+                        inset + px(0.75)
                     } else {
                         inset
                     })
@@ -3619,7 +3610,9 @@ impl Finance<'_, '_> {
                             .rounded(radius)
                             .border(px(1.0))
                             .border_color(border)
-                            .translate_y(px(-1.0))
+                            .when(desktop || !nova_default, |frame| {
+                                frame.translate_y(px(-1.0))
+                            })
                             .child(
                                 calendar()
                                     .value(move || date.get())
@@ -3721,7 +3714,9 @@ impl Finance<'_, '_> {
                                             CalendarItemKind::Day => (
                                                 day_height,
                                                 caption(entry.value.to_string())
-                                                    .translate_y(px(-1.0))
+                                                    .when(!nova_default || !desktop, |day| {
+                                                        day.translate_y(px(-1.0))
+                                                    })
                                                     .when(entry.outside, |day| {
                                                         day.text_color(muted)
                                                     })
@@ -3760,11 +3755,11 @@ impl Finance<'_, '_> {
                         .map(|(label, hint, value)| {
                             view()
                                 .rounded(radius)
-                                .translate_y(px(-1.0))
+                                .when(!nova_default, |row| row.translate_y(px(-1.0)))
                                 .bg(style.color(style.palette.muted).opacity(0.5))
                                 .px(px(13.0))
                                 .pt(px(11.0))
-                                .pb(px(10.25))
+                                .pb(px(if nova_default { 11.0 } else { 10.25 }))
                                 .flex_row()
                                 .items_center()
                                 .gap(px(10.0))

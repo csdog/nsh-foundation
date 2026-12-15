@@ -314,7 +314,7 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
                 .child(cards::fitness(&style))
                 .child(cards::file_upload(&style, state.drafts))
                 .child(cards::analytics(&style, compact).mt(stack_margin))
-                .child(cards::usage(&style))
+                .child(cards::usage(&style, compact))
                 .child(cards::shortcuts(&style).when(!compact, |card| card.mt(stack_margin))),
         ))
         .child(column(
@@ -801,7 +801,11 @@ fn ui_elements(style: &ShowcaseStyle<'_>, state: ShowcaseState, compact: bool) -
     let padding = style.specimen.padding;
     style.card("create-ui-elements")
         .when(nova_default, |card| {
-            card.style_with(move |surface| surface.pt(px(padding - 1.0)))
+            // Keep the total inset fixed when buttons wrap on narrow canvases.
+            card.style_with(move |surface| {
+                let inset = px(padding - 1.0);
+                if compact { surface.pb(inset) } else { surface.pt(inset) }
+            })
         })
         .overflow_hidden()
         .gap(px(style.specimen.gap + 8.0))
