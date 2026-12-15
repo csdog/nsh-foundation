@@ -503,10 +503,9 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
     let menu_color = computed(move || config.get().preset.choice(Field::MenuColor).0);
     let design_controls = move |compact: bool| {
         let mut controls = view()
-            .px_3()
-            .gap(px(if compact { 10.0 } else { 11.0 }))
-            .when(compact, |view| view.flex_row().items_center())
-            .when(!compact, |view| view.py_3());
+            .gap(px(if compact { 8.0 } else { 11.0 }))
+            .when(compact, |view| view.pl(px(11.0)).flex_row().items_center())
+            .when(!compact, |view| view.p_3());
         for field in Field::CONTROLS {
             if !compact
                 && matches!(
@@ -532,7 +531,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
                     hovered_option,
                     compact.then_some(dock_anchor),
                 )
-                .when(compact, |view| view.w(px(144.0)).flex_shrink_0())
+                .when(compact, |view| view.w(px(146.0)).flex_shrink_0())
             };
             if matches!(field, Field::Theme | Field::ChartColor) {
                 controls = controls.child(dynamic(move || {
@@ -595,6 +594,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
 
     let dock = view()
         .test_id("create-dock")
+        .font_family("Foundation Preview 11")
         .element_ref(&dock_anchor)
         .w_full()
         .flex_shrink_0()
@@ -613,11 +613,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
         )
         .rounded(px(18.0))
         .overflow_hidden()
-        .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x161616)))
-        .style_when(
-            || !create_is_compact(),
-            |style| style.bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d))),
-        )
+        .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
         .text_color(rgb(0xf5f5f5))
         .child(when(
             move || !compact.get(),
@@ -641,9 +637,9 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
             let viewport = if compact {
                 viewport
                     .horizontal()
-                    .h(px(62.0))
-                    .mt_3()
-                    .mb_3()
+                    .bg(create_design_background())
+                    .h(px(86.0))
+                    .py_3()
                     .flex_shrink_0()
             } else {
                 viewport
@@ -757,7 +753,12 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
         .overflow_hidden()
         .style_when(
             move || !config.get().capture_canvas,
-            |style| style.rounded(px(18.0)),
+            |style| {
+                style
+                    .rounded(px(18.0))
+                    .ring(px(1.0))
+                    .ring_color(AdaptiveColor::new(rgb(0xe5e5e5), rgb(0x222222)))
+            },
         )
         .child(
             DirectionProvider::new(
@@ -787,11 +788,13 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
             move || {
                 view()
                     .test_id("create-preview-switch")
+                    .font_family("Foundation Preview 11")
+                    .shadow_xl()
                     .absolute()
                     .bottom_3()
                     .right_3()
                     .p_1()
-                    .gap_1()
+                    .gap_2()
                     .flex_row()
                     .rounded(px(14.0))
                     .bg(AdaptiveColor::new(rgb(0x292929), rgb(0x191919)))
@@ -849,7 +852,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
                 .min_h(px(0.0))
                 .min_w(px(0.0))
                 .style_when(
-                    move || config.get().preview == "placeholder",
+                    move || !config.get().capture_canvas || config.get().preview == "placeholder",
                     |style| {
                         let background = AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a));
                         style
@@ -1038,21 +1041,21 @@ fn compact_menu_trigger(menu: Dialog, config: Signal<Config>) -> DialogTrigger {
         view()
             .label("Create menu")
             .focusable(true)
-            .w(px(144.0))
-            .h(px(60.0))
+            .ml(px(11.0))
+            .w(px(146.0))
+            .h(px(62.0))
             .flex_shrink_0()
             .flex_row()
             .items_center()
             .justify_between()
-            .px(px(10.0))
-            .rounded(px(12.0))
+            .px(px(11.0))
+            .rounded(px(15.0))
             .border(px(1.0))
             .border_color(create_design_rule())
             .bg(create_design_background())
             .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
             .child(
                 view()
-                    .gap(px(2.0))
                     .child(text("Base").text_xs().text_color(rgb(0xa3a3a3)))
                     .child(
                         text(move || {
@@ -1108,9 +1111,9 @@ fn create_menu_trigger(menu: Dialog) -> DialogTrigger {
                 canvas(
                     Painter::new()
                         .stroke_style(rgb(0xf5f5f5))
-                        .line_width(2.0)
+                        .line_width(1.5)
                         .line_cap(LineCap::Round)
-                        .stroke_svg("M2 5h12M2 11h12"),
+                        .stroke_svg("M1 5h14M1 11h14"),
                 )
                 .size(px(16.0))
                 .accessibility_elements_hidden(true),
@@ -1132,12 +1135,7 @@ fn create_export_trigger() -> View {
         .rounded(px(10.0))
         .style_when(
             || !create_is_compact(),
-            |button| {
-                button
-                    .rounded(px(11.0))
-                    .border(px(1.0))
-                    .border_color(AdaptiveColor::new(rgb(0x292929), rgb(0x1d1d1d)))
-            },
+            |button| button.rounded(px(9.0)).m(px(1.0)).h(px(30.0)),
         )
         .hover(|style| style.bg(rgb(0xd4d4d4)))
         .focus_visible(|style| style.ring(px(2.0)).ring_color(rgb(0xa3a3a3)))
@@ -1700,16 +1698,17 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
     };
     view()
         .test_id("select-trigger")
+        .font_family("Foundation Preview 11")
         .w_full()
-        .h(|| px(if create_is_compact() { 60.0 } else { 52.0 }))
-        .px(px(10.0))
+        .h(|| px(if create_is_compact() { 62.0 } else { 52.0 }))
+        .px(|| px(if create_is_compact() { 11.0 } else { 10.0 }))
         .flex_row()
         .items_center()
         .gap_2()
-        .rounded(px(12.0))
+        .rounded(px(15.0))
         .border(px(1.0))
-        .border_color(AdaptiveColor::new(rgb(0x454545), rgb(0x2c2c2c)))
-        .bg(AdaptiveColor::new(rgb(0x2c2c2c), rgb(0x161616)))
+        .border_color(create_design_rule())
+        .bg(create_design_background())
         .style_when(
             || !create_is_compact(),
             |style| {
@@ -1719,7 +1718,6 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                     .border(px(0.0))
                     .ring(px(1.0))
                     .ring_color(create_design_rule())
-                    .font_family("Foundation Preview 11")
             },
         )
         .text_color(rgb(0xf5f5f5))
@@ -1735,7 +1733,6 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .gap(|| px(if create_is_compact() { 2.0 } else { 0.0 }))
                 .accessibility_elements_hidden(true)
                 .child(
                     text(move || {
@@ -1792,7 +1789,7 @@ fn design_picker_surface(field: Field, config: Signal<Config>) -> View {
                     if matches!(field, Field::IconLibrary) {
                         px(40.0)
                     } else {
-                        px(if create_is_compact() { 20.0 } else { 16.0 })
+                        px(16.0)
                     }
                 })
                 .flex_shrink_0()
