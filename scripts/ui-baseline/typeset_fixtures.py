@@ -115,6 +115,14 @@ async def capture(browser, args, origin, scene, profile, spec):
         await scroller.locator("img").evaluate_all("imgs => Promise.all(imgs.map(img => img.decode()))")
         await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
 
+        if scene == "article" and touch and spec["preview"]["pixels"][0] == 358:
+            # This 310 px line fits in Chromium even though measuring its
+            # words and spaces separately adds a fraction of a CSS pixel.
+            paragraph = scroller.get_by_test_id("typeset-block-2-p")
+            await expect(paragraph.get_by_text(
+                "working, because, as the docent told me", exact=True
+            )).to_be_visible()
+
         with Image.open(BytesIO(await page.screenshot(animations="disabled"))) as png:
             shot = png.convert("RGB")
         if args.pages_only:

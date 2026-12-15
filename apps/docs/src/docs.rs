@@ -357,6 +357,20 @@ pub enum DesignerEvent {
     LoadFont(SharedString),
 }
 
+fn designer_background(
+    style: nsh_core::element::StyleRefinement,
+) -> nsh_core::element::StyleRefinement {
+    let background = AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a));
+    style
+        .bg(background)
+        .bg_linear_to_b()
+        .gradient_from(background)
+        .gradient_to(AdaptiveColor::new(
+            rgb(0xf8f8f8).opacity(0.4),
+            rgb(0x161616).opacity(0.4),
+        ))
+}
+
 /// The Create workshop is a separate web chunk.
 #[component]
 pub fn WebDesigner(cx: Scope<DesignerEvent>) -> impl IntoElement {

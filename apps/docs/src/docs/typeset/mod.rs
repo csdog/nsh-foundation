@@ -312,7 +312,7 @@ fn picker(index: usize, settings: Settings, mobile: bool) -> Select {
             .into_element(),
         _ => icon(
             match index {
-                0 => "M2 8h12M4 6 2 8l2 2M12 6l2 2-2 2",
+                0 => "M1.3 8h13.4M3.4 6 1.3 8l2.1 2M12.6 6l2.1 2-2.1 2",
                 4 => "M2 7V5h8v2M6 5v8M5 13h2M10 10V9h4v1M12 9v5M11 14h2",
                 5 => "M3 2.5h10M3 13.5h10M5.25 11.2l2.5-5.6 2.5 5.6M6.3 9h2.9",
                 _ => "M3 2h10M3 14h10M8 4.5v7M6 6.5l2-2 2 2M6 9.5l2 2 2-2",
@@ -449,7 +449,7 @@ fn desktop_controls(
             .child(
                 view()
                     .accessibility_elements_hidden(true)
-                    .child(icon("M2 5h12M2 11h12", false)),
+                    .child(icon("M1 5h14M1 11h14", false)),
             ),
         )
         .child(rail_rule(11.0, 12.0))
@@ -606,9 +606,11 @@ fn inline_euler_identity(size: f32) -> CanvasView {
 }
 
 // Chromium advances its layout in units of 1/64 CSS pixel.
+const CSS_LAYOUT_UNIT: f32 = 1.0 / 64.0;
+
 fn css_layout_points(points: f32) -> f32 {
     if cfg!(target_arch = "wasm32") {
-        (points * 64.0).floor() / 64.0
+        (points / CSS_LAYOUT_UNIT).floor() * CSS_LAYOUT_UNIT
     } else {
         points
     }
@@ -796,7 +798,7 @@ fn sample_block(
                 size,
                 text_leading,
                 [inset_x, inset],
-                text_inset_offset(article_left, inset_x),
+                [text_inset_offset(article_left, inset_x), px(0.0)],
             )
             .when(fixed_code_height, |surface| surface.h(px(height)))
             .rounded(px(11.0))
@@ -846,7 +848,19 @@ fn sample_block(
                     typography.size * 0.875 * typography.leading,
                 ))
         }
-        _ => text_block(inline(&block["runs"], typography), line_height),
+        _ => {
+            let paragraph = inline(&block["runs"], typography);
+            // NSH Web measures words and spaces in separate spans. Rounding
+            // each advance to 1/64 px can push an otherwise fitting line
+            // over the boundary. Allow up to 1/8 px for accumulated error
+            // without widening the paragraph container or moving its origin.
+            let paragraph = if cfg!(target_arch = "wasm32") && tag == "p" {
+                paragraph.mr(px(-8.0 * CSS_LAYOUT_UNIT))
+            } else {
+                paragraph
+            };
+            text_block(paragraph, line_height)
+        }
     }
 }
 
@@ -1114,10 +1128,24 @@ fn snippet(value: impl Into<SharedString>, face: &'static str) -> View {
     let line_height = 22.75;
     let lines = value.split('\n').count() as f32;
     let inset = 12.0;
-    code_surface(value, face, 14.0, line_height, [inset, inset], px(0.0))
-        .h(px(lines * css_layout_points(line_height) + 2.0 * inset))
-        .bg(AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x1b1b1b)))
-        .text_color(export_foreground)
+    // Web positions each monospace run independently. Align the code
+    // baseline without shifting the scroll viewport or its background.
+    let baseline = if cfg!(target_arch = "wasm32") {
+        -1.0
+    } else {
+        0.0
+    };
+    code_surface(
+        value,
+        face,
+        14.0,
+        line_height,
+        [inset, inset],
+        [px(0.0), px(baseline)],
+    )
+    .h(px(lines * css_layout_points(line_height) + 2.0 * inset))
+    .bg(AdaptiveColor::new(rgb(0xf9f9f9), rgb(0x1b1b1b)))
+    .text_color(export_foreground)
 }
 
 fn code_surface(
@@ -1126,7 +1154,7 @@ fn code_surface(
     size: f32,
     leading: f32,
     inset: [f32; 2],
-    text_offset_x: Points,
+    [text_offset_x, text_offset_y]: [Points; 2],
 ) -> View {
     view()
         .w_full()
@@ -1151,6 +1179,9 @@ fn code_surface(
                                 .line_height(px(leading))
                                 .when(text_offset_x.0 != 0.0, |text| {
                                     text.translate_x(text_offset_x)
+                                })
+                                .when(text_offset_y.0 != 0.0, |text| {
+                                    text.translate_y(text_offset_y)
                                 })
                                 .whitespace_nowrap(),
                         ),
@@ -1755,6 +1786,7 @@ pub(super) fn page() -> View {
             };
             let content = preview(scene, settings, mobile, false);
             let layout = view()
+                .style_with(super::designer_background)
                 .flex_1()
                 .min_h(px(0.0))
                 .gap(px(if mobile { 16.0 } else { 24.0 }))
@@ -1792,14 +1824,17 @@ pub(super) fn page() -> View {
                                     ),
                             )
                             .child(
-                                Button::new("Read the docs")
+                                button()
+                                    .accessibility_label("Read the docs")
+                                    .child(
+                                        text("Read the docs")
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_size(px(12.8)),
+                                    )
                                     .variant(ButtonVariant::Link)
                                     .size(ButtonSize::Small)
                                     .style_with(|button| {
-                                        button
-                                            .px(px(10.0))
-                                            .text_size(px(12.8))
-                                            .text_color(|| theme().muted_foreground)
+                                        button.px(px(10.0)).text_color(|| theme().muted_foreground)
                                     })
                                     .href("https://ui.shadcn.com/docs/typeset")
                                     .self_start(),

@@ -853,17 +853,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>) -> View {
                 .min_w(px(0.0))
                 .style_when(
                     move || !config.get().capture_canvas || config.get().preview == "placeholder",
-                    |style| {
-                        let background = AdaptiveColor::new(rgb(0xffffff), rgb(0x0a0a0a));
-                        style
-                            .bg(background)
-                            .bg_linear_to_b()
-                            .gradient_from(background)
-                            .gradient_to(AdaptiveColor::new(
-                                rgb(0xf8f8f8).opacity(0.4),
-                                rgb(0x161616).opacity(0.4),
-                            ))
-                    },
+                    super::designer_background,
                 )
                 .px(move || px(if compact.get() { 16.0 } else { 24.0 }))
                 .pt(move || px(if compact.get() { 2.0 } else { 12.0 }))
