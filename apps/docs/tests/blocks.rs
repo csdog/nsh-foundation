@@ -321,6 +321,34 @@ fn blocks_code_copies_the_selected_registry_file() {
 }
 
 #[test]
+fn gallery_caption_reflows_without_shortening_the_link_label() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(390.0), px(1000.0));
+    let mut app = Headless::start_at_page(config, "https://foundation.test/blocks/signup").unwrap();
+    app.first_render().unwrap();
+    let link = "id:signup-02 >> role:link[A two column signup page with a cover image]";
+    app.wait_for(link).unwrap();
+    let caption = |app: &Headless| {
+        app.screen()
+            .layout_nodes()
+            .iter()
+            .filter_map(|node| node.text.as_ref())
+            .find(|label| label.text.text.starts_with("A two column"))
+            .unwrap()
+            .text
+            .text
+            .clone()
+    };
+    let shortened = caption(&app);
+    let full = "A two column signup page with a cover image.";
+    assert!(full.starts_with(&format!("{} ", shortened.strip_suffix('…').unwrap())));
+    app.set_viewport(Size::new(px(760.0), px(1000.0))).unwrap();
+    app.wait_for(&format!("text:{full}")).unwrap();
+    assert_eq!(caption(&app), full);
+    assert_eq!(app.screen().count(link), Ok(1));
+}
+
+#[test]
 fn blocks_gallery_uses_thumbnail_links_below_desktop_breakpoint() {
     let mut config = EngineConfig::new(Root::of::<App>());
     config.viewport = Size::new(px(1023.0), px(1000.0));

@@ -407,6 +407,15 @@ transparent capture. Gallery pages keep the header once and capture below
 the fold. Upstream image failures such as unavailable mobile Signup
 thumbnails remain in the comparison score.
 
+When the manifest records all five Signup thumbnail 404s, the Blocks runner
+also writes `supplemental/signup/phone-{light,dark}.png` and a separate
+`supplemental/signup/report.json` in its output directory. Each page starts
+from the unmodified shadcn listing. The five hash-checked desktop examples
+from the same upstream theme are center-fitted to 1440×900 and scaled to
+the original rounded frame interiors. The report records the inputs, hashes
+and pixel rectangles. NSH captures are used only for comparison. The page
+summary lists both errors and uses the original for strict acceptance.
+
 ## Standalone Web overlay interactions
 
 Run this optional review from a disposable checkout. Package the overlay

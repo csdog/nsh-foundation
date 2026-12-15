@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 from hashlib import sha256
@@ -12,6 +13,23 @@ from page_pixels import reference_position, reference_rgb, same_pixels, same_rou
 
 
 class PagePixelTests(unittest.TestCase):
+    def test_supplemental_signup_match_cannot_pass_original(self):
+        original = {"actual": [390, 1875], "reference": [390, 1875],
+                    "samePixels": False, "meanRgb": 10.5}
+        name = "gallery/signup/phone-light.png"
+        derived = dict(original, samePixels=True, meanRgb=0, sources=[{}] * 5)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "blocks").mkdir()
+            (root / "blocks/report.json").write_text(json.dumps({
+                "captures": {name: original}, "supplementalSignup": {name: derived},
+            }))
+            with patch("page_summary.rows", return_value=[("Blocks gallery", [original])]):
+                table, complete = summarize(root)
+        self.assertFalse(complete)
+        self.assertIn("| Blocks gallery | 0 / 1 | 0 | 10.5000 |", table)
+        self.assertIn("supplemental with 5 standalone previews 0.0000", table)
+
     def test_exact_checks_the_entire_image(self):
         rgb = Image.new("RGB", (5, 6), "white")
         actual = rgb.convert("RGBA")
