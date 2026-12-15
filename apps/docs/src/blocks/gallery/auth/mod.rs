@@ -164,23 +164,26 @@ fn cover(width: impl Fn() -> f32 + 'static) -> View {
 
 fn terms(status: Signal<&'static str>) -> View {
     let message = "Terms and privacy links are unavailable in this preview.";
-    view()
-        .px(px(24.0))
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_center()
-        .gap_x(px(4.0))
-        .child(hint("By clicking continue, you agree to our").text_center())
-        .child(inline_action("Terms of Service", message, status, || true))
-        .child(hint("and"))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .child(inline_action("Privacy Policy", message, status, || true))
-                .child(hint(".")),
-        )
+    let action = move |label: &'static str| {
+        hint(label)
+            .underline()
+            .underline_offset(px(4.0))
+            .role(AccessibilityRole::Button)
+            .label(label)
+            .focusable(true)
+            .focus_visible(|style| style.text_color(AUTH_INK))
+            .on_press(move || status.set(message))
+    };
+    // Geist's 14px text sits one pixel low in NSH's odd 21px line box.
+    // Move the whole paragraph together so the line spacing stays intact.
+    view().px(px(24.0)).translate_y(px(-1.0)).child(
+        hint("By clicking continue, you agree to our ")
+            .text_center()
+            .child(action("Terms of Service"))
+            .child(hint(" and "))
+            .child(action("Privacy Policy"))
+            .child(hint(".")),
+    )
 }
 
 fn brand() -> View {

@@ -488,19 +488,43 @@ fn auth_preview_opens_without_gallery_chrome_and_submits_locally() {
                 .unwrap();
         }
         if id == "signup-03" {
-            app.press("role:button[Terms of Service]").unwrap();
+            app.press("text:Terms of Service").unwrap();
             app.wait_for("Terms and privacy links are unavailable in this preview.")
                 .unwrap();
             app.press("role:button[Sign in]").unwrap();
             app.wait_for("Account navigation is unavailable in this preview.")
                 .unwrap();
-            app.press("role:button[Privacy Policy]").unwrap();
+            app.press("text:Privacy Policy").unwrap();
             app.wait_for("Terms and privacy links are unavailable in this preview.")
                 .unwrap();
         }
         assert_eq!(app.browser().url(), Some(address.as_str()));
         assert!(app.screen().opened_urls().is_empty());
     }
+}
+
+#[test]
+fn auth_policy_links_are_keyboard_accessible() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(390.0), px(844.0));
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/blocks/login?preview=login-03",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:blocks-auth-fixture").unwrap();
+    // Start from the end and activate Privacy, then Terms.
+    for _ in 0..2 {
+        app.press_key("shift+tab").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for("Terms and privacy links are unavailable in this preview.")
+            .unwrap();
+        app.press("role:button[Sign up]").unwrap();
+        app.wait_for("Account navigation is unavailable in this preview.")
+            .unwrap();
+    }
+    assert!(app.screen().opened_urls().is_empty());
 }
 
 #[test]
