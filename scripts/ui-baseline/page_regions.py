@@ -19,17 +19,25 @@ def region_scores(actual, expected):
     # Use the union of the two navigation bars at the pinned viewport sizes.
     # Compare the same rows on each side, so a body offset remains visible.
     split = {1440: 64, 390: 58}.get(expected.width)
-    if actual.size != expected.size or split is None or expected.height <= split:
-        raise ValueError(f"Unsupported page geometry: {actual.size} vs {expected.size}")
-    diff = ImageChops.difference(actual.convert("RGB"), expected.convert("RGB"))
-    for top, bottom in ((0, split), (split, diff.height)):
-        region = diff.crop((0, top, diff.width, bottom))
-        yield region.getbbox() is None, mean(ImageStat.Stat(region).mean)
+    if split is None or expected.height <= split:
+        raise ValueError(f"Unsupported reference geometry: {expected.size}")
+    width = min(actual.width, expected.width)
+    for top, end in ((0, split), (split, None)):
+        actual_bottom = min(actual.height, end) if end else actual.height
+        expected_bottom = end or expected.height
+        bottom = min(actual_bottom, expected_bottom)
+        if bottom <= top:
+            yield False, None
+            continue
+        box = (0, top, width, bottom)
+        diff = ImageChops.difference(actual.crop(box).convert("RGB"), expected.crop(box).convert("RGB"))
+        same_size = actual.width == expected.width and actual_bottom == expected_bottom
+        yield same_size and diff.getbbox() is None, mean(ImageStat.Stat(diff).mean)
 
 
 def region_summary(root, reference):
     lines = [
-        "| Page | Viewport | Header exact | Header RGB error | Body exact | Body RGB error |",
+        "| Page | Viewport | Header exact | Header overlap RGB error | Body exact | Body overlap RGB error |",
         "| --- | --- | ---: | ---: | ---: | ---: |",
     ]
     for title, output, source, pattern, count in PAGES:
@@ -51,6 +59,7 @@ def region_summary(root, reference):
             cells = [title, f"{width}px"]
             for scores in zip(*pages):
                 exact, errors = zip(*scores)
-                cells.extend([f"{sum(exact)} / {len(pages)}", f"{mean(errors):.4f}"])
+                error = "N/A" if None in errors else f"{mean(errors):.4f}"
+                cells.extend([f"{sum(exact)} / {len(pages)}", error])
             lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)

@@ -40,8 +40,16 @@ class PagePixelTests(unittest.TestCase):
                 actual = expected.copy()
                 actual.putpixel((width - 1, row), (254, 255, 255))
                 self.assertEqual([exact for exact, _ in region_scores(actual, expected)], matches)
-            with self.assertRaisesRegex(ValueError, "geometry"):
-                list(region_scores(expected.crop((0, 0, width, split)), expected))
+
+    def test_region_size_mismatches_keep_the_report_available(self):
+        expected = Image.new("RGB", (390, 100), "white")
+        for height in (99, 101):
+            actual = Image.new("RGB", (390, height), "white")
+            self.assertEqual(list(region_scores(actual, expected)), [(True, 0), (False, 0)])
+        narrow = Image.new("RGB", (389, 100), "white")
+        self.assertEqual(list(region_scores(narrow, expected)), [(False, 0), (False, 0)])
+        short = Image.new("RGB", (390, 50), "white")
+        self.assertEqual(list(region_scores(short, expected)), [(False, 0), (False, None)])
 
     def test_reference_position_does_not_pad_or_shift_missing_pixels(self):
         scene = Image.new("RGB", (6, 6), "black")

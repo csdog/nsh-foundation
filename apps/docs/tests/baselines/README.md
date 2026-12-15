@@ -159,7 +159,9 @@ Add `--reference /path/to/shadcn-baselines` to the summary command to
 report the NSH navigation and page body separately. The header covers the
 first 64 rows at 1440 px and 58 rows at 390 px, including both sites’ bars.
 The body starts immediately below that boundary. Both regions use the
-original page coordinates. Create uses the 48 scrollbar viewports because
+original page coordinates. When dimensions differ, RGB errors cover only the
+overlap and the affected region cannot match exactly. A missing region
+produces `N/A` for its group’s mean. Create uses the 48 scrollbar viewports because
 the full canvases have no site navigation. The whole-page check stays strict.
 
 ### Standalone Charts examples
