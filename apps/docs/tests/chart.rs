@@ -40,6 +40,44 @@ fn standalone_chart_preview_uses_the_selected_gallery_renderer() {
 }
 
 #[test]
+fn interactive_dates_fit_the_plot_instead_of_the_window() {
+    for chart in ["bar", "line"] {
+        let mut tick_counts = Vec::new();
+        for width in [342, 740] {
+            let url = format!("https://foundation.test/charts/{chart}?preview=1&width={width}");
+            let mut app = Headless::start_at_page(config(Root::of::<App>(), 1440.0), &url).unwrap();
+            app.first_render().unwrap();
+            app.wait_for("text:Jun 30").unwrap();
+            let nodes = app.screen().layout_nodes();
+            let mut dates = nodes
+                .iter()
+                .filter(|node| {
+                    node.text.as_ref().is_some_and(|label| {
+                        label.text.text.split_once(' ').is_some_and(|(month, day)| {
+                            matches!(month, "Apr" | "May" | "Jun") && day.parse::<u8>().is_ok()
+                        })
+                    })
+                })
+                .collect::<Vec<_>>();
+            dates.sort_by(|a, b| a.bounds.origin.x.0.total_cmp(&b.bounds.origin.x.0));
+            assert!(dates.len() >= 2, "{url} missing dates");
+            assert_eq!(
+                dates.last().unwrap().text.as_ref().unwrap().text.text,
+                "Jun 30"
+            );
+            for pair in dates.windows(2) {
+                let gap = pair[1].bounds.origin.x.0
+                    - pair[0].bounds.origin.x.0
+                    - pair[0].bounds.size.width.0;
+                assert!(gap >= 30.0, "{url} date gap {gap}");
+            }
+            tick_counts.push(dates.len());
+        }
+        assert!(tick_counts[1] > tick_counts[0], "{chart} {tick_counts:?}");
+    }
+}
+
+#[test]
 fn active_bar_outline_tracks_the_plot_and_keeps_one_accessible_chart() {
     for (viewport, width) in [(390.0, 342), (1440.0, 419)] {
         let url = format!("https://foundation.test/charts/bar?preview=9&width={width}");
@@ -337,6 +375,22 @@ fn tooltip_gallery_formats_the_date_and_keeps_rows_compact() {
             .as_ref()
             .is_some_and(|text| &*text.text.text == "July 16, 2024")
     }));
+    // The standard and custom tooltips share the same numerical typeface.
+    for value in ["380", "420", "800", "kcal"] {
+        let mut runs = nodes
+            .iter()
+            .filter_map(|node| node.text.as_ref())
+            .filter(|label| label.text.text == value)
+            .flat_map(|label| &label.text.spans)
+            .peekable();
+        assert!(runs.peek().is_some(), "missing tooltip text {value}");
+        assert!(
+            runs.all(|run| {
+                run.style.font_family == Some(nsh_core::FontFamily::new("Foundation Preview 12"))
+            }),
+            "unexpected tooltip font for {value}"
+        );
+    }
     for height in [66.0, 44.0] {
         assert!(nodes.iter().any(|node| {
             node.test_id.as_deref() == Some("chart-tooltip-content")
