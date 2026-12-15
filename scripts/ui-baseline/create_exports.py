@@ -76,8 +76,9 @@ async def clipboard(worker, label):
 
 
 async def field_options(worker, field):
-    options = await worker.options(worker.picker(field), field)
-    await worker.close_menu()
+    async with worker.settings(field):
+        options = await worker.options(worker.picker(field), field)
+        await worker.close_menu()
     assert options, field
     return [key for _, key in options]
 
@@ -154,9 +155,10 @@ async def check_initial_create_url(worker):
     page = worker.page
     await page.goto(f"{worker.origin}/create?{query}", wait_until="domcontentloaded")
     await expect(page.get_by_test_id("create-theme-preview")).to_be_visible(timeout=45000)
-    for field, value in {"Component library": "Radix UI", "Direction": "Right to left",
-                         "Button cursor": "Pointer"}.items():
-        await expect_picker_value(worker.picker(field), value)
+    async with worker.settings("Component library"):
+        for field, value in {"Component library": "Radix UI", "Direction": "Right to left",
+                             "Button cursor": "Pointer"}.items():
+            await expect_picker_value(worker.picker(field), value)
     await open_export(worker)
     try:
         await expect_picker_value(worker.picker("Framework"), "Vite")

@@ -686,12 +686,13 @@ fn hero(
                 .flex_row()
                 .items_center()
                 .gap_2()
+                .style_when(compact_copy, |style| style.gap(px(10.0)))
                 .child(
                     button("Browse Blocks", ButtonVariant::Default)
-                        .style_with(|style| {
+                        .style_with(move |style| {
                             style
-                                .w(px(123.0))
-                                .h(px(35.0))
+                                .w(move || px(if compact_copy() { 121.0 } else { 123.0 }))
+                                .h(move || px(if compact_copy() { 33.0 } else { 35.0 }))
                                 .px(px(12.0))
                                 .font_family(GEIST)
                                 .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
@@ -703,7 +704,7 @@ fn hero(
                     button("View Components", ButtonVariant::Secondary)
                         .style_with(move |style| {
                             style
-                                .w(px(145.0))
+                                .w(move || px(if compact_copy() { 143.0 } else { 145.0 }))
                                 .h(px(36.0))
                                 .px(px(12.0))
                                 .font_family(GEIST)
@@ -936,7 +937,8 @@ fn example_card(block: Block) -> View {
                         .px_2()
                         .flex_row()
                         .justify_between()
-                        .gap(px(16.0))
+                        .items_center()
+                        .gap(px(8.0))
                         .child(
                             text(format!("{}.", block.description))
                                 .flex_1()

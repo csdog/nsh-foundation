@@ -131,7 +131,11 @@ python scripts/ui-baseline/create_scrollbars.py --source nsh --verify \
 The 48 screenshots cover six positions in each of the first two previews
 at desktop and phone widths in both color schemes. The report records scroll
 offsets, available travel, scrollbar settings and viewport pixel differences.
-Verification checks desktop thumb dragging and phone swipes. The isolated
+Verification checks desktop thumb dragging and phone swipes. With `--reference`,
+the page summary compares the range and offset for all three scroll surfaces
+in every viewport. Open the desktop Menu or the final Base control on mobile
+to verify component library, direction, cursor, preview, appearance and zoom.
+These options should not extend the design rail. The isolated
 canvas remains available for card comparisons. Use `--source shadcn` to
 recapture reference viewports and record the Chromium version in the report.
 

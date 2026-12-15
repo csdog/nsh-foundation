@@ -1,6 +1,7 @@
 """Capture option-by-option Create comparisons using the packaged Sites build."""
 
 import argparse
+from contextlib import nullcontext
 import asyncio
 import base64
 import io
@@ -12,7 +13,7 @@ from time import time
 from PIL import Image
 from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright, expect
 
-from create_comparison import PROFILES, REFERENCE, forward_reference, swipe
+from create_comparison import create_settings, PROFILES, REFERENCE, forward_reference, swipe
 from run import serve
 
 
@@ -68,14 +69,15 @@ def label_for(source, field, text, snapshot=""):
 
 
 async def choose(worker, field, name):
-    picker = worker.picker(field)
-    if await worker.selected(field, picker) == name:
-        return
-    await worker.opened(picker)
-    await worker.press(await worker.row(field, name))
-    await expect(worker.menu()).not_to_be_visible(timeout=4200)
-    actual = await worker.selected(field, picker)
-    assert actual == name, (field, name, actual)
+    async with worker.settings(field):
+        picker = worker.picker(field)
+        if await worker.selected(field, picker) == name:
+            return
+        await worker.opened(picker)
+        await worker.press(await worker.row(field, name))
+        await expect(worker.menu()).not_to_be_visible(timeout=4200)
+        actual = await worker.selected(field, picker)
+        assert actual == name, (field, name, actual)
 
 
 class Capture:
@@ -146,6 +148,11 @@ class PageAudit:
 
     async def press(self, node):
         await (node.tap(timeout=8000) if self.mobile else node.click(timeout=8000))
+
+    def settings(self, field):
+        if self.source == "nsh" and field in LOCAL:
+            return create_settings(self.page, self.mobile)
+        return nullcontext()
 
     def picker(self, field, upstream=None):
         if self.source == "nsh":
@@ -444,7 +451,8 @@ async def audit(browser, args, origin, profile, width, height, source):
             if not args.field or any(field in args.field for field in [*LOCAL, *PROJECT]):
                 for field in LOCAL:
                     if not args.field or field in args.field:
-                        await worker.audit_field(field)
+                        async with worker.settings(field):
+                            await worker.audit_field(field)
                 if not args.field or any(field in args.field for field in PROJECT):
                     await worker.press(page.get_by_role("button",name="Get code",exact=True))
                     await expect(page.get_by_role("dialog",name="Get code")).to_be_visible()

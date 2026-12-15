@@ -35,6 +35,32 @@ def rows(root):
     yield "Typeset blocks", [block for case in scenes.values() for block in case["components"].values()]
 
 
+def scroll_summary(actual, reference):
+    """Check travel even at the top, where both offsets may still be zero."""
+    if not reference or actual.keys() != reference.keys():
+        raise ValueError("Create scroll scenarios must match the reference")
+    differences = []
+    count = 0
+    for scene, states in reference.items():
+        if not states or actual[scene].keys() != states.keys():
+            raise ValueError(f"Create scroll states must match the reference for {scene}")
+        for state, expected in states.items():
+            current = actual[scene][state]
+            for area in ("vertical", "horizontal", "customizer"):
+                count += 1
+                extent = current[area]["extent"] - expected[area]["extent"]
+                offset = current[area]["offset"] - expected[area]["offset"]
+                if extent or offset:
+                    differences.append(
+                        f"| {scene} | {state} | {area} | {extent:+} | {offset:+} |"
+                    )
+    lines = [f"Create scroll positions and ranges — {count - len(differences)} / {count} exact."]
+    if differences:
+        lines.extend(["", "| Scene | State | Area | Travel Δ (px) | Offset Δ (px) |",
+                      "| --- | --- | --- | ---: | ---: |", *differences])
+    return "\n".join(lines), not differences
+
+
 def summarize(root):
     lines = [
         "| Suite | Exact / total | Size mismatches | Mean RGB error on overlap |",
@@ -78,5 +104,12 @@ if __name__ == "__main__":
 
         print()
         print(region_summary(args.root, args.reference))
+        scroll, aligned = scroll_summary(
+            json.loads((args.root / "create-scrollbars/report.json").read_bytes())["cases"],
+            json.loads((args.reference / "create/scrollbars/report.json").read_bytes())["cases"],
+        )
+        print()
+        print(scroll)
+        complete &= aligned
     if args.require_exact and not complete:
-        raise SystemExit("Page review found pixel or dimension differences")
+        raise SystemExit("Page review found pixel, dimension or scroll differences")

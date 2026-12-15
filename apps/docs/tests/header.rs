@@ -147,9 +147,12 @@ fn desktop_create_exports_the_selected_preset_and_native_configuration() {
     let mut app = docs(1280.0);
     app.press("role:button[New]").unwrap();
     app.wait_for("id:create-scroll").unwrap();
-    app.press("id:create-customizer >> label:Appearance")
+    app.press("role:button[Create menu]").unwrap();
+    app.press("role:dialog[Create menu] >> label:Appearance")
         .unwrap();
     app.press("role:option[Dark]").unwrap();
+    app.press("role:dialog[Create menu] >> role:button[Close]")
+        .unwrap();
     app.press("role:button[Copy preset]").unwrap();
     assert_eq!(app.screen().clipboard().as_deref(), Some("b0"));
 
@@ -239,10 +242,14 @@ fn touch_create_preview_selection_updates_the_shareable_address() {
     )
     .unwrap();
     app.first_render().unwrap();
-    let preview = "id:create-customizer >> label:Preview";
+    app.wait_for("role:button[Create menu]").unwrap();
+    app.press("role:button[Create menu]").unwrap();
+    let preview = "role:dialog[Create menu] >> label:Preview";
     app.wait_for(preview).unwrap();
     app.press(preview).unwrap();
     app.press("role:option[Charts]").unwrap();
+    app.press("role:dialog[Create menu] >> role:button[Close]")
+        .unwrap();
     app.wait(Duration::from_millis(900)).unwrap();
     assert_eq!(
         app.browser().url(),

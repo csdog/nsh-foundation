@@ -1,6 +1,7 @@
 """Capture matched shadcn and NSH Create states at desktop and touch sizes."""
 
 import argparse
+from contextlib import asynccontextmanager
 import base64
 import asyncio
 from functools import lru_cache
@@ -28,6 +29,21 @@ CARDS = {
     "distribute": "Distribute Track",
     "balance": "Claimable Balance",
 }
+
+
+@asynccontextmanager
+async def create_settings(page, mobile):
+    dialog = page.get_by_role("dialog", name="Create menu", exact=True)
+    trigger = page.get_by_role("button", name="Create menu", exact=True)
+    await (trigger.tap() if mobile else trigger.click())
+    await expect(dialog).to_be_visible()
+    try:
+        yield dialog
+    finally:
+        if await dialog.is_visible():
+            close = dialog.get_by_role("button", name="Close", exact=True)
+            await (close.tap() if mobile else close.click())
+            await expect(dialog).not_to_be_visible()
 
 
 async def expect_picker_value(picker, value):
@@ -314,8 +330,8 @@ async def native_case(rec, origin, mobile, theme="light"):
     dock = page.get_by_test_id("create-dock").or_(page.get_by_test_id("create-customizer")).first
     if theme == "dark":
         await expect(page.locator(".nsh-scheme-dark").first).to_be_attached()
-        appearance = page.get_by_role("combobox", name="Appearance", exact=True)
-        await expect_picker_value(appearance, "Dark")
+        async with create_settings(page, mobile) as settings:
+            await expect_picker_value(settings.get_by_role("combobox", name="Appearance", exact=True), "Dark")
     picker = page.get_by_role("combobox", name="Theme", exact=True)
     await expect(picker).to_have_count(1)
     cards = {key: page.get_by_test_id(f"create-{key}-card") for key in CARDS}

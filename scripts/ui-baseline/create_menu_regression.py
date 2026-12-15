@@ -41,7 +41,8 @@ async def check_presets(worker):
     assert await clipboard(worker, "Copy preset") == "b0"
     customized = worker.origin + "/create?base=radix&rtl=true&pointer=true&template=vite&item=preview"
     await worker.page.goto(customized, wait_until="domcontentloaded")
-    await expect_picker_value(worker.picker("Component library"), "Radix UI")
+    async with worker.settings("Component library"):
+        await expect_picker_value(worker.picker("Component library"), "Radix UI")
     await worker.press(launcher)
     await submit("https://ui.shadcn.com/create?preset=b0&base=base&rtl=false&pointer=false&template=next&item=preview-03")
     await expect(dialog).not_to_be_visible()
@@ -50,19 +51,22 @@ async def check_presets(worker):
     await expect(worker.page).to_have_url(re.compile(r"[?&]item=preview-03(?:&|$)"))
     await worker.page.reload(wait_until="domcontentloaded")
     await expect(preview.get_by_text("Preview 03", exact=True)).to_be_visible()
-    await expect_picker_value(worker.picker("Component library"), "Base UI")
-    await expect_picker_value(worker.picker("Direction"), "Left to right")
+    async with worker.settings("Component library"):
+        await expect_picker_value(worker.picker("Component library"), "Base UI")
+        await expect_picker_value(worker.picker("Direction"), "Left to right")
     await worker.press(worker.page.get_by_role("button", name="Preview 01", exact=True))
     await expect(preview.get_by_test_id("create-dashboard-preview")).to_be_attached()
     await expect(worker.page).not_to_have_url(re.compile(r"[?&]item="))
     if not worker.mobile:
         await worker.page.goto(customized, wait_until="domcontentloaded")
-        await expect_picker_value(worker.picker("Component library"), "Radix UI")
+        async with worker.settings("Component library"):
+            await expect_picker_value(worker.picker("Component library"), "Radix UI")
         await worker.press(worker.page.get_by_role("button", name="Create menu", exact=True))
         menu = worker.page.get_by_role("dialog", name="Create menu", exact=True)
         await worker.press(menu.get_by_role("button", name="Reset", exact=True))
         await expect(worker.page).to_have_url(worker.origin + "/create")
-        await expect_picker_value(worker.picker("Component library"), "Base UI")
+        async with worker.settings("Component library"):
+            await expect_picker_value(worker.picker("Component library"), "Base UI")
     return {"invalid_host": "rejected", "valid_preset": "b0", "preview_after_reload": "Preview 03"}
 
 
@@ -108,7 +112,8 @@ async def check_dashboard(worker, preview):
 async def check_showcase_palette(worker, controls):
     page = worker.page
     theme = await worker.selected("Theme", worker.picker("Theme"))
-    appearance = await worker.selected("Appearance", worker.picker("Appearance"))
+    async with worker.settings("Appearance"):
+        appearance = await worker.selected("Appearance", worker.picker("Appearance"))
     header = page.get_by_role("button", name="Theme", exact=True)
     if not worker.mobile:
         await header.hover()

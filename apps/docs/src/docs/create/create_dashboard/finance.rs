@@ -3604,7 +3604,13 @@ impl Finance<'_, '_> {
             .child(
                 view()
                     .px(inset)
-                    .pb(inset)
+                    // Preserve the lower inset when a sixth calendar row
+                    // expands the card beyond its five-week minimum.
+                    .pb(if desktop && nova_default {
+                        inset + px(3.0)
+                    } else {
+                        inset
+                    })
                     .gap_4()
                     .child(
                         view()
