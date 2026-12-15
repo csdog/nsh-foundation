@@ -457,6 +457,8 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
 
     let page = signal(None::<DocsPage>);
     let sidebar_offset = stored(Point::<Points>::default());
+    // Blocks unmounts docs_layout while the Web shell retains the last request.
+    let export_sequence = stored(0u32);
     spawn(async move {
         let mut previous_appearance = None;
         let mut show = |url: &str| {
@@ -513,7 +515,16 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
                     )
                 })
             },
-            move || docs_layout::<SPLIT>(page, navigate, toggle_theme, sidebar_offset, web.clone()),
+            move || {
+                docs_layout::<SPLIT>(
+                    page,
+                    navigate,
+                    toggle_theme,
+                    sidebar_offset,
+                    export_sequence,
+                    web.clone(),
+                )
+            },
         ))
         .child(when(
             move || page.get() == Some(DocsPage::Relay),
@@ -543,6 +554,7 @@ fn docs_layout<const SPLIT: bool>(
     navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + Copy + 'static,
     sidebar_offset: Stored<Point<Points>>,
+    sequence: Stored<u32>,
     web: Option<RouteSlot>,
 ) -> View {
     let sections = DrawerSections {
@@ -563,7 +575,6 @@ fn docs_layout<const SPLIT: bool>(
             open.set(status.get());
         });
         let events = scope.clone();
-        let sequence = stored(0u32);
         Box::new(move || {
             let id = sequence.get().wrapping_add(1);
             sequence.replace(id);

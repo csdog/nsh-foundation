@@ -414,6 +414,19 @@ async def check_breakpoint(browser, origin):
             await expect(dialog).to_be_visible()
             await dialog.get_by_role("button", name="Close", exact=True).click()
             await expect(dialog).not_to_be_visible()
+            if width == 767:
+                # Blocks unmounts the gallery layout without reloading the Web shell.
+                for path, target in (("/blocks", page.get_by_test_id("blocks-gallery")), ("/create", preview)):
+                    await page.evaluate("""path => {
+                        history.pushState(history.state, "", path);
+                        dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
+                    }""", path)
+                    await expect(target).to_be_visible(timeout=30000)
+                await expect(dialog).not_to_be_visible()
+                await trigger.click()
+                await expect(dialog).to_be_visible()
+                await page.keyboard.press("Escape")
+                await expect(dialog).not_to_be_visible()
         # Move the trigger while the dialog is open, in both directions.
         for width in (390, 768):
             await trigger.click()
