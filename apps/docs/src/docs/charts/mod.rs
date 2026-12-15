@@ -10,10 +10,10 @@ use components::{
 };
 use nsh_base::{
     plot::{
-        AreaY0, AxisPlacement, BandScale, BarCornerRadii, ColorScale, Curve, DotRadius,
-        OrdinalScale, PlotAccessibilityValue, PlotText, PlotTextAlign, Scale, TickFormat,
-        TooltipPlacement, arc, area, bar, dot, grid, line, pie, plot, plot_axis, plot_label,
-        radial_grid,
+        AreaY0, AxisLabelStyle, AxisPlacement, BandScale, BarCornerRadii, ColorScale, Curve,
+        DotRadius, OrdinalScale, PlotAccessibilityValue, PlotText, PlotTextAlign, Scale,
+        TickFormat, TooltipPlacement, arc, area, bar, dot, grid, line, pie, plot, plot_axis,
+        plot_label, radial_grid,
     },
     theme,
 };
@@ -21,7 +21,7 @@ use nsh_core::{
     AccessibilityCurrent, AccessibilityState, Checked, Measurement, PointerType, RevealOptions,
     ScrollAlignment, SvgPaint, TouchEvent, TouchPhase, WebElement,
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin},
-    element::{RowAccessor, RowText, Rows, StyleRefinement, round_to_nearest_pixel},
+    element::{RowAccessor, RowText, Rows, Style, StyleRefinement, round_to_nearest_pixel},
     keyboard::KeyCapture,
     keymap::Keystroke,
     platform::Os,
@@ -937,15 +937,30 @@ fn detailed_chart_rows(
                 plot_axis()
                     .placement(axis)
                     .format(axis_labels)
+                    .label_style(move || {
+                        // Center short month names in the full category band,
+                        // even when its midpoint falls on a half pixel.
+                        if !shape.horizontal
+                            && shape.bar != Some(BarSpec::Active)
+                            && let Some(step) = band_step
+                            && step.get() >= 32.0
+                        {
+                            return AxisLabelStyle::from(Style::from(
+                                StyleRefinement::default().w(px(step.get())),
+                            ));
+                        }
+                        AxisLabelStyle::default()
+                    })
                     .label_class(move || {
+                        // Recharts uses the same Cartesian tick fill in both themes.
                         let class = if shape.horizontal {
-                            "pr-4 text-xs text-muted-foreground"
+                            "pr-4 text-xs text-right text-[#666666]"
                         } else if shape.bar.is_some() {
-                            "pt-[13px] text-xs text-muted-foreground"
+                            "pt-[13px] text-xs text-center text-[#666666]"
                         } else if interactive_range {
-                            "pt-[11px] text-xs text-muted-foreground"
+                            "pt-[11px] text-xs text-center text-[#666666]"
                         } else {
-                            "pt-2 text-xs text-muted-foreground"
+                            "pt-2 text-xs text-center text-[#666666]"
                         };
                         Some(class.into())
                     }),
@@ -1118,7 +1133,8 @@ fn trend_caption(gap: f32, line_height: f32) -> View {
 
 fn centered_month_labels(rows: &[Values]) -> AnyElement {
     // The outer months stay centered on their ticks even when part of
-    // the text extends past the plotted data.
+    // the text extends past the plotted data. An even-width box lets the
+    // text engine center the actual glyph run without rounding its width first.
     plot_label()
         .direction(LayoutDirection::Ltr)
         .texts(
@@ -1127,7 +1143,7 @@ fn centered_month_labels(rows: &[Values]) -> AnyElement {
                 .map(|(index, (_, label, _))| {
                     PlotText::new(*label, index as f64, 0.0)
                         .align(PlotTextAlign::Center)
-                        .class("pt-[10.5px] text-xs text-muted-foreground")
+                        .class("w-8 pt-[10.5px] text-xs text-center text-[#666666]")
                 })
                 .collect::<Vec<_>>(),
         )
@@ -2209,7 +2225,7 @@ fn date_range_chart(
                 .enumerate()
                 .skip(start)
                 .map(|(index, [desktop, mobile])| {
-                    let label = SharedString::from(area_range_date(index));
+                    let label = SharedString::from(chart_date(index));
                     (
                         label.clone(),
                         label,
@@ -2290,16 +2306,18 @@ fn date_range_chart(
             max_value,
             touched,
         ))
-        .child(area_range_date_measurement(date_widths))
+        .child(chart_date_measurement(date_widths))
         .child(dynamic(move || {
             view()
                 .absolute()
                 .inset(px(0.0))
                 .pointer_events(PointerEvents::None)
-                .children(area_range_labels(
-                    &rows.get(),
+                .children(date_labels(
+                    rows.get().len(),
                     plot_size.get().width.0,
                     &date_widths.get(),
+                    AREA_RANGE_INSET,
+                    false,
                 ))
         }))
 }
@@ -2367,14 +2385,14 @@ fn area_range_grid(plot_size: Signal<Size<Points>>) -> CanvasView {
     .accessibility_elements_hidden(true)
 }
 
-fn area_range_date(index: usize) -> String {
+fn chart_date(index: usize) -> String {
     let (month, day) = daily_month_day(index);
     format!("{month} {day}")
 }
 
-fn area_range_date_measurement(widths: Signal<Vec<f32>>) -> View {
+fn chart_date_measurement(widths: Signal<Vec<f32>>) -> View {
     let dates = (0..DAILY_VISITORS.len())
-        .map(area_range_date)
+        .map(chart_date)
         .collect::<Vec<_>>()
         .join("\n");
     // The web text engine rounds measured box widths up. Use the actual line
@@ -2401,25 +2419,29 @@ fn area_range_date_measurement(widths: Signal<Vec<f32>>) -> View {
         )
 }
 
-fn area_range_labels(rows: &ChartRows, width: f32, date_widths: &[f32]) -> Vec<Text> {
-    if width <= 0.0 {
+fn date_labels(count: usize, width: f32, date_widths: &[f32], inset: f32, band: bool) -> Vec<Text> {
+    if width <= 0.0 || count == 0 || count > DAILY_VISITORS.len() {
         return Vec::new();
     }
-    // Keep the last date and reserve space for earlier labels from right to left.
-    let step = width / (rows.len() - 1).max(1) as f32;
-    // The date axis may use the margins on both sides of the painted paths.
-    let right = width + AREA_RANGE_INSET;
+    // The selected range always ends on the last day. Preserve its label
+    // and fill from right to left with a 32px minimum gap between dates.
+    let step = width / if band { count } else { (count - 1).max(1) } as f32;
+    let right = width + inset;
     let mut end = right;
     let mut ticks = Vec::new();
-    for ((index, (_, label, _)), &date_width) in
-        rows.iter().enumerate().rev().zip(date_widths.iter().rev())
-    {
+    for index in (0..count).rev() {
+        // Some native text engines do not report multi-line advances.
+        // Reserve four ems for the longest short date until measured.
+        let day = DAILY_VISITORS.len() - count + index;
+        let date_width = date_widths.get(day).copied().unwrap_or(48.0);
         let half = date_width / 2.0;
-        let center = (step * index as f32).min(right - half);
-        if center - half >= -AREA_RANGE_INSET && center + half <= end {
+        let point = index as f32 + if band { 0.5 } else { 0.0 };
+        let center = (step * point).min(right - half);
+        if center - half >= -inset && center + half <= end {
+            let label = chart_date(day);
             let left = center - half;
             ticks.push(
-                text(label.clone())
+                text(label)
                     .absolute()
                     .left(px(left.round()))
                     .top(percentage(1.0))
@@ -2770,7 +2792,6 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                         format!("{month} {day}, 2024"),
                                         points.map(f64::from),
                                     )
-                                    .tick(format!("{month} {day}"))
                                 })
                                 .collect();
                             // The reference chart reserves 30 of its 250px for the axis.
@@ -2779,8 +2800,6 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                                 .active_series(move || Some(selected.get()))
                                 .height(220.0)
                                 .grid()
-                                .axis(18)
-                                .axis_label_class("pt-[11px] text-xs text-muted-foreground")
                                 .plot_options(daily_plot_options(bar_chart))
                                 .plot_marks(move || {
                                     (bar_chart && !desktop() && os() == Os::Web)
@@ -2792,10 +2811,36 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
                             } else {
                                 plot
                             };
-                            plot.surface().style_when(
-                                move || bar_chart && !desktop() && os() != Os::Web,
-                                |style| style.translate_x(px(-1.0 / 3.0)),
-                            )
+                            let width = signal(0.0);
+                            let advances = signal(Vec::new());
+                            view()
+                                .pb(px(26.0))
+                                .style_when(
+                                    move || bar_chart && !desktop() && os() != Os::Web,
+                                    |style| style.translate_x(px(-1.0 / 3.0)),
+                                )
+                                .child(
+                                    view()
+                                        .relative()
+                                        .on_layout(move |bounds: &Bounds<Points>| {
+                                            width.set(bounds.size.width.0)
+                                        })
+                                        .child(plot.surface())
+                                        .child(chart_date_measurement(advances))
+                                        .child(dynamic(move || {
+                                            view()
+                                                .absolute()
+                                                .inset(px(0.0))
+                                                .pointer_events(PointerEvents::None)
+                                                .children(date_labels(
+                                                    DAILY_VISITORS.len(),
+                                                    width.get(),
+                                                    &advances.get(),
+                                                    12.0,
+                                                    bar_chart,
+                                                ))
+                                        })),
+                                )
                         }),
                 ),
         ))
@@ -2848,30 +2893,6 @@ fn daily_month_day(index: usize) -> (&'static str, usize) {
     }
 }
 
-fn daily_tick_values(bar_chart: bool) -> Option<Vec<f64>> {
-    let width = window().width.0;
-    let axis_rows: &[u32] = if width >= 1360.0 {
-        if bar_chart {
-            &[
-                1, 6, 11, 16, 21, 26, 31, 36, 41, 47, 53, 59, 64, 69, 74, 79, 84, 90,
-            ]
-        } else {
-            &[
-                2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 53, 59, 64, 69, 74, 79, 84, 90,
-            ]
-        }
-    } else if (380.0..=420.0).contains(&width) {
-        if bar_chart {
-            &[5, 25, 46, 67, 90]
-        } else {
-            &[6, 26, 47, 67, 90]
-        }
-    } else {
-        &[]
-    };
-    (!axis_rows.is_empty()).then(|| axis_rows.iter().copied().map(f64::from).collect())
-}
-
 fn daily_plot_options(bar_chart: bool) -> ChartPlotOptions {
     let band = move || {
         let mut band = BandScale::default();
@@ -2887,7 +2908,7 @@ fn daily_plot_options(bar_chart: bool) -> ChartPlotOptions {
     ChartPlotOptions {
         band: Some(band.into_reactive()),
         value_domain: Some([0.0, 600.0]),
-        axis_values: Some((move || daily_tick_values(bar_chart)).into_reactive()),
+        axis_values: None,
         grid_values: Some(vec![0.0, 150.0, 300.0, 450.0, 600.0]),
         grid_color: Some(AdaptiveColor::new(rgb(0xf8f8f8), rgb(0x1d1d1d))),
         bar_radius: Some(px(0.0)),

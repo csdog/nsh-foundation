@@ -692,7 +692,7 @@ fn tooltip_example(title: &'static str, description: &'static str, example: Tool
                         .get(value as usize)
                         .map_or_else(SharedString::default, |row| row.0.into())
                 }))
-                .label_class("pt-[13px] text-xs text-muted-foreground"),
+                .label_class("pt-[13px] text-xs text-center text-[#666666]"),
         )
         .child(
             view()
@@ -970,6 +970,7 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
             ),
         ],
     )
+    .value_font_family(TOOLTIP_MONO)
     .indicator(indicator);
     if example == Tooltip::NoLabel {
         tooltip.hide_label().surface()
@@ -978,6 +979,9 @@ fn tooltip_surface(example: Tooltip, index: usize) -> View {
     }
 }
 
+// The gallery registers Geist Mono alongside Geist Sans.
+const TOOLTIP_MONO: &str = "Foundation Preview 12";
+
 fn tooltip_number(value: f64, suffix: bool, line_height: f32) -> View {
     view()
         .style_with(|style| style.flex_row().items_baseline().gap(px(2.0)))
@@ -985,7 +989,7 @@ fn tooltip_number(value: f64, suffix: bool, line_height: f32) -> View {
             text(format_value(value))
                 .text_xs()
                 .line_height(px(line_height))
-                .font_family("monospace")
+                .font_family(TOOLTIP_MONO)
                 .font_weight(FontWeight::MEDIUM)
                 .tabular_nums(),
         )
@@ -994,7 +998,7 @@ fn tooltip_number(value: f64, suffix: bool, line_height: f32) -> View {
                 text("kcal")
                     .text_xs()
                     .line_height(px(line_height))
-                    .font_family("monospace")
+                    .font_family(TOOLTIP_MONO)
                     .text_color(|| theme().muted_foreground),
             )
         })

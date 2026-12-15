@@ -456,6 +456,7 @@ impl ChartTooltipRow {
 
 pub struct ChartTooltipContent {
     label: SharedString,
+    value_font_family: SharedString,
     entries: Vec<ChartTooltipRow>,
     indicator: ChartIndicator,
     hide_label: bool,
@@ -466,11 +467,18 @@ impl ChartTooltipContent {
     pub fn new(label: impl Into<SharedString>, entries: Vec<ChartTooltipRow>) -> Self {
         Self {
             label: label.into(),
+            value_font_family: "monospace".into(),
             entries,
             indicator: ChartIndicator::Dot,
             hide_label: false,
             direction: LayoutDirection::Inherit,
         }
+    }
+
+    /// Sets the typeface for numeric values without changing labels or markers.
+    pub fn value_font_family(mut self, family: impl Into<SharedString>) -> Self {
+        self.value_font_family = family.into();
+        self
     }
 
     pub fn indicator(mut self, indicator: ChartIndicator) -> Self {
@@ -527,7 +535,7 @@ impl ChartTooltipContent {
                         text(item.value)
                             .text_xs()
                             .line_height(px(12.0))
-                            .font_family("monospace")
+                            .font_family(self.value_font_family.clone())
                             .tabular_nums()
                             .font_weight(FontWeight::MEDIUM),
                     ),
