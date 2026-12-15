@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from page_summary import summarize
-from page_pixels import reference_rgb, same_pixels
+from page_regions import region_scores
+from page_pixels import reference_position, reference_rgb, same_pixels
 
 
 class PagePixelTests(unittest.TestCase):
@@ -31,6 +32,46 @@ class PagePixelTests(unittest.TestCase):
             table, complete = summarize(Path("."))
         self.assertFalse(complete)
         self.assertIn("| Example | 0 / 2 | 2 | 0.0000 |", table)
+
+    def test_header_and_body_meet_without_losing_boundary_pixels(self):
+        for width, split in [(1440, 64), (390, 58)]:
+            expected = Image.new("RGB", (width, split + 1), "white")
+            for row, matches in [(split - 1, [False, True]), (split, [True, False])]:
+                actual = expected.copy()
+                actual.putpixel((width - 1, row), (254, 255, 255))
+                self.assertEqual([exact for exact, _ in region_scores(actual, expected)], matches)
+
+    def test_region_size_mismatches_keep_the_report_available(self):
+        expected = Image.new("RGB", (390, 100), "white")
+        for height in (99, 101):
+            actual = Image.new("RGB", (390, height), "white")
+            self.assertEqual(list(region_scores(actual, expected)), [(True, 0), (False, 0)])
+        narrow = Image.new("RGB", (389, 100), "white")
+        self.assertEqual(list(region_scores(narrow, expected)), [(False, 0), (False, 0)])
+        short = Image.new("RGB", (390, 50), "white")
+        self.assertEqual(list(region_scores(short, expected)), [(False, 0), (False, None)])
+
+    def test_reference_position_does_not_pad_or_shift_missing_pixels(self):
+        scene = Image.new("RGB", (6, 6), "black")
+        card = Image.new("RGB", (3, 3), "black")
+        self.assertTrue(reference_position(scene, (3, 3, 6, 6), card)["referencePositionSamePixels"])
+        partial = reference_position(scene, (4, 4, 7, 7), card)
+        self.assertFalse(partial["referencePositionSamePixels"])
+        self.assertEqual(partial["referencePositionMeanRgb"], 0)
+        self.assertIsNone(reference_position(scene, (6, 6, 9, 9), card)["referencePositionMeanRgb"])
+        with self.assertRaisesRegex(ValueError, "region"):
+            reference_position(scene, (0, 0, 4, 3), card)
+
+    def test_reference_coordinates_cannot_override_an_independent_mismatch(self):
+        case = {
+            "actual": [5, 5], "reference": [5, 6], "meanRgb": 0.0,
+            "samePixels": False, "referencePositionSamePixels": True,
+        }
+        with patch("page_summary.rows", return_value=[("Example", [case])]):
+            table, complete = summarize(Path("."))
+        self.assertFalse(complete)
+        self.assertIn("| Example | 0 / 1 | 1 |", table)
+        self.assertIn("1 / 1 exact, including 1 with different crop sizes", table)
 
     def test_reference_checks_the_manifest_before_comparison(self):
         with TemporaryDirectory() as directory:

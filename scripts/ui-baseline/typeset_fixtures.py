@@ -14,7 +14,7 @@ from PIL import Image, ImageChops, ImageStat
 from playwright.async_api import async_playwright, expect
 
 from create_options import serve
-from page_pixels import reference_rgb, same_pixels
+from page_pixels import reference_position, reference_rgb, same_pixels
 
 
 def contained_path(root, name):
@@ -52,11 +52,7 @@ def save_capture(image, output, reference, metadata, scene=None, region=None):
         "meanRgb": score(image, expected),
     }
     if region is not None:
-        x, y, right, bottom = region
-        if not (0 <= x < right and 0 <= y < bottom):
-            raise ValueError(f"Invalid Typeset reference region: {region}")
-        aligned = scene.crop((x, y, min(right, scene.width), min(bottom, scene.height)))
-        record["referencePositionMeanRgb"] = score(aligned, expected)
+        record.update(reference_position(scene, region, expected))
     return record
 
 

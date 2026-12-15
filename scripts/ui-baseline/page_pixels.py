@@ -2,8 +2,9 @@
 
 from hashlib import sha256
 from io import BytesIO
+from statistics import mean
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 
 def reference_rgb(path, record):
@@ -24,3 +25,19 @@ def same_pixels(actual, reference):
     if "A" in actual.getbands() and actual.getchannel("A").getextrema() != (255, 255):
         return False
     return ImageChops.difference(actual.convert("RGB"), reference).getbbox() is None
+
+
+def reference_position(scene, bounds, expected):
+    """Compare at the original page coordinates without padding missing pixels."""
+    x, y, right, bottom = bounds
+    if x < 0 or y < 0 or (right - x, bottom - y) != expected.size:
+        raise ValueError(f"Invalid reference region: {bounds}")
+    width, height = min(scene.width, right) - x, min(scene.height, bottom) - y
+    if width <= 0 or height <= 0:
+        return {"referencePositionSamePixels": False, "referencePositionMeanRgb": None}
+    actual = scene.crop((x, y, x + width, y + height))
+    diff = ImageChops.difference(actual, expected.crop((0, 0, width, height)))
+    return {
+        "referencePositionSamePixels": same_pixels(actual, expected),
+        "referencePositionMeanRgb": round(mean(ImageStat.Stat(diff).mean), 4),
+    }

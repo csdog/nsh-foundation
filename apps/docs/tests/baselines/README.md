@@ -155,6 +155,15 @@ confirms the run finished. Exact matches require identical dimensions and RGB
 pixels across the full image. Masked regions, crop offsets and rounded overlap
 scores cannot establish exact parity. Review missing upstream images separately.
 
+Add `--reference /path/to/shadcn-baselines` to the summary command to
+report the NSH navigation and page body separately. The header covers the
+first 64 rows at 1440 px and 58 rows at 390 px, including both sites’ bars.
+The body starts immediately below that boundary. Both regions use the
+original page coordinates. When dimensions differ, RGB errors cover only the
+overlap and the affected region cannot match exactly. A missing region
+produces `N/A` for its group’s mean. Create uses the 48 scrollbar viewports because
+the full canvases have no site navigation. The whole-page check stays strict.
+
 ### Standalone Charts examples
 
 Capture individual Charts previews using the iframe widths in the shadcn
@@ -177,7 +186,9 @@ Run the same command with `--pages-only` and a separate `--output` to
 capture all seven category pages in light and dark at both viewport sizes.
 The page capture keeps the fixed header once and records the full
 scrollable gallery. The report includes both image sizes and the compared
-pixel area.
+pixel area. Each page also reports its cards at the reference page coordinates
+under `cards`. This reveals layout shifts that the standalone route cannot
+reproduce. These diagnostics do not replace the independent captures.
 
 ### Typeset previews and blocks
 
@@ -185,7 +196,9 @@ Capture each Typeset scene through its standalone preview route. The
 runner saves the full preview and each rendered block at its own bounds.
 Each block reports a comparison at its own crop origin and at the
 reference location within the preview. The second score includes layout
-changes from preceding blocks.
+changes from preceding blocks. The summary reports exact matches at the
+reference location separately to identify crop rounding differences.
+Only the independently measured block counts toward the strict result.
 
 ```sh
 python scripts/ui-baseline/typeset_fixtures.py --site dist/nsh-foundation \

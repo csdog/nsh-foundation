@@ -21,7 +21,7 @@ use nsh_core::{
     AccessibilityCurrent, AccessibilityState, Checked, Measurement, PointerType, RevealOptions,
     ScrollAlignment, SvgPaint, TouchEvent, TouchPhase, WebElement,
     canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin},
-    element::{RowAccessor, RowText, Rows, StyleRefinement},
+    element::{RowAccessor, RowText, Rows, StyleRefinement, round_to_nearest_pixel},
     keyboard::KeyCapture,
     keymap::Keystroke,
     platform::Os,
@@ -74,6 +74,20 @@ fn chart_column_width() -> Points {
     } else {
         px((width - 48.0).max(0.0))
     }
+}
+
+// The reference embeds each chart in a separate iframe. Its children are
+// positioned relative to a snapped origin, even when the grid track begins
+// between pixels. Keep the track fractional and snap only its inner surface.
+fn chart_surface_inset(index: usize) -> Points {
+    if !wide_chart_grid() {
+        return px(0.0);
+    }
+    let gutter = (window().width.0 - WIDE_CHART_MAX_WIDTH).max(0.0) / 2.0;
+    let left = gutter
+        + WIDE_CHART_PADDING
+        + (index % 3) as f32 * (chart_column_width().0 + WIDE_CHART_GAP);
+    round_to_nearest_pixel(px(left)) - px(left)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -595,7 +609,7 @@ fn examples(category: Category) -> View {
                 .style_when(wide_chart_grid, |style| {
                     style.gap(px(WIDE_CHART_GAP)).mt(px(-CHART_HEADING_SPACE))
                 })
-                .children(cards.into_iter().map(move |chart| {
+                .children(cards.into_iter().enumerate().map(move |(index, chart)| {
                     view()
                         .w(chart_column_width)
                         .min_w(px(0.0))
@@ -615,6 +629,7 @@ fn examples(category: Category) -> View {
                         .child(
                             chart
                                 .surface(category)
+                                .ml(move || chart_surface_inset(index))
                                 .w(|| px(chart_column_width().0.round()))
                                 .mb(px(-CHART_TOOLBAR_SPACE)),
                         )

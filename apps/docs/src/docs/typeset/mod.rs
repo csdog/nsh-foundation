@@ -294,9 +294,10 @@ fn frame_style(style: StyleRefinement) -> StyleRefinement {
     style
         .min_h(px(0.0))
         .min_w(px(0.0))
+        // A ring leaves the entire measured viewport available for the preview.
         .rounded(px(18.0))
-        .border(px(1.0))
-        .border_color(|| theme().border)
+        .ring(px(1.0))
+        .ring_color(|| theme().border)
         .bg(|| theme().background)
 }
 
@@ -1287,7 +1288,8 @@ fn export_tab(label: &'static str, is_prompt: bool, prompt: Signal<bool>) -> Vie
             style
                 .rounded(px(9.0))
                 .h(px(26.0))
-                .px(px(10.0))
+                .px(px(5.5))
+                .style_when(move || prompt.get() == is_prompt, |style| style.shadow_sm())
                 .bg(move || {
                     if prompt.get() == is_prompt {
                         theme().card
@@ -1395,7 +1397,7 @@ fn export_body(
     view().min_h(px(0.0)).font_family(UI_FONT)
         .child(view().flex_row().justify_between().items_center().px_4().py_3()
             .border_b(px(1.0)).border_color(|| theme().border)
-            .child(view().flex_row().gap(px(2.0)).p(px(3.0)).rounded(px(12.0))
+            .child(view().flex_row().p(px(3.0)).rounded(px(12.0))
                 .bg(|| theme().muted)
                 .child(export_tab("Docs", false, prompt))
                 .child(export_tab("Prompt", true, prompt)))
@@ -1454,7 +1456,6 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
             }
     };
     let frame_width = signal(estimated_width());
-    let frame_inset = if standalone { 0.0 } else { 1.0 };
     view()
         .flex_1()
         .relative()
@@ -1495,7 +1496,7 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
             // Preserve the fractional center of the article when the web layout snaps its position.
             let article_left = (viewport - content_width) / 2.0;
             let article_offset = article_left - article_left.round();
-            let table_viewport_width = viewport - article_left - frame_inset;
+            let table_viewport_width = viewport - article_left;
             let blocks = SAMPLE_DATA[SAMPLES[i].0]
                 .as_array()
                 .expect("bundled Typeset scene");
@@ -1506,8 +1507,8 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                 .child(
                     view()
                         .w_full()
-                        .px(px(24.0 - frame_inset))
-                        .pt(px(if compact_content { 32.0 } else { 96.0 } - frame_inset))
+                        .px(px(24.0))
+                        .pt(px(if compact_content { 32.0 } else { 96.0 }))
                         .pb(px(if compact_content { 96.0 } else { 128.0 }))
                         .items_center()
                         .child(
@@ -1529,12 +1530,6 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         .rounded(px(22.0))
                                         .bg(|| theme().muted)
                                         .test_id("typeset-chat-question")
-                                        .when(
-                                            cfg!(target_arch = "wasm32")
-                                                && compact_content
-                                                && !standalone,
-                                            |question| question.translate_y(px(1.0)),
-                                        )
                                         .child(
                                             text(CHAT_QUESTION)
                                                 .font_family(UI_FONT)
@@ -1566,18 +1561,15 @@ fn preview(scene: Signal<usize>, settings: Settings, mobile: bool, standalone: b
                                         };
                                         typo.size * flow
                                     };
-                                    let text_offset = match (standalone, compact_content, tag) {
-                                        (false, true, "h2" | "h3") => 1.0,
-                                        (true, true, "pre") => -1.0,
-                                        (true, true, "table") | (_, false, "table") if chat => -1.0,
-                                        (true, _, "blockquote")
-                                            if article || (chat && compact_content) =>
-                                        {
-                                            0.0
-                                        }
-                                        (true, true, "h1" | "p" | "ul" | "ol" | "blockquote")
-                                        | (_, false, "p" | "h2" | "ul" | "ol")
-                                        | (true, false, "blockquote") => -1.0,
+                                    // Compact previews share the same origin on the designer
+                                    // page and on the dedicated preview route.
+                                    let text_offset = match (compact_content, tag) {
+                                        (_, "table") if chat => -1.0,
+                                        (true, "blockquote") if article || chat => 0.0,
+                                        (false, "blockquote") if standalone && !article => -1.0,
+                                        (true, "h1" | "pre" | "blockquote")
+                                        | (false, "h2")
+                                        | (_, "p" | "ul" | "ol") => -1.0,
                                         _ => 0.0,
                                     };
                                     let painted_block = if tag == "table" {
@@ -1645,7 +1637,7 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
         });
     view()
         .absolute()
-        .bottom(px(11.0))
+        .bottom(px(12.0))
         .left(px(0.0))
         .right(px(0.0))
         .flex_row()
@@ -1658,6 +1650,7 @@ fn preview_controls(scene: Signal<usize>, settings: Settings, mobile: bool) -> V
                 .gap_1()
                 .bg(dock)
                 .rounded(px(14.0))
+                .shadow_lg()
                 .test_id("typeset-scene-controls")
                 .children(SAMPLES.iter().enumerate().map(move |(index, &(_, label))| {
                     button()
@@ -1757,7 +1750,7 @@ pub(super) fn page() -> View {
                 .min_h(px(0.0))
                 .gap(px(if mobile { 16.0 } else { 24.0 }))
                 .px(px(if mobile { 16.0 } else { 24.0 }))
-                .pt(px(if mobile { 1.0 } else { 12.0 }))
+                .pt(px(if mobile { 2.0 } else { 12.0 }))
                 .pb(px(if mobile { 15.0 } else { 24.0 }));
             if mobile {
                 layout.child(content).child(controls)
@@ -1781,14 +1774,7 @@ pub(super) fn page() -> View {
                                 view()
                                     .w_full()
                                     .h(|| px((window().height.0 - 256.0).max(0.0)))
-                                    // The export pane outline does not add to the content inset.
-                                    .style_with(|style| {
-                                        frame_style(style)
-                                            .border(px(0.0))
-                                            .ring_inset()
-                                            .ring(px(1.0))
-                                            .ring_color(|| theme().border)
-                                    })
+                                    .style_with(frame_style)
                                     .overflow_hidden()
                                     .child(
                                         scroll()
@@ -1801,7 +1787,10 @@ pub(super) fn page() -> View {
                                     .variant(ButtonVariant::Link)
                                     .size(ButtonSize::Small)
                                     .style_with(|button| {
-                                        button.px(px(10.0)).text_color(|| theme().muted_foreground)
+                                        button
+                                            .px(px(10.0))
+                                            .text_size(px(12.8))
+                                            .text_color(|| theme().muted_foreground)
                                     })
                                     .href("https://ui.shadcn.com/docs/typeset")
                                     .self_start(),

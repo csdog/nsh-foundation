@@ -40,6 +40,7 @@ def summarize(root):
         "| Suite | Exact / total | Size mismatches | Mean RGB error on overlap |",
         "| --- | ---: | ---: | ---: |",
     ]
+    diagnostics = []
     complete = True
     for name, cases in rows(root):
         if not cases:
@@ -52,15 +53,30 @@ def summarize(root):
         error = mean(c["meanRgb"] if "meanRgb" in c else c["meanRgbDifference"] for c in cases)
         lines.append(f"| {name} | {exact} / {len(cases)} | {mismatch} | {error:.4f} |")
         complete &= exact == len(cases)
-    return "\n".join(lines), complete
+        if all("referencePositionSamePixels" in c for c in cases):
+            aligned = sum(c["referencePositionSamePixels"] for c in cases)
+            different_sizes = sum(
+                c["referencePositionSamePixels"] and c["actual"] != c["reference"] for c in cases
+            )
+            diagnostics.append(
+                f"{name} at reference coordinates (diagnostic only) — "
+                f"{aligned} / {len(cases)} exact, including {different_sizes} with different crop sizes."
+            )
+    return "\n".join(lines + ["", *diagnostics] if diagnostics else lines), complete
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--require-exact", action="store_true")
+    parser.add_argument("--reference", type=Path, help="shadcn reference root for header and body diagnostics")
     args = parser.parse_args()
     table, complete = summarize(args.root)
     print(table)
+    if args.reference:
+        from page_regions import region_summary
+
+        print()
+        print(region_summary(args.root, args.reference))
     if args.require_exact and not complete:
         raise SystemExit("Page review found pixel or dimension differences")
