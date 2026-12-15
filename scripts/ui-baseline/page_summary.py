@@ -79,6 +79,23 @@ def summarize(root):
         error = mean(c["meanRgb"] if "meanRgb" in c else c["meanRgbDifference"] for c in cases)
         lines.append(f"| {name} | {exact} / {len(cases)} | {mismatch} | {error:.4f} |")
         complete &= exact == len(cases)
+        if name == "Charts pages":
+            cards = [card for case in cases for card in case.get("cards", {}).values()]
+            if cards:
+                aligned = sum(card["referencePositionSamePixels"] for card in cards)
+                errors = [card["referencePositionMeanRgb"] for card in cards]
+                score = "N/A" if None in errors else f"{mean(errors):.4f}"
+                diagnostics.append(
+                    f"Charts at reference page coordinates (diagnostic only) — "
+                    f"{aligned} / {len(cards)} exact, mean RGB error on overlap {score}."
+                )
+        if all("cardLayout" in c for c in cases):
+            matches = [c for c in cases if c["cardLayout"]["roundedSizeMatches"]]
+            different_clips = sum(c["actual"] != c["reference"] for c in matches)
+            diagnostics.append(
+                f"{name} at rounded card size (diagnostic only) — "
+                f"{len(matches)} / {len(cases)} match, including {different_clips} with different crop sizes."
+            )
         if all("referencePositionSamePixels" in c for c in cases):
             aligned = sum(c["referencePositionSamePixels"] for c in cases)
             different_sizes = sum(

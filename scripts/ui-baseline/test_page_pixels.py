@@ -42,6 +42,31 @@ class PagePixelTests(unittest.TestCase):
         self.assertIn("vertical | -3 | +0", report)
         self.assertIn("horizontal | +0 | +1", report)
 
+    def test_page_card_diagnostic_keeps_missing_areas_visible(self):
+        page = {
+            "actual": [4, 4], "reference": [4, 6], "meanRgb": 0, "samePixels": False,
+            "cards": {
+                "first": {"referencePositionSamePixels": True, "referencePositionMeanRgb": 0},
+                "second": {"referencePositionSamePixels": False, "referencePositionMeanRgb": None},
+            },
+        }
+        with patch("page_summary.rows", return_value=[("Charts pages", [page])]):
+            table, complete = summarize(Path("."))
+        self.assertFalse(complete)
+        self.assertIn("1 / 2 exact, mean RGB error on overlap N/A", table)
+
+    def test_rounded_card_dimensions_do_not_override_the_page_crop(self):
+        card = {
+            "actual": [419, 446], "reference": [420, 447],
+            "meanRgb": 0, "samePixels": False,
+            "cardLayout": {"roundedSizeMatches": True},
+        }
+        with patch("page_summary.rows", return_value=[("Charts fixtures", [card])]):
+            table, complete = summarize(Path("."))
+        self.assertFalse(complete)
+        self.assertIn("| Charts fixtures | 0 / 1 | 1 |", table)
+        self.assertIn("1 / 1 match, including 1 with different crop sizes", table)
+
     def test_zero_overlap_error_is_not_exact(self):
         cases = [
             {"actual": [5, 5], "reference": [5, 6], "meanRgb": 0.0, "samePixels": False},
