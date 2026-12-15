@@ -218,6 +218,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if (args.verify or args.reference) and args.source != "nsh":
         parser.error("--verify and --reference apply to --source nsh")
+    args.output = args.output.resolve()
+    if any(args.output.is_relative_to(root.resolve()) or root.resolve().is_relative_to(args.output)
+           for root in (args.site, args.reference) if root):
+        parser.error("Output must be separate from the site and references")
     args.output.mkdir(parents=True, exist_ok=True)
     if args.source == "shadcn":
         asyncio.run(run(args, None))

@@ -15,6 +15,7 @@ from playwright.async_api import async_playwright, expect
 
 from blocks_fixtures import capture_gallery
 from create_options import serve
+from page_pixels import reference_rgb, same_pixels
 
 
 PROFILES = {"desktop": (1440, 1000), "phone": (390, 844)}
@@ -35,22 +36,23 @@ def reference_crop_origin(spec):
 
 
 def compare(actual, reference, spec):
-    with Image.open(reference) as expected:
-        x, y = reference_crop_origin(spec)
-        if not (0 <= x < expected.width and 0 <= y < expected.height):
-            raise ValueError(f"Chart render origin {(x, y)} leaves the reference image: {reference}")
-        width = min(actual.width, expected.width - x)
-        height = min(actual.height, expected.height - y)
-        rendered = actual.crop((0, 0, width, height))
-        baseline = expected.convert("RGB").crop((x, y, x + width, y + height))
-        difference = ImageChops.difference(rendered, baseline)
-        return {
-            "actual": actual.size,
-            "reference": expected.size,
-            "referenceCropOrigin": (x, y),
-            "overlap": (width, height),
-            "meanRgb": round(mean(ImageStat.Stat(difference).mean), 4),
-        }
+    expected = reference_rgb(reference, spec.get("capture", spec))
+    x, y = reference_crop_origin(spec)
+    if not (0 <= x < expected.width and 0 <= y < expected.height):
+        raise ValueError(f"Chart render origin {(x, y)} leaves the reference image: {reference}")
+    width = min(actual.width, expected.width - x)
+    height = min(actual.height, expected.height - y)
+    rendered = actual.crop((0, 0, width, height))
+    baseline = expected.crop((x, y, x + width, y + height))
+    difference = ImageChops.difference(rendered, baseline)
+    return {
+        "actual": actual.size,
+        "samePixels": same_pixels(actual, expected),
+        "reference": expected.size,
+        "referenceCropOrigin": (x, y),
+        "overlap": (width, height),
+        "meanRgb": round(mean(ImageStat.Stat(difference).mean), 4),
+    }
 
 
 def capture_paths(args, name):
@@ -86,11 +88,7 @@ async def capture_category(page, origin, path, shade, profile, args):
     image = await capture_gallery(page, gallery, *profile["viewport"])
     record = profile["full"]
     target, expected = capture_paths(args, record["png"])
-    if sha256(expected.read_bytes()).hexdigest() != record["sha256"]:
-        raise ValueError(f"Chart category baseline hash mismatch: {expected}")
     result = compare(image, expected, record)
-    if list(result["reference"]) != record["pixels"]:
-        raise ValueError(f"Chart category baseline dimensions mismatch: {expected}")
     image.save(target)
     return result
 

@@ -285,34 +285,15 @@ fn chart_hero_button(label: &'static str, variant: ButtonVariant) -> Button {
         .radius(999.0)
         .style_with(move |style| {
             let style = style
-                .h(px(36.0))
-                .px(px(12.0))
+                .h(px(33.0))
+                .px(px(10.5))
                 .font_family(CHART_FONT)
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM);
             if variant == ButtonVariant::Default {
                 style
-                    .h(|| {
-                        px(if window().width.0 < TABLET_CHART_BREAKPOINT {
-                            35.0
-                        } else {
-                            36.0
-                        })
-                    })
-                    .bg(|| {
-                        if window().width.0 < TABLET_CHART_BREAKPOINT {
-                            AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa))
-                        } else {
-                            theme().primary
-                        }
-                    })
-                    .text_color(|| {
-                        if window().width.0 < TABLET_CHART_BREAKPOINT {
-                            AdaptiveColor::new(rgb(0xfafafa), rgb(0x000000))
-                        } else {
-                            theme().primary_foreground
-                        }
-                    })
+                    .bg(AdaptiveColor::new(rgb(0x000000), rgb(0xfafafa)))
+                    .text_color(AdaptiveColor::new(rgb(0xfafafa), rgb(0x000000)))
             } else {
                 style
             }
@@ -393,13 +374,15 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
             .text_size(|| px(if wide_chart_grid() { 48.0 } else { 30.0 }))
             .line_height(move || {
                 px(if wide_chart_grid() {
-                    52.8
+                    // Keep the gallery origin pixel-aligned, like each embedded chart viewport.
+                    (48.0_f32 * 1.1).round()
                 } else if small_tablet() {
                     36.0
                 } else {
                     33.0
                 })
             })
+            .style_when(compact, |style| style.translate_y(px(-1.0)))
             .letter_spacing(|| px(if wide_chart_grid() { -2.4 } else { -0.75 })),
         )
         .child(
@@ -409,6 +392,7 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
             })
             .w_full()
             .max_w(px(896.0))
+            .translate_y(px(-1.0))
             .style_when(compact, |style| style.px(px(8.0)))
             .min_h(move || px(if compact() { 96.0 } else { 56.0 }))
             .font_family(CHART_FONT)
@@ -419,9 +403,11 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
         .child(
             view()
                 .mt(px(8.0))
+                .pt(px(1.0))
+                .pb(px(2.0))
                 .flex_row()
                 .items_center()
-                .gap_2()
+                .gap(px(10.0))
                 .child(
                     chart_hero_button("Browse Charts", ButtonVariant::Default).on_press(
                         move || {
@@ -450,6 +436,7 @@ fn category_link(
         .accessibility_label(option.label())
         .child(
             text(option.label())
+                .translate_y(px(-1.0))
                 .text_base()
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap(),
@@ -622,7 +609,15 @@ fn examples(category: Category) -> View {
                         .style_when(wide_chart_grid, |style| {
                             style.min_h(px(WIDE_CHART_ROW)).pt(px(CHART_HEADING_SPACE))
                         })
-                        .child(chart.surface(category).mb(px(-CHART_TOOLBAR_SPACE)))
+                        // Keep fractional tracks for wrapping, but give the chart the same
+                        // whole-pixel viewport as its standalone iframe. A 418⅔px track
+                        // otherwise rounds its 16:9 plot down and lifts the entire footer.
+                        .child(
+                            chart
+                                .surface(category)
+                                .w(|| px(chart_column_width().0.round()))
+                                .mb(px(-CHART_TOOLBAR_SPACE)),
+                        )
                 }))
                 .children(
                     (used_slots..WIDE_CHART_SLOTS)

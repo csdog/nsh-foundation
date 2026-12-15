@@ -732,7 +732,7 @@ impl Finance<'_, '_> {
         let nova_default = style.specimen.uses_card_ring && scale == 1.0;
         let desktop = dashboard_desktop();
         let cancelled = signal(false);
-        self.shell("create-syncing-state-card", 233.5, 233.5)
+        self.shell("create-syncing-state-card", 233.5, 234.0)
             .items_center()
             .justify_center()
             .p(px((style.specimen.padding - 1.0).max(0.0)))

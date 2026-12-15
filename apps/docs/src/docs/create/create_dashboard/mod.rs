@@ -348,11 +348,7 @@ pub(super) fn dashboard(style: DashboardStyle<'_>, state: DashboardState) -> Vie
                         .when(nova_default, |card| card.translate_y(px(-1.0))),
                     )
                     .child(finance.upcoming_payments())
-                    .child(
-                        finance.roller_shades().when(nova_default && compact, |card| {
-                            card.mt(px(-1.0))
-                        }),
-                    ),
+                    .child(finance.roller_shades()),
             )
             .child(
                 column(track)

@@ -42,7 +42,9 @@ impl AuthExample {
         let mobile = move || width() < 768.0;
         let padding = move || px(if mobile() { 24.0 } else { 40.0 });
         let status = signal("");
-        let align_to_baseline = move || email_only || (self == Self::LoginCovered && !mobile());
+        let align_to_baseline = move || {
+            email_only || self == Self::LoginMuted || (self == Self::LoginCovered && !mobile())
+        };
         let form = form(self, width, status, align_to_baseline);
         if matches!(self, Self::LoginCovered | Self::SignupCovered) {
             return view()
@@ -328,7 +330,7 @@ fn form(
         };
         status.set(message);
     };
-    let fractional_label = email_only || matches!(example, SignupCard | SignupSplit | SignupMuted);
+    let fractional_label = email_only || muted_card || matches!(example, SignupCard | SignupSplit);
     let field = |label: &'static str, placeholder: &'static str, value: Signal<String>, masked| {
         let paired_confirmation = example == SignupMuted && label == "Confirm Password";
         view()

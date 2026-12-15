@@ -277,8 +277,8 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
                 )
                 .child(typography(&style, state).min_h(px(typography_height - layout_adjustment)))
                 .child(first_controls)
-                .child(cards::codespaces(&style, compact).mt(stack_margin))
-                .child(cards::invoice(&style).mt(stack_margin)),
+                .child(cards::codespaces(&style, compact))
+                .child(cards::invoice(&style)),
         ))
         .child(column(
             view()
@@ -314,7 +314,7 @@ pub(super) fn showcase(style: ShowcaseStyle<'_>, state: ShowcaseState) -> View {
                 .child(cards::fitness(&style))
                 .child(cards::file_upload(&style, state.drafts))
                 .child(cards::analytics(&style, compact).mt(stack_margin))
-                .child(cards::usage(&style).when(compact, |card| card.mt(stack_margin)))
+                .child(cards::usage(&style))
                 .child(cards::shortcuts(&style).when(!compact, |card| card.mt(stack_margin))),
         ))
         .child(column(
