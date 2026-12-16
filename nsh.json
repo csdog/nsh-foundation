@@ -5,7 +5,13 @@
   "build": 1,
   "rust": "apps/docs",
   "entry": "App.tsx",
-  "capabilities": { "host": ["reloadPage"] },
+  "capabilities": {
+    "host": ["reloadPage"],
+    "openUrl": { "schemes": ["https", "http"] },
+    "clipboard": true,
+    "picker": true,
+    "application": true
+  },
   "web": {
     "host": "./apps/docs/web/host.js",
     "base": "/"
