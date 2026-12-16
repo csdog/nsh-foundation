@@ -1,0 +1,21 @@
+#status:not(.failed) {
+  background: #f9fafb;
+  overflow: hidden;
+}
+#foundation-splash {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%;
+  height: min(100%, 62vw, 530px);
+  pointer-events: none;
+}
+#status:has(#foundation-splash) .spinner { display: none; }
+#status:not(.failed) .spinner { border-top-color: #0080ff; }
+@media (prefers-color-scheme: dark) {
+  #status:not(.failed) { background: #08090b; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #status .spinner { animation: none; }
+}
+#status[hidden]:has(#foundation-splash) { display: flex; }

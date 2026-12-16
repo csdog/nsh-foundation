@@ -7,6 +7,7 @@ use crate::WebGalleryEvent;
 #[derive(Clone)]
 pub(crate) struct TsxRunner {
     pub selected: Signal<Option<&'static str>>,
+    pub failed: Prop<bool>,
     pub slot: Prop<Option<Slot>>,
     pub scope: Scope<WebGalleryEvent>,
 }
