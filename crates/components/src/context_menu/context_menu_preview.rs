@@ -105,29 +105,17 @@ impl ContextMenuPreview {
 struct Pair {
     trigger: Bounds<Points>,
     preview: Bounds<Points>,
-    // The exact visual bounds at the moment a closing flight was redirected.
-    pivot: Option<(f32, Bounds<Points>)>,
 }
 
-impl Pair {
-    fn at(self, progress: f32) -> Bounds<Points> {
-        let (from, to, t) = match self.pivot {
-            Some((p, rect)) if progress < p => (self.trigger, rect, progress / p),
-            Some((p, rect)) => (rect, self.preview, (progress - p) / (1.0 - p)),
-            None => (self.trigger, self.preview, progress),
-        };
-        let mix = |a: Points, b: Points| a + (b - a) * t;
-        Bounds {
-            origin: point(
-                mix(from.origin.x, to.origin.x),
-                mix(from.origin.y, to.origin.y),
-            ),
-            size: size(
-                mix(from.size.width, to.size.width),
-                mix(from.size.height, to.size.height),
-            ),
-        }
-    }
+fn geometry(rect: Bounds<Points>) -> [f32; 4] {
+    let width = rect.size.width.0;
+    let height = rect.size.height.0;
+    [
+        rect.origin.x.0 + width * 0.5,
+        rect.origin.y.0 + height * 0.5,
+        width,
+        height,
+    ]
 }
 
 async fn measure(reference: ElementRef) -> Option<Bounds<Points>> {
@@ -154,7 +142,15 @@ pub(super) fn lift(
     let pair = signal(None::<Pair>);
     // NSH 0.9's browser renderer applies the end frame of a shared layout
     // immediately. Drive a single card with its animated transform bindings.
-    let web_progress = cfg!(target_arch = "wasm32").then(|| animated_value(0.0));
+    // Animate absolute geometry in the UI thread. Replacing a timing driver
+    // continues from its current value even if the anchor moves. This also
+    // avoids waiting for a Web readback when a dismissal is interrupted.
+    let web = cfg!(target_arch = "wasm32").then(|| {
+        (
+            std::array::from_fn::<_, 4, _>(|_| animated_value(0.0)),
+            animated_value(0.0),
+        )
+    });
     let expanded = signal(false);
     let ready = signal(false);
     let task = stored(None::<Spawned<()>>);
@@ -164,8 +160,11 @@ pub(super) fn lift(
             previous.cancel();
         }
         if reduce_motion() || (!opening && last.get().is_none()) {
-            if let Some(progress) = web_progress {
-                progress.stop();
+            if let Some((axes, opacity)) = web {
+                for axis in axes {
+                    axis.stop();
+                }
+                opacity.stop();
             }
             pair.set(None);
             last.replace(None);
@@ -190,29 +189,20 @@ pub(super) fn lift(
             }
             if let (Some(trigger), Some(preview)) = (measure(source).await, destination) {
                 last.replace(Some(preview));
+                let bounds = Pair { trigger, preview };
                 let previous = pair.get_untracked();
-                let moved = previous.is_some_and(|p| p.trigger != trigger || p.preview != preview);
-                if previous.is_none() || (opening && moved) {
-                    let mut pivot = None;
-                    if let Some(progress) = web_progress {
-                        if let Some(old) = previous {
-                            // The new path passes through the currently displayed rectangle,
-                            // also when several rapid presses interrupt each other.
-                            progress.stop();
-                            let p = progress.value().await.clamp(0.0, 0.9999);
-                            progress.set(p);
-                            if p > 0.0 {
-                                pivot = Some((p, old.at(p)));
-                            }
-                        } else {
-                            progress.set(if opening { 0.0 } else { 1.0 });
+                if previous.is_none() || (opening && previous != Some(bounds)) {
+                    if previous.is_none()
+                        && let Some((axes, opacity)) = web
+                    {
+                        for (axis, value) in
+                            axes.into_iter()
+                                .zip(geometry(if opening { trigger } else { preview }))
+                        {
+                            axis.set(value);
                         }
+                        opacity.set(if opening { 0.0 } else { 1.0 });
                     }
-                    let bounds = Pair {
-                        trigger,
-                        preview,
-                        pivot,
-                    };
                     expanded.set(!opening);
                     pair.set(Some(bounds));
                     ready.set(false);
@@ -220,9 +210,13 @@ pub(super) fn lift(
                 }
                 expanded.set(opening);
                 let duration = if opening { OPEN_MS } else { CLOSE_MS };
-                if let Some(progress) = web_progress {
+                if let Some((axes, opacity)) = web {
+                    let target = geometry(if opening { preview } else { trigger });
+                    for (axis, value) in axes.into_iter().zip(target) {
+                        drop(axis.timing(value, duration as f32, Easing::EaseInOut));
+                    }
                     let end = if opening { 1.0 } else { 0.0 };
-                    progress
+                    opacity
                         .timing(end, duration as f32, Easing::EaseInOut)
                         .await;
                 } else {
@@ -249,19 +243,9 @@ pub(super) fn lift(
                 .pointer_events(PointerEvents::None)
                 .focusable(false)
                 .accessibility_elements_hidden(true);
-            if let Some(progress) = web_progress {
+            if let Some(([x, y, w, h], opacity)) = web {
                 let to = bounds.preview;
-                let track = |value: &dyn Fn(Bounds<Points>) -> f32| {
-                    let start = value(bounds.trigger);
-                    let end = value(to);
-                    if let Some((p, rect)) = bounds.pivot {
-                        progress.interpolate(&[0.0, p, 1.0], &[start, value(rect), end])
-                    } else {
-                        progress.interpolate(&[0.0, 1.0], &[start, end])
-                    }
-                };
-                let center_x = |r: Bounds<Points>| r.origin.x.0 + r.size.width.0 * 0.5;
-                let center_y = |r: Bounds<Points>| r.origin.y.0 + r.size.height.0 * 0.5;
+                let [cx, cy, width, height] = geometry(to);
                 return layer.child(
                     preview
                         .card()
@@ -271,17 +255,11 @@ pub(super) fn lift(
                         .w(to.size.width)
                         .h(to.size.height)
                         .test_id("context-menu-preview-motion")
-                        .bind_translate_x(&track(&|r| center_x(r) - center_x(to)))
-                        .bind_translate_y(&track(&|r| center_y(r) - center_y(to)))
-                        .bind_transform(
-                            nsh_core::TransformKind::ScaleX,
-                            &track(&|r| r.size.width.0 / to.size.width.0),
-                        )
-                        .bind_transform(
-                            nsh_core::TransformKind::ScaleY,
-                            &track(&|r| r.size.height.0 / to.size.height.0),
-                        )
-                        .bind_opacity(&progress),
+                        .bind_translate_x(&x.sub(cx))
+                        .bind_translate_y(&y.sub(cy))
+                        .bind_transform(nsh_core::TransformKind::ScaleX, &w.div(width))
+                        .bind_transform(nsh_core::TransformKind::ScaleY, &h.div(height))
+                        .bind_opacity(&opacity),
                 );
             }
             let key: Arc<str> = format!("context-menu-preview-{:?}", source.node()).into();
@@ -326,23 +304,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn redirect_keeps_the_current_rectangle_through_multiple_reversals() {
-        let rect = |x, y, w, h| Bounds {
-            origin: point(px(x), px(y)),
-            size: size(px(w), px(h)),
-        };
-        let mut path = Pair {
-            trigger: rect(0., 0., 160., 40.),
-            preview: rect(10., 32., 300., 140.),
-            pivot: None,
-        };
-        for (progress, x) in [(0.5, 150.), (0.75, 24.), (0.25, 120.)] {
-            let current = path.at(progress);
-            path.preview.origin.x = px(x);
-            path.pivot = Some((progress, current));
-            assert_eq!(path.at(progress), current);
-            assert_eq!(path.at(0.), path.trigger);
-            assert_eq!(path.at(1.), path.preview);
+    fn geometry_uses_absolute_centers_for_moving_anchors() {
+        for (x, y, w, h) in [
+            (0., 0., 160., 40.),
+            (10., 32., 300., 140.),
+            (150., 24., 280., 120.),
+        ] {
+            let rect = Bounds {
+                origin: point(px(x), px(y)),
+                size: size(px(w), px(h)),
+            };
+            let [cx, cy, width, height] = geometry(rect);
+            assert_eq!(
+                (cx - width * 0.5, cy - height * 0.5, width, height),
+                (x, y, w, h)
+            );
         }
     }
 }
