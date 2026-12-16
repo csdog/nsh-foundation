@@ -1,13 +1,27 @@
 use std::{rc::Rc, sync::Arc, time::Duration};
 
-use nsh_core::{LayoutCurve, LayoutTransition, prelude::*};
+use nsh_base::theme;
+use nsh_core::{LayoutCurve, LayoutTransition, element::StyleRefinement, prelude::*};
 
 pub(super) fn preview_width() -> Points {
     px((window().width.0 - 48.0).clamp(1.0, 300.0))
 }
 
-const CARD: &str =
-    "rounded-2xl overflow-hidden border border-border bg-popover text-popover-foreground shadow-lg";
+fn card_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .rounded(px(16.0))
+        .overflow_hidden()
+        .border(px(1.0))
+        .border_color(|| theme().border)
+        .bg(|| theme().popover)
+        .text_color(|| theme().popover_foreground)
+        .shadow_lg()
+}
+
+fn surface_style(style: StyleRefinement) -> StyleRefinement {
+    style.w(preview_width).max_h(|| px(window().height.0 * 0.4))
+}
+
 type PreviewPress = Box<dyn Fn()>;
 
 const OPEN_MS: u64 = 280;
@@ -58,15 +72,12 @@ impl ContextMenuPreview {
 
     fn card(&self) -> View {
         view()
-            .app_class(CARD)
+            .style_with(card_style)
             .children(self.children.iter().map(|build| build()))
     }
 
     pub(super) fn surface(&self) -> View {
-        let mut surface = self
-            .card()
-            .w(preview_width)
-            .max_h(|| px(window().height.0 * 0.4));
+        let mut surface = self.card().style_with(surface_style);
         if let Some(label) = &self.label {
             surface = surface.label(label.clone());
         }
@@ -143,12 +154,18 @@ pub(super) fn lift(
             }
             if let (Some(trigger), Some(preview)) = (measure(source).await, destination) {
                 last.replace(Some(preview));
-                if pair.get_untracked().is_none() {
-                    if let Some(progress) = web_progress {
+                let previous = pair.get_untracked();
+                let bounds = Pair { trigger, preview };
+                // A second press can move the popup while dismissal is still in
+                // progress. Rebind its endpoints without resetting the clock.
+                if previous.is_none() || (opening && previous != Some(bounds)) {
+                    if previous.is_none()
+                        && let Some(progress) = web_progress
+                    {
                         progress.set(if opening { 0.0 } else { 1.0 });
                     }
                     expanded.set(!opening);
-                    pair.set(Some(Pair { trigger, preview }));
+                    pair.set(Some(bounds));
                     ready.set(false);
                     next_frame().await;
                 }
@@ -176,12 +193,8 @@ pub(super) fn lift(
         .inset_0()
         .pointer_events(PointerEvents::None)
         .element_ref(&source);
-    let flight = when(
-        move || pair.get().is_some(),
-        move || {
-            let Some(bounds) = pair.get_untracked() else {
-                return overlay();
-            };
+    let flight = dynamic(move || {
+        pair.get().map(|bounds| {
             let layer = overlay()
                 .inset_0()
                 .pointer_events(PointerEvents::None)
@@ -243,8 +256,8 @@ pub(super) fn lift(
                             )))
                     },
                 ))
-        },
-    );
+        })
+    });
     (
         trigger.child(origin).child(flight),
         surface

@@ -63,6 +63,23 @@ async def capture(browser, origin, width, height, reduced):
     await page.wait_for_timeout(600)
     await expect(page.get_by_test_id("context-menu-preview-motion")).to_have_count(0)
     leave = await page.evaluate("previewFrames")
+    if not touch:
+        # Reverse a closing flight from a different point on the same trigger.
+        await trigger.click(button="right", position={"x": 10, "y": 12})
+        await expect(preview).to_be_visible()
+        await page.wait_for_timeout(500)
+        first = await preview.bounding_box()
+        await page.keyboard.press("Escape")
+        motion = page.get_by_test_id("context-menu-preview-motion")
+        await expect(motion).to_be_attached(timeout=1000)
+        await page.evaluate(RECORD)
+        await page.mouse.click(start["x"] + start["width"] - 10, start["y"] + 12, button="right")
+        await expect(preview).to_be_visible()
+        await page.wait_for_timeout(600)
+        reopened = await preview.bounding_box()
+        reverse = await page.evaluate("previewFrames")
+        assert abs(first["x"] - reopened["x"]) > 30, (first, reopened)
+        assert reverse and abs(reverse[-1]["x"] - reopened["x"]) < 3, (reverse, reopened)
     await page.close()
     return dict(trigger=start, preview=end, reduced=reduced, enter=enter, leave=leave)
 
