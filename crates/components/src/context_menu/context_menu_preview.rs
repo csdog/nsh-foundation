@@ -92,6 +92,29 @@ impl ContextMenuPreview {
 struct Pair {
     trigger: Bounds<Points>,
     preview: Bounds<Points>,
+    // The exact visual bounds at the moment a closing flight was redirected.
+    pivot: Option<(f32, Bounds<Points>)>,
+}
+
+impl Pair {
+    fn at(self, progress: f32) -> Bounds<Points> {
+        let (from, to, t) = match self.pivot {
+            Some((p, rect)) if progress < p => (self.trigger, rect, progress / p),
+            Some((p, rect)) => (rect, self.preview, (progress - p) / (1.0 - p)),
+            None => (self.trigger, self.preview, progress),
+        };
+        let mix = |a: Points, b: Points| a + (b - a) * t;
+        Bounds {
+            origin: point(
+                mix(from.origin.x, to.origin.x),
+                mix(from.origin.y, to.origin.y),
+            ),
+            size: size(
+                mix(from.size.width, to.size.width),
+                mix(from.size.height, to.size.height),
+            ),
+        }
+    }
 }
 
 async fn measure(reference: ElementRef) -> Option<Bounds<Points>> {
@@ -155,15 +178,28 @@ pub(super) fn lift(
             if let (Some(trigger), Some(preview)) = (measure(source).await, destination) {
                 last.replace(Some(preview));
                 let previous = pair.get_untracked();
-                let bounds = Pair { trigger, preview };
-                // A second press can move the popup while dismissal is still in
-                // progress. Rebind its endpoints without resetting the clock.
-                if previous.is_none() || (opening && previous != Some(bounds)) {
-                    if previous.is_none()
-                        && let Some(progress) = web_progress
-                    {
-                        progress.set(if opening { 0.0 } else { 1.0 });
+                let moved = previous.is_some_and(|p| p.trigger != trigger || p.preview != preview);
+                if previous.is_none() || (opening && moved) {
+                    let mut pivot = None;
+                    if let Some(progress) = web_progress {
+                        if let Some(old) = previous {
+                            // The new path passes through the currently displayed rectangle,
+                            // also when several rapid presses interrupt each other.
+                            progress.stop();
+                            let p = progress.value().await.clamp(0.0, 0.9999);
+                            progress.set(p);
+                            if p > 0.0 {
+                                pivot = Some((p, old.at(p)));
+                            }
+                        } else {
+                            progress.set(if opening { 0.0 } else { 1.0 });
+                        }
                     }
+                    let bounds = Pair {
+                        trigger,
+                        preview,
+                        pivot,
+                    };
                     expanded.set(!opening);
                     pair.set(Some(bounds));
                     ready.set(false);
@@ -201,12 +237,18 @@ pub(super) fn lift(
                 .focusable(false)
                 .accessibility_elements_hidden(true);
             if let Some(progress) = web_progress {
-                let from = bounds.trigger;
                 let to = bounds.preview;
-                let transform = |start| progress.interpolate(&[0.0, 1.0], &[start, 0.0]);
-                let scale = |ratio| progress.interpolate(&[0.0, 1.0], &[ratio, 1.0]);
-                let dx = from.origin.x - to.origin.x + (from.size.width - to.size.width) * 0.5;
-                let dy = from.origin.y - to.origin.y + (from.size.height - to.size.height) * 0.5;
+                let track = |value: &dyn Fn(Bounds<Points>) -> f32| {
+                    let start = value(bounds.trigger);
+                    let end = value(to);
+                    if let Some((p, rect)) = bounds.pivot {
+                        progress.interpolate(&[0.0, p, 1.0], &[start, value(rect), end])
+                    } else {
+                        progress.interpolate(&[0.0, 1.0], &[start, end])
+                    }
+                };
+                let center_x = |r: Bounds<Points>| r.origin.x.0 + r.size.width.0 * 0.5;
+                let center_y = |r: Bounds<Points>| r.origin.y.0 + r.size.height.0 * 0.5;
                 return layer.child(
                     preview
                         .card()
@@ -216,15 +258,15 @@ pub(super) fn lift(
                         .w(to.size.width)
                         .h(to.size.height)
                         .test_id("context-menu-preview-motion")
-                        .bind_translate_x(&transform(dx.0))
-                        .bind_translate_y(&transform(dy.0))
+                        .bind_translate_x(&track(&|r| center_x(r) - center_x(to)))
+                        .bind_translate_y(&track(&|r| center_y(r) - center_y(to)))
                         .bind_transform(
                             nsh_core::TransformKind::ScaleX,
-                            &scale(from.size.width.0 / to.size.width.0),
+                            &track(&|r| r.size.width.0 / to.size.width.0),
                         )
                         .bind_transform(
                             nsh_core::TransformKind::ScaleY,
-                            &scale(from.size.height.0 / to.size.height.0),
+                            &track(&|r| r.size.height.0 / to.size.height.0),
                         )
                         .bind_opacity(&progress),
                 );
@@ -264,4 +306,30 @@ pub(super) fn lift(
             .element_ref(&target)
             .opacity(move || if ready.get() { 1.0_f32 } else { 0.0 }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redirect_keeps_the_current_rectangle_through_multiple_reversals() {
+        let rect = |x, y, w, h| Bounds {
+            origin: point(px(x), px(y)),
+            size: size(px(w), px(h)),
+        };
+        let mut path = Pair {
+            trigger: rect(0., 0., 160., 40.),
+            preview: rect(10., 32., 300., 140.),
+            pivot: None,
+        };
+        for (progress, x) in [(0.5, 150.), (0.75, 24.), (0.25, 120.)] {
+            let current = path.at(progress);
+            path.preview.origin.x = px(x);
+            path.pivot = Some((progress, current));
+            assert_eq!(path.at(progress), current);
+            assert_eq!(path.at(0.), path.trigger);
+            assert_eq!(path.at(1.), path.preview);
+        }
+    }
 }
