@@ -142,6 +142,20 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
         "/assets/@docs/nsh-shell-favicon.",
         "/assets/%40docs/nsh-shell-favicon.",
     );
+    // The NSH host owns #status and hides it once the runtime is ready.
+    // Keep the splash outside the app so it can paint before Wasm starts.
+    for asset in ["splash.js", "splash.css", "HeroArches.LICENSE.txt"] {
+        fs::copy(Path::new("apps/docs/web").join(asset), site.join(asset))?;
+    }
+    if !normalized.contains("id=\"foundation-loader\"") {
+        normalized = normalized.replacen(
+            "</head>",
+            r#"<link rel="stylesheet" href="/splash.css">
+<script defer id="foundation-loader" src="/splash.js"></script>
+</head>"#,
+            1,
+        );
+    }
     // Typeset runs in a worker. Apply shadcn's macOS font smoothing in the host document.
     if !normalized.contains("id=\"typeset-font-smoothing\"") {
         normalized = normalized.replacen(

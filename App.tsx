@@ -1,4 +1,4 @@
-import { mount, signal, Text, View, type JSX } from "nsh";
+import { mount, signal, View, type JSX } from "nsh";
 import { WebGallery } from "nsh-foundation/native";
 
 import { article, loadFont } from "./.nsh/loaders.generated";
@@ -9,10 +9,14 @@ function App() {
   // Forward Rust events between independently loaded Web modules.
   const request = signal({ id: 0 });
   const designer = signal<{ open: boolean } | null>(null);
+  const pageFailed = signal(false);
+  const exampleFailed = signal(false);
   let route = 0;
   let run = 0;
   const loadPage = async ({ kind, path }: { kind: string; path: string }) => {
     const current = ++route;
+    pageFailed.set(false);
+    exampleFailed.set(false);
     designer.set(null);
     ++run;
     example.set(() => null);
@@ -42,25 +46,39 @@ function App() {
         if (current === route) content.set(() => <Content />);
       }
     } catch {
-      if (current === route) content.set(() => <Text>Could not load page. Reload to retry.</Text>);
+      if (current !== route) return;
+      // In NSH 0.9 a failed import can leave an empty slot without a render
+      // pass. Commit a real slot change alongside the Rust error state.
+      pageFailed.set(true);
+      content.set(() => <View />);
     }
   };
   const runTsx = async ({ id }: { id: string }) => {
     const current = ++run;
+    exampleFailed.set(false);
     example.set(() => null);
     if (!id) return;
     try {
       const { loadExample } = await import("./.nsh/examples.generated");
       if (current !== run) return;
       const Example = await loadExample(id);
-      if (current === run && Example) example.set(() => <Example />);
+      if (current !== run) return;
+      if (Example) {
+        example.set(() => <Example />);
+        return;
+      }
     } catch {
-      if (current === run) example.set(() => <Text>Could not load example. Try again.</Text>);
+      // Use the same recovery UI for missing and unavailable examples.
     }
+    if (current !== run) return;
+    exampleFailed.set(true);
+    example.set(() => <View />);
   };
   return (
     <WebGallery
       onLoadPage={loadPage}
+      pageFailed={pageFailed()}
+      exampleFailed={exampleFailed()}
       designerReady={designer() !== null}
       exportOpen={designer()?.open ?? false}
       onRequestExport={(event) => request.set(event)}

@@ -441,8 +441,13 @@ async def check_breakpoint(browser, origin):
         await page.set_viewport_size({"width": 390, "height": 844})
         await page.route("**/designer.*.js", lambda route: route.abort())
         await page.reload()
-        await expect(page.get_by_text("Could not load page. Reload to retry.")).to_be_visible(timeout=15000)
+        failure = page.get_by_test_id("load-error")
+        await expect(failure.get_by_text("Could not load this page")).to_be_visible(timeout=15000)
         await expect(trigger).to_have_count(0)
+        await page.unroute("**/designer.*.js")
+        await failure.get_by_role("button", name="Try again").click()
+        await expect(preview).to_be_visible(timeout=30000)
+        await expect(failure).to_have_count(0)
         return geometry
     finally:
         await page.close()

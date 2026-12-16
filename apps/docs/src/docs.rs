@@ -450,6 +450,7 @@ type RouteSlot = (
     Scope<crate::WebGalleryEvent>,
     Prop<bool>,
     Prop<bool>,
+    Prop<bool>,
 );
 
 pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
@@ -580,7 +581,7 @@ fn docs_layout<const SPLIT: bool>(
     let is_create = move || page.get() == Some(DocsPage::Create);
     let open = signal(false);
     let ready = signal(!SPLIT);
-    let request: Box<dyn Fn()> = if let Some((_, scope, status, loaded)) = web.as_ref() {
+    let request: Box<dyn Fn()> = if let Some((_, scope, status, loaded, _)) = web.as_ref() {
         let (status, loaded) = (*status, *loaded);
         effect(move || {
             ready.set(loaded.get());
@@ -635,7 +636,7 @@ fn docs_layout<const SPLIT: bool>(
             create::installation,
         ));
     if SPLIT {
-        if let Some((content, scope, _, _)) = web {
+        if let Some((content, scope, _, _, failed)) = web {
             let kind = move || match page.get() {
                 Some(DocsPage::Create) => "create",
                 Some(DocsPage::Typeset) => "typeset",
@@ -643,6 +644,7 @@ fn docs_layout<const SPLIT: bool>(
                 _ => "",
             };
             let runner = use_context::<tsx_examples::TsxRunner>();
+            let retry = scope.clone();
             effect(move || {
                 if let Some(current) = page.get() {
                     if let Some(runner) = &runner {
@@ -656,7 +658,30 @@ fn docs_layout<const SPLIT: bool>(
             });
             articles = articles.child(when(
                 move || !kind().is_empty(),
-                move || content.place(|slot| slot),
+                move || {
+                    let retry = retry.clone();
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .child(when(
+                            move || !failed.get(),
+                            move || content.place(|slot| slot),
+                        ))
+                        .child(when(
+                            move || failed.get(),
+                            move || {
+                                let retry = retry.clone();
+                                load_failure("Could not load this page", move || {
+                                    if let Some(current) = page.get_untracked() {
+                                        retry.emit(crate::WebGalleryEvent::LoadPage(
+                                            kind().into(),
+                                            current.path().into(),
+                                        ));
+                                    }
+                                })
+                            },
+                        ))
+                },
             ));
         }
     } else {
@@ -4791,6 +4816,35 @@ fn example_with_rsx(
         .child(tabs.surface().p_2())
 }
 
+fn load_failure(title: &'static str, retry: impl Fn() + 'static) -> View {
+    use components::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
+    view()
+        .w_full()
+        .justify_center()
+        .items_center()
+        .test_id("load-error")
+        .child(
+            Empty::new()
+                .child(EmptyHeader::new().child(EmptyTitle::new(title)).child(
+                    EmptyDescription::new("Check your connection and try again."),
+                ))
+                .child(
+                    EmptyContent::new()
+                        .child(Button::new("Try again").on_press(retry))
+                        .child(
+                            Button::new("Reload page")
+                                .variant(ButtonVariant::Outline)
+                                .on_press(|| {
+                                    nsh_core::element::host_post(
+                                        "reloadPage",
+                                        nsh_core::JsonValue::Null,
+                                    )
+                                }),
+                        ),
+                ),
+        )
+}
+
 fn tsx_code_panel(example: TsxExample) -> View {
     let panel = view()
         .gap_2()
@@ -4799,6 +4853,7 @@ fn tsx_code_panel(example: TsxExample) -> View {
     let Some(runner) = use_context::<tsx_examples::TsxRunner>() else {
         return panel;
     };
+    let retry = runner.scope.clone();
     let selected = runner.selected;
     let running = move || selected.get() == Some(example.id);
     panel
@@ -4827,6 +4882,15 @@ fn tsx_code_panel(example: TsxExample) -> View {
                 .p_4()
                 .items_center()
                 .child(runner.slot.place(|slot| slot))
+                .child(when(move || runner.failed.get(), {
+                    let retry = retry.clone();
+                    move || {
+                        let retry = retry.clone();
+                        load_failure("Could not load this example", move || {
+                            retry.emit(crate::WebGalleryEvent::RunTsx(example.id.into()));
+                        })
+                    }
+                }))
         }))
 }
 

@@ -74,6 +74,10 @@ pub fn App() -> impl IntoElement {
 
 #[derive(Clone, PartialEq, Props)]
 pub struct WebGalleryProps {
+    /// The current page chunk failed to load.
+    pub page_failed: Prop<bool>,
+    /// The selected example chunk failed to load.
+    pub example_failed: Prop<bool>,
     /// The active designer has mounted and reported its initial status.
     pub designer_ready: Prop<bool>,
     /// Whether the Create export dialog is open in the designer chunk.
@@ -103,6 +107,7 @@ pub fn WebGallery(props: WebGalleryProps, cx: Scope<WebGalleryEvent>) -> impl In
     provide_context(tsx_examples::TsxRunner {
         selected: signal(None),
         slot: props.example,
+        failed: props.example_failed,
         scope: cx.clone(),
     });
     docs::page::<true>(Some((
@@ -110,5 +115,6 @@ pub fn WebGallery(props: WebGalleryProps, cx: Scope<WebGalleryEvent>) -> impl In
         cx,
         props.export_open,
         props.designer_ready,
+        props.page_failed,
     )))
 }
