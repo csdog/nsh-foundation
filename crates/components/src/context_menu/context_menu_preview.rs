@@ -27,61 +27,74 @@ type PreviewPress = Box<dyn Fn()>;
 const OPEN_MS: u64 = 280;
 const CLOSE_MS: u64 = 220;
 
+/// Content and actions for the preview slot. Content factories may run more
+/// than once during a transition, so store any persistent state outside them.
+#[derive(Default)]
+pub struct ContextMenuPreviewProps {
+    pub children: Vec<Box<dyn Fn() -> AnyElement>>,
+    pub accessibility_label: Option<SharedString>,
+    pub test_id: Option<&'static str>,
+    pub on_press: Option<Box<dyn Fn()>>,
+}
+
 /// A lifted view presented alongside the actions. This slot is not a menu item.
 #[derive(Default)]
 pub struct ContextMenuPreview {
-    children: Vec<Box<dyn Fn() -> AnyElement>>,
-    label: Option<SharedString>,
-    test_id: Option<&'static str>,
-    press: Option<PreviewPress>,
+    props: ContextMenuPreviewProps,
 }
 
 impl ContextMenuPreview {
     pub fn new() -> Self {
-        Self::default()
+        Self::from_props(ContextMenuPreviewProps::default())
+    }
+
+    pub fn from_props(props: ContextMenuPreviewProps) -> Self {
+        Self { props }
     }
 
     /// Build non-interactive preview content. The shared transition also
     /// renders it in an inert overlay, so keep state outside this factory.
     pub fn child<E: IntoElement>(mut self, child: impl Fn() -> E + 'static) -> Self {
-        self.children.push(Box::new(move || child().into_element()));
+        self.props
+            .children
+            .push(Box::new(move || child().into_element()));
         self
     }
 
     pub fn test_id(mut self, id: &'static str) -> Self {
-        self.test_id = Some(id);
+        self.props.test_id = Some(id);
         self
     }
 
     /// An accessible name for the drawn preview action.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = Some(label.into());
+        self.props.accessibility_label = Some(label.into());
         self
     }
 
     /// Commit the preview, e.g. open the document it represents.
     pub fn on_press(mut self, press: impl Fn() + 'static) -> Self {
-        self.press = Some(Box::new(press));
+        self.props.on_press = Some(Box::new(press));
         self
     }
 
     pub(super) fn into_parts(mut self) -> (Rc<Self>, Option<PreviewPress>) {
-        let press = self.press.take();
+        let press = self.props.on_press.take();
         (Rc::new(self), press)
     }
 
     fn card(&self) -> View {
         view()
             .style_with(card_style)
-            .children(self.children.iter().map(|build| build()))
+            .children(self.props.children.iter().map(|build| build()))
     }
 
     pub(super) fn surface(&self) -> View {
         let mut surface = self.card().style_with(surface_style);
-        if let Some(label) = &self.label {
+        if let Some(label) = &self.props.accessibility_label {
             surface = surface.label(label.clone());
         }
-        if let Some(id) = self.test_id {
+        if let Some(id) = self.props.test_id {
             surface = surface.test_id(id);
         }
         surface

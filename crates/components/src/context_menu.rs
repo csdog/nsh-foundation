@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use nsh_base::{ContextMenuEvents, MenuEvent, context_menu as base_context_menu, menu, theme};
-use nsh_core::{TouchEvent, TouchPhase, platform::Os, prelude::*};
+use nsh_core::{TouchEvent, TouchPhase, element::StyleRefinement, platform::Os, prelude::*};
 
 pub use crate::menu_parts::{
     MenuItem as ContextMenuItem, menu_label as context_menu_label,
@@ -15,7 +15,19 @@ const POPUP: &str = "min-w-36 p-1 rounded-2xl bg-popover text-popover-foreground
 const PREVIEW_POPUP: &str = "p-0 bg-transparent border-0 shadow-none transition duration-150";
 
 mod context_menu_preview;
-pub use context_menu_preview::ContextMenuPreview;
+pub use context_menu_preview::{ContextMenuPreview, ContextMenuPreviewProps};
+
+fn preview_group_style(style: StyleRefinement) -> StyleRefinement {
+    let style = style
+        .self_center()
+        .w(context_menu_preview::preview_width)
+        .gap_2();
+    if is_desktop() {
+        style
+    } else {
+        style.mb(px(24.0))
+    }
+}
 
 enum Entry {
     Action(ContextMenuItem),
@@ -170,10 +182,7 @@ impl IntoElement for ContextMenu {
             }
             let (trigger, surface) = context_menu_preview::lift(trigger, surface, open, preview);
             let group = view()
-                .self_center()
-                .w(context_menu_preview::preview_width)
-                .when(!is_desktop(), |group| group.mb(px(24.0)))
-                .gap_2()
+                .style_with(preview_group_style)
                 .child(surface)
                 .child(view().app_class(POPUP).children(children));
             (trigger, PREVIEW_POPUP, vec![group.into_element()])
