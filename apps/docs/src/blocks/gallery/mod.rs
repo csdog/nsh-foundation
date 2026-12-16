@@ -14,7 +14,7 @@ use components::{
 use nsh_core::{
     AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint, WebElement,
     canvas::{LineCap, LineJoin},
-    element::{ClipboardWrite, ImageSrc, StyleRefinement, app_url, set_clipboard_text},
+    element::{ClipboardWrite, ImageSrc, StyleRefinement, set_clipboard_text},
     prelude::*,
 };
 
@@ -213,25 +213,27 @@ impl StandalonePreview {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Preview(StandalonePreview);
+
+impl Preview {
+    pub(crate) fn from_address(address: &str) -> Option<Self> {
+        let address = address.split('#').next()?;
+        let (_, query) = address.split_once('?')?;
+        url::form_urlencoded::parse(query.as_bytes())
+            .filter(|(key, _)| key == "preview")
+            .find_map(|(_, id)| StandalonePreview::from_id(&id).map(Self))
+    }
+}
+
 pub(crate) fn page(
+    preview: Signal<Option<Preview>>,
     category: impl Fn() -> Category + Copy + 'static,
     navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + Copy + 'static,
 ) -> View {
-    let preview = signal(None);
-    spawn(async move {
-        if let Some(address) = app_url().await
-            && let Ok(url) = url::Url::parse(&address)
-        {
-            preview.set(
-                url.query_pairs()
-                    .filter(|(name, _)| name == "preview")
-                    .find_map(|(_, id)| StandalonePreview::from_id(&id)),
-            );
-        }
-    });
     view().flex_1().min_h(px(0.0)).child(dynamic(move || {
-        match preview.get() {
+        match preview.get().map(|preview| preview.0) {
             Some(StandalonePreview::Dashboard) => {
                 return dashboard::preview(|| window().width.0)
                     .flex_1()

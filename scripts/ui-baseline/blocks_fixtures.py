@@ -178,6 +178,33 @@ async def show_gallery(page, origin, section, shade):
     return gallery
 
 
+async def push_route(page, route):
+    await page.evaluate("""path => {
+        history.pushState(history.state, "", path);
+        dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
+    }""", route)
+
+
+async def check_preview_history(page):
+    fixture = page.get_by_test_id("blocks-auth-fixture")
+    password = fixture.locator('input[aria-label="Password"]')
+    email = fixture.locator('input[aria-label="Email"]')
+    await email.fill("fixture@example.test")
+    await password.fill("dummy-value")
+    await push_route(page, "/blocks/signup?preview=signup-05")
+    await expect(password).to_have_count(0)
+    await expect(email).to_have_value("")
+    await page.go_back()
+    await expect(password).to_have_value("")
+    await expect(email).to_have_value("")
+    await page.go_forward()
+    await expect(password).to_have_count(0)
+    await expect(email).to_be_visible()
+    await push_route(page, "/blocks/signup?preview=unknown")
+    await expect(page.get_by_test_id("blocks-gallery")).to_be_visible()
+    await expect(fixture).to_have_count(0)
+
+
 async def capture_example(page, origin, slug, shade, *, complete=False):
     section = slug.split("-")[0]
     if section == "dashboard":
@@ -185,14 +212,10 @@ async def capture_example(page, origin, slug, shade, *, complete=False):
     route = gallery_path(section) + "?" + urlencode({"preview": slug})
     if shade == "dark":
         await show_gallery(page, origin, section, shade)
-        # The scheme toggle is held by the mounted app. Navigate through
-        # another page so the Blocks preview re-reads its route parameter.
-        for path, test_id in (("/typeset", "typeset-page"), (route, fixture_id(slug))):
-            await page.evaluate("""path => {
-                history.pushState(history.state, "", path);
-                dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
-            }""", path)
-            await expect(page.get_by_test_id(test_id)).to_be_visible(timeout=15000)
+        # Stay in the current category to exercise query-only navigation
+        # and retain the selected color scheme.
+        await push_route(page, route)
+        await expect(page.get_by_test_id(fixture_id(slug))).to_be_visible(timeout=15000)
     else:
         response = await page.goto(origin + route, wait_until="domcontentloaded")
         assert response and response.ok, slug
@@ -357,6 +380,8 @@ async def capture_profile(browser, args, origin, profile, shade, tasks, records)
                     image = await capture_gallery(page, gallery, width, height)
                 else:
                     image = await capture_example(page, origin, item, shade, complete=True)
+                if scope == "examples" and item == "signup-01":
+                    await check_preview_history(page)
                 assert not errors and not denied, (scope, item, profile, shade, errors, denied)
                 name = f"{scope}/{item}/{profile}-{shade}.png"
                 results[name] = save(image, args, records[name])

@@ -496,7 +496,13 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
     let scale = style.scale;
     let inline = px(20.0 * scale);
     let fill = style.color(style.palette.muted);
-    let card = style.color(style.palette.card);
+    let dark = style.dark;
+    let tab_border = style.color(style.palette.input);
+    let tab_fill = if dark {
+        tab_border.opacity(0.3)
+    } else {
+        style.color(style.palette.background)
+    };
     let ink = style.color(style.palette.card_foreground);
     let muted = style.color(style.palette.muted_foreground);
     let ring = style.color(style.palette.ring);
@@ -558,10 +564,20 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                     .justify_center()
                     .rounded(radius)
                     .text_color(move || if selected() { ink } else { muted })
-                    .style_when(selected, move |item| item.bg(card))
+                    .border(px(1.0))
+                    .border_color(tab_border.opacity(0.0))
+                    .style_when(selected, move |item| {
+                        let item = item.bg(tab_fill);
+                        if dark {
+                            item.border_color(tab_border)
+                        } else {
+                            item.shadow_xs()
+                        }
+                    })
                     .focus_visible(move |item| item.ring(px(2.0)).ring_color(ring))
                     .child(
                         label(style, name)
+                            .when(!compact, |title| title.translate_y(px(-scale)))
                             .font_weight(FontWeight::MEDIUM)
                             .line_height(inline),
                     )
@@ -597,7 +613,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .gap_2()
                 .px(px(5.0))
                 .pt(px(9.0))
-                .pb(px(11.0))
+                .pb(px(12.0))
                 .child(
                     view()
                         .flex_1()
@@ -609,7 +625,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                 .line_height(px(19.25 * scale))
                                 .when(compact, |title| title.translate_y(px(scale))),
                         )
-                        .child(style.muted("Your workspaces in the cloud").line_height(px(21.0 * scale))),
+                        .child(style.muted("Your workspaces in the cloud").line_height(px(21.0 * scale)).translate_y(px(scale))),
                 )
                 .child(
                     icon_control("New codespace", ADD)
@@ -648,6 +664,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                 .size(px(32.0))
                                 .rounded(style.button_radius)
                                 .mb_2()
+                                .translate_y(px(scale))
                                 .bg(fill)
                                 .items_center()
                                 .justify_center()
@@ -666,7 +683,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                 .child(
                     view()
                         .items_center()
-                        .gap(px(10.0))
+                        .gap(px(9.0))
                         .child(
                             create_codespace
                                 .on_press(move || status_message.set("Codespace preview created.")),
@@ -682,7 +699,6 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
                                     style.muted("Learn more about codespaces")
                                         .text_size(px(12.0 * scale))
                                         .line_height(px(16.0 * scale))
-                                        .translate_y(px(-scale))
                                         .underline()
                                         .underline_offset(px(4.0)),
                                 ),
@@ -693,7 +709,7 @@ pub(super) fn codespaces(style: &ShowcaseStyle<'_>, compact: bool) -> View {
         .child(
             style.muted("Codespace usage for this repository is paid for by ")
                 .p(px(6.0))
-                .translate_y(px(-2.0 * scale))
+                .translate_y(px(-scale))
                 .text_size(px(12.0 * scale))
                 .line_height(px(16.0 * scale))
                 .child(text("shadcn").font_weight(FontWeight::MEDIUM))
@@ -1892,20 +1908,20 @@ pub(super) fn skeleton(style: &ShowcaseStyle<'_>) -> View {
     };
     frame(style, "create-skeleton-loading", 188.0).child(
         body(style)
-            .gap_3()
+            .gap_4()
             .label("Loading")
             .child(
                 view()
                     .flex_row()
                     .items_center()
                     .gap_3()
-                    .child(view().size(px(38.0)).rounded_full().bg(fill))
+                    .child(view().size(px(40.0)).rounded_full().bg(fill))
                     .child(
                         view()
                             .flex_1()
                             .gap_2()
-                            .child(bone(0.80, 16.0))
-                            .child(bone(0.55, 12.0)),
+                            .child(bone(0.75, 16.0))
+                            .child(bone(0.50, 12.0)),
                     ),
             )
             .child(
@@ -1915,13 +1931,13 @@ pub(super) fn skeleton(style: &ShowcaseStyle<'_>) -> View {
                     .child(bone(1.00, 12.0))
                     .child(bone(0.80, 12.0)),
             )
-            .child(
+            .child(view().flex_row().gap_2().children((0..2).map(|_| {
                 view()
-                    .flex_row()
-                    .gap_2()
-                    .child(bone(0.23, 31.0))
-                    .child(bone(0.23, 31.0)),
-            ),
+                    .w(px(80.0))
+                    .h(px(32.0))
+                    .rounded(px((style.button_radius.0 - 2.0).max(0.0)))
+                    .bg(fill)
+            }))),
     )
 }
 

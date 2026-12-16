@@ -456,6 +456,9 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
     use nsh_core::url_scheme::HistoryBehavior;
 
     let page = signal(None::<DocsPage>);
+    // A history entry can switch the standalone example without changing
+    // the Blocks category. Keep the query in the same URL listener.
+    let block_preview = signal(None);
     let sidebar_offset = stored(Point::<Points>::default());
     // Blocks unmounts docs_layout while the Web shell retains the last request.
     let export_sequence = stored(0u32);
@@ -477,6 +480,13 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
             } else if let Some(appearance) = previous_appearance.take() {
                 set_color_scheme(appearance);
             }
+            let preview = match target {
+                DocsPage::Blocks(_) => blocks_gallery::Preview::from_address(url),
+                _ => None,
+            };
+            if block_preview.get_untracked() != preview {
+                block_preview.set(preview);
+            }
             page.set(Some(target));
             if let Some(canonical) = canonical {
                 let _ = set_app_url_with(canonical, HistoryBehavior::Replace);
@@ -489,7 +499,8 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
         }
     });
     let navigate = move |target: DocsPage| {
-        if page.get_untracked() != Some(target) {
+        if page.get_untracked() != Some(target) || block_preview.get_untracked().is_some() {
+            block_preview.set(None);
             page.set(Some(target));
             let _ = set_app_url_with(target.path(), HistoryBehavior::Push);
         }
@@ -538,6 +549,7 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
             move || matches!(page.get(), Some(DocsPage::Blocks(_))),
             move || {
                 blocks_gallery::page(
+                    block_preview,
                     move || match page.get() {
                         Some(DocsPage::Blocks(category)) => category,
                         _ => BlocksCategory::Featured,

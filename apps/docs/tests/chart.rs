@@ -100,6 +100,10 @@ fn active_bar_outline_tracks_the_plot_and_keeps_one_accessible_chart() {
 #[test]
 fn standalone_cards_use_the_frame_size_without_page_clip_rounding() {
     for (viewport, chart, index, width, expected) in [
+        (390.0, "pie", 1, 342, 430.0),
+        (1440.0, "pie", 1, 419, 430.0),
+        (390.0, "radial", 1, 342, 430.0),
+        (1440.0, "radial", 1, 419, 430.0),
         (1440.0, "radar", 1, 419, 446.0),
         (390.0, "radar", 2, 342, 430.0),
         (390.0, "radar", 12, 342, 446.0),

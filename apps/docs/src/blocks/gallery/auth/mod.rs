@@ -361,6 +361,15 @@ fn form(
                                 },
                                 |style| style.h(px(19.25)),
                             )
+                            // Web rounds the fractional label box down but
+                            // draws its baseline one pixel below the CSS label.
+                            .style_when(
+                                move || {
+                                    cfg!(target_arch = "wasm32")
+                                        && (align_to_baseline() || (has_name && label == "Email"))
+                                },
+                                |style| style.translate_y(px(-1.0)),
+                            )
                             .font_weight(FontWeight::MEDIUM),
                     )
                     .child((!signup && masked).then(|| {
@@ -551,6 +560,10 @@ fn form(
         )
         .child((!email_only).then(|| {
             hint(description)
+                .when(
+                    cfg!(target_arch = "wasm32") && matches!(example, LoginCard | LoginSplit),
+                    |text| text.translate_y(px(1.0)),
+                )
                 .text_size(px(if example == LoginCovered { 16.0 } else { 14.0 }))
                 .line_height(px(if example == LoginCovered { 24.0 } else { 20.0 }))
                 .when(centered, |text| text.text_center())
