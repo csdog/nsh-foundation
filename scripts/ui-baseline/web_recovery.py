@@ -57,6 +57,18 @@ async def check(browser, origin, output):
         await expect(error).to_have_count(0)
         assert await page.evaluate("window.sameDocument")
         print(width, "example recovered", flush=True)
+        # Cached module failures can require a fresh document. The alternate
+        # action must be explicit, and it must return to the same article.
+        await page.route(article, lambda route: route.abort())
+        await page.reload()
+        await expect(error).to_be_visible(timeout=60000)
+        await page.unroute(article)
+        before = page.url
+        async with page.expect_event("domcontentloaded", timeout=30000):
+            await error.get_by_role("button", name="Reload page").click()
+        await expect(page.get_by_test_id("accordion-docs-scroll")).to_be_visible(timeout=30000)
+        assert page.url == before
+        print(width, "reload recovered", flush=True)
         await page.close()
 
 

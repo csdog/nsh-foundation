@@ -18,4 +18,6 @@
 @media (prefers-reduced-motion: reduce) {
   #status .spinner { animation: none; }
 }
-#status[hidden]:has(#foundation-splash) { display: flex; }
+/* NSH hides the host before the first application render. Only retain the
+   overlay during this gap, until splash.js removes its canvas. */
+#status[hidden]:has(#foundation-splash) { display: flex !important; }

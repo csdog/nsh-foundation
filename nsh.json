@@ -5,7 +5,9 @@
   "build": 1,
   "rust": "apps/docs",
   "entry": "App.tsx",
+  "capabilities": { "host": ["reloadPage"] },
   "web": {
+    "host": "./apps/docs/web/host.js",
     "base": "/"
   },
   "icon": "apps/docs/assets/favicon.png",

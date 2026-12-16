@@ -4818,7 +4818,20 @@ fn load_failure(title: &'static str, retry: impl Fn() + 'static) -> View {
                 .child(EmptyHeader::new().child(EmptyTitle::new(title)).child(
                     EmptyDescription::new("Check your connection and try again."),
                 ))
-                .child(EmptyContent::new().child(Button::new("Try again").on_press(retry))),
+                .child(
+                    EmptyContent::new()
+                        .child(Button::new("Try again").on_press(retry))
+                        .child(
+                            Button::new("Reload page")
+                                .variant(ButtonVariant::Outline)
+                                .on_press(|| {
+                                    nsh_core::element::host_post(
+                                        "reloadPage",
+                                        nsh_core::JsonValue::Null,
+                                    )
+                                }),
+                        ),
+                ),
         )
 }
 
