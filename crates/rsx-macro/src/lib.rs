@@ -142,7 +142,33 @@ impl Emitter {
         }
         let builder = format_ident!("{}", tag.to_snake_case(), span = name.span());
         let mut parent = match tag {
-            "View" => quote!(#core::view()),
+            "ContextMenu" => {
+                // The Rust builder requires the trigger first, even if the author
+                // put the preview above it or set placement on the root.
+                let mut triggers = element.children.iter().filter(|node| {
+                    matches!(node, Node::Element(e) if e.name().to_token_stream().to_string() == "ContextMenuTrigger")
+                });
+                let Some(Node::Element(trigger)) = triggers.next() else {
+                    return Err(syn::Error::new_spanned(
+                        name,
+                        "expected a ContextMenuTrigger",
+                    ));
+                };
+                if let Some(extra) = triggers.next() {
+                    return Err(syn::Error::new_spanned(
+                        extra,
+                        "expected only one ContextMenuTrigger",
+                    ));
+                }
+                let trigger = self.element(trigger)?;
+                quote!(#library::context_menu::context_menu().trigger(#trigger))
+            }
+            "ContextMenuTrigger" | "View" => quote!(#core::view()),
+            "ContextMenuPreview" => quote!(#library::context_menu::ContextMenuPreview::new()),
+            "ContextMenuItem" => {
+                let content = text_content(&element.children, name)?;
+                quote!(#library::context_menu::ContextMenuItem::new(#content))
+            }
             "Text" => quote!(#core::text("")),
             "Input" => quote!(#library::input::input()),
             "Textarea" => quote!(#library::textarea::textarea()),
@@ -192,7 +218,12 @@ impl Emitter {
             let method = match key.to_string().as_str() {
                 "class" => "app_class".into(),
                 "style" => "style_with".into(),
-                "accessibilityLabel" if matches!(tag, "View" | "Text" | "Input" | "Textarea") => {
+                "accessibilityLabel"
+                    if matches!(
+                        tag,
+                        "View" | "ContextMenuTrigger" | "Text" | "Input" | "Textarea"
+                    ) =>
+                {
                     "label".into()
                 }
                 "accessibilityLabel" if tag == "Spinner" => "label".into(),
@@ -215,16 +246,16 @@ impl Emitter {
                 _ => parent.extend(quote!(.#method(#value))),
             }
         }
-        if tag == "DrawerContent" {
+        if matches!(tag, "DrawerContent" | "ContextMenuPreview") {
             let body = self.view(&element.children)?;
             return Ok(quote!(#parent.child(move || #body)));
         }
         match tag {
             "CardTitle" | "CardDescription" | "CardAction" | "CardContent" | "CardFooter"
             | "CarouselItem" | "AvatarBadge" | "AvatarFallback" | "AlertTitle"
-            | "AlertDescription" => Ok(parent),
+            | "AlertDescription" | "ContextMenuItem" => Ok(parent),
             "Alert" | "Avatar" | "AvatarGroup" | "Card" | "CardHeader" | "Carousel"
-            | "CarouselContent" => self.slots(parent, tag, &element.children),
+            | "CarouselContent" | "ContextMenu" => self.slots(parent, tag, &element.children),
             "Switch" => {
                 if let Some(child) = element
                     .children
@@ -255,6 +286,7 @@ impl Emitter {
     }
 
     fn slots(&self, mut parent: Tokens, tag: &str, children: &[Node]) -> Result<Tokens> {
+        let mut has_preview = false;
         for child in children {
             if matches!(child, Node::Comment(_)) {
                 continue;
@@ -264,6 +296,19 @@ impl Emitter {
                 _ => String::new(),
             };
             let method = match (tag, child_name.as_str()) {
+                ("ContextMenu", "ContextMenuTrigger") => continue,
+                ("ContextMenu", "ContextMenuPreview") => {
+                    if has_preview {
+                        return Err(syn::Error::new_spanned(
+                            child,
+                            "expected only one ContextMenuPreview",
+                        ));
+                    }
+                    has_preview = true;
+                    "preview"
+                }
+                ("ContextMenu", "ContextMenuItem") => "item",
+                ("ContextMenu", "") => "child",
                 ("Alert", "AlertTitle") => "title",
                 ("Alert", "AlertDescription") => "description",
                 ("AvatarGroup", "Avatar") => "child",

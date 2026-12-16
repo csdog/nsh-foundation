@@ -1,3 +1,6 @@
+#[path = "preview_rust.rs"]
+pub mod preview;
+
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
     context_menu::{

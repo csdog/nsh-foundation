@@ -99,3 +99,311 @@ fn gallery_right_clicks_open_the_submenu_and_keep_the_selected_state() {
         Some(Checked::True)
     );
 }
+
+#[component]
+fn NotePreview() -> impl IntoElement {
+    view()
+        .p_4()
+        .items_center()
+        .child(docs::native_examples::context_menu_preview_example())
+}
+
+#[test]
+fn preview_is_hidden_until_open_and_has_an_independent_action() {
+    let mut app = start(Root::of::<NotePreview>(), 920.0);
+    let trigger = "id:note-trigger";
+    let item = "role:menuitem[Pin note]";
+    assert!(!app.shows("Design review"));
+    app.right_click(trigger).unwrap();
+    app.wait_for("Design review").unwrap();
+    app.wait_for(item).unwrap();
+    app.press("role:button[Open note]").unwrap();
+    app.wait_for("Opened note").unwrap();
+    app.wait_for_gone(item, Duration::from_secs(2)).unwrap();
+    app.right_click(trigger).unwrap();
+    app.press(item).unwrap();
+    app.wait_for("Pinned note").unwrap();
+    app.wait_for_gone("Design review", Duration::from_secs(2))
+        .unwrap();
+}
+
+#[test]
+fn keyboard_navigation_skips_preview_and_dismisses_both_surfaces() {
+    let mut app = start(Root::of::<NotePreview>(), 920.0);
+    app.press_key("tab").unwrap();
+    app.press_key("shift+f10").unwrap();
+    app.wait_for("Design review").unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("Design review", Duration::from_secs(2))
+        .unwrap();
+    app.press_key("shift+f10").unwrap();
+    app.wait_for("role:menuitem[Pin note]").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for("Pinned note").unwrap();
+}
+
+#[test]
+fn touch_scrolling_cancels_preview_and_a_hold_opens_it() {
+    use nsh_testing::{TouchAction, TouchPointer};
+    let mut app = start(Root::of::<NotePreview>(), 390.0);
+    let down = TouchAction::Down {
+        target: "id:note-trigger".into(),
+        position: Some(point(px(20.0), px(16.0))),
+    };
+    let hold = TouchAction::Pause {
+        duration: Some(Duration::from_millis(550)),
+    };
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            down.clone(),
+            TouchAction::Move {
+                position: point(px(20.0), px(55.0)),
+            },
+            hold.clone(),
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    assert!(!app.shows("Design review"));
+    app.touch(&[TouchPointer::new(2, vec![down, hold, TouchAction::Up])])
+        .unwrap();
+    app.wait_for("Design review").unwrap();
+    app.press("role:menuitem[Archive note]").unwrap();
+    app.wait_for("Archived note").unwrap();
+}
+
+#[test]
+fn ios_makes_the_preview_on_demand_and_routes_system_events() {
+    use nsh_core::{EventKind, EventPayload, ViewKind};
+    use nsh_testing::{TouchAction, TouchPointer};
+    let mut config = EngineConfig::new(Root::of::<NotePreview>());
+    config.viewport = Size::new(px(390.0), px(844.0));
+    config.environment.os = Os::Ios;
+    config.environment.idiom = Idiom::Phone;
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    let native = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|node| node.kind == ViewKind::Native)
+        .unwrap()
+        .id;
+    let preview = |app: &Headless| {
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|node| node.test_id.as_deref() == Some("note-preview"))
+    };
+    assert!(preview(&app).is_none());
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![TouchAction::Down {
+            target: "id:note-trigger".into(),
+            position: None,
+        }],
+    )])
+    .unwrap();
+    let bounds = preview(&app).unwrap().bounds;
+    assert!(bounds.size.width.0 > 0.0 && bounds.size.height.0 > 0.0);
+    let event = |app: &mut Headless, name: &'static str, data| {
+        app.engine().control().dispatch_event(
+            native,
+            EventKind::NativeEvent,
+            EventPayload::Native {
+                name: name.into(),
+                data,
+            },
+        );
+        app.settle();
+    };
+    event(&mut app, "open", serde_json::json!("touch"));
+    app.touch(&[TouchPointer::new(1, vec![TouchAction::Cancel])])
+        .unwrap();
+    assert!(preview(&app).is_some());
+    assert_eq!(app.screen().count("role:menuitem[Pin note]"), Ok(0));
+    event(&mut app, "previewPress", serde_json::Value::Null);
+    event(&mut app, "close", serde_json::Value::Null);
+    app.wait_for("Opened note").unwrap();
+    event(&mut app, "open", serde_json::json!("touch"));
+    event(&mut app, "select", serde_json::json!("1"));
+    app.wait_for("Archived note").unwrap();
+}
+
+#[component]
+fn PositionedPreview() -> impl IntoElement {
+    components::rsx! {
+        <ContextMenu placement={Placement::Bottom}>
+            <ContextMenuPreview>
+                <Text>Note contents</Text>
+            </ContextMenuPreview>
+            <ContextMenuTrigger testID="positioned-trigger" class="p-4">
+                <Text>Note</Text>
+            </ContextMenuTrigger>
+            <ContextMenuItem>Archive</ContextMenuItem>
+        </ContextMenu>
+    }
+}
+
+#[test]
+fn positioned_preview_supports_sibling_slots_in_either_order() {
+    let mut app = start(Root::of::<PositionedPreview>(), 920.0);
+    app.right_click("id:positioned-trigger").unwrap();
+    app.wait_for("Note contents").unwrap();
+    app.press("role:menuitem[Archive]").unwrap();
+    app.wait_for_gone("Note contents", Duration::from_secs(2))
+        .unwrap();
+}
+
+#[test]
+fn phone_sheet_keeps_the_preview_above_the_actions() {
+    use nsh_testing::{TouchAction, TouchPointer};
+    let mut config = EngineConfig::new(Root::of::<NotePreview>());
+    config.viewport = Size::new(px(390.0), px(844.0));
+    config.environment.os = Os::Android;
+    config.environment.idiom = Idiom::Phone;
+    config.environment.reduce_motion = true;
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:note-trigger".into(),
+                position: None,
+            },
+            TouchAction::Pause {
+                duration: Some(Duration::from_millis(550)),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    app.wait_for("role:menuitem[Pin note]").unwrap();
+    let bounds = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|node| node.test_id.as_deref() == Some("note-preview"))
+        .unwrap()
+        .bounds;
+    assert!(
+        (bounds.origin.x.0 + bounds.size.width.0 / 2.0 - 195.0).abs() <= 1.0,
+        "{bounds:?}"
+    );
+    app.press("role:menuitem[Pin note]").unwrap();
+    app.wait_for("Pinned note").unwrap();
+}
+
+#[test]
+fn preview_geometry_expands_and_returns_to_the_trigger() {
+    let mut config = EngineConfig::new(Root::of::<NotePreview>());
+    config.viewport = Size::new(px(920.0), px(900.0));
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.reduce_motion = false;
+    config.clock = nsh_engine::Clock::manual(std::time::UNIX_EPOCH);
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.pause_clock().unwrap();
+    let (send, transitions) = std::sync::mpsc::channel();
+    app.observe(move |_, batch| {
+        for pair in batch.items.windows(2) {
+            if let [
+                nsh_core::MountItem::LayoutAnimation(layout),
+                nsh_core::MountItem::Frame { id, frame },
+            ] = pair
+                && let Some(update) = layout.update
+            {
+                let _ = send.send((*id, *frame, update.duration_ms));
+            }
+        }
+    });
+    // Headless exposes layout destinations. The platform renderer interpolates
+    // between them, so check each destination against its live counterpart.
+    let bounds = |app: &mut Headless, id: &str| {
+        app.screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|node| node.test_id.as_deref() == Some(id))
+            .map(|node| node.bounds)
+    };
+    let sample = |app: &mut Headless, duration: f32| {
+        for _ in 0..7 {
+            app.run_for(Duration::from_millis(17)).unwrap();
+        }
+        let card = app
+            .screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|node| node.test_id.as_deref() == Some("context-menu-preview-motion"))
+            .unwrap();
+        let destination = card.bounds;
+        let moves: Vec<_> = transitions.try_iter().collect();
+        assert!(
+            moves.contains(&(card.id, destination, duration)),
+            "{moves:?} {destination:?}"
+        );
+        for _ in 0..23 {
+            app.run_for(Duration::from_millis(17)).unwrap();
+        }
+        assert!(bounds(app, "context-menu-preview-motion").is_none());
+        destination
+    };
+    let trigger = bounds(&mut app, "note-trigger").unwrap();
+    app.right_click("id:note-trigger").unwrap();
+    let entering = sample(&mut app, 280.0);
+    assert_eq!(entering, bounds(&mut app, "note-preview").unwrap());
+    assert_ne!(entering.origin, trigger.origin);
+    app.press_key("escape").unwrap();
+    let leaving = sample(&mut app, 220.0);
+    // The absolute anchor fills the inside of the one-point trigger border.
+    assert_eq!(leaving, trigger.inset(px(1.0)));
+    assert_eq!(app.screen().count("id:context-menu-preview-motion"), Ok(0));
+}
+
+#[test]
+fn closing_mid_lift_cancels_the_opening_animation() {
+    let mut config = EngineConfig::new(Root::of::<NotePreview>());
+    config.viewport = Size::new(px(920.0), px(900.0));
+    config.environment.os = Os::Web;
+    config.environment.idiom = Idiom::Desktop;
+    config.environment.reduce_motion = false;
+    config.clock = nsh_engine::Clock::manual(std::time::UNIX_EPOCH);
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.pause_clock().unwrap();
+    app.right_click("id:note-trigger").unwrap();
+    for _ in 0..8 {
+        app.run_for(Duration::from_millis(17)).unwrap();
+    }
+    assert!(
+        app.screen()
+            .layout_nodes()
+            .iter()
+            .any(|n| n.test_id.as_deref() == Some("context-menu-preview-motion"))
+    );
+    app.press_key("escape").unwrap();
+    for _ in 0..30 {
+        app.run_for(Duration::from_millis(17)).unwrap();
+    }
+    assert!(
+        !app.screen()
+            .layout_nodes()
+            .iter()
+            .any(|n| n.test_id.as_deref() == Some("context-menu-preview-motion"))
+    );
+    assert!(!app.shows("Design review"));
+    app.right_click("id:note-trigger").unwrap();
+    for _ in 0..30 {
+        app.run_for(Duration::from_millis(17)).unwrap();
+    }
+    assert!(app.shows("Design review"));
+    assert!(
+        !app.screen()
+            .layout_nodes()
+            .iter()
+            .any(|n| n.test_id.as_deref() == Some("context-menu-preview-motion"))
+    );
+}

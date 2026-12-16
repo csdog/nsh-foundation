@@ -1840,7 +1840,17 @@ fn context_menu_page() -> View {
     .child(demo!(sides, "sides", "Sides"))
     .child(heading("RTL"))
     .child(demo!(rtl, "rtl", "RTL"))
+    .child(heading("Preview"))
+    .child(muted("Long press or right click the note. Press the preview to open it, or choose an action below."))
+    .child(example!(
+        DocsPage::ContextMenu,
+        "Context Menu preview",
+        context_menu_examples::preview::example(),
+        include_str!("examples/context_menu_examples/preview_rust.rs"),
+        "",
+    ))
     .child(heading("API Reference"))
+    .child(api_row("ContextMenuPreview", "Place a preview beside the trigger. Press it to run on_press. Use item for simple system actions on iOS. Custom rows and explicit placement use the in-app preview."))
     .child(api_row("ContextMenu", "Pass in a trigger view. An optional placement chooses the preferred popup side. Native Shell may flip the popup to fit or show it as a sheet on compact touch devices."))
     .child(api_row("ContextMenuItem", "Attach an on_select callback. Use checkbox or radio for checked state. Shortcut labels describe application key bindings."))
     .child(api_row("Labels, separators and submenus", "Use these parts to compose groups or reveal additional actions without leaving the current context."))
