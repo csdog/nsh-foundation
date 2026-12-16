@@ -28,6 +28,25 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
+    // Never silently drop custom rows, check state or selection behavior
+    // when adapting a preview menu to UIContextMenuInteraction.
+    pub(crate) fn supports_system_action(&self) -> bool {
+        self.checked.is_none()
+            && self.icon.is_none()
+            && self.shortcut.is_none()
+            && !self.inset
+            && !self.leading_check
+            && self.direction.is_none()
+            && self.close_on_select
+    }
+
+    pub(crate) fn system_action(self, index: usize) -> (nsh_base::MenuButtonItem, Box<dyn Fn()>) {
+        let item = nsh_base::MenuButtonItem::new(index.to_string(), self.label)
+            .disabled(self.disabled)
+            .destructive(self.destructive);
+        (item, self.on_select)
+    }
+
     pub fn new(label: &'static str) -> Self {
         Self {
             label,

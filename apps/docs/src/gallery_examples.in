@@ -18,6 +18,7 @@ gallery_examples! {
     Combobox ComboboxExample combobox_example "Combobox demo" => combobox_examples::demo, "examples/combobox_examples/demo_rsx.rs";
     Command CommandExample command_example "Command demo" => command_examples::demo, "examples/command_examples/demo_rsx.rs";
     ContextMenu ContextMenuExample context_menu_example "Context Menu demo" => context_menu_examples::demo, "examples/context_menu_examples/demo_rsx.rs";
+    ContextMenu ContextMenuPreviewExample context_menu_preview_example "Context Menu preview" => context_menu_examples::preview::example, "examples/context_menu_examples/preview_rsx.rs";
     DataTable DataTableExample data_table_example "Data Table demo" => data_table_examples::demo, "examples/data_table_examples/demo_rsx.rs";
     DatePicker DatePickerExample date_picker_example "Date Picker demo" => date_picker_examples::demo, "examples/date_picker_examples/demo_rsx.rs";
     Dialog DialogExample dialog_example "Dialog demo" => dialog_examples::demo, "examples/dialog_examples/demo_rsx.rs";

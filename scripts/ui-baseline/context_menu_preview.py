@@ -1,0 +1,106 @@
+"""Verify both directions of preview motion in the packaged Web renderer."""
+
+import argparse
+import asyncio
+import json
+from pathlib import Path
+
+from playwright.async_api import async_playwright, expect
+
+from run import serve
+
+
+# Layout trees expose only the destination. Sample the rendered card itself.
+RECORD = """() => {
+    const start = performance.now();
+    const frames = window.previewFrames = [];
+    function sample(now) {
+        const card = document.querySelector('[data-testid="context-menu-preview-motion"]');
+        if (card) {
+            const {x, y, width, height} = card.getBoundingClientRect();
+            frames.push({ms: Math.round(now - start), x, y, width, height,
+                opacity: Number(getComputedStyle(card).opacity), content: !!card.textContent});
+        }
+        if (now - start < 1300) requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+}"""
+
+
+async def capture(browser, origin, width, height, reduced):
+    touch = width < 500
+    page = await browser.new_page(
+        viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch,
+        reduced_motion="reduce" if reduced else "no-preference",
+    )
+    await page.goto(f"{origin}/docs/components/context-menu")
+    trigger = page.get_by_test_id("note-trigger")
+    preview = page.get_by_test_id("note-preview")
+    await trigger.evaluate("node => node.scrollIntoView({block: 'center'})")
+    await page.wait_for_timeout(500)
+    start = await trigger.bounding_box()
+    await page.evaluate(RECORD)
+    if touch:
+        session = await page.context.new_cdp_session(page)
+        await session.send("Input.dispatchTouchEvent", {
+            "type": "touchStart", "touchPoints": [{"x": start["x"] + 40, "y": start["y"] + 12}],
+        })
+        await page.wait_for_timeout(580)
+        await session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    else:
+        await trigger.click(button="right")
+    await expect(preview).to_be_in_viewport()
+    await page.wait_for_timeout(1400)
+    await expect(preview).to_have_css("opacity", "1")
+    end = await preview.bounding_box()
+    enter = await page.evaluate("previewFrames")
+    await page.evaluate(RECORD)
+    if touch:
+        await page.touchscreen.tap(18, 95)
+    else:
+        await page.keyboard.press("Escape")
+    await expect(preview).to_have_count(0)
+    await page.wait_for_timeout(600)
+    await expect(page.get_by_test_id("context-menu-preview-motion")).to_have_count(0)
+    leave = await page.evaluate("previewFrames")
+    await page.close()
+    return dict(trigger=start, preview=end, reduced=reduced, enter=enter, leave=leave)
+
+
+def check(width, result):
+    for direction in ("enter", "leave"):
+        frames = result[direction]
+        if result["reduced"]:
+            assert not frames, (width, direction, "unexpected motion")
+            continue
+        if direction == "leave":
+            frames = frames[::-1]
+        for axis in ("width", "height", "y"):
+            low = result["trigger"][axis]
+            high = result["preview"][axis]
+            progress = [(frame[axis] - low) / (high - low) for frame in frames]
+            assert progress and progress[0] < .2 and progress[-1] > .8, (width, direction, axis, progress)
+            assert len({round(t, 2) for t in progress if .05 < t < .95}) >= 3, (width, direction, axis, progress)
+        assert any(f["content"] and .1 < f["opacity"] < .9 for f in frames), (width, direction, "no crossfade")
+
+
+async def run(url, args):
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=args.chromium)
+        results = {}
+        for width, height, reduced in [(1280, 900, False), (390, 844, False), (320, 568, True)]:
+            results[width] = await capture(browser, url, width, height, reduced)
+        await browser.close()
+    args.output.write_text(json.dumps(results, indent=2))
+    for width, result in results.items():
+        check(width, result)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", type=Path, default=Path("dist/nsh-foundation"))
+    parser.add_argument("--chromium")
+    parser.add_argument("--output", type=Path, required=True)
+    options = parser.parse_args()
+    with serve(options.site.resolve()) as origin:
+        asyncio.run(run(origin, options))
