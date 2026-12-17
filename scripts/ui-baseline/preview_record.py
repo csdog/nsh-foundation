@@ -13,7 +13,27 @@ def run(cmd,**opts):
         time.sleep(.05)
     if platform=="windows":
         from desktop_motion import window_capture
-        grab=window_capture("windows","NSH Foundation")
+        import ctypes, psutil
+        from ctypes import wintypes as wt
+        u=ctypes.windll.user32
+        u.SetProcessDPIAware()
+        candidates=[]
+        @ctypes.WINFUNCTYPE(wt.BOOL,wt.HWND,wt.LPARAM)
+        def enum(hwnd,_):
+            pid=wt.DWORD()
+            u.GetWindowThreadProcessId(wt.HWND(hwnd),ctypes.byref(pid))
+            try: name=psutil.Process(pid.value).name().lower()
+            except psutil.Error: return True
+            if not name.startswith("nsh"): return True
+            r=wt.RECT()
+            u.GetClientRect(wt.HWND(hwnd),ctypes.byref(r))
+            print("NSH",hwnd,name,r.right,r.bottom)
+            if (r.right,r.bottom)==(800,600):
+                candidates.append(hwnd)
+            return True
+        u.EnumWindows(enum,0)
+        if len(candidates)!=1: raise RuntimeError(str(candidates))
+        grab=window_capture("windows","",window=candidates[0])
         start=time.monotonic()
         i=0
         while proc.poll() is None and time.monotonic()-start<18:
