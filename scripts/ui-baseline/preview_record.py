@@ -1,0 +1,72 @@
+from run import ROOT, Case, capture_native
+import json, signal, subprocess as sp, sys, time
+from pathlib import Path
+platform=sys.argv[1]
+out=ROOT/"recording"
+out.mkdir(exist_ok=True)
+ready=out/"ready.png"
+device={"ios":"iPhone 16 Pro Max","android":"emulator-5554","windows":None}[platform]
+def run(cmd,**opts):
+    proc=sp.Popen(cmd,**opts)
+    while not ready.exists():
+        if proc.poll() is not None: raise RuntimeError("Example exited before recording")
+        time.sleep(.05)
+    if platform=="windows":
+        from desktop_motion import window_capture
+        grab=window_capture("windows","NSH Foundation")
+        start=time.monotonic()
+        i=0
+        while proc.poll() is None and time.monotonic()-start<18:
+            frame=grab()
+            stamp=round((time.monotonic()-start)*1000)
+            frame.save(out/f"frame-{stamp:06d}.png",compress_level=2)
+            i+=1
+            time.sleep(.008)
+        print("frames",i)
+    elif platform=="android":
+        adb=["adb","-s",device]
+        remote="/sdcard/notes.mp4"
+        rec=sp.Popen([*adb,"shell",f"echo $$; exec screenrecord --time-limit 22 --bit-rate 10000000 {remote}"],stdout=sp.PIPE,text=True)
+        pid=int(rec.stdout.readline())
+        proc.wait(timeout=90)
+        if rec.poll() is None: sp.run([*adb,"shell","kill","-2",str(pid)])
+        rec.wait(timeout=25)
+        sp.run([*adb,"pull",remote,str(out/"android.mp4")],check=True)
+    else:
+        devices=json.loads(sp.check_output(["xcrun","simctl","list","devices","booted","-j"]))["devices"]
+        uid=next(d["udid"] for group in devices.values() for d in group if d["name"]==device)
+        print("iOS",uid)
+        flow=out/"preview.yaml"
+        flow.write_text("""appId: com.example.nshfoundation
+---
+- takeScreenshot: before
+- longPressOn:
+    point: "50%,48%"
+- waitForAnimationToEnd
+- takeScreenshot: menu
+- tapOn:
+    text: "Pin note"
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: pinned
+- tapOn:
+    point: "10%,20%"
+- longPressOn:
+    point: "50%,48%"
+- waitForAnimationToEnd
+- takeScreenshot: again
+- tapOn:
+    point: "50%,45%"
+- waitForAnimationToEnd
+- takeScreenshot: after
+""")
+        rec=sp.Popen(["xcrun","simctl","io",uid,"recordVideo","--codec=h264",str(out/"ios.mov")])
+        try:
+            time.sleep(2)
+            sp.run(["maestro","--device",uid,"test",str(flow)],cwd=out,timeout=86,check=True)
+            time.sleep(2)
+        finally:
+            rec.send_signal(signal.SIGINT)
+            rec.wait(timeout=30)
+    if proc.wait(timeout=120): raise RuntimeError("native example failed")
+capture_native(platform,[(Case("preview","/context-menu","Preview","note-trigger"),"","light",ready)],device,motion=True,window_size={} if device else dict(width=800,height=600),command_runner=run)
