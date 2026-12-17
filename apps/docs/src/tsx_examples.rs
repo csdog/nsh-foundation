@@ -1,17 +1,5 @@
 //! TSX source descriptors used by the gallery code tabs.
 
-use nsh_core::prelude::*;
-
-use crate::WebGalleryEvent;
-
-#[derive(Clone)]
-pub(crate) struct TsxRunner {
-    pub selected: Signal<Option<&'static str>>,
-    pub failed: Prop<bool>,
-    pub slot: Prop<Option<Slot>>,
-    pub scope: Scope<WebGalleryEvent>,
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct TsxExample {
     pub id: &'static str,

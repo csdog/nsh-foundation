@@ -1,0 +1,13 @@
+# Run from the repository root after scripts/docs-web.sh.
+# Set SITE_ADDRESS to a domain for automatic HTTPS on a self-hosted server.
+{
+	admin off
+}
+
+{$SITE_ADDRESS:http://127.0.0.1:8080} {
+	root * {$SITE_ROOT:dist/nsh-foundation}
+	try_files {path}.html {path} {path}/index.html
+	file_server {
+		precompressed br gzip
+	}
+}

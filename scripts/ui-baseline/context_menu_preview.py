@@ -14,12 +14,15 @@ from run import serve
 RECORD = """() => {
     const start = performance.now();
     const frames = window.previewFrames = [];
+    let original;
+
     function sample(now) {
-        const card = document.querySelector('[data-testid="context-menu-preview-motion"]');
-        if (card) {
+        const card = document.querySelector('[data-testid="note-preview"]');
+        if (card && Number(getComputedStyle(card).opacity) > 0) {
+            original ??= card;
             const {x, y, width, height} = card.getBoundingClientRect();
             frames.push({ms: Math.round(now - start), x, y, width, height,
-                opacity: Number(getComputedStyle(card).opacity), content: !!card.textContent});
+                same: original === card, opacity: Number(getComputedStyle(card).opacity), content: !!card.textContent});
         }
         if (now - start < 1300) requestAnimationFrame(sample);
     }
@@ -53,6 +56,21 @@ async def capture(browser, origin, width, height, reduced):
     await page.wait_for_timeout(1400)
     await expect(preview).to_have_css("opacity", "1")
     end = await preview.bounding_box()
+    layer = page.get_by_test_id("context-menu-preview-layer")
+    backdrop = page.get_by_test_id("context-menu-preview-backdrop")
+    await expect(layer).to_have_count(1)
+    await expect(preview).to_have_count(1)
+    assert await backdrop.bounding_box() == dict(x=0, y=0, width=width, height=height)
+    assert await layer.evaluate("""layer => {
+        const part = name => layer.querySelector('[data-testid="' + name + '"]');
+        const card = part("note-preview"), menu = part("context-menu-actions");
+        const scroll = part("context-menu-scroll");
+        if (!card || !menu || !scroll || !menu.contains(scroll)
+            || card.parentElement !== menu.parentElement) return false;
+        for (let p = card.parentElement; p !== layer; p = p.parentElement)
+            if (getComputedStyle(p).overflow !== 'visible') return false;
+        return menu.getBoundingClientRect().top >= card.getBoundingClientRect().bottom;
+    }""")
     enter = await page.evaluate("previewFrames")
     await page.evaluate(RECORD)
     if touch:
@@ -61,7 +79,8 @@ async def capture(browser, origin, width, height, reduced):
         await page.keyboard.press("Escape")
     await expect(preview).to_have_count(0)
     await page.wait_for_timeout(600)
-    await expect(page.get_by_test_id("context-menu-preview-motion")).to_have_count(0)
+    await expect(page.get_by_test_id("note-preview")).to_have_count(0)
+    await expect(backdrop).to_have_count(0)
     leave = await page.evaluate("previewFrames")
     if not touch:
         # Reverse a closing flight from a different point on the same trigger.
@@ -70,7 +89,7 @@ async def capture(browser, origin, width, height, reduced):
         await page.wait_for_timeout(500)
         first = await preview.bounding_box()
         await page.keyboard.press("Escape")
-        motion = page.get_by_test_id("context-menu-preview-motion")
+        motion = page.get_by_test_id("note-preview")
         await expect(motion).to_be_attached(timeout=1000)
         await page.evaluate(RECORD)
         await page.mouse.click(start["x"] + start["width"] - 10, start["y"] + 12, button="right")
@@ -80,6 +99,9 @@ async def capture(browser, origin, width, height, reduced):
         reverse = await page.evaluate("previewFrames")
         assert abs(first["x"] - reopened["x"]) > 30, (first, reopened)
         assert reverse and abs(reverse[-1]["x"] - reopened["x"]) < 3, (reverse, reopened)
+        await page.mouse.click(18, 95)
+        await expect(preview).to_have_count(0)
+        await expect(backdrop).to_have_count(0)
     await page.close()
     return dict(trigger=start, preview=end, reduced=reduced, enter=enter, leave=leave)
 
@@ -88,8 +110,9 @@ def check(width, result):
     for direction in ("enter", "leave"):
         frames = result[direction]
         if result["reduced"]:
-            assert not frames, (width, direction, "unexpected motion")
+            assert all(f["opacity"] == 1 and abs(f["width"] - result["preview"]["width"]) < 1 for f in frames), (width, direction, "unexpected motion")
             continue
+        assert all(f["same"] for f in frames), (width, direction, "card remounted")
         if direction == "leave":
             frames = frames[::-1]
         for axis in ("width", "height", "y"):

@@ -164,6 +164,16 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
+    pub(super) fn route_key(self) -> String {
+        format!(
+            "{}-{}-{:?}-{:?}",
+            self.category.path(),
+            self.index,
+            self.width,
+            self.appearance
+        )
+    }
+
     pub(super) fn from_query(category: Category, query: &str) -> Option<Self> {
         let parameters = url::form_urlencoded::parse(query.as_bytes());
         let get = |name| {

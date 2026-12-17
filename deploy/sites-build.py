@@ -1,0 +1,28 @@
+"""Package an existing NSH Web release for ChatGPT Sites without changing the Caddy build."""
+from pathlib import Path
+import json
+import shutil
+
+root = Path(__file__).resolve().parents[1]
+site = root / "dist/nsh-foundation"
+manifest = root / ".openai/hosting.json"
+if "static" in json.loads(manifest.read_text()):
+    raise ValueError("Sites Worker builds require a non-static manifest")
+for app in (site, site / "examples"):
+    if not (app / "index.html").is_file() or len(list(app.glob("nsh.*.wasm"))) != 1:
+        raise ValueError(f"Missing or ambiguous web build at {app}")
+client = root / "dist/client"
+server = root / "dist/server"
+server.mkdir(exist_ok=True)
+shutil.copyfile(root / "deploy/sites-worker.mjs", server / "index.js")
+if client.exists():
+    if not (client / "index.html").is_file() or not list(client.glob("nsh.*.wasm.br.bin")):
+        raise ValueError(f"Refusing to replace unrecognized output at {client}")
+    shutil.rmtree(client)
+# Keep .wasm paths out of the asset router so the Worker always negotiates.
+shutil.copytree(site, client)
+modules = list(client.rglob("*.wasm"))
+for path in modules:
+    for suffix, encoding in [("", "identity"), (".br", "br"), (".gz", "gzip")]:
+        path.with_name(path.name + suffix).rename(path.with_name(f"{path.name}.{encoding}.bin"))
+print(f"Packaged {len(modules)} Wasm modules for Sites")

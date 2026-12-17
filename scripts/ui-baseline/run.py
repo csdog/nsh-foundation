@@ -118,8 +118,11 @@ def serve(site):
             worker.join()
 
 
-async def wait_for_button_translation(page, node, offset):
-    await page.wait_for_function("""({ node, offset }) => {
+async def wait_for_button_translation(node, offset):
+    frame = await node.owner_frame()
+    if frame is None:
+        raise AssertionError("Button frame detached")
+    await frame.wait_for_function("""({ node, offset }) => {
         const transform = getComputedStyle(node).transform;
         const translated = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
         return Math.abs(translated - offset) <= 0.125;
@@ -138,7 +141,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
     if bounds is None:
         raise AssertionError("The Button must be visible")
     node = await button.element_handle()
-    await wait_for_button_translation(page, node, 0)
+    await wait_for_button_translation(node, 0)
     x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
     cdp = await page.context.new_cdp_session(page) if touch else None
     if cdp:
@@ -149,7 +152,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
     try:
         offset = 0 if disabled else 1
         await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-        await wait_for_button_translation(page, node, offset)
+        await wait_for_button_translation(node, offset)
         held = await button.bounding_box()
         if held is None or abs(held["y"] - bounds["y"] - offset) > 0.125:
             raise AssertionError(f"A held Button must move by {offset} CSS pixels: {bounds}, {held}")
@@ -169,7 +172,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
             await expect(feedback).not_to_be_visible()
         else:
             await expect(feedback).to_be_visible()
-    await wait_for_button_translation(page, node, 0)
+    await wait_for_button_translation(node, 0)
 
 
 async def check_button_link(page, *, touch):
@@ -356,7 +359,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         button = card.get_by_role("button", name="Save", exact=True)
         await button.click()
         await expect(card.get_by_text("Saved.", exact=True)).to_be_visible()
-        await wait_for_button_translation(page, await button.element_handle(), 0)
+        await wait_for_button_translation(await button.element_handle(), 0)
     elif case.state == "button-disabled":
         await expect(card.get_by_role("button", name="Unavailable", exact=True)).to_be_disabled()
     elif case.state in ("tabs-analytics", "tabs-focused"):
@@ -389,6 +392,8 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         panel = await popup.bounding_box()
         if panel["y"] + panel["height"] > anchor["y"] or panel["y"] < 0:
             raise AssertionError("The bottom-edge popover must flip above its trigger")
+        # Let the page scroll indicator settle after positioning the trigger.
+        await expect(surface.locator(":scope > .nsh-bar > div:visible")).to_have_count(0)
     clip = None
     if capture_target is None and not case.full_page:
         await card.scroll_into_view_if_needed()
@@ -402,6 +407,10 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             clip = {"x": bounds["x"], "y": top, "width": bounds["width"], "height": bottom - top}
     if case.state != "button-held":
         await page.mouse.move(0, 0)
+    if case.name in ("installation", "code-block"):
+        # The lazy syntax engine can finish after the plain-text fallback paints.
+        await page.wait_for_function("""() => [...document.querySelectorAll('[aria-label=Code] span')]
+            .some(node => node.textContent === "import" && node.getClientRects().length)""")
     if case.name == "create":
         # fonts.ready may resolve before a lazy preview face has been registered.
         await page.wait_for_function("""() => [...document.fonts].some(
@@ -431,7 +440,10 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             for language in ("Rust", "TSX"):
                 await card.get_by_role("tab", name=language, exact=True).click()
                 await card.get_by_role("button", name="Run example", exact=True).click()
-                await check_button_press(page, button, feedback, touch=False)
+                runner = page.frame_locator("iframe") if language == "TSX" else card
+                example = runner.get_by_role("button", name="Save", exact=True)
+                saved = example.locator("xpath=..").get_by_text("Saved.", exact=True)
+                await check_button_press(page, example, saved, touch=False)
         await check_button_link(page, touch=touch)
     else:
         await capture()
@@ -477,12 +489,16 @@ async def capture_web(site, captures, cache):
                     await context.close()
                 print(f"Captured {len(selected)} Web {profile} {theme} images", flush=True)
 
-            vertical = [item for item in captures if item[0].state.startswith("carousel-vertical-")]
-            ordinary = [item for item in captures if not item[0].state.startswith("carousel-vertical-")]
+            # Partial raster leaves small RGB differences around rounded
+            # carousel arrows, the popover shadow and Create cards.
+            ordinary, full_raster = [], []
+            for item in captures:
+                case = item[0]
+                stable = case.state.startswith("carousel-vertical-") or case.name in ("popover-edge", "create")
+                target = full_raster if stable else ordinary
+                target.append(item)
             renderer = ""
-            # Partial raster can leave ±1 RGB differences around the arrow's
-            # rounded border after navigation. Keep existing baselines on their raster settings.
-            for batch, flags in ((ordinary, []), (vertical, ["--disable-partial-raster"])):
+            for batch, flags in ((ordinary, []), (full_raster, ["--disable-partial-raster"])):
                 if not batch:
                     continue
                 browser = await playwright.chromium.launch(
@@ -497,8 +513,8 @@ async def capture_web(site, captures, cache):
                             tasks.create_task(worker(browser, profile, theme, selected))
                 finally:
                     await browser.close()
-            if vertical:
-                renderer += " · vertical Carousel with partial raster disabled"
+            if full_raster:
+                renderer += " · partial raster disabled for " + ", ".join(sorted({item[0].name for item in full_raster}))
             return renderer
 
 

@@ -1,5 +1,19 @@
 //! Native Shell component gallery and Web entry point.
 
+// Keep the special routes alongside the generated article table. Expand
+// before native_module so NSH sees a separate registration per boundary.
+macro_rules! web_articles {
+    ($($articles:tt)*) => {
+        web_screens! {
+            WebDesigner => DocsPage::Create,
+            WebTypeset => DocsPage::Typeset,
+            WebBlocks => DocsPage::Blocks(_),
+            WebCharts => DocsPage::Charts(_) | DocsPage::ChartPreview(_),
+            @ $($articles)*
+        }
+    };
+}
+
 mod blocks;
 mod demo_source;
 mod docs;
@@ -10,15 +24,21 @@ mod tsx_examples;
 
 use nsh_core::prelude::*;
 
-macro_rules! web_articles {
-    ($($component:ident => $article:ident, $scroll:literal;)*) => {
+macro_rules! web_screens {
+    ($($screens:tt)*) => {
+        native_examples::with_gallery_bindings! { ($($screens)*) }
+    };
+}
+
+macro_rules! register_gallery {
+    ($($example:ident,)* @ ($($special:ident => $pattern:pat,)* @ $($component:ident => $page:ident, $article:ident, $scroll:literal;)*)) => {
         #[native_module("nsh-foundation/native")]
         fn native(registry: &mut Registry) {
             registry.register::<App>();
-            registry.register::<WebGallery>();
+            registry.register::<docs::WebSearch>();
+            registry.register::<components::code_block::CodeBlockHighlighter>();
             $(registry.register::<docs::$component>();)*
-            registry.register::<docs::WebDesigner>();
-            registry.register::<docs::WebTypeset>();
+            $(registry.register::<docs::$special>();)*
             registry.register::<native_variants::GalleryVariant>();
             components::drawer::tsx::register(registry);
             components::avatar::tsx::register(registry);
@@ -26,7 +46,7 @@ macro_rules! web_articles {
             components::button::tsx::register(registry);
             components::switch::tsx::register(registry);
             components::textarea::tsx::register(registry);
-            native_examples::register(registry);
+            $(registry.register::<native_examples::bindings::$example>();)*
             register_assets(registry);
         }
 
@@ -69,52 +89,5 @@ fn register_assets(registry: &mut Registry) {
 /// The gallery's Rust entry point.
 #[component]
 pub fn App() -> impl IntoElement {
-    docs::page::<false>(None)
-}
-
-#[derive(Clone, PartialEq, Props)]
-pub struct WebGalleryProps {
-    /// The current page chunk failed to load.
-    pub page_failed: Prop<bool>,
-    /// The selected example chunk failed to load.
-    pub example_failed: Prop<bool>,
-    /// The active designer has mounted and reported its initial status.
-    pub designer_ready: Prop<bool>,
-    /// Whether the Create export dialog is open in the designer chunk.
-    pub export_open: Prop<bool>,
-    /// The selected example rendered by the Native Shell TSX entry point.
-    pub example: Prop<Option<Slot>>,
-    /// Route content loaded by the browser on demand.
-    pub content: Prop<Option<Slot>>,
-}
-
-#[derive(Clone, PartialEq, Event)]
-pub enum WebGalleryEvent {
-    /// Request the export dialog from the active designer.
-    #[args(id)]
-    RequestExport(u32),
-    /// Selects an example by ID. An empty ID closes the current example.
-    #[args(id)]
-    RunTsx(SharedString),
-    /// Request the content for the active route.
-    #[args(kind, path)]
-    LoadPage(SharedString, SharedString),
-}
-
-/// The gallery with an inline slot for running Native Shell TSX examples.
-#[component]
-pub fn WebGallery(props: WebGalleryProps, cx: Scope<WebGalleryEvent>) -> impl IntoElement {
-    provide_context(tsx_examples::TsxRunner {
-        selected: signal(None),
-        slot: props.example,
-        failed: props.example_failed,
-        scope: cx.clone(),
-    });
-    docs::page::<true>(Some((
-        props.content,
-        cx,
-        props.export_open,
-        props.designer_ready,
-        props.page_failed,
-    )))
+    docs::page()
 }

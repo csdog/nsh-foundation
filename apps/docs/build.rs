@@ -6,7 +6,7 @@ fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src/docs_routes.in");
     macro_rules! docs_routes {
         ($($name:ident = $path:literal;)* $((DocsPage::$page:ident, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
-            concat!("web_articles! {", $("WebArticle", stringify!($page), " => ", stringify!($article), ", ", stringify!($scroll), ";",)* "}")
+            concat!("web_articles! {", $("WebArticle", stringify!($page), " => ", stringify!($page), ", ", stringify!($article), ", ", stringify!($scroll), ";",)* "}")
         };
     }
     fs::write(out.join("articles.rs"), include!("src/docs_routes.in"))?;

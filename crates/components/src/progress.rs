@@ -125,6 +125,7 @@ impl IntoElement for Progress {
                     max: Some(max),
                     now: now.get(),
                     text: formatted.and_then(|formatted| formatted.get().map(Into::into)),
+                    ..Default::default()
                 })
             })
             .direction(direction.map(LayoutDirection::from))

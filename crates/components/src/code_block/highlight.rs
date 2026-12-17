@@ -16,6 +16,33 @@ pub(super) struct Token {
 static WEB_SYNTAXES: OnceLock<Option<SyntaxSet>> = OnceLock::new();
 
 #[cfg(target_arch = "wasm32")]
+type Highlight = fn(&str, &str, bool) -> Vec<Vec<Token>>;
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy)]
+pub(super) struct Engine(pub nsh_core::prelude::Signal<Option<Highlight>>);
+
+// The grammar decoder and all syntect references stay on the loader side
+// of this boundary. A still-loading or unavailable engine leaves plain text.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn mount() -> nsh_core::prelude::AnyElement {
+    use nsh_core::prelude::*;
+    let Engine(engine) = use_context::<Engine>().expect("code block highlighter");
+    spawn(async move {
+        if WEB_SYNTAXES.get().is_none() {
+            let bytes = nsh_core::runtime_data::load("syntaxes").await;
+            WEB_SYNTAXES.get_or_init(|| {
+                bytes.and_then(|bytes| syntect::dumps::from_uncompressed_data(&bytes).ok())
+            });
+        }
+        if WEB_SYNTAXES.get().is_some_and(Option::is_some) {
+            engine.set(Some(syntax));
+        }
+    });
+    view().absolute().w(px(0.)).h(px(0.)).into_element()
+}
+
+#[cfg(target_arch = "wasm32")]
 pub(super) fn ready(
     language: &str,
     viewport: Option<ElementRef>,
@@ -23,8 +50,8 @@ pub(super) fn ready(
 ) -> (impl Fn() -> bool + Copy + use<>, impl Fn() + Copy + use<>) {
     use nsh_core::prelude::*;
 
-    let ready = signal(WEB_SYNTAXES.get().is_some_and(Option::is_some));
-    let needed = !language.is_empty() && language != "ansi" && WEB_SYNTAXES.get().is_none();
+    let ready = signal(false);
+    let needed = !language.is_empty() && language != "ansi";
     let busy = stored(false);
     let pending = stored(false);
     let check = move || {
@@ -54,13 +81,7 @@ pub(super) fn ready(
                 }
                 break;
             }
-            if WEB_SYNTAXES.get().is_none() {
-                let bytes = nsh_core::runtime_data::load("syntaxes").await;
-                WEB_SYNTAXES.get_or_init(|| {
-                    bytes.and_then(|bytes| syntect::dumps::from_uncompressed_data(&bytes).ok())
-                });
-            }
-            ready.set(WEB_SYNTAXES.get().is_some_and(Option::is_some));
+            ready.set(true);
         });
     };
     if needed && let Some(viewport) = viewport {

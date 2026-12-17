@@ -362,7 +362,22 @@ impl CodeBlockLine {
     }
 }
 
+/// Optional lazy Web entry registered by apps using CodeBlockContent::lazy.
+#[component]
+pub fn CodeBlockHighlighter() -> impl IntoElement {
+    #[cfg(target_arch = "wasm32")]
+    {
+        highlight::mount()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        view()
+    }
+}
+
 pub struct CodeBlockContent {
+    #[cfg(target_arch = "wasm32")]
+    loader: fn() -> AnyElement,
     source: Reactive<SharedString>,
     language: &'static str,
     viewport: Option<ElementRef>,
@@ -379,7 +394,30 @@ pub struct CodeBlockContent {
 
 impl CodeBlockContent {
     pub fn new(source: impl IntoReactive<SharedString>) -> Self {
+        Self::build(
+            source,
+            #[cfg(target_arch = "wasm32")]
+            highlight::mount,
+        )
+    }
+
+    /// Load the syntax engine when the block approaches the viewport.
+    /// Register CodeBlockHighlighter in the app's native_module.
+    pub fn lazy(source: impl IntoReactive<SharedString>) -> Self {
+        Self::build(
+            source,
+            #[cfg(target_arch = "wasm32")]
+            || ComponentElement::<CodeBlockHighlighter>::by_name(()).into_element(),
+        )
+    }
+
+    fn build(
+        source: impl IntoReactive<SharedString>,
+        #[cfg(target_arch = "wasm32")] loader: fn() -> AnyElement,
+    ) -> Self {
         Self {
+            #[cfg(target_arch = "wasm32")]
+            loader,
             source: source.into_reactive(),
             language: "",
             viewport: None,
@@ -469,6 +507,8 @@ impl CodeBlockContent {
         let highlighted = self.highlighted;
         let anchor = element_ref();
         let (syntax_ready, check_layout) = highlight::ready(language, self.viewport, anchor);
+        #[cfg(target_arch = "wasm32")]
+        let engine = highlight::Engine(signal(None));
         let color = computed({
             let source = source.clone();
             move || {
@@ -487,7 +527,13 @@ impl CodeBlockContent {
                         .collect::<Vec<_>>()
                         .join("\n")
                 });
-                highlight::syntax(
+                #[cfg(target_arch = "wasm32")]
+                let Some(syntax) = engine.0.get() else {
+                    return Vec::new();
+                };
+                #[cfg(not(target_arch = "wasm32"))]
+                let syntax = highlight::syntax;
+                syntax(
                     syntax_source.as_deref().unwrap_or(source_text),
                     language,
                     dark(),
@@ -613,7 +659,13 @@ impl CodeBlockContent {
                 body
             }
         });
-        view()
+        let container = view();
+        #[cfg(target_arch = "wasm32")]
+        let container = container.child(when(syntax_ready, move || {
+            provide_context(engine);
+            (self.loader)()
+        }));
+        container
             .direction(LayoutDirection::Ltr)
             .w_full()
             .min_w(px(0.0))

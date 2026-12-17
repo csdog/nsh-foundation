@@ -153,12 +153,6 @@ macro_rules! docs_routes {
         const COMPONENTS: &[ComponentRoute] = &[
             $(($page, $label, $route, $scroll),)*
         ];
-        fn article_for(target: DocsPage) -> Option<nsh_core::element::Scroll> {
-            match target {
-                $($page => Some(scroll().flex_1().min_w(px(0.0)).test_id($scroll).child($article())),)*
-                _ => None,
-            }
-        }
     };
 }
 
@@ -320,45 +314,48 @@ pub(crate) fn project_credits() -> Text {
         .child(".")
 }
 
-#[derive(Clone, PartialEq, Props)]
-pub struct WebArticleProps {
-    /// The example slot must belong to the component that places it.
-    pub example: Prop<Option<Slot>>,
+#[derive(Clone, Copy)]
+struct RouteReady(Signal<bool>);
+
+fn route_mounted() {
+    if let Some(ready) = use_context::<RouteReady>() {
+        ready.0.set(true);
+    }
 }
 
 #[derive(Clone)]
 struct ArticleViewport(ElementRef);
 
-macro_rules! web_articles {
-    ($($component:ident => $article:ident, $scroll:literal;)*) => {
+macro_rules! web_screens {
+    ($($special:ident => $pattern:pat,)* @ $($component:ident => $page:ident, $article:ident, $scroll:literal;)*) => {
         $(
             #[doc = concat!("Loads the ", stringify!($article), " article on demand.")]
             #[component]
-            pub fn $component(props: WebArticleProps) -> impl IntoElement {
-                if let Some(mut runner) = use_context::<tsx_examples::TsxRunner>() {
-                    runner.slot = props.example;
-                    runner.selected = signal(None);
-                    provide_context(runner);
-                }
+            pub fn $component() -> impl IntoElement {
+                route_mounted();
                 let viewport = element_ref();
                 provide_context(ArticleViewport(viewport));
-                scroll().element_ref(&viewport).flex_1().min_w(px(0.0)).test_id($scroll).child($article())
+                // The by-name placeholder is a View. Its tag must stay stable
+                // when the part is linked after the first mount.
+                view().flex_1().min_h(px(0.)).child(
+                    scroll().element_ref(&viewport).flex_1().min_w(px(0.0)).test_id($scroll).child($article())
+                )
             }
         )*
+
+        // Keep renderers out of the eager route table. NSH loads each registered
+        // component on first mount on Web and constructs it directly elsewhere.
+        fn screen(page: DocsPage) -> Option<AnyElement> {
+            match page {
+                $(DocsPage::$page => Some(ComponentElement::<$component>::by_name(()).into_element()),)*
+                $($pattern => Some(ComponentElement::<$special>::by_name(()).into_element()),)*
+                _ => None,
+            }
+        }
     };
 }
 
 include!(concat!(env!("OUT_DIR"), "/articles.rs"));
-
-#[derive(Clone, PartialEq, Event)]
-pub enum DesignerEvent {
-    /// Notify the gallery on mount and when the dialog changes.
-    #[args(open)]
-    DesignerStatus(bool),
-    /// Request a font for the current or hovered preset.
-    #[args(name)]
-    LoadFont(SharedString),
-}
 
 fn designer_background(
     style: nsh_core::element::StyleRefinement,
@@ -374,32 +371,23 @@ fn designer_background(
         ))
 }
 
-#[derive(Clone, PartialEq, Props)]
-pub struct WebDesignerProps {
-    /// New requests originate in the compact gallery header.
-    pub export_request: Prop<u32>,
-}
-
 /// The Create workshop is a separate web chunk.
 #[component]
-pub fn WebDesigner(props: WebDesignerProps, cx: Scope<DesignerEvent>) -> impl IntoElement {
-    let export = signal(false);
-    // A newly mounted designer must not replay an earlier route's request.
-    let previous = stored(props.export_request.get_untracked());
-    effect(move || {
-        let id = props.export_request.get();
-        if previous.replace(id) != id {
-            export.set(true);
-        }
-    });
-    let events = cx.clone();
-    effect(move || events.emit(DesignerEvent::DesignerStatus(export.get())));
-    create::page(Some(cx), export)
+pub fn WebDesigner() -> impl IntoElement {
+    route_mounted();
+    let export = use_context::<CreateExport>().expect("gallery export control");
+    export.ready.set(true);
+    create::page(export.open)
 }
 
 /// Typography samples use the same optional fonts as Create.
 #[component]
 pub fn WebTypeset() -> impl IntoElement {
+    route_mounted();
+    create::load_preview_fonts(None);
+    if cfg!(target_arch = "wasm32") {
+        nsh_core::element::host_post("previewFont", "0:latinmodern-math".into());
+    }
     typeset::page()
 }
 
@@ -407,7 +395,6 @@ pub fn WebTypeset() -> impl IntoElement {
 struct CreateExport {
     open: Signal<bool>,
     ready: Signal<bool>,
-    request: Stored<Box<dyn Fn()>>,
 }
 
 // Only one trigger is mounted. Restore focus to the currently visible one
@@ -445,15 +432,113 @@ fn export_in_header() -> bool {
     (360.0..768.0).contains(&window().width.0)
 }
 
-type RouteSlot = (
-    Prop<Option<Slot>>,
-    Scope<crate::WebGalleryEvent>,
-    Prop<bool>,
-    Prop<bool>,
-    Prop<bool>,
-);
+#[derive(Clone, Copy)]
+struct Navigation {
+    page: Signal<Option<DocsPage>>,
+    block_preview: Signal<Option<blocks_gallery::Preview>>,
+}
 
-pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
+impl Navigation {
+    fn navigate(self, target: DocsPage) {
+        use nsh_core::url_scheme::HistoryBehavior;
+        let Self {
+            page,
+            block_preview,
+        } = self;
+        if page.get_untracked() != Some(target) || block_preview.get_untracked().is_some() {
+            block_preview.set(None);
+            page.set(Some(target));
+            let _ = set_app_url_with(target.path(), HistoryBehavior::Push);
+        }
+    }
+}
+fn toggle_theme() {
+    set_color_scheme(if dark() {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    });
+}
+
+/// Blocks gallery and its standalone previews share one part.
+#[component]
+pub fn WebBlocks() -> impl IntoElement {
+    route_mounted();
+    let nav = use_context::<Navigation>().expect("gallery navigation");
+    blocks_gallery::page(
+        nav.block_preview,
+        move || match nav.page.get() {
+            Some(DocsPage::Blocks(category)) => category,
+            _ => BlocksCategory::Featured,
+        },
+        move |target| nav.navigate(target),
+        toggle_theme,
+    )
+}
+
+/// Keep chart rendering out of the shell, including direct preview URLs.
+#[component]
+pub fn WebCharts() -> impl IntoElement {
+    route_mounted();
+    let nav = use_context::<Navigation>().expect("gallery navigation");
+    if let Some(DocsPage::ChartPreview(fixture)) = nav.page.get_untracked() {
+        return charts::preview(fixture);
+    }
+    charts::page(
+        move || match nav.page.get() {
+            Some(DocsPage::Charts(category)) => category,
+            _ => charts::Category::Area,
+        },
+        move |category| nav.navigate(DocsPage::Charts(category)),
+        move || nav.navigate(DocsPage::Chart),
+        move || nav.navigate(DocsPage::Trace),
+    )
+}
+
+fn lazy_route(page: Signal<Option<DocsPage>>, standalone: bool) -> impl IntoElement {
+    let retry = signal(0u32);
+    dynamic(move || {
+        let current = page.get()?;
+        if standalone != matches!(current, DocsPage::Blocks(_) | DocsPage::ChartPreview(_)) {
+            return None;
+        }
+        let attempt = retry.get();
+        let content = screen(current)?;
+        let route_key = match current {
+            DocsPage::ChartPreview(fixture) => fixture.route_key(),
+            _ => current.path().to_owned(),
+        };
+        let ready = signal(false);
+        let stalled = signal(false);
+        provide_context(RouteReady(ready));
+        // by_name has no failure callback. Keep a slow mount alive while
+        // offering retry, and discard the timer on navigation or retry.
+        let timer = set_timeout(std::time::Duration::from_secs(10), move || {
+            if !ready.get_untracked() {
+                stalled.set(true);
+            }
+        });
+        cleanup(move || timer.cancel());
+        // Reusing the waiting component would not request its module again.
+        Some(
+            view()
+                .key(format!("{route_key}-{attempt}"))
+                .flex_1()
+                .min_h(px(0.))
+                .child(content)
+                .child(when(
+                    move || stalled.get() && !ready.get(),
+                    move || {
+                        load_failure("Could not load this page", move || {
+                            retry.update(|n| *n += 1)
+                        })
+                    },
+                )),
+        )
+    })
+}
+
+pub(crate) fn page() -> View {
     use nsh_core::url_scheme::HistoryBehavior;
 
     let page = signal(None::<DocsPage>);
@@ -461,8 +546,6 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
     // the Blocks category. Keep the query in the same URL listener.
     let block_preview = signal(None);
     let sidebar_offset = stored(Point::<Points>::default());
-    // Blocks unmounts docs_layout while the Web shell retains the last request.
-    let export_sequence = stored(0u32);
     spawn(async move {
         let mut previous_appearance = None;
         let mut show = |url: &str| {
@@ -499,23 +582,14 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
             show(&next_app_url_change().await.url);
         }
     });
-    let navigate = move |target: DocsPage| {
-        if page.get_untracked() != Some(target) || block_preview.get_untracked().is_some() {
-            block_preview.set(None);
-            page.set(Some(target));
-            let _ = set_app_url_with(target.path(), HistoryBehavior::Push);
-        }
+    let navigation = Navigation {
+        page,
+        block_preview,
     };
+    provide_context(navigation);
+    let navigate = move |target| navigation.navigate(target);
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     desktop::install(navigate);
-    let toggle_theme = move || {
-        set_color_scheme(if dark() {
-            Appearance::Light
-        } else {
-            Appearance::Dark
-        });
-    };
-
     view()
         .flex_1()
         .child(when(
@@ -527,48 +601,20 @@ pub(crate) fn page<const SPLIT: bool>(web: Option<RouteSlot>) -> View {
                     )
                 })
             },
-            move || {
-                docs_layout::<SPLIT>(
-                    page,
-                    navigate,
-                    toggle_theme,
-                    sidebar_offset,
-                    export_sequence,
-                    web.clone(),
-                )
-            },
+            move || docs_layout(page, navigate, toggle_theme, sidebar_offset),
         ))
         .child(when(
             move || page.get() == Some(DocsPage::Relay),
             move || crate::blocks::page(move || navigate(DocsPage::Drawer), toggle_theme),
         ))
-        .child(dynamic(move || match page.get() {
-            Some(DocsPage::ChartPreview(fixture)) => Some(charts::preview(fixture)),
-            _ => None,
-        }))
-        .child(when(
-            move || matches!(page.get(), Some(DocsPage::Blocks(_))),
-            move || {
-                blocks_gallery::page(
-                    block_preview,
-                    move || match page.get() {
-                        Some(DocsPage::Blocks(category)) => category,
-                        _ => BlocksCategory::Featured,
-                    },
-                    navigate,
-                    toggle_theme,
-                )
-            },
-        ))
+        .child(lazy_route(page, true))
 }
 
-fn docs_layout<const SPLIT: bool>(
+fn docs_layout(
     page: Signal<Option<DocsPage>>,
     navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + Copy + 'static,
     sidebar_offset: Stored<Point<Points>>,
-    sequence: Stored<u32>,
-    web: Option<RouteSlot>,
 ) -> View {
     let sections = DrawerSections {
         scroll_ref: element_ref(),
@@ -580,31 +626,13 @@ fn docs_layout<const SPLIT: bool>(
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
     let is_create = move || page.get() == Some(DocsPage::Create);
     let open = signal(false);
-    let ready = signal(!SPLIT);
-    let request: Box<dyn Fn()> = if let Some((_, scope, status, loaded, _)) = web.as_ref() {
-        let (status, loaded) = (*status, *loaded);
-        effect(move || {
-            ready.set(loaded.get());
-            open.set(status.get());
-        });
-        let events = scope.clone();
-        Box::new(move || {
-            let id = sequence.get().wrapping_add(1);
-            sequence.replace(id);
-            events.emit(crate::WebGalleryEvent::RequestExport(id));
-        })
-    } else {
-        effect(move || {
-            if !is_create() {
-                open.set(false);
-            }
-        });
-        Box::new(move || open.set(true))
-    };
-    provide_context(CreateExport {
-        open,
-        ready,
-        request: stored(request),
+    let ready = signal(false);
+    provide_context(CreateExport { open, ready });
+    effect(move || {
+        if !is_create() {
+            open.set(false);
+            ready.set(false);
+        }
     });
     let is_editorial = move || {
         matches!(
@@ -612,87 +640,16 @@ fn docs_layout<const SPLIT: bool>(
             Some(DocsPage::Create | DocsPage::Charts(_) | DocsPage::Typeset)
         )
     };
-    let mut articles = view()
+    let articles = view()
         .flex_1()
         .min_h(px(0.0))
         .min_w(px(0.0))
         .child(when(is_drawer, move || drawer_page(sections, non_modal)))
         .child(when(
-            move || matches!(page.get(), Some(DocsPage::Charts(_))),
-            move || {
-                charts::page(
-                    move || match page.get() {
-                        Some(DocsPage::Charts(category)) => category,
-                        _ => charts::Category::Area,
-                    },
-                    move |category| navigate(DocsPage::Charts(category)),
-                    move || navigate(DocsPage::Chart),
-                    move || navigate(DocsPage::Trace),
-                )
-            },
-        ))
-        .child(when(
             move || page.get() == Some(DocsPage::Installation),
             create::installation,
         ));
-    if SPLIT {
-        if let Some((content, scope, _, _, failed)) = web {
-            let kind = move || match page.get() {
-                Some(DocsPage::Create) => "create",
-                Some(DocsPage::Typeset) => "typeset",
-                Some(current) if COMPONENTS.iter().any(|route| route.0 == current) => "article",
-                _ => "",
-            };
-            let runner = use_context::<tsx_examples::TsxRunner>();
-            let retry = scope.clone();
-            effect(move || {
-                if let Some(current) = page.get() {
-                    if let Some(runner) = &runner {
-                        runner.selected.set(None);
-                    }
-                    scope.emit(crate::WebGalleryEvent::LoadPage(
-                        kind().into(),
-                        current.path().into(),
-                    ));
-                }
-            });
-            articles = articles.child(when(
-                move || !kind().is_empty(),
-                move || {
-                    let retry = retry.clone();
-                    view()
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .child(when(
-                            move || !failed.get(),
-                            move || content.place(|slot| slot),
-                        ))
-                        .child(when(
-                            move || failed.get(),
-                            move || {
-                                let retry = retry.clone();
-                                load_failure("Could not load this page", move || {
-                                    if let Some(current) = page.get_untracked() {
-                                        retry.emit(crate::WebGalleryEvent::LoadPage(
-                                            kind().into(),
-                                            current.path().into(),
-                                        ));
-                                    }
-                                })
-                            },
-                        ))
-                },
-            ));
-        }
-    } else {
-        articles = articles
-            .child(when(
-                move || page.get() == Some(DocsPage::Typeset),
-                typeset::page,
-            ))
-            .child(when(is_create, move || create::page(None, open)))
-            .child(dynamic(move || page.get().and_then(article_for)));
-    }
+    let articles = articles.child(lazy_route(page, false));
     view()
         .flex_1()
         .bg(|| theme().background)
@@ -725,12 +682,50 @@ fn docs_layout<const SPLIT: bool>(
                 .child(articles),
         )
         .child(when(is_drawer, move || drawer::non_modal_panel(non_modal)))
-        .child(
-            CommandDialog::new(search_open, move || component_search(navigate)).shortcut("mod+k"),
-        )
+        .child(search_dialog(search_open, navigate))
 }
 
-pub(crate) fn component_search(navigate: impl Fn(DocsPage) + 'static) -> Command {
+#[derive(Clone, Copy)]
+struct SearchOpen(Signal<bool>);
+
+/// The gallery and Blocks share the same on-demand command palette.
+#[component]
+pub fn WebSearch() -> impl IntoElement {
+    let SearchOpen(open) = use_context::<SearchOpen>().expect("search state");
+    let navigation = use_context::<Navigation>().expect("gallery navigation");
+    CommandDialog::new(open, move || {
+        component_search(move |target| navigation.navigate(target))
+    })
+}
+
+pub(crate) fn search_dialog(
+    open: Signal<bool>,
+    navigate: impl Fn(DocsPage) + Copy + 'static,
+) -> AnyElement {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        CommandDialog::new(open, move || component_search(navigate))
+            .shortcut("mod+k")
+            .into_element()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = navigate;
+        effect(move || {
+            if !open.get() {
+                on_key("mod+k", move |_| open.set(true));
+            }
+        });
+        when(open, move || {
+            on_key("mod+k", move |_| open.set(false));
+            provide_context(SearchOpen(open));
+            ComponentElement::<WebSearch>::by_name(())
+        })
+        .into_element()
+    }
+}
+
+fn component_search(navigate: impl Fn(DocsPage) + 'static) -> Command {
     let items = COMPONENTS
         .iter()
         .map(|&(_, label, path, _)| CommandItem::new(path, label))
@@ -4144,7 +4139,7 @@ fn docs_header(
                             .surface()
                             .size(px(44.0)),
                             export.open,
-                            move || export.request.with(|request| request()),
+                            move || export.open.set(true),
                         )
                     },
                 ))
@@ -4850,48 +4845,41 @@ fn tsx_code_panel(example: TsxExample) -> View {
         .gap_2()
         .child(view().px_3().py_2().child(muted(example.byline)))
         .child(code_panel(example.source, "tsx", true));
-    let Some(runner) = use_context::<tsx_examples::TsxRunner>() else {
+    if !cfg!(target_arch = "wasm32") {
         return panel;
-    };
-    let retry = runner.scope.clone();
-    let selected = runner.selected;
-    let running = move || selected.get() == Some(example.id);
+    }
+    let running = signal(false);
     panel
         .child(
             view().items_start().child(
                 Button::new(move || {
-                    if running() {
+                    if running.get() {
                         "Hide example"
                     } else {
                         "Run example"
                     }
                 })
                 .variant(ButtonVariant::Outline)
-                .on_press(move || {
-                    let next = (selected.get_untracked() != Some(example.id)).then_some(example.id);
-                    selected.set(next);
-                    runner
-                        .scope
-                        .emit(crate::WebGalleryEvent::RunTsx(next.unwrap_or("").into()));
-                }),
+                .on_press(move || running.update(|v| *v = !*v)),
             ),
         )
-        .child(when(running, move || {
-            view()
-                .min_h(px(80.0))
-                .p_4()
-                .items_center()
-                .child(runner.slot.place(|slot| slot))
-                .child(when(move || runner.failed.get(), {
-                    let retry = retry.clone();
-                    move || {
-                        let retry = retry.clone();
-                        load_failure("Could not load this example", move || {
-                            retry.emit(crate::WebGalleryEvent::RunTsx(example.id.into()));
-                        })
-                    }
-                }))
-        }))
+        .child(when(
+            move || running.get(),
+            move || {
+                // Release the inline player before its slot is removed. The
+                // host keeps at most one idle player for the next example.
+                cleanup(move || {
+                    nsh_core::element::host_post("releaseExample", example.id.into());
+                });
+                view()
+                    .test_id(&format!("tsx-example-{}", example.id))
+                    .w_full()
+                    .h(px(360.))
+                    .on_layout(move |_: &Bounds<Points>| {
+                        nsh_core::element::host_post("runExample", example.id.into());
+                    })
+            },
+        ))
 }
 
 fn runnable_code_panel(source: DemoSource) -> View {
@@ -4925,7 +4913,7 @@ fn code_block(value: &'static str) -> View {
 
 fn code_panel(value: impl Into<SharedString>, language: &'static str, scrollable: bool) -> View {
     let value = value.into();
-    let mut content = CodeBlockContent::new(value.clone())
+    let mut content = CodeBlockContent::lazy(value.clone())
         .language(language)
         .wrap(!scrollable)
         .focusable(scrollable);

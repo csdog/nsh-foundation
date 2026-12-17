@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use nsh_base::{ContextMenuEvents, MenuEvent, context_menu as base_context_menu, menu, theme};
-use nsh_core::{TouchEvent, TouchPhase, element::StyleRefinement, platform::Os, prelude::*};
+use nsh_base::{MenuEvent, context_menu as base_context_menu, menu, theme};
+use nsh_core::{TouchEvent, TouchPhase, platform::Os, prelude::*};
 
 pub use crate::menu_parts::{
     MenuItem as ContextMenuItem, menu_label as context_menu_label,
@@ -12,26 +12,40 @@ pub use crate::menu_parts::{
 
 const POPUP: &str = "min-w-36 p-1 rounded-2xl bg-popover text-popover-foreground border border-border shadow-lg transition-opacity duration-100";
 
-const PREVIEW_POPUP: &str = "p-0 bg-transparent border-0 shadow-none transition duration-150";
-
 mod context_menu_preview;
 pub use context_menu_preview::{ContextMenuPreview, ContextMenuPreviewProps};
 
-fn preview_group_style(style: StyleRefinement) -> StyleRefinement {
-    let style = style
-        .self_center()
-        .w(context_menu_preview::preview_width)
-        .gap_2();
-    if is_desktop() {
-        style
-    } else {
-        style.mb(px(24.0))
+// Use the dark side of the active palette in either color scheme.
+fn preview_scrim(opacity: f32) -> impl Fn() -> AdaptiveColor {
+    move || {
+        let palette = theme();
+        let color = if dark() {
+            palette.background
+        } else {
+            palette.foreground
+        };
+        color.opacity(opacity)
     }
 }
 
 enum Entry {
     Action(ContextMenuItem),
     Custom(Box<AnyElement>),
+}
+
+impl Entry {
+    // Preserve typed menu items until the preview can attach its own
+    // dismissal and keyboard handling, even if preview() comes last.
+    fn child<T: IntoElement + 'static>(child: T) -> Self {
+        let mut child = Some(child);
+        if let Some(item) = (&mut child as &mut dyn std::any::Any)
+            .downcast_mut::<Option<ContextMenuItem>>()
+            .and_then(Option::take)
+        {
+            return Self::Action(item);
+        }
+        Self::Custom(Box::new(child.expect("unconverted child").into_element()))
+    }
 }
 
 impl IntoElement for Entry {
@@ -91,18 +105,16 @@ impl ContextMenu {
         self
     }
 
-    pub fn child(mut self, child: impl IntoElement) -> Self {
-        self.children
-            .push(Entry::Custom(Box::new(child.into_element())));
+    pub fn child(mut self, child: impl IntoElement + 'static) -> Self {
+        self.children.push(Entry::child(child));
         self
     }
 
-    pub fn children(mut self, children: impl IntoIterator<Item = impl IntoElement>) -> Self {
-        self.children.extend(
-            children
-                .into_iter()
-                .map(|row| Entry::Custom(Box::new(row.into_element()))),
-        );
+    pub fn children(
+        mut self,
+        children: impl IntoIterator<Item = impl IntoElement + 'static>,
+    ) -> Self {
+        self.children.extend(children.into_iter().map(Entry::child));
         self
     }
 }
@@ -151,12 +163,15 @@ impl IntoElement for ContextMenu {
                 })
                 .into_element();
         }
+        if let Some(preview) = preview {
+            return context_menu_preview::present(trigger, preview, self.placement, self.children);
+        }
         let children = self
             .children
             .into_iter()
             .map(IntoElement::into_element)
             .collect::<Vec<_>>();
-        if preview.is_none() && self.placement.is_none() {
+        if self.placement.is_none() {
             return base_context_menu()
                 .offset(px(4.0))
                 .margin(px(8.0))
@@ -167,62 +182,19 @@ impl IntoElement for ContextMenu {
                 .children(children)
                 .into_element();
         }
-        let open = signal(false);
-        let (trigger, class, children) = if let Some(preview) = preview {
-            let (preview, press) = preview.into_parts();
-            let mut surface = preview.surface();
-            if let Some(press) = press {
-                surface = surface
-                    .role(AccessibilityRole::Button)
-                    .focusable(true)
-                    .on_press(move || {
-                        open.set(false);
-                        press();
-                    });
-            }
-            let (trigger, surface) = context_menu_preview::lift(trigger, surface, open, preview);
-            let group = view()
-                .style_with(preview_group_style)
-                .child(surface)
-                .child(view().app_class(POPUP).children(children));
-            (trigger, PREVIEW_POPUP, vec![group.into_element()])
-        } else {
-            (trigger, POPUP, children)
-        };
-        if let Some(placement) = self.placement {
-            return positioned_menu(trigger, placement, children, open, class).into_element();
-        }
-        base_context_menu()
-            .trigger(trigger)
-            .open(move || open.get())
-            .on_open_change(move |event: &ContextMenuEvents| {
-                if let ContextMenuEvents::OpenChange(next, _) = event {
-                    open.set(*next);
-                }
-            })
-            .offset(px(4.0))
-            .margin(px(8.0))
-            .popup_class(class)
-            .backdrop_style(|style| style.bg(rgb(0x000000).opacity(0.38)))
-            .popup_starting_class("opacity-0 scale-95")
-            .popup_ending_class("opacity-0 scale-95")
-            .children(children)
-            .into_element()
+        positioned_menu(trigger, self.placement.unwrap_or_default(), children).into_element()
     }
 }
 
-fn positioned_menu(
+fn menu_trigger(
     trigger: View,
-    placement: Placement,
-    children: Vec<AnyElement>,
+    trigger_ref: ElementRef,
     open: Signal<bool>,
-    class: &'static str,
+    at: Signal<Point<Points>>,
+    page: bool,
 ) -> View {
-    // Native ContextMenu fixes its placement to Bottom. A controlled Menu
-    // can use the same native collision and keyboard behavior at a point anchor.
-    let at = signal(Point::<Points>::default());
     let hold = stored(None::<(Spawned<()>, Point<Points>)>);
-    let trigger_ref = element_ref();
+
     let show = move |position| {
         at.set(position);
         open.set(true);
@@ -236,11 +208,13 @@ fn positioned_menu(
             ..Default::default()
         })
         .element_ref(&trigger_ref)
-        .on_context_menu(move |e: &ContextMenuEvent| show(e.position))
+        .on_context_menu(move |e: &ContextMenuEvent| {
+            show(if page { e.page_position } else { e.position })
+        })
         .on_touch(move |e: &TouchEvent| {
             if let [finger] = e.points.as_slice() {
                 if e.phase == TouchPhase::Start && finger.pointer_type != PointerType::Mouse {
-                    let point = finger.location;
+                    let point = if page { finger.page } else { finger.location };
                     let task = set_timeout(Duration::from_millis(400), move || {
                         hold.replace(None);
                         trigger_ref.cancel_press();
@@ -254,8 +228,8 @@ fn positioned_menu(
                 if e.phase == TouchPhase::Move
                     && hold.with(|pending| {
                         pending.as_ref().is_some_and(|(_, start)| {
-                            (start.x.0 - finger.location.x.0).hypot(start.y.0 - finger.location.y.0)
-                                <= 10.0
+                            let current = if page { finger.page } else { finger.location };
+                            (start.x.0 - current.x.0).hypot(start.y.0 - current.y.0) <= 10.0
                         })
                     })
                 {
@@ -266,37 +240,36 @@ fn positioned_menu(
                 task.cancel();
             }
         })
-        .child(
-            view()
-                .absolute()
-                .left(move || at.get().x)
-                .top(move || at.get().y)
-                .size(px(1.0))
-                .pointer_events(PointerEvents::None)
-                .child(
-                    menu()
-                        .open(move || open.get())
-                        .placement(placement)
-                        .offset(px(4.0))
-                        .margin(px(8.0))
-                        .popup_class(class)
-                        .backdrop_style(move |style| {
-                            if class == PREVIEW_POPUP {
-                                style.bg(rgb(0x000000).opacity(0.38))
-                            } else {
-                                style
-                            }
-                        })
-                        .popup_starting_class("opacity-0")
-                        .popup_ending_class("opacity-0")
-                        .on_open_change(move |event: &MenuEvent| {
-                            if let MenuEvent::OpenChange(false, _) = event {
-                                open.set(false);
-                            }
-                        })
-                        .on_close(move || trigger_ref.focus())
-                        .trigger(view().size(px(1.0)).focusable(false))
-                        .children(children),
-                ),
-        )
+}
+
+fn positioned_menu(trigger: View, placement: Placement, children: Vec<AnyElement>) -> View {
+    let trigger_ref = element_ref();
+    let open = signal(false);
+    let at = signal(Point::<Points>::default());
+    menu_trigger(trigger, trigger_ref, open, at, false).child(
+        view()
+            .absolute()
+            .left(move || at.get().x)
+            .top(move || at.get().y)
+            .size(px(1.0))
+            .pointer_events(PointerEvents::None)
+            .child(
+                menu()
+                    .open(move || open.get())
+                    .placement(placement)
+                    .offset(px(4.0))
+                    .margin(px(8.0))
+                    .popup_class(POPUP)
+                    .popup_starting_class("opacity-0")
+                    .popup_ending_class("opacity-0")
+                    .on_open_change(move |event: &MenuEvent| {
+                        if let MenuEvent::OpenChange(false, _) = event {
+                            open.set(false);
+                        }
+                    })
+                    .on_close(move || trigger_ref.focus())
+                    .trigger(view().size(px(1.0)).focusable(false))
+                    .children(children),
+            ),
+    )
 }

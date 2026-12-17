@@ -10,7 +10,6 @@ fn main() -> io::Result<()> {
         return write_route_pages(Path::new(&site_dir));
     }
     let output = Path::new(".nsh");
-    write_web_chunks(output)?;
     let wrappers = output.join("gallery-examples");
     fs::create_dir_all(&wrappers)?;
 
@@ -75,63 +74,27 @@ fn main() -> io::Result<()> {
     )
 }
 
-fn write_web_chunks(output: &Path) -> io::Result<()> {
-    let chunks = output.join("web");
-    fs::create_dir_all(&chunks)?;
-    let mut loaders =
-        String::from("// Generated from docs_routes.in and the preview font directory.\n");
-    loaders.push_str("export function article(path: string) {\n  switch (path) {\n");
-    macro_rules! docs_routes {
-        ($($name:ident = $path:literal;)* $((DocsPage::$page:ident, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {{
-            $(
-                let name = stringify!($page);
-                fs::write(chunks.join(format!("article-{name}.ts")),
-                    format!("export {{ WebArticle{name} as Content }} from 'nsh-foundation/native';\n"))?;
-                loaders.push_str(&format!("    case '{}': return import('./web/article-{name}');\n", $route));
-            )*
-        }};
-    }
-    include!("../apps/docs/src/docs_routes.in");
-    loaders.push_str("    default: throw new Error('Unknown article: ' + path);\n  }\n}\n");
-
-    let mut all = String::new();
-    loaders
-        .push_str("export async function loadFont({name}: {name: string}) {\n  switch (name) {\n");
-    let mut fonts = fs::read_dir("apps/docs/assets/create-fonts")?
-        .map(|file| file.map(|file| file.path()))
-        .collect::<io::Result<Vec<_>>>()?;
-    fonts.sort();
-    for path in fonts {
-        if path
-            .extension()
-            .is_none_or(|extension| extension != "woff2")
-        {
-            continue;
-        }
-        let name = path.file_stem().and_then(|n| n.to_str()).unwrap();
-        if matches!(name, "geist" | "geist-mono") {
-            continue;
-        }
-        assert!(name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'));
-        fs::write(
-            chunks.join(format!("font-{name}.ts")),
-            format!("import '../../apps/docs/assets/create-fonts/{name}.woff2';\nexport {{}};\n"),
-        )?;
-        loaders.push_str(&format!(
-            "    case '{name}': await import('./web/font-{name}'); break;\n"
-        ));
-        all.push_str(&format!("import './web/font-{name}';\n"));
-    }
-    loaders.push_str("  }\n}\n");
-    fs::write(output.join("fonts.generated.ts"), all)?;
-    fs::write(output.join("loaders.generated.ts"), loaders)
-}
-
 fn write_route_pages(site: &Path) -> io::Result<()> {
     macro_rules! docs_routes {
         ($($name:ident = $path:literal;)* $(($page:path, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
             &[$($path,)* $($route,)*]
         };
+    }
+
+    // Optional preview fonts are fetched by the Web host on request. The
+    // two gallery fonts are already part of the Rust asset registry.
+    let fonts = site.join("preview-fonts");
+    fs::create_dir_all(&fonts)?;
+    for entry in fs::read_dir("apps/docs/assets/create-fonts")? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "woff2")
+            && !matches!(
+                path.file_stem().and_then(|s| s.to_str()),
+                Some("geist" | "geist-mono")
+            )
+        {
+            fs::copy(&path, fonts.join(path.file_name().unwrap()))?;
+        }
     }
 
     let routes = include!("../apps/docs/src/docs_routes.in");
