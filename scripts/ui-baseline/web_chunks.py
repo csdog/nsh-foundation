@@ -57,8 +57,14 @@ async def check(browser, origin):
     def record(response):
         sizes.append((urlsplit(response.url).path, int(response.headers["content-length"])))
     page.on("response", record)
+    theme = page.get_by_role("button", name="Theme", exact=True)
+    dark_runner = runner.locator(".nsh-root.nsh-dark")
+    await theme.click()
     await page.get_by_text("Run example", exact=True).first.click()
     await expect(heading).to_be_visible(timeout=30000)
+    await expect(dark_runner).to_have_count(1)
+    await theme.click()
+    await expect(dark_runner).to_have_count(0)
     page.remove_listener("response", record)
     print("Accordion first run", sum(size for _, size in sizes), "encoded bytes", sizes)
     assert count("examples.generated.") == 1, requests
@@ -72,8 +78,12 @@ async def check(browser, origin):
     await expect(frame).to_have_count(1 if reuse else 0)
     if reuse:
         await expect(heading).to_have_count(0)
+    await theme.click()
     await page.get_by_text("Run example", exact=True).first.click()
     await expect(heading).to_be_visible(timeout=30000)
+    await expect(dark_runner).to_have_count(1)
+    await theme.click()
+    await expect(dark_runner).to_have_count(0)
     if reuse:
         assert await frame.evaluate("f => f.contentWindow.__runnerMarker === 1")
         assert sum(bool(re.fullmatch(r"/examples/nsh\.[^.]+\.wasm", path)) for path in requests) == 1, requests

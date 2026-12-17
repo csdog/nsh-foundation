@@ -33,10 +33,16 @@ async function loadFont(id, family) {
 function examplePlayer() {
   let idle;
   const frames = new Map();
+  const appearance = new MutationObserver(() => {
+    for (const frame of frames.values()) {
+      frame.contentWindow?.dispatchEvent(new Event("example-theme"));
+    }
+  });
 
   function release(id) {
     const frame = frames.get(id);
     frames.delete(id);
+    if (!frames.size) appearance.disconnect();
     if (!frame?.isConnected) return;
     if (!frame.dataset.ready || !document.body.moveBefore || !frame.contentWindow) {
       frame.remove();
@@ -54,6 +60,8 @@ function examplePlayer() {
     const slot = document.querySelector(`[data-testid="tsx-example-${id}"]`);
     if (!slot || slot.querySelector("iframe")) return;
     const frame = idle ?? document.createElement("iframe");
+    const root = slot.closest(".nsh-root");
+    if (root && !frames.size) appearance.observe(root, { attributes: true, attributeFilter: ["class"] });
     frames.set(id, frame);
     frame.title = "Native Shell example " + id;
     frame.dataset.example = id;

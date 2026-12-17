@@ -12,12 +12,22 @@ export function createHost(player) {
       nativeExports: app.nativeExports,
       linked: app.linked,
     };
+    // A same-origin iframe can keep the OS preference even when the gallery
+    // overrides it. Read the live root on first load, theme changes and reuse.
+    function syncTheme() {
+      const root = frame.closest(".nsh-root");
+      if (root) player.setDark(root.classList.contains("nsh-dark"));
+    }
+    syncTheme();
+    window.addEventListener("example-theme", syncTheme);
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
     let run = 0;
     window.addEventListener("example-stop", () => {
       ++run;
       player.reset();
     });
     window.addEventListener("example-run", async () => {
+      syncTheme();
       const current = ++run;
       try {
         await player.runModule(url(app.code), options);

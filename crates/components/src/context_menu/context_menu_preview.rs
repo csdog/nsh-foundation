@@ -167,16 +167,16 @@ pub(super) fn present(
     let side = placement.unwrap_or_default();
     let origin = move || position(at.get(), height.get(), side);
 
+    let focus = signal(0usize);
     let mut refs = Vec::new();
     let rows: Vec<_> = entries
         .into_iter()
         .map(|entry| match entry {
-            super::Entry::Action(item) => item.preview_row(open, &mut refs),
+            super::Entry::Action(item) => item.preview_row(open, focus, &mut refs),
             super::Entry::Custom(row) => *row,
         })
         .collect();
     let first = refs.first().copied();
-    let focus = signal(0usize);
     let refs = Rc::new(refs);
     effect(move || {
         if !open.get() || refs.is_empty() {

@@ -488,6 +488,7 @@ fn ChildPreview() -> impl IntoElement {
         .child(ContextMenuItem::new("Keep").close_on_select(false))
         .children([
             ContextMenuItem::new("Disabled").disabled(true),
+            ContextMenuItem::new("Stay").close_on_select(false),
             ContextMenuItem::new("Close"),
         ])
         .preview(
@@ -504,6 +505,7 @@ fn preview_children_respect_selection_and_keyboard_navigation() {
     app.wait_for("role:menuitem[Keep]").unwrap();
     app.press("role:menuitem[Keep]").unwrap();
     app.wait_for("id:child-preview").unwrap();
+    app.press_key("tab").unwrap();
     app.press_key("down").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_gone("id:child-preview", Duration::from_secs(2))
