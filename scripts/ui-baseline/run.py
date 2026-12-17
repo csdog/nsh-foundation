@@ -392,6 +392,8 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         panel = await popup.bounding_box()
         if panel["y"] + panel["height"] > anchor["y"] or panel["y"] < 0:
             raise AssertionError("The bottom-edge popover must flip above its trigger")
+        # Let the page scroll indicator settle after positioning the trigger.
+        await expect(surface.locator(":scope > .nsh-bar > div:visible")).to_have_count(0)
     clip = None
     if capture_target is None and not case.full_page:
         await card.scroll_into_view_if_needed()
@@ -405,6 +407,10 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             clip = {"x": bounds["x"], "y": top, "width": bounds["width"], "height": bottom - top}
     if case.state != "button-held":
         await page.mouse.move(0, 0)
+    if case.name in ("installation", "code-block"):
+        # The lazy syntax engine can finish after the plain-text fallback paints.
+        await page.wait_for_function("""() => [...document.querySelectorAll('[aria-label=Code] span')]
+            .some(node => node.textContent === "import" && node.getClientRects().length)""")
     if case.name == "create":
         # fonts.ready may resolve before a lazy preview face has been registered.
         await page.wait_for_function("""() => [...document.fonts].some(
@@ -483,12 +489,16 @@ async def capture_web(site, captures, cache):
                     await context.close()
                 print(f"Captured {len(selected)} Web {profile} {theme} images", flush=True)
 
-            vertical = [item for item in captures if item[0].state.startswith("carousel-vertical-")]
-            ordinary = [item for item in captures if not item[0].state.startswith("carousel-vertical-")]
+            # Partial raster leaves small RGB differences around rounded
+            # carousel arrows, the popover shadow and Create cards.
+            ordinary, full_raster = [], []
+            for item in captures:
+                case = item[0]
+                stable = case.state.startswith("carousel-vertical-") or case.name in ("popover-edge", "create")
+                target = full_raster if stable else ordinary
+                target.append(item)
             renderer = ""
-            # Partial raster can leave ±1 RGB differences around the arrow's
-            # rounded border after navigation. Keep existing baselines on their raster settings.
-            for batch, flags in ((ordinary, []), (vertical, ["--disable-partial-raster"])):
+            for batch, flags in ((ordinary, []), (full_raster, ["--disable-partial-raster"])):
                 if not batch:
                     continue
                 browser = await playwright.chromium.launch(
@@ -503,8 +513,8 @@ async def capture_web(site, captures, cache):
                             tasks.create_task(worker(browser, profile, theme, selected))
                 finally:
                     await browser.close()
-            if vertical:
-                renderer += " · vertical Carousel with partial raster disabled"
+            if full_raster:
+                renderer += " · partial raster disabled for " + ", ".join(sorted({item[0].name for item in full_raster}))
             return renderer
 
 
