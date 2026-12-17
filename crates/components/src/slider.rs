@@ -660,6 +660,7 @@ fn thumb<const N: usize>(
                 max: Some(max as f32),
                 now: Some(values[index] as f32),
                 text: None,
+                ..Default::default()
             })
         })
         .accessibility_actions(

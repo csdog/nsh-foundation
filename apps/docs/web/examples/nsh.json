@@ -1,0 +1,8 @@
+{
+  "name": "examples",
+  "id": "com.example.nshfoundation.examples",
+  "rust": "../..",
+  "entry": "App.tsx",
+  "web": { "base": "/examples/", "host": "./host.js" },
+  "capabilities": { "host": ["exampleId"], "clipboard": true, "picker": true }
+}

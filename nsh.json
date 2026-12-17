@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "build": 1,
   "rust": "apps/docs",
-  "entry": "App.tsx",
+  "root": "App",
   "capabilities": {
-    "host": ["reloadPage"],
+    "host": ["reloadPage", "previewFont", "runExample", "releaseExample"],
     "openUrl": { "schemes": ["https", "http"] },
     "clipboard": true,
     "picker": true,

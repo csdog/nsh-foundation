@@ -111,13 +111,6 @@ impl Carousel {
         let index = self.index.unwrap_or_else(|| signal(0));
         let count = self.content.slides.len() as u32;
         let mirrored = rtl && axis == Axis::Horizontal;
-        // Native scroll offsets increase from left to right. In a mirrored
-        // track the first slide and its previous/next controls run from the right.
-        let track_index = move |value: u32| {
-            let last = count.saturating_sub(1);
-            let value = value.min(last);
-            if mirrored { last - value } else { value }
-        };
         let select = move |current| {
             index.set(current);
             if let Some(handler) = &self.on_change {
@@ -151,19 +144,19 @@ impl Carousel {
         }
 
         let looping = self.looping;
-        let mut bases: Vec<_> = self
+        let bases: Vec<_> = self
             .content
             .slides
             .iter()
             .map(|slide| slide.basis.clone())
             .collect();
-        if mirrored {
-            bases.reverse();
-        }
         let last = computed(move || last_snap_index(&bases, looping));
         let step = move |forward: bool| {
             let last = last.get_untracked();
-            let current = track_index(index.get_untracked()).min(last);
+            // NSH 0.10 uses slide order for indices and controls. Only physical
+            // wheel and drag deltas need translating into logical direction.
+            let forward = forward != mirrored;
+            let current = index.get_untracked().min(last);
             let target = match forward {
                 true if current < last => current + 1,
                 false if current > 0 => current - 1,
@@ -172,7 +165,7 @@ impl Carousel {
                 _ => current,
             };
             if target != current {
-                select(track_index(target));
+                select(target);
             }
         };
 
@@ -241,8 +234,8 @@ impl Carousel {
                     .accessibility_label(self.label)
                     .axis(axis)
                     .looping(self.looping)
-                    .index(move || Some(track_index(index.get())))
-                    .on_change(move |current: &u32| on_change(track_index(*current)))
+                    .index(move || Some(index.get().min(count.saturating_sub(1))))
+                    .on_change(move |current: &u32| on_change(*current))
                     .on_focus(move || focused.set(true))
                     .on_blur(move || focused.set(false))
                     .on_drag_start(move || dragging.set(true))
@@ -467,7 +460,7 @@ const CONTROL: &str = "size-7 shrink-0 items-center justify-center rounded-2xl b
 
 fn control(label: &'static str, axis: Axis, rtl: bool, next: bool) -> AnyElement {
     let icon = arrow(axis, rtl, next);
-    if next != (axis == Axis::Horizontal && rtl) {
+    if next {
         carousel_next()
             .accessibility_label(label)
             .app_class(CONTROL)

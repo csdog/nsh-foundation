@@ -26,7 +26,7 @@ macro_rules! gallery_examples {
             }
         )*
 
-        mod bindings {
+        pub(crate) mod bindings {
             use super::*;
 
             $(
@@ -38,9 +38,14 @@ macro_rules! gallery_examples {
             )*
         }
 
-        pub(crate) fn register(registry: &mut Registry) {
-            $(registry.register::<bindings::$component>();)*
+        // Expose identifiers to the outer macro. A helper called from
+        // inside native_module would link every TSX example into the shell.
+        macro_rules! with_gallery_bindings {
+            ($screens:tt) => {
+                register_gallery! { $($component,)* @ $screens }
+            };
         }
+        pub(crate) use with_gallery_bindings;
 
         pub(crate) const fn source(label: &str) -> Option<ExampleSource> {
             match label {

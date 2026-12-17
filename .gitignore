@@ -1,5 +1,5 @@
 /target/
-/.nsh/
+.nsh/
 /dist/
 /vendors/shadcn/upstream/
 .DS_Store

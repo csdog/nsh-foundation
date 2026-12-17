@@ -5,11 +5,8 @@ mod dashboard;
 use sidebar::settings_dialog;
 mod sidebar;
 
-use crate::docs::{DocsPage, charts, component_search, project_credits};
-use components::{
-    button::{Button, ButtonSize, ButtonVariant, button as empty_button},
-    command::CommandDialog,
-};
+use crate::docs::{DocsPage, charts, project_credits, search_dialog};
+use components::button::{Button, ButtonSize, ButtonVariant, button as empty_button};
 
 use nsh_core::{
     AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint, WebElement,
@@ -403,9 +400,7 @@ fn gallery(
                         ),
                 ),
         )
-        .child(
-            CommandDialog::new(search_open, move || component_search(navigate)).shortcut("mod+k"),
-        )
+        .child(search_dialog(search_open, navigate))
 }
 
 fn header(

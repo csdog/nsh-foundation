@@ -23,19 +23,19 @@ The original rollout is archived. [Component plan](archive/PLAN.md) · [Release 
 | [apps/docs](apps/docs) | Native Shell `App` entry point, gallery layout, previews, demo assets, and gallery tests. |
 | [vendors](vendors) | Upstream shadcn registry sources and third-party design references. |
 
-To consume the components from another project, add `components` as a path dependency pointing to `crates/components`. Import components through `components`. The gallery entry point is [App.tsx](App.tsx), which hosts the Rust gallery and runs the examples in its TSX tabs.
+To consume the components from another project, add `components` as a path dependency pointing to `crates/components`. Import components through `components`. The gallery starts at the Rust [App](apps/docs/src/lib.rs) selected by [nsh.json](nsh.json). The sidebar, route matching and lazy article factories share [docs_routes.in](apps/docs/src/docs_routes.in). Keep the Rust root when packaging the gallery so NSH 0.10 can split components constructed with `ComponentElement::by_name`. The root [App.tsx](App.tsx) is only an adapter for native test fixtures.
 
 ## Run
 
-Use the [Native Shell CLI](https://nsh.dev/docs/installation/) v0.9.0, Rust with the `wasm32-unknown-unknown` target, and Clang for compiling the Web runtime's C dependencies.
-If there is no release binary for your platform, install the pinned CLI with `cargo install --locked nsh-cli --version '=0.9.0'`.
+Use the [Native Shell CLI](https://nsh.dev/docs/installation/) v0.10.0, Rust with the `wasm32-unknown-unknown` target, and Clang for compiling the Web runtime's C dependencies.
+If there is no release binary for your platform, install the pinned CLI with `cargo install --locked nsh-cli --version '=0.10.0'`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
 scripts/docs-web.sh
 ```
 
-The script generates the TSX imports from the gallery's example tables and packages the site under `dist`. Use `scripts/docs-web.sh package --target web --run` to build and serve it locally or `scripts/docs-web.sh check` to type-check the gallery and its TSX examples.
+The script builds the Rust gallery, optional preview fonts, registry and a separate [TSX example runner](apps/docs/web/examples/App.tsx) under `dist/nsh-foundation`. The runner starts only on **Run example** in a TSX tab. The gallery [reuses one idle player](docs/tsx-player-benchmark.md) on browsers supporting `moveBefore`. Run `caddy run --config deploy/Caddyfile` from the repository root for clean URLs and Brotli/gzip negotiation at `http://127.0.0.1:8080`. Verify the response headers and exact bytes with `python3 scripts/ui-baseline/check_web_encoding.py http://127.0.0.1:8080`. Local full builds and `scripts/docs-web.sh --release` recompress both main Wasm files at Brotli quality 11. Use `scripts/docs-web.sh --dev` for fast local builds. CI defaults to quality 8, so use `--release` for publishing from CI. The optional `NSH_WEB_BROTLI_11=0|1` override takes precedence. Plain NSH commands and side modules keep the NSH defaults. The Caddy configuration applies only to self-hosted deployments. For ChatGPT Sites, run `scripts/docs-web.sh --release` and package `.openai/hosting.json`, `dist/client` and `dist/server` only. Run `python3 deploy/sites-build.py` to repackage an existing gallery. The Worker serves precompressed Wasm through the Sites ASSETS binding. The edge normalizes Accept-Encoding and can transcode for gzip-only browsers. Keep no-transform off these responses. Use `scripts/docs-web.sh check` to check the gallery and its TSX examples. See the [Rust routing benchmark](docs/rust-routing-benchmark.md) for measurements and browser tests.
 
 Open `/create` to customize a shadcn preset and preview it in Native Shell.
 The page reads shadcn's `preset`, `base`, `rtl`, `pointer`, and `template`
