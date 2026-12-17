@@ -24,6 +24,11 @@ async def check_wave(browser, origin, output):
               let now = 0;
               performance.now = () => now;
               window.requestAnimationFrame = fn => { window.next = fn; return 1 };
+              window.pointerStrength = () => {
+                const gl = document.querySelector('canvas').getContext('webgl');
+                const program = gl.getParameter(gl.CURRENT_PROGRAM);
+                return gl.getUniform(program, gl.getUniformLocation(program, 'uPtr'))[2];
+              };
               window.advance = ms => {
                 next(now += ms);
                 const gl = document.querySelector('canvas').getContext('webgl');
@@ -38,7 +43,7 @@ async def check_wave(browser, origin, output):
         assert await canvas.bounding_box() == dict(x=0, y=0, width=width, height=844)
         # Let the automatic intro finish, then tap the outermost arch.
         await page.evaluate("advance(3000)")
-        radius = min(width * .46, 844 * .68)
+        radius = min(width * .34, 844 * .40, 330)
         press = page.touchscreen.tap if width == 390 else page.mouse.click
         await press(width / 2, 422 - radius * .63)
         for ring in reversed(range(8)):
@@ -52,9 +57,18 @@ async def check_wave(browser, origin, output):
             await page.mouse.move(5, 5)
             cleared = await page.evaluate("advance(300)")
             assert cleared[7] < .1, cleared
+            assert await page.evaluate("pointerStrength()") > .9
+            await page.mouse.move(-10, -10)
+            await page.evaluate("advance(900)")
+            assert await page.evaluate("pointerStrength()") < .02
         await press(5, 5)
         levels = await page.evaluate("advance(110)")
         assert levels[0] > .6 and levels[7] < .1, levels
+        assert await page.evaluate("pointerStrength()") > .4
+        await page.screenshot(path=output / f"dots-{width}.png")
+        if width == 390:
+            await page.evaluate("advance(900)")
+            assert await page.evaluate("pointerStrength()") < .02
         print(width, "interactive wave passed", flush=True)
         await page.close()
 

@@ -48,7 +48,7 @@ vec4 dots(vec2 p){
   vec3 tint=uDark>.5?BLUE:vec3(.0,.4,1.);
   float lo=mix(o,(uDark>.5?.9:.85)*a,lit);
   col=mix(col,tint,lit);
-  return vec4(col*lo,lo);
+  return vec4(col*lo,lo) * mix(.56,1.,near);
 }
 // The arch's color at x (its distance from the axis over R): rings, the gap,
 // the tube and the core with the bead. Not premultiplied.
@@ -97,7 +97,7 @@ vec4 shade(float x, vec2 p, vec2 g, float al){
       col=mix(col,vec3(1.),smoothstep(1.,0.,abs(ed-2.1))*.55);
       alpha=mix(.57,.89,h);
     }
-    col=mix(col,(uDark>.5?BLUE*(.42+.95*h):vec3(.0,.35,.96)*(.72+.42*h)),lit*.92);
+    col=mix(col,(uDark>.5?BLUE*(.42+.95*h):vec3(.0,.35,.96)*(.72+.42*h)),lit*.76);
     if(lit>.01)alpha=mix(alpha,1.,lit);
   }else if(x>.32){
     float k=(x-.32)/.05;
@@ -202,6 +202,7 @@ void main(){
   const lit = new Float32Array(8);
   const start = performance.now();
   let pulseAt = -Infinity, pulseRing = 0, floorY;
+  let pointerInside = false, pointerStrength = 0;
   let frame, last = -Infinity, hover = -1, x = 0, y = 0, radius, center, baseline;
   canvas.setAttribute("aria-hidden", "true");
   canvas.id = "foundation-splash";
@@ -225,7 +226,11 @@ void main(){
       lit[i] = reduced.matches ? 0 : lit[i] + (Number(active) - lit[i]) * blend;
     }
     gl.uniform1f(time, 40 + elapsed / 1000);
-    gl.uniform3f(pointer, x, y, Number(hover >= 0));
+    // The dot field responds across the canvas, independently of ring hits.
+    const target = Number(pointerInside);
+    pointerStrength = reduced.matches ? 0 : pointerStrength
+      + (target - pointerStrength) * (1 - Math.pow(.84, (now - lastDraw) * .03));
+    gl.uniform3f(pointer, x, y, pointerStrength);
     gl.uniform1fv(lights, lit);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -237,7 +242,7 @@ void main(){
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     center = w / 2;
-    radius = Math.min(w * .46, h * .68);
+    radius = Math.min(w * .34, h * .40, 330);
     floorY = h / 2 + radius * .67;
     baseline = h - floorY + radius * .34;
     gl.uniform1f(u("uFloor"), floorY);
@@ -258,17 +263,23 @@ void main(){
       ? Math.min(7, Math.floor((distance - .37) / .07875)) : -1;
   }
   function move(event) {
-    if (!reduced.matches && event.pointerType === "mouse") hover = ringAt(event);
+    if (reduced.matches) return;
+    pointerInside = true;
+    const ring = ringAt(event);
+    hover = event.pointerType === "mouse" ? ring : -1;
+    return ring;
   }
   function leave() {
+    pointerInside = false;
     hover = -1;
   }
   function tap(event) {
     if (reduced.matches || event.button !== 0 || !event.isPrimary) return;
-    const ring = ringAt(event);
+    // A short tap can end before the next render. Leave a fading highlight.
+    const ring = move(event);
+    if (event.pointerType !== "mouse") pointerStrength = 1;
     pulseRing = Math.max(0, ring);
     pulseAt = performance.now();
-    hover = event.pointerType === "mouse" ? ring : -1;
   }
   function dispose() {
     observer.disconnect();
