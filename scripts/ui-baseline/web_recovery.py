@@ -9,6 +9,51 @@ from playwright.async_api import async_playwright, expect
 from run import serve
 
 
+async def check_wave(browser, origin, output):
+    # Hold startup at the loading screen and advance only the splash clock.
+    for width in (390, 1280):
+        page = await browser.new_page(
+            viewport={"width": width, "height": 844}, has_touch=width == 390,
+            service_workers="block", reduced_motion="no-preference",
+        )
+        await page.route(origin + "/", lambda route: route.fulfill(
+            content_type="text/html", body="""
+            <link rel="stylesheet" href="/splash.css">
+            <div id="status" style="position:fixed;inset:0;pointer-events:none"></div>
+            <script>
+              let now = 0;
+              performance.now = () => now;
+              window.requestAnimationFrame = fn => { window.next = fn; return 1 };
+              window.advance = ms => {
+                next(now += ms);
+                const gl = document.querySelector('canvas').getContext('webgl');
+                const program = gl.getParameter(gl.CURRENT_PROGRAM);
+                return Array.from({length:8}, (_, i) =>
+                  gl.getUniform(program, gl.getUniformLocation(program, 'uLit[' + i + ']')));
+              };
+            </script>
+            <script src="/splash.js"></script>"""))
+        await page.goto(origin + "/")
+        canvas = page.locator("#foundation-splash")
+        assert await canvas.bounding_box() == dict(x=0, y=0, width=width, height=844)
+        # Let the automatic intro finish, then tap the outermost arch.
+        await page.evaluate("advance(3000)")
+        radius = min(width * .46, 844 * .68)
+        press = page.touchscreen.tap if width == 390 else page.mouse.click
+        await press(width / 2, 422 - radius * .63)
+        for ring in reversed(range(8)):
+            levels = await page.evaluate("advance(55)" if ring == 7 else "advance(110)")
+            assert levels[ring] > .4 and not any(levels[:ring]), levels
+            if ring == 4:
+                await page.screenshot(path=output / f"wave-{width}.png")
+        await page.evaluate("advance(1800)")
+        await press(5, 5)
+        levels = await page.evaluate("advance(110)")
+        assert levels[0] > .6 and levels[7] < .1, levels
+        print(width, "interactive wave passed", flush=True)
+        await page.close()
+
+
 async def check(browser, origin, output):
     for width, theme in [(390, "dark"), (1280, "light")]:
         page = await browser.new_page(
@@ -79,6 +124,7 @@ async def main(args):
             executable_path=args.chromium, args=["--enable-unsafe-swiftshader"]
         )
         with serve(args.site.resolve()) as origin:
+            await check_wave(browser, origin, args.output)
             await check(browser, origin, args.output)
         await browser.close()
 

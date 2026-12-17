@@ -11,7 +11,7 @@
 
   const VERT = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
   const FRAG = `precision highp float;
-uniform vec2 uRes; uniform float uDpr, uT, uDark, uCopy; uniform vec3 uArch; uniform vec3 uPtr; uniform float uLit[8];
+uniform vec2 uRes; uniform float uDpr, uT, uDark, uFloor; uniform vec3 uArch; uniform vec3 uPtr; uniform float uLit[8];
 const vec3 BLUE = vec3(.0,.5,1.);
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -27,10 +27,6 @@ vec4 dots(vec2 p){
   float near=uPtr.z*exp(-dot(c-uPtr.xy,c-uPtr.xy)/14000.);
   rad+=cell*.14*near;
   float a=smoothstep(rad+.7,rad-.7,length(p-c));
-  float top=uRes.y-uArch.y-uArch.z;
-  // Beside the copy the field stays faint; where the copy runs full width, it only opens around the arch.
-  float copy=uCopy>0.?mix(.42,1.,smoothstep(uCopy*.72,uCopy*1.08,p.x)):mix(.1,1.,smoothstep(top-90.,top+30.,p.y));
-  float fade=smoothstep(0.,140.,uRes.y-p.y);
   // A few dots light in blue and go out again: each cell draws a new lot
   // every few seconds, at its own offset, so they come irregularly; one in
   // about forty wins, more inside a patch, and fades in and out.
@@ -47,10 +43,10 @@ vec4 dots(vec2 p){
   lit*=smoothstep(.25,.6,patch_);
   rad+=cell*.06*lit;
   a=smoothstep(rad+.7,rad-.7,length(p-c));
-  float o=(uDark>.5?.34:.4)*(.35+.65*patch_+near)*copy*fade*a;
+  float o=(uDark>.5?.34:.4)*(.35+.65*patch_+near)*a;
   vec3 col=uDark>.5?vec3(.74,.78,.82):vec3(.34,.38,.46);
   vec3 tint=uDark>.5?BLUE:vec3(.0,.4,1.);
-  float lo=mix(o,(uDark>.5?.9:.85)*copy*fade*a,lit);
+  float lo=mix(o,(uDark>.5?.9:.85)*a,lit);
   col=mix(col,tint,lit);
   return vec4(col*lo,lo);
 }
@@ -161,6 +157,7 @@ vec4 arch(vec2 p){
   // below is one device pixel wide, neither blurred nor stepped.
   float x=r/R, dp=1./(R*uDpr);
   float mask=clamp(.5+(1.-x)/dp,0.,1.);
+  mask*=smoothstep(0.,min(56.,R*.18),uFloor-p.y);
   gCover=mask;
   if(mask<=0.)return vec4(0.);
   vec4 c=shade(x,p,g,al);
@@ -173,8 +170,7 @@ vec4 arch(vec2 p){
     o.rgb*=o.a;
     c=mix(o,c,.5+abs(e));
   }
-  float a=mask*smoothstep(0.,40.,uRes.y-p.y);
-  return c*a;
+  return c*mask;
 }
 void main(){
   vec2 p=vec2(gl_FragCoord.x,uRes.y*uDpr-gl_FragCoord.y)/uDpr;
@@ -205,6 +201,7 @@ void main(){
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const lit = new Float32Array(8);
   const start = performance.now();
+  let pulseAt = -Infinity, pulseRing = 0, floorY;
   let frame, last = -Infinity, hover = -1, x = 0, y = 0, radius, center, baseline;
   canvas.setAttribute("aria-hidden", "true");
   canvas.id = "foundation-splash";
@@ -213,12 +210,19 @@ void main(){
     if (document.hidden) return;
     if (!reduced.matches) frame = requestAnimationFrame(draw);
     if (now - last < 1000 / 30 - 1) return;
+    const lastDraw = last;
     last = now;
     const elapsed = reduced.matches ? 0 : now - start;
-    const wave = (elapsed % 4800 - 100) / 170;
+    // A tap takes priority over hover and restarts the idle sweep timer.
+    const sinceTap = now - pulseAt;
+    const pulse = sinceTap / 110;
+    const wave = ((Number.isFinite(sinceTap) ? sinceTap : elapsed) % 4800 - 100) / 170;
+    const blend = 1 - Math.pow(.72, (now - lastDraw) * .03);
     for (let i = 0; i < lit.length; i++) {
-      const active = hover >= 0 ? hover === i : wave > i && wave < i + 2;
-      lit[i] = reduced.matches ? 0 : lit[i] + (Number(active) - lit[i]) * .28;
+      const phase = pulse - Math.abs(i - pulseRing);
+      const active = pulse < 10 ? phase >= 0 && phase < 2
+        : hover >= 0 ? hover === i : wave > i && wave < i + 2;
+      lit[i] = reduced.matches ? 0 : lit[i] + (Number(active) - lit[i]) * blend;
     }
     gl.uniform1f(time, 40 + elapsed / 1000);
     gl.uniform3f(pointer, x, y, Number(hover >= 0));
@@ -233,8 +237,10 @@ void main(){
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     center = w / 2;
-    radius = Math.min(w * .41, h * .68, 360);
-    baseline = radius * .34;
+    radius = Math.min(w * .46, h * .68);
+    floorY = h / 2 + radius * .67;
+    baseline = h - floorY + radius * .34;
+    gl.uniform1f(u("uFloor"), floorY);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(u("uRes"), w, h);
     gl.uniform1f(u("uDpr"), dpr);
@@ -243,13 +249,25 @@ void main(){
     last = -Infinity;
     draw(performance.now());
   }
-  function move(event) {
-    if (reduced.matches) return;
+  function ringAt(event) {
     const rect = canvas.getBoundingClientRect();
     x = event.clientX - rect.left;
     y = event.clientY - rect.top;
     const distance = Math.hypot(x - center, Math.max(0, rect.height - y - baseline)) / radius;
-    hover = distance >= .37 && distance < 1 ? Math.floor((distance - .37) / .07875) : -1;
+    return y < floorY && distance >= .37 && distance < 1
+      ? Math.min(7, Math.floor((distance - .37) / .07875)) : -1;
+  }
+  function move(event) {
+    if (!reduced.matches && event.pointerType === "mouse") hover = ringAt(event);
+  }
+  function leave() {
+    hover = -1;
+  }
+  function tap(event) {
+    if (reduced.matches || event.button !== 0 || !event.isPrimary) return;
+    pulseRing = Math.max(0, ringAt(event));
+    pulseAt = performance.now();
+    hover = -1;
   }
   function dispose() {
     observer.disconnect();
@@ -257,7 +275,9 @@ void main(){
     canvas.removeEventListener("webglcontextlost", dispose);
     cancelAnimationFrame(frame);
     window.removeEventListener("resize", resize);
-    window.removeEventListener("pointermove", move);
+    canvas.removeEventListener("pointermove", move);
+    canvas.removeEventListener("pointerleave", leave);
+    canvas.removeEventListener("pointerdown", tap);
     document.removeEventListener("visibilitychange", resize);
     reduced.removeEventListener("change", resize);
     dark.removeEventListener("change", resize);
@@ -278,7 +298,9 @@ void main(){
   observer.observe(status, { attributes: true, attributeFilter: ["hidden", "class"] });
   if (app) observer.observe(app, { childList: true, subtree: true });
   window.addEventListener("resize", resize);
-  window.addEventListener("pointermove", move);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerleave", leave);
+  canvas.addEventListener("pointerdown", tap);
   document.addEventListener("visibilitychange", resize);
   reduced.addEventListener("change", resize);
   dark.addEventListener("change", resize);
