@@ -2,7 +2,13 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-mkdir -p .nsh
+# NSH builds a separate Cargo workspace. Seed its first resolution from
+# our lock so nsh-icon's >=0.7 dependency uses the same nsh-core as docs.
+mkdir -p .nsh/rust-describe
+runner_lock=.nsh/rust-describe/Cargo.lock
+if [[ ! -s "$runner_lock" ]] || grep -q '^[[:space:]]*"nsh-core [0-9]' "$runner_lock"; then
+    cp Cargo.lock "$runner_lock"
+fi
 rustc --edition=2024 scripts/generate-tsx.rs -o .nsh/generate-tsx
 .nsh/generate-tsx
 if [ "$#" -eq 0 ]; then

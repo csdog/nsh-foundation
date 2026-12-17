@@ -46,7 +46,12 @@ async def check_wave(browser, origin, output):
             assert levels[ring] > .4 and not any(levels[:ring]), levels
             if ring == 4:
                 await page.screenshot(path=output / f"wave-{width}.png")
-        await page.evaluate("advance(1800)")
+        settled = await page.evaluate("advance(1800)")
+        assert (settled[7] > .9) == (width == 1280), settled
+        if width == 1280:
+            await page.mouse.move(5, 5)
+            cleared = await page.evaluate("advance(300)")
+            assert cleared[7] < .1, cleared
         await press(5, 5)
         levels = await page.evaluate("advance(110)")
         assert levels[0] > .6 and levels[7] < .1, levels

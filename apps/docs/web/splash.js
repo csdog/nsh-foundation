@@ -265,9 +265,10 @@ void main(){
   }
   function tap(event) {
     if (reduced.matches || event.button !== 0 || !event.isPrimary) return;
-    pulseRing = Math.max(0, ringAt(event));
+    const ring = ringAt(event);
+    pulseRing = Math.max(0, ring);
     pulseAt = performance.now();
-    hover = -1;
+    hover = event.pointerType === "mouse" ? ring : -1;
   }
   function dispose() {
     observer.disconnect();
