@@ -62,31 +62,35 @@ def run(cmd,**opts):
 - takeScreenshot: before
 - longPressOn:
     point: "50%,48%"
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: menu
 - tapOn:
     text: "Pin note"
     optional: true
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: pinned
 - tapOn:
     point: "10%,20%"
 - longPressOn:
     point: "50%,48%"
-- waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: again
 - tapOn:
-    point: "50%,45%"
-- waitForAnimationToEnd
+    point: "50%,40%"
+- waitForAnimationToEnd:
+    timeout: 3000
 - takeScreenshot: after
 """)
         rec=sp.Popen(["xcrun","simctl","io",uid,"recordVideo","--codec=h264",str(out/"ios.mov")])
         try:
             time.sleep(2)
-            sp.run(["maestro","--device",uid,"test",str(flow)],cwd=out,timeout=86,check=True)
+            sp.run(["maestro","--device",uid,"test",str(flow)],cwd=out,timeout=260,check=True)
             time.sleep(2)
         finally:
             rec.send_signal(signal.SIGINT)
             rec.wait(timeout=30)
-    if proc.wait(timeout=120): raise RuntimeError("native example failed")
+    if proc.wait(timeout=325): raise RuntimeError("native example failed")
 capture_native(platform,[(Case("preview","/context-menu","Preview","note-trigger"),"","light",ready)],device,motion=True,window_size={} if device else dict(width=800,height=600),command_runner=run)

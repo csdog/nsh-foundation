@@ -11,7 +11,7 @@ test("Preview recording", async () => {
   console.log("Trigger",JSON.stringify(app.layout(trigger)));
   await shot("ready");
   if (platform === "ios") {
-    await wait(95000);
+    await wait(300000);
   } else {
     const show = async () => {
       if (platform === "windows") await app.rightClick(trigger);
@@ -30,4 +30,4 @@ test("Preview recording", async () => {
   }
   await shot("end");
   await wait(1200);
-}, 180000);
+}, 370000);

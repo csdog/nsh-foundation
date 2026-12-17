@@ -19,7 +19,7 @@ jobs:
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'all' && '["android","ios","windows"]' || format('["{0}"]', inputs.platform)) }}
     runs-on: ${{ fromJSON('{"windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[matrix.platform] }}
-    timeout-minutes: 60
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v5
         with:
