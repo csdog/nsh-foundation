@@ -359,7 +359,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         button = card.get_by_role("button", name="Save", exact=True)
         await button.click()
         await expect(card.get_by_text("Saved.", exact=True)).to_be_visible()
-        await wait_for_button_translation(page, await button.element_handle(), 0)
+        await wait_for_button_translation(await button.element_handle(), 0)
     elif case.state == "button-disabled":
         await expect(card.get_by_role("button", name="Unavailable", exact=True)).to_be_disabled()
     elif case.state in ("tabs-analytics", "tabs-focused"):
