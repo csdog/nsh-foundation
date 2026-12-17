@@ -51,7 +51,7 @@ use components::{
 
 const SOURCE: &str = "https://github.com/shadcn-ui/ui/blob/f50887ae68d0fdcbfbe86b57be08af94a4c88a68/apps/v4/registry/bases/base/ui/drawer.tsx";
 const REFERENCE: &str = "https://ui.shadcn.com/docs/components/base/drawer";
-const SECTIONS: [&str; 13] = [
+const SECTIONS: [&str; 14] = [
     "Installation",
     "Usage",
     "Composition",
@@ -65,6 +65,7 @@ const SECTIONS: [&str; 13] = [
     "Snap Points",
     "Responsive",
     "API Reference",
+    "Reference",
 ];
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -743,7 +744,7 @@ fn component_search(navigate: impl Fn(DocsPage) + 'static) -> Command {
         })
 }
 
-fn component_article(page: DocsPage, description: &'static str, reference: &'static str) -> View {
+fn component_article(page: DocsPage, description: &'static str) -> View {
     view()
         .w_full()
         .max_w(px(820.0))
@@ -758,13 +759,21 @@ fn component_article(page: DocsPage, description: &'static str, reference: &'sta
                 .font_weight(FontWeight::BOLD),
         )
         .child(muted(description))
-        .child(view().items_start().child(button(
-            "Base UI reference",
-            Variant::Outline,
-            move || {
-                let _ = open_url(reference);
-            },
-        )))
+}
+
+fn reference_link(label: &'static str, url: &'static str) -> View {
+    Button::new(label)
+        .variant(ButtonVariant::Link)
+        .href(url)
+        .px_0()
+}
+
+fn reference(url: &'static str) -> View {
+    view()
+        .items_start()
+        .gap_3()
+        .child(heading("Reference"))
+        .child(reference_link("Base UI reference", url))
 }
 
 // Resolve both tables at compile time. A runtime lookup links the source and
@@ -796,7 +805,6 @@ fn accordion_page() -> View {
     let article = component_article(
         DocsPage::Accordion,
         "Interactive headings that expand and collapse sections of content.",
-        "https://ui.shadcn.com/docs/components/base/accordion",
     );
     macro_rules! demo {
         ($name:ident, $title:literal) => {
@@ -841,6 +849,7 @@ fn accordion_page() -> View {
         .child(api_row("Accordion", "Set defaults, share state with a signal, allow multiple open items, or set the layout direction."))
         .child(api_row("AccordionItem", "Assign a stable ID and optionally disable the trigger."))
         .child(api_row("AccordionTrigger / AccordionContent", "Set the trigger label and supply any Native Shell elements as panel content."))
+        .child(reference("https://ui.shadcn.com/docs/components/base/accordion"))
 }
 
 fn alert_page() -> View {
@@ -869,7 +878,6 @@ fn alert_page() -> View {
     component_article(
         DocsPage::Alert,
         "A callout that draws attention to a message or action.",
-        "https://ui.shadcn.com/docs/components/base/alert",
     )
     .child(demo!(demo, "Alert demo"))
     .child(install::section(DocsPage::Alert))
@@ -900,6 +908,9 @@ fn alert_page() -> View {
         "AlertAction",
         "Add an action control beside the message.",
     ))
+    .child(reference(
+        "https://ui.shadcn.com/docs/components/base/alert",
+    ))
 }
 
 fn alert_dialog_page() -> View {
@@ -925,7 +936,6 @@ fn alert_dialog_page() -> View {
     component_article(
         DocsPage::AlertDialog,
         "A modal dialog that asks the user to confirm an important action.",
-        "https://ui.shadcn.com/docs/components/base/alert-dialog",
     )
     .child(demo!(demo, "demo", "Alert Dialog demo"))
     .child(install::section(DocsPage::AlertDialog))
@@ -946,6 +956,7 @@ fn alert_dialog_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("AlertDialogContent", "Default and Small sizes. Set direction for right-to-left layouts."))
     .child(api_row("AlertDialogHeader / AlertDialogFooter", "Compose the title, description, optional media, cancel, and confirm actions."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/alert-dialog"))
 }
 
 fn aspect_ratio_page() -> View {
@@ -971,7 +982,6 @@ fn aspect_ratio_page() -> View {
     component_article(
         DocsPage::AspectRatio,
         "A frame that keeps its proportions as the available width changes.",
-        "https://ui.shadcn.com/docs/components/base/aspect-ratio",
     )
     .child(demo!(demo, "Aspect Ratio demo"))
     .child(install::section(DocsPage::AspectRatio))
@@ -985,6 +995,7 @@ fn aspect_ratio_page() -> View {
     .child(demo!(rtl, "RTL"))
     .child(heading("API Reference"))
     .child(api_row("AspectRatio::new(ratio, child)", "Use a positive width-to-height ratio. The ratio can be bound to a signal."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/aspect-ratio"))
 }
 
 fn attachment_page() -> View {
@@ -1010,7 +1021,6 @@ fn attachment_page() -> View {
     component_article(
         DocsPage::Attachment,
         "File cards with previews, status, and independent actions.",
-        "https://ui.shadcn.com/docs/components/base/attachment",
     )
     .child(demo!(demo, "Attachment demo"))
     .child(install::section(DocsPage::Attachment))
@@ -1031,6 +1041,7 @@ fn attachment_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Attachment", "Set idle, uploading, processing, error, or done. Use default, small, or extra-small sizes."))
     .child(api_row("AttachmentGroup", "Arrange equal-width cards in a horizontal scrolling group."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/attachment"))
 }
 
 fn avatar_page() -> View {
@@ -1048,7 +1059,6 @@ fn avatar_page() -> View {
     component_article(
         DocsPage::Avatar,
         "A profile image with a fallback, optional badge, and grouping.",
-        "https://ui.shadcn.com/docs/components/base/avatar",
     )
     .child(example_with_rsx(
         "Avatar demo",
@@ -1082,6 +1092,7 @@ fn avatar_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Avatar", "Use a name with an optional image, fallback, and status badge."))
     .child(api_row("AvatarGroup", "Overlap avatars and supply an accessible count or icon for additional members."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/avatar"))
 }
 
 fn badge_page() -> View {
@@ -1107,7 +1118,6 @@ fn badge_page() -> View {
     component_article(
         DocsPage::Badge,
         "A compact label for a status, category, or link.",
-        "https://ui.shadcn.com/docs/components/base/badge",
     )
     .child(example_with_rsx(
         "Badge composition",
@@ -1135,6 +1145,7 @@ fn badge_page() -> View {
     .child(demo!(rtl, "rtl", "RTL"))
     .child(heading("API Reference"))
     .child(api_row("Badge", "Set the variant or adaptive colors. Add icon_start or icon_end, or set href to make the badge a link."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/badge"))
 }
 
 fn breadcrumb_page() -> View {
@@ -1160,7 +1171,6 @@ fn breadcrumb_page() -> View {
     component_article(
         DocsPage::Breadcrumb,
         "A navigation trail that shows the current page and its parent pages.",
-        "https://ui.shadcn.com/docs/components/base/breadcrumb",
     )
     .child(demo!(demo, "demo", "Breadcrumb demo"))
     .child(install::section(DocsPage::Breadcrumb))
@@ -1181,6 +1191,7 @@ fn breadcrumb_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("BreadcrumbLink", "Open a URL or supply a custom surface and navigation callback."))
     .child(api_row("BreadcrumbSeparator / BreadcrumbEllipsis", "Customize the separator or represent hidden levels."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/breadcrumb"))
 }
 
 fn bubble_page() -> View {
@@ -1206,7 +1217,6 @@ fn bubble_page() -> View {
     component_article(
         DocsPage::Bubble,
         "A conversational surface for messages, actions, and reactions.",
-        "https://ui.shadcn.com/docs/components/base/bubble",
     )
     .child(demo!(demo, "demo", "Bubble demo"))
     .child(install::section(DocsPage::Bubble))
@@ -1231,6 +1241,7 @@ fn bubble_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Bubble / BubbleContent", "Set the appearance and alignment. Use text, a button, a link, or a custom surface."))
     .child(api_row("BubbleReactions", "Position reactions at the top or bottom. Give an emoji-only row a descriptive label."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/bubble"))
 }
 
 fn button_page() -> View {
@@ -1256,7 +1267,6 @@ fn button_page() -> View {
     component_article(
         DocsPage::Button,
         "A control that runs an action or opens a destination.",
-        "https://ui.shadcn.com/docs/components/base/button",
     )
     .child(example_with_rsx(
         "Button composition",
@@ -1303,6 +1313,7 @@ fn button_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Button", "Set a variant or size, customize the radius, or supply leading and trailing icons."))
     .child(api_row("disabled / loading", "Set either state with a bool or bind it to a signal. Loading adds a spinner and blocks activation."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/button"))
 }
 
 fn button_group_page() -> View {
@@ -1328,7 +1339,6 @@ fn button_group_page() -> View {
     component_article(
         DocsPage::ButtonGroup,
         "Join related buttons, inputs, and menu triggers in one labelled control group.",
-        "https://ui.shadcn.com/docs/components/base/button-group",
     )
     .child(example!(DocsPage::ButtonGroup,
         "Button Group demo",
@@ -1364,6 +1374,7 @@ fn button_group_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("ButtonGroup", "Join controls horizontally or vertically. Use separate to leave space between subgroups."))
     .child(api_row("ButtonGroupSeparator / ButtonGroupText", "Add a divider or styled label among a group's controls."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/button-group"))
 }
 
 fn calendar_page() -> View {
@@ -1389,7 +1400,6 @@ fn calendar_page() -> View {
     component_article(
         DocsPage::Calendar,
         "An interactive calendar for selecting dates and date ranges.",
-        "https://ui.shadcn.com/docs/components/base/calendar",
     )
     .child(demo!(demo, "demo", "Calendar demo"))
     .child(install::section(DocsPage::Calendar))
@@ -1420,6 +1430,7 @@ fn calendar_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Calendar", "Select single dates or ranges. Configure months, cell size, unavailable dates, RTL, Persian display and week numbers."))
     .child(api_row("local_today / date_at_offset", "Read the device's local calendar date or interpret a timestamp at a fixed offset."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/calendar"))
 }
 
 fn card_page() -> View {
@@ -1441,7 +1452,6 @@ fn card_page() -> View {
     component_article(
         DocsPage::Card,
         "Group a title, description, content, and actions in a surface.",
-        "https://ui.shadcn.com/docs/components/base/card",
     )
     .child(example_with_rsx(
         "Card composition",
@@ -1468,6 +1478,7 @@ fn card_page() -> View {
     .child(api_row("CardHeader / CardTitle / CardDescription / CardAction", "Compose the card heading. The optional action sits at the end of the header."))
     .child(api_row("CardContent", "Add a main section. Use edge_to_edge to span the card and flush_footer to remove the gap above the footer."))
     .child(api_row("CardFooter", "Add an action row or a stack of controls."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/card"))
 }
 
 fn carousel_page() -> View {
@@ -1489,7 +1500,6 @@ fn carousel_page() -> View {
     component_article(
         DocsPage::Carousel,
         "Drag or swipe to change slides. You can also scroll along the carousel, use the arrow keys, or press the navigation buttons.",
-        "https://ui.shadcn.com/docs/components/base/carousel",
     )
     .child(example_with_rsx(
         "Carousel composition",
@@ -1522,6 +1532,7 @@ fn carousel_page() -> View {
     .child(api_row("Carousel", "Set orientation, direction, looping, a controlled index, or an autoplay delay."))
     .child(api_row("CarouselContent / CarouselItem", "Set the track spacing, vertical viewport height, and each slide's share of the viewport."))
     .child(api_row("CarouselPrevious / CarouselNext", "The controls disable automatically at the ends and accept localized labels."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/carousel"))
 }
 
 fn chart_page() -> View {
@@ -1543,7 +1554,6 @@ fn chart_page() -> View {
     component_article(
         DocsPage::Chart,
         "Build accessible, themed charts with Native Shell plots.",
-        "https://ui.shadcn.com/docs/components/base/chart",
     )
     .child(demo!(demo, "demo", "Interactive Bar Chart"))
     .child(install::section(DocsPage::Chart))
@@ -1582,6 +1592,7 @@ fn chart_page() -> View {
     .child(muted("Tab to the plot. The arrow keys move between points, Home and End go to either edge, and Escape clears the selected point."))
     .child(heading("RTL"))
     .child(demo!(rtl, "rtl", "RTL"))
+    .child(reference("https://ui.shadcn.com/docs/components/base/chart"))
 }
 
 fn checkbox_page() -> View {
@@ -1603,7 +1614,6 @@ fn checkbox_page() -> View {
     component_article(
         DocsPage::Checkbox,
         "Select an option or indicate a partial selection.",
-        "https://ui.shadcn.com/docs/components/base/checkbox",
     )
     .child(demo!(demo, "demo", "Checkbox demo"))
     .child(install::section(DocsPage::Checkbox))
@@ -1625,6 +1635,7 @@ fn checkbox_page() -> View {
     .child(demo!(rtl, "rtl", "RTL"))
     .child(heading("API Reference"))
     .child(api_row("Checkbox", "An accessible toggle with a label, optional description, and a checked, unchecked, or mixed value. Use icon_only for a labeled box inside a table or another compact layout."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/checkbox"))
 }
 
 fn code_block_page() -> View {
@@ -1641,7 +1652,6 @@ fn code_block_page() -> View {
     let page = component_article(
         DocsPage::CodeBlock,
         "Display source code, terminal output, and diffs.",
-        "https://ui.shadcn.com/docs/components/base/code-block",
     )
     .child(example!(DocsPage::CodeBlock,
         "Code Block demo",
@@ -1683,6 +1693,7 @@ fn code_block_page() -> View {
     .child(api_row("CodeBlockContent / CodeBlockLine", "Set wrapping, start line, syntax language, and height. Supply individual lines for diff markers and emphasis."))
     .child(api_row("CodeBlockActions / CodeBlockCopyButton / CodeBlockFooter", "Add actions, copy source text, or place controls under the content."))
     .child(muted("Syntax highlighting uses bundled Syntect grammars. The Terminal Output example understands basic ANSI text colors and removes escape codes when copying."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/code-block"))
 }
 
 fn collapsible_page() -> View {
@@ -1704,7 +1715,6 @@ fn collapsible_page() -> View {
     component_article(
         DocsPage::Collapsible,
         "Reveal or hide a section of content.",
-        "https://ui.shadcn.com/docs/components/base/collapsible",
     )
     .child(demo!(demo, "demo", "Collapsible demo"))
     .child(install::section(DocsPage::Collapsible))
@@ -1722,6 +1732,7 @@ fn collapsible_page() -> View {
     .child(demo!(rtl, "rtl", "RTL"))
     .child(heading("API Reference"))
     .child(api_row("Collapsible / CollapsibleTrigger / CollapsibleContent", "Compose a disclosure, style the trigger using its open state, and provide the content that expands. Use disabled to block activation or reveal(false) to switch instantly."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/collapsible"))
 }
 
 fn combobox_page() -> View {
@@ -1738,7 +1749,6 @@ fn combobox_page() -> View {
     let page = component_article(
         DocsPage::Combobox,
         "Filter a list and select one or more options.",
-        "https://ui.shadcn.com/docs/components/base/combobox",
     )
     .child(example!(DocsPage::Combobox,
         "Combobox demo",
@@ -1768,6 +1778,7 @@ fn combobox_page() -> View {
     .child(api_row("Combobox", "Type to filter and highlight the first result. Use the arrow keys to move among results, Enter to select, and Escape to close."))
     .child(api_row("ComboboxItem", "Give each option a unique value and a label. Items can be grouped or disabled."))
     .child(api_row("Popup and input addons", "Use popup() for a searchable list behind a button, or prefix() to add content before the editable input."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/combobox"))
 }
 
 fn command_page() -> View {
@@ -1789,7 +1800,6 @@ fn command_page() -> View {
     component_article(
         DocsPage::Command,
         "Search and run commands from a palette.",
-        "https://ui.shadcn.com/docs/components/base/command",
     )
     .child(demo!(demo, "Command demo"))
     .child(install::section(DocsPage::Command))
@@ -1811,6 +1821,7 @@ fn command_page() -> View {
     .child(api_row("Command", "Use the arrows to navigate and Enter to select. Escape clears the search before dismissing an open dialog."))
     .child(api_row("CommandDialog", "Open the palette from a button or bind a shortcut such as mod+j."))
     .child(api_row("CommandItem", "Supply labels, grouping, keywords, disabled state and shortcut hints. Bind any item shortcuts in the application that owns the actions."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/command"))
 }
 
 fn context_menu_page() -> View {
@@ -1832,7 +1843,6 @@ fn context_menu_page() -> View {
     component_article(
         DocsPage::ContextMenu,
         "Show actions for an area with a right click or a touch hold.",
-        "https://ui.shadcn.com/docs/components/base/context-menu",
     )
     .child(demo!(demo, "demo", "Context Menu demo"))
     .child(install::section(DocsPage::ContextMenu))
@@ -1874,6 +1884,7 @@ fn context_menu_page() -> View {
     .child(api_row("ContextMenu", "Pass in a trigger view. An optional placement chooses the preferred popup side. Native Shell may flip the popup to fit or show it as a sheet on compact touch devices."))
     .child(api_row("ContextMenuItem", "Attach an on_select callback. Use checkbox or radio for checked state. Shortcut labels describe application key bindings."))
     .child(api_row("Labels, separators and submenus", "Use these parts to compose groups or reveal additional actions without leaving the current context."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/context-menu"))
 }
 
 fn data_table_page() -> View {
@@ -1881,7 +1892,6 @@ fn data_table_page() -> View {
     component_article(
         DocsPage::DataTable,
         "Build interactive tables with typed rows, sorting, filtering, and pagination.",
-        "https://ui.shadcn.com/docs/components/base/data-table",
     )
     .child(example!(DocsPage::DataTable,
         "Data Table demo",
@@ -1923,6 +1933,7 @@ fn data_table_page() -> View {
         RUST,
         include_str!("../../../vendors/shadcn/data-table/data-table-rtl.tsx"),
     ))
+    .child(reference("https://ui.shadcn.com/docs/components/base/data-table"))
 }
 
 fn date_picker_page() -> View {
@@ -1944,7 +1955,6 @@ fn date_picker_page() -> View {
     component_article(
         DocsPage::DatePicker,
         "Select a date or a range with a calendar popover.",
-        "https://ui.shadcn.com/docs/components/base/date-picker",
     )
     .child(demo!(demo, "demo", "Date Picker demo"))
     .child(install::section(DocsPage::DatePicker))
@@ -1968,6 +1978,7 @@ fn date_picker_page() -> View {
     .child(demo!(natural_language, "natural-language", "Natural Language Picker"))
     .child(heading("RTL"))
     .child(demo!(rtl, "rtl", "RTL"))
+    .child(reference("https://ui.shadcn.com/docs/components/base/date-picker"))
 }
 
 fn dialog_page() -> View {
@@ -1989,7 +2000,6 @@ fn dialog_page() -> View {
     component_article(
         DocsPage::Dialog,
         "Open a modal window for a focused task.",
-        "https://ui.shadcn.com/docs/components/base/dialog",
     )
     .child(demo!(demo, "demo", "Dialog demo"))
     .child(install::section(DocsPage::Dialog))
@@ -2011,13 +2021,13 @@ fn dialog_page() -> View {
     .child(api_row("DialogContent", "Mounts the modal, backdrop, and optional corner action. Configure Escape and outside-click dismissal independently."))
     .child(api_row("DialogFooter", "Keeps actions visible while the body scrolls. On narrow screens the actions stack."))
     .child(api_row("DialogClose", "Use render() to give an existing button the close action."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/dialog"))
 }
 
 fn direction_page() -> View {
     component_article(
         DocsPage::Direction,
         "Set the layout direction for an application or a section.",
-        "https://ui.shadcn.com/docs/components/base/direction",
     )
     .child(example!(
         DocsPage::Direction,
@@ -2033,6 +2043,7 @@ fn direction_page() -> View {
     .child(heading("use_direction"))
     .child(muted("Read the nearest provider from a component inside the scope. Without a provider the value follows the Native Shell surface."))
     .child(code_block("let direction = use_direction();\ntext(move || format!(\"Current direction: {}\", direction.get().as_str()))"))
+    .child(reference("https://ui.shadcn.com/docs/components/base/direction"))
 }
 
 fn dropdown_menu_page() -> View {
@@ -2054,7 +2065,6 @@ fn dropdown_menu_page() -> View {
     component_article(
         DocsPage::DropdownMenu,
         "Open a menu of actions from a button.",
-        "https://ui.shadcn.com/docs/components/base/dropdown-menu",
     )
     .child(demo!(demo, "demo", "Dropdown Menu demo"))
     .child(install::section(DocsPage::DropdownMenu))
@@ -2090,6 +2100,7 @@ fn dropdown_menu_page() -> View {
     .child(api_row("DropdownMenuContent", "Choose placement, alignment, and width. The native menu keeps the popup within available space and can show a sheet on touch devices."))
     .child(api_row("DropdownMenuItem", "Use on_select to run an action. A Rust signal can supply checked or radio state. Set close_on_select(false) to keep the menu open while editing settings."))
     .child(api_row("DropdownMenuSubmenu", "Add nested items or another submenu. Use the arrow keys to navigate, Enter to select, and Escape to go back or dismiss."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/dropdown-menu"))
 }
 
 fn empty_page() -> View {
@@ -2111,7 +2122,6 @@ fn empty_page() -> View {
     component_article(
         DocsPage::Empty,
         "Display an empty state and guide users to their next action.",
-        "https://ui.shadcn.com/docs/components/base/empty",
     )
     .child(demo!(demo, "demo", "Empty demo"))
     .child(install::section(DocsPage::Empty))
@@ -2138,6 +2148,7 @@ fn empty_page() -> View {
     .child(api_row("EmptyTitle", "Displays a centered title from static or reactive text."))
     .child(api_row("EmptyDescription", "Displays centered muted text. Use render to compose links or richer content."))
     .child(api_row("EmptyContent", "Holds actions and fields. Apply flex_row and flex_wrap for a responsive row."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/empty"))
 }
 
 fn field_page() -> View {
@@ -2159,7 +2170,6 @@ fn field_page() -> View {
     component_article(
         DocsPage::Field,
         "Combine controls with labels, descriptions, and validation messages.",
-        "https://ui.shadcn.com/docs/components/base/field",
     )
     .child(demo!(demo, "demo", "Field demo"))
     .child(install::section(DocsPage::Field))
@@ -2205,6 +2215,7 @@ Field::new()
     .child(api_row("FieldContent / FieldDescription", "Group secondary content and provide help text or links."))
     .child(api_row("FieldSeparator", "Separate sections with an optional visible label."))
     .child(api_row("FieldError", "Render a validation alert, or use messages to show a deduplicated list."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/field"))
 }
 
 fn hover_card_page() -> View {
@@ -2226,7 +2237,6 @@ fn hover_card_page() -> View {
     component_article(
         DocsPage::HoverCard,
         "Preview content from a trigger without leaving the page.",
-        "https://ui.shadcn.com/docs/components/base/hover-card",
     )
     .child(demo!(demo, "demo", "Hover Card demo"))
     .child(install::section(DocsPage::HoverCard))
@@ -2251,6 +2261,7 @@ fn hover_card_page() -> View {
     .child(api_row("HoverCard", "Use open(signal) to control the card or default_open(true) to start open. Escape and an outside press dismiss it."))
     .child(api_row("HoverCardTrigger", "Set open and close delays in milliseconds. Desktop uses pointer hover. A tap toggles the preview on touch layouts."))
     .child(api_row("HoverCardContent", "Choose physical or logical side, alignment, offsets, and width. Native Shell flips placement when available space requires it."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/hover-card"))
 }
 
 fn input_page() -> View {
@@ -2272,7 +2283,6 @@ fn input_page() -> View {
     component_article(
         DocsPage::Input,
         "Enter text, passwords, and contact details in a native control.",
-        "https://ui.shadcn.com/docs/components/base/input",
     )
     .child(demo!(demo, "demo", "Input demo"))
     .child(install::section(DocsPage::Input))
@@ -2315,6 +2325,7 @@ input()
     .child(api_row("input", "Configure the native control with label, placeholder, value, masked, disabled, keyboard_type and input events."))
     .child(api_row("invalid_input", "Pass a reactive boolean to bind error styling and the accessible invalid state. Use Field to place labels, descriptions and errors."))
     .child(api_row("file_input", "Open the system picker with a FilePickRequest. Receive selected files in a callback. The preview displays the selected filename."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/input"))
 }
 
 fn input_group_page() -> View {
@@ -2336,7 +2347,6 @@ fn input_group_page() -> View {
     component_article(
         DocsPage::InputGroup,
         "Add labels, actions, and status to inputs and textareas.",
-        "https://ui.shadcn.com/docs/components/base/input-group",
     )
     .child(demo!(demo, "demo", "Input Group demo"))
     .child(install::section(DocsPage::InputGroup))
@@ -2374,6 +2384,7 @@ fn input_group_page() -> View {
     .child(api_row("InputGroupAddon", "Choose InlineStart, InlineEnd, BlockStart, or BlockEnd. The inline sides follow the layout direction. Press a text addon to focus the field."))
     .child(api_row("input_group_input / input_group_textarea", "Create a native control styled for the group. Configure labels, values, keyboard and events on the returned control."))
     .child(api_row("input_group_text / input_group_button", "Use the supplied text and button styles for adornments and interactive actions."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/input-group"))
 }
 
 fn input_otp_page() -> View {
@@ -2395,7 +2406,6 @@ fn input_otp_page() -> View {
     component_article(
         DocsPage::InputOtp,
         "Enter a one-time verification code with one keyboard field and visible slots.",
-        "https://ui.shadcn.com/docs/components/base/input-otp",
     )
     .child(demo!(demo, "demo", "Input OTP demo"))
     .child(install::section(DocsPage::InputOtp))
@@ -2428,6 +2438,7 @@ fn input_otp_page() -> View {
     .child(api_row("InputOtp", "Choose the number of slots and bind a Rust signal with value. Use on_change, on_complete, or on_submit to respond to edits."))
     .child(api_row("InputOtpPattern", "Choose Digits, Alphanumeric, or a custom character predicate. The built-in patterns normalize supported localized digits and strip separators from pasted codes."))
     .child(api_row("InputOtpSlot", "Index the character the slot shows. Set invalid on a slot or the complete input to display validation styling."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/input-otp"))
 }
 
 fn item_page() -> View {
@@ -2449,7 +2460,6 @@ fn item_page() -> View {
     component_article(
         DocsPage::Item,
         "Compose a row with optional media, details, and actions.",
-        "https://ui.shadcn.com/docs/components/base/item",
     )
     .child(demo!(demo, "demo", "Item demo"))
     .child(install::section(DocsPage::Item))
@@ -2490,6 +2500,7 @@ fn item_page() -> View {
     .child(api_row("ItemMedia", "Render an avatar, an icon, or an image. The image frame scales with ItemSize."))
     .child(api_row("ItemContent / ItemTitle / ItemDescription", "Compose the main text. Add another content block for trailing metadata."))
     .child(api_row("ItemActions / ItemHeader / ItemFooter", "Place controls in the row, or use a full-width section above or below it."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/item"))
 }
 
 fn kbd_page() -> View {
@@ -2507,7 +2518,6 @@ fn kbd_page() -> View {
     component_article(
         DocsPage::Kbd,
         "Display a keyboard key or a combination of keys.",
-        "https://ui.shadcn.com/docs/components/base/kbd",
     )
     .child(demo!(demo, "demo", "Kbd demo"))
     .child(install::section(DocsPage::Kbd))
@@ -2530,13 +2540,13 @@ fn kbd_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Kbd", "Display a key label. Use named for a spoken name and tone to match its surrounding tooltip or input group."))
     .child(api_row("KbdGroup", "Lay out several keys together. Add text separators as needed. The group follows the surrounding layout direction."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/kbd"))
 }
 
 fn label_page() -> View {
     component_article(
         DocsPage::Label,
         "Name a control and let users focus or activate it through its visible label.",
-        "https://ui.shadcn.com/docs/components/base/label",
     )
     .child(example!(DocsPage::Label,
         "Label demo",
@@ -2569,6 +2579,7 @@ view()
     .child(api_row("Label", "Create a text label with new or supply formatted content with render."))
     .child(api_row("for_control", "Focus the native control when its label is pressed. Supply the same accessible name on the control."))
     .child(api_row("on_activate / disabled", "Attach a secondary action for controls such as checkboxes. Share the control's disabled state to suppress label activation."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/label"))
 }
 
 fn marker_page() -> View {
@@ -2590,7 +2601,6 @@ fn marker_page() -> View {
     component_article(
         DocsPage::Marker,
         "Display an inline status, bordered row, or labeled separator in a conversation.",
-        "https://ui.shadcn.com/docs/components/base/marker",
     )
     .child(demo!(demo, "demo", "Marker demo"))
     .child(install::section(DocsPage::Marker))
@@ -2615,6 +2625,7 @@ fn marker_page() -> View {
     .child(api_row("Marker", "Choose a layout variant. Use stacked for a vertical icon and label, href for a link, and on_press for a button."))
     .child(api_row("MarkerIcon", "Add a decorative icon. Assistive technologies read the adjacent content."))
     .child(api_row("MarkerContent", "Display static or reactive text. Use shimmer for a moving highlight and status on Marker to announce text changes."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/marker"))
 }
 
 fn menubar_page() -> View {
@@ -2636,7 +2647,6 @@ fn menubar_page() -> View {
     component_article(
         DocsPage::Menubar,
         "Organize application commands in a persistent row of menus.",
-        "https://ui.shadcn.com/docs/components/base/menubar",
     )
     .child(demo!(demo, "demo", "Menubar demo"))
     .child(install::section(DocsPage::Menubar))
@@ -2661,6 +2671,7 @@ fn menubar_page() -> View {
     .child(api_row("Menubar", "Group application menus in one keyboard stop. Use the arrow keys to move between menus."))
     .child(api_row("MenubarMenu / MenubarTrigger / MenubarContent", "Pair each top-level label with one menu. Its popup anchors to the trigger or uses the native sheet on touch screens."))
     .child(api_row("MenubarItem / MenubarSub", "Use ordinary actions, separators, nested menus, checkboxes, or radio choices. Store checked values in Rust signals and define actual keyboard shortcuts in the application."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/menubar"))
 }
 
 fn message_page() -> View {
@@ -2682,7 +2693,6 @@ fn message_page() -> View {
     component_article(
         DocsPage::Message,
         "Lay out a conversation message with its avatar, sender, and actions.",
-        "https://ui.shadcn.com/docs/components/base/message",
     )
     .child(demo!(demo, "demo", "Message demo"))
     .child(install::section(DocsPage::Message))
@@ -2710,6 +2720,7 @@ fn message_page() -> View {
     .child(api_row("Message / MessageGroup", "Choose start or end alignment. Group consecutive rows with the same sender."))
     .child(api_row("MessageAvatar", "Attach an avatar or reserve its gutter with empty. The avatar sits at the bottom of the message surface above its footer."))
     .child(api_row("MessageContent / MessageHeader / MessageFooter", "Compose one or more surfaces with optional sender metadata and actions. Use flush for a ghost bubble."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/message"))
 }
 
 fn message_scroller_page() -> View {
@@ -2731,7 +2742,6 @@ fn message_scroller_page() -> View {
     component_article(
         DocsPage::MessageScroller,
         "Keep a conversation readable as messages stream in, history loads, or the reader jumps between turns.",
-        "https://ui.shadcn.com/docs/components/base/message-scroller",
     )
     .child(demo!(demo, "demo", "Message Scroller demo"))
     .child(install::section(DocsPage::MessageScroller))
@@ -2766,6 +2776,7 @@ MessageScroller::new(handle, messages)
     .child(api_row("MessageScroller", "Provide a keyed transcript, opening position, previous-item peek and optional follow-output. Native scrolling stays available via touch, wheel and keyboard."))
     .child(api_row("MessageScrollerItem", "Give each row a stable ID. Set anchor on any message or marker that begins a turn."))
     .child(api_row("MessageScrollerHandle", "Scroll to the start, end or a named row. Read the visible messages, current anchor and available scroll directions."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/message-scroller"))
 }
 
 fn native_select_page() -> View {
@@ -2787,7 +2798,6 @@ fn native_select_page() -> View {
     component_article(
         DocsPage::NativeSelect,
         "Choose one value from a compact, keyboard-accessible list.",
-        "https://ui.shadcn.com/docs/components/base/native-select",
     )
     .child(demo!(demo, "demo", "Native Select demo"))
     .child(install::section(DocsPage::NativeSelect))
@@ -2809,13 +2819,13 @@ fn native_select_page() -> View {
     .child(api_row("NativeSelect", "Set a default value or bind a Rust signal. Use disabled or invalid for field state, and size to choose the control height."))
     .child(api_row("NativeSelectOption", "Provide a unique value and visible label. Disabled options are skipped during selection."))
     .child(api_row("NativeSelectOptGroup", "Group related options under a heading. Disabling a group disables each of its options."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/native-select"))
 }
 
 fn navigation_menu_page() -> View {
     component_article(
         DocsPage::NavigationMenu,
         "Group direct links and dropdown link collections in a site navigation bar.",
-        "https://ui.shadcn.com/docs/components/base/navigation-menu",
     )
     .child(example!(DocsPage::NavigationMenu,
         "Navigation Menu demo",
@@ -2850,6 +2860,7 @@ fn navigation_menu_page() -> View {
     .child(api_row("NavigationMenu / NavigationMenuList", "Group top-level links and triggers under a named navigation landmark. Enable indicator to mark the open trigger."))
     .child(api_row("NavigationMenuItem / NavigationMenuTrigger", "Add a direct link, or pair a trigger with a panel. Arrow keys navigate the bar, and Escape closes the panel."))
     .child(api_row("NavigationMenuContent / NavigationMenuLink", "Compose an anchored list or grid of links. Set columns and width for larger panels."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/navigation-menu"))
 }
 
 fn pagination_page() -> View {
@@ -2871,7 +2882,6 @@ fn pagination_page() -> View {
     component_article(
         DocsPage::Pagination,
         "Navigate a series of pages with numbered links and previous or next controls.",
-        "https://ui.shadcn.com/docs/components/base/pagination",
     )
     .child(demo!(demo, "demo", "Pagination demo"))
     .child(install::section(DocsPage::Pagination))
@@ -2896,6 +2906,7 @@ Pagination::new(
     .child(api_row("Pagination / PaginationContent / PaginationItem", "Group page controls in a named navigation landmark."))
     .child(api_row("PaginationLink", "Set the current page and an accessible label. Disable unavailable actions or destinations."))
     .child(api_row("PaginationPrevious / PaginationNext / PaginationEllipsis", "Add directional controls and a visual marker for omitted pages. Previous and next collapse to chevrons below 640 points."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/pagination"))
 }
 
 fn popover_page() -> View {
@@ -2917,7 +2928,6 @@ fn popover_page() -> View {
     component_article(
         DocsPage::Popover,
         "Show contextual information or a small form next to a trigger.",
-        "https://ui.shadcn.com/docs/components/base/popover",
     )
     .child(demo!(demo, "demo", "Popover demo"))
     .child(install::section(DocsPage::Popover))
@@ -2943,6 +2953,7 @@ fn popover_page() -> View {
     .child(api_row("Popover / PopoverTrigger", "Pair an overlay with a trigger. Use open to share state, or set default_open for the initial state."))
     .child(api_row("PopoverContent", "Set a side, alignment, offsets and preferred width. Native Shell keeps the overlay within the viewport and flips sides when space is limited."))
     .child(api_row("PopoverHeader / PopoverTitle / PopoverDescription", "Compose the popup text. Give the content an accessible label and set initial_focus for a desktop form."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/popover"))
 }
 
 fn progress_page() -> View {
@@ -2964,7 +2975,6 @@ fn progress_page() -> View {
     component_article(
         DocsPage::Progress,
         "Show how much of a task is complete.",
-        "https://ui.shadcn.com/docs/components/base/progress",
     )
     .child(demo!(demo, "demo", "Progress demo"))
     .child(install::section(DocsPage::Progress))
@@ -2982,6 +2992,7 @@ fn progress_page() -> View {
     .child(api_row("Progress", "Pass a number or Rust signal. The default range is 0–100. Indeterminate progress leaves the current value unset and the track empty."))
     .child(api_row("ProgressLabel / ProgressValue", "Add a visible label or percentage. A formatter can provide localized text for the display and assistive technology."))
     .child(api_row("ProgressTrack / ProgressIndicator", "Customize the track height and indicator color."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/progress"))
 }
 
 fn questionnaire_page() -> View {
@@ -3009,7 +3020,6 @@ fn questionnaire_page() -> View {
     component_article(
         DocsPage::Questionnaire,
         "Guide users through a sequence of questions with choices or custom answers.",
-        "https://ui.shadcn.com/docs/components/base/questionnaire",
     )
     .child(demo!(demo, "demo", "Questionnaire demo"))
     .child(install::section(DocsPage::Questionnaire))
@@ -3040,6 +3050,7 @@ Questionnaire::new(ITEMS).on_submit(move |answers| {
     .child(api_row("QuestionnaireItem / QuestionnaireChoice / QuestionnaireInput", "Declare named items and fixed answers, and optionally add a named text field. Items can be required, accept multiple answers, or depend on earlier answers."))
     .child(api_row("Questionnaire / QuestionnaireAnswers", "Provide defaults, share the active item with a Rust signal, and receive the answers from enabled items in the submission handler."))
     .child(api_row("QuestionnaireProgress / QuestionnaireError", "Render the current step and total, or report a validation error on a specific item."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/questionnaire"))
 }
 
 fn radio_group_page() -> View {
@@ -3061,7 +3072,6 @@ fn radio_group_page() -> View {
     component_article(
         DocsPage::RadioGroup,
         "Choose one option from a set with a visible selection and keyboard navigation.",
-        "https://ui.shadcn.com/docs/components/base/radio-group",
     )
     .child(demo!(demo, "demo", "Radio Group demo"))
     .child(install::section(DocsPage::RadioGroup))
@@ -3087,6 +3097,7 @@ fn radio_group_page() -> View {
     .child(api_row("RadioGroup", "Set a default value or bind a Rust signal. Use on_change to receive user selections, and invalid to expose an invalid group."))
     .child(api_row("RadioGroupItem", "Give each item a unique value and a label. Add a description, disable an option, or use card for a full-width choice."))
     .child(api_row("Keyboard", "Tab enters at the selected item or first enabled item. Arrow keys wrap and skip disabled options, and Space selects the focused one."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/radio-group"))
 }
 
 fn resizable_page() -> View {
@@ -3108,7 +3119,6 @@ fn resizable_page() -> View {
     component_article(
         DocsPage::Resizable,
         "Divide a layout into panels that resize with a pointer, touch, or the keyboard.",
-        "https://ui.shadcn.com/docs/components/base/resizable",
     )
     .child(demo!(demo, "demo", "Resizable demo"))
     .child(install::section(DocsPage::Resizable))
@@ -3127,6 +3137,7 @@ fn resizable_page() -> View {
     .child(api_row("ResizablePanelGroup", "Set an orientation or nest groups on different axes. Bind layout to share percentages with the host, and use on_resize for completed changes."))
     .child(api_row("ResizablePanel", "Set a default size and optional minimum and maximum percentages. Percentages exclude the space occupied by dividers."))
     .child(api_row("ResizableHandle", "Set a label, show a grip or disable resizing. Focus a divider and press an arrow key to resize by one percentage point. Home and End move to the limits."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/resizable"))
 }
 
 fn scroll_area_page() -> View {
@@ -3148,7 +3159,6 @@ fn scroll_area_page() -> View {
     component_article(
         DocsPage::ScrollArea,
         "Scroll clipped content within a fixed viewport with a draggable indicator.",
-        "https://ui.shadcn.com/docs/components/base/scroll-area",
     )
     .child(demo!(demo, "demo", "Scroll Area demo"))
     .child(install::section(DocsPage::ScrollArea))
@@ -3165,6 +3175,7 @@ fn scroll_area_page() -> View {
     .child(api_row("ScrollArea", "Name and size a viewport. Give it an optional reference for programmatic scrolling."))
     .child(api_row("ScrollBar", "Choose the viewport's scrolling axis and when to show the draggable indicator. Each viewport scrolls on one axis."))
     .child(api_row("Keyboard", "Focus the viewport. Use arrow keys along the scrolling axis, Page Up and Page Down for larger steps, or Home and End for the boundaries."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/scroll-area"))
 }
 
 fn select_page() -> View {
@@ -3186,7 +3197,6 @@ fn select_page() -> View {
     component_article(
         DocsPage::Select,
         "Choose a value from a styled list of options.",
-        "https://ui.shadcn.com/docs/components/base/select",
     )
     .child(demo!(demo, "demo", "Select demo"))
     .child(install::section(DocsPage::Select))
@@ -3216,6 +3226,7 @@ fn select_page() -> View {
     .child(api_row("SelectTrigger / SelectValue", "Set the trigger size and the placeholder shown before a choice is made."))
     .child(api_row("SelectContent / SelectGroup / SelectItem", "Add labeled groups and options. Set the maximum list height or choose whether a selected item overlaps the desktop trigger."))
     .child(muted("On touch devices, Native Shell displays the list in a bottom sheet. Longer lists use the Native Shell scrollbar and keyboard navigation."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/select"))
 }
 
 fn separator_page() -> View {
@@ -3237,7 +3248,6 @@ fn separator_page() -> View {
     component_article(
         DocsPage::Separator,
         "Visually divide sections, controls, or rows.",
-        "https://ui.shadcn.com/docs/components/base/separator",
     )
     .child(demo!(demo, "demo", "Separator demo"))
     .child(install::section(DocsPage::Separator))
@@ -3256,6 +3266,7 @@ Separator::new().orientation(SeparatorOrientation::Vertical)"#))
     .child(heading("API Reference"))
     .child(api_row("Separator", "Horizontal lines fill their container width. Vertical lines stretch to the height of their row."))
     .child(api_row("Accessibility", "A line is decorative by default. Use label to expose a named break as static text in Native Shell."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/separator"))
 }
 
 fn sheet_page() -> View {
@@ -3277,7 +3288,6 @@ fn sheet_page() -> View {
     component_article(
         DocsPage::Sheet,
         "Open a modal panel along an edge to show content related to the current screen.",
-        "https://ui.shadcn.com/docs/components/base/sheet",
     )
     .child(demo!(demo, "demo", "Sheet demo"))
     .child(install::section(DocsPage::Sheet))
@@ -3302,6 +3312,7 @@ view()
     .child(api_row("Sheet / SheetTrigger / SheetClose", "Use a Rust signal for open state and open or close the same panel from separate controls."))
     .child(api_row("SheetContent", "Choose a physical edge, set text direction, and pass None to close_button to hide the corner control."))
     .child(api_row("SheetHeader / SheetTitle / SheetDescription / SheetFooter", "Name and describe the modal, with footer actions visible while the body scrolls."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/sheet"))
 }
 
 fn sidebar_page() -> View {
@@ -3323,7 +3334,6 @@ fn sidebar_page() -> View {
     component_article(
         DocsPage::Sidebar,
         "Build a navigation sidebar that adapts to the available screen width.",
-        "https://ui.shadcn.com/docs/components/base/sidebar",
     )
     .child(demo!(demo, "demo", "Sidebar demo"))
     .child(install::section(DocsPage::Sidebar))
@@ -3348,6 +3358,7 @@ fn sidebar_page() -> View {
     .child(api_row("Sidebar / SidebarInset", "Choose a left or right edge, Sidebar/Floating/Inset appearance, and Offcanvas/Icon/None collapse mode. Resizable viewports switch to a modal below 768 points."))
     .child(api_row("SidebarTrigger / sidebar_rail", "Use the focusable trigger in main content and a pointer-operated rail along the desktop edge."))
     .child(api_row("SidebarMenuButton / SidebarParts", "Compose compact or expanded menu buttons with icons, detail text, active state, and links. Place secondary content in expanded_only."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/sidebar"))
 }
 
 fn skeleton_page() -> View {
@@ -3369,7 +3380,6 @@ fn skeleton_page() -> View {
     component_article(
         DocsPage::Skeleton,
         "Reserve space for content while it loads.",
-        "https://ui.shadcn.com/docs/components/base/skeleton",
     )
     .child(demo!(demo, "demo", "Skeleton demo"))
     .child(install::section(DocsPage::Skeleton))
@@ -3394,6 +3404,7 @@ fn skeleton_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Skeleton", "Set the size and shape on the surface. Pass animated(false) to disable the pulse. Reduced-motion settings also disable it."))
     .child(api_row("Accessibility", "The shape is decorative. Set the loading region's busy state while waiting for data, then clear it when the content is ready."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/skeleton"))
 }
 
 fn slider_page() -> View {
@@ -3415,7 +3426,6 @@ fn slider_page() -> View {
     component_article(
         DocsPage::Slider,
         "Select one or more values along a track.",
-        "https://ui.shadcn.com/docs/components/base/slider",
     )
     .child(demo!(demo, "demo", "Slider demo"))
     .child(install::section(DocsPage::Slider))
@@ -3439,6 +3449,7 @@ Slider::new([25.0, 50.0]).step(5.0).labels(["Minimum", "Maximum"])"#))
     .child(api_row("Slider", "Provide one value per thumb in a fixed-size array. Choose bounds, step, accessible labels, orientation, and disabled state. Dragging a thumb can push adjacent thumbs."))
     .child(api_row("Value and commit", "Bind a caller-owned signal with value. Listen for updates using on_value_change and for completed changes using on_value_commit."))
     .child(api_row("Keyboard", "Arrow keys move one step. Use Page Up, Page Down, or Shift with an arrow for the larger increment. Home and End move to the available endpoints."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/slider"))
 }
 
 fn spinner_page() -> View {
@@ -3460,7 +3471,6 @@ fn spinner_page() -> View {
     component_article(
         DocsPage::Spinner,
         "Indicate that a task is still running.",
-        "https://ui.shadcn.com/docs/components/base/spinner",
     )
     .child(demo!(demo, "demo", "Spinner demo"))
     .child(install::section(DocsPage::Spinner))
@@ -3485,6 +3495,7 @@ Spinner::new().size(24.0).label("Loading messages")"#))
     .child(heading("API Reference"))
     .child(api_row("Spinner", "Choose a size, an inherited or custom color, and an optional replacement icon. Rotation follows the reduced-motion setting."))
     .child(api_row("Accessibility", "A named spinner exposes an indeterminate progress indicator. Use decorative inside a control or message with its own loading description."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/spinner"))
 }
 
 fn switch_page() -> View {
@@ -3506,7 +3517,6 @@ fn switch_page() -> View {
     component_article(
         DocsPage::Switch,
         "Turn a setting on or off.",
-        "https://ui.shadcn.com/docs/components/base/switch",
     )
     .child(example_with_rsx(
         "Switch composition",
@@ -3535,6 +3545,7 @@ fn switch_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Switch", "Set the accessible name and optional description, initial or controlled value, size, disabled state, and validation state."))
     .child(api_row("Control reference", "Use control_ref to connect a visible label to the switch and apply label activation to the shared value."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/switch"))
 }
 
 fn table_page() -> View {
@@ -3556,7 +3567,6 @@ fn table_page() -> View {
     component_article(
         DocsPage::Table,
         "Display structured data in aligned rows and columns.",
-        "https://ui.shadcn.com/docs/components/base/table",
     )
     .child(demo!(demo, "demo", "Table demo"))
     .child(install::section(DocsPage::Table))
@@ -3582,6 +3592,7 @@ fn table_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("Table / TableColumn", "Set fixed and minimum widths. When the viewport is wider, flexible columns share the extra space. When it is narrower, the table scrolls horizontally."))
     .child(api_row("TableRow / TableHead / TableCell", "Use native table semantics, logical alignment, and optional selection styles. Cells can hold text or interactive elements."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/table"))
 }
 
 fn tabs_page() -> View {
@@ -3599,7 +3610,6 @@ fn tabs_page() -> View {
     component_article(
         DocsPage::Tabs,
         "Switch between related sections of content.",
-        "https://ui.shadcn.com/docs/components/base/tabs",
     )
     .child(demo!(demo, "demo", "Tabs demo"))
     .child(install::section(DocsPage::Tabs))
@@ -3626,6 +3636,7 @@ fn tabs_page() -> View {
     .child(api_row("Tabs", "Set the initial or bound value. Read changes with on_change. Use vertical orientation for a stacked list."))
     .child(api_row("TabsList / TabsTrigger", "Arrow keys, Home, and End move focus. Enter or Space selects the focused tab. Enable activate_on_focus to select as arrow keys move focus."))
     .child(api_row("TabsContent", "The active panel is exposed as a named, focusable Native Shell region."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/tabs"))
 }
 
 fn textarea_page() -> View {
@@ -3646,7 +3657,6 @@ fn textarea_page() -> View {
     component_article(
         DocsPage::Textarea,
         "Collect and edit multiline text.",
-        "https://ui.shadcn.com/docs/components/base/textarea",
     )
     .child(demo!(demo, textarea_demo_rsx, textarea_demo, "Textarea demo"))
     .child(install::section(DocsPage::Textarea))
@@ -3665,6 +3675,7 @@ fn textarea_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("textarea()", "Use Native Shell's Input methods to set a placeholder, initial or bound text, and change events. Enter inserts a new line and the textarea grows with its content."))
     .child(api_row("invalid_textarea(invalid)", "Bind a validation condition to both the focus ring and the accessible invalid state. Use FieldDescription to associate instructions or error text."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/textarea"))
 }
 
 fn toast_page() -> View {
@@ -3688,7 +3699,6 @@ fn toast_page() -> View {
     component_article(
         DocsPage::Toast,
         "Show a temporary notification without interrupting the page.",
-        "https://ui.shadcn.com/docs/components/base/toast",
     )
     .child(demo!(demo, "demo", "Toast demo"))
     .child(install::section(DocsPage::Toast))
@@ -3711,6 +3721,7 @@ view()
     .child(api_row("Toast", "Set a title, description, type, timeout, or action. Use timeout(None) for a notification that stays open until closed."))
     .child(api_row("Toaster", "Show or close a toast by its ID. Use promise to update a pending toast from a Rust future."))
     .child(toaster.viewport())
+    .child(reference("https://ui.shadcn.com/docs/components/base/toast"))
 }
 
 fn toggle_page() -> View {
@@ -3733,7 +3744,6 @@ fn toggle_page() -> View {
     component_article(
         DocsPage::Toggle,
         "Turn a setting or formatting option on and off.",
-        "https://ui.shadcn.com/docs/components/base/toggle",
     )
     .child(demo!(demo, "demo", "Toggle demo"))
     .child(install::section(DocsPage::Toggle))
@@ -3756,6 +3766,7 @@ fn toggle_page() -> View {
     .child(api_row("Toggle", "Use default_pressed for local state, or bind pressed and apply changes in on_change. Enter and Space toggle the focused button."))
     .child(api_row("ToggleVariant / ToggleSize", "Choose a transparent or outlined surface and a small, default, or large size."))
     .child(api_row("icon", "Render a decorative icon with access to the current pressed state."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/toggle"))
 }
 
 fn toggle_group_page() -> View {
@@ -3778,7 +3789,6 @@ fn toggle_group_page() -> View {
     component_article(
         DocsPage::ToggleGroup,
         "Group related toggle buttons with single or multiple selection.",
-        "https://ui.shadcn.com/docs/components/base/toggle-group",
     )
     .child(demo!(demo, "demo", "Toggle Group demo"))
     .child(install::section(DocsPage::ToggleGroup))
@@ -3810,6 +3820,7 @@ fn toggle_group_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("ToggleGroup", "Set the default or bound values, optional multiple selection, size, spacing, and orientation. Arrow keys move focus along the group and Enter or Space changes selection."))
     .child(api_row("ToggleGroupItem", "Set a stable value and label. Optionally disable the item or replace its text with custom content."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/toggle-group"))
 }
 
 fn tooltip_page() -> View {
@@ -3832,7 +3843,6 @@ fn tooltip_page() -> View {
     component_article(
         DocsPage::Tooltip,
         "Describe a control when the pointer rests on it or the keyboard focuses it.",
-        "https://ui.shadcn.com/docs/components/base/tooltip",
     )
     .child(demo!(demo, "Tooltip demo"))
     .child(install::section(DocsPage::Tooltip))
@@ -3852,6 +3862,7 @@ fn tooltip_page() -> View {
     .child(heading("API Reference"))
     .child(api_row("TooltipContent", "Set the side, alignment, offset, or pointer delay. Use render for custom content."))
     .child(api_row("attach", "Attach the tooltip to a control or a focusable wrapper around a disabled control. Escape dismisses it. Touch alone follows Native Shell’s hint behavior."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/tooltip"))
 }
 
 fn trace_page() -> View {
@@ -3877,7 +3888,6 @@ fn trace_page() -> View {
     component_article(
         DocsPage::Trace,
         "Show what happened in a process, with expandable output and related resources.",
-        "https://ui.shadcn.com/docs/components/base/trace",
     )
     .child(demo!(demo, "demo", "Trace demo", "examples/trace_examples/replay.rs"))
     .child(install::section(DocsPage::Trace))
@@ -3922,6 +3932,7 @@ fn trace_page() -> View {
     .child(api_row("TraceLine", "Compose a title, icon, indicator, and description. Running titles respect reduced motion."))
     .child(api_row("TraceCollapsible", "Set a default or bound open state and compose a trigger and detail content."))
     .child(muted("The Rust chat, reasoning and tool previews play prerecorded examples. The TSX versions use the shadcn docs chat fixture helper."))
+    .child(reference("https://ui.shadcn.com/docs/components/base/trace"))
 }
 
 fn typography_page() -> View {
@@ -3944,7 +3955,6 @@ fn typography_page() -> View {
     component_article(
         DocsPage::Typography,
         "Set the hierarchy and rhythm of headings, paragraphs, and other article content.",
-        "https://ui.shadcn.com/docs/components/base/typography",
     )
     .child(demo!(demo, "demo", "Typography demo"))
     .child(install::section(DocsPage::Typography))
@@ -3976,6 +3986,9 @@ fn typography_page() -> View {
     .child(demo!(muted, "muted", "Muted"))
     .child(heading("RTL"))
     .child(demo!(rtl, "rtl", "RTL"))
+    .child(reference(
+        "https://ui.shadcn.com/docs/components/base/typography",
+    ))
 }
 
 fn desktop_navigation() -> bool {
@@ -4439,10 +4452,7 @@ fn drawer_page(sections: DrawerSections, non_modal: Drawer) -> View {
                         .text_size(px(42.0))
                         .font_weight(FontWeight::BOLD),
                 )
-                .child(muted("A swipeable panel that opens from an edge of the screen."))
-                .child(view().flex_row().gap_2()
-                    .child(button("Base UI reference", Variant::Outline, || { let _ = open_url(REFERENCE); }))
-                    .child(button("Source", Variant::Ghost, || { let _ = open_url(SOURCE); }))),
+                .child(muted("A swipeable panel that opens from an edge of the screen.")),
         )
         .child(example_with_rsx("Delivery time", delivery, drawer_rust::CODE, Some(tsx_examples::drawer::EXAMPLE), Some(drawer_rsx::CODE)))
         .child(
@@ -4502,7 +4512,11 @@ fn drawer_page(sections: DrawerSections, non_modal: Drawer) -> View {
             .child(api_row("disable_outside_dismissal", "Keeps the drawer open on outside presses."))
             .child(api_row("height / width / inset", "Panel dimensions and distance from the viewport edges, in points."))
             .child(api_row("snap_points / snap_index", "Vertical detents and the active detent signal."))
-            .child(api_row("centered", "Displays a centered dialog for the responsive example.")));
+            .child(api_row("centered", "Displays a centered dialog for the responsive example.")))
+        .child(section("Reference", 13, locations)
+            .child(view().flex_row().gap_4()
+                .child(reference_link("Base UI reference", REFERENCE))
+                .child(reference_link("Source", SOURCE))));
 
     view()
         .flex_1()
@@ -4961,7 +4975,11 @@ mod language_coverage {
             let tree = app.screen().accessibility(None).unwrap().unwrap();
             let mut nodes = vec![&tree];
             let mut cards = Vec::new();
+            let mut references = 0;
             while let Some(node) = nodes.pop() {
+                if node.role == Some(AccessibilityRole::Link) && node.name == "Base UI reference" {
+                    references += 1;
+                }
                 if node.role == Some(AccessibilityRole::Tablist) && node.name.ends_with(" views") {
                     let tabs: Vec<_> = node.children.iter().map(|tab| tab.name.as_str()).collect();
                     assert_eq!(
@@ -4970,10 +4988,12 @@ mod language_coverage {
                         "{route} {}",
                         node.name
                     );
+                    assert_eq!(references, 0, "{route} has a reference before a demo");
                     cards.push(node);
                 }
                 nodes.extend(node.children.iter().rev());
             }
+            assert_eq!(references, 1, "{route}");
             let tabs = cards
                 .first()
                 .unwrap_or_else(|| panic!("{route} has no example tabs"));
