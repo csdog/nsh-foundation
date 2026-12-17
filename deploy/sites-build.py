@@ -1,6 +1,7 @@
 """Package an existing NSH Web release for ChatGPT Sites without changing the Caddy build."""
 from pathlib import Path
 import json
+import re
 import shutil
 
 root = Path(__file__).resolve().parents[1]
@@ -26,3 +27,12 @@ for path in modules:
     for suffix, encoding in [("", "identity"), (".br", "br"), (".gz", "gzip")]:
         path.with_name(path.name + suffix).rename(path.with_name(f"{path.name}.{encoding}.bin"))
 print(f"Packaged {len(modules)} Wasm modules for Sites")
+
+# Sites resolves existing files before invoking the Worker. Keep the original
+# extensions under an internal prefix so ASSETS still supplies MIME and ETag.
+fingerprint = re.compile(r"\.[a-f0-9]{10}\.(?:m?js|css|woff2?|ttf|otf)$")
+for path in list(client.rglob("*")):
+    if fingerprint.search(path.name) and path.is_file():
+        target = client / "_versioned" / path.relative_to(client)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        path.rename(target)
