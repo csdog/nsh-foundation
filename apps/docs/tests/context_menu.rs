@@ -480,3 +480,37 @@ fn only_actions_scroll() {
     assert!(bounds(&mut app, "first-row").origin.y < row.origin.y);
     assert_eq!(bounds(&mut app, "long-preview"), before);
 }
+
+#[component]
+fn ChildPreview() -> impl IntoElement {
+    use components::context_menu::ContextMenuPreview;
+    ContextMenu::new(view().test_id("child-trigger").child(text("Notes")))
+        .child(ContextMenuItem::new("Keep").close_on_select(false))
+        .children([
+            ContextMenuItem::new("Disabled").disabled(true),
+            ContextMenuItem::new("Close"),
+        ])
+        .preview(
+            ContextMenuPreview::new()
+                .test_id("child-preview")
+                .child(|| text("Preview")),
+        )
+}
+
+#[test]
+fn preview_children_respect_selection_and_keyboard_navigation() {
+    let mut app = start(Root::of::<ChildPreview>(), 900.);
+    app.right_click("id:child-trigger").unwrap();
+    app.wait_for("role:menuitem[Keep]").unwrap();
+    app.press("role:menuitem[Keep]").unwrap();
+    app.wait_for("id:child-preview").unwrap();
+    app.press_key("down").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_gone("id:child-preview", Duration::from_secs(2))
+        .unwrap();
+    app.right_click("id:child-trigger").unwrap();
+    app.wait_for("role:menuitem[Close]").unwrap();
+    app.press("role:menuitem[Close]").unwrap();
+    app.wait_for_gone("id:child-preview", Duration::from_secs(2))
+        .unwrap();
+}

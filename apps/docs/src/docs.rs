@@ -504,6 +504,10 @@ fn lazy_route(page: Signal<Option<DocsPage>>, standalone: bool) -> impl IntoElem
         }
         let attempt = retry.get();
         let content = screen(current)?;
+        let route_key = match current {
+            DocsPage::ChartPreview(fixture) => fixture.route_key(),
+            _ => current.path().to_owned(),
+        };
         let ready = signal(false);
         let stalled = signal(false);
         provide_context(RouteReady(ready));
@@ -518,7 +522,7 @@ fn lazy_route(page: Signal<Option<DocsPage>>, standalone: bool) -> impl IntoElem
         // Reusing the waiting component would not request its module again.
         Some(
             view()
-                .key(format!("{}-{attempt}", current.path()))
+                .key(format!("{route_key}-{attempt}"))
                 .flex_1()
                 .min_h(px(0.))
                 .child(content)

@@ -276,6 +276,7 @@ async def check_collections(browser, origin, profile):
         ("/charts/bar", "charts-page", ["WebBlocks", "WebCharts"]),
         ("/charts/bar?preview=1", "chart-standalone-preview", ["WebBlocks", "WebCharts"]),
         ("/charts/bar?preview=2", "chart-standalone-preview", ["WebBlocks", "WebCharts"]),
+        ("/charts/bar?preview=2&width=300", "chart-standalone-preview", ["WebBlocks", "WebCharts"]),
         ("/blocks/signup", "blocks-gallery", ["WebBlocks", "WebCharts"]),
     ]:
         await page.evaluate("""path => {
@@ -286,6 +287,8 @@ async def check_collections(browser, origin, profile):
         if target == "chart-standalone-preview":
             name = "Daily page views" if route.endswith("=1") else "Bar Chart"
             await expect(page.get_by_test_id(target).get_by_role("img", name=name, exact=True)).to_be_attached()
+            if route.endswith("&width=300"):
+                await expect(page.get_by_test_id(target)).to_have_css("width", "300px")
         assert parts() == expected and not errors, (route, parts(), errors)
         modules = [path for path in requests if path.endswith(".wasm")]
         assert len(modules) == len(set(modules)), modules

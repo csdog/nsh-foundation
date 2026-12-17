@@ -33,6 +33,21 @@ enum Entry {
     Custom(Box<AnyElement>),
 }
 
+impl Entry {
+    // Preserve typed menu items until the preview can attach its own
+    // dismissal and keyboard handling, even if preview() comes last.
+    fn child<T: IntoElement + 'static>(child: T) -> Self {
+        let mut child = Some(child);
+        if let Some(item) = (&mut child as &mut dyn std::any::Any)
+            .downcast_mut::<Option<ContextMenuItem>>()
+            .and_then(Option::take)
+        {
+            return Self::Action(item);
+        }
+        Self::Custom(Box::new(child.expect("unconverted child").into_element()))
+    }
+}
+
 impl IntoElement for Entry {
     fn into_element(self) -> AnyElement {
         match self {
@@ -90,18 +105,16 @@ impl ContextMenu {
         self
     }
 
-    pub fn child(mut self, child: impl IntoElement) -> Self {
-        self.children
-            .push(Entry::Custom(Box::new(child.into_element())));
+    pub fn child(mut self, child: impl IntoElement + 'static) -> Self {
+        self.children.push(Entry::child(child));
         self
     }
 
-    pub fn children(mut self, children: impl IntoIterator<Item = impl IntoElement>) -> Self {
-        self.children.extend(
-            children
-                .into_iter()
-                .map(|row| Entry::Custom(Box::new(row.into_element()))),
-        );
+    pub fn children(
+        mut self,
+        children: impl IntoIterator<Item = impl IntoElement + 'static>,
+    ) -> Self {
+        self.children.extend(children.into_iter().map(Entry::child));
         self
     }
 }

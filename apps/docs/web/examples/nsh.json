@@ -4,5 +4,10 @@
   "rust": "../..",
   "entry": "App.tsx",
   "web": { "base": "/examples/", "host": "./host.js" },
-  "capabilities": { "host": ["exampleId"], "clipboard": true, "picker": true }
+  "capabilities": {
+    "host": ["exampleId"],
+    "openUrl": { "schemes": ["https", "http"] },
+    "clipboard": true,
+    "picker": true
+  }
 }
