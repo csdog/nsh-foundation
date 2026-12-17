@@ -118,8 +118,11 @@ def serve(site):
             worker.join()
 
 
-async def wait_for_button_translation(page, node, offset):
-    await page.wait_for_function("""({ node, offset }) => {
+async def wait_for_button_translation(node, offset):
+    frame = await node.owner_frame()
+    if frame is None:
+        raise AssertionError("Button frame detached")
+    await frame.wait_for_function("""({ node, offset }) => {
         const transform = getComputedStyle(node).transform;
         const translated = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
         return Math.abs(translated - offset) <= 0.125;
@@ -138,7 +141,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
     if bounds is None:
         raise AssertionError("The Button must be visible")
     node = await button.element_handle()
-    await wait_for_button_translation(page, node, 0)
+    await wait_for_button_translation(node, 0)
     x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
     cdp = await page.context.new_cdp_session(page) if touch else None
     if cdp:
@@ -149,7 +152,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
     try:
         offset = 0 if disabled else 1
         await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-        await wait_for_button_translation(page, node, offset)
+        await wait_for_button_translation(node, offset)
         held = await button.bounding_box()
         if held is None or abs(held["y"] - bounds["y"] - offset) > 0.125:
             raise AssertionError(f"A held Button must move by {offset} CSS pixels: {bounds}, {held}")
@@ -169,7 +172,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
             await expect(feedback).not_to_be_visible()
         else:
             await expect(feedback).to_be_visible()
-    await wait_for_button_translation(page, node, 0)
+    await wait_for_button_translation(node, 0)
 
 
 async def check_button_link(page, *, touch):
@@ -431,7 +434,10 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             for language in ("Rust", "TSX"):
                 await card.get_by_role("tab", name=language, exact=True).click()
                 await card.get_by_role("button", name="Run example", exact=True).click()
-                await check_button_press(page, button, feedback, touch=False)
+                runner = page.frame_locator("iframe") if language == "TSX" else card
+                example = runner.get_by_role("button", name="Save", exact=True)
+                saved = example.locator("xpath=..").get_by_text("Saved.", exact=True)
+                await check_button_press(page, example, saved, touch=False)
         await check_button_link(page, touch=touch)
     else:
         await capture()
