@@ -32,17 +32,28 @@ def run(cmd,**opts):
                 candidates.append(hwnd)
             return True
         u.EnumWindows(enum,0)
-        if len(candidates)!=1: raise RuntimeError(str(candidates))
-        grab=window_capture("windows","",window=candidates[0])
+        if not candidates: raise RuntimeError("no NSH windows")
+        from concurrent.futures import ThreadPoolExecutor
         start=time.monotonic()
-        i=0
-        while proc.poll() is None and time.monotonic()-start<18:
-            frame=grab()
-            stamp=round((time.monotonic()-start)*1000)
-            frame.save(out/f"frame-{stamp:06d}.png",compress_level=2)
-            i+=1
-            time.sleep(.008)
-        print("frames",i)
+        def record(hwnd):
+            folder=out/str(hwnd)
+            folder.mkdir(exist_ok=True)
+            grab=window_capture("windows","",window=hwnd)
+            from PIL import ImageChops
+            last=None
+            while proc.poll() is None and time.monotonic()-start<17:
+                try: frame=grab()
+                except Exception as ex:
+                    print("capture ended",hwnd,ex)
+                    break
+                stamp=round((time.monotonic()-start)*1000)
+                if last is None or ImageChops.difference(last,frame).getbbox() or stamp-prev>500:
+                    frame.save(folder/f"frame-{stamp:06d}.png",compress_level=2)
+                    last=frame
+                    prev=stamp
+                time.sleep(.004)
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(record,candidates))
     elif platform=="android":
         adb=["adb","-s",device]
         remote="/sdcard/notes.mp4"
