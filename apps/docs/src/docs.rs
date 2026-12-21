@@ -42,31 +42,16 @@ use components::{
         CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader,
     },
     collapsible::{Collapsible, CollapsibleContent, CollapsibleTrigger},
-    command::{Command, CommandDialog, CommandItem},
+    command::{CommandEntry, CommandItem},
     drawer::Drawer,
     tabs::{Tabs, TabsContent, TabsList, TabsTrigger},
     toast::Toaster,
-    ui::{Variant, button, button_surface, heading, muted},
+    ui::{Variant, button, button_surface, muted},
 };
 
 const SOURCE: &str = "https://github.com/shadcn-ui/ui/blob/f50887ae68d0fdcbfbe86b57be08af94a4c88a68/apps/v4/registry/bases/base/ui/drawer.tsx";
 const REFERENCE: &str = "https://ui.shadcn.com/docs/components/base/drawer";
-const SECTIONS: [&str; 14] = [
-    "Installation",
-    "Usage",
-    "Composition",
-    "Custom Sizes",
-    "Styling",
-    "Examples",
-    "Position",
-    "Swipe Handle",
-    "Nested",
-    "Non Modal",
-    "Snap Points",
-    "Responsive",
-    "API Reference",
-    "Reference",
-];
+const GEIST: &str = "Foundation Preview 11";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum DocsPage {
@@ -334,13 +319,7 @@ macro_rules! web_screens {
             #[component]
             pub fn $component() -> impl IntoElement {
                 route_mounted();
-                let viewport = element_ref();
-                provide_context(ArticleViewport(viewport));
-                // The by-name placeholder is a View. Its tag must stay stable
-                // when the part is linked after the first mount.
-                view().flex_1().min_h(px(0.)).child(
-                    scroll().element_ref(&viewport).flex_1().min_w(px(0.0)).test_id($scroll).child($article())
-                )
+                article_scroll($scroll, $article)
             }
         )*
 
@@ -617,11 +596,13 @@ fn docs_layout(
     toggle_theme: impl Fn() + Copy + 'static,
     sidebar_offset: Stored<Point<Points>>,
 ) -> View {
-    let sections = DrawerSections {
+    let sections = ArticleSections {
         scroll_ref: element_ref(),
-        locations: stored([0.0; SECTIONS.len()]),
+        entries: stored(Vec::new()),
+        names: signal(Vec::new()),
         selected: signal(None),
     };
+    provide_context(sections);
     let non_modal = Drawer::new(signal(false));
     let search_open = signal(false);
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
@@ -645,7 +626,7 @@ fn docs_layout(
         .flex_1()
         .min_h(px(0.0))
         .min_w(px(0.0))
-        .child(when(is_drawer, move || drawer_page(sections, non_modal)))
+        .child(when(is_drawer, move || drawer_page(non_modal)))
         .child(when(
             move || page.get() == Some(DocsPage::Installation),
             create::installation,
@@ -657,8 +638,8 @@ fn docs_layout(
         .text_color(|| theme().foreground)
         .child(dynamic(move || {
             let current = page.get().unwrap_or(DocsPage::Drawer);
-            if current == DocsPage::Drawer {
-                drawer_header(navigate, toggle_theme, sections, search_open)
+            if current == DocsPage::Drawer || COMPONENTS.iter().any(|route| route.0 == current) {
+                article_header(current, navigate, toggle_theme, sections, search_open)
             } else {
                 docs_header(
                     current,
@@ -694,71 +675,169 @@ struct SearchOpen(Signal<bool>);
 pub fn WebSearch() -> impl IntoElement {
     let SearchOpen(open) = use_context::<SearchOpen>().expect("search state");
     let navigation = use_context::<Navigation>().expect("gallery navigation");
-    CommandDialog::new(open, move || {
-        component_search(move |target| navigation.navigate(target))
-    })
+    component_search(open, move |target| navigation.navigate(target))
 }
 
 pub(crate) fn search_dialog(
     open: Signal<bool>,
     navigate: impl Fn(DocsPage) + Copy + 'static,
 ) -> AnyElement {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        CommandDialog::new(open, move || component_search(navigate))
-            .shortcut("mod+k")
-            .into_element()
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = navigate;
-        effect(move || {
-            if !open.get() {
-                on_key("mod+k", move |_| open.set(true));
-            }
-        });
-        when(open, move || {
-            on_key("mod+k", move |_| open.set(false));
+    effect(move || {
+        if !open.get() {
+            on_key("mod+k", move |_| open.set(true));
+        }
+    });
+    when(open, move || {
+        on_key("mod+k", move |_| open.set(false));
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = navigate;
             provide_context(SearchOpen(open));
             ComponentElement::<WebSearch>::by_name(())
-        })
-        .into_element()
-    }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        component_search(open, navigate)
+    })
+    .into_element()
 }
 
-fn component_search(navigate: impl Fn(DocsPage) + 'static) -> Command {
-    let items = COMPONENTS
-        .iter()
-        .map(|&(_, label, path, _)| CommandItem::new(path, label))
-        .chain(std::iter::once(CommandItem::new(
-            DocsPage::Drawer.path(),
-            DocsPage::Drawer.label(),
-        )));
-    Command::new("Search components", items)
-        .placeholder("Search components…")
-        .empty("No components found.")
-        .on_select(move |path| {
-            if let Some(page) = DocsPage::from_path(path) {
+fn component_search(open: Signal<bool>, navigate: impl Fn(DocsPage) + 'static) -> impl IntoElement {
+    use crate::examples::toggle_examples::icon;
+    let pages = [
+        ("Installation", DocsPage::Installation),
+        ("Blocks", DocsPage::Blocks(BlocksCategory::Featured)),
+        ("Charts", DocsPage::Charts(charts::Category::Area)),
+        ("Typeset", DocsPage::Typeset),
+        ("Create", DocsPage::Create),
+    ];
+    let items = pages
+        .into_iter()
+        .map(|(label, page)| CommandItem::new(page.path(), label).group("Pages"))
+        .chain(
+            component_pages()
+                .map(|page| CommandItem::new(page.path(), page.label()).group("Components")),
+        )
+        .collect::<Vec<_>>();
+    let list = nsh_base::command()
+        .items(items)
+        .accessibility_label("Search components")
+        .search_accessibility_label("Search components")
+        .auto_focus(true)
+        .placeholder("Search documentation...")
+        .search_bar_class(
+            "h-9 flex-row items-center gap-2 px-3 rounded-lg bg-muted border border-border",
+        )
+        .search_class(
+            "h-9 min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground",
+        )
+        .search_prefix(icon(SEARCH_ICON, false).text_color(|| theme().muted_foreground))
+        .list_class(|| {
+            if window().height.0 < 540. {
+                Some(SharedString::from("max-h-40 pt-1"))
+            } else {
+                Some(SharedString::from("h-80 max-h-80 pt-1"))
+            }
+        })
+        .group_class("px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground")
+        .item_class(
+            "min-h-9 px-3 rounded-md focus:bg-muted border border-transparent focus:border-border",
+        )
+        .empty(muted("No results found.").py_6().text_center())
+        .render_item(|item: &CommandEntry| {
+            let path = if item.group.as_deref() == Some("Components") {
+                "M8 1l6 3.5v7L8 15l-6-3.5v-7ZM2 4.5l6 3.5 6-3.5M8 8v7"
+            } else {
+                "M3 8h10M9 4l4 4-4 4"
+            };
+            view()
+                .flex_row()
+                .min_h(px(34.))
+                .items_center()
+                .gap_2()
+                .child(icon(path, false).text_color(|| theme().muted_foreground))
+                .child(text(item.label.clone()).font_family(GEIST).text_sm())
+        })
+        .on_select(move |path: &SharedString| {
+            if let Some(page) = DocsPage::from_path(path.as_str()) {
+                open.set(false);
                 navigate(page);
             }
         })
+        .on_cancel(move || open.set(false));
+    let footer = view()
+        .h(px(40.))
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .px_3()
+        .border_t(px(1.))
+        .border_color(|| theme().border)
+        .bg(|| theme().muted)
+        .child(shortcut_key("↵"))
+        .child(
+            muted("Go to Page")
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM),
+        );
+    nsh_base::dialog()
+        .label("Command Palette")
+        .accessibility_description("Search documentation")
+        .animation(ModalAnimation::Fade)
+        .close_on_escape(false)
+        .close_on_swipe(false)
+        .on_cancel(move || open.set(false))
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .on_press(move || open.set(false)),
+        )
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .items_center()
+                .pt(|| px((window().height.0 * 0.145).min((window().height.0 - 432.).max(12.))))
+                .pointer_events(PointerEvents::BoxNone)
+                .child(
+                    view()
+                        .test_id("command-dialog-panel")
+                        .w(|| px((window().width.0 - 32.).clamp(0., 520.)))
+                        .font_family(GEIST)
+                        .text_color(|| theme().popover_foreground)
+                        .bg(|| theme().popover)
+                        .rounded(px(14.))
+                        .overflow_hidden()
+                        .border(px(4.))
+                        .border_color(|| theme().border)
+                        .shadow_lg()
+                        .child(view().p_2().child(list))
+                        .child(footer),
+                ),
+        )
 }
 
 fn component_article(page: DocsPage, description: &'static str) -> View {
     view()
         .w_full()
-        .max_w(px(820.0))
+        .max_w(px(720.0))
         .self_center()
-        .p_5()
+        .px(|| px(if window().width.0 < 760.0 { 24.0 } else { 40.0 }))
+        .pt(|| px(if desktop_navigation() { 48.0 } else { 24.0 }))
+        .pb_16()
         .gap_6()
-        .child(muted(format!("Components / {}", page.label())))
         .child(
-            text(page.label())
-                .role(AccessibilityRole::Header)
-                .text_size(px(42.0))
-                .font_weight(FontWeight::BOLD),
+            view()
+                .gap_2()
+                .font_family(GEIST)
+                .child(
+                    text(page.label())
+                        .role(AccessibilityRole::Header)
+                        .text_size(px(30.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(muted(description).text_base().max_w(px(380.))),
         )
-        .child(muted(description))
 }
 
 fn reference_link(label: &'static str, url: &'static str) -> View {
@@ -769,10 +848,10 @@ fn reference_link(label: &'static str, url: &'static str) -> View {
 }
 
 fn reference(url: &'static str) -> View {
-    view()
+    section_anchor("Reference")
         .items_start()
         .gap_3()
-        .child(heading("Reference"))
+        .child(section_title("Reference"))
         .child(reference_link("Base UI reference", url))
 }
 
@@ -3011,9 +3090,9 @@ fn questionnaire_page() -> View {
             )
         };
         ($function:ident, $file:literal, $name:literal, section) => {
-            view()
+            section_anchor($name)
                 .gap_3()
-                .child(heading($name))
+                .child(section_title($name))
                 .child(demo!($function, $file, $name))
         };
     }
@@ -3996,14 +4075,19 @@ fn desktop_navigation() -> bool {
 }
 
 fn labeled_mobile_header(page: DocsPage) -> bool {
-    matches!(page, DocsPage::Charts(_) | DocsPage::Typeset)
-        && window().width.0 >= 390.0
-        && !desktop_navigation()
+    page != DocsPage::Create && window().width.0 >= 390.0 && !desktop_navigation()
 }
 
-const DOCS_HEADER_HEIGHT: f32 = 58.0;
+fn header_height() -> f32 {
+    if desktop_navigation() { 64. } else { 58. }
+}
+
+// At 1440px shadcn leaves equal 288px rails around a 640px article.
+fn rail_width() -> Points {
+    px(((window().width.0 - 864.) / 2.).clamp(212., 288.))
+}
+
 const WIDE_DOCS_WIDTH: f32 = 1220.0;
-const THEME_ICON: &str = "M8 1.5v1.25M8 13.25v1.25M1.5 8h1.25M13.25 8h1.25M3.4 3.4l.9.9m7.4 7.4.9.9m0-9.2-.9.9m-7.4 7.4-.9.9M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z";
 const SEARCH_ICON: &str = "M11 11l3 3M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z";
 const PLUS_ICON: &str = "M8 3v10M3 8h10";
 pub(crate) const GITHUB_ICON: &str = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
@@ -4013,6 +4097,34 @@ fn header_icon(label: &'static str, icon: impl IntoElement) -> Button {
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Icon)
         .icon_start(icon)
+}
+
+fn nav_item(label: &'static str, action: impl Fn() + 'static) -> View {
+    button(label, Variant::Ghost, action)
+        .h(px(32.))
+        .px(px(10.))
+        .rounded(px(16.))
+        .hover(|style| style.bg(|| theme().muted))
+}
+
+fn shortcut_key(key: &'static str) -> View {
+    view()
+        .h(px(20.))
+        .min_w(px(20.))
+        .px_1()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .bg(|| theme().background)
+        .border(px(1.))
+        .border_color(|| theme().border)
+        .child(
+            text(key)
+                .font_family(GEIST)
+                .text_size(px(11.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(|| theme().muted_foreground),
+        )
 }
 
 fn docs_header(
@@ -4029,13 +4141,15 @@ fn docs_header(
     let open_create = move || navigate(DocsPage::Create);
     let export = use_context::<CreateExport>().expect("gallery context");
     let labeled = move || labeled_mobile_header(page);
+    let action_size = || px(if desktop_navigation() { 32. } else { 44. });
     view()
+        .font_family(GEIST)
         .test_id("docs-header")
         .flex_row()
         .items_center()
         .justify_between()
         .flex_shrink_0()
-        .h(px(DOCS_HEADER_HEIGHT))
+        .h(|| px(header_height()))
         .px(move || {
             px(if desktop_navigation() || labeled() {
                 24.0
@@ -4044,11 +4158,6 @@ fn docs_header(
             })
         })
         .gap_1()
-        .border_b(px(1.0))
-        .border_color(|| theme().border)
-        .style_when(labeled, |style| {
-            style.border_color(AdaptiveColor::TRANSPARENT).pb(px(1.0))
-        })
         .child(
             view()
                 .flex_row()
@@ -4057,7 +4166,7 @@ fn docs_header(
                 .min_w(px(0.0))
                 .child(when(|| !desktop_navigation(), mobile_menu))
                 .child(when(
-                    move || window().width.0 >= if labeled() { 560.0 } else { 400.0 },
+                    || window().width.0 >= 560.0,
                     || {
                         text("nsh-foundation")
                             .font_weight(FontWeight::SEMIBOLD)
@@ -4067,18 +4176,16 @@ fn docs_header(
                 .child(when(desktop_navigation, move || {
                     view()
                         .flex_row()
-                        .gap_1()
-                        .child(button("Components", Variant::Ghost, open_components))
-                        .child(button("Blocks", Variant::Ghost, move || {
+                        .gap(px(0.))
+                        .child(nav_item("Components", open_components))
+                        .child(nav_item("Blocks", move || {
                             navigate(DocsPage::Blocks(BlocksCategory::Featured))
                         }))
-                        .child(button("Charts", Variant::Ghost, move || {
+                        .child(nav_item("Charts", move || {
                             navigate(DocsPage::Charts(charts::Category::Area))
                         }))
-                        .child(button("Typeset", Variant::Ghost, move || {
-                            navigate(DocsPage::Typeset)
-                        }))
-                        .child(button("Create", Variant::Ghost, open_create))
+                        .child(nav_item("Typeset", move || navigate(DocsPage::Typeset)))
+                        .child(nav_item("Create", open_create))
                 })),
         )
         .child(
@@ -4090,25 +4197,50 @@ fn docs_header(
                 .child(when(desktop_navigation, move || dynamic(desktop_sections)))
                 .child(dynamic(move || {
                     if window().width.0 >= 1100.0 {
-                        Button::new("Search components…")
+                        let wide = window().width.0 >= 1280.;
+                        components::button::button()
                             .accessibility_label("Search components")
-                            .variant(ButtonVariant::Outline)
-                            .icon_start(icon(SEARCH_ICON, false))
-                            .icon_end(
-                                text(if nsh_core::element::apple_keys() {
-                                    "⌘K"
+                            .variant(ButtonVariant::Secondary)
+                            .child(
+                                text(if wide {
+                                    "Search documentation..."
                                 } else {
-                                    "Ctrl+K"
+                                    "Search..."
                                 })
-                                .text_xs()
+                                .text_size(px(13.))
+                                .font_family(GEIST)
                                 .text_color(|| theme().muted_foreground),
                             )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap_1()
+                                    .child(shortcut_key(if nsh_core::element::apple_keys() {
+                                        "⌘"
+                                    } else {
+                                        "Ctrl"
+                                    }))
+                                    .child(shortcut_key("K")),
+                            )
+                            .radius(10.)
+                            .style_with(move |style| {
+                                style
+                                    .w(px(if wide { 256. } else { 160. }))
+                                    .h(px(32.))
+                                    .pl_3()
+                                    .pr_2()
+                                    .justify_between()
+                                    .bg(|| theme().muted)
+                            })
                             .on_press(move || search_open.set(true))
                     } else {
                         header_icon("Search components", icon(SEARCH_ICON, false))
                             .on_press(move || search_open.set(true))
                             .size(px(44.0))
                     }
+                }))
+                .child(when(desktop_navigation, || {
+                    view().mx_1().w(px(1.)).h(px(16.)).bg(|| theme().border)
                 }))
                 .child(
                     header_icon(
@@ -4120,7 +4252,7 @@ fn docs_header(
                         .accessibility_elements_hidden(true),
                     )
                     .href("https://nsh.dev/")
-                    .size(px(44.0)),
+                    .size(action_size),
                 )
                 .child(
                     header_icon(
@@ -4133,13 +4265,13 @@ fn docs_header(
                         .size(px(16.0)),
                     )
                     .href("https://github.com/csdog/nsh-foundation")
-                    .size(px(44.0)),
+                    .size(action_size),
                 )
                 .child(view().w(px(1.0)).h(px(16.0)).bg(|| theme().border))
                 .child(
-                    header_icon("Theme", icon(THEME_ICON, false))
+                    header_icon("Theme", blocks_gallery::theme_icon())
                         .on_press(toggle_theme)
-                        .size(px(44.0)),
+                        .size(action_size),
                 )
                 .child(when(
                     move || page == DocsPage::Create && export_in_header() && export.ready.get(),
@@ -4156,12 +4288,17 @@ fn docs_header(
                         )
                     },
                 ))
+                .child(when(desktop_navigation, || {
+                    view().mx_1().w(px(1.)).h(px(16.)).bg(|| theme().border)
+                }))
                 .child(dynamic(move || {
                     if desktop_navigation() {
                         Button::new("New")
+                            .radius(10.)
+                            .style_with(|style| style.h(px(32.)).px_3().gap_1())
                             .icon_start(icon(PLUS_ICON, false))
                             .on_press(open_create)
-                    } else if labeled() && matches!(page, DocsPage::Charts(_)) {
+                    } else if labeled() {
                         components::button::button()
                             .accessibility_label("New")
                             .icon_start(icon("M6 2v8M2 6h8", false).size(px(12.0)))
@@ -4237,7 +4374,9 @@ fn docs_menu(
                     ButtonSize::Default
                 })
                 .icon_start(dynamic(move || {
-                    if labeled_menu() {
+                    if label != "Menu" {
+                        components::ui::chevron_down(14.).into_element()
+                    } else {
                         canvas(move || {
                             Painter::new()
                                 .stroke_style_from_view(SvgPaint::CurrentColor)
@@ -4250,10 +4389,6 @@ fn docs_menu(
                         })
                         .size(px(16.0))
                         .into_element()
-                    } else {
-                        text(move || SharedString::from(if open.get() { "×" } else { "☰" }))
-                            .text_lg()
-                            .into_element()
                     }
                 }))
                 .child(when(labeled_menu, || {
@@ -4275,7 +4410,7 @@ fn docs_menu(
         )
         .child(dynamic(move || {
             scroll()
-                .h(|| px((window().height.0 - DOCS_HEADER_HEIGHT).max(0.0)))
+                .h(|| px((window().height.0 - header_height()).max(0.0)))
                 .scrollbar(false)
                 .role(AccessibilityRole::Dialog)
                 .label(label)
@@ -4299,34 +4434,25 @@ fn mobile_navigation(
                 view()
                     .role(AccessibilityRole::Navigation)
                     .label("Sections")
-                    .child(muted("Sections").px_3())
-                    .child(
-                        button("Blocks", Variant::Ghost, move || {
-                            open.set(false);
-                            navigate(DocsPage::Blocks(BlocksCategory::Featured));
-                        })
-                        .items_start()
-                        .h(px(44.0)),
-                    )
+                    .child(sidebar_title("Sections", SidebarLayout::Mobile))
                     .children(
                         [
+                            ("Blocks", DocsPage::Blocks(BlocksCategory::Featured)),
                             ("Charts", DocsPage::Charts(charts::Category::Area)),
                             ("Typeset", DocsPage::Typeset),
                             ("Create", DocsPage::Create),
                         ]
                         .into_iter()
                         .map(move |(label, target)| {
-                            button(label, Variant::Ghost, move || {
+                            sidebar_item(label, SidebarLayout::Mobile, move || {
                                 open.set(false);
                                 navigate(target);
                             })
-                            .items_start()
-                            .h(px(44.0))
                         }),
                     )
                     .child(installation_link(
                         move || Some(page),
-                        44.0,
+                        SidebarLayout::Mobile,
                         move || {
                             open.set(false);
                             navigate(DocsPage::Installation);
@@ -4340,31 +4466,86 @@ fn mobile_navigation(
                     open.set(false);
                     navigate(target);
                 },
-                44.0,
+                SidebarLayout::Mobile,
                 None,
             ))
+    })
+}
+
+#[derive(Clone, Copy)]
+enum SidebarLayout {
+    Desktop,
+    Mobile,
+}
+
+fn sidebar_title(label: &'static str, layout: SidebarLayout) -> Text {
+    let (size, line) = match layout {
+        SidebarLayout::Desktop => (12., 16.),
+        SidebarLayout::Mobile => (14., 20.),
+    };
+    text(label)
+        .font_family(GEIST)
+        .text_size(px(size))
+        .line_height(px(line))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(|| theme().muted_foreground)
+        .px_2()
+        .pb_2()
+}
+
+fn sidebar_item(label: &'static str, layout: SidebarLayout, action: impl Fn() + 'static) -> View {
+    let (height, size, line) = match layout {
+        // shadcn uses text-[0.8rem] with the text-sm line-height ratio.
+        SidebarLayout::Desktop => (30., 12.8, 12.8 * 20. / 14.),
+        SidebarLayout::Mobile => (44., 24., 32.),
+    };
+    view()
+        .role(AccessibilityRole::Button)
+        .label(label)
+        .cursor_pointer()
+        .focusable(true)
+        .focus_visible(|s| s.outline(px(2.)).outline_color(|| theme().ring))
+        .min_h(px(height))
+        .justify_center()
+        .items_start()
+        .flex_shrink_0()
+        .self_start()
+        .px_2()
+        .rounded(px(7.))
+        .hover(|style| style.bg(|| theme().muted))
+        .on_press(action)
+        .child(
+            text(label)
+                .font_family(GEIST)
+                .text_size(px(size))
+                .line_height(px(line))
+                .font_weight(FontWeight::MEDIUM),
+        )
+}
+
+fn component_pages() -> impl Iterator<Item = DocsPage> {
+    COMPONENTS.iter().map(|route| route.0).flat_map(|target| {
+        std::iter::once(target).chain((target == DocsPage::Direction).then_some(DocsPage::Drawer))
     })
 }
 
 fn component_links(
     page: impl Fn() -> Option<DocsPage> + Copy + 'static,
     navigate: impl Fn(DocsPage) + Copy + 'static,
-    row_height: f32,
+    layout: SidebarLayout,
     sidebar_ready: Option<Signal<bool>>,
 ) -> View {
     let mut links = view()
         .role(AccessibilityRole::Navigation)
         .label("Components")
-        .child(muted("Components").px_3().pb_1());
-    // Drawer uses a separate page layout and keeps its catalogue position.
-    let ordered = COMPONENTS.iter().map(|route| route.0).flat_map(|target| {
-        std::iter::once(target).chain((target == DocsPage::Direction).then_some(DocsPage::Drawer))
-    });
-    for target in ordered {
+        .gap(px(match layout {
+            SidebarLayout::Desktop => 2.,
+            SidebarLayout::Mobile => 0.,
+        }))
+        .child(sidebar_title("Components", layout));
+    for target in component_pages() {
         let current = move || page() == Some(target);
-        let mut link = button(target.label(), Variant::Ghost, move || navigate(target))
-            .items_start()
-            .h(px(row_height))
+        let mut link = sidebar_item(target.label(), layout, move || navigate(target))
             .style_when(current, |style| style.bg(|| theme().secondary))
             .accessibility_state(move || AccessibilityState {
                 selected: current(),
@@ -4389,38 +4570,125 @@ fn component_links(
 }
 
 #[derive(Clone, Copy)]
-struct DrawerSections {
+struct ArticleSections {
     scroll_ref: ElementRef,
-    locations: Stored<[f32; SECTIONS.len()]>,
+    entries: Stored<Vec<(&'static str, f32)>>,
+    names: Signal<Vec<&'static str>>,
     selected: Signal<Option<usize>>,
 }
 
-impl DrawerSections {
+impl ArticleSections {
     fn go(self, index: usize) {
+        let Some(y) = self
+            .entries
+            .with(|items| items.get(index).map(|item| item.1))
+        else {
+            return;
+        };
         self.selected.set(Some(index));
-        let y = self.locations.with(|items| items[index]);
         self.scroll_ref.scroll_to(
             Point {
-                x: px(0.0),
-                y: px((y - 18.0).max(0.0)),
+                x: px(0.),
+                y: px((y - 20.).max(0.)),
             },
             false,
         );
     }
+
+    fn track(self, event: &ScrollEvent) {
+        let y = event.offset.y.0;
+        let at_end = y > 0. && y + event.size.height.0 >= event.content_size.height.0 - 1.;
+        let next = self.entries.with(|items| {
+            items
+                .iter()
+                .rposition(|&(_, top)| top > 0. && (at_end || top <= y + 28.))
+        });
+        if self.selected.get_untracked() != next {
+            self.selected.set(next);
+        }
+    }
 }
 
-fn drawer_page(sections: DrawerSections, non_modal: Drawer) -> View {
-    let DrawerSections {
-        scroll_ref,
-        locations,
-        selected,
-    } = sections;
-    provide_context(ArticleViewport(scroll_ref));
-    locations.replace([0.0; SECTIONS.len()]);
-    selected.set(None);
+// Collect anchors as each lazy article builds. Positions are local to the
+// article, so nested groups register their outer View, not their title.
+fn section_anchor(name: &'static str) -> View {
+    let sections = use_context::<ArticleSections>().expect("component article");
+    let index = sections.entries.with(|items| {
+        items.push((name, 0.));
+        items.len() - 1
+    });
+    view().on_layout(move |bounds: &Bounds<Points>| {
+        sections.entries.with(|items| {
+            if let Some(item) = items.get_mut(index) {
+                item.1 = bounds.origin.y.0;
+            }
+        });
+    })
+}
+
+fn section_title(name: &'static str) -> Text {
+    components::ui::heading(name).font_family(GEIST)
+}
+
+fn heading(name: &'static str) -> View {
+    section_anchor(name).child(section_title(name))
+}
+
+fn article_scroll(id: &'static str, build: impl FnOnce() -> View) -> View {
+    let sections = use_context::<ArticleSections>().expect("component article");
+    provide_context(ArticleViewport(sections.scroll_ref));
+    sections.entries.replace(Vec::new());
+    sections.selected.set(None);
+    let article = build();
+    sections.names.set(
+        sections
+            .entries
+            .with(|items| items.iter().map(|item| item.0).collect()),
+    );
+    view()
+        .flex_1()
+        .min_h(px(0.))
+        .flex_row()
+        .child(
+            scroll()
+                .element_ref(&sections.scroll_ref)
+                .flex_1()
+                .min_w(px(0.))
+                .test_id(id)
+                .on_scroll(move |event: &ScrollEvent| sections.track(event))
+                .child(article),
+        )
+        .child(when(
+            || window().width.0 >= WIDE_DOCS_WIDTH,
+            move || {
+                scroll()
+                    .w(rail_width)
+                    .flex_shrink_0()
+                    .min_h(px(0.))
+                    .scrollbar(false)
+                    .child(
+                        view()
+                            .pt(px(32.))
+                            .pl(px(40.))
+                            .pr_5()
+                            .pb_8()
+                            .gap_2()
+                            .font_family(GEIST)
+                            .child(
+                                text("On This Page")
+                                    .text_color(|| theme().muted_foreground)
+                                    .text_size(px(12.8))
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(section_links(sections, None, 26.)),
+                    )
+            },
+        ))
+}
+
+fn drawer_page(non_modal: Drawer) -> View {
     non_modal.close();
     let status = signal(None::<SharedString>);
-    let go = move |index| sections.go(index);
 
     let delivery = drawer::delivery(status);
     let (custom_size, custom_size_panel) = drawer::custom_size();
@@ -4432,76 +4700,58 @@ fn drawer_page(sections: DrawerSections, non_modal: Drawer) -> View {
     let (snap, snap_panel) = drawer::snap();
     let (responsive, responsive_panel) = drawer::responsive(status);
 
-    let article = view()
-        .max_w(px(820.0))
-        .w_full()
-        .self_center()
-        .px(move || px(if window().width.0 < 760.0 { 22.0 } else { 36.0 }))
-        .pt_8()
-        .pb_16()
-        .gap_8()
-        .child(
-            view().gap_3()
-                .child(view().flex_row().items_center().gap_2()
-                    .child(muted("Components"))
-                    .child(muted("/"))
-                    .child(text("Drawer").text_sm().font_weight(FontWeight::MEDIUM)))
-                .child(
-                    text("Drawer")
-                        .role(AccessibilityRole::Header)
-                        .text_size(px(42.0))
-                        .font_weight(FontWeight::BOLD),
-                )
-                .child(muted("A swipeable panel that opens from an edge of the screen.")),
-        )
+    let article = article_scroll("drawer-docs-scroll", || {
+        component_article(
+        DocsPage::Drawer, "A swipeable panel that opens from an edge of the screen.",
+    )
         .child(example_with_rsx("Delivery time", delivery, drawer_rust::CODE, Some(tsx_examples::drawer::EXAMPLE), Some(drawer_rsx::CODE)))
         .child(
-            section("Installation", 0, locations)
+            section("Installation")
                 .child(install::methods(DocsPage::Drawer)),
         )
         .child(
-            section("Usage", 1, locations)
+            section("Usage")
                 .child(muted("Pass the Drawer state to DrawerRoot once. In Rust, compose the parts with .child(...). Pass the drawer_content body as a closure so it builds when the drawer opens."))
                 .child(runnable_code_panel(drawer_rust::CODE))
                 .child(muted("The TSX example imports Drawer parts from this app’s Native Shell module."))
 
         )
-        .child(section("Composition", 2, locations)
+        .child(section("Composition")
             .child(muted("The trigger can sit anywhere in the layout. DrawerContent supplies the window layer and backdrop, and mounts its children when the drawer opens."))
             .child(code_panel("DrawerRoot\n├── DrawerTrigger\n└── DrawerContent\n    ├── DrawerPortal + DrawerOverlay\n    ├── DrawerHeader\n    │   ├── DrawerTitle\n    │   └── DrawerDescription\n    └── DrawerFooter\n        └── DrawerClose", "", false)))
-        .child(section("Custom Sizes", 3, locations)
+        .child(section("Custom Sizes")
             .child(muted("Use height for vertical drawers and width for side drawers. Put long content in a scroll view."))
             .child(example!(DocsPage::Drawer, "Custom Sizes", custom_size))
             .child(custom_size_panel))
-        .child(section("Styling", 4, locations)
+        .child(section("Styling")
             .child(muted("Edge drawers sit 8 points from the viewport by default. Set inset to override the gap. The header and footer add 16 points of padding at the panel edges. Use p_4() on the body for matching spacing or set its own padding for edge-to-edge content."))
             .child(example!(DocsPage::Drawer, "Styling", floating))
             .child(floating_panel))
-        .child(section("Examples", 5, locations))
-        .child(section("Position", 6, locations)
+        .child(section("Examples"))
+        .child(section("Position")
             .child(muted("Open the drawer from any of the four screen edges."))
             .child(example!(DocsPage::Drawer, "Position", positions))
             .child(position_panels))
-        .child(section("Swipe Handle", 7, locations)
+        .child(section("Swipe Handle")
             .child(muted("Drag the handle toward the edge to dismiss the drawer."))
             .child(example!(DocsPage::Drawer, "Swipe Handle", swipe))
             .child(swipe_panel))
-        .child(section("Nested", 8, locations)
+        .child(section("Nested")
             .child(muted("Open up to four drawers. Close the topmost drawer to return to the previous one."))
             .child(example!(DocsPage::Drawer, "Nested", nested))
             .child(nested_panel))
-        .child(section("Non Modal", 9, locations)
+        .child(section("Non Modal")
             .child(muted("Scroll and interact with this page while the drawer stays open."))
             .child(example!(DocsPage::Drawer, "Non Modal", non_modal)))
-        .child(section("Snap Points", 10, locations)
+        .child(section("Snap Points")
             .child(muted("Drag the drawer between a compact peek and its full height."))
             .child(example!(DocsPage::Drawer, "Snap Points", snap))
             .child(snap_panel))
-        .child(section("Responsive", 11, locations)
+        .child(section("Responsive")
             .child(muted("Edit the profile in a desktop dialog or a mobile drawer."))
             .child(example!(DocsPage::Drawer, "Responsive", responsive))
             .child(responsive_panel))
-        .child(section("API Reference", 12, locations)
+        .child(section("API Reference")
             .child(muted("Use Drawer::new with an open signal. Drawer::nested links a child to a parent that remains mounted."))
             .child(api_row("DrawerTrigger / DrawerClose", "Use drawer_trigger().child(...) and drawer_close().child(...) in Rust. Use render to attach drawer behavior to your own control."))
             .child(api_row("DrawerContent", "Use drawer_content().child(|| ...) to build the panel when it opens. Set placement, size, and behavior with options."))
@@ -4513,88 +4763,46 @@ fn drawer_page(sections: DrawerSections, non_modal: Drawer) -> View {
             .child(api_row("height / width / inset", "Panel dimensions and distance from the viewport edges, in points."))
             .child(api_row("snap_points / snap_index", "Vertical detents and the active detent signal."))
             .child(api_row("centered", "Displays a centered dialog for the responsive example.")))
-        .child(section("Reference", 13, locations)
+        .child(section("Reference")
             .child(view().flex_row().gap_4()
                 .child(reference_link("Base UI reference", REFERENCE))
-                .child(reference_link("Source", SOURCE))));
+                .child(reference_link("Source", SOURCE))))
+    });
 
-    view()
-        .flex_1()
-        .min_h(px(0.0))
-        .child(
+    view().flex_1().min_h(px(0.0)).child(article).child(when(
+        move || status.get().is_some(),
+        move || {
             view()
-                .flex_1()
-                .min_h(px(0.0))
+                .absolute()
+                .right_4()
+                .bottom_4()
                 .flex_row()
-                .child(
-                    scroll()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .element_ref(&scroll_ref)
-                        .test_id("drawer-docs-scroll")
-                        .on_scroll(move |event: &ScrollEvent| {
-                            let next = locations.with(|positions| {
-                                positions.iter().rposition(|position| {
-                                    *position > 0.0 && *position <= event.offset.y.0 + 32.0
-                                })
-                            });
-                            selected.set(next);
-                        })
-                        .child(article),
-                )
-                .child(when(
-                    || window().width.0 >= WIDE_DOCS_WIDTH,
-                    move || {
-                        view()
-                            .w(px(196.0))
-                            .flex_shrink_0()
-                            .pt_8()
-                            .pr_5()
-                            .gap_2()
-                            .child(
-                                text("On this page")
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD),
-                            )
-                            .child(section_links(go, selected, 30.0))
-                    },
-                )),
-        )
-        .child(when(
-            move || status.get().is_some(),
-            move || {
-                view()
-                    .absolute()
-                    .right_4()
-                    .bottom_4()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .p_3()
-                    .rounded(px(10.0))
-                    .border(px(1.0))
-                    .border_color(move || theme().border)
-                    .bg(move || theme().popover)
-                    .shadow_lg()
-                    .role(AccessibilityRole::Alert)
-                    .child(text(move || status.get().unwrap_or_default()).text_sm())
-                    .child(button("Dismiss", Variant::Ghost, move || status.set(None)))
-            },
-        ))
+                .items_center()
+                .gap_3()
+                .p_3()
+                .rounded(px(10.0))
+                .border(px(1.0))
+                .border_color(move || theme().border)
+                .bg(move || theme().popover)
+                .shadow_lg()
+                .role(AccessibilityRole::Alert)
+                .child(text(move || status.get().unwrap_or_default()).text_sm())
+                .child(button("Dismiss", Variant::Ghost, move || status.set(None)))
+        },
+    ))
 }
 
-fn drawer_header(
+fn article_header(
+    page: DocsPage,
     navigate: impl Fn(DocsPage) + Copy + 'static,
     toggle_theme: impl Fn() + 'static,
-    sections: DrawerSections,
+    sections: ArticleSections,
     search_open: Signal<bool>,
 ) -> View {
-    let selected = sections.selected;
-    let go = move |index| sections.go(index);
     docs_header(
-        DocsPage::Drawer,
+        page,
         move || {
-            mobile_navigation(DocsPage::Drawer, navigate, move |open| {
+            mobile_navigation(page, navigate, move |open| {
                 Some(
                     Collapsible::new(
                         CollapsibleTrigger::render(|_| {
@@ -4602,14 +4810,7 @@ fn drawer_header(
                                 .items_start()
                                 .h(px(44.0))
                         }),
-                        CollapsibleContent::new(section_links(
-                            move |index| {
-                                open.set(false);
-                                go(index);
-                            },
-                            selected,
-                            44.0,
-                        )),
+                        CollapsibleContent::new(section_links(sections, Some(open), 44.0)),
                     )
                     .surface(),
                 )
@@ -4620,82 +4821,92 @@ fn drawer_header(
                 docs_menu(
                     "On this page",
                     || false,
-                    move |open| {
-                        section_links(
-                            move |index| {
-                                open.set(false);
-                                go(index);
-                            },
-                            selected,
-                            44.0,
-                        )
-                    },
+                    move |open| section_links(sections, Some(open), 40.0),
                 )
             })
         },
-        move || go(5),
+        move || {
+            if page == DocsPage::Drawer {
+                if let Some(index) = sections
+                    .names
+                    .get_untracked()
+                    .iter()
+                    .position(|&n| n == "Examples")
+                {
+                    sections.go(index);
+                }
+            } else {
+                navigate(DocsPage::Drawer);
+            }
+        },
         navigate,
         toggle_theme,
         search_open,
     )
 }
 
-fn section(name: &'static str, index: usize, locations: Stored<[f32; SECTIONS.len()]>) -> View {
-    view()
+fn section(name: &'static str) -> View {
+    section_anchor(name)
         .gap_3()
         .pt_5()
         .border_t(px(1.0))
         .border_color(move || theme().border)
-        .on_layout(move |bounds: &Bounds<Points>| {
-            locations.with(|items| items[index] = bounds.origin.y.0);
-        })
-        .child(heading(name))
+        .child(section_title(name))
 }
 
-fn section_links(
-    go: impl Fn(usize) + Copy + 'static,
-    selected: Signal<Option<usize>>,
-    row_height: f32,
-) -> View {
-    let mut links = view()
+fn section_links(sections: ArticleSections, menu: Option<Signal<bool>>, height: f32) -> View {
+    view()
         .role(AccessibilityRole::Navigation)
-        .label("Drawer sections");
-    for (index, name) in SECTIONS.into_iter().enumerate() {
-        links = links.child(
-            view()
-                .role(AccessibilityRole::Link)
-                .label(name)
-                .cursor_pointer()
-                .h(px(row_height))
-                .justify_center()
-                .px_3()
-                .rounded(px(6.0))
-                .style_when(
-                    move || selected.get() == Some(index),
-                    |style| style.bg(theme().muted),
-                )
-                .on_press(move || go(index))
-                .child(text(name).text_sm().text_color(move || {
-                    if selected.get() == Some(index) {
-                        theme().foreground
-                    } else {
-                        theme().muted_foreground
-                    }
-                })),
-        );
-    }
-    links
+        .label("On this page")
+        .test_id("article-toc")
+        .font_family(GEIST)
+        .child(dynamic(move || {
+            let mut links = view();
+            for (index, name) in sections.names.get().into_iter().enumerate() {
+                let active = move || sections.selected.get() == Some(index);
+                links = links.child(
+                    view()
+                        .role(AccessibilityRole::Link)
+                        .label(name)
+                        .cursor_pointer()
+                        .min_h(px(height))
+                        .justify_center()
+                        .when(menu.is_some(), |v| v.px_3())
+                        .accessibility_state(move || AccessibilityState {
+                            selected: active(),
+                            ..Default::default()
+                        })
+                        .on_press(move || {
+                            if let Some(open) = menu {
+                                open.set(false);
+                            }
+                            sections.go(index);
+                        })
+                        .child(
+                            text(name)
+                                .text_size(px(if menu.is_some() { 14. } else { 12.8 }))
+                                .text_color(move || {
+                                    if active() {
+                                        theme().foreground
+                                    } else {
+                                        theme().muted_foreground
+                                    }
+                                })
+                                .hover(|style| style.text_color(|| theme().foreground)),
+                        ),
+                );
+            }
+            links
+        }))
 }
 
 fn installation_link(
     page: impl Fn() -> Option<DocsPage> + Copy + 'static,
-    height: f32,
+    layout: SidebarLayout,
     open: impl Fn() + 'static,
 ) -> View {
     let selected = move || page() == Some(DocsPage::Installation);
-    button("Installation", Variant::Ghost, open)
-        .items_start()
-        .h(px(height))
+    sidebar_item("Installation", layout, open)
         .style_when(selected, |style| style.bg(|| theme().secondary))
         .accessibility_state(move || AccessibilityState {
             selected: selected(),
@@ -4710,7 +4921,7 @@ fn sidebar(
 ) -> impl IntoElement {
     let ready = signal(false);
     view()
-        .w(px(216.0))
+        .w(rail_width)
         .flex_shrink_0()
         .min_h(px(0.0))
         .border_r(px(1.0))
@@ -4719,22 +4930,24 @@ fn sidebar(
             view()
                 .role(AccessibilityRole::Navigation)
                 .label("Getting Started")
-                .child(muted("Getting Started").px_3().pb_1())
+                .child(sidebar_title("Getting Started", SidebarLayout::Desktop))
                 .child(installation_link(
                     move || page.get(),
-                    34.0,
+                    SidebarLayout::Desktop,
                     move || {
                         navigate(DocsPage::Installation);
                     },
                 ))
-                .px_3()
-                .pt_5()
+                .pl(px(26.))
+                .pr_3()
+                .pt(px(64.))
                 .pb_2(),
         )
         .child(
             scroll()
                 .flex_1()
                 .min_h(px(0.0))
+                .scrollbar(false)
                 .test_id("docs-sidebar")
                 .content_offset(offset.get())
                 .on_layout(move |_: &Bounds<Points>| ready.set(true))
@@ -4742,10 +4955,16 @@ fn sidebar(
                     offset.replace(event.offset);
                 })
                 .child(
-                    component_links(move || page.get(), navigate, 34.0, Some(ready))
-                        .px_3()
-                        .pt_2()
-                        .pb_5(),
+                    component_links(
+                        move || page.get(),
+                        navigate,
+                        SidebarLayout::Desktop,
+                        Some(ready),
+                    )
+                    .pl(px(26.))
+                    .pr_3()
+                    .pt_6()
+                    .pb_5(),
                 ),
         )
 }
