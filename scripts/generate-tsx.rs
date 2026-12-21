@@ -119,7 +119,28 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
             1,
         );
     }
-    // Match shadcn's macOS font smoothing across all Web routes.
+    write_web_document(&index, &html, normalized)?;
+    // TSX previews run in an iframe and cannot inherit styles from the docs.
+    let examples = site.join("examples/index.html");
+    let example_html = fs::read_to_string(&examples)?;
+    write_web_document(&examples, &example_html, example_html.clone())?;
+    for route in routes {
+        let page = site.join(&route[1..]).with_extension("html");
+        if let Some(parent) = page.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&index, page)?;
+    }
+    for route in routes {
+        let directory = site.join(&route[1..]);
+        if directory.is_dir() {
+            fs::copy(&index, directory.join("index.html"))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_web_document(index: &Path, html: &str, mut normalized: String) -> io::Result<()> {
     if !normalized.contains("id=\"docs-font-smoothing\"") {
         normalized = normalized.replacen(
             "</head>",
@@ -134,25 +155,12 @@ body {
         );
     }
     if html != normalized {
-        fs::write(&index, &normalized)?;
+        fs::write(index, &normalized)?;
         for suffix in ["gz", "br"] {
             let compressed = index.with_extension(format!("html.{suffix}"));
             if compressed.exists() {
                 fs::remove_file(compressed)?;
             }
-        }
-    }
-    for route in routes {
-        let page = site.join(&route[1..]).with_extension("html");
-        if let Some(parent) = page.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::copy(&index, page)?;
-    }
-    for route in routes {
-        let directory = site.join(&route[1..]);
-        if directory.is_dir() {
-            fs::copy(&index, directory.join("index.html"))?;
         }
     }
     Ok(())
