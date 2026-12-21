@@ -2,6 +2,9 @@ name: Publish validated baselines
 
 on:
   workflow_call:
+    outputs:
+      revision:
+        value: ${{ jobs.publish.outputs.revision }}
     inputs:
       kind:
         type: string
@@ -25,6 +28,8 @@ permissions:
 
 jobs:
   publish:
+    outputs:
+      revision: ${{ steps.published.outputs.revision }}
     runs-on: ubuntu-24.04
     # Read main inside the shared queue so both publishers update the latest indexes.
     concurrency:
@@ -124,8 +129,10 @@ jobs:
             -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $authorization" \
             push "$GITHUB_SERVER_URL/$BASELINE_REPO.git" HEAD:refs/heads/main
       - name: Record the published baseline revision
+        id: published
         working-directory: baselines
         run: |
           revision=$(git rev-parse HEAD)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
           printf 'Approved baseline revision: [%s](%s/%s/commit/%s)\n' \
             "$revision" "$GITHUB_SERVER_URL" "$BASELINE_REPO" "$revision" >> "$GITHUB_STEP_SUMMARY"

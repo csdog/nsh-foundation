@@ -3,9 +3,6 @@ name: NSH UI baseline
 on:
   pull_request:
     branches: [main]
-  pull_request_target:
-    branches: [main]
-    types: [closed]
   push:
     branches: [main]
   workflow_dispatch:
@@ -129,14 +126,16 @@ jobs:
           retention-days: 7
 
   plan:
+    permissions:
+      contents: read
+      pull-requests: read
     if: >-
-      (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
-      && !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
+      !(github.event_name == 'workflow_dispatch' && inputs.platform == 'web' && inputs.mode == 'review'
       && (inputs.case == 'shadcn-form-reference' || inputs.case == 'shadcn-select-reference' || inputs.case == 'shadcn-submenu-reference' || inputs.case == 'shadcn-native-p5-reference' || inputs.case == 'shadcn-native-components-reference' || inputs.case == 'shadcn-native-surfaces-reference' || inputs.case == 'shadcn-native-search-reference' || inputs.case == 'shadcn-native-details-reference' || inputs.case == 'shadcn-native-layout-reference' || inputs.case == 'shadcn-native-content-reference' || inputs.case == 'shadcn-native-content-layout-reference'))
     runs-on: ubuntu-24.04
     env:
-      SOURCE_SHA: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
-      MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.mode || 'verify' }}
+      SOURCE_SHA: ${{ github.sha }}
+      MODE: ${{ inputs.mode || 'verify' }}
       PLATFORM: ${{ inputs.platform || 'web' }}
       COMPONENT: ${{ inputs.component }}
       CASE: ${{ inputs.case }}
@@ -178,7 +177,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r scripts/ui-baseline/requirements.txt
+      - name: Resolve publication labels for the exact merge on main
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" > "$RUNNER_TEMP/merged.json"
       - id: plan
+        env:
+          MERGED_PULLS: ${{ runner.temp }}/merged.json
         run: python scripts/ui-baseline/publish.py plan
 
   capture:
@@ -213,3 +219,14 @@ jobs:
       scope: ${{ needs.plan.outputs.expected }}
     secrets:
       baseline_token: ${{ secrets.NSH_BASELINES_WRITE_TOKEN }}
+
+  verify-published-web:
+    needs: [plan, publish]
+    if: contains(fromJSON(needs.plan.outputs.matrix).include.*.platform, 'web')
+    uses: ./.github/workflows/capture-ui-baselines.yml
+    with:
+      source_sha: ${{ needs.plan.outputs.source }}
+      baseline_revision: ${{ needs.publish.outputs.revision }}
+      platform: web
+      mode: verify
+      artifact_suffix: -after-publication

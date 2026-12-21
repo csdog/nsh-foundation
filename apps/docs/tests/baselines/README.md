@@ -577,3 +577,16 @@ pass `--overlays` to the capture script.
 After approving both grouped `android/slider/slider-touch-dragged-phone-{light,dark}.png` files, run the UI baseline workflow on `main` or the fixed pre-merge branch `baseline-android-slider-managed-verify` with `mode=verify`, `platform=android`, `case=slider-touch-dragged`, `device=emulator-5554`, and the full approved `baseline_revision`. This managed-emulator run captures a new native contact for each theme and compares its final original with the normal Android static comparator.
 
 The collector and contact proof come from source `fb25dcbb545b6288468d840db88e45c4fccf1ce2`, baseline pin `cd91dc6afc8837f79c4b0e278f8abf8019f00905`, and [the diagnostic artifact](https://github.com/csdog/nsh-foundation/actions/runs/47091068815/artifacts/15711502336), SHA-256 `dce6ce3d21428197b05bf294f1169c9fd9fd8a7fe48ff3d2d69709bdcf93bdda`. Its two independent passes each observed tick 90 while the same native contact was down and confirmed tick 90 after release. The artifact provides provenance for the collector and leaves baseline approval to the normal review process.
+
+### Full Web baseline migrations
+
+Run a Web review with case `*` on the PR and inspect every candidate before
+adding the standalone label `publish:web:all-components`. This includes full
+pages and interaction states. For narrower updates use the individual labels.
+On a push to main the planner reads labels only from a merged main PR whose
+merge SHA matches that push. A normal unlabeled push runs verification.
+The batch builds Web once and validates every filename, owning component,
+source revision, baseline revision and repeat capture before staging any image.
+After publishing, the workflow runs Web verification against the published SHA.
+For manual recovery use publish on main with platform web and component
+`all-components` only after reviewing the complete commit.

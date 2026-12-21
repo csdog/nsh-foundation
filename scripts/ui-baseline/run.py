@@ -414,6 +414,10 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         await Promise.allSettled(images.map(image => image.decode()));
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }""")
+    if case.name == "blocks":
+        # Let the transient scrollbar fade after the theme menu closes.
+        await page.mouse.move(0, 0)
+        await page.wait_for_timeout(1500)
     options = dict(path=destination, animations="disabled", caret="hide", scale="css", timeout=20000)
 
     async def capture():
@@ -490,35 +494,23 @@ async def capture_web(site, captures, cache):
                     await context.close()
                 print(f"Captured {len(selected)} Web {profile} {theme} images", flush=True)
 
-            # Partial raster leaves small RGB differences around rounded
-            # carousel arrows, the popover shadow and Create cards.
-            ordinary, full_raster = [], []
-            for item in captures:
-                case = item[0]
-                stable = (case.state.startswith(("carousel-vertical-", "date-picker-"))
-                          or case.name in ("popover-open", "popover-edge", "create"))
-                target = full_raster if stable else ordinary
-                target.append(item)
-            renderer = ""
-            for batch, flags in ((ordinary, []), (full_raster, ["--disable-partial-raster"])):
-                if not batch:
-                    continue
-                browser = await playwright.chromium.launch(
-                    args=["--disable-lcd-text", "--font-render-hinting=none", *flags],
-                    env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
-                )
-                renderer = (f"Chromium {browser.version} · DejaVu · UTC · 1×"
-                            " · fixtures 720×520 (Drawer 800×680, Sidebar 800×560) / 390×844, expand for tall content")
-                try:
-                    async with asyncio.TaskGroup() as tasks:
-                        for profile, theme in sorted({(item[1], item[2]) for item in batch}):
-                            selected = [(case, path) for case, p, t, path in batch if (p, t) == (profile, theme)]
-                            tasks.create_task(worker(browser, profile, theme, selected))
-                finally:
-                    await browser.close()
-            if full_raster:
-                renderer += " · partial raster disabled for " + ", ".join(sorted({item[0].name for item in full_raster}))
-            return renderer
+            # Repaint the full surface on each frame. Incremental rasterization
+            # varies by a few RGB levels at text, icon and shadow edges.
+            browser = await playwright.chromium.launch(
+                args=["--disable-lcd-text", "--font-render-hinting=none", "--disable-partial-raster"],
+                env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
+            )
+            renderer = (f"Chromium {browser.version} · DejaVu · UTC · 1×"
+                        " · fixtures 720×520 (Drawer 800×680, Sidebar 800×560) / 390×844, expand for tall content")
+            try:
+                async with asyncio.TaskGroup() as tasks:
+                    for profile, theme in sorted({(item[1], item[2]) for item in captures}):
+                        selected = [(case, path) for case, p, t, path in captures if (p, t) == (profile, theme)]
+                        tasks.create_task(worker(browser, profile, theme, selected))
+            finally:
+                await browser.close()
+            return renderer + " · partial raster disabled"
+
 
 
 @contextmanager
