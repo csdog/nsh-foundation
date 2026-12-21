@@ -101,24 +101,12 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
     let index = site.join("index.html");
     let html = fs::read_to_string(&index)?;
     // Use the canonical Site asset URL without an authentication redirect.
-    let mut normalized = html.replace(
+    let normalized = html.replace(
         "/assets/@docs/nsh-shell-favicon.",
         "/assets/%40docs/nsh-shell-favicon.",
     );
-    // The NSH host owns #status and hides it once the runtime is ready.
-    // Keep the splash outside the app so it can paint before Wasm starts.
-    for asset in ["splash.js", "splash.css", "HeroArches.LICENSE.txt"] {
-        fs::copy(Path::new("apps/docs/web").join(asset), site.join(asset))?;
-    }
-    if !normalized.contains("id=\"foundation-loader\"") {
-        normalized = normalized.replacen(
-            "</head>",
-            r#"<link rel="stylesheet" href="/splash.css">
-<script defer id="foundation-loader" src="/splash.js"></script>
-</head>"#,
-            1,
-        );
-    }
+    let license = "HeroArches.LICENSE.txt";
+    fs::copy(Path::new("apps/docs/web").join(license), site.join(license))?;
     write_web_document(&index, &html, normalized)?;
     // TSX previews run in an iframe and cannot inherit styles from the docs.
     let examples = site.join("examples/index.html");

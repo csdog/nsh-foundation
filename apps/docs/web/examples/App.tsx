@@ -15,12 +15,12 @@ function App() {
         return;
       }
     } catch {
-      // Re-import on retry so a transient network error can recover.
+      // The module loader can cache a failed import for the life of this frame.
     }
     example.set(() => (
       <View class="items-center gap-2">
         <Text>Could not load this example</Text>
-        <Button onPress={run}><Text>Try again</Text></Button>
+        <Button onPress={() => { void host.call("retryExample"); }}><Text>Try again</Text></Button>
       </View>
     ));
   }
