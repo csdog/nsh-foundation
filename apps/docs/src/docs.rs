@@ -518,6 +518,32 @@ fn lazy_route(page: Signal<Option<DocsPage>>, standalone: bool) -> impl IntoElem
     })
 }
 
+// A fixture renders the same preview as the article, without its navigation,
+// code tabs or card. Only the requested example is mounted.
+#[derive(Clone)]
+struct PreviewFixture {
+    name: String,
+    content: Stored<Option<View>>,
+}
+
+fn fixture_canvas(name: &'static str, content: impl IntoElement) -> View {
+    let bottom = name == "Align";
+    view()
+        .flex_1()
+        .min_h(px(0.))
+        .when(bottom, |v| v.justify_end())
+        .child(
+            view()
+                .test_id("component-fixture")
+                .role(AccessibilityRole::Region)
+                .label(name)
+                .flex_shrink_0()
+                .p_6()
+                .items_start()
+                .child(content),
+        )
+}
+
 pub(crate) fn page() -> View {
     use nsh_core::url_scheme::HistoryBehavior;
 
@@ -525,14 +551,38 @@ pub(crate) fn page() -> View {
     // A history entry can switch the standalone example without changing
     // the Blocks category. Keep the query in the same URL listener.
     let block_preview = signal(None);
+    let fixture = signal(None::<String>);
     let sidebar_offset = stored(Point::<Points>::default());
     spawn(async move {
         let mut previous_appearance = None;
         let mut show = |url: &str| {
             let (target, canonical) = docs_location(url);
-            if let DocsPage::ChartPreview(preview) = target
-                && let Some(appearance) = preview.appearance
+            let mut selected = None;
+            let mut fixture_dark = false;
+            if target.path().starts_with("/docs/components/")
+                && let Some((_, query)) = url.split('#').next().unwrap_or_default().split_once('?')
             {
+                for field in query.split('&') {
+                    if let Some(name) = field.strip_prefix("fixture=") {
+                        selected = Some(name.to_owned());
+                    }
+                    fixture_dark |= field == "theme=dark";
+                }
+            }
+            // Keep the current article and its scroll state on ordinary URL updates.
+            if fixture.get_untracked() != selected {
+                fixture.set(selected.clone());
+            }
+            let appearance = match target {
+                DocsPage::ChartPreview(preview) => preview.appearance,
+                _ if selected.is_some() => Some(if fixture_dark {
+                    Appearance::Dark
+                } else {
+                    Appearance::Light
+                }),
+                _ => None,
+            };
+            if let Some(appearance) = appearance {
                 previous_appearance.get_or_insert_with(|| {
                     if dark() {
                         Appearance::Dark
@@ -581,7 +631,17 @@ pub(crate) fn page() -> View {
                     )
                 })
             },
-            move || docs_layout(page, navigate, toggle_theme, sidebar_offset),
+            move || {
+                dynamic(move || {
+                    if let Some(name) = fixture.get() {
+                        provide_context(PreviewFixture {
+                            name,
+                            content: stored(None),
+                        });
+                    }
+                    docs_layout(page, navigate, toggle_theme, sidebar_offset)
+                })
+            },
         ))
         .child(when(
             move || page.get() == Some(DocsPage::Relay),
@@ -632,6 +692,11 @@ fn docs_layout(
             create::installation,
         ));
     let articles = articles.child(lazy_route(page, false));
+    if use_context::<PreviewFixture>().is_some() {
+        return articles
+            .bg(|| theme().background)
+            .text_color(|| theme().foreground);
+    }
     view()
         .flex_1()
         .bg(|| theme().background)
@@ -4640,6 +4705,9 @@ fn article_scroll(id: &'static str, build: impl FnOnce() -> View) -> View {
     sections.entries.replace(Vec::new());
     sections.selected.set(None);
     let article = build();
+    if let Some(fixture) = use_context::<PreviewFixture>() {
+        return fixture.content.replace(None).unwrap_or_else(view);
+    }
     sections.names.set(
         sections
             .entries
@@ -4690,6 +4758,16 @@ fn drawer_page(non_modal: Drawer) -> View {
     non_modal.close();
     let status = signal(None::<SharedString>);
 
+    if let Some(fixture) = use_context::<PreviewFixture>() {
+        return match fixture.name.as_str() {
+            "nested" => {
+                let (trigger, panel) = drawer::nested();
+                fixture_canvas("Nested", trigger).child(panel)
+            }
+            "first" => fixture_canvas("Delivery time", drawer::delivery(status)),
+            _ => view(),
+        };
+    }
     let delivery = drawer::delivery(status);
     let (custom_size, custom_size_panel) = drawer::custom_size();
     let (floating, floating_panel) = drawer::floating();
@@ -5004,6 +5082,21 @@ fn example_with_rsx(
     tsx: Option<TsxExample>,
     rsx: Option<DemoSource>,
 ) -> View {
+    if let Some(fixture) = use_context::<PreviewFixture>() {
+        if fixture.content.with(|slot| slot.is_none())
+            && (fixture.name == "first"
+                || label
+                    .chars()
+                    .filter(char::is_ascii_alphanumeric)
+                    .map(|ch| ch.to_ascii_lowercase())
+                    .eq(fixture.name.chars()))
+        {
+            fixture
+                .content
+                .replace(Some(fixture_canvas(label, contents)));
+        }
+        return view();
+    }
     let preview = stored(Some(contents.into_element()));
     let mut list = TabsList::new(format!("{label} views"))
         .trigger(TabsTrigger::new("preview", "Preview"))

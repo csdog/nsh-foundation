@@ -326,3 +326,35 @@ fn every_component_has_an_outline_with_installation_and_reference() {
         }
     }
 }
+
+#[test]
+fn component_fixtures_mount_only_the_requested_example() {
+    macro_rules! docs_routes {
+        ($($name:ident = $path:literal;)* $(($page:path, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
+            ["/docs/components/drawer", $($route,)*]
+        };
+    }
+    let paths = include!("../src/docs_routes.in");
+    for path in paths {
+        let mut config = EngineConfig::new(Root::of::<App>());
+        config.viewport = Size::new(px(720.), px(520.));
+        let mut app = Headless::start_at_page(
+            config,
+            &format!("https://foundation.test{path}?fixture=first"),
+        )
+        .unwrap();
+        app.first_render().unwrap();
+        for (selector, expected) in [
+            ("id:component-fixture", 1),
+            ("id:docs-header", 0),
+            ("id:docs-sidebar", 0),
+            ("role:tab[Preview]", 0),
+        ] {
+            assert_eq!(
+                app.screen().count(selector),
+                Ok(expected),
+                "{path} {selector}"
+            );
+        }
+    }
+}

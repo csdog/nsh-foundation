@@ -4,10 +4,31 @@ The baselines use the same gallery and interaction paths as the docs app.
 Like Compose Foundation's Roborazzi tests, recording is an explicit step.
 Verification compares a fresh capture against the saved PNGs.
 
-The Web matrix follows the gallery's component routes. It includes each
-component's main preview, Drawer open, Switch on, Carousel advanced, and
-the Blocks, Installation, and Create screens. The native default matrix
-covers Accordion, Textarea, and those six states and screens. Every case
+The Web matrix loads an isolated preview from each component route. For
+example, `/docs/components/accordion?fixture=first&theme=light` mounts the
+first example without the docs layout. A named fixture uses the preview
+label in lowercase with only ASCII letters and digits, e.g.
+`/docs/components/bubble?fixture=showmorecollapsible&theme=dark`.
+Only Blocks, Installation and Create capture the gallery page.
+
+Desktop component captures start at 720 × 520 to match the hosted examples
+in the pinned shadcn coverage metadata. Drawer uses 800 × 680 to show every delivery option. Sidebar uses 800 × 560
+on desktop. Both stay above their 768px mobile breakpoint. Phone
+captures start at 390 × 844.
+Each example has 24px of padding. Grow the viewport before capturing a
+taller example. Keep portaled content and shadows in the viewport. Do not
+crop a docs card, include the code tabs, or rescale the result to match an
+older baseline. Review old card baselines before publishing replacements.
+
+Static diff PNGs show the baseline (or repeat), actual and highlighted diff
+at original scale, aligned at the top left. Orange marks missing area,
+green marks added area, and magenta marks changed pixels in the overlap.
+Gray padding belongs to neither image. Any size mismatch fails. For equal
+sizes verification allows up to 1% of pixels with an RGB channel delta
+greater than 8. Repeat checks require exact pixels.
+
+The native default matrix covers Accordion, Textarea, Drawer open, Switch on,
+Carousel advanced, Blocks, Installation and Create. Every case
 runs in light and dark mode. The screenshots capture settled states. The
 existing gesture and animation tests cover transitions and input behavior.
 

@@ -94,6 +94,9 @@ def write_report(output, metadata, rows, issues):
         ]) + " |"
 
     diagnostics = [f"- {escape(issue)}" for issue in issues]
+    if any(row.get("files", {}).get("diff") for row in rows):
+        diagnostics.append("差异图从左到右为基准（复拍不一致时为复拍图）、本次截图和差异。"
+                           "原图左上对齐。橙色为缺失，绿色为新增，洋红色为重叠区域的变化像素。")
     if (output / "capture.log").is_file():
         diagnostics.append("- [采集日志](capture.log)")
     platforms = metadata.get("platform_reports", [])
