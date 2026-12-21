@@ -119,12 +119,12 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
             1,
         );
     }
-    // Typeset runs in a worker. Apply shadcn's macOS font smoothing in the host document.
-    if !normalized.contains("id=\"typeset-font-smoothing\"") {
+    // Match shadcn's macOS font smoothing across all Web routes.
+    if !normalized.contains("id=\"docs-font-smoothing\"") {
         normalized = normalized.replacen(
             "</head>",
-            r#"<style id="typeset-font-smoothing">
-[data-testid="typeset-page"] {
+            r#"<style id="docs-font-smoothing">
+body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
