@@ -119,29 +119,11 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
             1,
         );
     }
-    // Typeset runs in a worker. Apply shadcn's macOS font smoothing in the host document.
-    if !normalized.contains("id=\"typeset-font-smoothing\"") {
-        normalized = normalized.replacen(
-            "</head>",
-            r#"<style id="typeset-font-smoothing">
-[data-testid="typeset-page"] {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-</style>
-</head>"#,
-            1,
-        );
-    }
-    if html != normalized {
-        fs::write(&index, &normalized)?;
-        for suffix in ["gz", "br"] {
-            let compressed = index.with_extension(format!("html.{suffix}"));
-            if compressed.exists() {
-                fs::remove_file(compressed)?;
-            }
-        }
-    }
+    write_web_document(&index, &html, normalized)?;
+    // TSX previews run in an iframe and cannot inherit styles from the docs.
+    let examples = site.join("examples/index.html");
+    let example_html = fs::read_to_string(&examples)?;
+    write_web_document(&examples, &example_html, example_html.clone())?;
     for route in routes {
         let page = site.join(&route[1..]).with_extension("html");
         if let Some(parent) = page.parent() {
@@ -153,6 +135,32 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
         let directory = site.join(&route[1..]);
         if directory.is_dir() {
             fs::copy(&index, directory.join("index.html"))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_web_document(index: &Path, html: &str, mut normalized: String) -> io::Result<()> {
+    if !normalized.contains("id=\"docs-font-smoothing\"") {
+        normalized = normalized.replacen(
+            "</head>",
+            r#"<style id="docs-font-smoothing">
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+</style>
+</head>"#,
+            1,
+        );
+    }
+    if html != normalized {
+        fs::write(index, &normalized)?;
+        for suffix in ["gz", "br"] {
+            let compressed = index.with_extension(format!("html.{suffix}"));
+            if compressed.exists() {
+                fs::remove_file(compressed)?;
+            }
         }
     }
     Ok(())
