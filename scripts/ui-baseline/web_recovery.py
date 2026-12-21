@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import re
 from pathlib import Path
 
 from playwright.async_api import async_playwright, expect
@@ -9,7 +10,11 @@ from playwright.async_api import async_playwright, expect
 from run import serve
 
 
-async def check_wave(browser, origin, output):
+async def check_wave(browser, origin, output, site):
+    html = (site / "index.html").read_text()
+    assert "/splash.js" not in html and "/splash.css" not in html
+    host = re.search(r'"host":"(/host\.[a-f0-9]{10}\.js)"', html)
+    assert host, "Missing NSH web.host module"
     # Hold startup at the loading screen and advance only the splash clock.
     for width in (390, 1280):
         page = await browser.new_page(
@@ -18,7 +23,6 @@ async def check_wave(browser, origin, output):
         )
         await page.route(origin + "/", lambda route: route.fulfill(
             content_type="text/html", body="""
-            <link rel="stylesheet" href="/splash.css">
             <div id="status" style="position:fixed;inset:0;pointer-events:none"></div>
             <script>
               let now = 0;
@@ -37,7 +41,7 @@ async def check_wave(browser, origin, output):
                   gl.getUniform(program, gl.getUniformLocation(program, 'uLit[' + i + ']')));
               };
             </script>
-            <script src="/splash.js"></script>"""))
+            <script type="module" src="%s"></script>""" % host[1]))
         await page.goto(origin + "/")
         canvas = page.locator("#foundation-splash")
         assert await canvas.bounding_box() == dict(x=0, y=0, width=width, height=844)
@@ -143,7 +147,7 @@ async def main(args):
             executable_path=args.chromium, args=["--enable-unsafe-swiftshader"]
         )
         with serve(args.site.resolve()) as origin:
-            await check_wave(browser, origin, args.output)
+            await check_wave(browser, origin, args.output, args.site)
             await check(browser, origin, args.output)
         await browser.close()
 

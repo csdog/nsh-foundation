@@ -5,7 +5,7 @@
   "entry": "App.tsx",
   "web": { "base": "/examples/", "host": "./host.js" },
   "capabilities": {
-    "host": ["exampleId"],
+    "host": ["exampleId", "retryExample"],
     "openUrl": { "schemes": ["https", "http"] },
     "clipboard": true,
     "picker": true

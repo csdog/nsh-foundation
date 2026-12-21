@@ -42,6 +42,12 @@ export function createHost(player) {
   }
   return {
     call(name) {
+      if (name === "retryExample") {
+        // Reset only the player document. Keep the parent route and scroll position.
+        if (frame) delete frame.dataset.ready;
+        location.reload();
+        return null;
+      }
       if (name === "exampleId") {
         if (frame) frame.dataset.ready = "true";
         return frame?.dataset.example ?? new URL(location.href).searchParams.get("id");
