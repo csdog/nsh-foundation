@@ -19,7 +19,25 @@ fn card_style(style: StyleRefinement) -> StyleRefinement {
 }
 
 fn surface_style(style: StyleRefinement) -> StyleRefinement {
-    style.w(preview_width).max_h(|| px(window().height.0 * 0.4))
+    style
+        .w(preview_width)
+        .max_h(|| px(window().height.0 * 0.4))
+        .flex_shrink(0.)
+}
+
+fn actions_style(style: StyleRefinement) -> StyleRefinement {
+    style.min_h(px(0.)).flex_shrink(1.)
+}
+
+fn preview_group_style(style: StyleRefinement) -> StyleRefinement {
+    style.absolute().w(preview_width).max_h(room).gap_2()
+}
+
+fn backdrop_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .absolute()
+        .inset_0()
+        .bg(super::preview_scrim(if is_desktop() { 0.18 } else { 0.38 }))
 }
 
 type PreviewPress = Box<dyn Fn()>;
@@ -313,7 +331,6 @@ pub(super) fn present(
 
     let card = surface
         .element_ref(&target)
-        .flex_shrink(0.)
         .bind_translate_x(&axes[0])
         .bind_translate_y(&axes[1])
         .bind_transform(nsh_core::TransformKind::ScaleX, &axes[2])
@@ -323,34 +340,27 @@ pub(super) fn present(
         .test_id("context-menu-actions")
         .role(AccessibilityRole::Menu)
         .app_class(super::POPUP)
-        .min_h(px(0.))
-        .flex_shrink(1.)
+        .style_with(actions_style)
         .bind_opacity(&menu)
         .bind_scale(&menu.interpolate(&[0., 1.], &[0.95, 1.]))
         .child(
             scroll()
                 .test_id("context-menu-scroll")
-                .min_h(px(0.))
-                .flex_shrink(1.)
+                .style_with(actions_style)
                 .bounces(false)
                 .scrollbar(false)
                 .children(rows),
         );
     let group = view()
-        .absolute()
+        .style_with(preview_group_style)
         .left(move || origin().x)
         .top(move || origin().y)
-        .w(preview_width)
-        .max_h(room)
-        .gap_2()
         .on_layout(move |rect: &Bounds<Points>| height.set(rect.size.height))
         .child(card)
         .child(actions);
     let backdrop = view()
         .test_id("context-menu-preview-backdrop")
-        .absolute()
-        .inset_0()
-        .bg(super::preview_scrim(if is_desktop() { 0.18 } else { 0.38 }))
+        .style_with(backdrop_style)
         .bind_opacity(&dim)
         .focusable(false)
         .on_press(move || open.set(false));
