@@ -25,3 +25,23 @@ class WebBatch(unittest.TestCase):
                                    "themes":["light"]}]"""
         with self.assertRaises(SystemExit):
             web_manifest("run.py")
+
+    @patch("index.subprocess.check_output")
+    def test_page_inventory_stays_separate(self, output):
+        from tempfile import TemporaryDirectory
+        from index import generate
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            page = root / "web/page-review"
+            page.mkdir(parents=True)
+            (page / "Index.md").write_text("original")
+            (page / "example.png").touch()
+            output.side_effect = ["160000 commit abc", "", "[]"] * 2
+            generate(root, ["web"])
+            self.assertEqual((page / "Index.md").read_text(), "original")
+            for index in [root / "Index.md", root / "web/Index.md"]:
+                self.assertIn("page-review/Index.md", index.read_text())
+            (root / "web/unknown.png").touch()
+            with self.assertRaisesRegex(ValueError, "Unindexed web screenshots"):
+                generate(root, ["web"])
