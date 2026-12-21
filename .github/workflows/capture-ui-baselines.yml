@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 env:
-  NSH_VERSION: v0.9.0
+  NSH_VERSION: v0.10.0
   CARGO_PROFILE_DEV_DEBUG: '0'
   NO_HUSKY_HOOKS: '1'
 
@@ -189,7 +189,7 @@ jobs:
         env:
           CC_wasm32_unknown_unknown: clang
           AR_wasm32_unknown_unknown: llvm-ar
-        run: scripts/docs-web.sh
+        run: scripts/docs-web.sh --dev
       - name: Capture the standalone Web fixture
         if: inputs.platform == 'web' && inputs.mode == 'visual-fixture'
         shell: bash
@@ -209,7 +209,7 @@ jobs:
               entry=apps/docs/tests/ui-visual-overlays.tsx
               args+=(--overlays)
             fi
-            jq --arg entry "$entry" '.entry = $entry' nsh.json > fixture-nsh.json
+            jq --arg entry "$entry" 'del(.root) | .entry = $entry' nsh.json > fixture-nsh.json
             mv fixture-nsh.json nsh.json
             scripts/docs-web.sh package --target web --out target/ui-fixture-package
             if [[ "$VISUAL_CASE" == web-form-select-recheck ]]; then
@@ -221,7 +221,7 @@ jobs:
           fi
           [[ "$VISUAL_CASE" == dropdown-menu-default-open || "$VISUAL_CASE" == dropdown-menu-default-motion ]]
           # Keep the root app ID, Rust module, and assets when packaging the fixture entry.
-          jq '.entry = "apps/docs/tests/ui-visual-dropdown-menu.tsx"' nsh.json > fixture-nsh.json
+          jq 'del(.root) | .entry = "apps/docs/tests/ui-visual-dropdown-menu.tsx"' nsh.json > fixture-nsh.json
           mv fixture-nsh.json nsh.json
           scripts/docs-web.sh package --target web --out target/ui-fixture-package
           if [[ "$VISUAL_CASE" == dropdown-menu-default-motion ]]; then

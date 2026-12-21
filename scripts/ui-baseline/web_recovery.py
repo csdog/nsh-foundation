@@ -87,7 +87,7 @@ async def check(browser, origin, output):
             await route.continue_()
 
         await page.route("**/nsh.*.wasm", delay_runtime)
-        article = "**/article-Accordion.*.js"
+        article = "**/*--WebArticleAccordion.*.wasm"
         await page.route(article, lambda route: route.abort())
         await page.goto(origin + "/docs/components/accordion", wait_until="commit")
         splash = page.locator("#foundation-splash")
@@ -114,11 +114,11 @@ async def check(browser, origin, output):
         await page.route(chunks, lambda route: route.abort())
         await page.get_by_text("TSX", exact=True).first.click()
         await page.get_by_text("Run example", exact=True).first.click()
-        await expect(error).to_be_visible(timeout=30000)
+        runner = page.frame_locator("iframe")
+        await expect(runner.get_by_text("Could not load this example")).to_be_visible(timeout=30000)
         await page.unroute(chunks)
-        await error.get_by_role("button", name="Try again").click()
-        await expect(page.get_by_text("What are your shipping options?", exact=True).first).to_be_visible(timeout=30000)
-        await expect(error).to_have_count(0)
+        await runner.get_by_role("button", name="Try again").click()
+        await expect(runner.get_by_text("What are your shipping options?", exact=True)).to_be_visible(timeout=30000)
         assert await page.evaluate("window.sameDocument")
         print(width, "example recovered", flush=True)
         # Cached module failures can require a fresh document. The alternate

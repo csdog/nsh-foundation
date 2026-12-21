@@ -309,19 +309,31 @@ fn preview_geometry_expands_and_returns_to_the_trigger() {
     app.pause_clock().unwrap();
     let (send, transitions) = std::sync::mpsc::channel();
     app.observe(move |_, batch| {
-        for pair in batch.items.windows(2) {
-            if let [
-                nsh_core::MountItem::LayoutAnimation(layout),
-                nsh_core::MountItem::Frame { id, frame },
-            ] = pair
-                && let Some(update) = layout.update
-            {
-                let _ = send.send((*id, *frame, update.duration_ms));
+        use nsh_core::{
+            MountItem,
+            animation::{AnimationOp, Driver},
+        };
+        for op in &batch.items {
+            match op {
+                MountItem::AnimationBindings { id, bindings } => {
+                    for (_, node) in bindings {
+                        let _ = send.send((Some(*id), *node, 0., 0.));
+                    }
+                }
+                MountItem::Animation(AnimationOp::Start {
+                    node,
+                    driver:
+                        Driver::Timing {
+                            duration_ms, to, ..
+                        },
+                    ..
+                }) => {
+                    let _ = send.send((None, *node, *duration_ms, *to));
+                }
+                _ => (),
             }
         }
     });
-    // Headless exposes layout destinations. The platform renderer interpolates
-    // between them, so check each destination against its live counterpart.
     let bounds = |app: &mut Headless, id: &str| {
         app.screen()
             .layout_nodes()
@@ -329,38 +341,65 @@ fn preview_geometry_expands_and_returns_to_the_trigger() {
             .find(|node| node.test_id.as_deref() == Some(id))
             .map(|node| node.bounds)
     };
-    let sample = |app: &mut Headless, duration: f32| {
-        for _ in 0..7 {
+    let advance = |app: &mut Headless, frames| {
+        for _ in 0..frames {
             app.run_for(Duration::from_millis(17)).unwrap();
         }
-        let card = app
-            .screen()
+    };
+    let id = |app: &mut Headless| {
+        app.screen()
             .layout_nodes()
             .into_iter()
-            .find(|node| node.test_id.as_deref() == Some("context-menu-preview-motion"))
-            .unwrap();
-        let destination = card.bounds;
-        let moves: Vec<_> = transitions.try_iter().collect();
-        assert!(
-            moves.contains(&(card.id, destination, duration)),
-            "{moves:?} {destination:?}"
-        );
-        for _ in 0..23 {
-            app.run_for(Duration::from_millis(17)).unwrap();
-        }
-        assert!(bounds(app, "context-menu-preview-motion").is_none());
-        destination
+            .find(|n| n.test_id.as_deref() == Some("note-preview"))
+            .unwrap()
+            .id
     };
     let trigger = bounds(&mut app, "note-trigger").unwrap();
     app.right_click("id:note-trigger").unwrap();
-    let entering = sample(&mut app, 280.0);
-    assert_eq!(entering, bounds(&mut app, "note-preview").unwrap());
-    assert_ne!(entering.origin, trigger.origin);
+    advance(&mut app, 8);
+    let card = id(&mut app);
+    let moves: Vec<_> = transitions.try_iter().collect();
+    let nodes: Vec<_> = moves
+        .iter()
+        .filter(|m| m.0 == Some(card))
+        .map(|m| m.1)
+        .collect();
+    assert_eq!(nodes.len(), 5, "{moves:?}");
+    let targets = |moves: &Vec<_>| {
+        nodes
+            .iter()
+            .map(|node| {
+                moves
+                    .iter()
+                    .find_map(|&(id, n, ms, to)| {
+                        (matches!(id, None) && n == *node && ms >= 220.).then_some((ms as u32, to))
+                    })
+                    .unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    let opening = targets(&moves);
+    assert!(opening.iter().all(|m| m.0 == 280));
+    advance(&mut app, 23);
+    assert_eq!(id(&mut app), card);
+    let destination = bounds(&mut app, "note-preview").unwrap();
+    assert_ne!(trigger.origin, destination.origin);
     app.press_key("escape").unwrap();
-    let leaving = sample(&mut app, 220.0);
-    // The absolute anchor fills the inside of the one-point trigger border.
-    assert_eq!(leaving, trigger.inset(px(1.0)));
-    assert_eq!(app.screen().count("id:context-menu-preview-motion"), Ok(0));
+    advance(&mut app, 6);
+    assert_eq!(id(&mut app), card);
+    let closing = targets(&transitions.try_iter().collect());
+    assert!(closing.iter().all(|m| m.0 == 220));
+    for ratio in [
+        trigger.size.width.0 / destination.size.width.0,
+        trigger.size.height.0 / destination.size.height.0,
+    ] {
+        assert!(
+            closing.iter().any(|m| (m.1 - ratio).abs() < 0.001),
+            "{closing:?}"
+        );
+    }
+    advance(&mut app, 22);
+    assert!(bounds(&mut app, "note-preview").is_none());
 }
 
 #[test]
@@ -382,7 +421,7 @@ fn closing_mid_lift_cancels_the_opening_animation() {
         app.screen()
             .layout_nodes()
             .iter()
-            .any(|n| n.test_id.as_deref() == Some("context-menu-preview-motion"))
+            .any(|n| n.test_id.as_deref() == Some("note-preview"))
     );
     app.press_key("escape").unwrap();
     for _ in 0..30 {
@@ -392,7 +431,7 @@ fn closing_mid_lift_cancels_the_opening_animation() {
         !app.screen()
             .layout_nodes()
             .iter()
-            .any(|n| n.test_id.as_deref() == Some("context-menu-preview-motion"))
+            .any(|n| n.test_id.as_deref() == Some("note-preview"))
     );
     assert!(!app.shows("Design review"));
     app.right_click("id:note-trigger").unwrap();
@@ -400,10 +439,80 @@ fn closing_mid_lift_cancels_the_opening_animation() {
         app.run_for(Duration::from_millis(17)).unwrap();
     }
     assert!(app.shows("Design review"));
-    assert!(
-        !app.screen()
+    assert_eq!(app.screen().count("id:note-preview"), Ok(1));
+    assert_eq!(app.screen().count("id:context-menu-preview-layer"), Ok(1));
+}
+
+#[component]
+fn LongPreview() -> impl IntoElement {
+    use components::context_menu::ContextMenuPreview;
+    (0..40).fold(
+        ContextMenu::new(view().test_id("long-trigger").child(text("Notes")))
+            .preview(
+                ContextMenuPreview::new()
+                    .test_id("long-preview")
+                    .child(|| text("Preview")),
+            )
+            .child(view().test_id("first-row").child(text("Actions"))),
+        |menu, _| menu.item(ContextMenuItem::new("Item")),
+    )
+}
+
+#[test]
+fn only_actions_scroll() {
+    let mut app = start(Root::of::<LongPreview>(), 640.);
+    app.right_click("id:long-trigger").unwrap();
+    app.wait_for("id:long-preview").unwrap();
+    let bounds = |app: &mut Headless, id: &str| {
+        app.screen()
             .layout_nodes()
-            .iter()
-            .any(|n| n.test_id.as_deref() == Some("context-menu-preview-motion"))
-    );
+            .into_iter()
+            .find(|n| n.test_id.as_deref() == Some(id))
+            .unwrap()
+            .bounds
+    };
+    let before = bounds(&mut app, "long-preview");
+    let viewport = bounds(&mut app, "context-menu-scroll");
+    assert!(viewport.origin.y >= before.origin.y + before.size.height);
+    assert!(viewport.origin.y + viewport.size.height <= px(900.));
+    let row = bounds(&mut app, "first-row");
+    app.scroll("id:context-menu-scroll", px(240.)).unwrap();
+    assert!(bounds(&mut app, "first-row").origin.y < row.origin.y);
+    assert_eq!(bounds(&mut app, "long-preview"), before);
+}
+
+#[component]
+fn ChildPreview() -> impl IntoElement {
+    use components::context_menu::ContextMenuPreview;
+    ContextMenu::new(view().test_id("child-trigger").child(text("Notes")))
+        .child(ContextMenuItem::new("Keep").close_on_select(false))
+        .children([
+            ContextMenuItem::new("Disabled").disabled(true),
+            ContextMenuItem::new("Stay").close_on_select(false),
+            ContextMenuItem::new("Close"),
+        ])
+        .preview(
+            ContextMenuPreview::new()
+                .test_id("child-preview")
+                .child(|| text("Preview")),
+        )
+}
+
+#[test]
+fn preview_children_respect_selection_and_keyboard_navigation() {
+    let mut app = start(Root::of::<ChildPreview>(), 900.);
+    app.right_click("id:child-trigger").unwrap();
+    app.wait_for("role:menuitem[Keep]").unwrap();
+    app.press("role:menuitem[Keep]").unwrap();
+    app.wait_for("id:child-preview").unwrap();
+    app.press_key("tab").unwrap();
+    app.press_key("down").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_gone("id:child-preview", Duration::from_secs(2))
+        .unwrap();
+    app.right_click("id:child-trigger").unwrap();
+    app.wait_for("role:menuitem[Close]").unwrap();
+    app.press("role:menuitem[Close]").unwrap();
+    app.wait_for_gone("id:child-preview", Duration::from_secs(2))
+        .unwrap();
 }

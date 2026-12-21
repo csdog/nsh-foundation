@@ -173,6 +173,7 @@ impl ResizableHandle {
                     max: Some((now + forward).min(TOTAL)),
                     now: Some(now),
                     text: Some(format!("{now:.0}%").into()),
+                    ..Default::default()
                 })
             })
             .accessibility_actions(vec![

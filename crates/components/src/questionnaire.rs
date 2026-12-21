@@ -550,6 +550,7 @@ fn default_progress(progress: QuestionnaireProgress) -> View {
             max: (progress.total > 0).then_some(progress.total as f32),
             now: (progress.total > 0).then_some(progress.current as f32),
             text: (progress.total > 0).then(|| label.clone().into()),
+            ..Default::default()
         }))
         .child(muted(label).text_xs().tabular_nums())
 }

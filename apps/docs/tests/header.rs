@@ -280,3 +280,106 @@ fn touch_create_preview_selection_updates_the_shareable_address() {
         Some("https://foundation.test/create?campaign=docs&item=charts#design")
     );
 }
+
+#[test]
+fn component_outline_follows_the_article_and_mobile_menu() {
+    let mut app = docs(1440.0);
+    let avatar = "id:article-toc >> role:link[Avatar Group]";
+    let accordion = "id:article-toc >> role:link[Multiple]";
+    app.wait_for(avatar).unwrap();
+    app.press(avatar).unwrap();
+    app.press("id:docs-sidebar >> role:button[Accordion]")
+        .unwrap();
+    app.wait_for(accordion).unwrap();
+    assert_eq!(app.screen().count(avatar), Ok(0));
+    for width in [1024., 390.] {
+        app.set_viewport(Size::new(px(width), px(844.))).unwrap();
+        app.press("id:docs-menu-trigger").unwrap();
+        if width < 940. {
+            app.press("On this page").unwrap();
+        }
+        app.wait_for(accordion).unwrap();
+        app.press(accordion).unwrap();
+        app.wait_for_gone("id:docs-menu-panel", Duration::from_secs(2))
+            .unwrap();
+        app.wait_for("id:accordion-docs-scroll").unwrap();
+    }
+}
+
+#[test]
+fn every_component_has_an_outline_with_installation_and_reference() {
+    macro_rules! docs_routes {
+        ($($name:ident = $path:literal;)* $(($page:path, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
+            ["/docs/components/drawer", $($route,)*]
+        };
+    }
+    let paths = include!("../src/docs_routes.in");
+    for path in paths {
+        let mut config = EngineConfig::new(Root::of::<App>());
+        config.viewport = Size::new(px(1440.), px(900.));
+        let mut app =
+            Headless::start_at_page(config, &format!("https://foundation.test{path}")).unwrap();
+        app.first_render().unwrap();
+        for name in ["Installation", "Reference"] {
+            let link = format!("id:article-toc >> role:link[{name}]");
+            assert_eq!(app.screen().count(&link), Ok(1), "{path} {name}");
+        }
+    }
+}
+
+#[test]
+fn component_fixtures_mount_only_the_requested_example() {
+    macro_rules! docs_routes {
+        ($($name:ident = $path:literal;)* $(($page:path, $label:literal, $route:literal, $scroll:literal, $article:ident $(,)?),)*) => {
+            ["/docs/components/drawer", $($route,)*]
+        };
+    }
+    let paths = include!("../src/docs_routes.in");
+    for path in paths {
+        let mut config = EngineConfig::new(Root::of::<App>());
+        config.viewport = Size::new(px(720.), px(520.));
+        let mut app = Headless::start_at_page(
+            config,
+            &format!("https://foundation.test{path}?fixture=first"),
+        )
+        .unwrap();
+        app.first_render().unwrap();
+        for (selector, expected) in [
+            ("id:component-fixture", 1),
+            ("id:docs-header", 0),
+            ("id:docs-sidebar", 0),
+            ("role:tab[Preview]", 0),
+        ] {
+            assert_eq!(
+                app.screen().count(selector),
+                Ok(expected),
+                "{path} {selector}"
+            );
+        }
+    }
+}
+
+#[test]
+fn drawer_fixtures_support_each_named_preview() {
+    for label in [
+        "Delivery time",
+        "Custom Sizes",
+        "Styling",
+        "Position",
+        "Swipe Handle",
+        "Nested",
+        "Non Modal",
+        "Snap Points",
+        "Responsive",
+    ] {
+        let name = label.to_ascii_lowercase().replace(' ', "");
+        let url = format!("https://foundation.test/docs/components/drawer?fixture={name}");
+        let mut app = Headless::start_at_page(EngineConfig::new(Root::of::<App>()), &url).unwrap();
+        app.first_render().unwrap();
+        assert_eq!(
+            app.screen().count(&format!("role:region[{label}]")),
+            Ok(1),
+            "{url}"
+        );
+    }
+}

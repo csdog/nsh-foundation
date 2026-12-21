@@ -28,6 +28,8 @@ def generate(root, platforms=PLATFORMS):
         ["git", "-C", upstream, "ls-tree", "-r", "--name-only", revision], text=True,
     ).splitlines())
     reference_index = f"[shadcn 上游组件索引]({UPSTREAM}/blob/{revision}/Index.md)"
+    page_index = (root / "web/page-review/Index.md").is_file()
+    page_title = "Web 页面专项基准 · Create、Blocks、Charts、Typeset"
     overview = [
         "# 组件截图索引", "",
         f"平台索引按组件展示本端截图与同状态的 shadcn 参考。{reference_index}", "",
@@ -35,6 +37,7 @@ def generate(root, platforms=PLATFORMS):
         *[f"| {i} | {name} | [{name}](./{platform}/Index.md) |"
           for i, (platform, name) in enumerate(PLATFORMS.items(), 1)],
         "", "截图文件名保留用例、视口和深浅色。",
+        *(["", f"[{page_title}](./web/page-review/Index.md)"] if page_index else []),
         "", "[动画基准](./animations/Index.md)" if (root / "animations/Index.md").is_file() else "",
     ]
     for fixture_index in sorted(root.glob("fixtures/*/Index.md")):
@@ -73,11 +76,17 @@ def generate(root, platforms=PLATFORMS):
                     groups[component].append((path, variant, state, profile, theme,
                                               reference if reference in available else ""))
         present = {PurePosixPath(path.relative_to(root).as_posix()) for path in folder.rglob("*.png")}
+        # Page-review has a separate inventory and reports. Keep its index
+        # linked without treating its pages as unplanned component images.
+        if platform == "web" and page_index:
+            present = {path for path in present if not path.is_relative_to("web/page-review")}
         unexpected = sorted(present - known)
         if unexpected:
             raise ValueError(f"Unindexed {platform} screenshots: " + ", ".join(map(str, unexpected)))
         rows = [
-            f"# {name} 组件截图", "", reference_index, "",
+            f"# {name} 组件截图", "",
+            *([f"[{page_title}](./page-review/Index.md)", ""] if platform == "web" and page_index else []),
+            reference_index, "",
             "| 序号 | 组件 | 本端截图 | shadcn 视觉基准 |",
             "| ---: | --- | --- | --- |",
         ]

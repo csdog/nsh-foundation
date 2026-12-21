@@ -13,7 +13,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from itertools import groupby
 import json
-from math import isfinite
+from math import ceil, isfinite
 import os
 from pathlib import Path
 import platform as host
@@ -27,7 +27,7 @@ from threading import Thread
 import traceback
 from xml.etree import ElementTree
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 from playwright.async_api import async_playwright, expect
 from android_launcher_prebuild import managed_launch_arguments
 from baseline_layout import BASELINE_REMOTE, static_baseline_paths
@@ -45,6 +45,10 @@ OUTPUT = ROOT / "target/ui-baseline"
 PLAN = json.loads((HERE / "plan.json").read_text(encoding="utf-8"))
 PLATFORMS = tuple(PLAN["platforms"])
 DESKTOP = (1280, 900)
+# Pinned hosted shadcn examples in each component’s coverage.json.
+WEB_FIXTURE = (720, 520)
+# These components switch to a mobile sheet below 768 CSS pixels.
+DESKTOP_FIXTURES = {"sidebar": (800, 560), "drawer": (800, 680)}
 PHONE = (390, 844)
 FIXED_TIME = datetime(2026, 5, 12, 12, tzinfo=timezone.utc)
 
@@ -86,7 +90,7 @@ def cases():
     components.append(Case("drawer", "/docs/components/drawer", "Drawer", "drawer-docs-scroll"))
     for name, state in (("drawer", "drawer-open"), ("switch", "switch-on"), ("carousel", "carousel-next")):
         route = next(case for case in components if case.name == name)
-        components.append(Case(state, route.path, route.label, route.ready, state, name == "drawer"))
+        components.append(Case(state, route.path, route.label, route.ready, state))
     return sorted(components + [
         Case("blocks", "/blocks/relay", "", "blocks-chat", full_page=True),
         Case("create", "/create", "", "create-scroll", full_page=True),
@@ -118,8 +122,11 @@ def serve(site):
             worker.join()
 
 
-async def wait_for_button_translation(page, node, offset):
-    await page.wait_for_function("""({ node, offset }) => {
+async def wait_for_button_translation(node, offset):
+    frame = await node.owner_frame()
+    if frame is None:
+        raise AssertionError("Button frame detached")
+    await frame.wait_for_function("""({ node, offset }) => {
         const transform = getComputedStyle(node).transform;
         const translated = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
         return Math.abs(translated - offset) <= 0.125;
@@ -138,7 +145,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
     if bounds is None:
         raise AssertionError("The Button must be visible")
     node = await button.element_handle()
-    await wait_for_button_translation(page, node, 0)
+    await wait_for_button_translation(node, 0)
     x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
     cdp = await page.context.new_cdp_session(page) if touch else None
     if cdp:
@@ -149,7 +156,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
     try:
         offset = 0 if disabled else 1
         await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-        await wait_for_button_translation(page, node, offset)
+        await wait_for_button_translation(node, offset)
         held = await button.bounding_box()
         if held is None or abs(held["y"] - bounds["y"] - offset) > 0.125:
             raise AssertionError(f"A held Button must move by {offset} CSS pixels: {bounds}, {held}")
@@ -169,7 +176,7 @@ async def check_button_press(page, button, feedback, *, touch, disabled=False, w
             await expect(feedback).not_to_be_visible()
         else:
             await expect(feedback).to_be_visible()
-    await wait_for_button_translation(page, node, 0)
+    await wait_for_button_translation(node, 0)
 
 
 async def check_button_link(page, *, touch):
@@ -202,20 +209,31 @@ async def check_button_link(page, *, touch):
 
 
 async def web_case(page, origin, case, theme, destination, *, touch=False):
-    response = await page.goto(origin + case.path, wait_until="load")
+    component = not case.full_page
+    desktop = DESKTOP_FIXTURES.get(case.component, WEB_FIXTURE)
+    width, height = PHONE if touch else (desktop if component else DESKTOP)
+    viewport = {"width": width, "height": height}
+    if page.viewport_size != viewport:
+        await page.set_viewport_size(viewport)
+    url = origin + case.path
+    if component:
+        name = re.sub("[^a-z0-9]", "", case.preview.lower()) or "first"
+        url += f"?fixture={name}&theme={theme}"
+    response = await page.goto(url, wait_until="load")
     if response is None or not response.ok:
-        raise RuntimeError(f"Could not load {case.path}: {response}")
-    surface = page.locator(f'[data-testid="{case.ready}"]')
-    await surface.wait_for()
+        raise RuntimeError(f"Could not load {url}: {response}")
+    card = page.get_by_test_id("component-fixture" if component else case.ready)
+    await card.wait_for()
+    if component:
+        await expect(page.get_by_test_id("docs-header")).to_have_count(0)
+        if case.preview:
+            await expect(card).to_have_accessible_name(case.preview)
     if theme == "dark":
-        if case.name == "blocks":
-            await page.get_by_role("button", name="Chat options", exact=True).click()
-        await page.get_by_role("button", name="Theme", exact=True).click()
+        if not component:
+            if case.name == "blocks":
+                await page.get_by_role("button", name="Chat options", exact=True).click()
+            await page.get_by_role("button", name="Theme", exact=True).click()
         await page.locator(".nsh-scheme-dark").first.wait_for(state="attached")
-    card = page.get_by_role("tab", name="Preview", exact=True).first.locator("xpath=ancestor::*[@role='region'][1]")
-    if case.preview:
-        card = page.get_by_role("region", name=case.preview, exact=True)
-    capture_target = None
 
     async def activate(control):
         if touch:
@@ -244,7 +262,6 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         await card.get_by_role("button", name="Next slide").click()
         await card.get_by_role("group", name="Slide 2 of 3", exact=True).wait_for()
     elif case.state.startswith("carousel-vertical-"):
-        capture_target = card.get_by_test_id("tabs-panel")
         previous = card.get_by_role("button", name="Previous slide", exact=True)
         next_slide = card.get_by_role("button", name="Next slide", exact=True)
         await expect(previous).to_be_disabled()
@@ -270,13 +287,12 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         # The baseline records the slide and arrow states without the click's
         # transient hover and focus styles.
         await page.mouse.move(0, 0)
-        await capture_target.evaluate("(panel) => { if (panel.contains(document.activeElement)) document.activeElement.blur(); }")
+        await card.evaluate("(panel) => { if (panel.contains(document.activeElement)) document.activeElement.blur(); }")
     elif case.state in ("date-picker-open", "date-picker-next-month"):
         await card.scroll_into_view_if_needed()
         await activate(card.get_by_role("button", name="Pick a date", exact=True))
         overlay = page.get_by_role("dialog", name="Calendar", exact=True)
         await expect(overlay).to_be_visible()
-        capture_target = overlay
         initial = FIXED_TIME.replace(day=15)
         initial_day = overlay.get_by_role("button", name=initial.date().isoformat(), exact=True)
         await expect(initial_day).to_be_visible()
@@ -287,16 +303,13 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             await expect(overlay.get_by_role("button", name=following.date().isoformat(), exact=True)).to_be_visible()
             await expect(initial_day).to_be_hidden()
     elif case.state in ("accordion-expanded", "accordion-collapsed"):
-        capture_target = card.get_by_test_id("tabs-panel")
         await disclosure(card, "What are your shipping options?",
                          card.get_by_text("We offer standard", exact=False),
                          True, case.state == "accordion-expanded")
     elif case.state.startswith("collapsible-demo-"):
-        capture_target = card.get_by_test_id("tabs-panel")
         await disclosure(card, "Toggle details", card.get_by_text("Shipping address", exact=True),
                          False, case.state == "collapsible-demo-expanded")
     elif case.state in ("bubble-expanded", "bubble-collapsed"):
-        capture_target = card.get_by_test_id("tabs-panel")
         more = card.get_by_role("button", name="Show more", exact=True)
         less = card.get_by_role("button", name="Show less", exact=True)
         details = card.get_by_text("The dialog and drawer are fine.", exact=False)
@@ -315,11 +328,9 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             await activate(card.get_by_role("button", name="Toggle Sidebar", exact=True))
         else:
             sidebar = card.get_by_role("navigation", name="Workspace sidebar", exact=True)
-        capture_target = sidebar
         await disclosure(sidebar, "Playground", sidebar.get_by_text("History", exact=True),
                          True, case.state == "sidebar-group-expanded")
     elif case.state.startswith("data-table-sort-"):
-        capture_target = card.get_by_test_id("tabs-panel")
         sort = card.get_by_role("button", name="Email", exact=True)
         rows = card.get_by_text(re.compile(r"^[a-z0-9]+@example\.com$"))
         initial = ["ken99", "abe45", "monserrat44", "silas22", "carmella"]
@@ -356,7 +367,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         button = card.get_by_role("button", name="Save", exact=True)
         await button.click()
         await expect(card.get_by_text("Saved.", exact=True)).to_be_visible()
-        await wait_for_button_translation(page, await button.element_handle(), 0)
+        await wait_for_button_translation(await button.element_handle(), 0)
     elif case.state == "button-disabled":
         await expect(card.get_by_role("button", name="Unavailable", exact=True)).to_be_disabled()
     elif case.state in ("tabs-analytics", "tabs-focused"):
@@ -377,11 +388,6 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         await expect(page.get_by_role("dialog", name="Dimensions", exact=True)).to_be_visible()
     elif case.state == "popover-edge":
         trigger = card.get_by_role("button", name="End", exact=True)
-        await trigger.scroll_into_view_if_needed()
-        bounds = await trigger.bounding_box()
-        viewport = await surface.bounding_box()
-        offset = bounds["y"] + bounds["height"] - (viewport["y"] + viewport["height"] - 12)
-        await surface.evaluate("(node, top) => node.scrollBy({top, behavior: 'instant'})", offset)
         await trigger.click()
         popup = page.get_by_role("dialog", name="Aligned to end", exact=True)
         await expect(popup).to_be_visible()
@@ -389,19 +395,15 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         panel = await popup.bounding_box()
         if panel["y"] + panel["height"] > anchor["y"] or panel["y"] < 0:
             raise AssertionError("The bottom-edge popover must flip above its trigger")
-    clip = None
-    if capture_target is None and not case.full_page:
-        await card.scroll_into_view_if_needed()
-        bounds = await card.bounding_box()
-        viewport = await surface.bounding_box()
-        if bounds["height"] > viewport["height"]:
-            await card.evaluate("(node) => node.scrollIntoView({block:'start', behavior:'instant'})")
-            bounds = await card.bounding_box()
-            top = max(bounds["y"], viewport["y"])
-            bottom = min(bounds["y"] + bounds["height"], viewport["y"] + viewport["height"])
-            clip = {"x": bounds["x"], "y": top, "width": bounds["width"], "height": bottom - top}
     if case.state != "button-held":
         await page.mouse.move(0, 0)
+    if case.name == "progress":
+        # The demo updates from 13 to 66 after a timer, even in reduced motion.
+        await expect(card.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "66")
+    if case.name in ("installation", "code-block"):
+        # The lazy syntax engine can finish after the plain-text fallback paints.
+        await page.wait_for_function("""() => [...document.querySelectorAll('[aria-label=Code] span')]
+            .some(node => node.textContent === "import" && node.getClientRects().length)""")
     if case.name == "create":
         # fonts.ready may resolve before a lazy preview face has been registered.
         await page.wait_for_function("""() => [...document.fonts].some(
@@ -412,26 +414,41 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
         await Promise.allSettled(images.map(image => image.decode()));
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }""")
+    if case.name == "blocks":
+        # Let the transient scrollbar fade after the theme menu closes.
+        await page.mouse.move(0, 0)
+        await page.wait_for_timeout(1500)
     options = dict(path=destination, animations="disabled", caret="hide", scale="css", timeout=20000)
-    if case.state in ("popover-open", "popover-edge"):
-        # The sidebar's runtime scrollbar may still be fading when the overlay is ready.
-        options["style"] = '[data-testid="docs-sidebar"] > .nsh-bar { visibility: hidden; }'
 
     async def capture():
-        if case.full_page or clip:
-            await page.screenshot(**options, clip=clip)
-        else:
-            await (capture_target if capture_target is not None else card).screenshot(**options)
+        if component:
+            # Grow tall examples before capture. Never trim to the visible
+            # article fragment or omit portals by screenshotting a child.
+            box = await card.bounding_box()
+            if box["height"] > height:
+                await page.set_viewport_size({"width": width, "height": ceil(box["height"])})
+                await page.wait_for_function("node => node.getBoundingClientRect().bottom <= innerHeight + 1",
+                                             arg=await card.element_handle())
+            await expect(card).to_be_in_viewport(ratio=1)
+        await page.screenshot(**options)
 
     if case.state == "button-held":
         button = card.get_by_role("button", name="Save", exact=True)
         feedback = button.locator("xpath=..").get_by_text("Saved.", exact=True)
         await check_button_press(page, button, feedback, touch=touch, while_held=capture)
+        # Exercise the code tabs separately after recording the standalone example.
+        await page.goto(origin + case.path)
+        if theme == "dark":
+            await page.get_by_role("button", name="Theme", exact=True).click()
+        card = page.get_by_role("region", name=case.preview, exact=True)
         if not touch:
             for language in ("Rust", "TSX"):
                 await card.get_by_role("tab", name=language, exact=True).click()
                 await card.get_by_role("button", name="Run example", exact=True).click()
-                await check_button_press(page, button, feedback, touch=False)
+                runner = page.frame_locator("iframe") if language == "TSX" else card
+                example = runner.get_by_role("button", name="Save", exact=True)
+                saved = example.locator("xpath=..").get_by_text("Saved.", exact=True)
+                await check_button_press(page, example, saved, touch=False)
         await check_button_link(page, touch=touch)
     else:
         await capture()
@@ -477,29 +494,23 @@ async def capture_web(site, captures, cache):
                     await context.close()
                 print(f"Captured {len(selected)} Web {profile} {theme} images", flush=True)
 
-            vertical = [item for item in captures if item[0].state.startswith("carousel-vertical-")]
-            ordinary = [item for item in captures if not item[0].state.startswith("carousel-vertical-")]
-            renderer = ""
-            # Partial raster can leave ±1 RGB differences around the arrow's
-            # rounded border after navigation. Keep existing baselines on their raster settings.
-            for batch, flags in ((ordinary, []), (vertical, ["--disable-partial-raster"])):
-                if not batch:
-                    continue
-                browser = await playwright.chromium.launch(
-                    args=["--disable-lcd-text", "--font-render-hinting=none", *flags],
-                    env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
-                )
-                renderer = f"Chromium {browser.version} · DejaVu · UTC · 1×"
-                try:
-                    async with asyncio.TaskGroup() as tasks:
-                        for profile, theme in sorted({(item[1], item[2]) for item in batch}):
-                            selected = [(case, path) for case, p, t, path in batch if (p, t) == (profile, theme)]
-                            tasks.create_task(worker(browser, profile, theme, selected))
-                finally:
-                    await browser.close()
-            if vertical:
-                renderer += " · vertical Carousel with partial raster disabled"
-            return renderer
+            # Repaint the full surface on each frame. Incremental rasterization
+            # varies by a few RGB levels at text, icon and shadow edges.
+            browser = await playwright.chromium.launch(
+                args=["--disable-lcd-text", "--font-render-hinting=none", "--disable-partial-raster"],
+                env={**os.environ, "FONTCONFIG_FILE": str(HERE / "fonts.conf"), "XDG_CACHE_HOME": str(cache)},
+            )
+            renderer = (f"Chromium {browser.version} · DejaVu · UTC · 1×"
+                        " · fixtures 720×520 (Drawer 800×680, Sidebar 800×560) / 390×844, expand for tall content")
+            try:
+                async with asyncio.TaskGroup() as tasks:
+                    for profile, theme in sorted({(item[1], item[2]) for item in captures}):
+                        selected = [(case, path) for case, p, t, path in captures if (p, t) == (profile, theme)]
+                        tasks.create_task(worker(browser, profile, theme, selected))
+            finally:
+                await browser.close()
+            return renderer + " · partial raster disabled"
+
 
 
 @contextmanager
@@ -604,25 +615,50 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
 def compare(reference, actual, destination, *, exact=False):
     with Image.open(reference) as before, Image.open(actual) as after:
         before, after = before.convert("RGB"), after.convert("RGB")
-        if before.size != after.size:
-            strip = Image.new("RGB", (before.width + after.width, max(before.height, after.height)), "#eeeeee")
-            strip.paste(before)
-            strip.paste(after, (before.width, 0))
-            strip.save(destination)
-            return f"size {after.size} differs from {before.size}"
-        channels = ImageChops.difference(before, after).split()
-        changed = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2])
-        threshold = 0 if exact else 8
-        mask = changed.point(lambda delta: 255 if delta > threshold else 0)
-        pixels = mask.histogram()[255]
-        if pixels <= (0 if exact else 0.01 * before.width * before.height):
-            return None
-        strip = Image.new("RGB", (before.width * 3, before.height))
-        strip.paste(before, (0, 0))
-        strip.paste(after, (before.width, 0))
-        strip.paste(Image.composite(Image.new("RGB", before.size, "#ff00bd"), after, mask), (before.width * 2, 0))
-        strip.save(destination)
-        return f"{pixels / (before.width * before.height):.2%} changed pixels"
+    # Compare only real pixels. Padding in the report never contributes to the gate.
+    w, h = min(before.width, after.width), min(before.height, after.height)
+    overlap = (0, 0, w, h)
+    channels = ImageChops.difference(before.crop(overlap), after.crop(overlap)).split()
+    changed = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2])
+    threshold = 0 if exact else 8
+    mask = changed.point(lambda delta: 255 if delta > threshold else 0)
+    pixels = mask.histogram()[255]
+    if before.size == after.size and pixels <= (0 if exact else 0.01 * w * h):
+        return None
+
+    width, height = max(before.width, after.width), max(before.height, after.height)
+    added, missing, modified = "#008765", "#dc5600", "#ff00bd"
+    delta = Image.new("RGB", (width, height), "#e6e9ef")
+    delta.paste(missing, (0, 0, *before.size))
+    delta.paste(added, (0, 0, *after.size))
+    delta.paste(after.crop(overlap), (0, 0))
+    delta.paste(modified, overlap, mask)
+
+    # All panels have the same origin and scale, even for mixed growth/shrinkage.
+    gap, header, column = 12, 62, max(width, 248)
+    strip = Image.new("RGB", (3 * column + 4 * gap, header + height + gap), "#f8fafc")
+    draw = ImageDraw.Draw(strip)
+    font = ImageFont.load_default(size=14)
+    dx, dy = after.width - before.width, after.height - before.height
+    for i, (title, image) in enumerate((
+        ("Repeat" if exact else "Baseline", before), ("Actual", after), ("Diff", delta)
+    )):
+        x = gap + i * (column + gap)
+        size = f"{image.width} x {image.height} px" if i < 2 else f"W {dx:+d}  H {dy:+d} px"
+        draw.text((x, 8), f"{title}    {size}", fill="#0f172a", font=font)
+        draw.rectangle((x, header, x + column - 1, header + height - 1), fill="#e6e9ef")
+        strip.paste(image, (x, header))
+        color, label, count = (
+            (missing, "Missing", before.width * before.height - w * h),
+            (added, "Added", after.width * after.height - w * h),
+            (modified, "Changed", pixels),
+        )[i]
+        draw.rectangle((x, 35, x + 12, 47), fill=color)
+        draw.text((x + 19, 33), f"{label}  {count:,} px", fill="#334155", font=font)
+    strip.save(destination)
+    if before.size != after.size:
+        return f"size {after.size} differs from {before.size}"
+    return f"{pixels / (w * h):.2%} changed pixels"
 
 
 def git(repo, *args):

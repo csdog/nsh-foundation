@@ -4,6 +4,7 @@ use components::{
     direction::{Direction, DirectionProvider},
     select::{Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue},
     theme::provide_theme_override,
+    ui::heading,
 };
 use nsh_base::{PopoverEvent, Theme, popover};
 use nsh_core::{
@@ -435,7 +436,18 @@ fn sync_create_url(config: Signal<Config>, page_query: String) {
     });
 }
 
-pub(super) fn page(web: Option<Scope<DesignerEvent>>, export_open: Signal<bool>) -> View {
+pub(super) fn load_preview_fonts(only: Option<&str>) {
+    if os() != Os::Web {
+        return;
+    }
+    for (index, &(id, _)) in Field::Font.options().iter().enumerate() {
+        if !matches!(id, "geist" | "geist-mono") && only.is_none_or(|name| name == id) {
+            nsh_core::element::host_post("previewFont", format!("{}:{id}", index + 1).into());
+        }
+    }
+}
+
+pub(super) fn page(export_open: Signal<bool>) -> View {
     let initial = Config {
         appearance: if dark() { "dark" } else { "light" },
         ..Config::default()
@@ -738,7 +750,7 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>, export_open: Signal<bool>)
         current
     });
 
-    if let Some(web) = web {
+    if os() == Os::Web {
         let fonts = computed(move || {
             let preset = preview_config.get().preset;
             (
@@ -748,9 +760,9 @@ pub(super) fn page(web: Option<Scope<DesignerEvent>>, export_open: Signal<bool>)
         });
         effect(move || {
             let (body, heading) = fonts.get();
-            web.emit(DesignerEvent::LoadFont(body.into()));
+            load_preview_fonts(Some(body));
             if heading != "inherit" && heading != body {
-                web.emit(DesignerEvent::LoadFont(heading.into()));
+                load_preview_fonts(Some(heading));
             }
         });
     }

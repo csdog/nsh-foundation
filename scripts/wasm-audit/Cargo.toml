@@ -1,0 +1,12 @@
+[package]
+name = "audit-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Keep profiling dependencies out of the gallery workspace.
+[workspace]
+
+[dependencies]
+brotli = "=9.1.6"
+wasmparser = { version = "=0.262.0", default-features = false, features = ["std"] }

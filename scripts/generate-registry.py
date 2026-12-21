@@ -15,7 +15,7 @@ ICON_VERSION = "0.2.4"
 HUGEICONS_SOURCE = 'git = "https://github.com/csdog/nsh-icon.git", rev = "badf5ff43f564ff81e45f59c79e4fbaf2edb9b4c"'
 TSX_README = """# {label} Native Shell starter
 
-Install [Native Shell CLI 0.9.0](https://nsh.dev/docs/installation/).
+Install [Native Shell CLI 0.10.0](https://nsh.dev/docs/installation/).
 From this directory:
 
     nsh check

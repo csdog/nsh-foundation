@@ -1,9 +1,9 @@
 use super::*;
 
 pub(super) fn section(page: DocsPage) -> View {
-    view()
+    section_anchor("Installation")
         .gap_3()
-        .child(heading("Installation"))
+        .child(section_title("Installation"))
         .child(methods(page))
 }
 

@@ -1,7 +1,7 @@
-use std::{rc::Rc, sync::Arc, time::Duration};
+use std::rc::Rc;
 
 use nsh_base::theme;
-use nsh_core::{LayoutCurve, LayoutTransition, element::StyleRefinement, prelude::*};
+use nsh_core::{element::StyleRefinement, prelude::*};
 
 pub(super) fn preview_width() -> Points {
     px((window().width.0 - 48.0).clamp(1.0, 300.0))
@@ -19,7 +19,25 @@ fn card_style(style: StyleRefinement) -> StyleRefinement {
 }
 
 fn surface_style(style: StyleRefinement) -> StyleRefinement {
-    style.w(preview_width).max_h(|| px(window().height.0 * 0.4))
+    style
+        .w(preview_width)
+        .max_h(|| px(window().height.0 * 0.4))
+        .flex_shrink(0.)
+}
+
+fn actions_style(style: StyleRefinement) -> StyleRefinement {
+    style.min_h(px(0.)).flex_shrink(1.)
+}
+
+fn preview_group_style(style: StyleRefinement) -> StyleRefinement {
+    style.absolute().w(preview_width).max_h(room).gap_2()
+}
+
+fn backdrop_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .absolute()
+        .inset_0()
+        .bg(super::preview_scrim(if is_desktop() { 0.18 } else { 0.38 }))
 }
 
 type PreviewPress = Box<dyn Fn()>;
@@ -27,8 +45,7 @@ type PreviewPress = Box<dyn Fn()>;
 const OPEN_MS: u64 = 280;
 const CLOSE_MS: u64 = 220;
 
-/// Content and actions for the preview slot. Content factories may run more
-/// than once during a transition, so store any persistent state outside them.
+/// Content and actions for the preview slot. The card animates in place.
 #[derive(Default)]
 pub struct ContextMenuPreviewProps {
     pub children: Vec<Box<dyn Fn() -> AnyElement>>,
@@ -52,8 +69,7 @@ impl ContextMenuPreview {
         Self { props }
     }
 
-    /// Build non-interactive preview content. The shared transition also
-    /// renders it in an inert overlay, so keep state outside this factory.
+    /// Build non-interactive preview content. The same card handles both directions.
     pub fn child<E: IntoElement>(mut self, child: impl Fn() -> E + 'static) -> Self {
         self.props
             .children
@@ -101,23 +117,6 @@ impl ContextMenuPreview {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct Pair {
-    trigger: Bounds<Points>,
-    preview: Bounds<Points>,
-}
-
-fn geometry(rect: Bounds<Points>) -> [f32; 4] {
-    let width = rect.size.width.0;
-    let height = rect.size.height.0;
-    [
-        rect.origin.x.0 + width * 0.5,
-        rect.origin.y.0 + height * 0.5,
-        width,
-        height,
-    ]
-}
-
 async fn measure(reference: ElementRef) -> Option<Bounds<Points>> {
     let m = reference.measure().await?;
     let size = m.frame.size;
@@ -127,198 +126,259 @@ async fn measure(reference: ElementRef) -> Option<Bounds<Points>> {
     })
 }
 
-// Leave the real trigger in place for focus and hit testing. In a single
-// unclipped overlay, releasing one endpoint and mounting the other in the
-// same commit lets NSH animate bounds, corners and content in either direction.
-pub(super) fn lift(
+// Project the same slots during both directions. The gate releases the entire
+// overlay only after the close completes, including when a close is reversed.
+#[derive(Debug, Clone, PartialEq, Props)]
+struct PreviewGateProps {
+    mounted: Prop<bool>,
+    children: Prop<Children>,
+}
+
+#[component]
+fn PreviewGate(props: PreviewGateProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    when(move || props.mounted.get(), move || props.children)
+}
+
+fn room() -> Points {
+    px((window().height.0 - safe_area().top.0 - safe_area().bottom.0 - 48.).max(1.))
+}
+
+fn position(at: Point<Points>, height: Points, side: Placement) -> Point<Points> {
+    let w = preview_width().0;
+    let h = height.0;
+    let left = 24.;
+    let right = (window().width.0 - w - 24.).max(left);
+    let top = safe_area().top.0 + 24.;
+    let bottom = (top + room().0 - h).max(top);
+    if !is_desktop() {
+        return point(px((window().width.0 - w) / 2.), px(bottom));
+    }
+    let (x, y) = (at.x.0, at.y.0);
+    let fit = |a: f32, b: f32, lo: f32, hi: f32| {
+        if (a - a.clamp(lo, hi)).abs() <= (b - b.clamp(lo, hi)).abs() {
+            a
+        } else {
+            b
+        }
+    };
+    let (x, y) = match side {
+        Placement::Top => (x, fit(y - h - 4., y + 4., top, bottom)),
+        Placement::Bottom => (x, fit(y + 4., y - h - 4., top, bottom)),
+        Placement::Left => (fit(x - w - 4., x + 4., left, right), y),
+        Placement::Right => (fit(x + 4., x - w - 4., left, right), y),
+    };
+    point(px(x.clamp(left, right)), px(y.clamp(top, bottom)))
+}
+
+pub(super) fn present(
     trigger: View,
-    surface: View,
-    open: Signal<bool>,
-    preview: Rc<ContextMenuPreview>,
-) -> (View, View) {
+    preview: ContextMenuPreview,
+    placement: Option<Placement>,
+    entries: Vec<super::Entry>,
+) -> AnyElement {
+    let open = signal(false);
+    let mounted = signal(false);
+    let at = signal(Point::<Points>::default());
     let source = element_ref();
     let target = element_ref();
-    let last = stored(None);
-    let pair = signal(None::<Pair>);
-    // NSH 0.9's browser renderer applies the end frame of a shared layout
-    // immediately. Drive a single card with its animated transform bindings.
-    // Animate absolute geometry in the UI thread. Replacing a timing driver
-    // continues from its current value even if the anchor moves. This also
-    // avoids waiting for a Web readback when a dismissal is interrupted.
-    let web = cfg!(target_arch = "wasm32").then(|| {
-        (
-            std::array::from_fn::<_, 4, _>(|_| animated_value(0.0)),
-            animated_value(0.0),
-        )
+    let height = signal(px(0.));
+    let side = placement.unwrap_or_default();
+    let origin = move || position(at.get(), height.get(), side);
+
+    let focus = signal(0usize);
+    let mut refs = Vec::new();
+    let rows: Vec<_> = entries
+        .into_iter()
+        .map(|entry| match entry {
+            super::Entry::Action(item) => item.preview_row(open, focus, &mut refs),
+            super::Entry::Custom(row) => *row,
+        })
+        .collect();
+    let first = refs.first().copied();
+    let refs = Rc::new(refs);
+    effect(move || {
+        if !open.get() || refs.is_empty() {
+            return;
+        }
+        for key in ["up", "down", "home", "end"] {
+            let refs = refs.clone();
+            on_key(key, move |_| {
+                let len = refs.len();
+                let i = match key {
+                    "home" => 0,
+                    "end" => len - 1,
+                    "up" => (focus.get_untracked() + len - 1) % len,
+                    _ => (focus.get_untracked() + 1) % len,
+                };
+                focus.set(i);
+                refs[i].focus();
+            });
+        }
     });
-    let expanded = signal(false);
-    let ready = signal(false);
+
+    let (preview, press) = preview.into_parts();
+    let mut surface = preview.surface();
+    if let Some(press) = press {
+        surface = surface
+            .role(AccessibilityRole::Button)
+            .focusable(true)
+            .on_press(move || {
+                if open.get_untracked() {
+                    open.set(false);
+                    press();
+                }
+            });
+    }
+    let axes = [
+        animated_value(0.),
+        animated_value(0.),
+        animated_value(1.),
+        animated_value(1.),
+    ];
+    let opacity = animated_value(0.);
+    let dim = animated_value(0.);
+    let menu = animated_value(0.);
     let task = stored(None::<Spawned<()>>);
     effect(move || {
         let opening = open.get();
         if let Some(previous) = task.replace(None) {
             previous.cancel();
         }
-        if reduce_motion() || (!opening && last.get().is_none()) {
-            if let Some((axes, opacity)) = web {
-                for axis in axes {
-                    axis.stop();
-                }
-                opacity.stop();
-            }
-            pair.set(None);
-            last.replace(None);
-            ready.set(opening);
+        let fresh = !mounted.get_untracked();
+        if fresh && !opening {
             return;
         }
-        task.replace(Some(spawn(async move {
-            let mut destination = None;
-            if opening {
-                ready.set(false);
-                // Placement is resolved after the menu mounts.
-                for _ in 0..4 {
-                    next_frame().await;
-                    destination = measure(target).await;
-                    if destination.is_some() {
-                        break;
-                    }
-                }
-            } else {
-                // The popup may already be gone when a selection closes it.
-                destination = measure(target).await.or(last.get());
+        let reduced = reduce_motion();
+        if opening {
+            mounted.set(true);
+            focus.set(0);
+        } else {
+            source.focus();
+        }
+        let duration = if opening { OPEN_MS } else { CLOSE_MS };
+        let end = if opening { 1. } else { 0. };
+        if reduced {
+            dim.set(end);
+            menu.set(end);
+            opacity.set(end);
+            for (axis, v) in axes.into_iter().zip([0., 0., 1., 1.]) {
+                axis.set(v);
             }
-            if let (Some(trigger), Some(preview)) = (measure(source).await, destination) {
-                last.replace(Some(preview));
-                let bounds = Pair { trigger, preview };
-                let previous = pair.get_untracked();
-                if previous.is_none() || (opening && previous != Some(bounds)) {
-                    if previous.is_none()
-                        && let Some((axes, opacity)) = web
-                    {
-                        for (axis, value) in
-                            axes.into_iter()
-                                .zip(geometry(if opening { trigger } else { preview }))
-                        {
-                            axis.set(value);
-                        }
-                        opacity.set(if opening { 0.0 } else { 1.0 });
-                    }
-                    expanded.set(!opening);
-                    pair.set(Some(bounds));
-                    ready.set(false);
-                    next_frame().await;
+            if !opening {
+                mounted.set(false);
+                return;
+            }
+        } else {
+            drop(dim.timing(end, 160., Easing::EaseInOut));
+            if !opening {
+                drop(menu.timing(0., 130., Easing::EaseInOut));
+            }
+        }
+        task.replace(Some(spawn(async move {
+            if opening {
+                next_frame().await;
+                if let Some(first) = first {
+                    first.focus();
                 }
-                expanded.set(opening);
-                let duration = if opening { OPEN_MS } else { CLOSE_MS };
-                if let Some((axes, opacity)) = web {
-                    let target = geometry(if opening { preview } else { trigger });
-                    for (axis, value) in axes.into_iter().zip(target) {
-                        drop(axis.timing(value, duration as f32, Easing::EaseInOut));
-                    }
-                    let end = if opening { 1.0 } else { 0.0 };
-                    opacity
-                        .timing(end, duration as f32, Easing::EaseInOut)
-                        .await;
-                } else {
-                    set_timeout(Duration::from_millis(duration), || {}).await;
+                if reduced {
+                    return;
+                }
+            }
+            let mut frame = None;
+            for _ in 0..4 {
+                if let Some(rect) = measure(target).await {
+                    frame = Some(rect);
+                    break;
                 }
                 next_frame().await;
             }
-            pair.set(None);
-            ready.set(opening);
+            let normal = [0., 0., 1., 1.];
+            let collapsed = if let (Some(card), Some(from)) = (frame, measure(source).await) {
+                let pos = origin();
+                let (w, h) = (card.size.width.0, card.size.height.0);
+                let (tw, th) = (from.size.width.0, from.size.height.0);
+                [
+                    from.origin.x.0 - pos.x.0 + (tw - w) * 0.5,
+                    from.origin.y.0 - pos.y.0 + (th - h) * 0.5,
+                    tw / w,
+                    th / h,
+                ]
+            } else {
+                normal
+            };
+            for (index, axis) in axes.into_iter().enumerate() {
+                if fresh {
+                    axis.set(collapsed[index]);
+                }
+                let to = if opening {
+                    normal[index]
+                } else {
+                    collapsed[index]
+                };
+                drop(axis.timing(to, duration as f32, Easing::EaseInOut));
+            }
+            if opening {
+                drop(menu.timing(1., 180., Easing::EaseInOut));
+            }
+            opacity
+                .timing(end, duration as f32, Easing::EaseInOut)
+                .await;
             if !opening {
-                last.replace(None);
+                mounted.set(false);
             }
         })));
     });
-    let origin = view()
-        .absolute()
+
+    let card = surface
+        .element_ref(&target)
+        .bind_translate_x(&axes[0])
+        .bind_translate_y(&axes[1])
+        .bind_transform(nsh_core::TransformKind::ScaleX, &axes[2])
+        .bind_transform(nsh_core::TransformKind::ScaleY, &axes[3])
+        .bind_opacity(&opacity);
+    let actions = view()
+        .test_id("context-menu-actions")
+        .role(AccessibilityRole::Menu)
+        .app_class(super::POPUP)
+        .style_with(actions_style)
+        .bind_opacity(&menu)
+        .bind_scale(&menu.interpolate(&[0., 1.], &[0.95, 1.]))
+        .child(
+            scroll()
+                .test_id("context-menu-scroll")
+                .style_with(actions_style)
+                .bounces(false)
+                .scrollbar(false)
+                .children(rows),
+        );
+    let group = view()
+        .style_with(preview_group_style)
+        .left(move || origin().x)
+        .top(move || origin().y)
+        .on_layout(move |rect: &Bounds<Points>| height.set(rect.size.height))
+        .child(card)
+        .child(actions);
+    let backdrop = view()
+        .test_id("context-menu-preview-backdrop")
+        .style_with(backdrop_style)
+        .bind_opacity(&dim)
+        .focusable(false)
+        .on_press(move || open.set(false));
+    let layer = overlay()
+        .test_id("context-menu-preview-layer")
         .inset_0()
-        .pointer_events(PointerEvents::None)
-        .element_ref(&source);
-    let flight = dynamic(move || {
-        pair.get().map(|bounds| {
-            let layer = overlay()
-                .inset_0()
-                .pointer_events(PointerEvents::None)
-                .focusable(false)
-                .accessibility_elements_hidden(true);
-            if let Some(([x, y, w, h], opacity)) = web {
-                let to = bounds.preview;
-                let [cx, cy, width, height] = geometry(to);
-                return layer.child(
-                    preview
-                        .card()
-                        .absolute()
-                        .left(to.origin.x)
-                        .top(to.origin.y)
-                        .w(to.size.width)
-                        .h(to.size.height)
-                        .test_id("context-menu-preview-motion")
-                        .bind_translate_x(&x.sub(cx))
-                        .bind_translate_y(&y.sub(cy))
-                        .bind_transform(nsh_core::TransformKind::ScaleX, &w.div(width))
-                        .bind_transform(nsh_core::TransformKind::ScaleY, &h.div(height))
-                        .bind_opacity(&opacity),
-                );
+        .pointer_events(move || {
+            if open.get() {
+                PointerEvents::Auto
+            } else {
+                PointerEvents::None
             }
-            let key: Arc<str> = format!("context-menu-preview-{:?}", source.node()).into();
-            let preview = preview.clone();
-            layer
-                // Distinct row keys force a release and mount. A dynamic view
-                // can be reconciled in place, leaving nothing for NSH to pair.
-                .child(each(
-                    move || vec![expanded.get()],
-                    |side| *side,
-                    move |side, _| {
-                        let (card, rect, duration) = if side.get_untracked() {
-                            (preview.card(), bounds.preview, OPEN_MS)
-                        } else {
-                            (view().rounded(px(10.0)), bounds.trigger, CLOSE_MS)
-                        };
-                        card.absolute()
-                            .left(rect.origin.x)
-                            .top(rect.origin.y)
-                            .w(rect.size.width)
-                            .h(rect.size.height)
-                            .test_id("context-menu-preview-motion")
-                            .shared_bounds(Some(key.clone()))
-                            .shared_transition(Some(LayoutTransition::new(
-                                LayoutCurve::EaseInEaseOut,
-                                duration as f32,
-                            )))
-                    },
-                ))
         })
-    });
-    (
-        trigger.child(origin).child(flight),
-        surface
-            .element_ref(&target)
-            .opacity(move || if ready.get() { 1.0_f32 } else { 0.0 }),
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn geometry_uses_absolute_centers_for_moving_anchors() {
-        for (x, y, w, h) in [
-            (0., 0., 160., 40.),
-            (10., 32., 300., 140.),
-            (150., 24., 280., 120.),
-        ] {
-            let rect = Bounds {
-                origin: point(px(x), px(y)),
-                size: size(px(w), px(h)),
-            };
-            let [cx, cy, width, height] = geometry(rect);
-            assert_eq!(
-                (cx - width * 0.5, cy - height * 0.5, width, height),
-                (x, y, w, h)
-            );
-        }
-    }
+        .on_cancel(move || open.set(false))
+        .child(backdrop)
+        .child(group);
+    view()
+        .child(super::menu_trigger(trigger, source, open, at, true))
+        .child(preview_gate().mounted(move || mounted.get()).child(layer))
+        .into_element()
 }

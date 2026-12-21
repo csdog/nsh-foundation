@@ -53,6 +53,28 @@ def resolve_static_dispatch(matrix, selection, runner):
     return selected
 
 
+def merged_labels(pulls, source):
+    return [label["name"] for pr in pulls
+            if pr["merged_at"] and pr["base"]["ref"] == "main" and pr["merge_commit_sha"] == source
+            for label in pr["labels"] if LABEL.fullmatch(label["name"])]
+
+
+WEB_BATCH = "all-components"
+
+
+def web_manifest(runner):
+    cases = json.loads(subprocess.check_output([sys.executable, runner, "list", "--platform", "web"]))
+    owners = {}
+    for case in cases:
+        for profile in case["profiles"]:
+            for theme in case["themes"]:
+                name = f"{case['name']}-{profile}-{theme}.png"
+                if name in owners or not SLUG.fullmatch(case["component"]):
+                    raise SystemExit(f"Invalid Web publication entry: {name}")
+                owners[name] = case["component"]
+    return owners
+
+
 def plan():
     mode, source = os.environ["MODE"], os.environ["SOURCE_SHA"]
     platform, component = os.environ["PLATFORM"], os.environ["COMPONENT"]
@@ -61,13 +83,14 @@ def plan():
         raise SystemExit("Web interaction fixtures require visual-fixture mode")
     if mode == "publish" and os.environ["GITHUB_REF"] != "refs/heads/main":
         raise SystemExit("Publication requires an approved source commit on main")
-    if os.environ["GITHUB_EVENT_NAME"] == "pull_request_target":
-        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        for label in event["pull_request"]["labels"]:
-            match = LABEL.fullmatch(label["name"])
-            if match:
-                scope, name = match.groups()
-                requested.setdefault(name, set()).update((scope,) if scope else PLATFORMS)
+    labels = []
+    if os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] == "refs/heads/main":
+        labels = merged_labels(json.loads(Path(os.environ["MERGED_PULLS"]).read_text()), source)
+    if labels:
+        mode = "publish"
+        for label in labels:
+            scope, name = LABEL.fullmatch(label).groups()
+            requested.setdefault(name, set()).update((scope,) if scope else PLATFORMS)
     elif mode in ("publish", "component-review"):
         if not SLUG.fullmatch(component):
             raise SystemExit("An exact component slug is required")
@@ -120,6 +143,14 @@ def plan():
     runner = Path(__file__).with_name("run.py")
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and mode in ("verify", "review", "capture") and selected_cases:
         matrix = resolve_static_dispatch(matrix, selected_cases, runner)
+    if WEB_BATCH in requested:
+        if requested != {WEB_BATCH: {"web"}} or os.environ["DEVICE"]:
+            raise SystemExit("Use publish:web:all-components alone")
+        expected[f"web-ui-report-{WEB_BATCH}"] = dict(
+            platform="web", component=WEB_BATCH, names=sorted(web_manifest(runner)))
+        matrix.append(dict(platform="web", mode="review", case="*", component="",
+                           suffix=f"-{WEB_BATCH}", device=""))
+        requested.clear()
     for name, platforms in sorted(requested.items()):
         found = False
         for target in sorted(platforms):
@@ -181,8 +212,12 @@ def publish():
         run = report["run"]
         if (run["platform"], run["mode"], run["checkout"], run["baseline"]) != (platform, "review", source, revision):
             raise SystemExit(f"Review provenance mismatch for {platform}")
+        owners = (web_manifest(Path(__file__).with_name("run.py"))
+                  if platform == "web" and component == WEB_BATCH else dict.fromkeys(names, component))
+        if sorted(owners) != sorted(names):
+            raise SystemExit("Publication manifest differs from the source plan")
         approved = sorted(f"{row['name']}.png" for row in report["cases"] if row["status"] == "review"
-                          and row["case"].split("/", 1)[0] == component)
+                          and row["case"].split("/", 1)[0] == owners.get(f"{row['name']}.png"))
         if report["issues"] or len(report["cases"]) != len(names) or approved != sorted(names):
             raise SystemExit(f"Incomplete candidate review for {platform}")
         for name in names:
@@ -193,7 +228,7 @@ def publish():
                 if (first.format != "PNG" or second.format != "PNG" or first.size != second.size
                         or ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox()):
                     raise SystemExit(f"Candidate failed repeatability: {platform}/{name}")
-            destination, legacy = map(Path, static_baseline_paths(platform, component, name))
+            destination, legacy = map(Path, static_baseline_paths(platform, owners[name], name))
             if legacy.is_file():
                 raise SystemExit(f"Migrate the existing static baseline before publishing: {legacy} → {destination}")
             if destination in candidates:

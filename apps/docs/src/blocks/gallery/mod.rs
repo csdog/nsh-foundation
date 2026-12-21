@@ -5,11 +5,8 @@ mod dashboard;
 use sidebar::settings_dialog;
 mod sidebar;
 
-use crate::docs::{DocsPage, charts, component_search, project_credits};
-use components::{
-    button::{Button, ButtonSize, ButtonVariant, button as empty_button},
-    command::CommandDialog,
-};
+use crate::docs::{DocsPage, charts, project_credits, search_dialog};
+use components::button::{Button, ButtonSize, ButtonVariant, button as empty_button};
 
 use nsh_core::{
     AccessibilityCurrent, Checked, RevealOptions, ScrollAlignment, SvgPaint, WebElement,
@@ -403,9 +400,7 @@ fn gallery(
                         ),
                 ),
         )
-        .child(
-            CommandDialog::new(search_open, move || component_search(navigate)).shortcut("mod+k"),
-        )
+        .child(search_dialog(search_open, navigate))
 }
 
 fn header(
@@ -570,13 +565,7 @@ fn header_actions(
                 .accessibility_label("Theme")
                 .variant(ButtonVariant::Ghost)
                 .radius(8.0)
-                .icon_start(block_icon(
-                    concat!(
-                        "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0 ",
-                        "M12 3v18 M12 9l4.65-4.65 M12 14.3l7.37-7.37 M12 19.6l8.85-8.85"
-                    ),
-                    18.0,
-                ))
+                .icon_start(theme_icon())
                 .style_with(|style| {
                     style
                         .w(px(32.0))
@@ -878,6 +867,16 @@ fn preview_tab(label: &'static str, code: bool, show_code: Signal<bool>) -> View
             }),
             ..Default::default()
         })
+}
+
+pub(crate) fn theme_icon() -> CanvasView {
+    block_icon(
+        concat!(
+            "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0 ",
+            "M12 3v18 M12 9l4.65-4.65 M12 14.3l7.37-7.37 M12 19.6l8.85-8.85"
+        ),
+        18.0,
+    )
 }
 
 fn toolbar_icon(path: &'static str) -> CanvasView {

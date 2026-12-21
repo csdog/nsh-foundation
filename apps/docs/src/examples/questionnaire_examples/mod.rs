@@ -343,6 +343,7 @@ fn segments(step: QuestionnaireProgress) -> View {
             max: Some(step.total as f32),
             now: Some(step.current as f32),
             text: None,
+            ..Default::default()
         }))
         .child(
             view()

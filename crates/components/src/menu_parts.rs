@@ -123,6 +123,40 @@ impl MenuItem {
 
 impl IntoElement for MenuItem {
     fn into_element(self) -> AnyElement {
+        self.render().into_element()
+    }
+}
+
+impl MenuItem {
+    pub(crate) fn preview_row(
+        mut self,
+        open: Signal<bool>,
+        focus: Signal<usize>,
+        refs: &mut Vec<ElementRef>,
+    ) -> AnyElement {
+        let select = self.on_select;
+        let close = self.close_on_select;
+        let enabled = !self.disabled;
+        self.on_select = Box::new(move || {
+            if open.get_untracked() {
+                select();
+                if close {
+                    open.set(false);
+                }
+            }
+        });
+        let row = self.render();
+        if enabled {
+            let node = element_ref();
+            let index = refs.len();
+            node.on_focus_in(move || focus.set(index));
+            refs.push(node);
+            return row.element_ref(&node).into_element();
+        }
+        row.into_element()
+    }
+
+    fn render(self) -> impl Element {
         let Self {
             label,
             disabled,
@@ -207,7 +241,6 @@ impl IntoElement for MenuItem {
                     .child(shortcut.map(hint))
                     .child(last_check),
             )
-            .into_element()
     }
 }
 

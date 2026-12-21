@@ -1,0 +1,25 @@
+# Run from the repository root after scripts/docs-web.sh.
+# Set SITE_ADDRESS to a domain for automatic HTTPS on a self-hosted server.
+{
+	admin off
+}
+
+{$SITE_ADDRESS:http://127.0.0.1:8080} {
+	root * {$SITE_ROOT:dist/nsh-foundation}
+	try_files {path}.html {path} {path}/index.html
+
+	# NSH fingerprints built assets with ten hex digits. Never cache a
+	# missing chunk as an immutable response.
+	@fingerprinted path_regexp fingerprint `\.[a-f0-9]{10}\.(wasm|m?js|css|woff2?|ttf|otf)$`
+	header @fingerprinted {
+		Cache-Control "private, max-age=31536000, immutable"
+		match {
+			status 200 206 304
+		}
+	}
+	header Cache-Control "no-cache"
+
+	file_server {
+		precompressed br gzip
+	}
+}
