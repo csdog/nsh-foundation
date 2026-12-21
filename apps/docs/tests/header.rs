@@ -358,3 +358,28 @@ fn component_fixtures_mount_only_the_requested_example() {
         }
     }
 }
+
+#[test]
+fn drawer_fixtures_support_each_named_preview() {
+    for label in [
+        "Delivery time",
+        "Custom Sizes",
+        "Styling",
+        "Position",
+        "Swipe Handle",
+        "Nested",
+        "Non Modal",
+        "Snap Points",
+        "Responsive",
+    ] {
+        let name = label.to_ascii_lowercase().replace(' ', "");
+        let url = format!("https://foundation.test/docs/components/drawer?fixture={name}");
+        let mut app = Headless::start_at_page(EngineConfig::new(Root::of::<App>()), &url).unwrap();
+        app.first_render().unwrap();
+        assert_eq!(
+            app.screen().count(&format!("role:region[{label}]")),
+            Ok(1),
+            "{url}"
+        );
+    }
+}

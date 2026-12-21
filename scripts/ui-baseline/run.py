@@ -495,7 +495,8 @@ async def capture_web(site, captures, cache):
             ordinary, full_raster = [], []
             for item in captures:
                 case = item[0]
-                stable = case.state.startswith("carousel-vertical-") or case.name in ("popover-open", "popover-edge", "create")
+                stable = (case.state.startswith(("carousel-vertical-", "date-picker-"))
+                          or case.name in ("popover-open", "popover-edge", "create"))
                 target = full_raster if stable else ordinary
                 target.append(item)
             renderer = ""

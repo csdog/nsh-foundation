@@ -4759,12 +4759,30 @@ fn drawer_page(non_modal: Drawer) -> View {
     let status = signal(None::<SharedString>);
 
     if let Some(fixture) = use_context::<PreviewFixture>() {
+        // Drawer panels normally live alongside the preview or the article.
+        // Mount the selected panel with its own trigger on the isolated canvas.
+        fn with_panel(
+            label: &'static str,
+            (trigger, panel): (impl IntoElement, impl IntoElement),
+        ) -> View {
+            fixture_canvas(label, trigger).child(panel)
+        }
         return match fixture.name.as_str() {
-            "nested" => {
-                let (trigger, panel) = drawer::nested();
-                fixture_canvas("Nested", trigger).child(panel)
-            }
-            "first" => fixture_canvas("Delivery time", drawer::delivery(status)),
+            "first" | "deliverytime" => fixture_canvas("Delivery time", drawer::delivery(status)),
+            "customsizes" => with_panel("Custom Sizes", drawer::custom_size()),
+            "styling" => with_panel("Styling", drawer::floating()),
+            "position" => with_panel("Position", drawer::positions()),
+            "swipehandle" => with_panel("Swipe Handle", drawer::swipe()),
+            "nested" => with_panel("Nested", drawer::nested()),
+            "nonmodal" => with_panel(
+                "Non Modal",
+                (
+                    drawer::non_modal_trigger(non_modal),
+                    drawer::non_modal_panel(non_modal),
+                ),
+            ),
+            "snappoints" => with_panel("Snap Points", drawer::snap()),
+            "responsive" => with_panel("Responsive", drawer::responsive(status)),
             _ => view(),
         };
     }
