@@ -5,6 +5,10 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+nsh-dev = {version="=0.10.0",default-features=false}
+nsh-package = {version="=0.10.0",default-features=false}
+nsh-updater = {version="=0.10.0",default-features=false}
+nsh-i18n = {version="=0.10.0",default-features=false}
 components.workspace = true
 nsh-core.workspace = true
 nsh-base.workspace = true
