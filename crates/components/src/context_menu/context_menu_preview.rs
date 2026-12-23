@@ -256,6 +256,26 @@ pub(super) fn present(
             source.focus();
         }
         let duration = if opening { OPEN_MS } else { CLOSE_MS };
+        #[cfg(any(target_os="android",target_os="windows",target_os="ios"))]
+        {
+            let start=std::time::Instant::now();
+            let epoch=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+            drop(spawn(async move {
+                use std::io::Write;
+                let mut times=Vec::new();
+                while start.elapsed().as_millis()<500 {
+                    next_frame().await;
+                    times.push(start.elapsed().as_micros());
+                }
+                let dir=if cfg!(target_os="android") {std::path::PathBuf::from(format!("/data/data/{}/files",std::fs::read_to_string("/proc/self/cmdline").unwrap_or_default().split(char::from(0)).next().unwrap()))} else {std::env::temp_dir()};
+                for file in [dir.join("preview-app.csv"),std::path::PathBuf::from("/data/local/tmp/preview-app.csv"),std::path::PathBuf::from("/data/data/com.example.nshfoundation/files/preview-app.csv")] {
+                    if let Ok(mut f)=std::fs::OpenOptions::new().append(true).create(true).open(file){
+                        let _=writeln!(f,"{epoch},{opening},{reduced},{times:?}");break;
+                    }
+                }
+                eprintln!("PreviewFrames {epoch},{opening},{reduced},{times:?}");
+            }));
+        }
         let end = if opening { 1. } else { 0. };
         if reduced {
             dim.set(end);

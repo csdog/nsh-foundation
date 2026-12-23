@@ -135,6 +135,7 @@ impl IntoElement for ContextMenu {
                 .all(|row| matches!(row, Entry::Action(item) if item.supports_system_action()))
             && let Some(preview) = preview.take()
         {
+            let _=std::fs::write(std::env::temp_dir().join("preview-system.csv"),"UIKit");
             let (preview, press) = preview.into_parts();
             let (items, actions): (Vec<_>, Vec<_>) = self
                 .children

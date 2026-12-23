@@ -2,6 +2,8 @@ use components::context_menu::{ContextMenuItem, ContextMenuPreview, context_menu
 use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
+    #[cfg(target_os="ios")]
+    unsafe { unsafe extern "C" {fn startPreviewTrace();} startPreviewTrace(); }
     let status = signal("Hold or right click to preview");
     view()
         .gap_2()

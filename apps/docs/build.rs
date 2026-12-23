@@ -2,6 +2,17 @@ use std::{env, fs, io, path::PathBuf};
 
 fn main() -> io::Result<()> {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    if env::var("CARGO_CFG_TARGET_OS").as_deref()==Ok("ios") {
+        use std::process::Command;
+        let sdk=Command::new("xcrun").args(["--sdk","iphonesimulator","--show-sdk-path"]).output()?;
+        let obj=out.join("probe.o");
+        assert!(Command::new("xcrun").args(["--sdk","iphonesimulator","clang","-arch","arm64","-isysroot",String::from_utf8_lossy(&sdk.stdout).trim(),"-mios-simulator-version-min=15.0","-fobjc-arc","-c","probe.m","-o"]).arg(&obj).status()?.success());
+        assert!(Command::new("ar").arg("rcs").arg(out.join("libpreviewprobe.a")).arg(obj).status()?.success());
+        println!("cargo:rustc-link-search=native={}",out.display());
+        println!("cargo:rustc-link-lib=static=previewprobe");
+        println!("cargo:rustc-link-lib=framework=QuartzCore");
+        println!("cargo:rustc-link-lib=framework=UIKit");
+    }
     // Generate identifiers once from the same table that drives the sidebar.
     println!("cargo:rerun-if-changed=src/docs_routes.in");
     macro_rules! docs_routes {
