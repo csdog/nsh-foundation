@@ -67,11 +67,11 @@ def run(cmd,**opts):
         with (out/"gfx.txt").open("wb") as f:
             for i in range(17):
                 if proc.poll() is not None: break
-                sp.run([*adb,"shell","date +%s%N; cat /proc/uptime; dumpsys gfxinfo com.example.nshfoundation framestats; dumpsys SurfaceFlinger --list | grep -i nsh | while read -r layer; do echo \"$layer\"; dumpsys SurfaceFlinger --latency \"$layer\"; done; run-as com.example.nshfoundation cat files/preview-app.csv"],stdout=f)
+                sp.run([*adb,"shell","date +%s%N; cat /data/data/com.longbridge.nsh.host/files/preview-app.csv; cat /proc/uptime; dumpsys gfxinfo com.longbridge.nsh.host framestats; dumpsys SurfaceFlinger --list | grep -i nsh | while read -r layer; do echo \"$layer\"; dumpsys SurfaceFlinger --latency \"$layer\"; done; run-as com.longbridge.nsh.host cat files/preview-app.csv"],stdout=f)
                 time.sleep(.75)
         proc.wait(timeout=90)
         with (out/"android-trace.txt").open("wb") as f:
-            sp.run([*adb,"shell","logcat -d | grep PreviewFrames; run-as com.example.nshfoundation cat files/preview-app.csv"],stdout=f)
+            sp.run([*adb,"shell","logcat -d | grep PreviewFrames; cat /data/data/com.longbridge.nsh.host/files/preview-app.csv; run-as com.longbridge.nsh.host cat files/preview-app.csv"],stdout=f)
         if rec.poll() is None: sp.run([*adb,"shell","kill","-2",str(pid)])
         rec.wait(timeout=25)
         sp.run([*adb,"pull",remote,str(out/"android.mp4")],check=True)

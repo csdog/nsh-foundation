@@ -273,6 +273,13 @@ pub(super) fn present(
                         let _=writeln!(f,"{epoch},{opening},{reduced},{times:?}");break;
                     }
                 }
+                #[cfg(target_os="android")]
+                unsafe {
+                    #[link(name="log")]
+                    unsafe extern "C" {fn __android_log_write(level:i32,tag:*const std::ffi::c_char,msg:*const std::ffi::c_char)->i32;}
+                    let msg=std::ffi::CString::new(format!("{epoch},{opening},{reduced},{times:?}")).unwrap();
+                    __android_log_write(4,c"PreviewFrames".as_ptr(),msg.as_ptr());
+                }
                 eprintln!("PreviewFrames {epoch},{opening},{reduced},{times:?}");
             }));
         }

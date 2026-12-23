@@ -27,6 +27,15 @@ test("Preview recording", async () => {
     await show();
     await app.press("id:note-preview");
     await wait(1600);
+    if (platform === "android") {
+      await wait(12000);
+      await show();
+      await app.press("role:menuitem[Pin note]");
+      await wait(1500);
+      await show();
+      await app.press("id:note-preview");
+      await wait(1600);
+    }
   }
   await shot("end");
   await wait(1200);
