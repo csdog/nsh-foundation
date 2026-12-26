@@ -7,15 +7,18 @@ pub(super) fn preview_width() -> Points {
     px((window().width.0 - 48.0).clamp(1.0, 300.0))
 }
 
+pub static MODE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn mode()->usize{MODE.load(std::sync::atomic::Ordering::Relaxed)}
 fn card_style(style: StyleRefinement) -> StyleRefinement {
-    style
+    let style=style
         .rounded(px(16.0))
         .overflow_hidden()
         .border(px(1.0))
         .border_color(|| theme().border)
         .bg(|| theme().popover)
         .text_color(|| theme().popover_foreground)
-        .shadow_lg()
+        ;
+    match mode(){2=>style.shadow_xs(),5=>style,_=>style.shadow_lg()}
 }
 
 fn surface_style(style: StyleRefinement) -> StyleRefinement {
@@ -176,7 +179,7 @@ pub(super) fn present(
     placement: Option<Placement>,
     entries: Vec<super::Entry>,
 ) -> AnyElement {
-    let open = signal(false);
+    let mode=mode();let open = signal(false);
     let mounted = signal(false);
     let at = signal(Point::<Points>::default());
     let source = element_ref();
@@ -255,7 +258,7 @@ pub(super) fn present(
         } else {
             source.focus();
         }
-        let duration = if opening { OPEN_MS } else { CLOSE_MS };
+        let animation_start=std::time::Instant::now();let duration = if opening { OPEN_MS } else { CLOSE_MS };
         #[cfg(any(target_os="android",target_os="windows",target_os="ios"))]
         {
             let start=std::time::Instant::now();
@@ -311,6 +314,7 @@ pub(super) fn present(
                     return;
                 }
             }
+            let pending=if mode==1||mode==2{Some(source.measure())}else{None};
             let mut frame = None;
             for _ in 0..4 {
                 if let Some(rect) = measure(target).await {
@@ -320,7 +324,16 @@ pub(super) fn present(
                 next_frame().await;
             }
             let normal = [0., 0., 1., 1.];
-            let collapsed = if let (Some(card), Some(from)) = (frame, measure(source).await) {
+            let from=if let Some(answer)=pending{answer.await.map(|m|Bounds{origin:m.page,size:m.frame.size})}else{measure(source).await};
+            let elapsed=animation_start.elapsed().as_micros();
+            #[cfg(target_os="android")]
+            unsafe{
+                #[link(name="log")]
+                unsafe extern "C" {fn __android_log_write(level:i32,tag:*const std::ffi::c_char,msg:*const std::ffi::c_char)->i32;}
+                let msg=std::ffi::CString::new(format!("{mode},{opening},{elapsed}")).unwrap();
+                __android_log_write(4,c"PreviewMeasure".as_ptr(),msg.as_ptr());
+            }
+            let collapsed = if let (Some(card), Some(from)) = (frame, from) {
                 let pos = origin();
                 let (w, h) = (card.size.width.0, card.size.height.0);
                 let (tw, th) = (from.size.width.0, from.size.height.0);
@@ -366,7 +379,7 @@ pub(super) fn present(
     let actions = view()
         .test_id("context-menu-actions")
         .role(AccessibilityRole::Menu)
-        .app_class(super::POPUP)
+        .app_class(match mode {2=>"min-w-36 p-1 rounded-2xl bg-popover text-popover-foreground border border-border shadow-xs transition-opacity duration-100",5=>"min-w-36 p-1 rounded-2xl bg-popover text-popover-foreground border border-border transition-opacity duration-100",_=>super::POPUP})
         .style_with(actions_style)
         .bind_opacity(&menu)
         .bind_scale(&menu.interpolate(&[0., 1.], &[0.95, 1.]))
@@ -378,6 +391,10 @@ pub(super) fn present(
                 .scrollbar(false)
                 .children(rows),
         );
+    let card=if mode==3 || mode==4{
+        view().test_id("note-preview").element_ref(&target).w(px(300.)).h(px(140.)).bg(||theme().foreground).bind_opacity(&opacity).on_press(move ||open.set(false))
+    }else{card};
+    let actions=if mode==3||mode==4{view()}else{actions};
     let group = view()
         .style_with(preview_group_style)
         .left(move || origin().x)
@@ -391,6 +408,7 @@ pub(super) fn present(
         .bind_opacity(&dim)
         .focusable(false)
         .on_press(move || open.set(false));
+    let backdrop=if mode==3||mode==6 {view()}else{backdrop};
     let layer = overlay()
         .test_id("context-menu-preview-layer")
         .inset_0()

@@ -13,7 +13,7 @@ pub use crate::menu_parts::{
 const POPUP: &str = "min-w-36 p-1 rounded-2xl bg-popover text-popover-foreground border border-border shadow-lg transition-opacity duration-100";
 
 mod context_menu_preview;
-pub use context_menu_preview::{ContextMenuPreview, ContextMenuPreviewProps};
+pub use context_menu_preview::{MODE,ContextMenuPreview, ContextMenuPreviewProps};
 
 // Use the dark side of the active palette in either color scheme.
 fn preview_scrim(opacity: f32) -> impl Fn() -> AdaptiveColor {

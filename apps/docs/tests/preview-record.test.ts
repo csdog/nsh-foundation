@@ -10,33 +10,20 @@ test("Preview recording", async () => {
   await wait(1200);
   console.log("Trigger",JSON.stringify(app.layout(trigger)));
   await shot("ready");
-  if (platform === "ios") {
-    await wait(300000);
-  } else {
-    const show = async () => {
-      if (platform === "windows") await app.rightClick(trigger);
-      else await app.longPress(trigger);
-      await wait(1800);
-    };
-    await wait(2700);
-    await show();
-    await shot("open");
-    await app.press("role:menuitem[Pin note]");
-    await wait(1500);
-    await shot("pinned");
-    await show();
+  await wait(2300);
+  for(let i=0;i<31;i++){
+    if(i===3) await wait(7000);
+    await app.longPress(trigger);
+    await wait(1200);
+    if(i<3)await shot("open"+i);
     await app.press("id:note-preview");
-    await wait(1600);
-    if (platform === "android") {
-      await wait(12000);
-      await show();
-      await app.press("role:menuitem[Pin note]");
-      await wait(1500);
-      await show();
-      await app.press("id:note-preview");
-      await wait(1600);
+    await wait(1100);
+    if(i<30) {
+      await app.press("id:next-mode");
+      await wait(500);
+      await app.waitFor(trigger);
     }
   }
   await shot("end");
   await wait(1200);
-}, 370000);
+},370000);

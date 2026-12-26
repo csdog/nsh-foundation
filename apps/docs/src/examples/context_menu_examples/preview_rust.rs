@@ -4,7 +4,12 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     #[cfg(target_os="ios")]
     unsafe { unsafe extern "C" {fn startPreviewTrace();} startPreviewTrace(); }
-    let status = signal("Hold or right click to preview");
+    let step=signal(0usize);
+    view().child(dynamic(move || {
+        let i=step.get();
+        let mode=[0,1,2,3,4,5,6,0,1,2,6,5,4,3,2,1,0,0,1,2,3,4,5,6,6,5,4,3,2,1,0][i];
+        components::context_menu::MODE.store(mode,std::sync::atomic::Ordering::Relaxed);
+        let status = signal("Hold or right click to preview");
     view()
         .gap_2()
         .child(
@@ -34,5 +39,6 @@ pub fn example() -> impl IntoElement {
                         .on_select(move || status.set("Archived note")),
                 ),
         )
-        .child(text(move || status.get()).text_sm())
+        .child(view().test_id("next-mode").on_press(move ||step.set(i+1)).child(text(move || status.get()).text_sm()))
+    }))
 }

@@ -62,16 +62,18 @@ def run(cmd,**opts):
     elif platform=="android":
         adb=["adb","-s",device]
         remote="/sdcard/notes.mp4"
-        rec=sp.Popen([*adb,"shell",f"echo $$; exec screenrecord --time-limit 22 --bit-rate 10000000 {remote}"],stdout=sp.PIPE,text=True)
+        rec=sp.Popen([*adb,"shell",f"echo $$; exec screenrecord --time-limit 17 --bit-rate 10000000 {remote}"],stdout=sp.PIPE,text=True)
         pid=int(rec.stdout.readline())
         with (out/"gfx.txt").open("wb") as f:
-            for i in range(17):
-                if proc.poll() is not None: break
-                sp.run([*adb,"shell","date +%s%N; cat /data/data/com.longbridge.nsh.host/files/preview-app.csv; cat /proc/uptime; dumpsys gfxinfo com.longbridge.nsh.host framestats; dumpsys SurfaceFlinger --list | grep -i nsh | while read -r layer; do echo \"$layer\"; dumpsys SurfaceFlinger --latency \"$layer\"; done; run-as com.longbridge.nsh.host cat files/preview-app.csv"],stdout=f)
-                time.sleep(.75)
-        proc.wait(timeout=90)
+            for i in range(105):
+                if proc.poll() is not None:break
+                sp.run([*adb,"shell","date +%s%N; cat /proc/uptime; dumpsys gfxinfo com.longbridge.nsh.host framestats; logcat -d -s PreviewFrames:I PreviewMeasure:I"],stdout=f)
+                time.sleep(2)
+        proc.wait(timeout=100)
         with (out/"android-trace.txt").open("wb") as f:
-            sp.run([*adb,"shell","logcat -d | grep PreviewFrames; cat /data/data/com.longbridge.nsh.host/files/preview-app.csv; run-as com.longbridge.nsh.host cat files/preview-app.csv"],stdout=f)
+            sp.run([*adb,"shell","logcat -d -s PreviewFrames:I PreviewMeasure:I"],stdout=f)
+        with (out/"gpu.txt").open("wb") as f:
+            sp.run([*adb,"shell","dumpsys SurfaceFlinger | grep GLES; wm size; wm density"],stdout=f)
         if rec.poll() is None: sp.run([*adb,"shell","kill","-2",str(pid)])
         rec.wait(timeout=25)
         sp.run([*adb,"pull",remote,str(out/"android.mp4")],check=True)
