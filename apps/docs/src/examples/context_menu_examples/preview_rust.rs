@@ -7,7 +7,7 @@ pub fn example() -> impl IntoElement {
     let step=signal(0usize);
     view().child(dynamic(move || {
         let i=step.get();
-        let mode=[0,1,2,3,4,5,6,0,1,2,6,5,4,3,2,1,0,0,1,2,3,4,5,6,6,5,4,3,2,1,0][i];
+        let mode=[0,0,1,2,1,0,3,4,0,1,2,4,3,2,1,0,0,1,2,3,4,4,3,2,1,0,0,1,2,3,4,4,3,2,1,0][i];
         components::context_menu::MODE.store(mode,std::sync::atomic::Ordering::Relaxed);
         let status = signal("Hold or right click to preview");
     view()

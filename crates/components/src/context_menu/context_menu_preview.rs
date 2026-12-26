@@ -305,7 +305,7 @@ pub(super) fn present(
             }
         }
         task.replace(Some(spawn(async move {
-            if opening {
+            if opening && (mode!=1 && mode!=2 || reduced) {
                 next_frame().await;
                 if let Some(first) = first {
                     first.focus();
@@ -322,6 +322,9 @@ pub(super) fn present(
                     break;
                 }
                 next_frame().await;
+            }
+            if opening && (mode==1 || mode==2) {
+                if let Some(first)=first{first.focus();}
             }
             let normal = [0., 0., 1., 1.];
             let from=if let Some(answer)=pending{answer.await.map(|m|Bounds{origin:m.page,size:m.frame.size})}else{measure(source).await};

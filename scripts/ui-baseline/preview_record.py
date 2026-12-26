@@ -62,7 +62,7 @@ def run(cmd,**opts):
     elif platform=="android":
         adb=["adb","-s",device]
         remote="/sdcard/notes.mp4"
-        rec=sp.Popen([*adb,"shell",f"echo $$; exec screenrecord --time-limit 17 --bit-rate 10000000 {remote}"],stdout=sp.PIPE,text=True)
+        rec=sp.Popen([*adb,"shell",f"echo $$; exec screenrecord --time-limit 30 --bit-rate 10000000 {remote}"],stdout=sp.PIPE,text=True)
         pid=int(rec.stdout.readline())
         with (out/"gfx.txt").open("wb") as f:
             for i in range(105):
@@ -120,4 +120,12 @@ def run(cmd,**opts):
             rec.send_signal(signal.SIGINT)
             rec.wait(timeout=30)
     if proc.wait(timeout=325): raise RuntimeError("native example failed")
-capture_native(platform,[(Case("preview","/context-menu","Preview","note-trigger"),"","light",ready)],device,motion=True,window_size={} if device else dict(width=800,height=600),command_runner=run)
+for label,size,density in [("full","reset","reset"),("compact","720x1600","280")]:
+    out=ROOT/"recording"/label
+    out.mkdir(exist_ok=True)
+    ready=out/"ready.png"
+    sp.run(["adb","shell",f"wm size {size}; wm density {density}"],check=True)
+    time.sleep(3)
+    sp.run(["bash","scripts/ui-baseline/android-control.sh",label])
+    sp.run(["adb","logcat","-c"])
+    capture_native(platform,[(Case("preview","/context-menu","Preview","note-trigger"),"","light",ready)],device,motion=True,window_size={} if device else dict(width=800,height=600),command_runner=run)

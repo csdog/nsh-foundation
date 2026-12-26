@@ -11,14 +11,14 @@ test("Preview recording", async () => {
   console.log("Trigger",JSON.stringify(app.layout(trigger)));
   await shot("ready");
   await wait(2300);
-  for(let i=0;i<31;i++){
-    if(i===3) await wait(7000);
+  for(let i=0;i<36;i++){
+    if(i===6) await wait(7000);
     await app.longPress(trigger);
     await wait(1200);
-    if(i<3)await shot("open"+i);
+    if(i<6)await shot("open"+i);
     await app.press("id:note-preview");
     await wait(1100);
-    if(i<30) {
+    if(i<35) {
       await app.press("id:next-mode");
       await wait(500);
       await app.waitFor(trigger);
