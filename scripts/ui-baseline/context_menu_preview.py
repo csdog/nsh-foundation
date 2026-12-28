@@ -128,6 +128,7 @@ async def capture(browser, origin, width, height, reduced):
         await page.evaluate(RECORD)
         await page.mouse.click(start["x"] + start["width"] - 10, start["y"] + 12, button="right")
         await expect(preview).to_be_visible()
+        await expect(backdrop).to_have_css("opacity", "1")
         await page.wait_for_timeout(600)
         reopened = await preview.bounding_box()
         reverse = await page.evaluate("previewFrames")
@@ -135,6 +136,7 @@ async def capture(browser, origin, width, height, reduced):
             assert abs(first[axis] - end[axis]) <= 1, (first, end)
             assert abs(reopened[axis] - end[axis]) <= 1, (reopened, end)
         assert reverse and abs(reverse[-1]["x"] - reopened["x"]) < 3, (reverse, reopened)
+        assert reverse[-1]["blur"] != "none" and reverse[-1]["dim"] == 1
         await page.mouse.click(18, 95)
         await expect(preview).to_have_count(0)
         await expect(backdrop).to_have_count(0)

@@ -364,9 +364,12 @@ pub(super) fn present(
                 finish_commit();
                 return;
             }
-        } else if !opening {
+        } else if !fresh {
+            // Reverse a closing backdrop immediately, before measuring again.
             drop(dim.timing(end, 160., Easing::EaseInOut));
-            drop(menu.timing(0., 200., Easing::EaseInOut));
+            if !opening {
+                drop(menu.timing(0., 200., Easing::EaseInOut));
+            }
         }
         task.replace(Some(spawn(async move {
             // A preview press continues towards the detail view. Defer the
@@ -490,9 +493,11 @@ pub(super) fn present(
                 }
             }
             if opening {
-                // Start the backdrop fade in the same frame as the measured spring.
                 shell.set(1.);
-                drop(dim.timing(end, 160., Easing::EaseInOut));
+                if fresh {
+                    // The first fade starts in the same frame as the measured spring.
+                    drop(dim.timing(end, 160., Easing::EaseInOut));
+                }
                 drop(menu.timing(1., 300., Easing::EaseOut));
             }
             opacity
