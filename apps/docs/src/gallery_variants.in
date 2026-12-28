@@ -177,7 +177,7 @@ gallery_variants! {
     Command variant_command_rtl "RTL" => command_examples, "examples/command_examples/mod.rs", sample::rtl();
 
     ContextMenu variant_context_menu_basic "Basic" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::basic();
-    ContextMenu variant_context_menu_submenu "Submenu" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::submenu();
+    ContextMenu variant_context_menu_submenu "Submenu" => context_menu_examples, "examples/context_menu_examples/submenu_rust.rs", sample::submenu(), rsx "examples/context_menu_examples/submenu_rsx.rs";
     ContextMenu variant_context_menu_shortcuts "Shortcuts" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::shortcuts();
     ContextMenu variant_context_menu_groups "Groups" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::groups();
     ContextMenu variant_context_menu_icons "Icons" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::icons();

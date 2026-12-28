@@ -50,6 +50,27 @@ fn keyboard_opens_at_the_first_enabled_item_and_escape_restores_focus() {
 }
 
 #[test]
+fn submenu_tabs_only_show_and_run_their_own_source() {
+    let mut app = start(Root::of::<App>(), 1280.);
+    for tab in ["Rust", "RSX"] {
+        let region = "role:region[Submenu]";
+        app.press(&format!("{region} >> {tab}")).unwrap();
+        app.press(&format!("{region} >> Copy")).unwrap();
+        let source = app.screen().clipboard().unwrap();
+        assert!(source.contains("More Tools") && source.contains("pub fn example()"));
+        assert_eq!(source.contains("<ContextMenuTrigger"), tab == "RSX");
+        assert!(!source.contains("fn shortcuts(") && !source.contains("mod sample"));
+        app.press(&format!("{region} >> Run example")).unwrap();
+        app.right_click("id:context-menu-submenu").unwrap();
+        app.press("role:menuitem[More Tools]").unwrap();
+        app.press("role:menuitem[Save Page...]").unwrap();
+        app.wait_for("Selected in this preview: Save Page...")
+            .unwrap();
+        app.press(&format!("{region} >> Hide example")).unwrap();
+    }
+}
+
+#[test]
 fn gallery_right_clicks_open_the_submenu_and_keep_the_selected_state() {
     let mut app = start(Root::of::<App>(), 1280.0);
     app.wait_for("id:context-menu-docs-scroll").unwrap();
@@ -140,6 +161,21 @@ fn keyboard_navigation_skips_preview_and_dismisses_both_surfaces() {
     app.wait_for("role:menuitem[Pin note]").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for("Pinned note").unwrap();
+}
+
+#[test]
+fn pointer_preview_starts_without_an_action_and_arrows_enter_from_either_end() {
+    let mut app = start(Root::of::<NotePreview>(), 920.);
+    for (key, result) in [("up", "Archived note"), ("down", "Pinned note")] {
+        app.right_click("id:note-trigger").unwrap();
+        app.wait_for("role:menuitem[Pin note]").unwrap();
+        app.press_key("enter").unwrap();
+        app.press_key(key).unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for(result).unwrap();
+        app.wait_for_gone("Design review", Duration::from_secs(2))
+            .unwrap();
+    }
 }
 
 #[test]
@@ -713,7 +749,9 @@ fn preview_children_respect_selection_and_keyboard_navigation() {
     let mut app = start(Root::of::<ChildPreview>(), 900.);
     app.right_click("id:child-trigger").unwrap();
     app.wait_for("role:menuitem[Keep]").unwrap();
-    app.press("role:menuitem[Keep]").unwrap();
+    // From the neutral menu, Down enters Keep, Tab skips Disabled to Stay.
+    app.press_key("down").unwrap();
+    app.press_key("enter").unwrap();
     app.wait_for("id:child-preview").unwrap();
     app.press_key("tab").unwrap();
     app.press_key("down").unwrap();
