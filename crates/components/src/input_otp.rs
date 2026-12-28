@@ -284,7 +284,14 @@ impl IntoElement for InputOtp {
             .gap_2()
             .items_center()
             .accessibility_elements_hidden(true)
-            .when(cfg!(target_arch = "wasm32"), |row| row.z_index(1))
+            .when(cfg!(target_arch = "wasm32"), |row| {
+                // Separators and gaps belong to the same input as the slots.
+                row.z_index(1).focusable(false).on_press(move || {
+                    if !is_disabled.get_untracked() {
+                        target.focus();
+                    }
+                })
+            })
             .when(!cfg!(target_arch = "wasm32"), |row| {
                 row.pointer_events(PointerEvents::None)
             })

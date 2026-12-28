@@ -37,6 +37,12 @@ async def check(browser, origin, width, touch):
     grouped = page.get_by_test_id("input-otp").filter(
         has=page.get_by_label("Grouped verification code", exact=True)
     )
+    separator = grouped.get_by_text("−", exact=True).first
+    if touch:
+        await separator.tap()
+    else:
+        await separator.click()
+    await expect(grouped.locator("input")).to_be_focused()
     await select(grouped, 5, 0, 0)
     await page.keyboard.type("1234")
     await select(grouped, 2, 2, 3)
