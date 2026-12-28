@@ -606,6 +606,17 @@ fn closing_mid_lift_cancels_the_opening_animation() {
     assert!(app.shows("Design review"));
     assert_eq!(app.screen().count("id:note-preview"), Ok(1));
     assert_eq!(app.screen().count("id:context-menu-preview-layer"), Ok(1));
+
+    // Reopening may interrupt the transition but must not discard a press.
+    app.press("id:note-preview").unwrap();
+    app.run_for(Duration::from_millis(68)).unwrap();
+    assert!(!app.shows("Opened note"));
+    app.right_click("id:note-trigger").unwrap();
+    for _ in 0..30 {
+        app.run_for(Duration::from_millis(17)).unwrap();
+    }
+    assert!(app.shows("Opened note"));
+    assert_eq!(app.screen().count("id:note-preview"), Ok(1));
 }
 
 #[component]

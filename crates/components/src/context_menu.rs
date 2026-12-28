@@ -268,9 +268,11 @@ fn menu_trigger(
                         return;
                     }
                     if e.phase == TouchPhase::End && moved {
-                        let mut press = nsh_core::PressEvent::default();
-                        press.page_position = point;
-                        press.clicks = 1;
+                        let press = nsh_core::PressEvent {
+                            page_position: point,
+                            clicks: 1,
+                            ..Default::default()
+                        };
                         drop(rows.press_at(press));
                     }
                 }

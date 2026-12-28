@@ -314,6 +314,17 @@ pub(super) fn present(
                 }
             });
     }
+    // A press belongs to the user, not to the cancellable animation task.
+    // Consume it exactly once, even if a new opening interrupts the fade.
+    let finish_commit = move || {
+        if committing.replace(false) {
+            press.with(|f| {
+                if let Some(f) = f {
+                    f();
+                }
+            });
+        }
+    };
     let dim = animated_value(0.);
     let task = stored(None::<Spawned<()>>);
     effect(move || {
@@ -327,12 +338,13 @@ pub(super) fn present(
         }
         let reduced = reduce_motion();
         if opening {
+            finish_commit();
             mounted.set(true);
             focus.set(0);
         } else {
             source.focus();
         }
-        let commit = committing.replace(false) && !opening;
+        let commit = !opening && committing.with(|pending| *pending);
         let duration = if opening { OPEN_MS } else { CLOSE_MS };
         if !opening || reduced {
             expanded.set(opening);
@@ -351,13 +363,7 @@ pub(super) fn present(
             }
             if !opening {
                 mounted.set(false);
-                if commit {
-                    press.with(|f| {
-                        if let Some(f) = f {
-                            f()
-                        }
-                    });
-                }
+                finish_commit();
                 return;
             }
         } else {
@@ -397,11 +403,7 @@ pub(super) fn present(
                     )
                     .await;
                 mounted.set(false);
-                press.with(|f| {
-                    if let Some(f) = f {
-                        f()
-                    }
-                });
+                finish_commit();
                 return;
             }
             // ElementRef queues the host read immediately. Request both bounds
