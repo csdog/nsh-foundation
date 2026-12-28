@@ -131,7 +131,7 @@ impl MenuItem {
     pub(crate) fn preview_row(
         mut self,
         open: Signal<bool>,
-        focus: Signal<usize>,
+        focus: Signal<Option<usize>>,
         refs: &mut Vec<ElementRef>,
     ) -> AnyElement {
         let select = self.on_select;
@@ -149,7 +149,7 @@ impl MenuItem {
         if enabled {
             let node = element_ref();
             let index = refs.len();
-            node.on_focus_in(move || focus.set(index));
+            node.on_focus_in(move || focus.set(Some(index)));
             refs.push(node);
             return row.element_ref(&node).into_element();
         }

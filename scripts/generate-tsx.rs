@@ -53,7 +53,7 @@ fn main() -> io::Result<()> {
     let mut imports = String::new();
     let mut entries = String::new();
     macro_rules! gallery_variants {
-        ($($page:ident $id:ident $title:literal => $module:path, $file:literal, $body:expr;)*) => {{
+        ($($page:ident $id:ident $title:literal => $module:path, $file:literal, $body:expr $(, rsx $rsx:literal)?;)*) => {{
             $(
                 fs::write(
                     wrappers.join(concat!(stringify!($id), ".tsx")),

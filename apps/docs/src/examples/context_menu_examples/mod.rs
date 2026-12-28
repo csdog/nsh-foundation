@@ -144,16 +144,9 @@ pub fn basic() -> impl IntoElement {
     )
 }
 
-pub fn submenu() -> impl IntoElement {
-    let status = signal("");
-    feedback(
-        area("context-menu-submenu")
-            .child(action(status, "Copy").shortcut("⌘C"))
-            .child(action(status, "Cut").shortcut("⌘X"))
-            .child(tools(status, TOOLS, LayoutDirection::Ltr)),
-        status,
-    )
-}
+#[path = "submenu_rust.rs"]
+mod submenu;
+pub use submenu::example as submenu;
 
 pub fn shortcuts() -> impl IntoElement {
     let status = signal("");

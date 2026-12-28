@@ -58,8 +58,36 @@ macro_rules! variant_text {
     };
 }
 
+macro_rules! variant_rsx {
+    ($file:tt, $body:expr, $rsx:literal) => {
+        crate::demo_source::documented_example!(standalone, $rsx, example);
+        const RSX: DemoSource = standalone::CODE;
+    };
+    ($file:tt, $body:expr) => {
+        pub(super) fn rsx() -> AnyElement {
+            let preview = $body;
+            components::rsx! { <>{preview}</> }.into_element()
+        }
+
+        const RSX: DemoSource = DemoSource::compiled(
+            concat!(
+                "use components::rsx;\nuse nsh_core::prelude::*;\n\n",
+                "pub fn example() -> impl IntoElement {\n",
+                "    let preview = ",
+                stringify!($body),
+                ";\n",
+                "    rsx! { <>{preview}</> }\n}\n\n",
+                "mod sample {\n",
+                variant_text!($file),
+                "\n}\n",
+            ),
+            rsx,
+        );
+    };
+}
+
 macro_rules! gallery_variants {
-    ($($page:ident $id:ident $title:literal => $module:path, $file:tt, $body:expr;)*) => {
+    ($($page:ident $id:ident $title:literal => $module:path, $file:tt, $body:expr $(, rsx $rsx:literal)?;)*) => {
         $(
             mod $id {
                 use super::*;
@@ -69,23 +97,11 @@ macro_rules! gallery_variants {
                     IntoElement::into_element($body)
                 }
 
-                pub(super) fn rsx() -> AnyElement {
-                    let preview = $body;
-                    components::rsx! { <>{preview}</> }.into_element()
-                }
+                variant_rsx!($file, $body $(, $rsx)?);
 
                 pub(super) const SOURCE: VariantSource = VariantSource {
                     rust: DemoSource::compiled(variant_text!($file), rust),
-                    rsx: DemoSource::compiled(
-                        concat!(
-                            "use components::rsx;\nuse nsh_core::prelude::*;\n\n",
-                            "pub fn example() -> impl IntoElement {\n",
-                            "    let preview = ", stringify!($body), ";\n",
-                            "    rsx! { <>{preview}</> }\n}\n\n",
-                            "mod sample {\n", variant_text!($file), "\n}\n",
-                        ),
-                        rsx,
-                    ),
+                    rsx: RSX,
                     tsx: TsxExample::gallery(stringify!($id), variant_tsx!($id)),
                 };
             }

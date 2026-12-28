@@ -187,7 +187,7 @@ pub(super) fn present(
     let anchor = signal(None);
     let origin = move || position(anchor.get().unwrap_or_else(|| at.get()), height.get());
 
-    let focus = signal(0usize);
+    let focus = signal(None::<usize>);
     let mut refs = Vec::new();
     let rows: Vec<_> = entries
         .into_iter()
@@ -207,8 +207,8 @@ pub(super) fn present(
                 .child(row)
         })
         .collect();
-    let first = refs.first().copied();
-    let refs = Rc::new(refs);
+    let rows_by_index = Rc::new(refs);
+    let refs = rows_by_index.clone();
     effect(move || {
         if !open.get() || refs.is_empty() {
             return;
@@ -217,13 +217,14 @@ pub(super) fn present(
             let refs = refs.clone();
             on_key(key, move |_| {
                 let len = refs.len();
+                let current = focus.get_untracked();
                 let i = match key {
                     "home" => 0,
                     "end" => len - 1,
-                    "up" => (focus.get_untracked() + len - 1) % len,
-                    _ => (focus.get_untracked() + 1) % len,
+                    "up" => (current.unwrap_or(0) + len - 1) % len,
+                    _ => current.map_or(0, |i| (i + 1) % len),
                 };
-                focus.set(i);
+                focus.set(Some(i));
                 refs[i].focus();
             });
         }
@@ -339,7 +340,6 @@ pub(super) fn present(
         if opening {
             finish_commit();
             mounted.set(true);
-            focus.set(0);
         } else {
             source.focus();
         }
@@ -371,6 +371,7 @@ pub(super) fn present(
                 drop(menu.timing(0., 200., Easing::EaseInOut));
             }
         }
+        let rows_by_index = rows_by_index.clone();
         task.replace(Some(spawn(async move {
             // A preview press continues towards the detail view. Defer the
             // callback so a route change cannot tear down the outgoing card.
@@ -429,9 +430,12 @@ pub(super) fn present(
                         from.origin.y + from.size.height * 0.5,
                     )
                 }));
-                if let Some(first) = first {
-                    first.focus();
-                }
+                // Pointer opens start on the menu itself, without a highlighted action.
+                focus
+                    .get_untracked()
+                    .and_then(|i| rows_by_index.get(i).copied())
+                    .unwrap_or(actions_ref)
+                    .focus();
                 if reduced {
                     menu.set(1.);
                     shell.set(1.);
@@ -521,6 +525,7 @@ pub(super) fn present(
     let actions = view()
         .test_id("context-menu-actions")
         .role(AccessibilityRole::Menu)
+        .focusable(true)
         .app_class(if android {
             popup_class!("shadow-xs")
         } else {
@@ -582,7 +587,7 @@ pub(super) fn present(
             source,
             open,
             at,
-            Some(actions_ref),
+            Some((actions_ref, focus)),
         ))
         .child(preview_gate().mounted(move || mounted.get()).child(layer))
         .into_element()

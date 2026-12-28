@@ -205,8 +205,9 @@ fn menu_trigger(
     trigger_ref: ElementRef,
     open: Signal<bool>,
     at: Signal<Point<Points>>,
-    actions: Option<ElementRef>,
+    preview: Option<(ElementRef, Signal<Option<usize>>)>,
 ) -> View {
+    let actions = preview.map(|(rows, _)| rows);
     let page = actions.is_some();
     let hold = stored(None::<(Spawned<()>, Point<Points>)>);
 
@@ -234,7 +235,10 @@ fn menu_trigger(
     } else {
         trigger
     };
-    let show = move |position| {
+    let show = move |position, keyboard: bool| {
+        if let Some((_, focus)) = preview {
+            focus.set(keyboard.then_some(0));
+        }
         at.set(position);
         open.set(true);
     };
@@ -248,7 +252,10 @@ fn menu_trigger(
         })
         .element_ref(&trigger_ref)
         .on_context_menu(move |e: &ContextMenuEvent| {
-            show(if page { e.page_position } else { e.position })
+            show(
+                if page { e.page_position } else { e.position },
+                e.pointer_type.is_none(),
+            )
         })
         .on_touch(move |e: &TouchEvent| {
             if let [finger] = e.points.as_slice() {
@@ -276,7 +283,11 @@ fn menu_trigger(
                         drop(rows.press_at(press));
                     }
                 }
-                if e.phase == TouchPhase::Start && finger.pointer_type != PointerType::Mouse {
+                if e.phase == TouchPhase::Start
+                    && (finger.pointer_type != PointerType::Mouse
+                        || (page && cfg!(target_arch = "wasm32")))
+                    && (!page || !open.get_untracked())
+                {
                     let point = if page { finger.page } else { finger.location };
                     if page {
                         held.set(true);
@@ -289,7 +300,7 @@ fn menu_trigger(
                     let task = set_timeout(Duration::from_millis(400), move || {
                         hold.replace(None);
                         trigger_ref.cancel_press();
-                        show(point);
+                        show(point, false);
                     });
                     if let Some((previous, _)) = hold.replace(Some((task, point))) {
                         previous.cancel();

@@ -268,6 +268,8 @@ impl IntoElement for InputOtp {
             }
         };
         let cells = Cells {
+            target,
+            disabled: is_disabled,
             displayed,
             selection,
             focused,
@@ -282,7 +284,17 @@ impl IntoElement for InputOtp {
             .gap_2()
             .items_center()
             .accessibility_elements_hidden(true)
-            .pointer_events(PointerEvents::None)
+            .when(cfg!(target_arch = "wasm32"), |row| {
+                // Separators and gaps belong to the same input as the slots.
+                row.z_index(1).focusable(false).on_press(move || {
+                    if !is_disabled.get_untracked() {
+                        target.focus();
+                    }
+                })
+            })
+            .when(!cfg!(target_arch = "wasm32"), |row| {
+                row.pointer_events(PointerEvents::None)
+            })
             .children(self.parts.into_iter().map(|part| {
                 match part {
                     Part::Group(group) => cells.group(group).into_element(),
@@ -362,6 +374,8 @@ impl IntoElement for InputOtp {
 
 #[derive(Clone, Copy)]
 struct Cells {
+    target: ElementRef,
+    disabled: Memo<bool>,
     displayed: Memo<String>,
     selection: Signal<Selection>,
     focused: Signal<bool>,
@@ -437,6 +451,20 @@ impl Cells {
                 })
             })
             .test_id("input-otp-slot")
+            // The transparent Web input uses proportional text, so its native
+            // hit testing cannot locate a digit in fixed-width or split groups.
+            .when(cfg!(target_arch = "wasm32"), |cell| {
+                cell.focusable(false).on_press(move || {
+                    if self.disabled.get_untracked() {
+                        return;
+                    }
+                    let (start, end) = self
+                        .displayed
+                        .with_untracked(|value| slot_range(value, index));
+                    self.target.focus();
+                    self.target.set_selection(start, end);
+                })
+            })
             .child(
                 text(move || digit().map_or_else(String::new, |digit| digit.to_string()))
                     .text_size(px(if size.height.0 > 32.0 { 20.0 } else { 14.0 }))
@@ -455,6 +483,19 @@ impl Cells {
                 },
             ))
     }
+}
+
+fn slot_range(value: &str, index: usize) -> (u32, u32) {
+    let mut chars = value.chars();
+    let start = chars
+        .by_ref()
+        .take(index)
+        .map(char::len_utf16)
+        .sum::<usize>() as u32;
+    (
+        start,
+        start + chars.next().map_or(0, char::len_utf16) as u32,
+    )
 }
 
 fn index_at(value: &str, offset: u32) -> usize {
@@ -481,6 +522,10 @@ mod tests {
 
     #[test]
     fn caret_offsets_map_to_cells_for_custom_unicode_patterns() {
+        assert_eq!(slot_range("123456", 0), (0, 1));
+        assert_eq!(slot_range("12", 5), (2, 2));
+        assert_eq!(slot_range("a😀b", 1), (1, 3));
+        assert_eq!(slot_range("a😀b", 2), (3, 4));
         assert_eq!(index_at("abc", 2), 2);
         assert_eq!(index_at("a😀b", 3), 2);
         assert_eq!(index_at("a😀b", 4), 3);
