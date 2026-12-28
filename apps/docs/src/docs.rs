@@ -1969,6 +1969,37 @@ fn command_page() -> View {
 }
 
 fn context_menu_page() -> View {
+    // Move the actual layout anchor, not just the browser's painted node.
+    if let Some(fixture) = use_context::<PreviewFixture>()
+        && let Some(edge) = fixture.name.strip_prefix("preview-")
+    {
+        let x = if edge.contains("left") {
+            0.
+        } else if edge.contains("right") {
+            1.
+        } else {
+            0.5
+        };
+        let y = if edge.contains("top") {
+            0.
+        } else if edge.contains("bottom") {
+            1.
+        } else {
+            0.5
+        };
+        let canvas = view().flex_1().child(
+            view()
+                .absolute()
+                .test_id("component-fixture")
+                .left(move || px((window().width.0 - 176.) * x))
+                .top(move || px((window().height.0 - 42.) * y))
+                .w(px(176.))
+                .child(context_menu_examples::preview::example()),
+        );
+        fixture.content.replace(Some(canvas));
+        return view();
+    }
+
     macro_rules! demo {
         ($example:ident, $source:literal, $title:literal) => {
             example!(

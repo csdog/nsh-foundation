@@ -292,16 +292,160 @@ fn phone_sheet_keeps_the_preview_above_the_actions() {
         (bounds.origin.x.0 + bounds.size.width.0 / 2.0 - 195.0).abs() <= 1.0,
         "{bounds:?}"
     );
+    let trigger = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|node| node.test_id.as_deref() == Some("note-trigger"))
+        .unwrap()
+        .bounds;
+    let menu = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|node| node.test_id.as_deref() == Some("context-menu-actions"))
+        .unwrap()
+        .bounds;
     app.press("role:menuitem[Pin note]").unwrap();
     app.wait_for("Pinned note").unwrap();
+    app.touch(&[TouchPointer::new(
+        2,
+        vec![
+            TouchAction::Down {
+                target: "id:note-trigger".into(),
+                position: None,
+            },
+            TouchAction::Pause {
+                duration: Some(Duration::from_millis(550)),
+            },
+            TouchAction::Move {
+                position: point(
+                    menu.origin.x - trigger.origin.x + px(50.),
+                    menu.origin.y - trigger.origin.y + px(54.),
+                ),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    app.wait_for("Archived note").unwrap();
+}
+
+#[component]
+fn BottomPreview() -> impl IntoElement {
+    view()
+        .pt(px(730.))
+        .items_center()
+        .child(docs::native_examples::context_menu_preview_example())
+}
+
+#[test]
+fn phone_preview_shifts_up_only_enough_to_fit_its_actions() {
+    let mut config = EngineConfig::new(Root::of::<BottomPreview>());
+    config.viewport = Size::new(px(390.), px(844.));
+    config.environment.os = Os::Android;
+    config.environment.idiom = Idiom::Phone;
+    config.environment.reduce_motion = true;
+    config.clock = nsh_engine::Clock::manual(std::time::UNIX_EPOCH);
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.pause_clock().unwrap();
+    app.long_press("id:note-trigger").unwrap();
+    app.wait_for("role:menuitem[Pin note]").unwrap();
+    app.run_for(Duration::from_millis(100)).unwrap();
+    let menu = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.test_id.as_deref() == Some("context-menu-actions"))
+        .unwrap()
+        .bounds;
+    assert!(
+        (menu.origin.y.0 + menu.size.height.0 - (844. - 24.)).abs() <= 1.,
+        "{menu:?}"
+    );
+}
+
+#[test]
+fn preview_respects_asymmetric_side_insets() {
+    for (left, right) in [(52., 12.), (12., 52.)] {
+        let mut config = EngineConfig::new(Root::of::<NotePreview>());
+        config.viewport = Size::new(px(390.), px(844.));
+        config.environment.os = Os::Android;
+        config.environment.idiom = Idiom::Phone;
+        config.environment.safe_area.left = px(left);
+        config.environment.safe_area.right = px(right);
+        config.environment.reduce_motion = true;
+        config.clock = nsh_engine::Clock::manual(std::time::UNIX_EPOCH);
+        let mut app = Headless::start(config).unwrap();
+        app.first_render().unwrap();
+        app.pause_clock().unwrap();
+        app.long_press("id:note-trigger").unwrap();
+        app.wait_for("role:menuitem[Pin note]").unwrap();
+        app.run_for(Duration::from_millis(100)).unwrap();
+        for id in ["note-preview", "context-menu-actions"] {
+            let rect = app
+                .screen()
+                .layout_nodes()
+                .into_iter()
+                .find(|node| node.test_id.as_deref() == Some(id))
+                .unwrap()
+                .bounds;
+            assert!((rect.origin.x.0 - left - 24.).abs() <= 1., "{id}: {rect:?}");
+            assert!(
+                (rect.origin.x.0 + rect.size.width.0 + right + 24. - 390.).abs() <= 1.,
+                "{id}: {rect:?}"
+            );
+        }
+    }
 }
 
 #[test]
 fn preview_geometry_expands_and_returns_to_the_trigger() {
-    let mut config = EngineConfig::new(Root::of::<NotePreview>());
-    config.viewport = Size::new(px(920.0), px(900.0));
-    config.environment.os = Os::Web;
-    config.environment.idiom = Idiom::Desktop;
+    for os in [Os::Web, Os::Windows, Os::Linux] {
+        check_preview_geometry(os, Idiom::Desktop, 920.);
+    }
+}
+
+#[test]
+fn phone_preview_expands_and_returns_to_the_trigger() {
+    for os in [Os::Android, Os::Ios] {
+        check_preview_geometry(os, Idiom::Phone, 390.);
+    }
+}
+
+// Simple iOS actions use UIKit. Include a custom row to exercise the overlay.
+#[component]
+fn CustomAnchoredPreview() -> impl IntoElement {
+    use components::context_menu::ContextMenuPreview;
+    let status = signal("Hold to preview");
+    view()
+        .pt(px(400.))
+        .items_center()
+        .child(
+            ContextMenu::new(view().test_id("note-trigger").p_2().child(text("Notes")))
+                .preview(
+                    ContextMenuPreview::new()
+                        .test_id("note-preview")
+                        .on_press(move || status.set("Opened note"))
+                        .child(|| view().h(px(140.)).child(text("Design review"))),
+                )
+                .child(view().child(text("Actions")))
+                .item(ContextMenuItem::new("Pin note")),
+        )
+        .child(text(move || status.get()))
+}
+
+fn check_preview_geometry(os: Os, idiom: Idiom, width: f32) {
+    let root = match os {
+        Os::Windows | Os::Linux => nsh_testing::windowed_root::<CustomAnchoredPreview>(),
+        Os::Ios | Os::Web => Root::of::<CustomAnchoredPreview>(),
+        _ => Root::of::<NotePreview>(),
+    };
+    let mut config = EngineConfig::new(root);
+    config.viewport = Size::new(px(width), px(900.0));
+    config.environment.os = os;
+    config.environment.idiom = idiom;
     config.environment.reduce_motion = false;
     config.clock = nsh_engine::Clock::manual(std::time::UNIX_EPOCH);
     let mut app = Headless::start(config).unwrap();
@@ -317,8 +461,15 @@ fn preview_geometry_expands_and_returns_to_the_trigger() {
             match op {
                 MountItem::AnimationBindings { id, bindings } => {
                     for (_, node) in bindings {
-                        let _ = send.send((Some(*id), *node, 0., 0.));
+                        let _ = send.send((Some(*id), *node, None, 0.));
                     }
+                }
+                MountItem::Animation(AnimationOp::Start {
+                    node,
+                    driver: Driver::Spring { to, .. },
+                    ..
+                }) => {
+                    let _ = send.send((None, *node, None, *to));
                 }
                 MountItem::Animation(AnimationOp::Start {
                     node,
@@ -328,7 +479,7 @@ fn preview_geometry_expands_and_returns_to_the_trigger() {
                         },
                     ..
                 }) => {
-                    let _ = send.send((None, *node, *duration_ms, *to));
+                    let _ = send.send((None, *node, Some(*duration_ms), *to));
                 }
                 _ => (),
             }
@@ -354,14 +505,33 @@ fn preview_geometry_expands_and_returns_to_the_trigger() {
             .unwrap()
             .id
     };
-    let trigger = bounds(&mut app, "note-trigger").unwrap();
-    app.right_click("id:note-trigger").unwrap();
+    let trigger =
+        bounds(&mut app, "note-trigger").unwrap_or_else(|| panic!("{os:?} missing trigger"));
+    if idiom == Idiom::Phone {
+        app.long_press("id:note-trigger").unwrap();
+    } else {
+        app.right_click("id:note-trigger").unwrap();
+    }
     advance(&mut app, 8);
     let card = id(&mut app);
     let moves: Vec<_> = transitions.try_iter().collect();
+    let detail = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.test_id.as_deref() == Some("context-menu-preview-detail"))
+        .unwrap()
+        .id;
+    assert!(bounds(&mut app, "context-menu-preview-face").is_some());
     let nodes: Vec<_> = moves
         .iter()
-        .filter(|m| m.0 == Some(card))
+        .filter(|m| {
+            m.0 == Some(detail)
+                || (m.0 == Some(card)
+                    && moves
+                        .iter()
+                        .any(|v| v.0.is_none() && v.1 == m.1 && v.2.is_none()))
+        })
         .map(|m| m.1)
         .collect();
     assert_eq!(nodes.len(), 5, "{moves:?}");
@@ -372,34 +542,63 @@ fn preview_geometry_expands_and_returns_to_the_trigger() {
                 moves
                     .iter()
                     .find_map(|&(id, n, ms, to)| {
-                        (matches!(id, None) && n == *node && ms >= 220.).then_some((ms as u32, to))
+                        (matches!(id, None) && n == *node).then_some((ms, to))
                     })
                     .unwrap()
             })
             .collect::<Vec<_>>()
     };
     let opening = targets(&moves);
-    assert!(opening.iter().all(|m| m.0 == 280));
+    assert_eq!(opening.iter().filter(|m| m.0.is_none()).count(), 4);
+    assert!(opening.contains(&(Some(280.), 1.)));
     advance(&mut app, 23);
     assert_eq!(id(&mut app), card);
     let destination = bounds(&mut app, "note-preview").unwrap();
     assert_ne!(trigger.origin, destination.origin);
-    app.press_key("escape").unwrap();
+    if os != Os::Android {
+        let actions = bounds(&mut app, "context-menu-actions").unwrap();
+        let center = trigger.origin.y.0 + trigger.size.height.0 / 2.;
+        let bottom = actions.origin.y.0 + actions.size.height.0;
+        let x = trigger.origin.x.0 + trigger.size.width.0 / 2.;
+        assert!((destination.origin.x.0 + destination.size.width.0 / 2. - x).abs() <= 1.);
+        assert!((center - (destination.origin.y.0 + bottom) / 2.).abs() <= 1.);
+        assert!(destination.origin.y.0 + destination.size.height.0 / 2. < center);
+    }
+    if idiom == Idiom::Phone {
+        app.press_at("id:context-menu-preview-backdrop", point(px(12.), px(120.)))
+            .unwrap();
+    } else {
+        app.press_key("escape").unwrap();
+    }
     advance(&mut app, 6);
     assert_eq!(id(&mut app), card);
+    // The trigger may have been resized during the interaction.
+    let trigger =
+        bounds(&mut app, "note-trigger").unwrap_or_else(|| panic!("{os:?} missing trigger"));
     let closing = targets(&transitions.try_iter().collect());
-    assert!(closing.iter().all(|m| m.0 == 220));
+    assert!(closing.iter().all(|m| m.0 == Some(220.)));
     for ratio in [
         trigger.size.width.0 / destination.size.width.0,
         trigger.size.height.0 / destination.size.height.0,
     ] {
         assert!(
             closing.iter().any(|m| (m.1 - ratio).abs() < 0.001),
-            "{closing:?}"
+            "{trigger:?} {destination:?} {closing:?}"
         );
     }
     advance(&mut app, 22);
     assert!(bounds(&mut app, "note-preview").is_none());
+    if idiom == Idiom::Phone {
+        app.long_press("id:note-trigger").unwrap();
+        advance(&mut app, 32);
+        app.press("id:note-preview").unwrap();
+        advance(&mut app, 4);
+        assert!(!app.shows("Opened note"));
+        assert!(bounds(&mut app, "note-preview").is_some());
+        advance(&mut app, 20);
+        assert!(app.shows("Opened note"));
+        assert!(bounds(&mut app, "note-preview").is_none());
+    }
 }
 
 #[test]
@@ -441,6 +640,17 @@ fn closing_mid_lift_cancels_the_opening_animation() {
     assert!(app.shows("Design review"));
     assert_eq!(app.screen().count("id:note-preview"), Ok(1));
     assert_eq!(app.screen().count("id:context-menu-preview-layer"), Ok(1));
+
+    // Reopening may interrupt the transition but must not discard a press.
+    app.press("id:note-preview").unwrap();
+    app.run_for(Duration::from_millis(68)).unwrap();
+    assert!(!app.shows("Opened note"));
+    app.right_click("id:note-trigger").unwrap();
+    for _ in 0..30 {
+        app.run_for(Duration::from_millis(17)).unwrap();
+    }
+    assert!(app.shows("Opened note"));
+    assert_eq!(app.screen().count("id:note-preview"), Ok(1));
 }
 
 #[component]
