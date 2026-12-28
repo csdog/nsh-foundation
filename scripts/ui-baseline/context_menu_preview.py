@@ -25,6 +25,7 @@ RECORD = """() => {
             const trigger = document.querySelector('[data-testid="note-trigger"]');
             const face = card.querySelector('[data-testid="context-menu-preview-face"]');
             const detail = card.querySelector('[data-testid="context-menu-preview-detail"]');
+            const backdrop = getComputedStyle(document.querySelector('[data-testid="context-menu-preview-backdrop"]'));
             const lifted = face.getBoundingClientRect();
             const actions = menu.getBoundingClientRect();
             const source = trigger.getBoundingClientRect();
@@ -35,7 +36,8 @@ RECORD = """() => {
                     opacity *= Number(getComputedStyle(node).opacity);
                 return opacity;
             };
-            frames.push({menuWidth: actions.width, menuY: actions.y,
+            frames.push({blur: backdrop.backdropFilter, dim: Number(backdrop.opacity),
+                menuWidth: actions.width, menuY: actions.y,
                 menuX: actions.x, menuHeight: actions.height, menuOpacity: Number(getComputedStyle(menu).opacity),
                 faceY: lifted.y, faceWidth: lifted.width, faceHeight: lifted.height,
                 faceOpacity: Number(getComputedStyle(face).opacity),
@@ -161,9 +163,16 @@ def check(width, result):
         frames = result[direction]
         center = result["trigger"]["y"] + result["trigger"]["height"] / 2
         if result["reduced"]:
+            assert all(f["blur"] == "none" for f in frames), (width, "unexpected blur")
             assert all(abs(f["triggerCenterY"] - center) < 1 for f in frames)
             assert all(f["opacity"] == 1 and abs(f["width"] - result["preview"]["width"]) < 1 for f in frames), (width, direction, "unexpected motion")
             continue
+        if direction == "enter":
+            # Ignore the transparent measurement pass. The first expanding
+            # frame must already be fading in the filtered background.
+            moving = next(f for f in frames if f["width"] > result["trigger"]["width"] + 1)
+            assert moving["blur"] != "none" and moving["dim"] > 0, (width, moving)
+            assert any(0 < f["dim"] < 1 and f["blur"] != "none" for f in frames)
         assert all(f["same"] for f in frames), (width, direction, "card remounted")
         if direction == "leave":
             frames = frames[::-1]

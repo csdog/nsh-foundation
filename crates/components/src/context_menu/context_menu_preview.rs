@@ -183,9 +183,6 @@ pub(super) fn present(
     let menu_x = animated_value(0.);
     let menu_y = animated_value(0.);
     let expanded = signal(false);
-    // Full-window backdrop filtering can starve the compositor during the
-    // spring. Dim immediately, then soften the background once at rest.
-    let blurred = signal(false);
     let height = signal(px(0.));
     let anchor = signal(None);
     let origin = move || position(anchor.get().unwrap_or_else(|| at.get()), height.get());
@@ -350,7 +347,6 @@ pub(super) fn present(
         let duration = if opening { OPEN_MS } else { CLOSE_MS };
         if !opening || reduced {
             expanded.set(opening);
-            blurred.set(false);
         }
         let end = if opening { 1. } else { 0. };
         if reduced {
@@ -368,11 +364,9 @@ pub(super) fn present(
                 finish_commit();
                 return;
             }
-        } else {
+        } else if !opening {
             drop(dim.timing(end, 160., Easing::EaseInOut));
-            if !opening {
-                drop(menu.timing(0., 200., Easing::EaseInOut));
-            }
+            drop(menu.timing(0., 200., Easing::EaseInOut));
         }
         task.replace(Some(spawn(async move {
             // A preview press continues towards the detail view. Defer the
@@ -496,15 +490,15 @@ pub(super) fn present(
                 }
             }
             if opening {
+                // Start the backdrop fade in the same frame as the measured spring.
                 shell.set(1.);
+                drop(dim.timing(end, 160., Easing::EaseInOut));
                 drop(menu.timing(1., 300., Easing::EaseOut));
             }
             opacity
                 .timing(end, duration as f32, Easing::EaseInOut)
                 .await;
-            if opening {
-                blurred.set(true);
-            } else {
+            if !opening {
                 shell.set(0.);
                 mounted.set(false);
             }
@@ -552,10 +546,11 @@ pub(super) fn present(
         .test_id("context-menu-preview-backdrop")
         .style_with(backdrop_style)
         .style_with(move |s| {
-            if blurred.get() && !reduce_motion() {
-                s.transition_filter().duration(160.).backdrop_blur(px(6.))
-            } else {
+            // Fade a fixed blur with the scrim instead of recomputing its radius.
+            if reduce_motion() {
                 s
+            } else {
+                s.backdrop_blur(px(6.))
             }
         })
         .bind_opacity(&dim)
