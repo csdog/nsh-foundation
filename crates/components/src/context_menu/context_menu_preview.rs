@@ -4,7 +4,8 @@ use nsh_base::theme;
 use nsh_core::{element::StyleRefinement, platform::Os, prelude::*};
 
 pub(super) fn preview_width() -> Points {
-    px((window().width.0 - 48.0).clamp(1.0, 300.0))
+    let insets = safe_area();
+    px((window().width.0 - insets.left.0 - insets.right.0 - 48.0).clamp(1.0, 300.0))
 }
 
 fn card_style(style: StyleRefinement) -> StyleRefinement {
@@ -153,9 +154,10 @@ fn room() -> Points {
 fn position(center: Point<Points>, height: Points) -> Point<Points> {
     let w = preview_width().0;
     let h = height.0;
-    let left = 24.;
-    let right = (window().width.0 - w - 24.).max(left);
-    let top = safe_area().top.0 + 24.;
+    let insets = safe_area();
+    let left = insets.left.0 + 24.;
+    let right = (window().width.0 - insets.right.0 - w - 24.).max(left);
+    let top = insets.top.0 + 24.;
     let bottom = (top + room().0 - h).max(top);
     // Balance the card and actions around the trigger, shifting the
     // stack only when needed to keep both inside the safe area.

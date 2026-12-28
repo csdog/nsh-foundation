@@ -367,6 +367,40 @@ fn phone_preview_shifts_up_only_enough_to_fit_its_actions() {
 }
 
 #[test]
+fn preview_respects_asymmetric_side_insets() {
+    for (left, right) in [(52., 12.), (12., 52.)] {
+        let mut config = EngineConfig::new(Root::of::<NotePreview>());
+        config.viewport = Size::new(px(390.), px(844.));
+        config.environment.os = Os::Android;
+        config.environment.idiom = Idiom::Phone;
+        config.environment.safe_area.left = px(left);
+        config.environment.safe_area.right = px(right);
+        config.environment.reduce_motion = true;
+        config.clock = nsh_engine::Clock::manual(std::time::UNIX_EPOCH);
+        let mut app = Headless::start(config).unwrap();
+        app.first_render().unwrap();
+        app.pause_clock().unwrap();
+        app.long_press("id:note-trigger").unwrap();
+        app.wait_for("role:menuitem[Pin note]").unwrap();
+        app.run_for(Duration::from_millis(100)).unwrap();
+        for id in ["note-preview", "context-menu-actions"] {
+            let rect = app
+                .screen()
+                .layout_nodes()
+                .into_iter()
+                .find(|node| node.test_id.as_deref() == Some(id))
+                .unwrap()
+                .bounds;
+            assert!((rect.origin.x.0 - left - 24.).abs() <= 1., "{id}: {rect:?}");
+            assert!(
+                (rect.origin.x.0 + rect.size.width.0 + right + 24. - 390.).abs() <= 1.,
+                "{id}: {rect:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn preview_geometry_expands_and_returns_to_the_trigger() {
     for os in [Os::Web, Os::Windows, Os::Linux] {
         check_preview_geometry(os, Idiom::Desktop, 920.);
