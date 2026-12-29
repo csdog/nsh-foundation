@@ -1034,7 +1034,7 @@ def verify_android_slider_contact(probe, boot, captures, output, diagnostics):
 
 def standalone_states(platform):
     if platform == "windows":
-        return NATIVE_STANDALONE_STATES | {"dropdown-menu-open"}
+        return NATIVE_STANDALONE_STATES | {"dropdown-menu-open", "input-focused"}
     return NATIVE_STANDALONE_STATES
 
 
@@ -1049,7 +1049,8 @@ def passing_native_interaction_cases(receipt, captures):
     result = set()
     for name in expected:
         matches = [test for test in tests if test.get("name") == name]
-        if (len(matches) == 1 and not len(matches[0])
+        if (len(matches) == 1 and not len(matches[0]) and not (matches[0].text or "").strip()
+                and matches[0].get("status", "passed") == "passed"
                 and matches[0].get("classname", "").replace("\\", "/") == ".nsh/ui-baseline-native.test.ts"):
             result.add(name)
     return result
@@ -1399,8 +1400,15 @@ def main():
                                   for case, profile, theme, path in captures]))
     native_interaction_passes = {}
     for phase, capture_pass in passes:
-        interaction_receipt = None
-        interaction_states = {case.state for case, _, _, _ in capture_pass} & (standalone_states(args.platform) | {"select-invalid"})
+        # Windows Basic Input runs in a separate host. A regular test failure
+        # must neither suppress its capture nor supply its interaction receipt.
+        focused = [item for item in capture_pass if args.platform == "windows" and item[0].state == "input-focused"]
+        regular = [item for item in capture_pass if item not in focused] if focused else capture_pass
+        interaction_receipt = focus_receipt = None
+        if focused:
+            focus_receipt = output / f"native-focus-{phase}.xml"
+            focus_receipt.unlink(missing_ok=True)
+        interaction_states = {case.state for case, _, _, _ in regular} & (standalone_states(args.platform) | {"select-invalid"})
         if args.platform != "web" and interaction_states and not args.android_slider_probe:
             scope = "select" if interaction_states == {"select-invalid"} else "interactions"
             interaction_receipt = output / f"native-{scope}-{phase}.xml"
@@ -1413,12 +1421,10 @@ def main():
                 with log.open("a", encoding="utf-8") as diagnostics:
                     diagnostics.write(f"[{phase} native test]\n")
                     diagnostics.flush()
-                    focused = [item for item in capture_pass if item[0].state == "input-focused"]
                     if args.android_slider_probe:
                         native_interaction_passes[phase] = verify_android_slider_contact(
                             args.android_slider_probe.resolve(), slider_boot, capture_pass, output, diagnostics)
-                    elif args.platform == "windows" and focused:
-                        regular = [item for item in capture_pass if item[0].state != "input-focused"]
+                    elif focus_receipt is not None:
                         if regular:
                             try:
                                 capture_native(args.platform, regular, args.device, diagnostics=diagnostics, junit=junit)
@@ -1430,7 +1436,8 @@ def main():
                         with steady_windows_caret() as previous:
                             diagnostics.write(f"Windows Input caret blink disabled (previous setting {previous})\n")
                             diagnostics.flush()
-                            capture_native(args.platform, focused, args.device, diagnostics=diagnostics)
+                            capture_native(args.platform, focused, args.device, diagnostics=diagnostics,
+                                           junit=focus_receipt.as_posix())
                     else:
                         trace_emulator = android_trace_emulator_identity() if verify_android_trace else None
                         if trace_emulator is not None:
@@ -1451,14 +1458,18 @@ def main():
                 diagnostics.write(f"[{phase}]\n{traceback.format_exc()}\n")
             issues.append(f"采集异常 · {phase} · {error}")
             if not any(
-                path.is_file() or (args.platform == "ios" and case.state == "combobox-filtered"
+                path.is_file() or (args.platform == "windows" and case.state == "input-focused"
+                                   and path.with_name(f"{path.stem}-focus-0.png").is_file())
+                or (args.platform == "ios" and case.state == "combobox-filtered"
                                    and ios_combobox_sample_paths(path)[0].is_file())
                 for case, _, _, path in capture_pass
             ):
                 break
         finally:
-            if interaction_receipt is not None:
-                native_interaction_passes[phase] = passing_native_interaction_cases(interaction_receipt, capture_pass)
+            for receipt, batch in ((interaction_receipt, regular), (focus_receipt, focused)):
+                if receipt is not None:
+                    native_interaction_passes.setdefault(phase, set()).update(
+                        passing_native_interaction_cases(receipt, batch))
     trace_verification_error = None
     if verify_android_trace:
         try:

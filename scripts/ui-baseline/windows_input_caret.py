@@ -36,6 +36,8 @@ def select_focus_samples(raw, held, neutral, bounds, theme, paths):
     with Image.open(neutral) as image:
         reference = image.crop(interior).convert("RGB")
     chosen = {}
+    # A blink may hide the caret, but its bounds and paint must stay fixed across both bursts.
+    visible_caret = None
     for phase, target in (("focus", raw), ("held", held)):
         samples = []
         for index in range(len(SAMPLE_DELAYS_MS)):
@@ -47,10 +49,15 @@ def select_focus_samples(raw, held, neutral, bounds, theme, paths):
                 samples.append((path, image.convert("RGBA")))
         for path, sample in samples:
             if not ImageChops.difference(reference, sample.crop(interior).convert("RGB")).getbbox():
-                for _, other in samples:
+                for source, other in samples:
                     if ImageChops.difference(other.getchannel("A"), sample.getchannel("A")).getbbox():
                         raise ValueError("Windows Input sample opacity changed")
-                    empty_caret(other.convert("RGB"), sample.convert("RGB"), bounds, theme)
+                    box = empty_caret(other.convert("RGB"), sample.convert("RGB"), bounds, theme)
+                    if box is not None:
+                        caret = (box, other.getpixel(box[:2]))
+                        if visible_caret is not None and caret != visible_caret:
+                            raise ValueError(f"Windows Input caret bounds or color changed in {source.name}")
+                        visible_caret = caret
                 copyfile(path, target)
                 chosen[f"{phase}_original"] = path.name
                 break

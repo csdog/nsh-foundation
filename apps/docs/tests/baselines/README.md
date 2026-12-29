@@ -297,7 +297,9 @@ the visible insertion caret inside the empty field. Windows saves the
 original Tab frame, which may show a selection or just the insertion caret.
 After Home, it captures five original frames and repeats after a 1.2 second
 hold. Each burst must include a frame with the focus outline and no caret.
-Only a blinking one-pixel insertion line may differ within a burst. The first
+Only a blinking one-pixel insertion line may differ within a burst. Its position,
+height and color must stay fixed across both bursts. The focus host writes a
+separate JUnit receipt even when another case in the batch fails. The first
 caret-off original from each burst must match pixel for pixel. The runner
 keeps all originals and records the selected filenames in `focus_evidence`.
 A separate native digit entry verifies the painted insertion caret in the

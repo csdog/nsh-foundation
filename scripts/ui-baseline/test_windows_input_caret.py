@@ -57,6 +57,30 @@ class WindowsInputFocusTest(TestCase):
         with self.assertRaisesRegex(ValueError, "outside the empty insertion caret"):
             require_input_caret(self.raw, "light", {}, platform="windows")
 
+    def test_rejects_one_visible_caret_with_different_bounds_or_color(self):
+        for box, gray in (
+            ((44, 229, 45, 250), 10),  # right by one pixel
+            ((43, 230, 44, 251), 10),  # down by one pixel
+            ((43, 229, 44, 249), 10),  # shorter by one pixel
+            ((43, 229, 44, 250), 11),  # one shade lighter
+        ):
+            with self.subTest(box=box, gray=gray):
+                self.capture()
+                changed = self.focused.copy()
+                changed.paste((gray,) * 3, box)
+                changed.save(self.frame("held-3"))
+                with self.assertRaisesRegex(ValueError, "caret bounds or color changed.*held-3"):
+                    require_input_caret(self.raw, "light", {}, platform="windows")
+
+    def test_rejects_caret_movement_between_internally_stable_bursts(self):
+        self.capture()
+        shifted = self.focused.copy()
+        shifted.paste((10,) * 3, (44, 229, 45, 250))
+        for index in range(1, len(SAMPLE_DELAYS_MS), 2):
+            shifted.save(self.frame(f"held-{index}"))
+        with self.assertRaisesRegex(ValueError, "caret bounds or color changed.*held-1"):
+            require_input_caret(self.raw, "light", {}, platform="windows")
+
     def test_keeps_the_exact_focus_hold_check(self):
         self.capture()
         for index in range(len(SAMPLE_DELAYS_MS)):
