@@ -1,40 +1,51 @@
 import { View, Text, signal } from "nsh";
-import { Button } from "nsh-foundation/native";
-import { Input, Radio } from "nsh/base";
-
+import { Questionnaire } from "nsh-foundation/native";
 export function Example() {
-  const step = signal(0);
-  const answer = signal("");
+  const result = signal("");
   return (
-    <View class="gap-3 w-full max-w-96">
-      {step() === 0 ? (
-        <View class="gap-3 w-full max-w-96">
-          <Text class="font-semibold">How will you use this workspace?</Text>
-          {["Work", "Personal"].map((option) => (
-            <Radio
-              class="group flex-row items-center gap-2 disabled:opacity-50"
-              checked={answer() === option}
-              onChange={() => answer.set(option)}
-            >
-              <View class="size-4 rounded-full border border-input items-center justify-center">
-                <View class="size-2 rounded-full group-checked:bg-primary" />
-              </View>
-              <Text>{option}</Text>
-            </Radio>
-          ))}
-          <Button disabled={answer().length < 1} onPress={() => step.set(1)}>
-            <Text>Next</Text>
-          </Button>
-        </View>
-      ) : (
-        <View class="gap-3 w-full max-w-96">
-          <Text>Answer: {answer()}</Text>
-          <Button onPress={() => step.set(0)}>
-            <Text>Back</Text>
-          </Button>
-        </View>
-      )}
-      {answer() === "Work" && <Input placeholder="Company" />}
+    <View class="gap-3 w-full max-w-md">
+      <Questionnaire
+        submitLabel="Save execution plan"
+        items={[
+          {
+            name: "runtime",
+            title: "Where should the agent run?",
+            choices: [
+              { value: "local", label: "Local workspace" },
+              { value: "cloud", label: "Cloud environment" },
+            ],
+            description: "Cloud runs add an environment question to this flow.",
+          },
+          {
+            name: "environment",
+            title: "Which cloud environment should it use?",
+            choices: [
+              { value: "preview", label: "Preview" },
+              { value: "staging", label: "Staging" },
+              { value: "isolated", label: "Isolated sandbox" },
+            ],
+            enabledWhen: { name: "runtime", value: "cloud" },
+          },
+          {
+            name: "approval",
+            title: "When should the agent request approval?",
+            choices: [
+              { value: "writes", label: "Before writing files" },
+              { value: "commands", label: "Before running commands" },
+              { value: "sensitive", label: "Only for sensitive actions" },
+            ],
+          },
+        ]}
+        onSubmit={({ answers }) => {
+          result.set(
+            "Submitted: " +
+              answers
+                .map((a) => a.name + ": " + a.values.join(", "))
+                .join(" · "),
+          );
+        }}
+      />
+      <Text>{result()}</Text>
     </View>
   );
 }

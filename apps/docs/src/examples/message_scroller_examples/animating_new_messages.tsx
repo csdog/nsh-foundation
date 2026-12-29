@@ -1,32 +1,41 @@
-import { View, Text, Scroll, signal } from "nsh";
-import { Collapsible } from "nsh/base";
-import { Button } from "nsh-foundation/native";
+import { Text, View, signal } from "nsh";
+import {
+  Button,
+  MessageScroller,
+  type TranscriptMessage,
+} from "nsh-foundation/native";
 
 export function Example() {
-  const show = signal(false);
-  const messages = signal([
-    "Hello",
-    "Are the notes ready?",
-    "Yes, just sent them.",
+  const messages = signal<TranscriptMessage[]>([
+    {
+      id: "0",
+      body: "Select an entrance, then send a message.",
+      outgoing: false,
+    },
   ]);
+  const entrance = signal("rise");
+  function send() {
+    const id = String(messages().length);
+    messages.set([
+      ...messages(),
+      { id, body: "Message " + id, outgoing: true, entrance: entrance() },
+    ]);
+  }
   return (
     <View class="gap-3 w-full max-w-96">
-      <Scroll class="h-44 w-full">
-        {messages().map((message, i) => (
-          <View
-            class={
-              i % 2 ? "p-3 bg-muted rounded-lg self-end" : "p-3 self-start"
-            }
+      <MessageScroller messages={messages()} />
+      <View class="flex-row gap-1">
+        {["fade", "rise", "spring"].map((mode) => (
+          <Button
+            variant={mode === entrance() ? "default" : "outline"}
+            onPress={() => entrance.set(mode)}
           >
-            <Text>{message}</Text>
-          </View>
+            <Text>{mode}</Text>
+          </Button>
         ))}
-        <Collapsible open={show()}>
-          <Text>New message</Text>
-        </Collapsible>
-      </Scroll>
-      <Button onPress={() => show.set(!show())}>
-        <Text>Send message</Text>
+      </View>
+      <Button onPress={send}>
+        <Text>Send Message</Text>
       </Button>
     </View>
   );

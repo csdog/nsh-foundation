@@ -402,7 +402,14 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     }
 }
 
-use crate::questionnaire::Question;
+use crate::questionnaire::{AnswerMatch, Question};
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct QuestionnaireRule {
+    pub matches: Vec<AnswerMatch>,
+    pub item: String,
+    pub message: String,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct SubmittedAnswer {
@@ -417,10 +424,25 @@ pub struct QuestionnaireProps {
     pub submit_label: Prop<String>,
     #[prop(default)]
     pub letter_shortcuts: Prop<bool>,
+    pub validation: Prop<Option<QuestionnaireRule>>,
+    pub initial_item: Prop<Option<String>>,
+    pub active_index: Prop<Option<u32>>,
+    #[prop(default)]
+    pub animated: Prop<bool>,
+    #[prop(default)]
+    pub require_answer: Prop<bool>,
+    #[prop(default)]
+    pub reset: Prop<bool>,
+    #[prop(default)]
+    pub hide_skip: Prop<bool>,
+    #[prop(default)]
+    pub number_shortcuts: Prop<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Event)]
 pub enum QuestionnaireEvent {
+    #[args(index)]
+    Navigate(u32),
     #[args(answers)]
     Submit(Vec<SubmittedAnswer>),
 }
@@ -429,11 +451,50 @@ pub enum QuestionnaireEvent {
 #[component]
 pub fn Questionnaire(props: QuestionnaireProps, cx: Scope<QuestionnaireEvent>) -> impl IntoElement {
     use crate::questionnaire::{Questionnaire, QuestionnaireShortcuts};
-    Questionnaire::from_questions(props.items.get(), props.submit_label.get())
-        .shortcuts(if props.letter_shortcuts.get() {
-            QuestionnaireShortcuts::Letters
-        } else {
-            QuestionnaireShortcuts::None
+    let mut form = Questionnaire::from_questions(props.items.get(), props.submit_label.get());
+    if let Some(name) = props.initial_item.get() {
+        form = form.default_item(&name);
+    }
+    if let Some(index) = props.active_index.get() {
+        let active = signal(index as usize);
+        effect(move || {
+            if let Some(index) = props.active_index.get() {
+                if active.get_untracked() != index as usize {
+                    active.set(index as usize);
+                }
+            }
+        });
+        effect(move || cx.emit(QuestionnaireEvent::Navigate(active.get() as u32)));
+        form = form.active_item(active);
+    }
+    if let Some(rule) = props.validation.get() {
+        form = form.validate(move |answers| {
+            if !rule.matches.is_empty()
+                && rule
+                    .matches
+                    .iter()
+                    .all(|m| answers.all(&m.name).contains(&m.value))
+            {
+                return Err(crate::questionnaire::QuestionnaireError::new(
+                    rule.item.clone(),
+                    rule.message.clone(),
+                ));
+            }
+            Ok(())
+        });
+    }
+    form.animated(props.animated.get())
+        .reset_action(props.reset.get())
+        .skip_action(!props.hide_skip.get())
+        .disable_unanswered(props.require_answer.get())
+        .shortcuts(move || {
+            if props.letter_shortcuts.get() {
+                QuestionnaireShortcuts::Letters
+            } else if props.number_shortcuts.get() {
+                QuestionnaireShortcuts::Numbers
+            } else {
+                QuestionnaireShortcuts::None
+            }
         })
         .on_submit(move |result| {
             cx.emit(QuestionnaireEvent::Submit(
@@ -453,6 +514,8 @@ pub struct TranscriptMessage {
     pub id: SharedString,
     pub body: SharedString,
     pub outgoing: bool,
+    pub anchor: Option<bool>,
+    pub entrance: Option<SharedString>,
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -464,35 +527,87 @@ pub struct MessageScrollerProps {
     /// Increment to repeat a command even when the target is unchanged.
     #[prop(default)]
     pub request: Prop<u32>,
+    pub opening: Prop<Option<SharedString>>,
+    pub peek: Prop<Option<f32>>,
+    #[prop(default)]
+    pub preserve_history: Prop<bool>,
+    #[prop(default)]
+    pub disable_follow: Prop<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum MessageScrollerEvent {
+    #[args(anchor, visible, can_scroll_start, can_scroll_end)]
+    ScrollState(Option<SharedString>, Vec<SharedString>, bool, bool),
 }
 
 /// Scroll a conversation to a specific message or the start or end.
 #[component]
-pub fn MessageScroller(props: MessageScrollerProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+pub fn MessageScroller(
+    props: MessageScrollerProps,
+    cx: Scope<MessageScrollerEvent>,
+) -> impl IntoElement {
     use crate::message_scroller::{
         MessageScrollAlign, MessageScroller, MessageScrollerHandle, MessageScrollerItem,
         OpeningPosition,
     };
     let handle = MessageScrollerHandle::new();
+    let state = handle.state();
+    effect(move || {
+        let state = state.get();
+        cx.emit(MessageScrollerEvent::ScrollState(
+            state.current_anchor,
+            state.visible_messages,
+            state.can_scroll_start,
+            state.can_scroll_end,
+        ));
+    });
     let viewport = MessageScroller::new(handle, move || {
         props
             .messages
             .get()
             .into_iter()
-            .map(|msg| MessageScrollerItem::new(msg.id.clone(), msg.clone()).anchor(msg.outgoing))
+            .map(|msg| {
+                let anchor = msg.anchor.unwrap_or(msg.outgoing);
+                MessageScrollerItem::new(msg.id.clone(), msg).anchor(anchor)
+            })
             .collect::<Vec<_>>()
     })
     .height(280.)
-    .default_scroll_position(OpeningPosition::End)
+    .auto_scroll(!props.disable_follow.get())
+    .preserve_scroll_on_prepend(props.preserve_history.get())
+    .previous_item_peek(move || props.peek.get().unwrap_or(0.))
+    .default_scroll_position(match props.opening.get().as_deref() {
+        Some("start") => OpeningPosition::Start,
+        Some("anchor") => OpeningPosition::LastAnchor,
+        _ => OpeningPosition::End,
+    })
     .render(|row| {
-        let outgoing = row.get_untracked().value.outgoing;
-        view()
-            .app_class(if outgoing {
-                "p-3 bg-muted rounded-lg self-end"
-            } else {
-                "p-3 self-start"
+        let content = view()
+            .app_class(move || {
+                if row.with(|r| r.value.outgoing) {
+                    Some(SharedString::from("p-3 bg-muted rounded-lg self-end"))
+                } else {
+                    Some(SharedString::from("p-3 self-start"))
+                }
             })
-            .child(text(move || row.with(|r| r.value.body.clone())))
+            .child(text(move || row.with(|r| r.value.body.clone())));
+        let entrance = row.get_untracked().value.entrance;
+        let Some(preset) = entrance.filter(|_| !reduce_motion()) else {
+            return content.into_element();
+        };
+        let (offset, easing) = match preset.as_ref() {
+            "fade" => (0., Easing::Linear),
+            "spring" => (46., Easing::Bezier(0.22, 1.30, 0.36, 1.)),
+            _ => (22., Easing::Bezier(0.2, 0.8, 0.2, 1.)),
+        };
+        let y = animated_value(offset);
+        let opacity = animated_value(0.);
+        let _ = y.timing(0., 320., easing);
+        let _ = opacity.timing(1., 230., Easing::Linear);
+        content
+            .bind_translate_y(&y)
+            .bind_opacity(&opacity)
             .into_element()
     });
     effect(move || {

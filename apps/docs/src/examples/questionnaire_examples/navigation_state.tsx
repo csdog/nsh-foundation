@@ -1,40 +1,44 @@
 import { View, Text, signal } from "nsh";
-import { Button } from "nsh-foundation/native";
-import { Radio } from "nsh/base";
-
+import { Questionnaire } from "nsh-foundation/native";
 export function Example() {
-  const step = signal(0);
-  const answer = signal("");
+  const result = signal("");
   return (
-    <View class="gap-3 w-full max-w-96">
-      {step() === 0 ? (
-        <View class="gap-3 w-full max-w-96">
-          <Text class="font-semibold">How will you use this workspace?</Text>
-          {["Work", "Personal"].map((option) => (
-            <Radio
-              class="group flex-row items-center gap-2 disabled:opacity-50"
-              checked={answer() === option}
-              onChange={() => answer.set(option)}
-            >
-              <View class="size-4 rounded-full border border-input items-center justify-center">
-                <View class="size-2 rounded-full group-checked:bg-primary" />
-              </View>
-              <Text>{option}</Text>
-            </Radio>
-          ))}
-          <Button disabled={answer().length < 1} onPress={() => step.set(1)}>
-            <Text>Next</Text>
-          </Button>
-        </View>
-      ) : (
-        <View class="gap-3 w-full max-w-96">
-          <Text>Answer: {answer()}</Text>
-          <Button onPress={() => step.set(0)}>
-            <Text>Back</Text>
-          </Button>
-        </View>
-      )}
-      <Text>Step {step() + 1} of 2</Text>
+    <View class="gap-3 w-full max-w-md">
+      <Questionnaire
+        requireAnswer
+        submitLabel="Save permissions"
+        items={[
+          {
+            name: "permission",
+            title: "What may the agent modify?",
+            choices: [
+              { value: "files", label: "Project files" },
+              { value: "tests", label: "Project files and tests" },
+              { value: "config", label: "Files, tests, and configuration" },
+            ],
+            description:
+              "Next is intentionally disabled until an answer is selected.",
+          },
+          {
+            name: "verification",
+            title: "What must pass before completion?",
+            choices: [
+              { value: "tests", label: "Tests" },
+              { value: "types", label: "Tests and types" },
+              { value: "all", label: "Tests, types, and visual QA" },
+            ],
+          },
+        ]}
+        onSubmit={({ answers }) => {
+          result.set(
+            "Submitted: " +
+              answers
+                .map((a) => a.name + ": " + a.values.join(", "))
+                .join(" · "),
+          );
+        }}
+      />
+      <Text>{result()}</Text>
     </View>
   );
 }

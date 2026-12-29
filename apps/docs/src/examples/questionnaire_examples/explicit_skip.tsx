@@ -1,42 +1,59 @@
 import { View, Text, signal } from "nsh";
-import { Button } from "nsh-foundation/native";
-import { Radio } from "nsh/base";
-
+import { Questionnaire } from "nsh-foundation/native";
 export function Example() {
-  const step = signal(0);
-  const answer = signal("");
+  const result = signal("");
   return (
-    <View class="gap-3 w-full max-w-96">
-      {step() === 0 ? (
-        <View class="gap-3 w-full max-w-96">
-          <Text class="font-semibold">How will you use this workspace?</Text>
-          {["Work", "Personal"].map((option) => (
-            <Radio
-              class="group flex-row items-center gap-2 disabled:opacity-50"
-              checked={answer() === option}
-              onChange={() => answer.set(option)}
-            >
-              <View class="size-4 rounded-full border border-input items-center justify-center">
-                <View class="size-2 rounded-full group-checked:bg-primary" />
-              </View>
-              <Text>{option}</Text>
-            </Radio>
-          ))}
-          <Button disabled={answer().length < 1} onPress={() => step.set(1)}>
-            <Text>Next</Text>
-          </Button>
-          <Button onPress={() => step.set(1)}>
-            <Text>Skip</Text>
-          </Button>
-        </View>
-      ) : (
-        <View class="gap-3 w-full max-w-96">
-          <Text>Answer: {answer()}</Text>
-          <Button onPress={() => step.set(0)}>
-            <Text>Back</Text>
-          </Button>
-        </View>
-      )}
+    <View class="gap-3 w-full max-w-md">
+      <Questionnaire
+        submitLabel="Submit brief"
+        items={[
+          {
+            name: "task",
+            title: "What kind of change is this?",
+            choices: [
+              { value: "feature", label: "New feature" },
+              { value: "fix", label: "Bug fix" },
+              { value: "refactor", label: "Refactor" },
+            ],
+            description: "Choose the category that best describes the work.",
+          },
+          {
+            name: "constraints",
+            title: "Are there any implementation constraints?",
+            choices: [
+              { value: "no-dependencies", label: "Do not add dependencies" },
+              { value: "no-migrations", label: "Do not change the database" },
+              { value: "preserve-api", label: "Preserve the public API" },
+            ],
+            description:
+              "Answer if needed, or intentionally skip this question.",
+            optional: true,
+            multiple: true,
+            inputLabel: "Another implementation constraint",
+            placeholder: "Describe another constraint…",
+          },
+          {
+            name: "review",
+            title: "How should the work be reviewed?",
+            choices: [
+              { value: "tests", label: "Run the test suite" },
+              { value: "diff", label: "Review the final diff" },
+              { value: "both", label: "Tests and diff review" },
+            ],
+            description:
+              "Choose the checks the agent should complete before handoff.",
+          },
+        ]}
+        onSubmit={({ answers }) => {
+          result.set(
+            "Submitted: " +
+              answers
+                .map((a) => a.name + ": " + a.values.join(", "))
+                .join(" · "),
+          );
+        }}
+      />
+      <Text>{result()}</Text>
     </View>
   );
 }

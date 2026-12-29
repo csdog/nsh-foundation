@@ -1,46 +1,31 @@
-import { View, Text, Scroll, signal } from "nsh";
-import { Button } from "nsh-foundation/native";
-
+import { View, Text, signal } from "nsh";
+import { Button, MessageScroller } from "nsh-foundation/native";
 export function Example() {
-  const messages = signal([
-    "Hello",
-    "Are the notes ready?",
-    "Yes, just sent them.",
-  ]);
-  const loaded = signal(false);
+  const initial = Array.from({ length: 18 }, (_, i) => ({
+    id: String(i),
+    body: (i % 2 ? "Reply " : "Question ") + (i + 1),
+    outgoing: i % 2 === 0,
+    anchor: i % 2 === 0,
+  }));
+  const messages = signal(initial);
+  const opening = signal("end");
   return (
-    <View class="gap-3 w-full max-w-96">
-      <Button
-        disabled={loaded()}
-        onPress={() => {
-          messages.set([
-            "Saved conversation",
-            "Can you send the agenda?",
-            "Sent!",
-          ]);
-          loaded.set(true);
-        }}
-      >
-        <Text>Open saved thread</Text>
-      </Button>
-      <Scroll class="h-44 w-full">
-        {messages().map((message, i) => (
-          <View
-            class={
-              i % 2 ? "p-3 bg-muted rounded-lg self-end" : "p-3 self-start"
-            }
-          >
-            <Text>{message}</Text>
-          </View>
+    <View class="w-full max-w-96 gap-3">
+      <View class="flex-row">
+        {["start", "anchor", "end"].map((name) => (
+          <Button variant="outline" onPress={() => opening.set(name)}>
+            <Text>{name}</Text>
+          </Button>
         ))}
-      </Scroll>
-      <Button
-        onPress={() =>
-          messages.set([...messages(), "Update " + messages().length])
-        }
-      >
-        <Text>Send message</Text>
-      </Button>
+      </View>
+      {opening() === "start" ? (
+        <MessageScroller messages={messages()} opening="start" />
+      ) : opening() === "anchor" ? (
+        <MessageScroller messages={messages()} opening="anchor" />
+      ) : (
+        <MessageScroller messages={messages()} opening="end" />
+      )}
+      <View class="gap-2"></View>
     </View>
   );
 }

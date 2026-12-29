@@ -39,6 +39,20 @@ async def interact(page, name):
         await label("Save Page...").click()
         await expect(label("More Tools")).to_be_hidden()
         await expect(label("Save Page...")).to_be_visible()
+    elif name == "variant_questionnaire_custom_validation":
+        await label("Concise summary").first.click()
+        await label("Next").first.click()
+        await label("Public audience").first.click()
+        await label("Validate answers").first.click()
+        await expect(label("Public answers need enough context. Choose a complete answer.").first).to_be_visible()
+        await label("Complete answer").first.click()
+        await label("Next").first.click()
+        await label("Validate answers").first.click()
+        await expect(player.get_by_text("Submitted:", exact=False).first).to_contain_text("detail: complete")
+    elif name == "NavigationMenuExample":
+        await label("Getting started").first.click()
+        await expect(label("Installation").first).to_be_visible()
+        await page.keyboard.press("Escape")
     elif name == "QuestionnaireExample":
         await label("Tool call timeline").first.click()
         await label("Next").first.click()

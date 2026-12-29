@@ -1,44 +1,69 @@
 import { View, Text, signal } from "nsh";
-import { Button } from "nsh-foundation/native";
-import { Progress, Radio } from "nsh/base";
-
+import { Questionnaire } from "nsh-foundation/native";
+import { Progress } from "nsh/base";
 export function Example() {
+  const result = signal("");
   const step = signal(0);
-  const answer = signal("");
   return (
-    <View class="gap-3 w-full max-w-96">
+    <View class="gap-3 w-full max-w-md">
+      <Text>Checkpoint {step() + 1} of 4</Text>
       <Progress
-        trackClass="h-2 w-full rounded-full bg-muted"
-        indicatorClass="h-full rounded-full bg-primary"
-        value={(step() + 1) * 50}
+        value={(step() + 1) * 25}
+        trackClass="h-2 bg-muted rounded-full"
+        indicatorClass="h-full bg-primary rounded-full"
       />
-      {step() === 0 ? (
-        <View class="gap-3 w-full max-w-96">
-          <Text class="font-semibold">How will you use this workspace?</Text>
-          {["Work", "Personal"].map((option) => (
-            <Radio
-              class="group flex-row items-center gap-2 disabled:opacity-50"
-              checked={answer() === option}
-              onChange={() => answer.set(option)}
-            >
-              <View class="size-4 rounded-full border border-input items-center justify-center">
-                <View class="size-2 rounded-full group-checked:bg-primary" />
-              </View>
-              <Text>{option}</Text>
-            </Radio>
-          ))}
-          <Button disabled={answer().length < 1} onPress={() => step.set(1)}>
-            <Text>Next</Text>
-          </Button>
-        </View>
-      ) : (
-        <View class="gap-3 w-full max-w-96">
-          <Text>Answer: {answer()}</Text>
-          <Button onPress={() => step.set(0)}>
-            <Text>Back</Text>
-          </Button>
-        </View>
-      )}
+      <Questionnaire
+        activeIndex={step()}
+        onNavigate={({ index }) => step.set(index)}
+        submitLabel="Save plan"
+        items={[
+          {
+            name: "scope",
+            title: "How large is the change?",
+            choices: [
+              { value: "small", label: "Small patch" },
+              { value: "medium", label: "Feature-sized change" },
+              { value: "large", label: "Cross-package change" },
+            ],
+          },
+          {
+            name: "strategy",
+            title: "How should commits be organized?",
+            choices: [
+              { value: "single", label: "Single commit" },
+              { value: "logical", label: "Logical commits" },
+              { value: "squash", label: "Squash before review" },
+            ],
+          },
+          {
+            name: "tests",
+            title: "Which tests should run?",
+            choices: [
+              { value: "targeted", label: "Targeted tests" },
+              { value: "package", label: "Package suite" },
+              { value: "workspace", label: "Full workspace" },
+            ],
+          },
+          {
+            name: "delivery",
+            title: "How should the work be delivered?",
+            choices: [
+              { value: "patch", label: "Patch only" },
+              { value: "commit", label: "Committed locally" },
+              { value: "branch", label: "Push a review branch" },
+            ],
+          },
+        ]}
+        onSubmit={({ answers }) => {
+          result.set(
+            "Submitted: " +
+              answers
+                .map((a) => a.name + ": " + a.values.join(", "))
+                .join(" · "),
+          );
+        }}
+      />
+      <Text>{result()}</Text>
     </View>
   );
 }

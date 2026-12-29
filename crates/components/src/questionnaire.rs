@@ -154,14 +154,14 @@ pub struct QuestionnaireProgress {
 }
 
 pub struct QuestionnaireError {
-    pub item: &'static str,
+    pub item: String,
     pub message: String,
 }
 
 impl QuestionnaireError {
-    pub fn new(item: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(item: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
-            item,
+            item: item.into(),
             message: message.into(),
         }
     }
@@ -179,7 +179,15 @@ pub struct AnswerChoice {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AnswerMatch {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct Question {
+    pub enabled_when: Option<AnswerMatch>,
+    pub initial: Option<Vec<String>>,
     pub name: String,
     pub title: String,
     pub description: Option<String>,
@@ -228,6 +236,8 @@ impl Questionnaire {
                     Rc::new(Entry {
                         enabled: item.enabled,
                         question: Question {
+                            initial: None,
+                            enabled_when: None,
                             name: item.name.into(),
                             title: item.title.into(),
                             description: item.description.map(str::to_owned),
@@ -274,6 +284,11 @@ impl Questionnaire {
                 })
             })
             .collect();
+        for item in &form.items {
+            if let Some(values) = &item.initial {
+                form.defaults.0.insert(item.name.clone(), values.clone());
+            }
+        }
         form.submit_label = label;
         form
     }
@@ -372,9 +387,11 @@ impl Session {
             .iter()
             .enumerate()
             .filter_map(|(index, item)| {
-                item.enabled
-                    .is_none_or(|enabled| enabled(&answers))
-                    .then_some(index)
+                let condition = item
+                    .enabled_when
+                    .as_ref()
+                    .is_none_or(|rule| answers.all(&rule.name).contains(&rule.value));
+                (condition && item.enabled.is_none_or(|enabled| enabled(&answers))).then_some(index)
             })
             .collect()
     }
