@@ -17,6 +17,7 @@ RECORD = """() => {
     let original;
 
     function sample(now) {
+        if (frames !== window.previewFrames) return; // closing supersedes the opening trace
         const card = document.querySelector('[data-testid="note-preview"]');
         if (card && Number(getComputedStyle(card).opacity) > 0) {
             original ??= card;

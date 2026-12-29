@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { cases, clockTime, iosComboboxCaretDelays, resizableProbe, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
-import { androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, iosDetailHasProvenRoundoff, measureAndroidResizable, measureAndroidSidebarSheet, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
+import { androidBackAtScrollEdge, androidDialogContainers, androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, iosDetailHasProvenRoundoff, measureAndroidResizable, measureAndroidSidebarSheet, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 import { measureIosResizableLabels, measureIosSidebarSheet } from "./ui-baseline-ios-responsive-visibility";
 
 const formCanvas = { width: 384, height: 480 };
@@ -1069,7 +1069,9 @@ for (const [index, fixture] of cases.entries()) {
       }
       const assertVisible = (selector: string, container = viewport) => {
         const bounds = app.layout(selector);
-        if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+        const atEdge = bounds?.clipped && fixture.platform === "android" && selector === back
+          && app.shows(back) && androidBackAtScrollEdge(app.layoutTree(), viewport, container, bounds);
+        if (!bounds || bounds.hidden || (bounds.clipped && !atEdge) || bounds.width <= 0 || bounds.height <= 0
           || bounds.x < container.x - intersectionEpsilon || bounds.y < container.y - intersectionEpsilon
           || bounds.x + bounds.width > container.x + container.width + intersectionEpsilon
           || bounds.y + bounds.height > container.y + container.height + intersectionEpsilon) {
@@ -1194,7 +1196,8 @@ for (const [index, fixture] of cases.entries()) {
           const panelBounds = assertVisible(panel);
           const panelContainers = android ? [panelBounds] : [];
           const bodyContainers = android
-            ? [panelBounds, assertVisible(`${panel} >> id:dialog-body`, panelBounds)] : [];
+            ? androidDialogContainers(app, dialog, viewport, panelBounds,
+              assertVisible(`${panel} >> id:dialog-body`, panelBounds)) : [];
           assertVisible(name, ...bodyContainers);
           assertVisible(username, ...bodyContainers);
           assertVisible(`${dialog} >> role:button[Save changes]`, ...panelContainers);
@@ -2707,8 +2710,18 @@ for (const [index, fixture] of cases.entries()) {
       if (fixture.page === "create") {
         await app.press("role:button[New]");
       } else if (fixture.page === "blocks") {
-        if (fixture.mobile) await app.press("id:docs-menu-trigger");
+        const docsMenu = "id:docs-header >> role:button[Menu]";
+        if (app.shows(docsMenu)) await app.press(docsMenu);
         await app.press("role:button[Blocks]");
+        // The Blocks baseline captures /blocks/relay, one step past the gallery.
+        const gallery = "id:blocks-gallery";
+        await app.waitFor(gallery);
+        const menu = `${gallery} >> role:button[Menu]`;
+        const compact = app.shows(menu);
+        if (compact) await app.press(menu);
+        const relay = `${gallery} >> role:button[${compact ? "Relay chat demo" : "Relay"}]`;
+        await app.waitFor(relay);
+        await app.press(relay);
       } else if (fixture.page === "installation") {
         if (fixture.mobile) await app.press("id:docs-menu-trigger");
         await app.press("role:button[Installation]");

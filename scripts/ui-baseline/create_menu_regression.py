@@ -16,8 +16,31 @@ from create_exports import clipboard, decode, open_export
 from create_options import PROFILES, PageAudit, check_report, choose, serve, slug
 
 
+async def check_touch_sheet(context, origin, out):
+    # A wide touch screen opens Select's animated sheet. The phone dock
+    # opens a popover instead and cannot exercise the sheet's exit.
+    page = await context.new_page()
+    try:
+        await page.set_viewport_size({"width": 1024, "height": 768})
+        worker = PageAudit(page, "nsh", "mobile", out, origin)
+        await page.goto(origin + "/create?source=docs#settings", wait_until="domcontentloaded")
+        await expect(page.get_by_test_id("create-theme-preview")).to_be_visible(timeout=45000)
+        entry = await page.evaluate("navigation.currentEntry.key")
+        await choose(worker, "Theme", "Blue")
+        # The preset can briefly appear on the sheet's own history entry
+        # and vanish on popstate. Wait for the original page entry.
+        await page.wait_for_function("key => navigation.currentEntry.key === key", arg=entry, timeout=5000)
+        await expect(page).to_have_url(re.compile(r"/create\?source=docs&preset=[^&#]+#settings$"))
+        await page.reload(wait_until="domcontentloaded")
+        await expect_picker_value(worker.picker("Theme"), "Blue")
+        return {"theme_after_reload": "Blue"}
+    finally:
+        await page.close()
+
+
 async def check_presets(worker):
     await choose(worker, "Theme", "Blue")
+    await expect(worker.page).to_have_url(re.compile(r"[?&]preset="))
     launcher = worker.page.get_by_role("button", name="Open preset", exact=True)
     await worker.press(launcher)
     dialog = worker.page.get_by_role("dialog", name="Open preset", exact=True)
@@ -39,8 +62,9 @@ async def check_presets(worker):
         await expect(launcher).to_be_focused()
     await expect_picker_value(worker.picker("Theme"), "Neutral")
     assert await clipboard(worker, "Copy preset") == "b0"
+    await expect(worker.page).to_have_url(worker.origin + "/create")
     customized = worker.origin + "/create?base=radix&rtl=true&pointer=true&template=vite&item=preview"
-    await worker.page.goto(customized, wait_until="domcontentloaded")
+    await worker.page.goto(customized + "&source=docs#settings", wait_until="domcontentloaded")
     async with worker.settings("Component library"):
         await expect_picker_value(worker.picker("Component library"), "Radix UI")
     await worker.press(launcher)
@@ -48,15 +72,22 @@ async def check_presets(worker):
     await expect(dialog).not_to_be_visible()
     preview = worker.page.get_by_test_id("create-theme-preview")
     await expect(preview.get_by_text("Preview 03", exact=True)).to_be_visible()
-    await expect(worker.page).to_have_url(re.compile(r"[?&]item=preview-03(?:&|$)"))
+    await expect(worker.page).to_have_url(worker.origin + "/create?source=docs&item=preview-03#settings")
     await worker.page.reload(wait_until="domcontentloaded")
     await expect(preview.get_by_text("Preview 03", exact=True)).to_be_visible()
     async with worker.settings("Component library"):
         await expect_picker_value(worker.picker("Component library"), "Base UI")
         await expect_picker_value(worker.picker("Direction"), "Left to right")
+    await choose(worker, "Preview", "Workspace")
+    await expect(worker.page).to_have_url(worker.origin + "/create?source=docs&item=workspace#settings")
     await worker.press(worker.page.get_by_role("button", name="Preview 01", exact=True))
     await expect(preview.get_by_test_id("create-dashboard-preview")).to_be_attached()
-    await expect(worker.page).not_to_have_url(re.compile(r"[?&]item="))
+    await expect(worker.page).to_have_url(worker.origin + "/create?source=docs#settings")
+    # Changing a preset or preview must replace the page entry. Back should
+    # skip both the transient dialog entries and every intermediate choice.
+    await worker.page.go_back(wait_until="domcontentloaded")
+    await expect(worker.page).to_have_url(worker.origin + "/create")
+    await expect(preview.get_by_test_id("create-dashboard-preview")).to_be_attached()
     if not worker.mobile:
         await worker.page.goto(customized, wait_until="domcontentloaded")
         async with worker.settings("Component library"):
@@ -67,7 +98,8 @@ async def check_presets(worker):
         await expect(worker.page).to_have_url(worker.origin + "/create")
         async with worker.settings("Component library"):
             await expect_picker_value(worker.picker("Component library"), "Base UI")
-    return {"invalid_host": "rejected", "valid_preset": "b0", "preview_after_reload": "Preview 03"}
+    return {"invalid_host": "rejected", "valid_preset": "b0", "preview_after_reload": "Preview 03",
+            "query_and_fragment": "preserved", "back_to_previous_page": True}
 
 
 async def check_dashboard(worker, preview):
@@ -284,7 +316,7 @@ async def check_native_preview(worker):
     return {"preview": gallery, "dashboard": dashboard, "showcase": showcase, "zoom": scales, "bun": command}
 
 
-async def verify(browser, origin, name, width, height, source, out):
+async def verify(browser, origin, name, width, height, source, out, *, urls_only=False):
     mobile = name == "mobile"
     ctx = await browser.new_context(
         viewport={"width": width, "height": height},
@@ -297,9 +329,13 @@ async def verify(browser, origin, name, width, height, source, out):
     worker = PageAudit(page, source, name, out / name / source, origin)
     result = {}
     try:
+        if mobile and source == "nsh":
+            result["tablet_sheet"] = await check_touch_sheet(ctx, origin, out / "tablet")
         await worker.enter()
         if source == "nsh":
             result["preset_import"] = await check_presets(worker)
+            if urls_only:
+                return name, source, result
         accent = worker.picker("Menu accent", "Menu Accent")
         menu = worker.picker("Menu color", "Menu")
 
@@ -391,7 +427,8 @@ async def run(args, origin):
             for name, width, height in PROFILES:
                 report[name] = {}
                 for source in args.source or ["nsh", "shadcn"]:
-                    _, _, result = await verify(browser, origin, name, width, height, source, args.out)
+                    _, _, result = await verify(browser, origin, name, width, height, source, args.out,
+                                                urls_only=args.urls_only)
                     report[name][source] = result
         finally:
             await browser.close()
@@ -405,9 +442,13 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--site", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
-    cli.add_argument("--source", action="append", choices=["nsh", "shadcn"])
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--source", action="append", choices=["nsh", "shadcn"])
+    mode.add_argument("--urls-only", action="store_true", help="Only check NSH presets and browser history")
     cli.add_argument("--chromium", default="/usr/bin/chromium")
     args = cli.parse_args()
+    if args.urls_only:
+        args.source = ["nsh"]
     args.out.mkdir(parents=True, exist_ok=True)
     with serve(args.site) as origin:
         asyncio.run(run(args, origin))

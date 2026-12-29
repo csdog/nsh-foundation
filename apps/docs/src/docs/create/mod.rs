@@ -471,7 +471,7 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
             dialog_pending.replace(true);
             return;
         }
-        let wait_for_history = dialog_pending.get() || (web && !is_desktop());
+        let defer_for_overlay = dialog_pending.get() || (web && !is_desktop());
         let query = config.get().page_query();
         let previous = last_query.get().unwrap_or(initial);
         if query == previous {
@@ -485,10 +485,10 @@ pub(super) fn page(export_open: Signal<bool>) -> View {
             last_query.replace(Some(query.clone()));
             sync_create_url(config, query);
         };
-        if wait_for_history {
-            // Native Shell 0.9 gives dialogs and touch popups temporary history entries.
-            // Wait for their exit transitions and history pop before replacing the page URL.
-            set_timeout(std::time::Duration::from_millis(750), update);
+        if defer_for_overlay {
+            // Let the closing overlay release Back in this turn. NSH 0.11
+            // defers the URL replacement until its history traversal lands.
+            set_timeout(std::time::Duration::ZERO, update);
         } else {
             update();
         }
