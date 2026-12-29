@@ -324,7 +324,9 @@ for (const [index, fixture] of cases.entries()) {
         && !fixture.mobile && !isolatedSheetMotion ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
-      ...(touchScroll || androidMessageScroller || (fixture.motion && (!fixture.mobile || mobileSwitchMotion
+      // UIKit presents the software keyboard on its own clock. Let this
+      // fixture observe the real transition before measuring the list.
+      ...(iosCombobox || touchScroll || androidMessageScroller || (fixture.motion && (!fixture.mobile || mobileSwitchMotion
         || mobileSheetMotion || carouselLastEdge || nestedCarouselMotion || drawerCancel))
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
@@ -1985,6 +1987,7 @@ for (const [index, fixture] of cases.entries()) {
         };
         if (iosCombobox) {
           const optionText = `${result} >> text:Nuxt.js`;
+          const readKeyboardHeight = () => JSON.parse(app.accessibility(root)?.label ?? "null")?.keyboardFrame?.height;
           const recordTap = (stage: "before" | "after" | "selected" | "failed") => {
             const state = app.accessibility(input);
             const environment = app.accessibility(root)?.label;
@@ -1998,6 +2001,9 @@ for (const [index, fixture] of cases.entries()) {
             })}`);
           };
           try {
+            // The input can already contain "Nu" while UIKit still reports
+            // a hidden keyboard. Wait for its frame before settling the sheet.
+            await app.waitUntil(() => readKeyboardHeight() > 0, { timeout: 5000 });
             await app.wait(settleMs);
             assertFiltered();
             const scene = app.layout(root);
@@ -2018,8 +2024,7 @@ for (const [index, fixture] of cases.entries()) {
               || title.x + title.width > option.x + option.width || title.y + title.height > option.y + option.height) {
               throw new Error(`iOS Combobox option or text is not fully contained: ${JSON.stringify({ anchor, option, title, menu, scene })}`);
             }
-            const environment = JSON.parse(app.accessibility(root)?.label ?? "null");
-            const keyboardHeight = environment?.keyboardFrame?.height;
+            const keyboardHeight = readKeyboardHeight();
             const keyboardTop = scene.y + scene.height - keyboardHeight;
             if (!Number.isFinite(keyboardHeight) || keyboardHeight <= 0 || keyboardHeight >= scene.height
               || menu.y + menu.height > keyboardTop - 8) {
