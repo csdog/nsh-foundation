@@ -1,10 +1,12 @@
-"""Windows focus and popup checks must be backed by their own host's results."""
+"""Native interaction order and the receipts produced by each host."""
 
 from contextlib import nullcontext
+import json
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -17,6 +19,21 @@ def junit_entry(suite, name):
 
 
 class NativeReceipts(unittest.TestCase):
+    def test_software_keyboard_precedes_hardware_keys_only_on_ios(self):
+        search, otp, combo = "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered"
+        captures = [
+            (SimpleNamespace(component=name, label=name, ready=name, state=name, preview=name),
+             "phone", theme, Path(f"{name}-{theme}.png"))
+            for name in (search, otp, combo) for theme in ("light", "dark")
+        ]
+        with TemporaryDirectory() as tmp, patch.object(run, "ROOT", Path(tmp)), patch.object(run.shutil, "copyfile"):
+            for platform, states in (("ios", (search, combo, otp)), ("android", (search, otp, combo))):
+                run.capture_native(platform, captures, None, command_runner=lambda *args, **kwargs: None)
+                config = (Path(tmp) / ".nsh/ui-baseline-cases.ts").read_text()
+                fixtures = json.loads(config.splitlines()[0].removeprefix("export const cases = ").removesuffix(";"))
+                self.assertEqual([f["name"] for f in fixtures],
+                                 [f"{state}-{theme}" for state in states for theme in ("light", "dark")])
+
     def test_status_text_and_duplicates_do_not_count_as_passing(self):
         with TemporaryDirectory() as tmp:
             receipt = Path(tmp) / "host.xml"

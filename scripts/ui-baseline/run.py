@@ -565,6 +565,12 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         }
         for case, _, theme, path in captures
     ]
+    if platform == "ios" and not motion:
+        # Synthesized hardware keys (including OTP Backspace) can suppress
+        # UIKit's keyboard for later inputs in the same simulator session.
+        # Exercise the real soft keyboard first. Keep report order unchanged.
+        keyboard_cases = {"input-group-search-submitted", "combobox-filtered"}
+        fixtures.sort(key=lambda fixture: fixture["state"] not in keyboard_cases)
     trace_android_mount_states = []
     if platform == "android" and not motion:
         selected_fixture_states = {fixture["state"] for fixture in fixtures}
