@@ -1,4 +1,4 @@
-import type { open } from "nsh/test";
+import type { LayoutTreeNode, open } from "nsh/test";
 
 export const intersectionEpsilon = 0.001;
 
@@ -70,6 +70,53 @@ export function containsDetailBounds(outer: DetailBounds, inner: DetailBounds) {
     && a.top <= b.top && b.top < b.bottom && b.bottom <= a.bottom;
 }
 
+// Android's native agent locates descendants of a scroll in window pixels,
+// but accumulates the other frames in f32 points. Only join unequal edges
+// when both reconstruct the same physical pixel on the calibrated runner.
+export function androidContains(outer: DetailBounds, inner: DetailBounds, viewport: DetailBounds) {
+  if (viewport.hidden || viewport.clipped || outer.hidden || inner.hidden) return false;
+  if (containsDetailBounds(outer, inner)) return true;
+  const scale = 2.625;
+  if (viewport.width !== Math.fround(1080 / scale) || viewport.height !== Math.fround(2400 / scale)) return false;
+  const before = (lo: number, hi: number) => {
+    if (lo <= hi) return true;
+    const edge = Math.round(lo * scale) / scale;
+    return lo - hi <= intersectionEpsilon && Math.abs(lo - edge) <= intersectionEpsilon
+      && Math.abs(hi - edge) <= intersectionEpsilon;
+  };
+  const a = detailRect(outer);
+  const b = detailRect(inner);
+  return b.left < b.right && b.top < b.bottom && before(a.left, b.left) && before(b.right, a.right)
+    && before(a.top, b.top) && before(b.bottom, a.bottom);
+}
+
+// ModalHost lays out its content below the status bar. The panel and
+// dialog-body frames are local to that content, the inputs are not.
+export function androidDialogContainers(viewport: DetailBounds, modal: DetailBounds,
+  panel: DetailBounds, body: DetailBounds) {
+  if (modal.hidden || modal.x !== viewport.x || modal.y !== viewport.y || modal.width !== viewport.width
+    || !containsDetailBounds(viewport, modal) || !containsDetailBounds(modal, panel)
+    || !containsDetailBounds(panel, body)) throw new Error("Invalid Android Dialog content bounds");
+  const top = viewport.height - modal.height;
+  return [panel, body].map((box) => ({ ...box, y: Math.fround(box.y + top) }));
+}
+
+// The standalone touch menu has one scroll. A clipped Back row needs
+// evidence from that scroll, not just the larger outer menu.
+export function androidBackAtScrollEdge(tree: LayoutTreeNode[], viewport: DetailBounds,
+  menu: DetailBounds, row: DetailBounds) {
+  const flatten = (nodes: LayoutTreeNode[]): LayoutTreeNode[] =>
+    nodes.flatMap((node) => [node, ...flatten(node.children)]);
+  const scrolls = flatten(tree).filter((node) => node.type === "scroll");
+  if (scrolls.length !== 1) return false;
+  const [scroll] = scrolls;
+  const box = { ...scroll.frame, hidden: scroll.hidden, clipped: scroll.clipped };
+  const back = flatten(scroll.children).some(({ hidden, frame }) => !hidden && frame.x === row.x
+    && frame.y === row.y && frame.width === row.width && frame.height === row.height);
+  return back && !scroll.clipped && containsDetailBounds(menu, box)
+    && detailRect(row).bottom > detailRect(box).bottom && androidContains(box, row, viewport);
+}
+
 export function withinRoundedDetail(bounds: DetailBounds, clip: DetailBounds, radius: number, border = 0) {
   const a = detailRect(clip);
   const b = detailRect(bounds);
@@ -112,7 +159,8 @@ function detailIsInsideClips(app: DetailApp, root: string, state: string, target
   for (const id of ancestors) {
     scope += ` >> ${id}`;
     const clip = app.layout(scope);
-    if (!clip || !containsDetailBounds(container, clip)
+    if (!clip || !(invoice && platform === "Android"
+      ? androidContains(container, clip, viewport) : containsDetailBounds(container, clip))
       || (clip.clipped && !hasF32IntersectionRounding(clip.x, clip.width)
         && !hasF32IntersectionRounding(clip.y, clip.height))) return false;
     clips[id] = clip;
@@ -143,7 +191,7 @@ type ResponsiveApp = Pick<Awaited<ReturnType<typeof open>>, "layout" | "shows">;
 export function measureAndroidResizable(app: ResponsiveApp, root: string, viewport: DetailBounds) {
   const inside = (selector: string, container: DetailBounds) => {
     const bounds = app.layout(selector);
-    if (!bounds || !containsDetailBounds(container, bounds)
+    if (!bounds || !androidContains(container, bounds, viewport)
       || (bounds.clipped && !hasF32IntersectionRounding(bounds.x, bounds.width)
         && !hasF32IntersectionRounding(bounds.y, bounds.height))) {
       throw new Error(`Android Resizable bounds outside their measured parent: ${JSON.stringify({ selector, bounds, container })}`);

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  androidBackAtScrollEdge,
+  androidContains,
+  androidDialogContainers,
   measureAndroidResizable,
   measureAndroidSidebarSheet,
 } from "../../apps/docs/tests/ui-baseline-detail-visibility.ts";
@@ -77,4 +80,41 @@ test("Android Sidebar proves the separate dialog and its painted landmarks relat
   assert.throws(() => measureAndroidSidebarSheet(appWith({ ...boxes, [panel]: rect(0, 0, 288, 800) }), dialog, viewport),
     /native window/);
   assert.throws(() => measureAndroidSidebarSheet(appWith({ ...boxes, [dialog]: viewport }), dialog, viewport), /fill/);
+});
+
+test("Android joins f32 split edges for Resizable and Data Table only on the same physical pixel", () => {
+  const group = rect(16.76190567, 356.95239258, 377.90475464, 200.38095093, true);
+  const panel = rect(168, group.y, 226.66667175, group.height, true);
+  const scroll = rect(46.47619247, 417.1428833, 318.47619629, 84.19047546, true);
+  const table = rect(46.47618866, 417.14285278, scroll.width, scroll.height, true);
+  for (const [outer, inner] of [[group, panel], [scroll, table]]) {
+    assert(androidContains(outer, inner, viewport));
+    assert(!androidContains(outer, { ...inner, hidden: true }, viewport));
+    assert(!androidContains(outer, { ...inner, width: inner.width + 1 / 2.625 }, viewport));
+    assert(!androidContains(outer, inner, { ...viewport, height: 800 }));
+  }
+});
+
+test("Android Dialog compares inputs in the window and rejects a pixel below the body", () => {
+  const modal = rect(0, 0, viewport.width, 865.5238037);
+  const panel = rect(16, 243.04762, 379.42856, 379.42856);
+  const body = rect(40.761906, 357.714294, 329.90475, 144);
+  const input = rect(body.x, 514.666687, body.width, 35.8095245, true);
+  const [, windowBody] = androidDialogContainers(viewport, modal, panel, body);
+  assert(androidContains(windowBody, input, viewport));
+  assert(!androidContains(windowBody, { ...input, y: input.y + 1 / 2.625 }, viewport));
+});
+
+test("Android submenu requires a measured scroll edge and rejects one pixel of clipping", () => {
+  const menu = rect(0, 735.619, viewport.width, 178.66667);
+  const frame = rect(4.952381, 740.571411, 401.90475, 169.14285);
+  const row = rect(frame.x, 877.714294, frame.width, 32, true);
+  const back = { type: "view", hidden: false, clipped: true, frame: row, children: [] };
+  const scroll = { type: "scroll", hidden: false, clipped: false, frame, children: [back] };
+  assert(androidBackAtScrollEdge([scroll], viewport, menu, row));
+  assert(!androidBackAtScrollEdge([], viewport, menu, row));
+  assert(!androidBackAtScrollEdge([{ ...scroll, hidden: true }], viewport, menu, row));
+  assert(!androidBackAtScrollEdge([{ ...scroll, children: [] }], viewport, menu, row));
+  const shorter = { ...scroll, frame: { ...frame, height: frame.height - 1 / 2.625 } };
+  assert(!androidBackAtScrollEdge([shorter], viewport, menu, row));
 });
