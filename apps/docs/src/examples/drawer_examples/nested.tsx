@@ -19,9 +19,9 @@ export function Example() {
               <DrawerTrigger>
                 <Text>Open child drawer</Text>
               </DrawerTrigger>
-              <DrawerContent accessibilityLabel="Parent drawer">
+              <DrawerContent accessibilityLabel="Child drawer">
                 <View class="p-4 gap-3">
-                  <Text class="font-semibold">Parent drawer</Text>
+                  <Text class="font-semibold">Child drawer</Text>
                   <Text>Close to return to the parent.</Text>
                   <DrawerClose>
                     <Text class="text-primary-foreground">Close</Text>
