@@ -1,0 +1,11 @@
+import { View } from "nsh";
+
+export function Example() {
+  return (
+    <View style={{ direction: "rtl" }} class="gap-3 w-full max-w-96">
+      <View class="flex-row items-center gap-2">
+        <View class="h-4 flex-1 bg-muted rounded-md animate-pulse"></View>
+      </View>
+    </View>
+  );
+}

@@ -13,7 +13,7 @@ use crate::{
 };
 
 pub struct MenuItem {
-    label: &'static str,
+    label: SharedString,
     disabled: bool,
     destructive: bool,
     icon: Option<&'static str>,
@@ -47,9 +47,9 @@ impl MenuItem {
         (item, self.on_select)
     }
 
-    pub fn new(label: &'static str) -> Self {
+    pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
-            label,
+            label: label.into(),
             disabled: false,
             destructive: false,
             icon: None,
@@ -208,7 +208,7 @@ impl MenuItem {
             .role(radio.then_some(AccessibilityRole::MenuItemRadio))
             .checked(is_checked)
             .close_on_select(close_on_select)
-            .accessibility_label(label)
+            .accessibility_label(label.clone())
             .min_h(px(32.0))
             .px_2()
             .py_1()

@@ -25,6 +25,7 @@ const POPUP: &str = concat!(
 );
 
 mod context_menu_preview;
+pub mod tsx;
 pub use context_menu_preview::{ContextMenuPreview, ContextMenuPreviewProps};
 
 // Use the dark side of the active palette in either color scheme.

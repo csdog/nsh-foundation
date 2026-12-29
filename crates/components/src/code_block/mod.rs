@@ -382,7 +382,7 @@ pub struct CodeBlockContent {
     language: &'static str,
     viewport: Option<ElementRef>,
     variants: Vec<CodeLineVariant>,
-    highlighted: &'static [usize],
+    highlighted: Vec<usize>,
     diff: bool,
     wrap: Reactive<bool>,
     numbered: bool,
@@ -422,7 +422,7 @@ impl CodeBlockContent {
             language: "",
             viewport: None,
             variants: Vec::new(),
-            highlighted: &[],
+            highlighted: Vec::new(),
             diff: false,
             wrap: false.into_reactive(),
             numbered: false,
@@ -463,8 +463,8 @@ impl CodeBlockContent {
     }
 
     /// Highlights the supplied one-based line positions.
-    pub fn highlighted(mut self, positions: &'static [usize]) -> Self {
-        self.highlighted = positions;
+    pub fn highlighted(mut self, positions: &[usize]) -> Self {
+        self.highlighted = positions.to_vec();
         self
     }
 

@@ -34,6 +34,9 @@ async def check(browser, origin):
     def entries(name):
         return sum(is_entry(path, name) for path in requests)
 
+    # Keep Installation's Usage snippet (y ~940) offscreen for the cold-start
+    # assertions. A 1000px viewport correctly starts the highlighter on load.
+    await page.set_viewport_size({**PROFILES["desktop"], "height": 730})
     await page.goto(origin + "/")
     await ready("home")
     assert count(".wasm") == 1 and count(".woff2") == 2, requests
@@ -43,6 +46,7 @@ async def check(browser, origin):
     await page.evaluate("window.sameDocument = true")
     await page.get_by_test_id("docs-sidebar").get_by_text("Accordion", exact=True).click()
     await ready("accordion")
+    await page.set_viewport_size(PROFILES["desktop"])
     assert entries("WebArticleAccordion") == 1 and not count("examples.generated."), requests
     assert not count("/article-") and not count("/examples/"), requests
     assert not entries("WebArticleCarousel"), requests
@@ -68,8 +72,17 @@ async def check(browser, origin):
     page.remove_listener("response", record)
     print("Accordion first run", sum(size for _, size in sizes), "encoded bytes", sizes)
     assert count("examples.generated.") == 1, requests
-    assert count("/AccordionExample.") == 1 and not count("variants.generated."), requests
-    assert not count("--GalleryVariant") and not count("/CarouselExample."), requests
+    # NSH derives chunk filenames from the source basenames (demo, basic, …).
+    # Match against the runner manifest so collisions and hashes need no special cases.
+    chunks = await runner.locator("#nsh-app").evaluate("el => JSON.parse(el.textContent).chunks")
+    example_paths = {urlsplit(path).path for key, path in chunks.items() if key != "examples.generated.js"}
+
+    def downloaded():
+        return example_paths.intersection(requests)
+
+    first = downloaded()
+    assert len(first) == 1 and not count("variants.generated."), requests
+    assert not count("--GalleryVariant"), requests
     frame = page.locator("iframe")
     reuse = await page.evaluate("typeof Element.prototype.moveBefore === 'function'")
     await frame.evaluate("f => { f.contentWindow.__runnerMarker = 1; }")
@@ -87,13 +100,13 @@ async def check(browser, origin):
     if reuse:
         assert await frame.evaluate("f => f.contentWindow.__runnerMarker === 1")
         assert sum(bool(re.fullmatch(r"/examples/nsh\.[^.]+\.wasm", path)) for path in requests) == 1, requests
-    assert not count("/CarouselExample."), requests
+    assert downloaded() == first, requests
     await page.get_by_text("Hide example", exact=True).first.click()
     basic = page.get_by_role("region", name="Basic", exact=True)
     await basic.get_by_text("TSX", exact=True).click()
     await basic.get_by_text("Run example", exact=True).click()
     await expect(runner.get_by_text("How do I reset my password?", exact=True)).to_be_visible(timeout=15000)
-    assert count("variants.generated.") == 1, requests
+    assert len(downloaded() - first) == 1 and not count("variants.generated."), requests
     if reuse:
         assert await frame.evaluate("f => f.contentWindow.__runnerMarker === 1")
         assert count("/examples/index.html") == 1, requests

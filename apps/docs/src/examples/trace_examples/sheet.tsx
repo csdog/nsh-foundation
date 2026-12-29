@@ -1,0 +1,24 @@
+import { View, Text, signal } from "nsh";
+import { Button } from "nsh-foundation/native";
+import { Sheet } from "nsh/base";
+
+export function Example() {
+  const open = signal(false);
+  return (
+    <View class="gap-3 w-full max-w-96">
+      <View class="rounded-xl p-3 gap-2 ">
+        <Button onPress={() => open.set(true)}>
+          <Text>Read trace</Text>
+        </Button>
+        <Sheet open={open()} onCancel={() => open.set(false)}>
+          <View class="gap-3 rounded-xl border border-border p-4 bg-card">
+            <Text class="font-medium">Read project files</Text>
+            <Button onPress={() => open.set(false)}>
+              <Text>Done</Text>
+            </Button>
+          </View>
+        </Sheet>
+      </View>
+    </View>
+  );
+}

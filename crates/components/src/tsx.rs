@@ -1,0 +1,401 @@
+//! Native Shell bindings for Foundation display components.
+use crate::{alert, card, code_block as code, separator};
+use nsh_core::{element::Slot, prelude::*};
+
+/// Add these components to an application's native module.
+pub fn register(registry: &mut Registry) {
+    registry
+        .register::<Calendar>()
+        .register::<NativeSelect>()
+        .register::<Slider>()
+        .register::<InputOtp>()
+        .register::<Spinner>()
+        .register::<Kbd>()
+        .register::<AspectRatio>()
+        .register::<Separator>()
+        .register::<Card>()
+        .register::<Alert>()
+        .register::<CodeBlock>();
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct SpinnerProps {
+    pub size: Prop<Option<f32>>,
+}
+
+/// Indeterminate loading indicator.
+#[component]
+pub fn Spinner(props: SpinnerProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    crate::spinner::Spinner::new().size(props.size.get().unwrap_or(16.))
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct KbdProps {
+    pub text: Prop<SharedString>,
+}
+
+/// A keyboard shortcut.
+#[component]
+pub fn Kbd(props: KbdProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    crate::kbd::Kbd::new(props.text)
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct AspectRatioProps {
+    pub ratio: Prop<f32>,
+    pub children: Prop<Children>,
+}
+
+/// A frame sized from the available width.
+#[component]
+pub fn AspectRatio(props: AspectRatioProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    crate::aspect_ratio::AspectRatio::new(props.ratio, props.children)
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct SeparatorProps {
+    #[prop(default)]
+    pub vertical: Prop<bool>,
+}
+
+/// A horizontal or vertical divider.
+#[component]
+pub fn Separator(props: SeparatorProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    let mut separator = separator::Separator::new();
+    if props.vertical.get() {
+        separator = separator.orientation(separator::SeparatorOrientation::Vertical);
+    }
+    separator
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct CardProps {
+    pub title: Prop<SharedString>,
+    pub description: Prop<Option<SharedString>>,
+    pub media: Prop<Option<Slot>>,
+    pub spacing: Prop<Option<f32>>,
+    #[prop(default)]
+    pub small: Prop<bool>,
+    #[prop(default)]
+    pub edge_to_edge: Prop<bool>,
+    pub children: Prop<Children>,
+}
+
+/// A titled card with optional media and arbitrary body content.
+#[component]
+pub fn Card(props: CardProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    let mut header = card::CardHeader::new().title(card::CardTitle::new(props.title));
+    if let Some(description) = props.description.get() {
+        header = header.description(card::CardDescription::new(description));
+    }
+    let mut content = card::CardContent::new(props.children);
+    if props.edge_to_edge.get() {
+        content = content.edge_to_edge();
+    }
+    let mut card = card::Card::new().header(header).content(content);
+    if props.media.get().is_some() {
+        card = card.media(props.media.place(|slot| slot));
+    }
+    if let Some(spacing) = props.spacing.get() {
+        card = card.spacing(spacing);
+    }
+    if props.small.get() {
+        card = card.size(card::CardSize::Small);
+    }
+    card
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct AlertProps {
+    pub title: Prop<SharedString>,
+    #[prop(default)]
+    pub destructive: Prop<bool>,
+    pub action: Prop<Option<Slot>>,
+    pub children: Prop<Children>,
+}
+
+/// A status message with an optional action.
+#[component]
+pub fn Alert(props: AlertProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    let mut alert = alert::Alert::new()
+        .title(alert::AlertTitle::new(props.title))
+        .description(alert::AlertDescription::render(props.children));
+    if props.destructive.get() {
+        alert = alert.variant(alert::AlertVariant::Destructive);
+    }
+    if props.action.get().is_some() {
+        alert = alert.action(alert::AlertAction::new(props.action.place(|slot| slot)));
+    }
+    alert
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct CodeBlockProps {
+    pub source: Prop<SharedString>,
+    pub title: Prop<Option<SharedString>>,
+    pub language: Prop<Option<SharedString>>,
+    pub start_line: Prop<Option<u32>>,
+    #[prop(default)]
+    pub highlighted: Prop<Vec<u32>>,
+    pub max_height: Prop<Option<f32>>,
+    pub limit: Prop<Option<u32>>,
+    #[prop(default)]
+    pub wrap: Prop<bool>,
+    #[prop(default)]
+    pub diff: Prop<bool>,
+    #[prop(default)]
+    pub copy: Prop<bool>,
+    #[prop(default)]
+    pub small: Prop<bool>,
+    #[prop(default)]
+    pub destructive: Prop<bool>,
+}
+
+/// Selectable code with optional line numbers, header, and copy action.
+#[component]
+pub fn CodeBlock(props: CodeBlockProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    let mut body = code::CodeBlockContent::new(props.source)
+        .wrap(props.wrap)
+        .limit(move || props.limit.get().map(|n| n as usize));
+    if let Some(language) = props.language.get() {
+        body = body.language(match language.as_str() {
+            "rust" => "rust",
+            "typescript" => "typescript",
+            "json" => "json",
+            "bash" => "bash",
+            _ => "text",
+        });
+    }
+    body = body.highlighted(
+        &props
+            .highlighted
+            .get()
+            .iter()
+            .map(|line| *line as usize)
+            .collect::<Vec<_>>(),
+    );
+    if let Some(start) = props.start_line.get() {
+        body = body.line_numbers(start);
+    }
+    if let Some(height) = props.max_height.get() {
+        body = body.max_height(height);
+    }
+    if props.diff.get() {
+        body = body.diff();
+    }
+    let mut block = code::CodeBlock::new(body);
+    let actions =
+        || code::CodeBlockActions::new().child(code::CodeBlockCopyButton::new(props.source));
+    if let Some(title) = props.title.get() {
+        let mut header = code::CodeBlockHeader::new(code::CodeBlockTitle::new(title));
+        if props.copy.get() {
+            header = header.actions(actions());
+        }
+        block = block.header(header);
+    } else if props.copy.get() {
+        block = block.actions(actions());
+    }
+    if props.small.get() {
+        block = block.size(code::CodeBlockSize::Small);
+    }
+    if props.destructive.get() {
+        block = block.variant(code::CodeBlockVariant::Destructive);
+    }
+    block
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct InputOtpProps {
+    pub accessibility_label: Prop<SharedString>,
+    pub length: Prop<u32>,
+    pub value: Prop<SharedString>,
+    pub group_size: Prop<Option<u32>>,
+    #[prop(default)]
+    pub alphanumeric: Prop<bool>,
+    #[prop(default)]
+    pub disabled: Prop<bool>,
+    #[prop(default)]
+    pub invalid: Prop<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum InputOtpEvent {
+    #[args(value)]
+    Change(SharedString),
+}
+
+/// One editable code with an optional separator between groups.
+#[component]
+pub fn InputOtp(props: InputOtpProps, cx: Scope<InputOtpEvent>) -> impl IntoElement {
+    use crate::input_otp::{InputOtp, InputOtpGroup, InputOtpPattern, InputOtpSeparator};
+    let length = props.length.get().clamp(1, 64) as usize;
+    let value = signal(props.value.get().to_string());
+    effect(move || {
+        let next = props.value.get();
+        if !value.with_untracked(|s| s == next.as_str()) {
+            value.set(next.to_string());
+        }
+    });
+    let mut otp = InputOtp::new(props.accessibility_label, length)
+        .value(value)
+        .disabled(props.disabled)
+        .invalid(props.invalid)
+        .on_change(move |code| cx.emit(InputOtpEvent::Change(code.to_owned().into())));
+    if props.alphanumeric.get() {
+        otp = otp.pattern(InputOtpPattern::Alphanumeric);
+    }
+    if let Some(size) = props.group_size.get().filter(|n| *n > 0) {
+        let size = size as usize;
+        for start in (0..length).step_by(size) {
+            if start > 0 {
+                otp = otp.separator(InputOtpSeparator::new());
+            }
+            otp = otp.group(InputOtpGroup::slots(start..(start + size).min(length)));
+        }
+    }
+    otp
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct NativeSelectProps {
+    pub accessibility_label: Prop<SharedString>,
+    pub items: Prop<Vec<nsh_base::SelectItem>>,
+    pub placeholder: Prop<SharedString>,
+    #[prop(default)]
+    pub disabled: Prop<bool>,
+    #[prop(default)]
+    pub invalid: Prop<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum NativeSelectEvent {
+    #[args(value)]
+    Change(Option<SharedString>),
+}
+
+/// Present labeled options, preserving adjacent option groups.
+#[component]
+pub fn NativeSelect(props: NativeSelectProps, cx: Scope<NativeSelectEvent>) -> impl IntoElement {
+    use crate::native_select::{NativeSelect, NativeSelectOptGroup, NativeSelectOption};
+    let mut control = NativeSelect::new(props.accessibility_label.get())
+        .placeholder(props.placeholder.get())
+        .disabled(props.disabled)
+        .invalid(props.invalid)
+        .on_change(move |value| cx.emit(NativeSelectEvent::Change(value)));
+    let items = props.items.get();
+    let option = |item: &nsh_base::SelectItem| {
+        NativeSelectOption::new(item.value.clone(), item.title.clone()).disabled(item.disabled)
+    };
+    for group in items.chunk_by(|a, b| a.group == b.group) {
+        if let Some(label) = &group[0].group {
+            let choices = group
+                .iter()
+                .fold(NativeSelectOptGroup::new(label.clone()), |choices, item| {
+                    choices.option(option(item))
+                });
+            control = control.group(choices);
+        } else {
+            for item in group {
+                control = control.option(option(item));
+            }
+        }
+    }
+    control
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct CalendarProps {
+    pub default_value: Prop<Option<SharedString>>,
+    pub cell_size: Prop<Option<f32>>,
+    #[prop(default)]
+    pub week_numbers: Prop<bool>,
+    #[prop(default)]
+    pub persian: Prop<bool>,
+    #[prop(default)]
+    pub rtl: Prop<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum CalendarEvent {
+    #[args(value)]
+    Change(SharedString),
+}
+
+/// Local civil date picker with Foundation's alternate calendar and week numbers.
+#[component]
+pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElement {
+    use crate::calendar::{Calendar, local_today};
+    let date = props
+        .default_value
+        .get()
+        .and_then(|s| s.parse::<chrono::NaiveDate>().ok())
+        .unwrap_or_else(local_today);
+    let mut calendar = Calendar::new()
+        .default_value(date)
+        .persian(props.persian.get())
+        .week_numbers(props.week_numbers.get())
+        .rtl(props.rtl.get())
+        .on_change(move |date| {
+            cx.emit(CalendarEvent::Change(
+                date.format("%Y-%m-%d").unwrap_or_default().into(),
+            ))
+        });
+    if let Some(size) = props.cell_size.get() {
+        calendar = calendar.cell_size(size);
+    }
+    calendar
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct SliderProps {
+    pub values: Prop<Vec<f64>>,
+    pub step: Prop<Option<f64>>,
+    #[prop(default)]
+    pub disabled: Prop<bool>,
+    #[prop(default)]
+    pub vertical: Prop<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum SliderEvent {
+    #[args(values)]
+    Change(Vec<f64>),
+}
+
+fn render_slider<const N: usize>(
+    initial: [f64; N],
+    props: SliderProps,
+    cx: Scope<SliderEvent>,
+) -> AnyElement {
+    use crate::slider::{Slider, SliderOrientation};
+    let values = signal(initial);
+    effect(move || {
+        if let Ok(next) = <[f64; N]>::try_from(props.values.get()) {
+            if next != values.get_untracked() {
+                values.set(next);
+            }
+        }
+    });
+    Slider::new(initial)
+        .value(values)
+        .step(props.step.get().unwrap_or(1.))
+        .orientation(if props.vertical.get() {
+            SliderOrientation::Vertical
+        } else {
+            SliderOrientation::Horizontal
+        })
+        .disabled(props.disabled)
+        .on_value_change(move |next| cx.emit(SliderEvent::Change(next.to_vec())))
+        .into_element()
+}
+
+/// Controlled slider with one, two or three thumbs.
+#[component]
+pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
+    match props.values.get().as_slice() {
+        [a] => render_slider([*a], props, cx),
+        [a, b] => render_slider([*a, *b], props, cx),
+        [a, b, c] => render_slider([*a, *b, *c], props, cx),
+        _ => view().into_element(),
+    }
+}

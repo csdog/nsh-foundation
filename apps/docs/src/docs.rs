@@ -5361,6 +5361,15 @@ mod language_coverage {
             assert_eq!(app.screen().count("role:tab[shadcn/ui]"), Ok(0), "{route}");
             let label = tabs.name.strip_suffix(" views").unwrap();
             let region = format!("role:region[{label}]");
+            app.press(&format!("{region} >> TSX")).unwrap();
+            app.press(&format!("{region} >> Copy")).unwrap();
+            let code = app.screen().clipboard().unwrap();
+            assert!(
+                code.contains("export function")
+                    && !code.contains("GalleryVariant")
+                    && !code.contains("Example />"),
+                "{route} hides the TSX composition: {code}"
+            );
             app.press(&format!("{region} >> RSX")).unwrap();
             app.press(&format!("{region} >> Copy")).unwrap();
             let code = app.screen().clipboard().unwrap();

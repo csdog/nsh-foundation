@@ -11,8 +11,6 @@ use nsh_core::{AccessibilityValue, element::watch_scroll, prelude::*};
 
 use crate::{demo_source::DemoSource, docs::DocsPage, examples::*, tsx_examples::TsxExample};
 
-include!("variant_tsx.in");
-
 pub(crate) struct VariantSource {
     pub rust: DemoSource,
     pub rsx: DemoSource,
@@ -102,7 +100,7 @@ macro_rules! gallery_variants {
                 pub(super) const SOURCE: VariantSource = VariantSource {
                     rust: DemoSource::compiled(variant_text!($file), rust),
                     rsx: RSX,
-                    tsx: TsxExample::gallery(stringify!($id), variant_tsx!($id)),
+                    tsx: crate::tsx_examples::$id::EXAMPLE,
                 };
             }
         )*
