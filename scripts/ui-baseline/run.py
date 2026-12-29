@@ -1067,7 +1067,9 @@ def require_approved_android_trace(repo, commit):
         try:
             subprocess.run([*command, "init", "--bare", "--quiet", "--template="],
                            check=True, capture_output=True, env=git_env, timeout=10)
-            subprocess.run([*command, "fetch", "--quiet", "--no-tags", "--filter=tree:0",
+            # The proof repository lives for one ancestry check. Background
+            # maintenance can still be writing commit-graphs during cleanup.
+            subprocess.run([*command, "fetch", "--quiet", "--no-auto-maintenance", "--no-tags", "--filter=tree:0",
                             BASELINE_REMOTE, "refs/heads/main:refs/heads/main"],
                            check=True, capture_output=True, env=git_env, timeout=30)
         except subprocess.SubprocessError as error:

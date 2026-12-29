@@ -650,6 +650,14 @@ pub(crate) fn page() -> View {
         .child(lazy_route(page, true))
 }
 
+fn docs_insets() -> nsh_core::EdgeInsets {
+    use nsh_core::platform::Os;
+    match os() {
+        Os::Ios | Os::Android => safe_area(),
+        _ => Default::default(),
+    }
+}
+
 fn docs_layout(
     page: Signal<Option<DocsPage>>,
     navigate: impl Fn(DocsPage) + Copy + 'static,
@@ -699,6 +707,10 @@ fn docs_layout(
     }
     view()
         .flex_1()
+        .pt(|| docs_insets().top)
+        .pb(|| docs_insets().bottom)
+        .pl(|| docs_insets().left)
+        .pr(|| docs_insets().right)
         .bg(|| theme().background)
         .text_color(|| theme().foreground)
         .child(dynamic(move || {
@@ -4384,7 +4396,13 @@ fn docs_menu(
         )
         .child(dynamic(move || {
             scroll()
-                .h(|| px((window().height.0 - header_height()).max(0.0)))
+                .h(|| {
+                    let insets = docs_insets();
+                    px(
+                        (window().height.0 - header_height() - insets.top.0 - insets.bottom.0)
+                            .max(0.0),
+                    )
+                })
                 .scrollbar(false)
                 .role(AccessibilityRole::Dialog)
                 .label(label)
