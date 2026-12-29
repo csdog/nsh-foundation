@@ -1,21 +1,24 @@
 import { View, Text, signal } from "nsh";
-import { Button } from "nsh-foundation/native";
-import { Collapsible } from "nsh/base";
-
+import { Sidebar, Button } from "nsh-foundation/native";
 export function Example() {
+  const items = ["Inbox", "Projects", "Team", "Settings"];
+  const current = signal(0);
   const open = signal(true);
   return (
-    <View class="gap-3 w-full max-w-96">
-      <Button variant="ghost" onPress={() => open.set(!open())}>
-        <Text>{open() ? "⌄" : "›"} Workspace</Text>
+    <View class="w-full gap-2">
+      <Button onPress={() => open.set(!open())}>
+        <Text>{open() ? "Close Sidebar" : "Open Sidebar"}</Text>
       </Button>
-      <Collapsible open={open()}>
-        <View class="gap-2 p-2">
-          <Text>Inbox</Text>
-          <Text>Projects</Text>
+      <Sidebar
+        items={items}
+        open={open()}
+        onOpenChange={({ open: value }) => open.set(value)}
+        onSelect={({ index }) => current.set(index)}
+      >
+        <View class="p-4">
+          <Text class="font-semibold">{items[current()]}</Text>
         </View>
-      </Collapsible>
-      <Text>{open() ? "Expanded" : "Collapsed"}</Text>
+      </Sidebar>
     </View>
   );
 }

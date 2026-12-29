@@ -1,5 +1,5 @@
 import { View, Text, signal } from "nsh";
-import { Button } from "nsh-foundation/native";
+import { Trace, TraceLine, Button } from "nsh-foundation/native";
 import { Dialog } from "nsh/base";
 
 export function Example() {
@@ -12,7 +12,13 @@ export function Example() {
         </Button>
         <Dialog open={open()} onCancel={() => open.set(false)}>
           <View class="gap-3 rounded-xl border border-border p-4 bg-card">
-            <Text class="font-medium">Read project files</Text>
+            <Trace>
+              <TraceLine title="Read project files" />
+              <TraceLine
+                title="Ran pnpm install"
+                description="Completed in 2s"
+              />
+            </Trace>
             <Button onPress={() => open.set(false)}>
               <Text>Done</Text>
             </Button>

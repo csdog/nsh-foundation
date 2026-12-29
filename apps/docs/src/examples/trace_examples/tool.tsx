@@ -1,12 +1,71 @@
-import { View, Text } from "nsh";
-
+import { View, Text, signal, cleanup, openUrl } from "nsh";
+import { Trace, TraceLine, Button } from "nsh-foundation/native";
+const commands = [
+  ["node --version", "v24.18.0"],
+  ["npm --version", "11.6.2"],
+  ["pnpm --version", "pnpm: command not found"],
+];
 export function Example() {
+  const phase = signal(commands.length + 1);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  function replay() {
+    if (timer !== undefined) clearInterval(timer);
+    phase.set(0);
+    timer = setInterval(() => {
+      phase.set(phase() + 1);
+      if (phase() > commands.length) clearInterval(timer);
+    }, 900);
+  }
+  cleanup(() => {
+    if (timer !== undefined) clearInterval(timer);
+  });
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 ">
-        <Text class="font-medium">Read project files</Text>
-        <Text class="text-sm text-muted-foreground">Search · 12 results</Text>
-      </View>
+    <View class="w-full max-w-md gap-3">
+      <Trace>
+        <TraceLine
+          collapsible
+          title={phase() === 0 ? "Thinking…" : "Checked CI configuration"}
+          status={phase() === 0 ? "running" : "default"}
+        >
+          <Text>
+            Compare the package manifest with the lockfile before installing.
+          </Text>
+        </TraceLine>
+        {commands.map(([name, output], i) =>
+          phase() > i ? (
+            <TraceLine
+              collapsible
+              title={
+                (phase() === i + 1
+                  ? "Running "
+                  : i === 2
+                    ? "Failed to run "
+                    : "Ran ") + name
+              }
+              status={
+                phase() === i + 1 ? "running" : i === 2 ? "error" : "default"
+              }
+            >
+              <Text class="text-sm">
+                {phase() === i + 1 ? "Running…" : output}
+              </Text>
+            </TraceLine>
+          ) : null,
+        )}
+      </Trace>
+      {phase() > commands.length ? (
+        <Button
+          variant="link"
+          onPress={() => {
+            void openUrl("https://pnpm.io/cli/install");
+          }}
+        >
+          <Text>Source: pnpm install</Text>
+        </Button>
+      ) : null}
+      <Button variant="outline" onPress={replay}>
+        <Text>Replay</Text>
+      </Button>
     </View>
   );
 }

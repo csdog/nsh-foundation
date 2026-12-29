@@ -1,15 +1,27 @@
-import { View, Text } from "nsh";
-import { Link } from "nsh/base";
-
+import { View, Text, openUrl } from "nsh";
+import { Trace, TraceLine, Button } from "nsh-foundation/native";
 export function Example() {
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 ">
-        <Text class="font-medium">Read project files</Text>
-        <Link href="https://nsh.dev/">
-          <Text>Documentation</Text>
-        </Link>
-      </View>
+    <View class="w-full max-w-96">
+      <Trace>
+        <TraceLine title="Reference links" />
+        <Button
+          variant="link"
+          onPress={() => {
+            void openUrl("https://docs.astro.build/en/install-and-setup/");
+          }}
+        >
+          <Text>Install Astro</Text>
+        </Button>
+        <Button
+          variant="link"
+          onPress={() => {
+            void openUrl("https://pnpm.io/cli/install");
+          }}
+        >
+          <Text>pnpm install</Text>
+        </Button>
+      </Trace>
     </View>
   );
 }

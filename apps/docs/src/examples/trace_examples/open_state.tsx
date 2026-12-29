@@ -1,5 +1,5 @@
 import { View, Text, signal } from "nsh";
-import { Button } from "nsh-foundation/native";
+import { Trace, TraceLine, Button } from "nsh-foundation/native";
 import { Collapsible } from "nsh/base";
 
 export function Example() {
@@ -7,7 +7,10 @@ export function Example() {
   return (
     <View class="gap-3 w-full max-w-96">
       <View class="rounded-xl p-3 gap-2 ">
-        <Text class="font-medium">Read project files</Text>
+        <Trace>
+          <TraceLine title="Read project files" />
+          <TraceLine title="Ran pnpm install" description="Completed in 2s" />
+        </Trace>
         <Collapsible open={expanded()}>
           <Text>
             We can go through the release checklist and review next steps.

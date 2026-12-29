@@ -1,14 +1,13 @@
-import { View, Text } from "nsh";
-
+import { View } from "nsh";
+import { Trace, TraceLine } from "nsh-foundation/native";
 export function Example() {
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 ">
-        <Text class="font-medium">Read project files</Text>
-      </View>
-      <View class="p-2 rounded-lg bg-secondary self-end">
-        <Text>Next steps</Text>
-      </View>
+    <View class="w-full max-w-96">
+      <Trace>
+        <TraceLine title="Searched for minimumReleaseAge" />
+        <TraceLine title="Read pnpm-workspace.yaml" />
+        <TraceLine title="Ran pnpm install" />
+      </Trace>
     </View>
   );
 }

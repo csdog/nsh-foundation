@@ -1,14 +1,15 @@
-import { View, Text } from "nsh";
-
+import { View } from "nsh";
+import { Trace, TraceLine } from "nsh-foundation/native";
 export function Example() {
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 ">
-        <Text class="font-medium">Read project files</Text>
-        <Text class="text-sm text-muted-foreground">
-          Checked the source directory.
-        </Text>
-      </View>
+    <View class="w-full max-w-96">
+      <Trace>
+        <TraceLine title="Read docs.ts" description="Found the page registry" />
+        <TraceLine
+          title="Checked dependencies"
+          description="No changes required"
+        />
+      </Trace>
     </View>
   );
 }

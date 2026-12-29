@@ -8,6 +8,9 @@ pub fn register(registry: &mut Registry) {
         .register::<Calendar>()
         .register::<Questionnaire>()
         .register::<MessageScroller>()
+        .register::<Sidebar>()
+        .register::<Trace>()
+        .register::<TraceLine>()
         .register::<NativeSelect>()
         .register::<Slider>()
         .register::<InputOtp>()
@@ -576,7 +579,7 @@ pub fn MessageScroller(
     .height(280.)
     .auto_scroll(!props.disable_follow.get())
     .preserve_scroll_on_prepend(props.preserve_history.get())
-    .previous_item_peek(move || props.peek.get().unwrap_or(0.))
+    .previous_item_peek(move || props.peek.get().unwrap_or(32.))
     .default_scroll_position(match props.opening.get().as_deref() {
         Some("start") => OpeningPosition::Start,
         Some("anchor") => OpeningPosition::LastAnchor,
@@ -623,4 +626,144 @@ pub fn MessageScroller(
         }
     });
     viewport
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct SidebarProps {
+    pub items: Prop<Vec<SharedString>>,
+    pub open: Prop<Option<bool>>,
+    #[prop(default)]
+    pub rtl: Prop<bool>,
+    pub children: Prop<Children>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum SidebarEvent {
+    #[args(index)]
+    Select(u32),
+    #[args(open)]
+    OpenChange(bool),
+}
+
+/// Responsive Foundation sidebar with an icon rail and a mobile sheet.
+#[component]
+pub fn Sidebar(props: SidebarProps, cx: Scope<SidebarEvent>) -> impl IntoElement {
+    use crate::sidebar::{
+        Sidebar, SidebarCollapsible, SidebarProvider, SidebarSide, SidebarState, SidebarTrigger,
+        sidebar_content, sidebar_inset,
+    };
+    use nsh_core::element::LayoutDirection;
+    let expanded = signal(props.open.get().unwrap_or(true));
+    effect(move || {
+        if let Some(open) = props.open.get() {
+            if expanded.get_untracked() != open {
+                expanded.set(open);
+            }
+        }
+    });
+    effect(move || cx.emit(SidebarEvent::OpenChange(expanded.get())));
+    SidebarProvider::new(move |state: SidebarState| {
+        let main = sidebar_inset()
+            .child(SidebarTrigger::new(state))
+            .child(props.children);
+        let rtl = props.rtl.get();
+        let sidebar = Sidebar::new(state, move |parts| {
+            view().size_full().child(sidebar_content(dynamic(move || {
+                view()
+                    .gap_1()
+                    .children(props.items.get().into_iter().enumerate().map(
+                        move |(index, label)| {
+                            let icon = label.chars().next().unwrap_or_default().to_string();
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .p_2()
+                                .role(AccessibilityRole::Button)
+                                .label(label.clone())
+                                .child(text(icon).text_sm())
+                                .child(parts.expanded_only(text(label).text_sm()))
+                                .on_press(move || {
+                                    if state.is_mobile() && state.open_mobile.get_untracked() {
+                                        state.toggle();
+                                    }
+                                    cx.emit(SidebarEvent::Select(index as u32));
+                                })
+                        },
+                    ))
+            })))
+        })
+        .widths(200., 260., 48.)
+        .rail(true)
+        .collapsible(SidebarCollapsible::Icon)
+        .side(if rtl {
+            SidebarSide::Right
+        } else {
+            SidebarSide::Left
+        })
+        .direction(if rtl {
+            LayoutDirection::Rtl
+        } else {
+            LayoutDirection::Ltr
+        });
+        view()
+            .w_full()
+            .h(px(420.))
+            .overflow_hidden()
+            .child(sidebar.layout(main))
+    })
+    .open(expanded)
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct TraceProps {
+    pub children: Prop<Children>,
+}
+
+/// Stack trace lines and interactive steps.
+#[component]
+pub fn Trace(props: TraceProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    crate::trace::Trace::new().child(props.children)
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct TraceLineProps {
+    pub title: Prop<SharedString>,
+    pub status: Prop<Option<SharedString>>,
+    pub description: Prop<Option<SharedString>>,
+    #[prop(default)]
+    pub collapsible: Prop<bool>,
+    #[prop(default)]
+    pub default_open: Prop<bool>,
+    pub children: Prop<Children>,
+}
+
+/// A status line with optional expandable details.
+#[component]
+pub fn TraceLine(props: TraceLineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    use crate::trace::{
+        TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription,
+        TraceLine, TraceStatus, TraceTitle,
+    };
+    let mut line = TraceLine::new(TraceTitle::new(move || props.title.get())).status(move || {
+        match props.status.get().as_deref() {
+            Some("running") => TraceStatus::Running,
+            Some("pending") => TraceStatus::Pending,
+            Some("error") => TraceStatus::Error,
+            _ => TraceStatus::Default,
+        }
+    });
+    if let Some(description) = props.description.get() {
+        line = line.description(TraceDescription::new(description));
+    }
+    if props.collapsible.get() {
+        TraceCollapsible::new(
+            TraceCollapsibleTrigger::new(line),
+            TraceCollapsibleContent::new(view().child(props.children)),
+        )
+        .default_open(props.default_open.get())
+        .into_element()
+    } else {
+        line.into_element()
+    }
 }
