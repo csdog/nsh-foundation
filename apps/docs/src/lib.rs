@@ -40,6 +40,8 @@ macro_rules! register_gallery {
             $(registry.register::<docs::$component>();)*
             $(registry.register::<docs::$special>();)*
             registry.register::<native_variants::GalleryVariant>();
+            components::tsx::register(registry);
+            components::context_menu::tsx::register(registry);
             components::drawer::tsx::register(registry);
             components::avatar::tsx::register(registry);
             components::badge::tsx::register(registry);

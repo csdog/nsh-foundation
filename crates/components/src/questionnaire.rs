@@ -12,7 +12,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct QuestionnaireAnswers(BTreeMap<&'static str, Vec<String>>);
+pub struct QuestionnaireAnswers(BTreeMap<String, Vec<String>>);
 
 impl QuestionnaireAnswers {
     pub fn all(&self, name: &str) -> &[String] {
@@ -23,10 +23,10 @@ impl QuestionnaireAnswers {
         self.all(name).first().map(String::as_str)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&'static str, &[String])> {
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &[String])> {
         self.0
             .iter()
-            .map(|(&name, answers)| (name, answers.as_slice()))
+            .map(|(name, answers)| (name.as_str(), answers.as_slice()))
     }
 }
 
@@ -154,14 +154,14 @@ pub struct QuestionnaireProgress {
 }
 
 pub struct QuestionnaireError {
-    pub item: &'static str,
+    pub item: String,
     pub message: String,
 }
 
 impl QuestionnaireError {
-    pub fn new(item: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(item: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
-            item,
+            item: item.into(),
             message: message.into(),
         }
     }
@@ -171,13 +171,53 @@ type Validation = dyn Fn(&QuestionnaireAnswers) -> Result<(), QuestionnaireError
 type Submission = dyn Fn(QuestionnaireAnswers);
 type ProgressRenderer = dyn Fn(QuestionnaireProgress) -> View;
 
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AnswerChoice {
+    pub value: String,
+    pub label: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AnswerMatch {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct Question {
+    pub enabled_when: Option<AnswerMatch>,
+    pub initial: Option<Vec<String>>,
+    pub name: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub choices: Vec<AnswerChoice>,
+    pub input_label: Option<String>,
+    pub placeholder: Option<String>,
+    pub optional: Option<bool>,
+    pub multiple: Option<bool>,
+}
+
+// Keep the const Rust builder API. Both languages use the same owned session.
+struct Entry {
+    question: Question,
+    enabled: Option<Enabled>,
+}
+
+impl std::ops::Deref for Entry {
+    type Target = Question;
+    fn deref(&self) -> &Question {
+        &self.question
+    }
+}
+
 pub struct Questionnaire {
-    items: &'static [QuestionnaireItem],
+    items: Vec<Rc<Entry>>,
     defaults: QuestionnaireAnswers,
     initial_index: usize,
     active: Option<Signal<usize>>,
     shortcuts: Reactive<QuestionnaireShortcuts>,
-    submit_label: &'static str,
+    submit_label: String,
     reset: bool,
     skip: bool,
     require_answer: bool,
@@ -190,12 +230,39 @@ pub struct Questionnaire {
 impl Questionnaire {
     pub fn new(items: &'static [QuestionnaireItem]) -> Self {
         Self {
-            items,
+            items: items
+                .iter()
+                .map(|item| {
+                    Rc::new(Entry {
+                        enabled: item.enabled,
+                        question: Question {
+                            initial: None,
+                            enabled_when: None,
+                            name: item.name.into(),
+                            title: item.title.into(),
+                            description: item.description.map(str::to_owned),
+                            choices: item
+                                .choices
+                                .iter()
+                                .map(|c| AnswerChoice {
+                                    label: c.label.into(),
+                                    value: c.value.into(),
+                                    description: c.description.map(str::to_owned),
+                                })
+                                .collect(),
+                            input_label: item.input.map(|input| input.label.into()),
+                            placeholder: item.input.map(|input| input.placeholder.into()),
+                            optional: Some(!item.required),
+                            multiple: Some(item.multiple),
+                        },
+                    })
+                })
+                .collect(),
             defaults: QuestionnaireAnswers::default(),
             initial_index: 0,
             active: None,
             shortcuts: Reactive::Static(QuestionnaireShortcuts::None),
-            submit_label: "Submit",
+            submit_label: "Submit".into(),
             reset: false,
             skip: true,
             require_answer: false,
@@ -204,6 +271,26 @@ impl Questionnaire {
             on_submit: None,
             progress: None,
         }
+    }
+
+    pub(crate) fn from_questions(items: Vec<Question>, label: String) -> Self {
+        let mut form = Self::new(&[]);
+        form.items = items
+            .into_iter()
+            .map(|question| {
+                Rc::new(Entry {
+                    question,
+                    enabled: None,
+                })
+            })
+            .collect();
+        for item in &form.items {
+            if let Some(values) = &item.initial {
+                form.defaults.0.insert(item.name.clone(), values.clone());
+            }
+        }
+        form.submit_label = label;
+        form
     }
 
     pub fn default_item(mut self, name: &str) -> Self {
@@ -217,7 +304,7 @@ impl Questionnaire {
 
     pub fn default_answers(mut self, name: &'static str, answers: &[&str]) -> Self {
         self.defaults.0.insert(
-            name,
+            name.to_owned(),
             answers.iter().map(|answer| (*answer).to_owned()).collect(),
         );
         self
@@ -235,7 +322,7 @@ impl Questionnaire {
     }
 
     pub fn submit_label(mut self, label: &'static str) -> Self {
-        self.submit_label = label;
+        self.submit_label = label.into();
         self
     }
 
@@ -284,9 +371,9 @@ impl Questionnaire {
 struct Session {
     config: Questionnaire,
     answers: Signal<QuestionnaireAnswers>,
-    text: Signal<BTreeMap<&'static str, String>>,
+    text: Signal<BTreeMap<String, String>>,
     index: Signal<usize>,
-    error: Signal<Option<(&'static str, String)>>,
+    error: Signal<Option<(String, String)>>,
     first: ElementRef,
     prompt: ElementRef,
     pending_focus: Stored<Option<bool>>,
@@ -300,9 +387,11 @@ impl Session {
             .iter()
             .enumerate()
             .filter_map(|(index, item)| {
-                item.enabled
-                    .is_none_or(|enabled| enabled(&answers))
-                    .then_some(index)
+                let condition = item
+                    .enabled_when
+                    .as_ref()
+                    .is_none_or(|rule| answers.all(&rule.name).contains(&rule.value));
+                (condition && item.enabled.is_none_or(|enabled| enabled(&answers))).then_some(index)
             })
             .collect()
     }
@@ -323,11 +412,11 @@ impl Session {
     fn snapshot(&self) -> QuestionnaireAnswers {
         let mut answers = self.answers.get();
         self.text.with(|inputs| {
-            for (&name, value) in inputs {
+            for (name, value) in inputs {
                 if !value.trim().is_empty() {
                     answers
                         .0
-                        .entry(name)
+                        .entry(name.clone())
                         .or_default()
                         .push(value.trim().to_owned());
                 }
@@ -343,18 +432,18 @@ impl Session {
         self.go(self.config.initial_index, false);
     }
 
-    fn select(&self, item: QuestionnaireItem, choice: QuestionnaireChoice) {
-        if !item.multiple {
+    fn select(&self, item: &Entry, choice: &AnswerChoice) {
+        if !item.multiple.unwrap_or(false) {
             self.text.update(|text| {
-                text.remove(item.name);
+                text.remove(&item.name);
             });
         }
         self.answers.update(|answers| {
-            let values = answers.0.entry(item.name).or_default();
-            if !item.multiple {
+            let values = answers.0.entry(item.name.clone()).or_default();
+            if !item.multiple.unwrap_or(false) {
                 values.clear();
             }
-            if let Some(index) = values.iter().position(|value| value == choice.value) {
+            if let Some(index) = values.iter().position(|value| value == &choice.value) {
                 values.remove(index);
             } else {
                 values.push(choice.value.to_owned());
@@ -364,13 +453,13 @@ impl Session {
     }
 
     fn next(&self, index: usize, skip: bool) {
-        let item = self.config.items[index];
-        if skip && !item.required {
+        let item = &self.config.items[index];
+        if skip && item.optional.unwrap_or(false) {
             self.answers.update(|answers| {
-                answers.0.remove(item.name);
+                answers.0.remove(&item.name);
             });
             self.text.update(|text| {
-                text.remove(item.name);
+                text.remove(&item.name);
             });
         } else if self.unanswered(item) {
             self.show_error(index, "Choose an answer to continue.".to_owned());
@@ -388,18 +477,18 @@ impl Session {
         if let Some(invalid) = enabled
             .iter()
             .copied()
-            .find(|&index| self.unanswered(self.config.items[index]))
+            .find(|&index| self.unanswered(&self.config.items[index]))
         {
             self.show_error(invalid, "Choose an answer to continue.".to_owned());
             return;
         }
         let mut answers = self.snapshot();
-        answers.0.retain(|&name, values| {
+        answers.0.retain(|name, values| {
             values.retain(|value| !value.trim().is_empty());
             !values.is_empty()
                 && enabled
                     .iter()
-                    .any(|&index| self.config.items[index].name == name)
+                    .any(|&index| self.config.items[index].name == *name)
         });
         if let Some(validate) = &self.config.validate {
             if let Err(error) = validate(&answers) {
@@ -417,14 +506,14 @@ impl Session {
         }
     }
 
-    fn unanswered(&self, item: QuestionnaireItem) -> bool {
-        item.required
+    fn unanswered(&self, item: &Entry) -> bool {
+        !item.optional.unwrap_or(false)
             && self
                 .answers
-                .with(|answers| answers.all(item.name).is_empty())
+                .with(|answers| answers.all(&item.name).is_empty())
             && self.text.with(|inputs| {
                 inputs
-                    .get(item.name)
+                    .get(&item.name)
                     .is_none_or(|value| value.trim().is_empty())
             })
     }
@@ -451,29 +540,32 @@ impl Session {
 
     fn show_error(&self, index: usize, message: String) {
         self.error
-            .set(Some((self.config.items[index].name, message)));
+            .set(Some((self.config.items[index].name.clone(), message)));
         self.go(index, true);
     }
 }
 
-type TextAnswers = BTreeMap<&'static str, String>;
+type TextAnswers = BTreeMap<String, String>;
 
 fn defaults(config: &Questionnaire) -> (QuestionnaireAnswers, TextAnswers) {
     let mut selected = QuestionnaireAnswers::default();
     let mut inputs = TextAnswers::new();
-    for &item in config.items {
-        for value in config.defaults.all(item.name) {
+    for item in &config.items {
+        for value in config.defaults.all(&item.name) {
             if is_choice(item, value) {
-                let answers = selected.0.entry(item.name).or_default();
-                if item.multiple && !answers.contains(value) || answers.is_empty() {
+                let answers = selected.0.entry(item.name.clone()).or_default();
+                if item.multiple.unwrap_or(false) && !answers.contains(value) || answers.is_empty()
+                {
                     answers.push(value.clone());
                 }
-            } else if item.input.is_some() && !value.trim().is_empty() {
-                inputs.entry(item.name).or_insert_with(|| value.clone());
+            } else if item.input_label.is_some() && !value.trim().is_empty() {
+                inputs
+                    .entry(item.name.clone())
+                    .or_insert_with(|| value.clone());
             }
         }
-        if !item.multiple && selected.first(item.name).is_some() {
-            inputs.remove(item.name);
+        if !item.multiple.unwrap_or(false) && selected.first(&item.name).is_some() {
+            inputs.remove(&item.name);
         }
     }
     (selected, inputs)
@@ -556,7 +648,7 @@ fn default_progress(progress: QuestionnaireProgress) -> View {
 }
 
 fn actions(session: Rc<Session>, index: usize, enabled: Vec<usize>) -> View {
-    let item = session.config.items[index];
+    let item = session.config.items[index].clone();
     let prev = enabled
         .iter()
         .copied()
@@ -583,16 +675,18 @@ fn actions(session: Rc<Session>, index: usize, enabled: Vec<usize>) -> View {
             .variant(ButtonVariant::Outline)
             .on_press(move || session.go(prev, false))
     }));
-    let row = row.child((!item.required && session.config.skip).then(|| {
-        let session = session.clone();
-        Button::new("Skip")
-            .variant(ButtonVariant::Ghost)
-            .on_press(move || session.next(index, true))
-    }));
+    let row = row.child(
+        (item.optional.unwrap_or(false) && session.config.skip).then(|| {
+            let session = session.clone();
+            Button::new("Skip")
+                .variant(ButtonVariant::Ghost)
+                .on_press(move || session.next(index, true))
+        }),
+    );
     let label = if last {
-        session.config.submit_label
+        session.config.submit_label.clone()
     } else {
-        "Next"
+        "Next".to_owned()
     };
     row.child(
         Button::new(label)
@@ -603,17 +697,18 @@ fn actions(session: Rc<Session>, index: usize, enabled: Vec<usize>) -> View {
             })
             .disabled({
                 let session = session.clone();
-                move || session.config.require_answer && session.unanswered(item)
+                move || session.config.require_answer && session.unanswered(&item)
             })
             .on_press(move || session.next(index, false)),
     )
 }
 
 fn render_item(session: Rc<Session>, index: usize) -> View {
-    let item = session.config.items[index];
+    let item = session.config.items[index].clone();
     let input_focused = signal(false);
     let choice_position = signal(None::<usize>);
-    let refs: Rc<[ElementRef]> = (0..(item.choices.len() + usize::from(item.input.is_some())))
+    let refs: Rc<[ElementRef]> = (0..(item.choices.len()
+        + usize::from(item.input_label.is_some())))
         .map(|position| {
             if position == 0 {
                 session.first
@@ -624,6 +719,7 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
         .collect();
     let shortcut_mode = session.config.shortcuts.clone();
     let capture_mode = shortcut_mode.clone();
+    let count = refs_len(&item);
     let shortcuts =
         move || {
             if input_focused.get() {
@@ -632,7 +728,7 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
             let keys = ["up", "down", "left", "right", "enter"].map(str::to_owned);
             KeyCapture::keys(
                 keys.into_iter()
-                    .chain((0..refs_len(item)).filter_map(|index| {
+                    .chain((0..count).filter_map(|index| {
                         capture_mode.get().key(index).map(|key| key.to_string())
                     }))
                     .filter_map(|key| Keystroke::parse(&key, os()).ok()),
@@ -640,7 +736,7 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
         };
     let mut panel = view()
         .role(AccessibilityRole::Group)
-        .label(item.title)
+        .label(item.title.clone())
         .focusable(true)
         .element_ref(&session.prompt)
         .test_id("questionnaire-item")
@@ -658,6 +754,7 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
         .on_key_down({
             let session = session.clone();
             let refs = refs.clone();
+            let item = item.clone();
             move |event: &KeyEvent| {
                 if !event.default_prevented || event.repeat || input_focused.get_untracked() {
                     return;
@@ -666,8 +763,8 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
                 let step = match event.key.as_ref() {
                     "ArrowUp" => -1,
                     "ArrowDown" => 1,
-                    "ArrowLeft" if focused.is_some() && !item.multiple => -1,
-                    "ArrowRight" if focused.is_some() && !item.multiple => 1,
+                    "ArrowLeft" if focused.is_some() && !item.multiple.unwrap_or(false) => -1,
+                    "ArrowRight" if focused.is_some() && !item.multiple.unwrap_or(false) => 1,
                     "ArrowLeft" => {
                         if let Some(previous) = session
                             .enabled()
@@ -680,7 +777,7 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
                         return;
                     }
                     "ArrowRight" | "Enter" => {
-                        if !session.unanswered(item) {
+                        if !session.unanswered(&item) {
                             session.next(index, false);
                         }
                         return;
@@ -692,7 +789,7 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
                             })
                         }) {
                             if let Some(choice) = item.choices.get(position) {
-                                session.select(item, *choice);
+                                session.select(&item, choice);
                             }
                             refs[position].focus();
                         }
@@ -706,9 +803,9 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
                             (focused as isize + step).rem_euclid(refs.len() as isize) as usize
                         },
                     );
-                    if !item.multiple && focused.is_some() {
+                    if !item.multiple.unwrap_or(false) && focused.is_some() {
                         if let Some(choice) = item.choices.get(moved) {
-                            session.select(item, *choice);
+                            session.select(&item, choice);
                         }
                     }
                     refs[moved].focus();
@@ -716,12 +813,12 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
             }
         })
         .child(
-            text(item.title)
+            text(item.title.clone())
                 .role(AccessibilityRole::Header)
                 .text_base()
                 .font_weight(FontWeight::SEMIBOLD),
         )
-        .child(item.description.map(muted));
+        .child(item.description.clone().map(muted));
     if session.config.animated && !reduce_motion() {
         let opacity = animated_value(0.0);
         let y = animated_value(8.0);
@@ -731,53 +828,58 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
     }
     let controls = view()
         .gap_3()
-        .role(if item.multiple || item.choices.is_empty() {
-            AccessibilityRole::Group
-        } else {
-            AccessibilityRole::Radiogroup
-        })
-        .label(item.title)
-        .children(
-            item.choices
-                .iter()
-                .copied()
-                .enumerate()
-                .map(|(position, choice)| {
-                    render_choice(
-                        session.clone(),
-                        item,
-                        choice,
-                        position,
-                        refs[position],
-                        choice_position,
-                    )
-                }),
-        );
+        .role(
+            if item.multiple.unwrap_or(false) || item.choices.is_empty() {
+                AccessibilityRole::Group
+            } else {
+                AccessibilityRole::Radiogroup
+            },
+        )
+        .label(item.title.clone())
+        .children(item.choices.iter().enumerate().map(|(position, choice)| {
+            render_choice(
+                session.clone(),
+                index,
+                choice,
+                position,
+                refs[position],
+                choice_position,
+            )
+        }));
     let controls = view()
         .gap_3()
         .child((!item.choices.is_empty()).then_some(controls))
-        .child(item.input.map(|field| {
+        .child(item.input_label.clone().map(|label| {
             let clear = session.error;
             let answers = session.answers;
             let text = session.text;
+            let invalid_item = item.clone();
             let invalid = move || {
-                clear.with(|error| error.as_ref().is_some_and(|(name, _)| *name == item.name))
+                clear.with(|error| {
+                    error
+                        .as_ref()
+                        .is_some_and(|(name, _)| *name == invalid_item.name)
+                })
             };
+            let value_item = item.clone();
+            let item = item.clone();
             invalid_input(invalid)
-                .label(field.label)
-                .placeholder(field.placeholder)
+                .label(label)
+                .placeholder(item.placeholder.clone().unwrap_or_default())
                 .element_ref(&refs[item.choices.len()])
-                .value(move || text.with(|text| text.get(item.name).cloned().unwrap_or_default()))
+                .value(move || {
+                    text.with(|text| text.get(&value_item.name).cloned().unwrap_or_default())
+                })
                 .on_focus(move || input_focused.set(true))
                 .on_blur(move || input_focused.set(false))
                 .on_change(move |value: &str| {
-                    if !item.multiple && !value.trim().is_empty() {
+                    if !item.multiple.unwrap_or(false) && !value.trim().is_empty() {
                         answers.update(|answers| {
-                            answers.0.remove(item.name);
+                            answers.0.remove(&item.name);
                         });
                     }
                     text.update(|text| {
-                        text.insert(item.name, value.to_owned());
+                        text.insert(item.name.clone(), value.to_owned());
                     });
                     clear.set(None);
                 })
@@ -802,34 +904,32 @@ fn render_item(session: Rc<Session>, index: usize) -> View {
     }))
 }
 
-fn refs_len(item: QuestionnaireItem) -> usize {
-    item.choices.len() + usize::from(item.input.is_some())
+fn refs_len(item: &Entry) -> usize {
+    item.choices.len() + usize::from(item.input_label.is_some())
 }
 
-fn is_choice(item: QuestionnaireItem, value: &str) -> bool {
+fn is_choice(item: &Entry, value: &str) -> bool {
     item.choices.iter().any(|choice| choice.value == value)
 }
 
 fn render_choice(
     session: Rc<Session>,
-    item: QuestionnaireItem,
-    choice: QuestionnaireChoice,
+    index: usize,
+    choice: &AnswerChoice,
     position: usize,
     reference: ElementRef,
     focus: Signal<Option<usize>>,
 ) -> View {
     let answers = session.answers;
-    let checked = computed(move || {
-        answers.with(|answers| {
-            answers
-                .all(item.name)
-                .iter()
-                .any(|value| value == choice.value)
-        })
-    });
+    let item = session.config.items[index].clone();
+    let name = item.name.clone();
+    let value = choice.value.clone();
+    let checked = computed(move || answers.with(|answers| answers.all(&name).contains(&value)));
     let error = session.error;
+    let multiple = item.multiple.unwrap_or(false);
     let invalid =
         move || error.with(|error| error.as_ref().is_some_and(|(name, _)| *name == item.name));
+    let invalid = computed(invalid);
     let mode = session.config.shortcuts.clone();
     view()
         .flex_row()
@@ -841,7 +941,7 @@ fn render_choice(
         .border(px(1.0))
         .border_color(move || {
             let theme = theme();
-            if invalid() {
+            if invalid.get() {
                 theme.destructive
             } else if checked.get() {
                 theme.primary.opacity(0.4)
@@ -858,13 +958,13 @@ fn render_choice(
         })
         .hover(|style| style.bg(theme().input.opacity(0.4)))
         .focus_visible(|style| style.ring(px(3.0)).ring_color(theme().ring.opacity(0.4)))
-        .role(if item.multiple {
+        .role(if multiple {
             AccessibilityRole::Checkbox
         } else {
             AccessibilityRole::Radio
         })
-        .label(choice.label)
-        .when_some(choice.description, |choice, description| {
+        .label(choice.label.clone())
+        .when_some(choice.description.clone(), |choice, description| {
             choice.hint(description)
         })
         .accessibility_state(move || AccessibilityState {
@@ -873,13 +973,14 @@ fn render_choice(
             } else {
                 Checked::False
             }),
-            invalid: invalid(),
+            invalid: invalid.get(),
             ..Default::default()
         })
         .element_ref(&reference)
         .on_focus(move || focus.set(Some(position)))
         .on_press(move || {
-            session.select(item, choice);
+            let item = &session.config.items[index];
+            session.select(item, &item.choices[position]);
             reference.focus();
         })
         .child(
@@ -889,7 +990,7 @@ fn render_choice(
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .rounded(if item.multiple { px(5.0) } else { px(8.0) })
+                .rounded(if multiple { px(5.0) } else { px(8.0) })
                 .bg(move || {
                     if checked.get() {
                         theme().primary
@@ -901,7 +1002,7 @@ fn render_choice(
                 .child(
                     text(move || {
                         if checked.get() {
-                            if item.multiple { "✓" } else { "●" }
+                            if multiple { "✓" } else { "●" }
                         } else {
                             ""
                         }
@@ -916,8 +1017,12 @@ fn render_choice(
                 .flex_1()
                 .gap_1()
                 .accessibility_elements_hidden(true)
-                .child(text(choice.label).text_sm().font_weight(FontWeight::MEDIUM))
-                .child(choice.description.map(muted)),
+                .child(
+                    text(choice.label.clone())
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(choice.description.clone().map(muted)),
         )
         .child(dynamic(move || {
             mode.get().key(position).map(|key| {

@@ -163,9 +163,13 @@ Declare standalone TSX examples in
 [`tsx_examples.in`](apps/docs/src/tsx_examples.in) and use the generated
 `EXAMPLE` descriptor in the card. It supplies the source shown and copied
 by the tab. `scripts/docs-web.sh` generates the Native Shell imports for
-**Run example** from the same table. Examples that wrap an exported Rust
-demo use [`gallery_examples.in`](apps/docs/src/gallery_examples.in) and
-generate the displayed and compiled TSX from the same template.
+**Run example** from the same table. For a gallery demo or variant, match
+its existing identifier from `gallery_examples.in` or `gallery_variants.in`.
+Show the actual component composition, including props, state and callbacks.
+Keep reusable Rust bindings in the library. Do not import a Rust demo or
+`GalleryVariant` as a substitute for the TSX source. After packaging, run
+`python scripts/ui-baseline/tsx_examples.py` to mount every TSX entry.
+Also exercise the changed interactions at desktop and mobile widths.
 
 The first demo on every component page must offer Preview, Rust, RSX,
 and Native Shell TSX. Link to upstream React examples through Base UI

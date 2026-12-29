@@ -379,10 +379,10 @@ pub struct CodeBlockContent {
     #[cfg(target_arch = "wasm32")]
     loader: fn() -> AnyElement,
     source: Reactive<SharedString>,
-    language: &'static str,
+    language: SharedString,
     viewport: Option<ElementRef>,
     variants: Vec<CodeLineVariant>,
-    highlighted: &'static [usize],
+    highlighted: Vec<usize>,
     diff: bool,
     wrap: Reactive<bool>,
     numbered: bool,
@@ -419,10 +419,10 @@ impl CodeBlockContent {
             #[cfg(target_arch = "wasm32")]
             loader,
             source: source.into_reactive(),
-            language: "",
+            language: "".into(),
             viewport: None,
             variants: Vec::new(),
-            highlighted: &[],
+            highlighted: Vec::new(),
             diff: false,
             wrap: false.into_reactive(),
             numbered: false,
@@ -451,8 +451,8 @@ impl CodeBlockContent {
         self
     }
 
-    pub fn language(mut self, language: &'static str) -> Self {
-        self.language = language;
+    pub fn language(mut self, language: impl Into<SharedString>) -> Self {
+        self.language = language.into();
         self
     }
 
@@ -463,8 +463,8 @@ impl CodeBlockContent {
     }
 
     /// Highlights the supplied one-based line positions.
-    pub fn highlighted(mut self, positions: &'static [usize]) -> Self {
-        self.highlighted = positions;
+    pub fn highlighted(mut self, positions: &[usize]) -> Self {
+        self.highlighted = positions.to_vec();
         self
     }
 
@@ -506,12 +506,13 @@ impl CodeBlockContent {
         let diff = self.diff;
         let highlighted = self.highlighted;
         let anchor = element_ref();
-        let (syntax_ready, check_layout) = highlight::ready(language, self.viewport, anchor);
+        let (syntax_ready, check_layout) = highlight::ready(&language, self.viewport, anchor);
         #[cfg(target_arch = "wasm32")]
         let engine = highlight::Engine(signal(None));
         let color = computed({
             let source = source.clone();
             move || {
+                let language = language.as_str();
                 if language.is_empty() || (language != "ansi" && !syntax_ready()) {
                     return Vec::new();
                 }

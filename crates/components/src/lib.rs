@@ -78,6 +78,7 @@ pub mod toggle;
 pub mod toggle_group;
 pub mod tooltip;
 pub mod trace;
+pub mod tsx;
 pub mod typography;
 #[doc(hidden)]
 pub mod ui;

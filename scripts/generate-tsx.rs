@@ -2,17 +2,12 @@
 
 use std::{env, fs, io, path::Path};
 
-include!("../apps/docs/src/gallery_tsx.in");
-include!("../apps/docs/src/variant_tsx.in");
-
 fn main() -> io::Result<()> {
     if let Some(site_dir) = env::args_os().nth(1) {
         return write_route_pages(Path::new(&site_dir));
     }
     let output = Path::new(".nsh");
-    let wrappers = output.join("gallery-examples");
-    fs::create_dir_all(&wrappers)?;
-
+    fs::create_dir_all(output)?;
     let mut loader =
         String::from("export async function loadExample(id: string) {\n  switch (id) {\n");
 
@@ -27,51 +22,9 @@ fn main() -> io::Result<()> {
         }};
     }
 
-    macro_rules! gallery_examples {
-        ($($page:ident $component:ident $factory:ident $label:literal => $render:path, $rsx:literal;)*) => {{
-            $(
-                fs::write(
-                    wrappers.join(concat!(stringify!($component), ".tsx")),
-                    gallery_tsx!($component),
-                )?;
-                loader.push_str(concat!(
-                    "    case '", stringify!($component), "': return (await import('./gallery-examples/",
-                    stringify!($component), "')).Example;\n",
-                ));
-            )*
-        }};
-    }
-
     include!("../apps/docs/src/tsx_examples.in");
-    include!("../apps/docs/src/gallery_examples.in");
-    // Variants share one native renderer. Keep its registration and wrappers
-    // out of the first run of a standalone example.
-    loader.push_str(
-        "    default: return (await import('./variants.generated')).examples.get(id);\n  }\n}\n",
-    );
-    fs::write(output.join("examples.generated.ts"), loader)?;
-    let mut imports = String::new();
-    let mut entries = String::new();
-    macro_rules! gallery_variants {
-        ($($page:ident $id:ident $title:literal => $module:path, $file:literal, $body:expr $(, rsx $rsx:literal)?;)*) => {{
-            $(
-                fs::write(
-                    wrappers.join(concat!(stringify!($id), ".tsx")),
-                    variant_tsx!($id),
-                )?;
-                imports.push_str(concat!(
-                    "import { Example as ", stringify!($id),
-                    " } from \"./gallery-examples/", stringify!($id), "\";\n",
-                ));
-                entries.push_str(concat!("  ", stringify!($id), ",\n"));
-            )*
-        }};
-    }
-    include!("../apps/docs/src/gallery_variants.in");
-    fs::write(
-        output.join("variants.generated.ts"),
-        format!("{imports}\nexport const examples = new Map(Object.entries({{\n{entries}}}));\n"),
-    )
+    loader.push_str("    default: return undefined;\n  }\n}\n");
+    fs::write(output.join("examples.generated.ts"), loader)
 }
 
 fn write_route_pages(site: &Path) -> io::Result<()> {

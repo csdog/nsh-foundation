@@ -6,8 +6,6 @@ use crate::demo_source::{DemoSource, documented_example};
 use crate::examples::*;
 use crate::tsx_examples::TsxExample;
 
-include!("gallery_tsx.in");
-
 pub(crate) struct ExampleSource {
     pub render_rust: fn() -> AnyElement,
     pub rsx: DemoSource,
@@ -53,7 +51,7 @@ macro_rules! gallery_examples {
                     name if crate::demo_source::same_label(name, $label) => Some(ExampleSource {
                         render_rust: || $factory().into_element(),
                         rsx: $factory::CODE,
-                        tsx: TsxExample::gallery(stringify!($component), gallery_tsx!($component)),
+                        tsx: crate::tsx_examples::$component::EXAMPLE,
                     }),
                 )*
                 _ => None,
