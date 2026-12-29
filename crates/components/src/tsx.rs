@@ -6,6 +6,8 @@ use nsh_core::{element::Slot, prelude::*};
 pub fn register(registry: &mut Registry) {
     registry
         .register::<Calendar>()
+        .register::<Questionnaire>()
+        .register::<MessageScroller>()
         .register::<NativeSelect>()
         .register::<Slider>()
         .register::<InputOtp>()
@@ -398,4 +400,112 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
         [a, b, c] => render_slider([*a, *b, *c], props, cx),
         _ => view().into_element(),
     }
+}
+
+use crate::questionnaire::Question;
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct SubmittedAnswer {
+    pub name: String,
+    pub values: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct QuestionnaireProps {
+    /// Initial question definitions in navigation order.
+    pub items: Prop<Vec<Question>>,
+    pub submit_label: Prop<String>,
+    #[prop(default)]
+    pub letter_shortcuts: Prop<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum QuestionnaireEvent {
+    #[args(answers)]
+    Submit(Vec<SubmittedAnswer>),
+}
+
+/// Render the Foundation questionnaire and report the submitted answers.
+#[component]
+pub fn Questionnaire(props: QuestionnaireProps, cx: Scope<QuestionnaireEvent>) -> impl IntoElement {
+    use crate::questionnaire::{Questionnaire, QuestionnaireShortcuts};
+    Questionnaire::from_questions(props.items.get(), props.submit_label.get())
+        .shortcuts(if props.letter_shortcuts.get() {
+            QuestionnaireShortcuts::Letters
+        } else {
+            QuestionnaireShortcuts::None
+        })
+        .on_submit(move |result| {
+            cx.emit(QuestionnaireEvent::Submit(
+                result
+                    .iter()
+                    .map(|(name, values)| SubmittedAnswer {
+                        name: name.to_owned(),
+                        values: values.to_vec(),
+                    })
+                    .collect(),
+            ));
+        })
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TranscriptMessage {
+    pub id: SharedString,
+    pub body: SharedString,
+    pub outgoing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct MessageScrollerProps {
+    /// Each message requires a stable, unique ID.
+    pub messages: Prop<Vec<TranscriptMessage>>,
+    /// A message ID, or the reserved commands "start" and "end".
+    pub target: Prop<Option<SharedString>>,
+    /// Increment to repeat a command even when the target is unchanged.
+    #[prop(default)]
+    pub request: Prop<u32>,
+}
+
+/// Scroll a conversation to a specific message or the start or end.
+#[component]
+pub fn MessageScroller(props: MessageScrollerProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    use crate::message_scroller::{
+        MessageScrollAlign, MessageScroller, MessageScrollerHandle, MessageScrollerItem,
+        OpeningPosition,
+    };
+    let handle = MessageScrollerHandle::new();
+    let viewport = MessageScroller::new(handle, move || {
+        props
+            .messages
+            .get()
+            .into_iter()
+            .map(|msg| MessageScrollerItem::new(msg.id.clone(), msg.clone()).anchor(msg.outgoing))
+            .collect::<Vec<_>>()
+    })
+    .height(280.)
+    .default_scroll_position(OpeningPosition::End)
+    .render(|row| {
+        let outgoing = row.get_untracked().value.outgoing;
+        view()
+            .app_class(if outgoing {
+                "p-3 bg-muted rounded-lg self-end"
+            } else {
+                "p-3 self-start"
+            })
+            .child(text(move || row.with(|r| r.value.body.clone())))
+            .into_element()
+    });
+    effect(move || {
+        let _request = props.request.get();
+        if let Some(target) = props.target.get() {
+            match target.as_ref() {
+                "start" => handle.scroll_to_start(true),
+                "end" => handle.scroll_to_end(true),
+                _ => {
+                    handle.scroll_to_message(target, MessageScrollAlign::Start, true);
+                }
+            }
+        }
+    });
+    viewport
 }

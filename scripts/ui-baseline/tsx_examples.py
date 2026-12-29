@@ -39,6 +39,24 @@ async def interact(page, name):
         await label("Save Page...").click()
         await expect(label("More Tools")).to_be_hidden()
         await expect(label("Save Page...")).to_be_visible()
+    elif name == "QuestionnaireExample":
+        await label("Tool call timeline").first.click()
+        await label("Next").first.click()
+        await label("Progress").first.click()
+        await label("Risks").first.click()
+        await label("Next").first.click()
+        await label("Start now").first.click()
+        await label("Save plan").first.click()
+        await expect(player.get_by_text("Agent brief submitted.", exact=False).first).to_contain_text(
+            "signals: progress, risks"
+        )
+    elif name == "variant_message_scroller_jumping_to_messages":
+        first = player.get_by_text("We're seeing activation dip", exact=False).first
+        await label("Activation").first.click()
+        await expect(first).to_be_in_viewport()
+        await label("Risk").first.click()
+        await expect(first).not_to_be_in_viewport()
+        await expect(player.get_by_text("What's the risk", exact=False).first).to_be_in_viewport()
     elif name == "SelectExample":
         await label("Select a fruit").click()
         await label("Pear").click()
