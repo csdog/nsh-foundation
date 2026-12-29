@@ -11,12 +11,16 @@ export function Example() {
       </Button>
       <Dialog
         role="alertdialog"
+        closeOnBackdropPress={false}
         open={open()}
         onOpenChange={({ open: next }) => open.set(next)}
       >
         <View class="p-5 gap-3 bg-card rounded-xl w-80">
           <Text class="text-xl font-semibold">Delete account?</Text>
           <Text>This action cannot be undone.</Text>
+          <Button variant="outline" onPress={() => open.set(false)}>
+            <Text>Cancel</Text>
+          </Button>
           <Button variant="destructive" onPress={() => open.set(false)}>
             <Text>Delete</Text>
           </Button>

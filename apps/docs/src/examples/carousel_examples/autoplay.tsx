@@ -1,4 +1,5 @@
-import { View, Text, signal, cleanup } from "nsh";
+import { View, Text, signal, effect, reduceMotion } from "nsh";
+import { Button } from "nsh-foundation/native";
 import {
   Carousel,
   CarouselContent,
@@ -9,33 +10,55 @@ import {
 
 export function Example() {
   const index = signal(0);
-  const timer = setInterval(() => index.set((index() + 1) % 5), 2500);
-  cleanup(() => clearInterval(timer));
+  const paused = signal(false);
+  const hovering = signal(false);
+  const focused = signal(false);
+  const dragging = signal(false);
+  effect(() => {
+    if (reduceMotion() || paused() || hovering() || focused() || dragging())
+      return;
+    const timer = setInterval(() => index.set((index() + 1) % 5), 2500);
+    return () => clearInterval(timer);
+  });
   return (
     <View class="gap-3 w-full max-w-96">
-      <Carousel
-        class="w-full h-48"
-        index={index()}
-        onChange={({ index: next }) => index.set(next)}
+      <View
+        onMouseEnter={() => hovering.set(true)}
+        onMouseLeave={() => hovering.set(false)}
       >
-        <CarouselContent>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <CarouselItem class="p-1">
-              <View class="h-36 rounded-xl border border-border justify-center items-center">
-                <Text class="text-2xl">{n}</Text>
-              </View>
-            </CarouselItem>
-          ))}
-        </CarouselContent>
-        <View class="flex-row items-center gap-2">
-          <CarouselPrevious>
-            <Text>Previous</Text>
-          </CarouselPrevious>
-          <CarouselNext>
-            <Text>Next</Text>
-          </CarouselNext>
-        </View>
-      </Carousel>
+        <Carousel
+          onFocus={() => focused.set(true)}
+          onBlur={() => focused.set(false)}
+          onDragStart={() => dragging.set(true)}
+          onDragEnd={() => dragging.set(false)}
+          class="w-full h-48"
+          index={index()}
+          onChange={({ index: next }) => index.set(next)}
+        >
+          <CarouselContent>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <CarouselItem class="p-1">
+                <View class="h-36 rounded-xl border border-border justify-center items-center">
+                  <Text class="text-2xl">{n}</Text>
+                </View>
+              </CarouselItem>
+            ))}
+          </CarouselContent>
+          <View class="flex-row items-center gap-2">
+            <CarouselPrevious>
+              <Text>Previous</Text>
+            </CarouselPrevious>
+            <CarouselNext>
+              <Text>Next</Text>
+            </CarouselNext>
+          </View>
+        </Carousel>
+      </View>
+      <Button disabled={reduceMotion()} onPress={() => paused.set(!paused())}>
+        <Text>
+          {reduceMotion() ? "Reduced motion" : paused() ? "Play" : "Pause"}
+        </Text>
+      </Button>
     </View>
   );
 }

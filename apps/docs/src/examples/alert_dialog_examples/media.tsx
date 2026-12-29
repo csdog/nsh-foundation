@@ -11,6 +11,7 @@ export function Example() {
       </Button>
       <Dialog
         role="alertdialog"
+        closeOnBackdropPress={false}
         open={open()}
         onOpenChange={({ open: next }) => open.set(next)}
       >
@@ -21,6 +22,9 @@ export function Example() {
           />
           <Text class="text-xl font-semibold">Are you absolutely sure?</Text>
           <Text>This action cannot be undone.</Text>
+          <Button variant="outline" onPress={() => open.set(false)}>
+            <Text>Cancel</Text>
+          </Button>
           <Button onPress={() => open.set(false)}>
             <Text>Done</Text>
           </Button>
