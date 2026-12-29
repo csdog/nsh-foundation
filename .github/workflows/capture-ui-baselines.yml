@@ -43,8 +43,11 @@ jobs:
     runs-on: ${{ fromJSON('{"web":"ubuntu-24.04","linux":"ubuntu-24.04","windows":"windows-2025","android":"ubuntu-24.04","ios":"macos-15"}')[inputs.platform] }}
     container: ${{ inputs.platform == 'linux' && 'debian:13' || '' }}
     # A full native verification builds a fresh host and runs ~200 UI cases.
+    # Batched reviews run both capture passes on that host.
     timeout-minutes: >-
       ${{ (inputs.platform != 'web' && inputs.mode == 'verify' && !inputs.case && !inputs.component) && 90 ||
+          (inputs.platform != 'web' && inputs.mode == 'review' &&
+           (!inputs.case || contains(inputs.case, ',') || contains(inputs.case, '*'))) && 90 ||
           inputs.platform == 'windows' && 75 ||
           (inputs.platform == 'ios' && inputs.mode == 'motion') && 70 || 45 }}
     steps:
