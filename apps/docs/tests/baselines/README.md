@@ -286,10 +286,14 @@ Enter must close the form to verify the trigger's focus.
 
 Use `input-focused` to review Basic Input keyboard focus. Linux captures
 the visible insertion caret inside the empty field. Windows saves the
-original Tab selection, then presses Home and captures the empty field
-with a visible focus outline. A separate native digit entry verifies the
-painted insertion caret in the populated state. Both platforms keep the
-original focused and delayed frames and compare independent captures.
+original Tab frame, which may show a selection or just the insertion caret.
+After Home, it captures five original frames and repeats after a 1.2 second
+hold. Each burst must include a frame with the focus outline and no caret.
+Only a blinking one-pixel insertion line may differ within a burst. The first
+caret-off original from each burst must match pixel for pixel. The runner
+keeps all originals and records the selected filenames in `focus_evidence`.
+A separate native digit entry verifies the painted insertion caret in the
+populated state. Review still compares independent captures on both platforms.
 
 ## Review and update
 

@@ -1,4 +1,4 @@
-"""Verify original Android Combobox frames against NSH 0.7.0 mount evidence."""
+"""Verify original Android Combobox frames against the native mount evidence."""
 
 import json
 import re
@@ -21,6 +21,7 @@ START = "Android Combobox trace start "
 BEFORE = "Android Combobox trace before frame "
 SAVED = "Android Combobox trace saved frame "
 SELECTED = "Android Combobox trace selected "
+MAX_CASE_BYTES = 8 * 1024 * 1024
 
 # These alter content, events, ordering metadata or a scroll offset. Exact
 # current scroll-content origins are independently constrained by live boxes.
@@ -51,6 +52,7 @@ class TraceNode:
     test_id: str | None = None
     text: str | None = None
     controls: int | None = None
+    legacy_controls: bool = False
     expanded: str | None = None
     events: int = 0
     seen_scroll_config: bool = False
@@ -158,8 +160,11 @@ class Replay:
                 node.role = None
             node.label = optional_string(body, "label")
             node.test_id = optional_string(body, "test_id")
-            controls = field(body, "controls", r"Some\(\d+\)|None")
-            node.controls = int(controls[5:-1]) if controls and controls != "None" else None
+            # The editor must control exactly one listbox, including on SDKs
+            # where accessibility controls is a list of IDs.
+            controls = field(body, "controls", r"Some\(\d+\)|\[\d+\]")
+            node.legacy_controls = bool(controls and controls.startswith("Some("))
+            node.controls = int(controls[5:-1] if node.legacy_controls else controls[1:-1]) if controls else None
             node.expanded = field(body, "expanded", r"Some\((?:true|false)\)|None")
         elif kind == "AccessibilityLabel":
             node.label = optional_string(body, "label")
@@ -175,6 +180,11 @@ class Replay:
             need(node.kind == "Scroll" and field(body, "horizontal", "false") is not None
                  and field(body, "mirrored", "false") is not None, "unsupported popup Scroll")
             node.seen_scroll_config = True
+        elif kind == "Canvas":
+            # The chevron and checkmarks are paint-only Canvas children.
+            # A Canvas in an anchor's ancestry is still rejected by prove().
+            need(node.kind == "Canvas" and body.startswith("drawing: Drawing { ops: [")
+                 and body.endswith(" }"), "unexpected native canvas drawing")
         elif kind == "AnimationBindings":
             if body in ("bindings: []",) or re.fullmatch(r"bindings: \[\(Opacity, \d+\)\]", body):
                 node.motion_transform = None
@@ -233,26 +243,46 @@ class Replay:
         return selected, anchors
 
 
+def case_trace(lines, phase, key):
+    """Bound evidence per case, scanning the whole suite for duplicate receipts."""
+    active = None
+    start = None
+    collecting = selected = False
+    chunk = []
+    size = 0
+    for line in lines:
+        line = line.rstrip("\r\n")
+        if match := PHASE.fullmatch(line):
+            active = match[1]
+            collecting = False
+        elif line.startswith(START):
+            entry = marker(line, START)
+            need(isinstance(entry, dict), "invalid trace start")
+            collecting = active == phase and entry.get("case") == key
+            if collecting:
+                need(start is None, "missing or duplicate trace start")
+                start = entry
+                size = len(line.encode()) + 1
+        elif collecting:
+            if selected:
+                need(not line.startswith((BEFORE, SAVED, SELECTED)), "duplicate frame receipt")
+                continue
+            size += len(line.encode()) + 1
+            need(size <= MAX_CASE_BYTES, "excessive Android Combobox mount evidence")
+            chunk.append(line)
+            selected = line.startswith(SELECTED)
+    need(start is not None, "missing or duplicate trace start")
+    return start, chunk
+
+
 def verify_trace_frame(lines, phase, theme):
     """Validate one original frame and subsequent real selection in the same case."""
     need(phase in ("actual", "repeat") and theme in ("light", "dark"), "invalid phase/theme")
     key = f"combobox-filtered-phone-{theme}"
-    sections = []
-    active = None
-    for index, line in enumerate(lines):
-        if match := PHASE.fullmatch(line):
-            active = match[1]
-        if start := marker(line, START):
-            sections.append((index, active, start))
-    starts = [(index, start) for index, p, start in sections if p == phase and start.get("case") == key]
-    need(len(starts) == 1, "missing or duplicate trace start")
-    start_index, start = starts[0]
+    start, chunk = case_trace(lines, phase, key)
     output = PurePosixPath(start["output"])
     need(set(start) == {"case", "output"} and output.is_absolute()
          and output.parts[-3:] == ("android", phase, f"{key}.png"), "wrong captured case")
-    end = next((i for i, _, _ in sections if i > start_index), len(lines))
-    end = next((i for i in range(start_index + 1, end) if PHASE.fullmatch(lines[i])), end)
-    chunk = lines[start_index + 1:end]
 
     def once(tag):
         matches = [(i, r) for i, line in enumerate(chunk) if (r := marker(line, tag))]
@@ -292,16 +322,17 @@ def verify_trace_frame(lines, phase, theme):
     nodes, anchors = replay.checkpoint(theme)
     presses = [int(m[1]) for line in chunk[saved_i + 1:selected_i] if (m := PRESS.fullmatch(line))]
     need(presses == [anchors["option"]], "selection is not a unique real Press on the measured option")
-    return {"case": key, "frame": str(output), **prove(nodes, anchors, before["regions"])}
+    geometry = prove(nodes, anchors, before["regions"],
+                     native_scroll=not replay.nodes[anchors["input"]].legacy_controls)
+    return {"case": key, "frame": str(output), **geometry}
 
 
 def require_original_frame(log, raw, theme):
     if not raw.is_file():
         raise ValueError("Missing original Android Combobox PNG for clip proof")
     try:
-        if not 0 < log.stat().st_size <= 8 * 1024 * 1024:
-            raise ValueError("Missing or excessive Android Combobox mount evidence")
-        evidence = verify_trace_frame(log.read_text(encoding="utf-8").splitlines(), raw.parent.name, theme)
+        with log.open(encoding="utf-8") as lines:
+            evidence = verify_trace_frame(lines, raw.parent.name, theme)
         if PurePosixPath(evidence["frame"]) != PurePosixPath(raw.resolve().as_posix()):
             raise ValueError("Native Combobox clip evidence names a different original PNG")
     except (ValueError, KeyError, IndexError, TypeError) as error:

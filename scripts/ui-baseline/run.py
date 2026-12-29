@@ -35,6 +35,7 @@ from card_clip_proof import require_card_original_frame
 from collapsible_clip_trace import require_original_frame_regions
 from combobox_clip_trace import require_original_frame as require_combobox_original_frame
 from ios_combobox_caret import SAMPLE_DELAYS_MS, sample_paths as ios_combobox_sample_paths, select_original_sample
+from windows_input_caret import SAMPLE_DELAYS_MS as WINDOWS_INPUT_DELAYS, empty_caret, select_focus_samples
 from report import write_report
 from trace_clip_proof import require_original_frame as require_trace_original_frame
 
@@ -581,6 +582,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const clockTime = {int(FIXED_TIME.timestamp() * 1000)};\n"
         f"export const settleMs = {3000 if platform == 'android' else 1200};\n"
         f"export const iosComboboxCaretDelays = {json.dumps(SAMPLE_DELAYS_MS)};\n"
+        f"export const windowsInputCaretDelays = {json.dumps(WINDOWS_INPUT_DELAYS)};\n"
         f"export const traceAndroidMountStates = {json.dumps(trace_android_mount_states)};\n"
         f"export const resizableProbe: {{ directory: string; id: string }} | null = {json.dumps(resizable_probe)};\n",
         encoding="utf-8",
@@ -771,14 +773,20 @@ def require_windows_input_focus(raw, theme, paths, before, focused, typed, bound
     if any(outline.crop(side).getextrema()[0] <= 8 for side in borders):
         raise ValueError("Missing continuous painted Windows Input focus outline")
 
+    # Older RichEdit hosts select a hidden final paragraph on Tab. Newer
+    # hosts put the caret directly at the beginning of the empty field.
     selection = ImageChops.difference(tabbed, focused).getbbox()
-    if (selection is None or not x + 8 <= selection[0] < selection[2] <= x + 18
-            or not y + 3 <= selection[1] < selection[3] <= bottom - 3):
-        raise ValueError("Windows Home did not remove an isolated Tab selection")
-    selected = tabbed.crop(selection)
-    blue = sum(b - r >= 32 and b - g >= 16 for r, g, b in selected.get_flattened_data())
-    if selected.width < 2 or selected.height < height // 2 or blue * 2 < selected.width * selected.height:
-        raise ValueError("Missing visible Windows Tab selection before Home")
+    selected_on_tab = selection is not None and selection[2] - selection[0] > 1
+    if selected_on_tab:
+        if (selection is None or not x + 8 <= selection[0] < selection[2] <= x + 18
+                or not y + 3 <= selection[1] < selection[3] <= bottom - 3):
+            raise ValueError("Windows Home did not remove an isolated Tab selection")
+        selected = tabbed.crop(selection)
+        blue = sum(b - r >= 32 and b - g >= 16 for r, g, b in selected.get_flattened_data())
+        if selected.width < 2 or selected.height < height // 2 or blue * 2 < selected.width * selected.height:
+            raise ValueError("Missing visible Windows Tab selection before Home")
+    else:
+        empty_caret(tabbed, focused, bounds, theme)
 
     # The typed digit is left of the isolated, theme-colored insertion line.
     background = before.getpixel((x + width // 2, y + height // 2))
@@ -796,7 +804,7 @@ def require_windows_input_focus(raw, theme, paths, before, focused, typed, bound
     if len(carets) != 1:
         raise ValueError("No isolated Windows insertion caret after native typing")
     return {"empty_focus_outline": True, "empty_insertion_caret_visible": False,
-            "tab_selection_removed": True, "typed_insertion_caret_x": carets[0]}
+            "tab_selection_removed": selected_on_tab, "typed_insertion_caret_x": carets[0]}
 
 
 def require_input_caret(raw, theme, paths, *, platform=None):
@@ -820,6 +828,8 @@ def require_input_caret(raw, theme, paths, *, platform=None):
         if confirmation.format != "PNG" or confirmation.size != (384, 480):
             raise ValueError("Expected a native Input typing confirmation PNG from the fixture client")
         confirmation.verify()
+    if platform == "windows":
+        originals = select_focus_samples(raw, held, neutral, (x, y, width, height), theme, paths)
     with Image.open(raw) as first, Image.open(held) as delayed, Image.open(neutral) as reference:
         if any(image.size != (384, 480) for image in (first, delayed, reference)):
             raise ValueError("Expected originals from the 384×480 Input client")
@@ -829,8 +839,9 @@ def require_input_caret(raw, theme, paths, *, platform=None):
             if any(image.format != "PNG" for image in (first, delayed, reference)):
                 raise ValueError("Expected Windows empty Input originals as PNGs")
             with Image.open(typed) as confirmation:
-                return require_windows_input_focus(raw, theme, paths, reference.convert("RGB"), first.convert("RGB"),
-                                                   confirmation.convert("RGB"), (x, y, width, height))
+                proof = require_windows_input_focus(raw, theme, paths, reference.convert("RGB"), first.convert("RGB"),
+                                                    confirmation.convert("RGB"), (x, y, width, height))
+                return {**proof, **originals}
         # Basic Input has 10pt horizontal padding. Exclude the focus ring and border.
         roi = (x + 6, y + 7, x + 17, y + height - 7)
         before = reference.crop(roi).convert("L")

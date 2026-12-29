@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, iosComboboxCaretDelays, resizableProbe, settleMs, traceAndroidMountStates, windowSize } from "./ui-baseline-cases";
+import { cases, clockTime, iosComboboxCaretDelays, resizableProbe, settleMs, traceAndroidMountStates, windowSize, windowsInputCaretDelays } from "./ui-baseline-cases";
 import { androidBackAtScrollEdge, androidDialogContainers, androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, iosDetailHasProvenRoundoff, measureAndroidResizable, measureAndroidSidebarSheet, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 import { measureIosResizableLabels, measureIosSidebarSheet } from "./ui-baseline-ios-responsive-visibility";
 
@@ -2315,15 +2315,20 @@ for (const [index, fixture] of cases.entries()) {
             assertVisible(focusedInput);
             expect(app.value(focusedInput)).toBe("");
           }
-          // The OS paints the caret on its own clock.
-          await new Promise((resolve) => setTimeout(resolve, 400));
-          expect(active()).toBe(true);
-          expect(app.value(focusedInput)).toBe("");
-          await app.screenshot(fixture.output);
-          await new Promise((resolve) => setTimeout(resolve, 1200));
-          expect(active()).toBe(true);
-          expect(app.value(focusedInput)).toBe("");
-          await app.screenshot(fixture.output.replace(/\.png$/, "-held.png"));
+          // Windows can still blink independently of the system caret setting.
+          // Keep both complete bursts for phase selection and drift checks.
+          for (const phase of ["focus", "held"]) {
+            await new Promise((resolve) => setTimeout(resolve, phase === "focus" ? 400 : 1200));
+            const windows = fixture.platform === "windows";
+            const delays = windows ? windowsInputCaretDelays : [0];
+            for (const [index, delay] of delays.entries()) {
+              if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+              expect(active()).toBe(true);
+              expect(app.value(focusedInput)).toBe("");
+              const suffix = windows ? `-${phase}-${index}` : phase === "focus" ? "" : "-held";
+              await app.screenshot(fixture.output.replace(/\.png$/, `${suffix}.png`));
+            }
+          }
           await app.keyboard.press("7");
         } else {
           await app.screenshot(fixture.output);

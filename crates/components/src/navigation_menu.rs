@@ -506,6 +506,22 @@ fn trigger_surface(
         ))
 }
 
+const PANEL_MARGIN: f32 = 8.0;
+
+fn panel_geometry(width: f32, window_width: f32, direction: Direction) -> (Points, Align) {
+    let available = (window_width - 2.0 * PANEL_MARGIN).max(1.0);
+    // Native popup windows can extend past the client area. A full-width
+    // panel should straddle the rail instead of starting at its leading edge.
+    let align = if width >= available {
+        Align::Center
+    } else if direction == Direction::Rtl {
+        Align::End
+    } else {
+        Align::Start
+    };
+    (px(width.min(available)), align)
+}
+
 fn viewport(
     panel: Panel,
     rail: ElementRef,
@@ -590,14 +606,10 @@ fn viewport(
         .direction(LayoutDirection::from(direction))
         .anchor(&rail)
         .placement(Placement::Bottom)
-        .align(if direction == Direction::Rtl {
-            Align::End
-        } else {
-            Align::Start
-        })
+        .align(move || panel_geometry(width, window().width.0, direction).1)
         .offset(px(4.0))
-        .margin(px(8.0))
-        .w(move || px(width.min((window().width.0 - 16.0).max(1.0))))
+        .margin(px(PANEL_MARGIN))
+        .w(move || panel_geometry(width, window().width.0, direction).0)
         .rounded(px(16.0))
         .border(px(1.0))
         .border_color(|| theme().border)
@@ -651,6 +663,26 @@ mod tests {
     use nsh_testing::Headless;
 
     use super::*;
+
+    #[test]
+    fn full_width_panels_center_on_the_rail_but_smaller_panels_keep_their_edge() {
+        for direction in [Direction::Ltr, Direction::Rtl] {
+            let (width, align) = panel_geometry(384.0, 384.0, direction);
+            assert_eq!((width, align), (px(368.0), Align::Center));
+            assert_eq!(
+                panel_geometry(384.0, 400.0, direction),
+                (px(384.0), Align::Center)
+            );
+        }
+        assert_eq!(
+            panel_geometry(180.0, 384.0, Direction::Ltr),
+            (px(180.0), Align::Start)
+        );
+        assert_eq!(
+            panel_geometry(384.0, 800.0, Direction::Rtl),
+            (px(384.0), Align::End)
+        );
+    }
 
     #[test]
     fn menu_descriptions_can_still_be_shared() {
