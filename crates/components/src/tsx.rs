@@ -352,6 +352,11 @@ pub fn Calendar(props: CalendarProps, cx: Scope<CalendarEvent>) -> impl IntoElem
 
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct SliderProps {
+    /// Override the ambient direction of horizontal tracks and arrow keys.
+    pub rtl: Prop<Option<bool>>,
+    /// Accessible names in thumb order. Defaults to numbered values.
+    #[prop(default)]
+    pub labels: Prop<Vec<SharedString>>,
     pub values: Prop<Vec<f64>>,
     pub step: Prop<Option<f64>>,
     #[prop(default)]
@@ -371,7 +376,9 @@ fn render_slider<const N: usize>(
     props: SliderProps,
     cx: Scope<SliderEvent>,
 ) -> AnyElement {
+    use crate::direction::{Direction, use_direction};
     use crate::slider::{Slider, SliderOrientation};
+    let ambient = use_direction();
     let values = signal(initial);
     effect(move || {
         if let Ok(next) = <[f64; N]>::try_from(props.values.get()) {
@@ -380,7 +387,16 @@ fn render_slider<const N: usize>(
             }
         }
     });
-    Slider::new(initial)
+    let mut slider = Slider::new(initial);
+    if let Ok(labels) = <[SharedString; N]>::try_from(props.labels.get()) {
+        slider = slider.labels(labels);
+    }
+    slider
+        .direction(move || match props.rtl.get() {
+            Some(true) => Direction::Rtl,
+            Some(false) => Direction::Ltr,
+            None => ambient.get(),
+        })
         .value(values)
         .step(props.step.get().unwrap_or(1.))
         .orientation(if props.vertical.get() {

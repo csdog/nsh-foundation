@@ -5,9 +5,14 @@ export function Example() {
   const selection = signal("");
   return (
     <View class="gap-3 w-full max-w-96">
-      <View class="border border-destructive">
+      <View
+        class="border border-destructive"
+        role="group"
+        accessibilityState={{ invalid: true }}
+        accessibilityDescription="Please choose a fruit."
+      >
         <Combobox
-          accessibilityState={{ invalid: true }}
+          accessibilityLabel="Fruit (required, invalid selection)"
           items={[
             { value: "apple", title: "Apple" },
             { value: "pear", title: "Pear" },

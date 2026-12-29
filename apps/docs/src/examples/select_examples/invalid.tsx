@@ -12,9 +12,12 @@ export function Example() {
     <View class="gap-3 w-full max-w-96">
       <View class="border border-destructive">
         <Select
-          accessibilityState={{ invalid: true }}
+          accessibilityLabel="Fruit (required, invalid selection)"
           trigger={
-            <View class="border border-border px-3 py-2 rounded-md">
+            <View
+              accessibilityState={{ invalid: true }}
+              class="border border-destructive px-3 py-2 rounded-md"
+            >
               <Text>
                 {items.find((item) => item.value === selection())?.title ??
                   "Select a fruit"}

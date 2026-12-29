@@ -15,6 +15,7 @@ export function Example() {
         {choices.map((label) => (
           <Radio
             class="group flex-row items-center gap-2 py-2"
+            accessibilityLabel={label + ", invalid"}
             accessibilityState={{ invalid: true }}
             checked={choice() === label}
             onChange={() => choice.set(label)}
