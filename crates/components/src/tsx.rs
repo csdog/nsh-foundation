@@ -168,13 +168,7 @@ fn render_code_block(props: CodeBlockProps) -> impl IntoElement {
         .wrap(props.wrap)
         .limit(move || props.limit.get().map(|n| n as usize));
     if let Some(language) = props.language.get() {
-        body = body.language(match language.as_str() {
-            "rust" => "rust",
-            "typescript" => "typescript",
-            "json" => "json",
-            "bash" => "bash",
-            _ => "text",
-        });
+        body = body.language(language);
     }
     body = body.highlighted(
         &props
@@ -661,23 +655,35 @@ pub fn Sidebar(props: SidebarProps, cx: Scope<SidebarEvent>) -> impl IntoElement
         sidebar_content, sidebar_inset,
     };
     use nsh_core::element::LayoutDirection;
+    let initial = props.open.get();
     SidebarProvider::new(move |state: SidebarState| {
-        let visible = move || {
-            if state.is_mobile() {
+        // Initialize before building the sheet so a controlled value never
+        // produces a frame (or event) with the provider's default state.
+        if state.is_mobile() {
+            state.open_mobile.set(initial.unwrap_or(false));
+        }
+        let previous = stored(None::<(bool, bool)>);
+        effect(move || {
+            let mobile = state.is_mobile();
+            let active = if mobile {
                 state.open_mobile
             } else {
                 state.open
+            };
+            let actual = active.get();
+            let requested = props.open.get();
+            // Only internal actions request a parent update. Initial state,
+            // breakpoint changes and prop writes must not echo back to JS.
+            let desired = requested.unwrap_or(actual);
+            let last = previous.replace(Some((mobile, desired)));
+            if last.is_some_and(|(was_mobile, was_open)| was_mobile == mobile && was_open != actual)
+            {
+                cx.emit(SidebarEvent::OpenChange(actual));
             }
-        };
-        effect(move || {
-            let active = visible();
-            if let Some(open) = props.open.get() {
-                if active.get_untracked() != open {
-                    state.toggle();
-                }
+            if actual != desired {
+                active.set(desired);
             }
         });
-        effect(move || cx.emit(SidebarEvent::OpenChange(visible().get())));
         let main = sidebar_inset()
             .child(SidebarTrigger::new(state))
             .child(props.children);
@@ -731,6 +737,7 @@ pub fn Sidebar(props: SidebarProps, cx: Scope<SidebarEvent>) -> impl IntoElement
             .overflow_hidden()
             .child(sidebar.layout(main))
     })
+    .default_open(initial.unwrap_or(true))
     .shortcut(props.shortcut.get())
 }
 

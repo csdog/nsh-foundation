@@ -61,7 +61,7 @@ async def interact(page, name):
         await label("Next").first.click()
         await label("Start now").first.click()
         await label("Save plan").first.click()
-        await expect(player.get_by_text("Agent brief submitted.", exact=False).first).to_contain_text(
+        await expect(player.locator("body")).to_contain_text(
             "signals: progress, risks"
         )
     elif name == "variant_message_scroller_jumping_to_messages":

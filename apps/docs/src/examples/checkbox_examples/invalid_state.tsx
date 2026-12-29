@@ -20,8 +20,9 @@ export function Example() {
           checked={checked()}
           onChange={({ checked: value }) => checked.set(value)}
           invalid
-        />
-        <Text class="text-sm font-medium">Accept terms and conditions</Text>
+        >
+          <Text class="text-sm font-medium">Accept terms and conditions</Text>
+        </Checkbox>
       </View>
       <Text class="text-sm text-destructive">Please choose an option.</Text>
     </View>

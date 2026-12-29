@@ -34,8 +34,9 @@ export function Example() {
             selected().length > 0 && selected().length < options.length
           }
           onChange={({ checked: value }) => selected.set(value ? options : [])}
-        />
-        <Text class="text-sm font-medium">Select all</Text>
+        >
+          <Text class="text-sm font-medium">Select all</Text>
+        </Checkbox>
       </View>
       {options.map((name) => (
         <Checkbox

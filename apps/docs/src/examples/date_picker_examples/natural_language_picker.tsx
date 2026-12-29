@@ -6,6 +6,10 @@ export function Example() {
   const query = signal("");
   function parse(text: string) {
     query.set(text);
+    if (!text.trim()) {
+      date.set("");
+      return;
+    }
     const match = /^(today|tomorrow|in (\d+) days?)$/i.exec(text.trim());
     if (!match) return;
     const day = new Date();

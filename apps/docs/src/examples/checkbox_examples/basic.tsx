@@ -19,8 +19,9 @@ export function Example() {
           accessibilityLabel="Enable notifications"
           checked={checked()}
           onChange={({ checked: value }) => checked.set(value)}
-        />
-        <Text class="text-sm font-medium">Enable notifications</Text>
+        >
+          <Text class="text-sm font-medium">Enable notifications</Text>
+        </Checkbox>
       </View>
     </View>
   );

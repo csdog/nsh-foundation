@@ -19,8 +19,9 @@ export function Example() {
           accessibilityLabel="Accept terms and conditions"
           checked={checked()}
           onChange={({ checked: value }) => checked.set(value)}
-        />
-        <Text class="text-sm font-medium">Accept terms and conditions</Text>
+        >
+          <Text class="text-sm font-medium">Accept terms and conditions</Text>
+        </Checkbox>
       </View>
       <Text class="text-sm text-muted-foreground">
         You can change this later.
