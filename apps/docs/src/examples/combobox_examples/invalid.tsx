@@ -7,6 +7,7 @@ export function Example() {
     <View class="gap-3 w-full max-w-96">
       <View class="border border-destructive">
         <Combobox
+          accessibilityState={{ invalid: true }}
           items={[
             { value: "apple", title: "Apple" },
             { value: "pear", title: "Pear" },

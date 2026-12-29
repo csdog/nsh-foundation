@@ -2,48 +2,30 @@ import { View, Text, signal } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 
 export function Example() {
-  const choice = signal("Comfortable");
+  const choices = ["Email only", "SMS only", "Both Email & SMS"];
+  const choice = signal(choices[0]);
   return (
     <View class="gap-3 w-full max-w-96">
-      <RadioGroup>
-        <Radio
-          class="group flex-row items-center gap-2 disabled:opacity-50"
-          checked={choice() === "Default"}
-          onChange={() => choice.set("Default")}
-        >
-          <View class="size-4 rounded-full border border-input items-center justify-center">
-            <View class="size-2 rounded-full group-checked:bg-primary" />
-          </View>
-          <View class="py-2">
-            <Text>Default</Text>
-          </View>
-        </Radio>
-        <Radio
-          class="group flex-row items-center gap-2 disabled:opacity-50"
-          checked={choice() === "Comfortable"}
-          onChange={() => choice.set("Comfortable")}
-        >
-          <View class="size-4 rounded-full border border-input items-center justify-center">
-            <View class="size-2 rounded-full group-checked:bg-primary" />
-          </View>
-          <View class="py-2">
-            <Text>Comfortable</Text>
-          </View>
-        </Radio>
-        <Radio
-          class="group flex-row items-center gap-2 disabled:opacity-50"
-          checked={choice() === "Compact"}
-          onChange={() => choice.set("Compact")}
-        >
-          <View class="size-4 rounded-full border border-input items-center justify-center">
-            <View class="size-2 rounded-full group-checked:bg-primary" />
-          </View>
-          <View class="py-2">
-            <Text>Compact</Text>
-          </View>
-        </Radio>
+      <Text class="font-medium">Notification Preferences</Text>
+      <Text>Choose how you want to receive notifications.</Text>
+      <RadioGroup
+        accessibilityLabel="Notification Preferences"
+        accessibilityState={{ invalid: true }}
+      >
+        {choices.map((label) => (
+          <Radio
+            class="group flex-row items-center gap-2 py-2"
+            accessibilityState={{ invalid: true }}
+            checked={choice() === label}
+            onChange={() => choice.set(label)}
+          >
+            <View class="size-4 rounded-full border border-destructive items-center justify-center">
+              <View class="size-2 rounded-full group-checked:bg-primary" />
+            </View>
+            <Text>{label}</Text>
+          </Radio>
+        ))}
       </RadioGroup>
-      <Text class="text-sm text-destructive">Please choose an option.</Text>
     </View>
   );
 }

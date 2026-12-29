@@ -12,6 +12,7 @@ export function Example() {
     <View class="gap-3 w-full max-w-96">
       <View class="border border-destructive">
         <Select
+          accessibilityState={{ invalid: true }}
           trigger={
             <View class="border border-border px-3 py-2 rounded-md">
               <Text>

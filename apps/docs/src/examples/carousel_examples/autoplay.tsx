@@ -55,6 +55,7 @@ export function Example() {
           </View>
         </Carousel>
       </View>
+      <Text class="text-sm text-muted-foreground">{`Slide ${index() + 1} of 5`}</Text>
       <Button disabled={reduceMotion()} onPress={() => paused.set(!paused())}>
         <Text>
           {reduceMotion() ? "Reduced motion" : paused() ? "Play" : "Pause"}

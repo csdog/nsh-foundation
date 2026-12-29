@@ -7,6 +7,7 @@ export function Example() {
     <View class="gap-3 w-full max-w-96">
       <View class="border border-destructive rounded-lg">
         <Input
+          accessibilityState={{ invalid: true }}
           accessibilityLabel="Email"
           placeholder="Email address"
           class="border border-border p-2 rounded-md flex-1"
