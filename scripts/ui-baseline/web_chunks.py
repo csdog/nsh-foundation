@@ -199,6 +199,9 @@ async def measure_features(browser, origin):
     home = page.get_by_test_id(ROUTES["home"][1])
     await expect(home).to_be_visible(timeout=30000)
     await page.evaluate("document.fonts.ready")
+    # The visible snippet can request its syntax data after fonts are ready.
+    # Let cold requests settle before attributing new bytes to search.
+    await page.wait_for_load_state("networkidle")
     await report("Home")
     await page.keyboard.press("Control+k")
     field = page.get_by_role("textbox", name="Search components")

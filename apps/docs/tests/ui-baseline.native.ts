@@ -2707,8 +2707,18 @@ for (const [index, fixture] of cases.entries()) {
       if (fixture.page === "create") {
         await app.press("role:button[New]");
       } else if (fixture.page === "blocks") {
-        if (fixture.mobile) await app.press("id:docs-menu-trigger");
+        const docsMenu = "id:docs-header >> role:button[Menu]";
+        if (app.shows(docsMenu)) await app.press(docsMenu);
         await app.press("role:button[Blocks]");
+        // The Blocks baseline captures /blocks/relay, one step past the gallery.
+        const gallery = "id:blocks-gallery";
+        await app.waitFor(gallery);
+        const menu = `${gallery} >> role:button[Menu]`;
+        const compact = app.shows(menu);
+        if (compact) await app.press(menu);
+        const relay = `${gallery} >> role:button[${compact ? "Relay chat demo" : "Relay"}]`;
+        await app.waitFor(relay);
+        await app.press(relay);
       } else if (fixture.page === "installation") {
         if (fixture.mobile) await app.press("id:docs-menu-trigger");
         await app.press("role:button[Installation]");

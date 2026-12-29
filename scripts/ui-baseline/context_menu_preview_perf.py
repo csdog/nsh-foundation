@@ -100,12 +100,14 @@ async def run(args):
         with ExitStack() as stack:
             sites = {"before": args.before, "after": args.after}
             origins = {k: stack.enter_context(serve(p.resolve())) for k, p in sites.items()}
-            for width, height in [(1280, 900), (390, 844)]:
+            viewports = [(1280, 900)] if args.desktop_only else [(1280, 900), (390, 844)]
+            for width, height in viewports:
                 size = f"{width}x{height}"
-                sessions = {k: await prepare(browser, url, width, height) for k, url in origins.items()}
+                sessions, first_cycle = {}, {}
+                for key, url in origins.items():
+                    sessions[key] = await prepare(browser, url, width, height)
+                    first_cycle[key] = await cycle(*sessions[key])
                 samples = {k: [] for k in sessions}
-                for session in sessions.values():
-                    await cycle(*session)
                 for trial in range(args.trials):
                     for key in reversed(sessions) if trial % 2 else sessions:
                         samples[key].append(await cycle(*sessions[key]))
@@ -113,7 +115,9 @@ async def run(args):
                 for key, (page, _, _) in sessions.items():
                     await page.close()
                     summary[key] = {phase: summarize(samples[key], phase) for phase in ("open", "close")}
-                report["viewports"][size] = {"summary": summary, "samples": samples}
+                report["viewports"][size] = {
+                    "summary": summary, "samples": samples, "first_cycle": first_cycle,
+                }
                 print(size, summary, flush=True)
                 args.out.write_text(json.dumps(report, indent=2))
         await browser.close()
@@ -126,6 +130,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--chromium")
     parser.add_argument("--trials", type=int, default=6)
+    parser.add_argument("--desktop-only", action="store_true", help="Repeat only the desktop sample")
     options = parser.parse_args()
     if options.trials < 1:
         parser.error("--trials must be positive")
