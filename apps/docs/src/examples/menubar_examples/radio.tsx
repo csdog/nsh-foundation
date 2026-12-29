@@ -1,15 +1,35 @@
-import { View, Text, signal } from "nsh";
+import { View, Text, signal, effect, keymap } from "nsh";
 import { Button } from "nsh-foundation/native";
-import { Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { Toolbar, Menu, MenuItem, MenuSeparator } from "nsh/base";
 
 export function Example() {
   const status = signal("");
   const person = signal("Pedro Duarte");
+  const titles = ["File", "Edit", "View"];
+  const active = signal(-1);
+  effect(() => {
+    const index = active();
+    if (index < 0) return;
+    const move = (delta: number) =>
+      active.set((index + delta + titles.length) % titles.length);
+    return keymap.bind(
+      { left: () => move(-1), right: () => move(1) },
+      { when: "notEditing" },
+    );
+  });
   return (
     <View class="gap-3 w-full max-w-96">
-      <View class="flex-row items-center gap-2">
-        {["File", "Edit", "View"].map((title) => (
+      <Toolbar
+        accessibilityLabel="Application menu"
+        class="flex-row items-center gap-2"
+      >
+        {titles.map((title, index) => (
           <Menu
+            open={active() === index}
+            onOpenChange={({ open }) => {
+              if (open) active.set(index);
+              else if (active() === index) active.set(-1);
+            }}
             trigger={
               <Button variant="ghost">
                 <Text>{title}</Text>
@@ -30,7 +50,7 @@ export function Example() {
             ))}
           </Menu>
         ))}
-      </View>
+      </Toolbar>
       <Text class="text-sm text-muted-foreground">{status()}</Text>
     </View>
   );
