@@ -16,9 +16,9 @@ export function Example() {
         index={index()}
         onChange={({ index: next }) => index.set(next)}
       >
-        <CarouselContent>
+        <CarouselContent class="w-full h-40">
           {[1, 2, 3, 4, 5].map((n) => (
-            <CarouselItem class="w-1/2">
+            <CarouselItem class="w-1/2 shrink-0">
               <View class="h-36 rounded-xl border border-border justify-center items-center">
                 <Text class="text-2xl">{n}</Text>
               </View>

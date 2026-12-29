@@ -17,8 +17,9 @@ export function Example() {
   effect(() => {
     if (reduceMotion() || paused() || hovering() || focused() || dragging())
       return;
-    const timer = setInterval(() => index.set((index() + 1) % 5), 2500);
-    return () => clearInterval(timer);
+    const next = (index() + 1) % 5;
+    const timer = setTimeout(() => index.set(next), 2500);
+    return () => clearTimeout(timer);
   });
   return (
     <View class="gap-3 w-full max-w-96">
@@ -35,9 +36,9 @@ export function Example() {
           index={index()}
           onChange={({ index: next }) => index.set(next)}
         >
-          <CarouselContent>
+          <CarouselContent class="w-full h-40">
             {[1, 2, 3, 4, 5].map((n) => (
-              <CarouselItem class="p-1">
+              <CarouselItem class="w-full shrink-0 p-1">
                 <View class="h-36 rounded-xl border border-border justify-center items-center">
                   <Text class="text-2xl">{n}</Text>
                 </View>
