@@ -1,9 +1,12 @@
 """Exercise the Android Combobox proof with the 0.10 and 0.11.1 popup geometry."""
 
+from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+
+from PIL import Image
 
 import combobox_clip_trace as trace
 from combobox_clip_geometry import f32
@@ -76,6 +79,34 @@ def fixture(output=f"/build/android/actual/{CASE}.png", *, controls="[23]", clip
 
 
 class AndroidComboboxClip(unittest.TestCase):
+    def test_only_the_original_caret_off_frame_is_retained(self):
+        with TemporaryDirectory() as directory:
+            raw = Path(directory) / f"{CASE}.png"
+            field = region(143, 1163, 721, 74)
+            off = Image.new("RGB", (1080, 2400), "#f2f2f2")
+            on = off.copy()
+            on.paste((0, 133, 119), (188, 1178, 193, 1221))
+            files = [raw.with_name(f"{raw.stem}-caret-{i}.png") for i in range(5)]
+
+            def select():
+                hashes = [sha256(file.read_bytes()).hexdigest() for file in files]
+                return trace.select_caret_sample(raw, hashes, field)
+
+            for image, file in zip((on, off, on, off, off), files):
+                image.save(file)
+            self.assertEqual(select()["original_sample"], files[1].name)
+            self.assertEqual(raw.read_bytes(), files[1].read_bytes())
+            with self.assertRaisesRegex(ValueError, "unbound"):
+                trace.select_caret_sample(raw, ["0" * 64] * 5, field)
+            for file in files:
+                on.save(file)
+            with self.assertRaisesRegex(ValueError, "no Android Combobox caret-off"):
+                select()
+            off.putpixel((1000, 1300), (240, 240, 240))
+            off.save(files[-1])
+            with self.assertRaisesRegex(ValueError, "outside the Android insertion caret"):
+                select()
+
     def test_full_suite_can_exceed_the_per_case_limit(self):
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve() / "android"

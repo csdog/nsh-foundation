@@ -54,3 +54,10 @@ class StaticDiff(unittest.TestCase):
         after = before.copy()
         after.putpixel((1, 1), (0, 1, 0))
         self.assertEqual(self.compare(before, after, exact=True), "1.00% changed pixels")
+
+    def test_single_changed_pixel_is_not_reported_as_zero(self):
+        before = Image.new("RGB", (384, 480))
+        after = before.copy()
+        after.putpixel((62, 78), (15, 15, 15))
+        self.assertIsNone(self.compare(before, after))
+        self.assertEqual(self.compare(before, after, exact=True), "<0.01% changed pixels (1 / 184,320)")

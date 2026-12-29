@@ -305,6 +305,13 @@ keeps all originals and records the selected filenames in `focus_evidence`.
 A separate native digit entry verifies the painted insertion caret in the
 populated state. Review still compares independent captures on both platforms.
 
+For Android `combobox-filtered`, keep five full emulator PNGs after filtering
+to Nuxt.js. Each sample must match the digest recorded between the measured
+mount and the tap. Retain the earliest original with the insertion caret
+off. Any change outside the solid 5 × 43 px Android caret, or any movement
+of the caret itself, fails the burst. Compare the two selected originals
+pixel for pixel in review. The baseline never participates in frame selection.
+
 ## Review and update
 
 Use `--case` more than once to target a subset, or use a glob such as

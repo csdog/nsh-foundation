@@ -1,11 +1,15 @@
 """Verify original Android Combobox frames against the native mount evidence."""
 
+from hashlib import sha256
+from io import BytesIO
 import json
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from combobox_clip_geometry import MountNode, f32, need, prove
+from PIL import Image, ImageChops
+
+from combobox_clip_geometry import ANDROID_DENSITY, MountNode, f32, need, prove
 
 
 PHASE = re.compile(r"\[(actual|repeat) native test\]")
@@ -292,6 +296,7 @@ def verify_trace_frame(lines, phase, theme):
     before_i, before = once(BEFORE)
     saved_i, saved = once(SAVED)
     selected_i, selected = once(SELECTED)
+    samples = saved.pop("samples", None)
     expected = {**start, "phase": phase, "theme": theme, "original": str(output)}
     need(set(before) == {*expected, "regions"} and all(before[k] == v for k, v in expected.items())
          and saved == expected and selected == {**expected, "value": "Nuxt.js", "expanded": False}
@@ -324,11 +329,49 @@ def verify_trace_frame(lines, phase, theme):
     need(presses == [anchors["option"]], "selection is not a unique real Press on the measured option")
     geometry = prove(nodes, anchors, before["regions"],
                      native_scroll=not replay.nodes[anchors["input"]].legacy_controls)
-    return {"case": key, "frame": str(output), **geometry}
+    return {"case": key, "frame": str(output), "samples": samples, "input": before["regions"]["input"], **geometry}
 
 
-def require_original_frame(log, raw, theme):
-    if not raw.is_file():
+def select_caret_sample(raw, samples, field):
+    """Keep the first original without the Android editor caret. No baseline lookup."""
+    need(isinstance(samples, list) and len(samples) == 5, "missing Android Combobox burst")
+    # The stock API 35 emulator paints a solid 5 × 43 px teal insertion
+    # bar just after 'Nu'. The app and all other pixels must stay fixed.
+    x, y = (round(field[key] * ANDROID_DENSITY) for key in ("x", "y"))
+    center = y + round(field["height"] * ANDROID_DENSITY / 2)
+    ink = (0, 133, 119)
+    off = on = selected = None
+    for i, digest in enumerate(samples):
+        file = raw.with_name(f"{raw.stem}-caret-{i}.png")
+        data = file.read_bytes()
+        need(sha256(data).hexdigest() == digest, "unbound Android Combobox sample")
+        with Image.open(BytesIO(data)) as image:
+            need(image.format == "PNG" and image.size == (1080, 2400), "invalid Android Combobox sample")
+            frame = image.convert("RGBA")
+        field_start = frame.crop((x, center - 28, x + 80, center + 28))
+        if (*ink, 255) in field_start.get_flattened_data():
+            need(on is None or on == frame, "unstable Android Combobox caret-on frame")
+            on = frame
+        elif off is None:
+            off, selected = frame, (file, data)
+        else:
+            need(off == frame, "unstable Android Combobox caret-off frame")
+    need(off is not None, "no Android Combobox caret-off sample")
+    if on is not None:
+        box = ImageChops.difference(on, off).getbbox(alpha_only=False)
+        left, top, right, bottom = box
+        need(x + 32 <= left <= x + 64 and abs((top + bottom) / 2 - center) <= 2
+             and right - left == 5 and bottom - top == 43
+             and on.crop(box).getcolors(1) == [(215, (*ink, 255))]
+             and off.crop(box).getcolors(1) == [(215, off.getpixel((right, top)))],
+             "unexpected change outside the Android insertion caret")
+    file, data = selected
+    raw.write_bytes(data)
+    return {"original_sample": file.name, "sha256": sha256(data).hexdigest()}
+
+
+def require_original_frame(log, raw, theme, *, burst=False):
+    if not burst and not raw.is_file():
         raise ValueError("Missing original Android Combobox PNG for clip proof")
     try:
         with log.open(encoding="utf-8") as lines:
@@ -337,4 +380,6 @@ def require_original_frame(log, raw, theme):
             raise ValueError("Native Combobox clip evidence names a different original PNG")
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise ValueError(f"Invalid Android Combobox clip evidence for {raw.name}: {error}") from error
+    if burst:
+        evidence["capture"] = select_caret_sample(raw, evidence["samples"], evidence["input"])
     return evidence

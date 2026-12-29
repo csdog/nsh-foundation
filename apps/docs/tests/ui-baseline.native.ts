@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { cases, clockTime, iosComboboxCaretDelays, resizableProbe, settleMs, traceAndroidMountStates, windowSize, windowsInputCaretDelays } from "./ui-baseline-cases";
+import { androidTraceMode, cases, clockTime, iosComboboxCaretDelays, resizableProbe, settleMs, traceAndroidMountStates, windowSize, windowsInputCaretDelays } from "./ui-baseline-cases";
 import { androidBackAtScrollEdge, androidDialogContainers, androidDetailIsInsideClips, hasF32IntersectionRounding, intersectionEpsilon, iosDetailHasProvenRoundoff, measureAndroidResizable, measureAndroidSidebarSheet, requiresAndroidDetailClipProof } from "./ui-baseline-detail-visibility";
 import { measureIosResizableLabels, measureIosSidebarSheet } from "./ui-baseline-ios-responsive-visibility";
 
@@ -320,9 +320,9 @@ for (const [index, fixture] of cases.entries()) {
     if (cardFrame) console.log(`Android Card trace start ${JSON.stringify(cardFrame)}`);
     const traceFrame = fixture.platform === "android" && fixture.state === "trace-disclosure-open"
       && traceAndroidMountStates.includes(fixture.state) ? {
-        case: fixture.name, output: fixture.output, theme: fixture.theme, phase: "actual",
+        case: fixture.name, output: fixture.output, theme: fixture.theme, phase: fixture.output.split("/").at(-2),
       } : undefined;
-    if (traceFrame) console.log(`Android Trace verify start ${JSON.stringify(traceFrame)}`);
+    if (traceFrame) console.log(`Android Trace ${androidTraceMode} start ${JSON.stringify(traceFrame)}`);
     const app = await open(entry, {
       ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails || windowsDropdown)
         && !fixture.mobile && !isolatedSheetMotion ? desktopCanvas : windowSize),
@@ -705,12 +705,12 @@ for (const [index, fixture] of cases.entries()) {
           trigger: app.accessibility(trigger),
         });
         const before = frameReceipt();
-        console.log(`Android Trace verify before frame ${JSON.stringify(before)}`);
+        console.log(`Android Trace ${androidTraceMode} before frame ${JSON.stringify(before)}`);
         const bytes = await app.screenshot(traceFrame.output);
         const saved = frameReceipt();
         expect(JSON.stringify(saved)).toBe(JSON.stringify(before));
         const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
-        console.log(`Android Trace verify saved frame ${JSON.stringify({ ...saved, sha256 })}`);
+        console.log(`Android Trace ${androidTraceMode} saved frame ${JSON.stringify({ ...saved, sha256 })}`);
       } else {
         await app.screenshot(fixture.output);
       }
@@ -1980,8 +1980,17 @@ for (const [index, fixture] of cases.entries()) {
           }));
           // The report independently verifies every clipping ancestor of the original frame.
           console.log(`Android Combobox trace before frame ${JSON.stringify({ ...frame, regions })}`);
-          await app.screenshot(fixture.output);
-          console.log(`Android Combobox trace saved frame ${JSON.stringify(frame)}`);
+          // The Android editor blinks on its own clock. Retain complete raw
+          // frames and bind each to this unchanged mount and the subsequent tap.
+          const samples: string[] = [];
+          for (const delay of [0, 113, 149, 173, 211]) {
+            if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+            assertFiltered();
+            const file = fixture.output.replace(/\.png$/, `-caret-${samples.length}.png`);
+            const bytes = await app.screenshot(file);
+            samples.push(crypto.createHash("sha256").update(bytes).digest("hex"));
+          }
+          console.log(`Android Combobox trace saved frame ${JSON.stringify({ ...frame, samples })}`);
           assertFiltered();
           await app.press(result);
           await app.waitFor(list, { state: "gone" });

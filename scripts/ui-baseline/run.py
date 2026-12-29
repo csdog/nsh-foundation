@@ -549,7 +549,7 @@ def steady_windows_caret():
 
 
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
-                   window_size=None, command_runner=None, trace_android_combobox=False, verify_android_trace=False,
+                   window_size=None, command_runner=None, trace_android_combobox=False, android_trace_mode=None,
                    resizable_probe=None):
     folder = ROOT / ".nsh"
     folder.mkdir(exist_ok=True)
@@ -574,7 +574,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             trace_android_mount_states.append("card-small")
         if trace_android_combobox and "combobox-filtered" in selected_fixture_states:
             trace_android_mount_states.append("combobox-filtered")
-        if verify_android_trace and ANDROID_TRACE_OPEN in selected_fixture_states:
+        if android_trace_mode in ("verify", "review") and ANDROID_TRACE_OPEN in selected_fixture_states:
             trace_android_mount_states.append(ANDROID_TRACE_OPEN)
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
@@ -588,6 +588,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         f"export const iosComboboxCaretDelays = {json.dumps(SAMPLE_DELAYS_MS)};\n"
         f"export const windowsInputCaretDelays = {json.dumps(WINDOWS_INPUT_DELAYS)};\n"
         f"export const traceAndroidMountStates = {json.dumps(trace_android_mount_states)};\n"
+        f"export const androidTraceMode = {json.dumps(android_trace_mode)};\n"
         f"export const resizableProbe: {{ directory: string; id: string }} | null = {json.dumps(resizable_probe)};\n",
         encoding="utf-8",
     )
@@ -664,7 +665,10 @@ def compare(reference, actual, destination, *, exact=False):
     strip.save(destination)
     if before.size != after.size:
         return f"size {after.size} differs from {before.size}"
-    return f"{pixels / (w * h):.2%} changed pixels"
+    ratio = pixels / (w * h)
+    if exact and ratio < 0.0001:
+        return f"<0.01% changed pixels ({pixels:,} / {w * h:,})"
+    return f"{ratio:.2%} changed pixels"
 
 
 def git(repo, *args):
@@ -1136,6 +1140,7 @@ def require_android_trace_junit(receipt, captures):
     if (suite.tag != "testsuite" or suite.get("name") != suite_name or len(suite) != len(names)
             or {test.get("name") for test in suite} != names
             or any(test.tag != "testcase" or test.get("classname") != suite_name or len(test)
+                   or test.get("status", "passed") != "passed"
                    or (test.text or "").strip() for test in suite)
             or any(summary.get(field) != expected for summary in (root, suite)
                    for field, expected in (("tests", str(len(names))), ("errors", "0"),
@@ -1158,13 +1163,14 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
             if (output / upstream).is_file():
                 paths.update(shadcn=output / upstream, source=output / source)
         try:
-            if platform == "android" and mode == "verify" and case.state == ANDROID_TRACE_OPEN:
+            if platform == "android" and mode in ("verify", "review") and case.state == ANDROID_TRACE_OPEN:
                 if trace_verification_error is not None:
                     raise ValueError(trace_verification_error)
                 if not expected.is_file():
                     raise ValueError("Missing an approved Android Trace baseline")
                 log = (output / "capture.log").read_text(encoding="utf-8").splitlines()
-                require_trace_original_frame(log, actual, theme)
+                for frame in (actual, repeat) if mode == "review" else (actual,):
+                    require_trace_original_frame(log, frame, theme, mode=mode)
             if platform != "web" and (case.state in standalone or case.state == "select-invalid"):
                 required_phases = ("actual", "repeat") if mode in ("review", "record") else ("actual",)
                 for phase in required_phases:
@@ -1174,6 +1180,10 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
             if platform == "ios" and case.state == "combobox-filtered":
                 for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
                     caret_samples[frame.parent.name] = select_original_sample(output / "capture.log", frame)
+            if trace_android_combobox and case.state == "combobox-filtered":
+                for frame in (actual, repeat) if mode == "review" else (actual,):
+                    proof = require_combobox_original_frame(output / "capture.log", frame, theme, burst=True)
+                    caret_samples[frame.parent.name] = proof["capture"]
             for kind in ("actual", "expected", "repeat", "shadcn"):
                 path = paths.get(kind)
                 if path and path.is_file():
@@ -1192,9 +1202,6 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
             if platform == "android" and case.state == "card-small":
                 for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
                     require_card_original_frame(output / "capture.log", frame, theme)
-            if trace_android_combobox and case.state == "combobox-filtered":
-                for frame in (actual, repeat) if mode == "review" else (actual,):
-                    require_combobox_original_frame(output / "capture.log", frame, theme)
             if case.state == "input-focused":
                 focus_evidence["actual"] = require_input_caret(actual, theme, paths, platform=platform)
                 if mode in ("review", "record"):
@@ -1230,7 +1237,7 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
             "theme": theme, "status": status, "detail": detail,
             "files": {kind: path.relative_to(output).as_posix() for kind, path in paths.items() if path.is_file()},
             **({"focus_evidence": focus_evidence} if windows_focus or case.state == "input-keyboard-focus-ring" else {}),
-            **({"ios_combobox_caret_samples": caret_samples} if caret_samples else {}),
+            **({f"{platform}_combobox_caret_samples": caret_samples} if caret_samples else {}),
         })
     return rows
 
@@ -1351,10 +1358,10 @@ def main():
         for case in selected for profile in profiles for theme in themes
     ]
     approved_trace_blobs = {}
-    verify_android_trace = args.platform == "android" and args.mode == "verify" and any(
+    check_android_trace = args.platform == "android" and args.mode in ("verify", "review") and any(
         case.state == ANDROID_TRACE_OPEN for case, _, _, _ in captures
     )
-    if verify_android_trace:
+    if check_android_trace:
         if not args.baseline_revision:
             parser.error("Android Trace verification needs an explicit approved baseline SHA")
         if args.device not in (None, "emulator-5554"):
@@ -1399,6 +1406,7 @@ def main():
         passes.append(("repeat", [(case, profile, theme, output / "repeat" / path.name)
                                   for case, profile, theme, path in captures]))
     native_interaction_passes = {}
+    trace_owner = None
     for phase, capture_pass in passes:
         # Windows Basic Input runs in a separate host. A regular test failure
         # must neither suppress its capture nor supply its interaction receipt.
@@ -1439,19 +1447,22 @@ def main():
                             capture_native(args.platform, focused, args.device, diagnostics=diagnostics,
                                            junit=focus_receipt.as_posix())
                     else:
-                        trace_emulator = android_trace_emulator_identity() if verify_android_trace else None
-                        if trace_emulator is not None:
-                            diagnostics.write(f"Android Trace emulator before {json.dumps(trace_emulator)}\n")
+                        if check_android_trace:
+                            current = android_trace_emulator_identity()
+                            diagnostics.write(f"Android Trace emulator before {json.dumps(current)}\n")
+                            if trace_owner is not None and current != trace_owner:
+                                raise ValueError("The managed Android Trace launcher or guest boot changed between captures")
+                            trace_owner = current
                             diagnostics.flush()
                         command_runner, resizable_probe = probe.prepare(phase, capture_pass) if probe else (None, None)
                         capture_native(args.platform, capture_pass, args.device, diagnostics=diagnostics, junit=junit,
                                        trace_android_combobox=trace_android_combobox,
-                                       verify_android_trace=verify_android_trace,
+                                       android_trace_mode=args.mode if check_android_trace else None,
                                        command_runner=command_runner, resizable_probe=resizable_probe)
-                        if trace_emulator is not None:
+                        if check_android_trace:
                             current = android_trace_emulator_identity()
                             diagnostics.write(f"Android Trace emulator after {json.dumps(current)}\n")
-                            if current != trace_emulator:
+                            if current != trace_owner:
                                 raise ValueError("The managed Android Trace launcher or guest boot changed during capture")
         except Exception as error:
             with log.open("a", encoding="utf-8") as diagnostics:
@@ -1460,7 +1471,7 @@ def main():
             if not any(
                 path.is_file() or (args.platform == "windows" and case.state == "input-focused"
                                    and path.with_name(f"{path.stem}-focus-0.png").is_file())
-                or (args.platform == "ios" and case.state == "combobox-filtered"
+                or (args.platform in ("ios", "android") and case.state == "combobox-filtered"
                                    and ios_combobox_sample_paths(path)[0].is_file())
                 for case, _, _, path in capture_pass
             ):
@@ -1471,11 +1482,12 @@ def main():
                     native_interaction_passes.setdefault(phase, set()).update(
                         passing_native_interaction_cases(receipt, batch))
     trace_verification_error = None
-    if verify_android_trace:
+    if check_android_trace:
         try:
             if issues:
                 raise ValueError("Android Trace native capture failed")
-            require_android_trace_junit(output / "native-interactions-actual.xml", captures)
+            for phase, capture_pass in passes:
+                require_android_trace_junit(output / f"native-interactions-{phase}.xml", capture_pass)
         except (OSError, ValueError, ElementTree.ParseError) as error:
             trace_verification_error = str(error)
     rows = evaluate(output, captures, references, args.mode, args.platform,
