@@ -2,7 +2,7 @@
 
 import argparse
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from functools import partial
 from http.server import ThreadingHTTPServer
 import json
@@ -226,32 +226,46 @@ def summary(samples):
 
 
 async def run(args):
+    sites = {args.out: args.site}
+    if args.before_site:
+        sites = {args.before_out: args.before_site, **sites}
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
         try:
-            with serve(args.site, args.encoding) as origin:
-                result = {"browser": browser.version, "os": platform.platform(), "encoding": args.encoding,
-                          "network": args.network,
-                          "artifact": artifact_sizes(args.site), "profiles": {}}
+            with ExitStack() as stack:
+                origins = {out: stack.enter_context(serve(site, args.encoding)) for out, site in sites.items()}
+                reports = {
+                    out: {"browser": browser.version, "os": platform.platform(), "encoding": args.encoding,
+                          "network": args.network, "artifact": artifact_sizes(site), "profiles": {}}
+                    for out, site in sites.items()
+                }
+                order = list(sites)
                 for profile in args.profile or PROFILES:
-                    measurements = {}
                     for case in args.case or ROUTES:
-                        samples = [
-                            await trial(browser, origin, profile, case, args.out.parent, args.network)
-                            for _ in range(args.trials)
-                        ]
-                        measurements[case] = {"summary": summary(samples), "trials": samples}
-                        print(profile, case, measurements[case]["summary"], flush=True)
-                    result["profiles"][profile] = measurements
+                        samples = {out: [] for out in sites}
+                        for _ in range(args.trials):
+                            for out in order:
+                                samples[out].append(await trial(
+                                    browser, origins[out], profile, case, out.parent, args.network
+                                ))
+                            # Alternate even across case boundaries when the number of pairs is odd.
+                            order.reverse()
+                        for out, rows in samples.items():
+                            measurements = reports[out]["profiles"].setdefault(profile, {})
+                            measurements[case] = {"summary": summary(rows), "trials": rows}
+                            print(out.name, profile, case, measurements[case]["summary"], flush=True)
         finally:
             await browser.close()
-    args.out.write_text(json.dumps(result, indent=2) + "\n")
+    for out, report in reports.items():
+        out.write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--before-site", type=Path, help="Alternate trials with this reference build")
+    parser.add_argument("--before-out", type=Path, help="JSON report for --before-site")
     parser.add_argument("--chromium", default="/usr/bin/chromium")
     parser.add_argument("--encoding", choices=("identity", "gzip", "br"), default="gzip")
     parser.add_argument("--profile", choices=PROFILES, action="append")
@@ -260,6 +274,10 @@ if __name__ == "__main__":
     parser.add_argument("--download-mbps", type=float)
     parser.add_argument("--latency-ms", type=float, default=0)
     args = parser.parse_args()
+    if bool(args.before_site) != bool(args.before_out):
+        parser.error("--before-site and --before-out must be supplied together")
+    if args.before_out and args.before_out.resolve() == args.out.resolve():
+        parser.error("--before-out and --out must be different files")
     if args.trials < 1:
         parser.error("--trials must be positive")
     if args.latency_ms < 0 or (args.download_mbps is not None and args.download_mbps <= 0):
@@ -269,4 +287,6 @@ if __name__ == "__main__":
     args.network = ({"download_mbps": args.download_mbps, "latency_ms": args.latency_ms}
                     if args.download_mbps else None)
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    if args.before_out:
+        args.before_out.parent.mkdir(parents=True, exist_ok=True)
     asyncio.run(run(args))

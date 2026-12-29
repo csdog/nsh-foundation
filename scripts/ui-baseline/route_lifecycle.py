@@ -100,7 +100,12 @@ async def run(args):
                     data[key].append(row)
                     args.out.write_text(json.dumps(data, indent=2))
             for key in urls:
-                data[key + "_median"] = {k: median(x[k] for x in data[key]) for k in data[key][0]}
+                # Chromium can omit the paint entry when the content frame is already visible.
+                # Keep incomplete metrics null without losing navigation and memory samples.
+                data[key + "_median"] = {
+                    k: median(x[k] for x in data[key]) if all(x[k] is not None for x in data[key]) else None
+                    for k in data[key][0]
+                }
                 data[key + "_loop"] = await sample(browser, urls[key], args.cycles)
                 args.out.write_text(json.dumps(data, indent=2))
             await browser.close()
