@@ -3,7 +3,6 @@ use std::time::Duration;
 use components::{
     bubble::{Bubble, BubbleAlign, BubbleContent, BubbleVariant},
     message::{Message, MessageAlign, MessageContent},
-    spinner::Spinner,
 };
 
 use super::*;
@@ -55,6 +54,7 @@ fn command_row(
     phase: Signal<usize>,
     start: usize,
     default_open: bool,
+    command_icon: Option<nsh_icon::Icon>,
 ) -> impl IntoElement {
     let running = computed(move || phase.get() == start);
     when(
@@ -62,10 +62,15 @@ fn command_row(
         move || {
             dynamic(move || {
                 if running.get() {
-                    line("", SharedString::from(format!("Running {}", command.name)))
-                        .status(TraceStatus::Running)
-                        .icon(TraceIcon::new(Spinner::new().decorative()))
-                        .into_element()
+                    line(
+                        command_icon.map_or_else(
+                            || loader().into_element(),
+                            |symbol| icon(symbol).into_element(),
+                        ),
+                        SharedString::from(format!("Running {}", command.name)),
+                    )
+                    .status(TraceStatus::Running)
+                    .into_element()
                 } else {
                     let header = if command.error {
                         "Failed to run"
@@ -74,7 +79,11 @@ fn command_row(
                     };
                     fold(
                         line(
-                            if command.error { "!" } else { "›" },
+                            icon(command_icon.unwrap_or(if command.error {
+                                Lucide::CircleAlert
+                            } else {
+                                Lucide::CircleCheck
+                            })),
                             SharedString::from(format!("{header} {}", command.name)),
                         )
                         .status(if command.error {
@@ -97,12 +106,13 @@ fn thought(
     short: &'static str,
     full: &'static str,
     completed: &'static str,
+    symbol: impl IntoElement,
 ) -> impl IntoElement {
     let requested = signal(None::<bool>);
     let running = move || phase.get() < 3;
     let open = move || requested.get().unwrap_or_else(running);
     fold(
-        line("◌", move || {
+        line(symbol, move || {
             SharedString::from(if running() { "Thinking" } else { completed })
         })
         .status(move || {
@@ -188,11 +198,12 @@ pub fn demo() -> View {
                     "CI installs with a frozen lockfile, so the install stops when package.json and pnpm-lock.yaml disagree.",
                     "CI installs with a frozen lockfile, so the install stops when package.json and pnpm-lock.yaml disagree. I should check what the last commit changed, then reproduce the install.",
                     "Thought for 5s",
+                    dynamic(move || if phase.get() < 3 { loader().into_element() } else { icon(Lucide::CircleCheck).into_element() }),
                 ))
-                .children(CI.into_iter().enumerate().map(move |(index, command)| command_row(command, phase, index + 3, index == 1)))
+                .children(CI.into_iter().enumerate().map(move |(index, command)| command_row(command, phase, index + 3, index == 1, None)))
                 .child(when(move || phase.get() >= 6, move || {
                     fold(
-                        line("◎", move || SharedString::from(if phase.get() == 6 { "Using 2 sources" } else { "Used 2 sources" }))
+                        line(dynamic(move || if phase.get() == 6 { loader().into_element() } else { icon(Lucide::Globe).into_element() }), move || SharedString::from(if phase.get() == 6 { "Using 2 sources" } else { "Used 2 sources" }))
                             .status(move || if phase.get() == 6 { TraceStatus::Running } else { TraceStatus::Default }),
                         source_rows(&[
                             ("pnpm install | pnpm.io", "https://pnpm.io/cli/install#--frozen-lockfile"),
@@ -218,6 +229,7 @@ pub fn thinking() -> View {
                         "The build log shows install and compile finish in under a minute.",
                         "The build log shows install and compile finish in under a minute. Image optimization takes almost four, and it reruns on every deploy because the cache key includes the commit hash.",
                         "Thought",
+                        icon(Lucide::Brain),
                     )),
                     "Image optimization is the bottleneck. Key its cache on the lockfile and the image directory instead of the commit hash.",
                     phase,
@@ -242,7 +254,15 @@ pub fn tool_calls() -> View {
                     .child(question("Which package managers are installed?"))
                     .child(answer(
                         Trace::new().children(VERSIONS.into_iter().enumerate().map(
-                            move |(index, command)| command_row(command, phase, index + 1, false),
+                            move |(index, command)| {
+                                command_row(
+                                    command,
+                                    phase,
+                                    index + 1,
+                                    false,
+                                    Some(Lucide::Terminal),
+                                )
+                            },
                         )),
                         "Node 24 and npm 11 are installed. pnpm is not.",
                         phase,

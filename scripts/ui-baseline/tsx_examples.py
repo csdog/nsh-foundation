@@ -90,6 +90,16 @@ async def interact(page, name):
         checkbox = player.get_by_role("checkbox")
         await checkbox.click()
         await expect(checkbox).to_be_checked()
+    elif name == "variant_item_size":
+        await expect(label("Extra Small Size")).to_be_visible()
+        icons = player.locator("img")
+        await expect(icons).to_have_count(3)
+        for icon in await icons.all():
+            await expect(icon).to_have_js_property("complete", True)
+            await expect(icon).to_have_css("width", "16px")
+            await expect(icon).to_have_css("height", "16px")
+            assert await icon.evaluate("""img => img.naturalWidth > 0 &&
+                decodeURIComponent(img.src).includes("22 12 16 12 14 15 10 15 8 12 2 12")"""), "Expected Lucide Inbox"
     elif name == "InputOtpExample":
         await player.get_by_test_id("input-otp-slot").first.click()
         field = player.locator("input")

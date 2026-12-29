@@ -1,5 +1,7 @@
 use components::{input_group::*, rsx};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn example() -> impl IntoElement {
     rsx! {
@@ -7,12 +9,14 @@ pub fn example() -> impl IntoElement {
             {
                 InputGroup::new(
                     input_group_input()
-                        .label("Website")
-                        .placeholder("example.com"),
+                        .label("Search")
+                        .placeholder("Search..."),
                 )
+                .label("Search group")
+                .addon(InputGroupAddon::new(InputGroupAlign::InlineStart).child(icon(Lucide::Search)))
                 .addon(
-                    InputGroupAddon::new(InputGroupAlign::InlineStart)
-                        .child(input_group_text("https://")),
+                    InputGroupAddon::new(InputGroupAlign::InlineEnd)
+                        .child(input_group_text("12 results")),
                 )
             }
         </Div>

@@ -54,9 +54,9 @@ fn basic_variant_copies_its_rsx_implementation_and_runs_it() {
     app.press(&format!("{panel} >> Copy")).unwrap();
     let code = app.screen().clipboard().unwrap();
     assert!(code.contains("rsx!"));
-    assert!(code.contains(include_str!(
-        "../src/examples/accordion_examples/basic_rust.rs"
-    )));
+    assert!(code.contains("Can I change my subscription plan?"));
+    assert!(code.contains("Accordion::new("));
+    assert!(!code.contains("mod sample") && !code.contains("sample::"));
     app.press(&format!("{panel} >> Run example")).unwrap();
     app.press(&format!("{panel} >> Can I change my subscription plan?"))
         .unwrap();

@@ -11,6 +11,8 @@ use components::{
     },
 };
 use nsh_core::{element::announce_for_accessibility, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 struct Invoice {
     id: &'static str,
@@ -173,7 +175,7 @@ pub fn actions() -> View {
                 Button::new(format!("Open menu for {name}"))
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Icon)
-                    .icon_start(text("⋯").text_base().accessibility_elements_hidden(true))
+                    .icon_start(icon(Lucide::Ellipsis))
                     .surface(),
             ),
             DropdownMenuContent::new()

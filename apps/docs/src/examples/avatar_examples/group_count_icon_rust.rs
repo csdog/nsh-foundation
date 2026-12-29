@@ -1,5 +1,7 @@
 use components::avatar::{Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     AvatarGroup::new()
@@ -21,5 +23,8 @@ pub fn preview() -> impl IntoElement {
                 .fallback(AvatarFallback::new("ER"))
                 .grayscale(true),
         )
-        .count(AvatarGroupCount::new("3 more people", text("+").text_sm()))
+        .count(AvatarGroupCount::new(
+            "3 more people",
+            icon(Lucide::Plus).size(px(14.0)),
+        ))
 }

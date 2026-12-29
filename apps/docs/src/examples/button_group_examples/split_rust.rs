@@ -3,6 +3,8 @@ use components::{
     button_group::{ButtonGroup, ButtonGroupSeparator},
 };
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let result = signal("");
@@ -21,7 +23,7 @@ pub fn preview() -> impl IntoElement {
                     Button::new("Add")
                         .variant(ButtonVariant::Secondary)
                         .size(ButtonSize::Icon)
-                        .icon_start(text("+"))
+                        .icon_start(icon(Lucide::Plus))
                         .on_press(move || result.set("Add selected")),
                 ),
         )

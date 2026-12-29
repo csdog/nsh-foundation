@@ -4,6 +4,8 @@ use components::{
 };
 use nsh_base::{popover, theme};
 use nsh_core::{element::input, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let task = signal(String::new());
@@ -12,7 +14,7 @@ pub fn preview() -> impl IntoElement {
     view().items_center().gap_2()
         .child(ButtonGroup::new("Copilot controls")
             .child(Button::new("Copilot").variant(ButtonVariant::Outline)
-                .icon_start(text("◇")).on_press(move || open.set(true)))
+                .icon_start(icon(Lucide::Bot)).on_press(move || open.set(true)))
             .control(move |join| {
                 popover().align(Align::End).offset(px(6.0)).margin(px(8.0))
                     .open(move || Some(open.get()))
@@ -21,7 +23,7 @@ pub fn preview() -> impl IntoElement {
                     })
                     .popup_class("w-64 p-3 bg-popover text-popover-foreground rounded-xl border shadow-md")
                     .trigger(join.apply(Button::new("Open Popover").variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Icon).icon_start(text("⌄")).surface()))
+                        .size(ButtonSize::Icon).icon_start(icon(Lucide::ChevronDown)).surface()))
                     .child(view().gap_2()
                         .child(text("Start a new task with Copilot").text_sm().font_weight(FontWeight::MEDIUM))
                         .child(text("Describe your task in natural language.").text_sm())

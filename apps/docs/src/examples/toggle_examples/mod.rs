@@ -3,16 +3,14 @@ use nsh_core::{
     canvas::{LineCap, LineJoin},
     prelude::*,
 };
+use nsh_icon_lucide::Lucide;
+use nsh_icon_tabler::Tabler;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
     direction::{Direction, DirectionProvider},
     toggle::{Toggle, ToggleSize, ToggleVariant},
 };
-
-const BOOKMARK: &str = "M3.5 13.5V3.3C3.5 2.6 4 2.1 4.7 2.1h6.6c.7 0 1.2.5 1.2 1.2v10.2L8 10.2z";
-pub(crate) const ITALIC: &str = "M7 3.2h6M3 12.8h6m1-9.6L6 12.8";
-pub(crate) const BOLD: &str = "M4.4 8h5.1a2.4 2.4 0 0 1 0 4.8H4.4V3.2h4.5a2.4 2.4 0 0 1 0 4.8";
 
 pub(crate) fn icon(path: &'static str, filled: bool) -> CanvasView {
     let painter = Painter::new()
@@ -36,11 +34,11 @@ fn bookmark(label: &'static str) -> Toggle {
         .size(ToggleSize::Small)
         .icon(|pressed| {
             dynamic(move || {
-                icon(BOOKMARK, pressed.get()).test_id(if pressed.get() {
-                    "bookmark-filled"
+                if pressed.get() {
+                    nsh_icon::icon(Tabler::BookmarkFilled).test_id("bookmark-filled")
                 } else {
-                    "bookmark-outline"
-                })
+                    nsh_icon::icon(Lucide::Bookmark).test_id("bookmark-outline")
+                }
             })
         })
 }
@@ -59,20 +57,20 @@ pub fn outline() -> View {
             Toggle::new("Italic")
                 .label("Toggle italic")
                 .variant(ToggleVariant::Outline)
-                .icon(|_| icon(ITALIC, false)),
+                .icon(|_| nsh_icon::icon(Lucide::Italic)),
         )
         .child(
             Toggle::new("Bold")
                 .label("Toggle bold")
                 .variant(ToggleVariant::Outline)
-                .icon(|_| icon(BOLD, false)),
+                .icon(|_| nsh_icon::icon(Lucide::Bold)),
         )
 }
 
 pub fn with_text() -> Toggle {
     Toggle::new("Italic")
         .label("Toggle italic")
-        .icon(|_| icon(ITALIC, false))
+        .icon(|_| nsh_icon::icon(Lucide::Italic))
 }
 
 pub fn sizes() -> View {

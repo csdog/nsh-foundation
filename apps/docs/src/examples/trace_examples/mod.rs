@@ -1,4 +1,6 @@
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use components::{
     badge::{Badge, BadgeVariant},
@@ -22,13 +24,12 @@ fn narrow() -> View {
     view().w_full().max_w(px(384.0)).min_w(px(0.0))
 }
 
-fn line(icon: &'static str, label: impl IntoReactive<SharedString>) -> TraceLine {
-    let row = TraceLine::new(TraceTitle::new(label));
-    if icon.is_empty() {
-        row
-    } else {
-        row.icon(TraceIcon::glyph(icon))
-    }
+fn line(symbol: impl IntoElement, label: impl IntoReactive<SharedString>) -> TraceLine {
+    TraceLine::new(TraceTitle::new(label)).icon(TraceIcon::new(symbol))
+}
+
+fn loader() -> impl IntoElement {
+    icon(Lucide::LoaderCircle).style_when(|| !reduce_motion(), |style| style.animate_spin())
 }
 
 fn fold(row: TraceLine, content: impl IntoElement) -> TraceCollapsible {
@@ -53,15 +54,18 @@ fn output(value: &'static str, error: bool) -> CodeBlock {
 }
 
 pub fn static_line() -> View {
-    narrow().child(Trace::new().child(line("⑂", "Created branch fix/frozen-lockfile")))
+    narrow().child(Trace::new().child(line(
+        icon(Lucide::GitBranch),
+        "Created branch fix/frozen-lockfile",
+    )))
 }
 
 pub fn status() -> View {
     narrow().child(Trace::new().children([
-        line("✓", "Ran pnpm install"),
-        line("!", "Failed to run pnpm lint").status(TraceStatus::Error),
-        line("›", "Running pnpm build").status(TraceStatus::Running),
-        line("○", "Run pnpm test").status(TraceStatus::Pending),
+        line(icon(Lucide::CircleCheck), "Ran pnpm install"),
+        line(icon(Lucide::CircleAlert), "Failed to run pnpm lint").status(TraceStatus::Error),
+        line(loader(), "Running pnpm build").status(TraceStatus::Running),
+        line(icon(Lucide::Circle), "Run pnpm test").status(TraceStatus::Pending),
     ]))
 }
 
@@ -69,12 +73,13 @@ pub fn description() -> View {
     narrow().child(
         Trace::new().children([
             line(
-                "▤",
+                icon(Lucide::FilePen),
                 "Edited components/settings/notification-preferences-form.tsx",
             )
             .description(TraceDescription::new("+48 −12")),
-            line("›", "Ran pnpm test").description(TraceDescription::new("14s")),
-            line("⌕", "Searched for useChat").description(TraceDescription::new("8 results")),
+            line(icon(Lucide::Terminal), "Ran pnpm test").description(TraceDescription::new("14s")),
+            line(icon(Lucide::Search), "Searched for useChat")
+                .description(TraceDescription::new("8 results")),
         ]),
     )
 }
@@ -84,7 +89,10 @@ const PNPM: &str = "$ pnpm --version\n10.33.4";
 const MISSING: &str = "command not found: pnpm";
 
 pub fn collapsible() -> View {
-    narrow().child(fold(line("›", "Ran node --version"), output(NODE, false)))
+    narrow().child(fold(
+        line(icon(Lucide::Terminal), "Ran node --version"),
+        output(NODE, false),
+    ))
 }
 
 pub fn open() -> View {
@@ -92,11 +100,20 @@ pub fn open() -> View {
     narrow()
         .items_start()
         .gap_4()
-        .child(fold(line("›", "Ran node --version"), output(NODE, false)).default_open(true))
         .child(
-            fold(line("›", "Ran pnpm --version"), output(PNPM, false))
-                .open(open)
-                .on_open_change(move |value| open.set(value)),
+            fold(
+                line(icon(Lucide::Terminal), "Ran node --version"),
+                output(NODE, false),
+            )
+            .default_open(true),
+        )
+        .child(
+            fold(
+                line(icon(Lucide::Terminal), "Ran pnpm --version"),
+                output(PNPM, false),
+            )
+            .open(open)
+            .on_open_change(move |value| open.set(value)),
         )
         .child(
             Button::new(move || {
@@ -115,8 +132,8 @@ pub fn open() -> View {
 pub fn link() -> View {
     narrow().child(
         Trace::new()
-            .child(line("▤", "Read apps/v4/lib/docs.ts").link(FILE))
-            .child(line("◎", "Install Astro | docs.astro.build").link(ASTRO)),
+            .child(line(icon(Lucide::FileText), "Read apps/v4/lib/docs.ts").link(FILE))
+            .child(line(icon(Lucide::Globe), "Install Astro | docs.astro.build").link(ASTRO)),
     )
 }
 
@@ -138,7 +155,10 @@ const RESULTS: [(&str, &str); 3] = [
 
 fn source_rows(rows: &[(&'static str, &'static str)]) -> View {
     Trace::new()
-        .children(rows.iter().map(|&(name, url)| line("◎", name).link(url)))
+        .children(
+            rows.iter()
+                .map(|&(name, url)| line(icon(Lucide::Globe), name).link(url)),
+        )
         .surface()
 }
 
@@ -147,7 +167,9 @@ pub fn dialog() -> View {
     narrow()
         .child(DialogTrigger::render(
             dialog,
-            line("◎", SEARCH).indicator(TraceIcon::glyph("›")).trigger(),
+            line(icon(Lucide::Globe), SEARCH)
+                .indicator(TraceIcon::new(icon(Lucide::ChevronRight)))
+                .trigger(),
         ))
         .child(
             DialogContent::new(
@@ -172,7 +194,9 @@ pub fn sheet() -> View {
     narrow()
         .child(SheetTrigger::render(
             sheet,
-            line("▤", TITLE).indicator(TraceIcon::glyph("›")).trigger(),
+            line(icon(Lucide::FolderSearch), TITLE)
+                .indicator(TraceIcon::new(icon(Lucide::ChevronRight)))
+                .trigger(),
         ))
         .child(
             SheetContent::new(
@@ -191,9 +215,9 @@ pub fn sheet() -> View {
 
 pub fn group() -> View {
     narrow().child(Trace::new().children([
-        line("⌕", "Searched for minimumReleaseAge"),
-        line("▤", "Read pnpm-workspace.yaml"),
-        line("›", "Ran pnpm install"),
+        line(icon(Lucide::Search), "Searched for minimumReleaseAge"),
+        line(icon(Lucide::FileText), "Read pnpm-workspace.yaml"),
+        line(icon(Lucide::Terminal), "Ran pnpm install"),
     ]))
 }
 
@@ -210,16 +234,23 @@ const SOURCES: [(&str, &str); 3] = [
 ];
 
 pub fn sources() -> View {
-    narrow().child(fold(line("◎", "Used 3 sources"), source_rows(&SOURCES)).default_open(true))
+    narrow().child(
+        fold(
+            line(icon(Lucide::Globe), "Used 3 sources"),
+            source_rows(&SOURCES),
+        )
+        .default_open(true),
+    )
 }
 
 pub fn steps() -> View {
     narrow().child(
         fold(
-            line("", "Looking into the slow deploy").status(TraceStatus::Running),
+            TraceLine::new(TraceTitle::new("Looking into the slow deploy"))
+                .status(TraceStatus::Running),
             Trace::new()
                 .child(fold(
-                    line("⌕", "Searched for the checkout build log"),
+                    line(icon(Lucide::Search), "Searched for the checkout build log"),
                     view()
                         .flex_row()
                         .flex_wrap()
@@ -228,11 +259,12 @@ pub fn steps() -> View {
                         .child(Badge::new("github.com").variant(BadgeVariant::Secondary)),
                 ))
                 .child(
-                    line("▤", "Read the last twelve deploys")
+                    line(icon(Lucide::FileText), "Read the last twelve deploys")
                         .link("https://vercel.com/docs/deployments"),
                 )
                 .child(fold(
-                    line("⌕", "Searching for the cache key").status(TraceStatus::Running),
+                    line(icon(Lucide::Search), "Searching for the cache key")
+                        .status(TraceStatus::Running),
                     output("cache key image optimization", false),
                 )),
         )
@@ -264,14 +296,18 @@ pub fn commit() -> View {
             .child(SheetTrigger::render(
                 sheet,
                 line(
-                    if added { "+" } else { "▤" },
+                    icon(if added {
+                        Lucide::FilePlus
+                    } else {
+                        Lucide::FilePen
+                    }),
                     SharedString::from(format!(
                         "{} {file}",
                         if added { "Added" } else { "Edited" }
                     )),
                 )
                 .description(TraceDescription::new(count))
-                .indicator(TraceIcon::glyph("›"))
+                .indicator(TraceIcon::new(icon(Lucide::ChevronRight)))
                 .trigger(),
             ))
             .child(
@@ -288,23 +324,31 @@ pub fn commit() -> View {
             )
     }));
     narrow().child(
-        fold(line("⊙", "Committed a1b2c3: Fix the login redirect"), files).default_open(true),
+        fold(
+            line(
+                icon(Lucide::GitCommitHorizontal),
+                "Committed a1b2c3: Fix the login redirect",
+            ),
+            files,
+        )
+        .default_open(true),
     )
 }
 
 pub fn turn() -> View {
     let steps = Trace::new()
         .child(fold(
-            line("◌", "Thought").description(TraceDescription::new("12s")),
+            line(icon(Lucide::Brain), "Thought").description(TraceDescription::new("12s")),
             note("I should check which package managers are installed before I scaffold anything."),
         ))
         .child(
             fold(
-                line("›", "Ran 2 commands, 1 failed").status(TraceStatus::Error),
+                line(icon(Lucide::Terminal), "Ran 2 commands, 1 failed").status(TraceStatus::Error),
                 Trace::new()
-                    .child(line("›", "Ran node --version"))
+                    .child(line(icon(Lucide::Terminal), "Ran node --version"))
                     .child(fold(
-                        line("›", "Failed to run pnpm --version").status(TraceStatus::Error),
+                        line(icon(Lucide::Terminal), "Failed to run pnpm --version")
+                            .status(TraceStatus::Error),
                         output(MISSING, true),
                     )),
             )
@@ -313,10 +357,11 @@ pub fn turn() -> View {
         .child(note(
             "Node is installed and pnpm is not. Reading the docs config.",
         ))
-        .child(line("▤", "Read apps/v4/lib/docs.ts").link(FILE));
+        .child(line(icon(Lucide::FileText), "Read apps/v4/lib/docs.ts").link(FILE));
     narrow().child(
         fold(
-            line("", "Worked for 2m 4s, 1 command failed").status(TraceStatus::Error),
+            TraceLine::new(TraceTitle::new("Worked for 2m 4s, 1 command failed"))
+                .status(TraceStatus::Error),
             steps,
         )
         .default_open(true),

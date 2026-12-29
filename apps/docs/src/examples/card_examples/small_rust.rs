@@ -4,6 +4,8 @@ use components::{
 };
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let feedback = signal(None::<&'static str>);
@@ -18,8 +20,8 @@ pub fn preview() -> impl IntoElement {
                 .flex_row()
                 .gap_2()
                 .child(
-                    text("›")
-                        .text_sm()
+                    icon(Lucide::ChevronRight)
+                        .mt(px(2.0))
                         .text_color(move || theme().muted_foreground),
                 )
                 .child(text(line).text_sm().flex_1()),

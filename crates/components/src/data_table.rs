@@ -640,10 +640,8 @@ impl<T: 'static> DataTable<T> {
                                     .gap_2()
                                     .child(text(column.label).text_sm().flex_1())
                                     .child(
-                                        text(move || if shown() { "✓" } else { "" })
-                                            .w(px(16.0))
-                                            .text_sm()
-                                            .accessibility_elements_hidden(true),
+                                        crate::ui::line_icon("M20 6 9 17l-5-5", 16.0)
+                                            .opacity(move || if shown() { 1.0_f32 } else { 0.0 }),
                                     ),
                             )
                     }),

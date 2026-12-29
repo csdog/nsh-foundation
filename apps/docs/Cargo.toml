@@ -20,3 +20,11 @@ url = "2.5.9"
 [dev-dependencies]
 nsh-engine.workspace = true
 nsh-testing.workspace = true
+
+[build-dependencies]
+proc-macro2 = "1"
+syn = { version = "2", features = ["full", "visit"] }
+prettyplease = "0.2"
+
+[features]
+check-snippets = []

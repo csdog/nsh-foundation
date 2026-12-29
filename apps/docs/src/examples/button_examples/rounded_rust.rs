@@ -1,5 +1,7 @@
 use components::button::{Button, ButtonSize, ButtonVariant};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let started = signal(false);
@@ -20,7 +22,7 @@ pub fn preview() -> impl IntoElement {
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Icon)
                         .radius(999.0)
-                        .icon_start(text("↑"))
+                        .icon_start(icon(Lucide::ArrowUp))
                         .on_press(move || started.set(true)),
                 ),
         )

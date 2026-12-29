@@ -3,6 +3,8 @@ use components::alert_dialog::{
     AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle, AlertDialogTrigger,
 };
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let dialog = AlertDialog::new(signal(false));
@@ -13,7 +15,9 @@ pub fn preview() -> impl IntoElement {
             "Anyone with the link will be able to view and edit this project.",
         ),
     )
-    .media(AlertDialogMedia::new("+"));
+    .media(AlertDialogMedia::render(|| {
+        icon(Lucide::CircleFadingPlus).size(px(28.0)).into_element()
+    }));
     let footer = AlertDialogFooter::new(
         AlertDialogCancel::new("Cancel"),
         AlertDialogAction::new("Share", move || confirmed.set(true)),

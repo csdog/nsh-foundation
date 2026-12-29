@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use nsh_base::theme;
 use nsh_core::{element::set_clipboard_text, prelude::*};
+use nsh_icon::{Icon, icon};
+use nsh_icon_lucide::Lucide;
 
 use components::{
     attachment::{
@@ -166,11 +168,11 @@ pub fn header_footer() -> View {
         ))
 }
 
-fn icon_button(label: &'static str, icon: &'static str, size: ButtonSize) -> Button {
+fn icon_button(label: &'static str, symbol: Icon, size: ButtonSize) -> Button {
     Button::new(label)
         .variant(ButtonVariant::Ghost)
         .size(size)
-        .icon_start(text(icon).text_sm().accessibility_elements_hidden(true))
+        .icon_start(icon(symbol))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -203,14 +205,14 @@ pub fn actions() -> View {
             MessageContent::new().child(received(COPY_TEXT)).footer(
                 MessageFooter::new()
                     .child(
-                        icon_button("Copy", "▢", ButtonSize::Icon).on_press(move || {
+                        icon_button("Copy", Lucide::Copy, ButtonSize::Icon).on_press(move || {
                             let _ = set_clipboard_text(COPY_TEXT);
                             copied.set(true);
                             announce_for_accessibility("Message copied");
                         }),
                     )
-                    .child(feedback_button("Like", "👍", true))
-                    .child(feedback_button("Dislike", "👎", false))
+                    .child(feedback_button("Like", Lucide::ThumbsUp, true))
+                    .child(feedback_button("Dislike", Lucide::ThumbsDown, false))
                     .child(when(copied, move || text("Copied").text_xs())),
             ),
         ))
@@ -233,7 +235,7 @@ pub fn actions() -> View {
                             ),
                         )
                         .child(
-                            icon_button("Retry", "↻", ButtonSize::IconExtraSmall)
+                            icon_button("Retry", Lucide::RefreshCcw, ButtonSize::IconExtraSmall)
                                 .disabled(move || delivery.get() != Delivery::Failed)
                                 .on_press(move || {
                                     delivery.set(Delivery::Sending);
@@ -281,16 +283,14 @@ pub fn attachment() -> View {
                 .child(
                     view().w_full().max_w(px(280.0)).child(
                         Attachment::new()
-                            .media(AttachmentMedia::icon(
-                                text("▤").accessibility_elements_hidden(true),
-                            ))
+                            .media(AttachmentMedia::icon(icon(Lucide::FileText)))
                             .content(
                                 AttachmentContent::new(AttachmentTitle::new("sales-dashboard.pdf"))
                                     .description(AttachmentDescription::new("PDF · 2.4 MB")),
                             )
-                            .actions(AttachmentActions::new().child(AttachmentAction::new(
+                            .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                                 "Download",
-                                "↓",
+                                icon(Lucide::Download),
                                 move || {
                                     requested.set(true);
                                     announce_for_accessibility(

@@ -1,6 +1,6 @@
 use nsh_core::{AccessibilityState, prelude::*};
-
-use super::toggle_examples::icon;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -38,7 +38,6 @@ pub fn sides() -> View {
 }
 
 pub fn keyboard() -> View {
-    let save = icon("M3 2.5h8l2 2v9H3zm2 0v4h5v-4m-5 11V9h6v4.5", false);
     TooltipContent::render(
         view()
             .flex_row()
@@ -50,7 +49,7 @@ pub fn keyboard() -> View {
     .attach(
         Button::new("Save changes")
             .size(ButtonSize::IconSmall)
-            .icon_start(save)
+            .icon_start(icon(Lucide::Save))
             .variant(ButtonVariant::Outline)
             .surface(),
     )

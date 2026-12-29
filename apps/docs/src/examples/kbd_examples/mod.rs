@@ -1,5 +1,7 @@
 use nsh_base::{theme, tooltip};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -125,7 +127,7 @@ pub fn input_group() -> impl IntoElement {
         .control_ref(target)
         .addon(
             InputGroupAddon::new(InputGroupAlign::InlineStart)
-                .child(muted("⌕").accessibility_elements_hidden(true)),
+                .child(icon(Lucide::Search).text_color(|| theme().muted_foreground)),
         )
         .addon(InputGroupAddon::new(InputGroupAlign::InlineEnd).child(search_shortcut())),
     )

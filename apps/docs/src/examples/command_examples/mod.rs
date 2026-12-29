@@ -8,6 +8,8 @@ use nsh_core::{
     element::{LayoutDirection, apple_keys},
     prelude::*,
 };
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn demo() -> impl IntoElement {
     let selected = signal(SharedString::default());
@@ -320,27 +322,38 @@ fn settings(group: &'static str) -> Vec<CommandItem> {
 }
 
 fn render_row(item: &CommandEntry) -> View {
-    let icon = match item.id.as_str() {
-        "calendar" => "▦",
-        "emoji" => "☺",
-        "calculator" => "▤",
-        "profile" => "♙",
-        "billing" => "▱",
-        "settings" => "⚙",
-        "home" => "⌂",
-        "folders" | "new-folder" => "▰",
-        _ => "▧",
+    let symbol = match item.id.as_str() {
+        "calendar" => Lucide::Calendar,
+        "emoji" => Lucide::FaceSlightlySmiling,
+        "calculator" => Lucide::Calculator,
+        "profile" => Lucide::User,
+        "billing" => Lucide::CreditCard,
+        "settings" => Lucide::Settings,
+        "home" => Lucide::House,
+        "inbox" => Lucide::Inbox,
+        "documents" => Lucide::FileText,
+        "folders" => Lucide::Folder,
+        "new-file" => Lucide::Plus,
+        "new-folder" => Lucide::FolderPlus,
+        "copy" => Lucide::Copy,
+        "cut" => Lucide::Scissors,
+        "paste" => Lucide::ClipboardPaste,
+        "delete" => Lucide::Trash,
+        "grid-view" => Lucide::LayoutGrid,
+        "list-view" => Lucide::List,
+        "zoom-in" => Lucide::ZoomIn,
+        "zoom-out" => Lucide::ZoomOut,
+        "notifications" => Lucide::Bell,
+        "help" => Lucide::CircleQuestionMark,
+        "image-editor" => Lucide::Image,
+        "code-editor" => Lucide::Code,
+        _ => Lucide::File,
     };
     view()
         .flex_row()
         .items_center()
         .gap_2()
         .min_w(px(0.0))
-        .child(
-            text(icon)
-                .w(px(16.0))
-                .text_center()
-                .text_color(move || theme().muted_foreground),
-        )
+        .child(icon(symbol).text_color(move || theme().muted_foreground))
         .child(text(item.label.clone()).text_sm().flex_1().min_w(px(0.0)))
 }

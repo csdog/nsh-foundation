@@ -404,7 +404,7 @@ fn render(entry: ReadSignal<Entry>, toaster: Toaster) -> impl IntoElement {
                 ))
                 .child(
                     Button::new("Close toast")
-                        .icon_start(text("×").text_lg())
+                        .icon_start(crate::ui::line_icon("M6 6l12 12M18 6 6 18", 16.0))
                         .variant(ButtonVariant::Ghost)
                         .size(ButtonSize::IconSmall)
                         .on_press(move || {
@@ -415,13 +415,13 @@ fn render(entry: ReadSignal<Entry>, toaster: Toaster) -> impl IntoElement {
 }
 
 fn status_icon(kind: ToastKind) -> Option<AnyElement> {
-    let glyph = match kind {
+    let path = match kind {
         ToastKind::Default => return None,
         ToastKind::Loading => return Some(Spinner::new().decorative().into_element()),
-        ToastKind::Success => "✓",
-        ToastKind::Info => "i",
-        ToastKind::Warning => "!",
-        ToastKind::Error => "×",
+        ToastKind::Success => "M4 12l5 5L20 6",
+        ToastKind::Info => "M12 5h.01M10 10h2v9h2",
+        ToastKind::Warning => "M12 5v9m0 5h.01",
+        ToastKind::Error => "M6 6l12 12M18 6 6 18",
     };
     Some(
         view()
@@ -447,7 +447,7 @@ fn status_icon(kind: ToastKind) -> Option<AnyElement> {
             .rounded_full()
             .accessibility_elements_hidden(true)
             .test_id("toast-kind")
-            .child(text(glyph).text_xs().font_weight(FontWeight::SEMIBOLD))
+            .child(crate::ui::line_icon(path, 12.0))
             .into_element(),
     )
 }

@@ -1,5 +1,7 @@
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -64,9 +66,13 @@ fn sample(locale: &'static Locale) -> NavigationMenu {
     let status_links = locale
         .statuses
         .into_iter()
-        .zip(["ⓘ", "◌", "✓"])
-        .fold(Content::new().width(180.0), |content, (label, icon)| {
-            content.link(Link::new(label, "#navigation-menu").icon(icon))
+        .zip([
+            Lucide::CircleAlert,
+            Lucide::CircleDashed,
+            Lucide::CircleCheck,
+        ])
+        .fold(Content::new().width(180.0), |content, (label, symbol)| {
+            content.link(Link::new(label, "#navigation-menu").icon_element(move || icon(symbol)))
         });
     NavigationMenu::new(
         "Example navigation",

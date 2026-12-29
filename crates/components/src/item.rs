@@ -5,7 +5,7 @@ use nsh_core::{element::ElNode, prelude::*};
 
 use crate::direction::{Direction, use_direction};
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, PropEnum)]
 pub enum ItemVariant {
     #[default]
     Default,
@@ -13,7 +13,7 @@ pub enum ItemVariant {
     Muted,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, PropEnum)]
 pub enum ItemSize {
     #[default]
     Default,
@@ -276,7 +276,7 @@ impl IntoElement for ItemSeparator {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, PropEnum)]
 pub enum ItemMediaVariant {
     #[default]
     Default,

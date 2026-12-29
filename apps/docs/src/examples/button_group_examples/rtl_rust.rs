@@ -2,12 +2,14 @@ use components::button::{Button, ButtonSize, ButtonVariant};
 use components::button_group::ButtonGroup;
 use nsh_base::{menu, menu_item, menu_separator, submenu, theme};
 use nsh_core::{element::LayoutDirection, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let status = signal("");
     let label = signal("شخصي");
     let outline = |name| Button::new(name).variant(ButtonVariant::Outline);
-    let item = move |name: &'static str| {
+    let item = move |name: &'static str, symbol: nsh_icon::Icon| {
         menu_item()
             .accessibility_label(name)
             .px_2()
@@ -15,6 +17,10 @@ pub fn preview() -> impl IntoElement {
             .rounded(px(6.0))
             .hover(|s| s.bg(theme().muted))
             .focus(|s| s.bg(theme().muted))
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(icon(symbol))
             .on_select(move || status.set(name))
             .child(text(name).text_sm().text_color(move || {
                 if name == "سلة المهملات" {
@@ -50,25 +56,34 @@ pub fn preview() -> impl IntoElement {
                 join.apply(
                     outline("خيارات إضافية")
                         .size(ButtonSize::Icon)
-                        .icon_start(text("…"))
+                        .icon_start(icon(Lucide::Ellipsis))
                         .surface(),
                 ),
             )
-            .child(item("وضع علامة كمقروء"))
-            .child(item("أرشفة"))
+            .child(item("وضع علامة كمقروء", Lucide::MailCheck))
+            .child(item("أرشفة", Lucide::Archive))
             .child(separator())
-            .child(item("تأجيل"))
-            .child(item("إضافة إلى التقويم"))
-            .child(item("إضافة إلى القائمة"))
+            .child(item("تأجيل", Lucide::Clock))
+            .child(item("إضافة إلى التقويم", Lucide::CalendarPlus))
+            .child(item("إضافة إلى القائمة", Lucide::ListFilter))
             .child(
                 submenu()
-                    .trigger(view().px_2().py_1().child(text("تصنيف كـ…").text_sm()))
+                    .trigger(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .child(icon(Lucide::Tag))
+                            .child(text("تصنيف كـ…").text_sm()),
+                    )
                     .child(radio("شخصي"))
                     .child(radio("عمل"))
                     .child(radio("آخر")),
             )
             .child(separator())
-            .child(item("سلة المهملات"))
+            .child(item("سلة المهملات", Lucide::Trash))
     };
 
     view()
@@ -84,7 +99,7 @@ pub fn preview() -> impl IntoElement {
                     move || {
                         outline("رجوع")
                             .size(ButtonSize::Icon)
-                            .icon_start(text("→"))
+                            .icon_start(icon(Lucide::ArrowRight))
                             .on_press(move || status.set("رجوع"))
                     },
                 ))

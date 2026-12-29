@@ -20,6 +20,7 @@ pub fn register(registry: &mut Registry) {
         .register::<AspectRatio>()
         .register::<Separator>()
         .register::<Card>()
+        .register::<Item>()
         .register::<Alert>()
         .register::<CodeBlock>();
 }
@@ -109,6 +110,60 @@ pub fn Card(props: CardProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         card = card.size(card::CardSize::Small);
     }
     card
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct ItemProps {
+    pub title: Prop<SharedString>,
+    pub description: Prop<Option<SharedString>>,
+    #[prop(default)]
+    pub variant: Prop<crate::item::ItemVariant>,
+    #[prop(default)]
+    pub size: Prop<crate::item::ItemSize>,
+    pub media: Prop<Option<Slot>>,
+    #[prop(default)]
+    pub media_variant: Prop<crate::item::ItemMediaVariant>,
+    pub actions: Prop<Option<Slot>>,
+    pub header: Prop<Option<Slot>>,
+    pub rtl: Prop<Option<bool>>,
+}
+
+/// A list row with a title, optional description, and leading and trailing slots.
+#[component]
+pub fn Item(props: ItemProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    use crate::direction::{Direction, DirectionProvider, use_direction};
+    use crate::item::{
+        Item, ItemActions, ItemContent, ItemDescription, ItemHeader, ItemMedia, ItemTitle,
+    };
+
+    let ambient = use_direction();
+    let direction = move || match props.rtl.get() {
+        Some(true) => Direction::Rtl,
+        Some(false) => Direction::Ltr,
+        None => ambient.get(),
+    };
+    DirectionProvider::new(direction, move || {
+        let mut content = ItemContent::new().title(ItemTitle::new(props.title));
+        if let Some(description) = props.description.get() {
+            content = content.description(ItemDescription::new(description));
+        }
+        let mut row = Item::new()
+            .variant(props.variant.get())
+            .size(props.size.get())
+            .content(content);
+        if props.header.get().is_some() {
+            row = row.header(ItemHeader::new().child(props.header.place(|slot| slot)));
+        }
+        if props.media.get().is_some() {
+            row = row.media(
+                ItemMedia::new(props.media.place(|slot| slot)).variant(props.media_variant.get()),
+            );
+        }
+        if props.actions.get().is_some() {
+            row = row.actions(ItemActions::new().child(props.actions.place(|slot| slot)));
+        }
+        row
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -834,7 +889,7 @@ pub enum AttachmentEvent {
 /// A file card with independent preview, copy and remove actions.
 #[component]
 pub fn Attachment(props: AttachmentProps, cx: Scope<AttachmentEvent>) -> impl IntoElement {
-    use crate::attachment::*;
+    use crate::{attachment::*, ui::line_icon};
     dynamic(move || {
         let mut card = Attachment::new()
             .content(
@@ -864,7 +919,27 @@ pub fn Attachment(props: AttachmentProps, cx: Scope<AttachmentEvent>) -> impl In
                             .object_fit(ResizeMode::Cover),
                     ))
             }
-            None => card.media(AttachmentMedia::icon(text("▤"))),
+            None if props.state.get().as_deref() == Some("uploading") => card.media(
+                AttachmentMedia::icon(crate::spinner::Spinner::new().decorative()),
+            ),
+            None => {
+                let path = match props.state.get().as_deref() {
+                    Some("idle") => "M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M12 7v5l3 2",
+                    Some("done") => "M5 12l5 5L20 7",
+                    Some("error") => "M4 3h10l6 6v12H4zM14 3v6h6M12 10v4m0 3h.01",
+                    _ if props.preview.get() => {
+                        "M4 3h10l6 6v3M14 3v6h6M4 3v18h6M15 13a3 3 0 1 1 0 6 3 3 0 1 1 0-6M17 18l4 4"
+                    }
+                    _ if props.title.get().ends_with(".csv") => {
+                        "M3 4h18v16H3zM3 10h18M3 15h18M9 10v10"
+                    }
+                    _ if props.title.get().ends_with(".tsx") => {
+                        "M4 3h10l6 6v12H4zM14 3v6h6M10 12l-3 3 3 3M14 12l3 3-3 3"
+                    }
+                    _ => "M4 3h10l6 6v12H4zM14 3v6h6M8 12h8M8 16h8",
+                };
+                card.media(AttachmentMedia::icon(line_icon(path, 16.0)))
+            }
         };
         if props.preview.get() {
             card = card.trigger(AttachmentTrigger::new(
@@ -874,14 +949,16 @@ pub fn Attachment(props: AttachmentProps, cx: Scope<AttachmentEvent>) -> impl In
         }
         let mut actions = AttachmentActions::new();
         if props.copy.get() {
-            actions = actions.child(AttachmentAction::new("Copy link", "⧉", move || {
-                cx.emit(AttachmentEvent::Copy)
-            }));
+            actions = actions.child(AttachmentAction::with_icon(
+                "Copy link",
+                line_icon("M9 9h12v12H9zM6 15H3V3h12v3", 14.0),
+                move || cx.emit(AttachmentEvent::Copy),
+            ));
         }
         if props.removable.get() {
-            actions = actions.child(AttachmentAction::new(
+            actions = actions.child(AttachmentAction::with_icon(
                 move || format!("Remove {}", props.title.get()),
-                "×",
+                line_icon("M6 6l12 12M18 6 6 18", 14.0),
                 move || cx.emit(AttachmentEvent::Remove),
             ));
         }

@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use nsh_icon::Icon;
+use nsh_icon_lucide::Lucide;
 
 use components::marker::{Marker, MarkerContent, MarkerIcon, MarkerVariant};
 
@@ -13,8 +15,8 @@ fn marker(label: &'static str) -> Marker {
     Marker::new(MarkerContent::new(label))
 }
 
-fn icon(symbol: &'static str) -> MarkerIcon {
-    MarkerIcon::new(text(symbol).text_sm())
+fn icon(symbol: Icon) -> MarkerIcon {
+    MarkerIcon::new(nsh_icon::icon(symbol))
 }
 
 fn spinner() -> MarkerIcon {
@@ -36,14 +38,14 @@ fn divider(label: &'static str) -> Marker {
 
 pub fn demo() -> View {
     stage(32.0)
-        .child(marker("Switched to a new branch").icon(icon("⑂")))
+        .child(marker("Switched to a new branch").icon(icon(Lucide::GitBranch)))
         .child(
             Marker::new(MarkerContent::new("Thinking...").shimmer())
                 .status()
                 .icon(spinner()),
         )
         .child(divider("Conversation compacted"))
-        .child(marker("Explored 4 files").icon(icon("⌕")))
+        .child(marker("Explored 4 files").icon(icon(Lucide::Search)))
 }
 
 pub fn variants() -> View {
@@ -81,25 +83,29 @@ pub fn border() -> View {
         .child(
             marker("Switched to release-candidate")
                 .variant(MarkerVariant::Border)
-                .icon(icon("⑂")),
+                .icon(icon(Lucide::GitBranch)),
         )
         .child(
             marker("Reviewed 8 related files")
                 .variant(MarkerVariant::Border)
-                .icon(icon("⌕")),
+                .icon(icon(Lucide::Search)),
         )
         .child(
             marker("Opened implementation notes")
                 .variant(MarkerVariant::Border)
-                .icon(icon("▤")),
+                .icon(icon(Lucide::FileText)),
         )
 }
 
 pub fn with_icon() -> View {
     stage(48.0)
-        .child(marker("Switched to a new branch").icon(icon("⑂")))
-        .child(divider("Explored 4 files").icon(icon("⌕")))
-        .child(marker("Syncing completed").icon(icon("✓")).stacked())
+        .child(marker("Switched to a new branch").icon(icon(Lucide::GitBranch)))
+        .child(divider("Explored 4 files").icon(icon(Lucide::Search)))
+        .child(
+            marker("Syncing completed")
+                .icon(icon(Lucide::BookOpenCheck))
+                .stacked(),
+        )
 }
 
 pub fn link_button() -> View {
@@ -108,12 +114,12 @@ pub fn link_button() -> View {
     stage(32.0)
         .child(
             marker("View the pull request")
-                .icon(icon("⑂"))
+                .icon(icon(Lucide::GitBranch))
                 .href("https://github.com/shadcn-ui/ui/pulls"),
         )
         .child(
             marker("Revert this change")
-                .icon(icon("↶"))
+                .icon(icon(Lucide::RotateCcw))
                 .on_press(move || {
                     let current = revision.get_untracked().wrapping_add(1);
                     revision.set(current);

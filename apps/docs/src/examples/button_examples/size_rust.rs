@@ -1,5 +1,7 @@
 use components::button::{Button, ButtonSize, ButtonVariant};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     use ButtonSize::*;
@@ -24,7 +26,7 @@ pub fn preview() -> impl IntoElement {
                     Button::new("Submit")
                         .variant(ButtonVariant::Outline)
                         .size(icon_size)
-                        .icon_start(text("↗").text_sm()),
+                        .icon_start(icon(Lucide::ArrowUpRight)),
                 ),
         );
     }

@@ -4,6 +4,8 @@ use components::{
 };
 use nsh_base::{theme, tooltip};
 use nsh_core::{element::input, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let status = signal("");
@@ -18,7 +20,7 @@ pub fn preview() -> impl IntoElement {
                         Button::new("Add attachment")
                             .variant(ButtonVariant::Outline)
                             .size(ButtonSize::Icon)
-                            .icon_start(text("+"))
+                            .icon_start(icon(Lucide::Plus))
                             .on_press(move || status.set("Attachment action selected")),
                     ),
                 )
@@ -49,7 +51,7 @@ pub fn preview() -> impl IntoElement {
                             Button::new("Voice Mode")
                                 .variant(ButtonVariant::Outline)
                                 .size(ButtonSize::Icon)
-                                .icon_start(text("≋"))
+                                .icon_start(icon(Lucide::AudioLines))
                                 .on_press(move || status.set("Voice mode selected"))
                                 .tooltip(
                                     tooltip()

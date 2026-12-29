@@ -22,8 +22,8 @@ use nsh_core::{
 
 use super::gallery::{self, GalleryExample};
 use super::{
-    BAR_BAND_PADDING, CHART_INK, centered_trend_caption, chart_card_style, chart_column_width,
-    chart_touch_tooltip_offset, monthly_values, series_color, wide_chart_grid,
+    BAR_BAND_PADDING, CHART_INK, MONTHLY, centered_trend_caption, chart_card_style,
+    chart_column_width, chart_touch_tooltip_offset, monthly_values, series_color, wide_chart_grid,
 };
 
 const RADAR_PLOT_SIZE: f32 = 250.0;
@@ -402,7 +402,7 @@ fn radar_touch(
         } else {
             // The first month is at twelve o'clock, with the other months clockwise.
             let angle = horizontal.atan2(vertical).rem_euclid(std::f32::consts::TAU);
-            let months = super::MONTHLY.len();
+            let months = MONTHLY.len();
             let month = (angle * months as f32 / std::f32::consts::TAU).round() as usize % months;
             touched.set(Some(RadarTouch {
                 month,

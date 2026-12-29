@@ -15,9 +15,6 @@ use crate::examples::toggle_examples::icon;
 
 use super::{CHART_FONT, Category, daily_interactive};
 
-const CHARTS_SOURCE: &str = include_str!("mod.rs");
-const DETAIL_SOURCE: &str = include_str!("detail.rs");
-
 macro_rules! variant_example {
     ($render:ident, $title:ident, $kind:ident, $variant:ident) => {{
         let call = format!(
@@ -124,8 +121,11 @@ pub(super) fn daily_example(
 }
 
 fn chart_source(call: &str) -> String {
+    let renderer = call.split_once('(').expect("gallery renderer call").0;
+    let parts: &[&str] = include!(concat!(env!("OUT_DIR"), "/snippets/charts.in"));
     format!(
-        "// Renderer call for this preview\n// {call}\n\n// apps/docs/src/docs/charts/mod.rs\n{CHARTS_SOURCE}\n\n// apps/docs/src/docs/charts/detail.rs\n{DETAIL_SOURCE}"
+        "pub fn example() -> impl IntoElement {{\n    {call}\n}}\n\n{}",
+        parts.join("\n")
     )
 }
 

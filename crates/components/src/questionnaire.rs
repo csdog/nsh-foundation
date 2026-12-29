@@ -999,17 +999,22 @@ fn render_choice(
                     }
                 })
                 .accessibility_elements_hidden(true)
-                .child(
-                    text(move || {
-                        if checked.get() {
-                            if multiple { "✓" } else { "●" }
+                .child(when(
+                    move || checked.get(),
+                    move || {
+                        if multiple {
+                            crate::ui::line_icon("M4 12l5 5L20 6", 14.0)
+                                .text_color(move || theme().primary_foreground)
+                                .into_element()
                         } else {
-                            ""
+                            view()
+                                .size(px(7.0))
+                                .rounded_full()
+                                .bg(move || theme().primary_foreground)
+                                .into_element()
                         }
-                    })
-                    .text_xs()
-                    .text_color(move || theme().primary_foreground),
-                ),
+                    },
+                )),
         )
         .child(
             view()

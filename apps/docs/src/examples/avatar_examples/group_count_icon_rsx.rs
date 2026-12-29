@@ -1,10 +1,12 @@
 use components::{avatar::AvatarGroupCount, rsx};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn example() -> impl IntoElement {
     rsx! {
         <AvatarGroup
-            count={AvatarGroupCount::new("3 more people", text("+").text_sm())}
+            count={AvatarGroupCount::new("3 more people", icon(Lucide::Plus).size(px(14.0)))}
         >
             <Avatar name="@shadcn" src={asset!("avatar-shadcn.jpg")} grayscale>
                 <AvatarFallback>CN</AvatarFallback>

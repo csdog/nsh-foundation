@@ -299,11 +299,11 @@ impl IntoElement for InputOtp {
                 match part {
                     Part::Group(group) => cells.group(group).into_element(),
                     Part::Separator(_) => view()
+                        .test_id("input-otp-separator")
                         .items_center()
                         .justify_center()
                         .child(
-                            text("−")
-                                .text_sm()
+                            crate::ui::line_icon("M5 12h14", 16.0)
                                 .text_color(move || theme().muted_foreground),
                         )
                         .into_element(),

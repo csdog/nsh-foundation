@@ -6,6 +6,8 @@ use components::{
 };
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 #[derive(Clone, Copy)]
 struct Section {
@@ -153,24 +155,9 @@ pub fn disabled() -> Tabs {
 }
 
 pub fn icons() -> Tabs {
-    let window = view()
-        .w(px(14.0))
-        .h(px(12.0))
-        .rounded(px(2.0))
-        .border(px(1.0))
-        .border_color(|| theme().foreground)
-        .child(
-            view()
-                .absolute()
-                .top(px(3.0))
-                .left_0()
-                .right_0()
-                .h(px(1.0))
-                .bg(|| theme().foreground),
-        );
     Tabs::new(TabsList::new("Views").triggers([
-        TabsTrigger::new("preview", "Preview").icon(window),
-        TabsTrigger::new("code", "Code").icon(text("‹›").text_base()),
+        TabsTrigger::new("preview", "Preview").icon(icon(Lucide::AppWindow)),
+        TabsTrigger::new("code", "Code").icon(icon(Lucide::Code)),
     ]))
     .default_value("preview")
 }

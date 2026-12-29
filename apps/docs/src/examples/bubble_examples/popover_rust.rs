@@ -1,6 +1,8 @@
 use components::bubble::*;
 use nsh_base::{popover, theme};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let details = popover()
@@ -18,7 +20,7 @@ pub fn preview() -> impl IntoElement {
                 .justify_center()
                 .rounded_full()
                 .focus_visible(|s| s.ring(px(2.0)).ring_color(theme().ring))
-                .child(text("ⓘ").text_xs()),
+                .child(icon(Lucide::Info).size(px(12.0))),
         )
         .child(
             view()

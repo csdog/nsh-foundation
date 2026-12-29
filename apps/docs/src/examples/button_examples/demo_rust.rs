@@ -1,5 +1,7 @@
 use components::button::{Button, ButtonSize, ButtonVariant};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let selected = signal("");
@@ -19,7 +21,7 @@ pub fn preview() -> impl IntoElement {
                     Button::new("Submit")
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Icon)
-                        .icon_start(text("↑"))
+                        .icon_start(icon(Lucide::ArrowUp))
                         .on_press(move || selected.set("Submitted in this preview")),
                 ),
         )

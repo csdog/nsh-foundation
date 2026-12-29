@@ -37,7 +37,7 @@ async def check(browser, origin, width, touch):
     grouped = page.get_by_test_id("input-otp").filter(
         has=page.get_by_label("Grouped verification code", exact=True)
     )
-    separator = grouped.get_by_text("−", exact=True).first
+    separator = grouped.get_by_test_id("input-otp-separator").first
     if touch:
         await separator.tap()
     else:

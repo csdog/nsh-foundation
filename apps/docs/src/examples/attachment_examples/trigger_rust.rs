@@ -1,6 +1,8 @@
 use components::attachment::*;
 use nsh_base::{dialog, theme};
 use nsh_core::{element::set_clipboard_text, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let visible = signal(true);
@@ -10,12 +12,12 @@ pub fn preview() -> impl IntoElement {
     view().w_full().max_w(px(384.0)).gap_2()
         .child(when(visible, move || {
             Attachment::new()
-                .media(AttachmentMedia::icon(text("▤")))
+                .media(AttachmentMedia::icon(icon(Lucide::FileSearch)))
                 .content(AttachmentContent::new(AttachmentTitle::new("research-summary.pdf"))
                     .description(AttachmentDescription::new("Open preview dialog")))
                 .trigger(AttachmentTrigger::new("Preview research-summary.pdf", move || open.set(true)))
                 .actions(AttachmentActions::new()
-                    .child(AttachmentAction::new("Copy link", "⧉", move || {
+                    .child(AttachmentAction::with_icon("Copy link", icon(Lucide::Copy).size(px(14.0)), move || {
                         spawn(async move {
                             if let Some(url) = app_url().await {
                                 let _ = set_clipboard_text(url);
@@ -23,7 +25,7 @@ pub fn preview() -> impl IntoElement {
                             }
                         });
                     }))
-                    .child(AttachmentAction::new("Remove research-summary.pdf", "×", move || {
+                    .child(AttachmentAction::with_icon("Remove research-summary.pdf", icon(Lucide::X).size(px(14.0)), move || {
                         visible.set(false);
                         copied.set(false);
                     })))

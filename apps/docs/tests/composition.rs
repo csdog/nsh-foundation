@@ -111,25 +111,22 @@ fn composition_tabs_copy_the_rsx_and_native_tsx_sources() {
 
 #[test]
 fn gallery_variant_tabs_copy_the_standalone_implementation() {
-    for (page, title, source, renderer) in [
+    for (page, title, content, unrelated) in [
         (
             "switch",
             "Description",
-            include_str!("../src/examples/switch_examples/variants_rust.rs"),
-            "sample::description()",
+            "Share across devices",
+            "fn choice_card(",
         ),
         (
             "carousel",
             "Orientation",
-            include_str!("../src/examples/carousel_examples/variants_rust.rs"),
-            "sample::orientation()",
+            "Vertical carousel",
+            "fn spacing(",
         ),
-        (
-            "chart",
-            "Basic",
-            include_str!("../src/examples/chart_examples/variants_rust.rs"),
-            "sample::basic()",
-        ),
+        ("chart", "Basic", "Monthly visitors", "fn interactive_card("),
+        ("item", "Size", "Lucide::Inbox", "fn overview("),
+        ("input", "Form", "form_preview(true)", "fn invalid("),
     ] {
         let mut app = Headless::start_at_page(
             EngineConfig::new(Root::of::<App>()),
@@ -139,17 +136,23 @@ fn gallery_variant_tabs_copy_the_standalone_implementation() {
         app.first_render().unwrap();
         let region = format!("role:region[{title}]");
 
-        app.press(&format!("{region} >> Rust")).unwrap();
-        app.press(&format!("{region} >> Copy")).unwrap();
-        assert_eq!(app.screen().clipboard().unwrap(), source, "{page}");
-
-        app.press(&format!("{region} >> RSX")).unwrap();
-        app.press(&format!("{region} >> Copy")).unwrap();
-        let copied = app.screen().clipboard().unwrap();
-        assert!(copied.contains(renderer), "{page}");
-        assert!(
-            copied.ends_with(&format!("mod sample {{\n{source}\n}}\n")),
-            "{page}"
-        );
+        for tab in ["Rust", "RSX"] {
+            app.press(&format!("{region} >> {tab}")).unwrap();
+            app.press(&format!("{region} >> Copy")).unwrap();
+            let code = app.screen().clipboard().unwrap();
+            assert!(code.contains("pub fn example()"), "{page} {tab}");
+            assert!(code.contains(content), "{page} {tab}");
+            for stale in ["mod sample", "sample::", "fn rtl(", unrelated] {
+                assert!(!code.contains(stale), "{page} {tab} includes {stale}");
+            }
+            if tab == "RSX" {
+                assert!(code.contains("rsx! {") && code.contains("<Div"), "{page}");
+                assert!(!code.contains("< Div >"), "{page}");
+                if page == "item" {
+                    assert_eq!(code.matches("<ItemMedia ").count(), 3);
+                    assert_eq!(code.matches("Lucide::Inbox").count(), 3);
+                }
+            }
+        }
     }
 }

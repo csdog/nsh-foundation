@@ -4,6 +4,8 @@ use components::alert_dialog::{
     AlertDialogTrigger,
 };
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let dialog = AlertDialog::new(signal(false));
@@ -14,7 +16,9 @@ pub fn preview() -> impl IntoElement {
             "Do you want to allow the USB accessory to connect to this device?",
         ),
     )
-    .media(AlertDialogMedia::new("ᛒ"));
+    .media(AlertDialogMedia::render(|| {
+        icon(Lucide::Bluetooth).size(px(28.0)).into_element()
+    }));
     let footer = AlertDialogFooter::new(
         AlertDialogCancel::new("Don't allow"),
         AlertDialogAction::new("Allow", move || confirmed.set(true)),

@@ -1,17 +1,20 @@
 use components::{rsx, toggle::ToggleVariant, toggle_group::*};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn example() -> impl IntoElement {
     rsx! {
         <Div>
             {
-                ToggleGroup::new("Call filter")
-                    .default_value(["all"])
+                ToggleGroup::new("Text formatting")
                     .variant(ToggleVariant::Outline)
-                    .spacing(0.0)
+                    .multiple(true)
                     .items([
-                        ToggleGroupItem::new("all", "All"),
-                        ToggleGroupItem::new("missed", "Missed"),
+                        ToggleGroupItem::new("bold", "Toggle bold").content(icon(Lucide::Bold)),
+                        ToggleGroupItem::new("italic", "Toggle italic").content(icon(Lucide::Italic)),
+                        ToggleGroupItem::new("strikethrough", "Toggle strikethrough")
+                            .content(icon(Lucide::Underline)),
                     ])
             }
         </Div>
