@@ -23,12 +23,12 @@ The original rollout is archived. [Component plan](archive/PLAN.md) · [Release 
 | [apps/docs](apps/docs) | Native Shell `App` entry point, gallery layout, previews, demo assets, and gallery tests. |
 | [vendors](vendors) | Upstream shadcn registry sources and third-party design references. |
 
-To consume the components from another project, add `components` as a path dependency pointing to `crates/components`. Import components through `components`. The gallery starts at the Rust [App](apps/docs/src/lib.rs) selected by [nsh.json](nsh.json). The sidebar, route matching and lazy article factories share [docs_routes.in](apps/docs/src/docs_routes.in). Keep the Rust root when packaging the gallery so NSH 0.10 can split components constructed with `ComponentElement::by_name`. The root [App.tsx](App.tsx) is only an adapter for native test fixtures.
+To consume the components from another project, add `components` as a path dependency pointing to `crates/components`. Import components through `components`. The gallery starts at the Rust [App](apps/docs/src/lib.rs) selected by [nsh.json](nsh.json). The sidebar, route matching and lazy article factories share [docs_routes.in](apps/docs/src/docs_routes.in). Keep the Rust root when packaging the gallery so NSH 0.11 can split components constructed with `ComponentElement::by_name`. The root [App.tsx](App.tsx) is only an adapter for native test fixtures.
 
 ## Run
 
-Use the [Native Shell CLI](https://nsh.dev/docs/installation/) v0.10.0, Rust with the `wasm32-unknown-unknown` target, and Clang for compiling the Web runtime's C dependencies.
-If there is no release binary for your platform, install the pinned CLI with `cargo install --locked nsh-cli --version '=0.10.0'`.
+Use the [Native Shell CLI](https://nsh.dev/docs/installation/) v0.11.1, Rust with the `wasm32-unknown-unknown` target, and Clang for compiling the Web runtime's C dependencies.
+If there is no release binary for your platform, install the pinned CLI with `cargo install --locked nsh-cli --version '=0.11.1'`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
