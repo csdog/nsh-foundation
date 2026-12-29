@@ -249,7 +249,7 @@ display scale, and system settings consistent between record and verify.
 | Target | Capture host |
 | --- | --- |
 | Linux | Linux with GTK 4.14+ and GStreamer development packages, a 1× display, and a 1280 × 900 app window |
-| Windows | Windows desktop session with the Native Shell Windows host and Git Bash at 100% scaling. The runner requests 1280 × 900. The Windows Server 2025 reference captures are 1028 × 749. |
+| Windows | Windows desktop session with the Native Shell Windows host and Git Bash at 100% scaling. Static page tests request a 1022 × 688 client, which fits the hosted 1024 × 720 work area. Legacy 1028 × 749 references require separate review. Motion captures keep their existing viewport. |
 | Android | Native Shell Android toolchain and a booted emulator selected by ADB serial |
 | iOS | macOS with Xcode and a booted iPhone simulator selected by name or UDID |
 
@@ -279,6 +279,14 @@ captures, and native capture waits for scroll indicators to finish fading.
 A longer settling interval on Android accommodates delayed emulator frames.
 A matching headless Linux command is
 `xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"`.
+
+The Windows default Dropdown Menu runs in the 384 × 480 standalone
+fixture. Its popup and first and last menu items must fit the client.
+The API item must stay disabled and choosing Invite users → Email after
+capture must update the example. A clipped diagnostic frame is ineligible
+for approval. For the standalone Dialog keyboard case, use Tab and Enter to
+open, Escape to close, and Enter again after capture to verify focus
+restoration without pointer hover.
 
 For Windows Popover open screenshots, the runner moves keyboard focus from the
 first editing field to the trigger while the form stays open. After the capture,

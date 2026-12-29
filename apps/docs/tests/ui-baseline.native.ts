@@ -268,6 +268,9 @@ for (const [index, fixture] of cases.entries()) {
     const linuxInput = fixture.platform === "linux" && inputValidation;
     const iosInput = fixture.platform === "ios" && inputValidation;
     const iosDropdown = fixture.platform === "ios" && fixture.state === "dropdown-menu-open";
+    // The Windows native popup can extend beyond the docs client's top edge.
+    // Use the default demo's existing top-left anchored fixture for a complete capture.
+    const windowsDropdown = fixture.platform === "windows" && fixture.state === "dropdown-menu-open";
     const centeredInput = linuxInput || iosInput;
     const showInputFocus = fixture.state === "input-focused";
     const basicInput = fixture.state === "input-empty" || showInputFocus;
@@ -286,11 +289,12 @@ for (const [index, fixture] of cases.entries()) {
       "select-focused", "select-touch-open", "select-placeholder", "select-disabled", "select-invalid",
       "switch-focus", "switch-disabled", "textarea-disabled", "textarea-invalid", "toggle-pressed",
       "collapsible-open", "toggle-group-bold", "progress-label"].includes(fixture.state);
-    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || selectAligned || centeredInput || formState
+    const staticFixture = popoverEdge || buttonDisabled || dropdownMenuEdge || windowsDropdown || selectAligned || centeredInput || formState
       || accordionFixture || detailTargets !== undefined || responsiveDetails
       || overlayScenario !== undefined;
     const entry = mobileSwitchMotion
       ? "../apps/docs/tests/ui-baseline-switch-motion.tsx"
+      : windowsDropdown ? "../apps/docs/tests/ui-visual-dropdown-menu.tsx"
       : centeredInput ? "../apps/docs/tests/ui-baseline-input-field-group.tsx"
       : accordionFixture ? "../apps/docs/tests/ui-visual-accordion.tsx"
       : detailTargets || responsiveDetails ? "../apps/docs/tests/ui-visual-component-details.tsx"
@@ -320,7 +324,7 @@ for (const [index, fixture] of cases.entries()) {
       } : undefined;
     if (traceFrame) console.log(`Android Trace verify start ${JSON.stringify(traceFrame)}`);
     const app = await open(entry, {
-      ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails)
+      ...((formState || overlayScenario || accordionFixture || detailTargets || responsiveDetails || windowsDropdown)
         && !fixture.mobile && !isolatedSheetMotion ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
@@ -1174,7 +1178,14 @@ for (const [index, fixture] of cases.entries()) {
         return bounds;
       };
       expect(app.shows(dialog)).toBe(false);
-      await app.press(trigger);
+      if (dialogFocusRestored) {
+        // Exercise the same keyboard path as the shadcn reference. A pointer
+        // press can leave the trigger hovered after the overlay disappears.
+        await app.keyboard.press("tab");
+        await app.keyboard.press("enter");
+      } else {
+        await app.press(trigger);
+      }
       await app.waitFor(name);
       await app.waitFor(username);
       expect(app.value(name)).toBe("Pedro Duarte");
@@ -2709,7 +2720,7 @@ for (const [index, fixture] of cases.entries()) {
       expect(app.accessibility(trigger)?.expanded).toBe(false);
       return;
     }
-    if (!centeredInput && !standaloneDrawer && !isolatedSheetMotion) {
+    if (!centeredInput && !standaloneDrawer && !isolatedSheetMotion && !windowsDropdown) {
       // The first Android host can attach before the Drawer docs route renders.
       const coldDrawer = fixture.platform === "android" && fixture.motion
         && fixture.state === "drawer-swipe-dismissed";
@@ -2764,7 +2775,8 @@ for (const [index, fixture] of cases.entries()) {
       }
       await app.waitFor(`id:${fixture.ready}`);
     }
-    const card = centeredInput ? `id:input-field-group-${fixture.theme}` : `role:region[${fixture.preview}]`;
+    const card = centeredInput ? `id:input-field-group-${fixture.theme}`
+      : windowsDropdown ? `id:visual-fixture-viewport-${fixture.theme}-anchored` : `role:region[${fixture.preview}]`;
     const motionRegion = async (selector: string) => {
       const layout = app.layout(selector);
       if (!layout || layout.hidden || layout.clipped) throw new Error(`Cannot sample ${selector}`);
@@ -3080,11 +3092,47 @@ for (const [index, fixture] of cases.entries()) {
         const menu = "role:menu";
         const api = `${menu} >> role:menuitem[API]`;
         const email = "role:menuitem[Email]";
-        await app.press(`${card} >> id:dropdown-menu-demo-trigger`);
+        const trigger = `${card} >> id:dropdown-menu-demo-trigger`;
+        if (windowsDropdown) await app.waitFor(trigger);
+        await app.press(trigger);
         await app.waitFor(api);
         expect(app.enabled(api)).toBe(false);
         await expect(app.press(api)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+        if (windowsDropdown) await app.hover(`${card} >> id:visual-fixture-pointer-corner`);
         await app.wait(settleMs);
+        if (windowsDropdown) {
+          try {
+            const viewport = app.layout(card);
+            if (!viewport || viewport.hidden || viewport.clipped || viewport.width !== formCanvas.width
+              || viewport.height !== formCanvas.height || ![viewport.x, viewport.y].every(Number.isFinite)) {
+              throw new Error(`Unexpected Windows Dropdown Menu viewport: ${JSON.stringify(viewport)}`);
+            }
+            const inside = (selector: string, container = viewport) => {
+              const bounds = app.layout(selector);
+              if (!bounds || bounds.hidden || bounds.clipped || bounds.width <= 0 || bounds.height <= 0
+                || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+                || bounds.x < container.x - intersectionEpsilon || bounds.y < container.y - intersectionEpsilon
+                || bounds.x + bounds.width > container.x + container.width + intersectionEpsilon
+                || bounds.y + bounds.height > container.y + container.height + intersectionEpsilon) {
+                throw new Error(`Expected ${selector} inside Windows Dropdown Menu fixture: ${JSON.stringify({ bounds, container })}`);
+              }
+              return bounds;
+            };
+            const canvas = inside(`${card} >> id:visual-fixture-canvas`);
+            const anchor = inside(trigger, canvas);
+            const popup = inside(menu, canvas);
+            if (popup.y < anchor.y + anchor.height - 1 || Math.abs(popup.x - anchor.x) > 1) {
+              throw new Error(`Expected Dropdown Menu below its trigger: ${JSON.stringify({ anchor, popup })}`);
+            }
+            const first = inside(`${menu} >> role:menuitem[Profile]`, popup);
+            const last = inside(`${menu} >> role:menuitem[Log out]`, popup);
+            inside(api, popup);
+            console.log(`Windows Dropdown Menu geometry ${JSON.stringify({ theme: fixture.theme, viewport, canvas, anchor, popup, first, last })}`);
+          } catch (error) {
+            await diagnosticFrame("layout-unverified");
+            throw error;
+          }
+        }
         await app.screenshot(fixture.output);
         await app.press(`${menu} >> role:menuitem[Invite users]`);
         await app.waitFor(email);

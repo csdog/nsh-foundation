@@ -46,6 +46,9 @@ OUTPUT = ROOT / "target/ui-baseline"
 PLAN = json.loads((HERE / "plan.json").read_text(encoding="utf-8"))
 PLATFORMS = tuple(PLAN["platforms"])
 DESKTOP = (1280, 900)
+# A 1024×720 work area at 96 DPI leaves this client size on the Windows
+# runner. Request it directly so larger displays produce the same layout.
+WINDOWS_CLIENT = (1022, 688)
 # Pinned hosted shadcn examples in each component’s coverage.json.
 WEB_FIXTURE = (720, 520)
 # These components switch to a mobile sheet below 768 CSS pixels.
@@ -575,7 +578,8 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
             trace_android_mount_states.append(ANDROID_TRACE_OPEN)
     config = folder / "ui-baseline-cases.ts"
     if window_size is None:
-        window_size = {} if mobile else dict(zip(("width", "height"), DESKTOP))
+        desktop = WINDOWS_CLIENT if platform == "windows" and not motion else DESKTOP
+        window_size = {} if mobile else dict(zip(("width", "height"), desktop))
     config.write_text(
         f"export const cases = {json.dumps(fixtures)};\n"
         f"export const windowSize = {json.dumps(window_size)};\n"
@@ -990,6 +994,7 @@ NATIVE_STANDALONE_STATES = {
     "textarea-disabled", "textarea-invalid", "toggle-pressed",
     "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
     "alert-dialog-standalone-open", "context-menu-standalone-open", "hover-card-standalone-open",
+    "dialog-standalone-open", "dialog-standalone-focus-restored", "dropdown-menu-standalone-submenu",
     "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
     "collapsible-open", "toggle-group-bold", "progress-label",
     "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered", "command-filtered",
@@ -1000,7 +1005,6 @@ NATIVE_STANDALONE_STATES = {
 ANDROID_SLIDER_DRAG = "slider-touch-dragged"
 ANDROID_RESIZABLE_DRAG = "resizable-handle-dragged"
 ANDROID_TRACE_OPEN = "trace-disclosure-open"
-NATIVE_INTERACTION_STATES = {"select-invalid", *NATIVE_STANDALONE_STATES}
 NATIVE_STANDALONE_PNG_SIZES = {"linux": (384, 480), "windows": (384, 480), "android": (1080, 2400), "ios": (1320, 2868)}
 SIDEBAR_RAIL_DESKTOP_SIZE = (800, 560)
 
@@ -1028,8 +1032,14 @@ def verify_android_slider_contact(probe, boot, captures, output, diagnostics):
     return {path.stem for _, _, _, path in captures}
 
 
+def standalone_states(platform):
+    if platform == "windows":
+        return NATIVE_STANDALONE_STATES | {"dropdown-menu-open"}
+    return NATIVE_STANDALONE_STATES
+
+
 def passing_native_interaction_cases(receipt, captures):
-    expected = {path.stem for case, _, _, path in captures if case.state in NATIVE_INTERACTION_STATES}
+    expected = {path.stem for _, _, _, path in captures}
     if not expected:
         return set()
     try:
@@ -1135,6 +1145,7 @@ def require_android_trace_junit(receipt, captures):
 def evaluate(output, captures, references, mode, platform, *, native_interaction_passes=None,
              trace_android_combobox=False, trace_verification_error=None):
     rows = []
+    standalone = standalone_states(platform)
     for case, profile, theme, actual in captures:
         paths = {kind: output / kind / actual.name for kind in ("expected", "repeat", "candidate", "diff")}
         paths["actual"] = actual
@@ -1153,11 +1164,11 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                     raise ValueError("Missing an approved Android Trace baseline")
                 log = (output / "capture.log").read_text(encoding="utf-8").splitlines()
                 require_trace_original_frame(log, actual, theme)
-            if case.state in NATIVE_INTERACTION_STATES and platform != "web":
+            if platform != "web" and (case.state in standalone or case.state == "select-invalid"):
                 required_phases = ("actual", "repeat") if mode in ("review", "record") else ("actual",)
                 for phase in required_phases:
                     if actual.stem not in (native_interaction_passes or {}).get(phase, ()):
-                        component = case.label if case.state in NATIVE_STANDALONE_STATES else "Select"
+                        component = case.label if case.state in standalone else "Select"
                         raise ValueError(f"Missing passing native {component} interaction receipt for {phase}")
             if platform == "ios" and case.state == "combobox-filtered":
                 for frame in (actual, repeat) if mode in ("review", "record") else (actual,):
@@ -1166,7 +1177,7 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                 path = paths.get(kind)
                 if path and path.is_file():
                     with Image.open(path) as image:
-                        if kind in ("actual", "repeat") and case.state in NATIVE_STANDALONE_STATES:
+                        if kind in ("actual", "repeat") and platform != "web" and case.state in standalone:
                             size = (SIDEBAR_RAIL_DESKTOP_SIZE if case.state == "sidebar-icon-rail-collapsed"
                                     and platform in ("linux", "windows") else NATIVE_STANDALONE_PNG_SIZES[platform])
                             if image.format != "PNG" or image.size != size:
@@ -1296,7 +1307,7 @@ def main():
         component_cases = {fixture["name"] for fixture in PLAN["alignment_cases"]} if args.component else set()
         selected = [case for case in all_cases if case.name in defaults or case.name in component_cases or (
             case.component in alignment and (args.mode == "list" or args.component or has_baseline(case))) or (
-            case.name in NATIVE_STANDALONE_STATES and has_baseline(case))]
+            case.name in standalone_states(args.platform) and has_baseline(case))]
     if args.component:
         selected = [case for case in selected if case.component == args.component]
     if args.platform == "android":
@@ -1389,7 +1400,7 @@ def main():
     native_interaction_passes = {}
     for phase, capture_pass in passes:
         interaction_receipt = None
-        interaction_states = {case.state for case, _, _, _ in capture_pass} & NATIVE_INTERACTION_STATES
+        interaction_states = {case.state for case, _, _, _ in capture_pass} & (standalone_states(args.platform) | {"select-invalid"})
         if args.platform != "web" and interaction_states and not args.android_slider_probe:
             scope = "select" if interaction_states == {"select-invalid"} else "interactions"
             interaction_receipt = output / f"native-{scope}-{phase}.xml"
@@ -1409,7 +1420,13 @@ def main():
                     elif args.platform == "windows" and focused:
                         regular = [item for item in capture_pass if item[0].state != "input-focused"]
                         if regular:
-                            capture_native(args.platform, regular, args.device, diagnostics=diagnostics, junit=junit)
+                            try:
+                                capture_native(args.platform, regular, args.device, diagnostics=diagnostics, junit=junit)
+                            except subprocess.CalledProcessError as error:
+                                # The Input host runs separately. Keep the first failure
+                                # blocking, but collect the independent focus evidence too.
+                                traceback.print_exc(file=diagnostics)
+                                issues.append(f"采集异常 · {phase} · {error}")
                         with steady_windows_caret() as previous:
                             diagnostics.write(f"Windows Input caret blink disabled (previous setting {previous})\n")
                             diagnostics.flush()
