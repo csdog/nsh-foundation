@@ -1196,7 +1196,7 @@ for (const [index, fixture] of cases.entries()) {
           const panelBounds = assertVisible(panel);
           const panelContainers = android ? [panelBounds] : [];
           const bodyContainers = android
-            ? androidDialogContainers(viewport, assertVisible(dialog), panelBounds,
+            ? androidDialogContainers(app, dialog, viewport, panelBounds,
               assertVisible(`${panel} >> id:dialog-body`, panelBounds)) : [];
           assertVisible(name, ...bodyContainers);
           assertVisible(username, ...bodyContainers);

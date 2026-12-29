@@ -92,9 +92,13 @@ export function androidContains(outer: DetailBounds, inner: DetailBounds, viewpo
 
 // ModalHost lays out its content below the status bar. The panel and
 // dialog-body frames are local to that content, the inputs are not.
-export function androidDialogContainers(viewport: DetailBounds, modal: DetailBounds,
+export function androidDialogContainers(app: ResponsiveApp, selector: string, viewport: DetailBounds,
   panel: DetailBounds, body: DetailBounds) {
-  if (modal.hidden || modal.x !== viewport.x || modal.y !== viewport.y || modal.width !== viewport.width
+  const modal = app.layout(selector);
+  // The launcher can mark the separate ModalHost window clipped. As with
+  // Sidebar, prove visibility in that window and contain every measured box.
+  if (!modal || modal.hidden || !app.shows(selector)
+    || modal.x !== viewport.x || modal.y !== viewport.y || modal.width !== viewport.width
     || !containsDetailBounds(viewport, modal) || !containsDetailBounds(modal, panel)
     || !containsDetailBounds(panel, body)) throw new Error("Invalid Android Dialog content bounds");
   const top = viewport.height - modal.height;

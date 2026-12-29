@@ -96,11 +96,17 @@ test("Android joins f32 split edges for Resizable and Data Table only on the sam
 });
 
 test("Android Dialog compares inputs in the window and rejects a pixel below the body", () => {
-  const modal = rect(0, 0, viewport.width, 865.5238037);
+  const role = "role:dialog[Edit profile]";
+  const modal = rect(0, 0, viewport.width, 865.5238037, true);
   const panel = rect(16, 243.04762, 379.42856, 379.42856);
   const body = rect(40.761906, 357.714294, 329.90475, 144);
   const input = rect(body.x, 514.666687, body.width, 35.8095245, true);
-  const [, windowBody] = androidDialogContainers(viewport, modal, panel, body);
+  const measure = (app) => androidDialogContainers(app, role, viewport, panel, body);
+  const [, windowBody] = measure(appWith({ [role]: modal }));
+  assert.throws(() => measure(appWith({ [role]: modal }, [role])), /Invalid Android Dialog/);
+  assert.throws(() => measure(appWith({ [role]: { ...modal, hidden: true } })), /Invalid Android Dialog/);
+  assert.throws(() => measure(appWith({ [role]: { ...modal, height: viewport.height + 1 / 2.625 } })),
+    /Invalid Android Dialog/);
   assert(androidContains(windowBody, input, viewport));
   assert(!androidContains(windowBody, { ...input, y: input.y + 1 / 2.625 }, viewport));
 });
