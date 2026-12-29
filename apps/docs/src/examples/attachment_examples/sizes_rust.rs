@@ -1,5 +1,7 @@
 use components::attachment::*;
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let mut stack = view().w_full().max_w(px(384.0)).gap_2();
@@ -17,7 +19,7 @@ pub fn preview() -> impl IntoElement {
         stack = stack.child(
             Attachment::new()
                 .size(size)
-                .media(AttachmentMedia::icon(text("▤")))
+                .media(AttachmentMedia::icon(icon(Lucide::FileText)))
                 .content(content),
         );
     }

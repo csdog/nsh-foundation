@@ -70,13 +70,20 @@ def card_scene(lines, theme):
     descendants = [nid for nid in scene.nodes if nid != card and scene.connected(nid) and card in scene.path(nid)]
     text_ids = [nid for nid in descendants if scene.nodes[nid].kind == "Text"]
     button_ids = [nid for nid in descendants if roles.get(nid) == "Button"]
-    require(Counter(scene.nodes[nid].text for nid in text_ids) == Counter((*TEXT, *ACTIONS, "›", "›", "›")),
+    require(Counter(scene.nodes[nid].text for nid in text_ids) == Counter((*TEXT, *ACTIONS)),
             "incomplete or unexpected mounted Card text")
     require(Counter(scene.nodes[nid].label for nid in button_ids) == Counter(ACTIONS),
             "incomplete or unexpected mounted Card actions")
+    # NSH mounts SVGs as Canvas when its native SVG feature is enabled, Image otherwise.
+    icons = [nid for nid in descendants if scene.nodes[nid].kind in ("Image", "Canvas")]
+    row_texts = [scene.unique(card, "text", line) for line in TEXT[2:]]
+    require(all(scene.nodes[nid].painted for nid in icons)
+            and Counter(scene.nodes[nid].parent for nid in icons)
+            == Counter(scene.nodes[nid].parent for nid in row_texts),
+            "expected one mounted chevron beside each Card list item")
     card_box = scene.corners(card)
     require(contains(viewport, card_box), "Card extends outside its viewport")
-    relevant = {i for nid in (*text_ids, *button_ids) for i in scene.path(nid)}
+    relevant = {i for nid in (*text_ids, *button_ids, *icons) for i in scene.path(nid)}
     require({i for i in relevant if scene.nodes[i].style and
              "overflow_hidden: true" in scene.nodes[i].style} == {card},
             "unexpected Card overflow ancestor")
@@ -92,6 +99,8 @@ def card_scene(lines, theme):
     require(OUTER_RING.search(style) is not None, "unexpected Card ring representation")
     require(all(rounded_inside(card_box, scene.corners(nid), 24.) for nid in (*text_ids, *button_ids)),
             "mounted Card text or action actually exceeds the rounded clip")
+    require(all(rounded_inside(card_box, scene.corners(nid, kinds=("View", "Canvas", "Image")), 24.)
+                for nid in icons), "mounted Card chevron exceeds the rounded clip")
     queries = {"viewport": root, "id:card-small": card}
     queries.update({f"text:{text}": scene.unique(card, "text", text) for text in TEXT})
     queries.update({f"role:button[{label}]": scene.unique(card, "label", label) for label in ACTIONS})

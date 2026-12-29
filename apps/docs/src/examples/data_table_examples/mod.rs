@@ -7,6 +7,8 @@ use nsh_core::{
     element::{LayoutDirection, set_clipboard_text},
     prelude::*,
 };
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 #[derive(Clone, Copy)]
 struct Payment {
@@ -253,7 +255,7 @@ fn actions(
             Button::new(open)
                 .variant(ButtonVariant::Ghost)
                 .size(ButtonSize::IconExtraSmall)
-                .icon_start(text("⋯").text_lg().accessibility_elements_hidden(true))
+                .icon_start(icon(Lucide::Ellipsis))
                 .surface(),
         )
         .child(

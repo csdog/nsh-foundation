@@ -1,11 +1,33 @@
-import { View, Text } from "nsh";
+import { View } from "nsh";
+import { Icon } from "nsh-icon";
+import { Item } from "nsh-foundation/native";
 
 export function Example() {
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 p-1">
-        <Text class="font-medium">Project settings</Text>
-      </View>
+    <View class="w-full max-w-md gap-6">
+      <Item
+        variant="outline"
+        mediaVariant="icon"
+        media={<Icon icon="asset:/@docs/lucide/inbox.svg" />}
+        title="Default Size"
+        description="The standard size for most use cases."
+      />
+      <Item
+        variant="outline"
+        size="small"
+        mediaVariant="icon"
+        media={<Icon icon="asset:/@docs/lucide/inbox.svg" />}
+        title="Small Size"
+        description="A compact size for dense layouts."
+      />
+      <Item
+        variant="outline"
+        size="extraSmall"
+        mediaVariant="icon"
+        media={<Icon icon="asset:/@docs/lucide/inbox.svg" />}
+        title="Extra Small Size"
+        description="The most compact size available."
+      />
     </View>
   );
 }

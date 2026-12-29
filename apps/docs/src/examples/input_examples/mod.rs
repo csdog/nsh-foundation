@@ -1,5 +1,7 @@
 use nsh_base::{SelectItem, theme};
 use nsh_core::{element::Input, picker::FilePickRequest, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use super::field_examples::selection;
 
@@ -272,7 +274,7 @@ pub fn input_group() -> impl IntoElement {
                 )
                 .addon(
                     InputGroupAddon::new(InputGroupAlign::InlineEnd)
-                        .child(input_group_text("ⓘ").accessibility_elements_hidden(true)),
+                        .child(icon(Lucide::Info).text_color(|| theme().muted_foreground)),
                 ),
             ),
     )

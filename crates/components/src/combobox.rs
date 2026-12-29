@@ -134,16 +134,13 @@ impl Combobox {
                 .gap_2()
                 .child(view().flex_1().min_w(px(0.0)).child(item_body(item)))
                 .child(
-                    text("✓")
-                        .text_sm()
-                        .accessibility_elements_hidden(true)
-                        .opacity(move || {
-                            if value.get().contains(&key) {
-                                1.0_f32
-                            } else {
-                                0.0
-                            }
-                        }),
+                    crate::ui::line_icon("M20 6 9 17l-5-5", 16.0).opacity(move || {
+                        if value.get().contains(&key) {
+                            1.0_f32
+                        } else {
+                            0.0
+                        }
+                    }),
                 )
         };
         let wrapper = view()
@@ -225,8 +222,7 @@ impl Combobox {
             .clear_button_accessibility_label("Clear selection")
             .clear_button_class("size-6 items-center justify-center rounded-md hover:bg-muted")
             .clear_button(
-                text("×")
-                    .text_lg()
+                crate::ui::line_icon("M18 6 6 18M6 6l12 12", 16.0)
                     .text_color(move || theme().muted_foreground),
             )
             .offset(px(4.0))
@@ -354,8 +350,7 @@ fn chip(title: SharedString, key: SharedString, value: Signal<Vec<SharedString>>
                 .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
                 .on_press(move || value.update(|values| values.retain(|item| *item != key)))
                 .child(
-                    text("×")
-                        .text_xs()
+                    crate::ui::line_icon("M18 6 6 18M6 6l12 12", 12.0)
                         .text_color(move || theme().muted_foreground),
                 ),
         )

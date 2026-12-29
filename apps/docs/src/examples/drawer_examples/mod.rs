@@ -9,7 +9,6 @@ use components::{
         drawer_close, drawer_content, drawer_description, drawer_footer, drawer_header,
         drawer_title, drawer_trigger,
     },
-    rsx,
     ui::{Variant, button, button_surface, muted},
 };
 
@@ -475,13 +474,11 @@ fn demo_panel(
     options: impl Fn() -> DrawerOptions + 'static,
 ) -> impl IntoElement {
     DrawerContent::new(drawer, title, move || {
-        rsx! {
-            <Div style={StyleRefinement::flex_1}>
-                {example_header(title, description)}
-                {placeholder(240.0)}
-                <DrawerFooter>{DrawerClose::new(drawer, "Close")}</DrawerFooter>
-            </Div>
-        }
+        div()
+            .flex_1()
+            .child(example_header(title, description))
+            .child(placeholder(240.0))
+            .child(drawer_footer().child(DrawerClose::new(drawer, "Close")))
     })
     .options(options)
 }

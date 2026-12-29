@@ -4,12 +4,9 @@ use components::{
     collapsible::{Collapsible, CollapsibleContent, CollapsibleTrigger},
 };
 use nsh_base::{input, theme};
-use nsh_core::{
-    AccessibilityState, KeyboardType, SvgPaint,
-    canvas::{LineCap, LineJoin},
-    element::LayoutDirection,
-    prelude::*,
-};
+use nsh_core::{AccessibilityState, KeyboardType, element::LayoutDirection, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 const ENGLISH: [&str; 8] = [
     "Order #4189",
@@ -38,14 +35,11 @@ fn order(labels: [&'static str; 8], direction: LayoutDirection) -> View {
         items_detail,
     ] = labels;
     let open = signal(false);
-    let trigger = CollapsibleTrigger::render(move |open| {
+    let trigger = CollapsibleTrigger::render(move |_| {
         Button::new(toggle)
             .variant(ButtonVariant::Ghost)
             .size(ButtonSize::Icon)
-            .icon_start(
-                components::ui::chevron_down(16.0)
-                    .style_when(move || open.get(), |icon| icon.rotate(deg(180.0))),
-            )
+            .icon_start(icon(Lucide::ChevronsUpDown))
             .surface()
     });
     let details = view()
@@ -163,9 +157,13 @@ pub fn settings() -> impl IntoElement {
         Button::new("More corner radii")
             .variant(ButtonVariant::Outline)
             .size(ButtonSize::Icon)
-            .icon_start(
-                text(move || SharedString::from(if open.get() { "−" } else { "+" })).text_lg(),
-            )
+            .icon_start(icon(move || {
+                if open.get() {
+                    Lucide::Minimize
+                } else {
+                    Lucide::Maximize
+                }
+            }))
             .surface()
     });
     let pair = |left, right| {
@@ -332,14 +330,7 @@ fn entries(files: &'static [File], selected: Signal<&'static str>) -> View {
                 Button::new(name)
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Small)
-                    .icon_start(
-                        file_tree_icon(concat!(
-                            "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706",
-                            "l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
-                            "M14 2v5a1 1 0 0 0 1 1h5",
-                        ))
-                        .test_id("collapsible-tree-file-icon"),
-                    )
+                    .icon_start(icon(Lucide::File).test_id("collapsible-tree-file-icon"))
                     .on_press(move || selected.set(name))
                     .justify_start()
                     .accessibility_state(move || AccessibilityState {
@@ -368,7 +359,7 @@ fn labeled_trigger(label: &'static str, open: Memo<bool>) -> View {
         .hover(|style| style.bg(theme().muted))
         .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
         .child(
-            file_tree_icon("m9 18 6-6-6-6")
+            icon(Lucide::ChevronRight)
                 .test_id("collapsible-tree-chevron")
                 .style_when(
                     || !reduce_motion(),
@@ -376,30 +367,8 @@ fn labeled_trigger(label: &'static str, open: Memo<bool>) -> View {
                 )
                 .rotate(move || deg(if open.get() { 90.0 } else { 0.0 })),
         )
-        .child(
-            file_tree_icon(concat!(
-                "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9",
-                "L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
-            ))
-            .test_id("collapsible-tree-folder-icon"),
-        )
+        .child(icon(Lucide::Folder).test_id("collapsible-tree-folder-icon"))
         .child(text(label).text_sm())
-}
-
-// Lucide icon paths. The distribution notice is in assets/create-icons/LICENSES.txt.
-fn file_tree_icon(path: &'static str) -> CanvasView {
-    canvas(
-        Painter::new()
-            .scale(16.0 / 24.0, 16.0 / 24.0)
-            .stroke_style_from_view(SvgPaint::CurrentColor)
-            .line_width(2.0)
-            .line_cap(LineCap::Round)
-            .line_join(LineJoin::Round)
-            .stroke_svg(path),
-    )
-    .size(px(16.0))
-    .flex_shrink_0()
-    .accessibility_elements_hidden(true)
 }
 
 pub fn rtl() -> impl IntoElement {

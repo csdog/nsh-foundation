@@ -354,7 +354,7 @@ impl SheetContent {
                 Button::new(label)
                     .variant(ButtonVariant::Secondary)
                     .size(ButtonSize::IconSmall)
-                    .icon_start(text("×").text_lg().accessibility_elements_hidden(true))
+                    .icon_start(crate::ui::line_icon("M6 6l12 12M18 6 6 18", 16.0))
                     .surface()
                     .absolute()
                     .top_4()

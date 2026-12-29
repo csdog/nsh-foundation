@@ -1,6 +1,8 @@
 use components::breadcrumb::*;
 use nsh_base::{menu, menu_item, theme};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let item = |label: &'static str, url: &'static str| {
@@ -28,7 +30,7 @@ pub fn preview() -> impl IntoElement {
                 .items_center()
                 .gap_1()
                 .child(text("Components").text_sm())
-                .child(text("⌄").text_sm())
+                .child(icon(Lucide::ChevronDown))
                 .cursor_pointer()
                 .rounded(px(4.0))
                 .focus_visible(|s| s.ring(px(2.0)).ring_color(theme().ring)),
@@ -42,9 +44,9 @@ pub fn preview() -> impl IntoElement {
                 "Home",
                 "https://ui.shadcn.com/",
             )))
-            .separator(BreadcrumbSeparator::render_with(text("·").text_sm()))
+            .separator(BreadcrumbSeparator::render_with(icon(Lucide::Dot)))
             .child(BreadcrumbItem::new(dropdown))
-            .separator(BreadcrumbSeparator::render_with(text("·").text_sm()))
+            .separator(BreadcrumbSeparator::render_with(icon(Lucide::Dot)))
             .child(BreadcrumbItem::new(BreadcrumbPage::new("Breadcrumb"))),
     )
 }

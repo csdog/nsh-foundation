@@ -2,6 +2,8 @@ use nsh_base::{
     Input, SelectEntry, SelectItem, SliderValue, input, radio, radio_group, select, slider, theme,
 };
 use nsh_core::{AccessibilityState, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use components::{
     button::{Button, ButtonVariant},
@@ -132,7 +134,7 @@ pub(crate) fn selection(
                     .map_or_else(|| placeholder.into(), |item| item.title.clone())
             })
             .variant(ButtonVariant::Outline)
-            .icon_end(text("⌄"))
+            .icon_end(icon(Lucide::ChevronDown))
             .surface()
             .w_full()
             .justify_between(),

@@ -443,8 +443,12 @@ impl IntoElement for Select {
                             .style_when(move || dir.get() == Direction::Rtl, |style| style.text_right()))
                         .child(
                             view().w(px(16.0)).flex_shrink_0().items_center().accessibility_elements_hidden(true)
-                                .child(text(move || if value.with(|value| value.as_ref() == Some(&current)) { "✓" } else { "" })
-                                    .text_sm().test_id("select-item-mark")),
+                                .child(crate::ui::line_icon("M4 12l5 5L20 6", 16.0)
+                                    .test_id("select-item-mark")
+                                    .style_when(
+                                        move || value.with(|value| value.as_ref() != Some(&current)),
+                                        |icon| icon.opacity(0.0),
+                                    )),
                         );
                     let (Some(hover), Some((hover_open, hovered))) =
                         (on_item_hover.clone().filter(|_| !entry.disabled), hover_state)

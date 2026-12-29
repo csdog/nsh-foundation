@@ -157,7 +157,15 @@ Put standalone Rust and RSX examples in a source file with a public
 `documented_example!(name, "path.rs")` from the gallery macro module so
 the compiler and code tab read the same file. Use the generated `CODE`
 in the tab and use its **Run example** control to verify the copied code.
-For larger gallery demos, display the actual implementation file.
+For shared gallery files, register the renderer and file in the gallery table.
+The docs build extracts the selected function and its helper dependencies.
+Keep unrelated variants and gallery-only wrappers out of copied code.
+Register dedicated RSX compositions with `rsx "examples/.../name_rsx.rs"`.
+Check every copied Rust and RSX example in isolation with
+`cargo check --locked -p docs --test snippets --features check-snippets`.
+After packaging, exercise both code tabs and their **Run example** controls
+with `python scripts/ui-baseline/rust_examples.py` and repeat at
+`--width 390`. Use `--only item` for the Item icon and size checks.
 
 Declare standalone TSX examples in
 [`tsx_examples.in`](apps/docs/src/tsx_examples.in) and use the generated

@@ -1,5 +1,7 @@
 use components::attachment::*;
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let mut group = AttachmentGroup::new("Image attachments", 120.0);
@@ -64,28 +66,30 @@ pub fn preview() -> impl IntoElement {
         .child(when(uploading, move || {
             Attachment::new()
                 .state(AttachmentState::Uploading)
-                .media(AttachmentMedia::icon(text("↥")))
+                .media(AttachmentMedia::icon(
+                    components::spinner::Spinner::new().size(16.0).decorative(),
+                ))
                 .content(
                     AttachmentContent::new(AttachmentTitle::new("sales-dashboard.pdf"))
                         .description(AttachmentDescription::new("Uploading · 64%")),
                 )
-                .actions(AttachmentActions::new().child(AttachmentAction::new(
+                .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                     "Cancel upload",
-                    "×",
+                    icon(Lucide::X).size(px(14.0)),
                     move || uploading.set(false),
                 )))
         }))
         .child(when(document, move || {
             Attachment::new()
                 .state(AttachmentState::Done)
-                .media(AttachmentMedia::icon(text("⌘")))
+                .media(AttachmentMedia::icon(icon(Lucide::FileCode)))
                 .content(
                     AttachmentContent::new(AttachmentTitle::new("message-renderer.tsx"))
                         .description(AttachmentDescription::new("TypeScript · 12 KB")),
                 )
-                .actions(AttachmentActions::new().child(AttachmentAction::new(
+                .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                     "Remove message-renderer.tsx",
-                    "×",
+                    icon(Lucide::X).size(px(14.0)),
                     move || document.set(false),
                 )))
         }))

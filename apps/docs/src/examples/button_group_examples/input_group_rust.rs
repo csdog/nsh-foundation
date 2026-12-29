@@ -4,6 +4,8 @@ use components::{
 };
 use nsh_base::{theme, tooltip};
 use nsh_core::{Checked, element::input, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let voice = signal(false);
@@ -19,7 +21,7 @@ pub fn preview() -> impl IntoElement {
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Icon)
                         .radius(999.0)
-                        .icon_start(text("+"))
+                        .icon_start(icon(Lucide::Plus))
                         .on_press(move || status.set("Attachment action selected")),
                 )
                 .separate(
@@ -54,7 +56,7 @@ pub fn preview() -> impl IntoElement {
                                 .variant(ButtonVariant::Outline)
                                 .size(ButtonSize::Icon)
                                 .radius(999.0)
-                                .icon_start(text("≋"))
+                                .icon_start(icon(Lucide::AudioLines))
                                 .on_press(move || voice.update(|enabled| *enabled = !*enabled))
                                 .accessibility_state(move || AccessibilityState {
                                     pressed: Some(if voice.get() {

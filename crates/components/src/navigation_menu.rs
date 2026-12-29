@@ -1,6 +1,6 @@
 //! Site navigation with a shared preview panel and directional keyboard navigation.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use nsh_base::{link, theme};
 use nsh_core::{
@@ -17,7 +17,7 @@ pub struct NavigationMenuLink {
     label: &'static str,
     href: &'static str,
     description: Option<&'static str>,
-    icon: Option<&'static str>,
+    icon: Option<Arc<dyn Fn() -> AnyElement + Send + Sync>>,
     current: bool,
 }
 
@@ -37,8 +37,16 @@ impl NavigationMenuLink {
         self
     }
 
-    pub fn icon(mut self, icon: &'static str) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(self, icon: &'static str) -> Self {
+        self.icon_element(move || text(icon).text_sm().accessibility_elements_hidden(true))
+    }
+
+    /// Build a fresh icon whenever the navigation panel is mounted.
+    pub fn icon_element<E: IntoElement>(
+        mut self,
+        icon: impl Fn() -> E + Send + Sync + 'static,
+    ) -> Self {
+        self.icon = Some(Arc::new(move || icon().into_element()));
         self
     }
 
@@ -90,10 +98,7 @@ impl NavigationMenuLink {
                     .items_center()
                     .gap_2()
                     .min_w(px(0.0))
-                    .child(
-                        self.icon
-                            .map(|icon| text(icon).text_sm().accessibility_elements_hidden(true)),
-                    )
+                    .child(self.icon.map(|render| render()))
                     .child(vertical),
             )
     }
@@ -646,6 +651,13 @@ mod tests {
     use nsh_testing::Headless;
 
     use super::*;
+
+    #[test]
+    fn menu_descriptions_can_still_be_shared() {
+        fn shared<T: Send + Sync>() {}
+        shared::<NavigationMenu>();
+        shared::<NavigationMenuLink>();
+    }
 
     #[component]
     fn SiteNavigation() -> impl IntoElement {

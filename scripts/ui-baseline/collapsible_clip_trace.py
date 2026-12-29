@@ -11,7 +11,7 @@ FRAME = re.compile(r"Frame \{ id: (\d+), x: ([^,]+), y: ([^,]+), w: ([^,]+), h: 
 CREATE = re.compile(r"Create \{ id: (\d+), kind: (\w+) \}")
 INSERT = re.compile(r"Insert \{ parent: (\d+), child: (\d+), before: (?:None|Some\(\d+\)) \}")
 DELETE = re.compile(r"(Remove|Delete) \{ id: (\d+) \}")
-DETAIL = re.compile(r"(ViewStyle|ViewProps|Text|Events) \{ id: (\d+), (.+) \}")
+DETAIL = re.compile(r"(ViewStyle|ViewProps|Text|Events|Image|Canvas) \{ id: (\d+), (.+) \}")
 BATCH = re.compile(r"── (.+): (\d+) items")
 PRESS = re.compile(r"perf event Press on view (\d+)")
 PHASE = re.compile(r"\[(actual|repeat) native test\]")
@@ -56,6 +56,7 @@ class Node:
     expanded: str | None = None
     events: str | None = None
     style: str | None = None
+    painted: bool = False
 
 
 @dataclass
@@ -95,6 +96,9 @@ class Scene:
                 node.expanded = state[1] if state else None
             elif kind == "Events":
                 node.events = body
+            elif kind in ("Image", "Canvas"):
+                require(kind == node.kind, "image or canvas content targets a different view kind")
+                node.painted = body.startswith("drawing: Drawing { " if kind == "Canvas" else "source: Some(")
             elif m := re.match(rf"text: {STRING}, content: ", body):
                 node.text = json.loads(m[1])
         elif item.startswith(SIMPLE):

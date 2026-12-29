@@ -595,10 +595,23 @@ pub fn sidebar_menu_sub_item() -> View {
 }
 
 pub fn sidebar_menu_action(label: &'static str, icon: &'static str, show_on_hover: bool) -> View {
+    sidebar_menu_action_with_icon(
+        label,
+        text(icon).text_base().accessibility_elements_hidden(true),
+        show_on_hover,
+    )
+}
+
+/// A sidebar action with a custom graphic and a separate accessible name.
+pub fn sidebar_menu_action_with_icon(
+    label: &'static str,
+    icon: impl IntoElement,
+    show_on_hover: bool,
+) -> View {
     Button::new(label)
         .size(ButtonSize::IconSmall)
         .variant(ButtonVariant::Ghost)
-        .icon_start(text(icon).text_base().accessibility_elements_hidden(true))
+        .icon_start(icon)
         .surface()
         .when(show_on_hover, |action| {
             action

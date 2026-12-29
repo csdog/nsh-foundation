@@ -16,6 +16,8 @@ use components::{
     spinner::Spinner,
 };
 use nsh_core::{SvgPaint, canvas::LineCap, element::announce_for_accessibility, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 fn payment(title: &'static str, amount: &'static str, loading: &'static str) -> View {
     view().w_full().max_w(px(320.0)).child(
@@ -132,7 +134,7 @@ pub fn input_group() -> View {
                             .variant(ButtonVariant::Default)
                             .size(ButtonSize::IconExtraSmall)
                             .disabled(sent)
-                            .icon_start(text("↑").text_sm().accessibility_elements_hidden(true))
+                            .icon_start(icon(Lucide::ArrowUp))
                             .on_press(move || {
                                 sent.set(true);
                                 announce_for_accessibility("Sent in preview");

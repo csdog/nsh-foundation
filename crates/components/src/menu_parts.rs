@@ -16,7 +16,7 @@ pub struct MenuItem {
     label: SharedString,
     disabled: bool,
     destructive: bool,
-    icon: Option<&'static str>,
+    icon: Option<AnyElement>,
     shortcut: Option<&'static str>,
     checked: Option<Box<dyn Fn() -> bool>>,
     radio: bool,
@@ -74,8 +74,18 @@ impl MenuItem {
         self
     }
 
-    pub fn icon(mut self, icon: &'static str) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(self, icon: &'static str) -> Self {
+        self.icon_element(
+            text(icon)
+                .w(px(16.0))
+                .text_sm()
+                .accessibility_elements_hidden(true),
+        )
+    }
+
+    /// Places a decorative element, such as an SVG, before the label.
+    pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
+        self.icon = Some(icon.into_element());
         self
     }
 
@@ -186,16 +196,13 @@ impl MenuItem {
         };
         let check = checked.with(|value| {
             value.as_ref().map(|_| {
-                text(move || {
+                crate::ui::line_icon("M20 6 9 17l-5-5", 16.0).opacity(move || {
                     if is_checked() == Some(true) {
-                        "✓"
+                        1.0_f32
                     } else {
-                        ""
+                        0.0
                     }
                 })
-                .w(px(16.0))
-                .text_sm()
-                .accessibility_elements_hidden(true)
             })
         });
         let (first_check, last_check) = if leading_check {
@@ -223,21 +230,17 @@ impl MenuItem {
                     .direction(direction)
                     .items_center()
                     .gap_2()
-                    .child(first_check)
-                    .child(inset.then(|| view().w(px(16.0)).accessibility_elements_hidden(true)))
-                    .child(icon.map(|icon| {
-                        text(icon)
-                            .w(px(16.0))
-                            .text_sm()
-                            .accessibility_elements_hidden(true)
-                    }))
-                    .child(text(label).flex_1().text_sm().text_color(move || {
+                    .text_color(move || {
                         if destructive {
                             theme().destructive
                         } else {
                             theme().popover_foreground
                         }
-                    }))
+                    })
+                    .child(first_check)
+                    .child(inset.then(|| view().w(px(16.0)).accessibility_elements_hidden(true)))
+                    .child(icon)
+                    .child(text(label).flex_1().text_sm())
                     .child(shortcut.map(hint))
                     .child(last_check),
             )
@@ -278,7 +281,7 @@ pub fn sub_menu(
 pub struct MenuSubmenu {
     label: &'static str,
     direction: Option<LayoutDirection>,
-    icon: Option<&'static str>,
+    icon: Option<AnyElement>,
     children: Vec<AnyElement>,
 }
 
@@ -297,8 +300,18 @@ impl MenuSubmenu {
         self
     }
 
-    pub fn icon(mut self, icon: &'static str) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(self, icon: &'static str) -> Self {
+        self.icon_element(
+            text(icon)
+                .w(px(16.0))
+                .text_sm()
+                .accessibility_elements_hidden(true),
+        )
+    }
+
+    /// Places a decorative element, such as an SVG, before the label.
+    pub fn icon_element(mut self, icon: impl IntoElement) -> Self {
+        self.icon = Some(icon.into_element());
         self
     }
 
@@ -361,15 +374,12 @@ impl IntoElement for MenuSubmenu {
                 Button::new("Back")
                     .variant(ButtonVariant::Ghost)
                     .icon_start(
-                        text(move || {
-                            if back_arrow.get() == LayoutDirection::Rtl {
-                                "→"
-                            } else {
-                                "←"
-                            }
-                        })
-                        .text_xs()
-                        .text_color(move || theme().muted_foreground),
+                        crate::ui::line_icon("M19 12H5m7 7-7-7 7-7", 16.0)
+                            .style_when(
+                                move || back_arrow.get() == LayoutDirection::Rtl,
+                                |style| style.rotate(deg(180.0)),
+                            )
+                            .text_color(move || theme().muted_foreground),
                     )
                     .surface()
                     .role(AccessibilityRole::Menuitem)
@@ -390,24 +400,19 @@ impl IntoElement for MenuSubmenu {
                     .py_1()
                     .hover(|s| s.bg(theme().accent))
                     .focus(|s| s.bg(theme().accent))
-                    .child(self.icon.map(|icon| {
-                        text(icon)
-                            .w(px(16.0))
-                            .text_sm()
-                            .accessibility_elements_hidden(true)
-                    }))
+                    .child(self.icon)
                     .child(text(self.label).flex_1().text_sm())
                     .child(
-                        text(move || {
-                            if arrow.get() == LayoutDirection::Rtl {
-                                "‹"
-                            } else {
-                                "›"
-                            }
-                        })
-                        .text_xs()
-                        .text_color(move || theme().muted_foreground)
-                        .accessibility_elements_hidden(true),
+                        crate::ui::chevron_down(14.0)
+                            .rotate(move || {
+                                deg(if arrow.get() == LayoutDirection::Rtl {
+                                    90.0
+                                } else {
+                                    -90.0
+                                })
+                            })
+                            .text_color(move || theme().muted_foreground)
+                            .accessibility_elements_hidden(true),
                     ),
             )
             .children(self.children)

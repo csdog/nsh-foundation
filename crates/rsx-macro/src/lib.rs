@@ -5,7 +5,7 @@ use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{ToTokens, format_ident, quote};
 use rstml::{
     Parser, ParserConfig,
-    node::{Node, NodeAttribute, NodeElement, NodeName},
+    node::{Node, NodeAttribute, NodeBlock, NodeElement, NodeName},
 };
 use syn::{
     Expr, Ident, Result, Token,
@@ -93,7 +93,7 @@ impl Emitter {
                 let text = text.to_string_best();
                 quote!(#core::text(#text))
             }
-            Node::Block(block) => block.to_token_stream(),
+            Node::Block(block) => child_expression(block),
             Node::Comment(_) => return Ok(None),
             _ => {
                 return Err(syn::Error::new_spanned(
@@ -178,6 +178,16 @@ impl Emitter {
                 let content = text_content(&element.children, name)?;
                 quote!(#library::alert::#name::new(#content))
             }
+            "Item" | "ItemGroup" | "ItemSeparator" | "ItemHeader" | "ItemContent"
+            | "ItemActions" | "ItemFooter" => quote!(#library::item::#name::new()),
+            "ItemTitle" | "ItemDescription" => {
+                let content = text_content(&element.children, name)?;
+                quote!(#library::item::#name::new(#content))
+            }
+            "ItemMedia" => {
+                let body = self.view(&element.children)?;
+                quote!(#library::item::ItemMedia::new(#body))
+            }
             "Calendar" => quote!(#library::calendar::Calendar::new()),
             "Separator" => quote!(#library::separator::Separator::new()),
             "Spinner" => quote!(#library::spinner::Spinner::new()),
@@ -253,9 +263,12 @@ impl Emitter {
         match tag {
             "CardTitle" | "CardDescription" | "CardAction" | "CardContent" | "CardFooter"
             | "CarouselItem" | "AvatarBadge" | "AvatarFallback" | "AlertTitle"
-            | "AlertDescription" | "ContextMenuItem" => Ok(parent),
+            | "AlertDescription" | "ContextMenuItem" | "ItemTitle" | "ItemDescription"
+            | "ItemMedia" => Ok(parent),
             "Alert" | "Avatar" | "AvatarGroup" | "Card" | "CardHeader" | "Carousel"
-            | "CarouselContent" | "ContextMenu" => self.slots(parent, tag, &element.children),
+            | "CarouselContent" | "ContextMenu" | "Item" | "ItemContent" => {
+                self.slots(parent, tag, &element.children)
+            }
             "Switch" => {
                 if let Some(child) = element
                     .children
@@ -314,6 +327,14 @@ impl Emitter {
                 ("AvatarGroup", "Avatar") => "child",
                 ("Avatar", "AvatarBadge") => "badge",
                 ("Avatar", "AvatarFallback") => "fallback",
+                ("Item", "ItemHeader") => "header",
+                ("Item", "ItemMedia") => "media",
+                ("Item", "ItemContent") => "content",
+                ("Item", "ItemActions") => "actions",
+                ("Item", "ItemFooter") => "footer",
+                ("ItemContent", "ItemTitle") => "title",
+                ("ItemContent", "ItemDescription") => "description",
+                ("ItemContent", _) => "child",
                 ("Card", "CardHeader") => "header",
                 ("Card", "CardContent") | ("Carousel", "CarouselContent") => "content",
                 ("Card", "CardFooter") => "footer",
@@ -338,6 +359,18 @@ impl Emitter {
     }
 }
 
+// In <ItemTitle>{name}</ItemTitle> the braces delimit RSX syntax.
+// Forward the path as a plain argument so cargo fix never removes the
+// braces from the user's markup and silently turns it into literal text.
+fn child_expression(block: &NodeBlock) -> Tokens {
+    if let NodeBlock::ValidBlock(block) = block
+        && let [syn::Stmt::Expr(Expr::Path(path), None)] = block.stmts.as_slice()
+    {
+        return path.to_token_stream();
+    }
+    block.to_token_stream()
+}
+
 fn text_content(children: &[Node], name: &Ident) -> Result<Tokens> {
     match children {
         [Node::Text(text)] => Ok(text.value.to_token_stream()),
@@ -345,7 +378,7 @@ fn text_content(children: &[Node], name: &Ident) -> Result<Tokens> {
             let text = text.to_string_best();
             Ok(quote!(#text))
         }
-        [Node::Block(block)] => Ok(block.to_token_stream()),
+        [Node::Block(block)] => Ok(child_expression(block)),
         _ => Err(syn::Error::new_spanned(
             name,
             "expected text or a Rust text expression",

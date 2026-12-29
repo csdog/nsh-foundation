@@ -2,16 +2,19 @@ use components::{rsx, select::*};
 use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
+    let fruits = SelectGroup::new("Fruits")
+        .item(SelectItem::new("apple", "Apple"))
+        .item(SelectItem::new("banana", "Banana"))
+        .item(SelectItem::new("blueberry", "Blueberry"))
+        .item(SelectItem::new("grapes", "Grapes"))
+        .item(SelectItem::new("pineapple", "Pineapple"));
     rsx! {
-        <Div>
+        <Div class="w-48">
             {
                 Select::new(
-                    "Theme",
-                    SelectTrigger::new(SelectValue::new("Choose a theme")),
-                    SelectContent::new()
-                        .item(SelectItem::new("light", "Light"))
-                        .item(SelectItem::new("dark", "Dark"))
-                        .item(SelectItem::new("system", "System")),
+                    "Fruit",
+                    SelectTrigger::new(SelectValue::new("Select a fruit")),
+                    SelectContent::new().group(fruits),
                 )
             }
         </Div>

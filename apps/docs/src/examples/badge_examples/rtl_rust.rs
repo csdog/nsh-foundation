@@ -1,6 +1,8 @@
 use components::badge::{Badge, BadgeVariant};
 use nsh_core::element::LayoutDirection;
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     view()
@@ -15,11 +17,11 @@ pub fn preview() -> impl IntoElement {
         .child(
             Badge::new("متحقق")
                 .variant(BadgeVariant::Secondary)
-                .icon_start(text("✓").text_xs()),
+                .icon_start(icon(Lucide::BadgeCheck).size(px(12.0))),
         )
         .child(
             Badge::new("إشارة مرجعية")
                 .variant(BadgeVariant::Outline)
-                .icon_end(text("♧").text_xs()),
+                .icon_end(icon(Lucide::Bookmark).size(px(12.0))),
         )
 }

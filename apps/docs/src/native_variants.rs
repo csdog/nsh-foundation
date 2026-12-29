@@ -9,13 +9,7 @@ use components::{
 use nsh_base::theme;
 use nsh_core::{AccessibilityValue, element::watch_scroll, prelude::*};
 
-use crate::{demo_source::DemoSource, docs::DocsPage, examples::*, tsx_examples::TsxExample};
-
-pub(crate) struct VariantSource {
-    pub rust: DemoSource,
-    pub rsx: DemoSource,
-    pub tsx: TsxExample,
-}
+use crate::{demo_source::DemoSource, docs::DocsPage, examples::*, native_examples::ExampleSource};
 
 #[derive(Clone, PartialEq, Props)]
 pub struct GalleryVariantProps {
@@ -29,56 +23,24 @@ pub fn GalleryVariant(props: GalleryVariantProps) -> impl IntoElement {
     dynamic(move || render(props.variant.get().as_str()).map(|render| render()))
 }
 
-macro_rules! variant_text {
-    ("examples/code_block_examples/mod.rs") => {
-        include_str!(concat!(env!("OUT_DIR"), "/code_block.rs"))
-    };
-    ("examples/trace_examples/mod.rs") => {
-        include_str!(concat!(env!("OUT_DIR"), "/trace.rs"))
-    };
-    ("examples/typography_examples/mod.rs") => {
-        include_str!(concat!(env!("OUT_DIR"), "/typography.rs"))
-    };
-    ("examples/input_examples/mod.rs") => {
-        include_str!(concat!(env!("OUT_DIR"), "/input.rs"))
-    };
-    ("examples/input_group_examples/mod.rs") => {
-        include_str!(concat!(env!("OUT_DIR"), "/input_group.rs"))
-    };
-    ("examples/toggle_group_examples/mod.rs") => {
-        include_str!(concat!(env!("OUT_DIR"), "/toggle_group.rs"))
-    };
-    ("examples/tooltip_examples/mod.rs") => {
-        include_str!(concat!(env!("OUT_DIR"), "/tooltip.rs"))
-    };
-    ($file:literal) => {
-        include_str!($file)
-    };
-}
-
 macro_rules! variant_rsx {
-    ($file:tt, $body:expr, $rsx:literal) => {
+    ($id:ident, $body:expr, $rsx:literal) => {
         crate::demo_source::documented_example!(standalone, $rsx, example);
         const RSX: DemoSource = standalone::CODE;
     };
-    ($file:tt, $body:expr) => {
+    ($id:ident, $body:expr) => {
         pub(super) fn rsx() -> AnyElement {
             let preview = $body;
             components::rsx! { <>{preview}</> }.into_element()
         }
 
         const RSX: DemoSource = DemoSource::compiled(
-            concat!(
-                "use components::rsx;\nuse nsh_core::prelude::*;\n\n",
-                "pub fn example() -> impl IntoElement {\n",
-                "    let preview = ",
-                stringify!($body),
-                ";\n",
-                "    rsx! { <>{preview}</> }\n}\n\n",
-                "mod sample {\n",
-                variant_text!($file),
-                "\n}\n",
-            ),
+            include_str!(concat!(
+                env!("OUT_DIR"),
+                "/snippets/",
+                stringify!($id),
+                "_rsx.rs"
+            )),
             rsx,
         );
     };
@@ -95,17 +57,20 @@ macro_rules! gallery_variants {
                     IntoElement::into_element($body)
                 }
 
-                variant_rsx!($file, $body $(, $rsx)?);
+                variant_rsx!($id, $body $(, $rsx)?);
 
-                pub(super) const SOURCE: VariantSource = VariantSource {
-                    rust: DemoSource::compiled(variant_text!($file), rust),
+                pub(super) const SOURCE: ExampleSource = ExampleSource {
+                    rust: DemoSource::compiled(
+                        include_str!(concat!(env!("OUT_DIR"), "/snippets/", stringify!($id), "_rust.rs")),
+                        rust,
+                    ),
                     rsx: RSX,
                     tsx: crate::tsx_examples::$id::EXAMPLE,
                 };
             }
         )*
 
-        pub(crate) const fn source(page: DocsPage, title: &str) -> Option<VariantSource> {
+        pub(crate) const fn source(page: DocsPage, title: &str) -> Option<ExampleSource> {
             match page {
                 $(DocsPage::$page if crate::demo_source::same_label(title, $title) => Some($id::SOURCE),)*
                 _ => None,

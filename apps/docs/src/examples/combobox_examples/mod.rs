@@ -4,6 +4,8 @@ use components::{
 };
 use nsh_base::theme;
 use nsh_core::{AccessibilityState, element::LayoutDirection, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 const FRAMEWORKS: [&str; 5] = ["Next.js", "SvelteKit", "Nuxt.js", "Remix", "Astro"];
 
@@ -101,11 +103,11 @@ pub fn groups() -> impl IntoElement {
 
 pub fn input_group() -> impl IntoElement {
     timezones().prefix(
-        view().size(px(18.0)).items_center().justify_center().child(
-            text("◎")
-                .text_base()
-                .text_color(move || theme().muted_foreground),
-        ),
+        view()
+            .size(px(18.0))
+            .items_center()
+            .justify_center()
+            .child(icon(Lucide::Globe).text_color(move || theme().muted_foreground)),
     )
 }
 

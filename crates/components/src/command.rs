@@ -93,9 +93,11 @@ impl Command {
                 "h-8 min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground",
             )
             .search_prefix(
-                text("⌕")
-                    .text_base()
-                    .text_color(move || theme().muted_foreground),
+                crate::ui::line_icon(
+                    "M21 21l-4.35-4.35M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0",
+                    16.0,
+                )
+                .text_color(move || theme().muted_foreground),
             )
             .list_class("max-h-72 px-1 pb-1")
             .item_class("min-h-7 rounded-xl px-2 py-1.5 focus:bg-muted disabled:opacity-50")

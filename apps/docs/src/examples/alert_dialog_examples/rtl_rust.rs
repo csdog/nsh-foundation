@@ -5,6 +5,8 @@ use components::alert_dialog::{
 };
 use nsh_core::element::LayoutDirection;
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     view()
@@ -45,7 +47,9 @@ pub fn preview() -> impl IntoElement {
                 AlertDialogTitle::new("السماح للملحق بالاتصال؟"),
                 AlertDialogDescription::new("هل تريد السماح لملحق USB بالاتصال بهذا الجهاز؟"),
             )
-            .media(AlertDialogMedia::new("ᛒ"));
+            .media(AlertDialogMedia::render(|| {
+                icon(Lucide::Bluetooth).size(px(28.0)).into_element()
+            }));
             let footer = AlertDialogFooter::new(
                 AlertDialogCancel::new("عدم السماح"),
                 AlertDialogAction::new("السماح", move || confirmed.set(true)),

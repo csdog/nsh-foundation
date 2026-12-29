@@ -10,6 +10,8 @@ use components::{
 };
 use nsh_base::theme;
 use nsh_core::{element::LayoutDirection, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 type Status = Signal<&'static str>;
 
@@ -149,11 +151,19 @@ pub fn icons() -> impl IntoElement {
         Trigger::new("Open"),
         Content::new()
             .children(
-                [("Profile", "◉"), ("Billing", "▤"), ("Settings", "⚙")]
-                    .map(|(name, icon)| action(status, name).icon(icon)),
+                [
+                    ("Profile", Lucide::User),
+                    ("Billing", Lucide::CreditCard),
+                    ("Settings", Lucide::Settings),
+                ]
+                .map(|(name, symbol)| action(status, name).icon_element(icon(symbol))),
             )
             .child(separator())
-            .child(action(status, "Log out").icon("↪").destructive()),
+            .child(
+                action(status, "Log out")
+                    .icon_element(icon(Lucide::LogOut))
+                    .destructive(),
+            ),
         status,
     )
 }
@@ -186,9 +196,9 @@ pub fn checkboxes_icons() -> impl IntoElement {
             "Notification Preferences",
             LayoutDirection::Ltr,
             [
-                checkbox("Email notifications", email).icon("✉"),
-                checkbox("SMS notifications", sms).icon("▤"),
-                checkbox("Push notifications", push).icon("●"),
+                checkbox("Email notifications", email).icon_element(icon(Lucide::Mail)),
+                checkbox("SMS notifications", sms).icon_element(icon(Lucide::MessageSquare)),
+                checkbox("Push notifications", push).icon_element(icon(Lucide::Bell)),
             ],
         )),
     )
@@ -218,9 +228,9 @@ pub fn radio_icons() -> impl IntoElement {
             "Select Payment Method",
             LayoutDirection::Ltr,
             [
-                radio("Credit Card", "card", selected).icon("▤"),
-                radio("PayPal", "paypal", selected).icon("P"),
-                radio("Bank Transfer", "bank", selected).icon("▥"),
+                radio("Credit Card", "card", selected).icon_element(icon(Lucide::CreditCard)),
+                radio("PayPal", "paypal", selected).icon_element(icon(Lucide::Wallet)),
+                radio("Bank Transfer", "bank", selected).icon_element(icon(Lucide::Building2)),
             ],
         )),
     )
@@ -232,11 +242,15 @@ pub fn destructive() -> impl IntoElement {
         Trigger::new("Open"),
         Content::new()
             .children([
-                action(status, "Edit").icon("✎"),
-                action(status, "Share").icon("↗"),
+                action(status, "Edit").icon_element(icon(Lucide::Pencil)),
+                action(status, "Share").icon_element(icon(Lucide::Share)),
             ])
             .child(separator())
-            .child(action(status, "Delete").icon("×").destructive()),
+            .child(
+                action(status, "Delete")
+                    .icon_element(icon(Lucide::Trash))
+                    .destructive(),
+            ),
         status,
     )
 }
@@ -259,11 +273,15 @@ pub fn avatar() -> impl IntoElement {
         Content::new()
             .align(Align::End)
             .children(
-                [("Account", "◉"), ("Billing", "▤"), ("Notifications", "●")]
-                    .map(|(name, icon)| action(status, name).icon(icon)),
+                [
+                    ("Account", Lucide::BadgeCheck),
+                    ("Billing", Lucide::CreditCard),
+                    ("Notifications", Lucide::Bell),
+                ]
+                .map(|(name, symbol)| action(status, name).icon_element(icon(symbol))),
             )
             .child(separator())
-            .child(action(status, "Sign Out").icon("↪")),
+            .child(action(status, "Sign Out").icon_element(icon(Lucide::LogOut))),
         status,
     )
 }
@@ -274,75 +292,91 @@ pub fn complex() -> impl IntoElement {
     let sms = signal(false);
     let push = signal(true);
     let appearance = signal("light");
-    let item = |name, icon| action(status, name).icon(icon);
+    let item = |name, symbol: nsh_icon::Icon| action(status, name).icon_element(icon(symbol));
     let title = |name| label(name, LayoutDirection::Ltr);
     let projects = Submenu::new("Open Recent")
-        .icon("▣")
+        .icon_element(icon(Lucide::FolderOpen))
         .child(title("Recent Projects"))
-        .child(item("Project Alpha", "▤"))
-        .child(item("Project Beta", "▤"))
+        .child(item("Project Alpha", Lucide::FileCode))
+        .child(item("Project Beta", Lucide::FileCode))
         .child(
             Submenu::new("More Projects")
-                .icon("⋯")
-                .children([item("Project Gamma", "▤"), item("Project Delta", "▤")]),
+                .icon_element(icon(Lucide::Ellipsis))
+                .children([
+                    item("Project Gamma", Lucide::FileCode),
+                    item("Project Delta", Lucide::FileCode),
+                ]),
         )
         .child(separator())
-        .child(item("Browse...", "⌕"));
+        .child(item("Browse...", Lucide::FolderSearch));
     let theme = Submenu::new("Theme")
-        .icon("◈")
+        .icon_element(icon(Lucide::Palette))
         .child(title("Appearance"))
         .children(
             [
-                ("Light", "light", "☀"),
-                ("Dark", "dark", "☾"),
-                ("System", "system", "▣"),
+                ("Light", "light", Lucide::Sun),
+                ("Dark", "dark", Lucide::Moon),
+                ("System", "system", Lucide::Monitor),
             ]
-            .map(|(name, key, icon)| radio(name, key, appearance).icon(icon)),
+            .map(|(name, key, symbol)| radio(name, key, appearance).icon_element(icon(symbol))),
         );
     let notifications = Submenu::new("Notifications")
-        .icon("●")
+        .icon_element(icon(Lucide::Bell))
         .child(title("Notification Types"))
         .children([
-            checkbox("Push Notifications", push).icon("●"),
-            checkbox("Email Notifications", email).icon("✉"),
+            checkbox("Push Notifications", push).icon_element(icon(Lucide::Bell)),
+            checkbox("Email Notifications", email).icon_element(icon(Lucide::Mail)),
         ]);
     let settings = Submenu::new("Settings")
-        .icon("⚙")
+        .icon_element(icon(Lucide::Settings))
         .child(title("Preferences"))
-        .children([item("Keyboard Shortcuts", "⌘"), item("Language", "◎")])
+        .children([
+            item("Keyboard Shortcuts", Lucide::Keyboard),
+            item("Language", Lucide::Languages),
+        ])
         .child(notifications)
         .child(separator())
-        .child(item("Privacy & Security", "◆"));
+        .child(item("Privacy & Security", Lucide::Shield));
     with_feedback(
         Trigger::new("Complex Menu"),
         Content::new()
             .width(176)
             .child(title("File"))
             .children([
-                item("New File", "▤").shortcut("⌘N"),
-                item("New Folder", "▣").shortcut("⇧⌘N"),
+                item("New File", Lucide::File).shortcut("⌘N"),
+                item("New Folder", Lucide::Folder).shortcut("⇧⌘N"),
             ])
             .child(projects)
             .child(separator())
             .children([
-                item("Save", "↓").shortcut("⌘S"),
-                item("Export", "↗").shortcut("⇧⌘E"),
+                item("Save", Lucide::Save).shortcut("⌘S"),
+                item("Export", Lucide::Download).shortcut("⇧⌘E"),
             ])
             .child(separator())
             .child(title("View"))
             .children([
-                checkbox("Show Sidebar", email).icon("◉"),
-                checkbox("Show Status Bar", sms).icon("▤"),
+                checkbox("Show Sidebar", email).icon_element(icon(Lucide::Eye)),
+                checkbox("Show Status Bar", sms).icon_element(icon(Lucide::PanelsTopLeft)),
             ])
             .child(theme)
             .child(separator())
             .child(title("Account"))
-            .children([item("Profile", "◉").shortcut("⇧⌘P"), item("Billing", "▤")])
+            .children([
+                item("Profile", Lucide::User).shortcut("⇧⌘P"),
+                item("Billing", Lucide::CreditCard),
+            ])
             .child(settings)
             .child(separator())
-            .children([item("Help & Support", "?"), item("Documentation", "▤")])
+            .children([
+                item("Help & Support", Lucide::CircleQuestionMark),
+                item("Documentation", Lucide::FileText),
+            ])
             .child(separator())
-            .child(item("Sign Out", "↪").shortcut("⇧⌘Q").destructive()),
+            .child(
+                item("Sign Out", Lucide::LogOut)
+                    .shortcut("⇧⌘Q")
+                    .destructive(),
+            ),
         status,
     )
 }
@@ -414,7 +448,9 @@ pub fn rtl() -> impl IntoElement {
                 let visual = dir.get().into();
                 let account =
                     Submenu::new(t.account[0]).children(std::array::from_fn::<_, 3, _>(|i| {
-                        action(status, t.account[i + 1]).icon(["◉", "▤", "⚙"][i])
+                        action(status, t.account[i + 1]).icon_element(icon(
+                            [Lucide::User, Lucide::CreditCard, Lucide::Settings][i],
+                        ))
                     }));
                 let more = Submenu::new(t.invite[2])
                     .children(t.more[..2].iter().map(|&name| action(status, name)))

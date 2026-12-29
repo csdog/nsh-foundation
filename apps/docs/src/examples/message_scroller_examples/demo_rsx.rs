@@ -4,8 +4,14 @@ use nsh_core::prelude::*;
 pub fn example() -> impl IntoElement {
     let handle = MessageScrollerHandle::new();
     let messages = signal(vec![
-        MessageScrollerItem::new("hello", "Hello!"),
-        MessageScrollerItem::new("reply", "How can I help?"),
+        MessageScrollerItem::new(
+            "activation",
+            "We're seeing activation dip after workspace creation. Can you help me find the likely step?",
+        ),
+        MessageScrollerItem::new(
+            "activation-reply",
+            "The sharpest drop is between creating the workspace and inviting the first teammate.",
+        ),
     ]);
     rsx! {
         <Div>

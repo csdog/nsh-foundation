@@ -342,7 +342,7 @@ impl IntoElement for DialogContent {
                 let control = Button::new(label)
                     .variant(ButtonVariant::Secondary)
                     .size(ButtonSize::IconSmall)
-                    .icon_start(text("×").text_lg().accessibility_elements_hidden(true))
+                    .icon_start(crate::ui::line_icon("M18 6 6 18M6 6l12 12", 16.0))
                     .surface()
                     .absolute()
                     .top_4()

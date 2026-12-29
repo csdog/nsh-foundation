@@ -1,15 +1,10 @@
-use components::{input_otp::*, rsx};
+use components::{input_otp::InputOtp, rsx};
 use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
     rsx! {
-        <Div>
-            {
-                InputOtp::new("Verification code", 6)
-                    .group(InputOtpGroup::slots(0..3))
-                    .separator(InputOtpSeparator::new())
-                    .group(InputOtpGroup::slots(3..6))
-            }
+        <Div class="w-full items-center">
+            {InputOtp::new("One-time password", 6).default_value("123456")}
         </Div>
     }
 }

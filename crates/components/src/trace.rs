@@ -108,14 +108,17 @@ impl TraceLine {
     /// An external resource, announced as opening outside the current page.
     pub fn link(self, uri: &'static str) -> View {
         let title = self.title.0.clone();
-        self.indicator(TraceIcon::glyph("↗"))
-            .row(true)
-            .role(AccessibilityRole::Link)
-            .focusable(true)
-            .label(move || SharedString::from(format!("{} (opens in a new tab)", title.get())))
-            .on_press(move || {
-                let _ = open_url(uri);
-            })
+        self.indicator(TraceIcon::new(crate::ui::line_icon(
+            "M7 17 17 7M7 7h10v10",
+            16.0,
+        )))
+        .row(true)
+        .role(AccessibilityRole::Link)
+        .focusable(true)
+        .label(move || SharedString::from(format!("{} (opens in a new tab)", title.get())))
+        .on_press(move || {
+            let _ = open_url(uri);
+        })
     }
 
     fn row(self, interactive: bool) -> View {
@@ -278,13 +281,12 @@ impl TraceCollapsible {
     pub fn new(trigger: TraceCollapsibleTrigger, content: TraceCollapsibleContent) -> Self {
         let direction = use_direction();
         let trigger = CollapsibleTrigger::render(move |open| {
-            let chevron = text("›");
+            let chevron = crate::ui::line_icon("M9 6l6 6-6 6", 16.0);
             let direction = use_direction();
             trigger
                 .0
                 .indicator(TraceIcon::new(
                     chevron
-                        .text_base()
                         .style_with(move |style| {
                             let angle = if open.get() {
                                 90.0

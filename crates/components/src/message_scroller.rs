@@ -406,7 +406,7 @@ impl<T: Clone + PartialEq + 'static> MessageScroller<T> {
                     crate::button::Button::new("Jump to latest")
                         .size(crate::button::ButtonSize::Icon)
                         .variant(crate::button::ButtonVariant::Outline)
-                        .icon_start(text("↓").accessibility_elements_hidden(true))
+                        .icon_start(crate::ui::line_icon("M12 5v14m-7-7 7 7 7-7", 16.0))
                         .on_press(move || handle.scroll_to_end(true))
                         .absolute()
                         .bottom(px(12.0))

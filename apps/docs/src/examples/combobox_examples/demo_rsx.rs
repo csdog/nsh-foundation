@@ -1,18 +1,15 @@
-use components::{combobox::*, rsx};
+use components::{
+    combobox::{Combobox, ComboboxItem},
+    rsx,
+};
 use nsh_core::prelude::*;
 
 pub fn example() -> impl IntoElement {
+    let items = ["Next.js", "SvelteKit", "Nuxt.js", "Remix", "Astro"]
+        .map(|name| ComboboxItem::new(name, name));
     rsx! {
         <Div>
-            {
-                Combobox::new(
-                    "Choose a framework",
-                    [
-                        ComboboxItem::new("rust", "Rust"),
-                        ComboboxItem::new("swift", "Swift"),
-                    ],
-                )
-            }
+            {Combobox::new("Framework", items).placeholder("Select a framework")}
         </Div>
     }
 }

@@ -1,4 +1,6 @@
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -153,7 +155,7 @@ pub fn form() -> impl IntoElement {
                     Button::new("Resend Code")
                         .size(ButtonSize::ExtraSmall)
                         .variant(ButtonVariant::Outline)
-                        .icon_start(text("⟳"))
+                        .icon_start(icon(Lucide::RefreshCw))
                         .on_press(resend),
                 ),
         )

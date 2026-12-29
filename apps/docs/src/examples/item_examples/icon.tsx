@@ -1,14 +1,32 @@
-import { View, Text } from "nsh";
+import { View, Text, signal } from "nsh";
+import { Icon } from "nsh-icon";
+import { Button, Item } from "nsh-foundation/native";
 
 export function Example() {
+  const reviewed = signal(false);
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 border border-border">
-        <View class="flex-row items-center gap-2">
-          <Text>↗</Text>
-          <Text class="font-medium">Project settings</Text>
-        </View>
-      </View>
+    <View class="w-full max-w-md gap-2">
+      <Item
+        variant="outline"
+        mediaVariant="icon"
+        media={<Icon icon="asset:/@docs/lucide/shield-alert.svg" />}
+        title="Security Alert"
+        description="New login detected from unknown device."
+        actions={
+          <Button
+            variant="outline"
+            size="small"
+            onPress={() => reviewed.set(true)}
+          >
+            <Text>Review</Text>
+          </Button>
+        }
+      />
+      {reviewed() && (
+        <Text class="text-sm text-muted-foreground">
+          Review selected in preview.
+        </Text>
+      )}
     </View>
   );
 }

@@ -5,19 +5,12 @@ use nsh_core::prelude::AnyElement;
 #[derive(Clone, Copy)]
 pub(crate) struct DemoSource {
     pub text: &'static str,
-    pub render: Option<fn() -> AnyElement>,
+    pub render: fn() -> AnyElement,
 }
 
 impl DemoSource {
-    pub const fn text(text: &'static str) -> Self {
-        Self { text, render: None }
-    }
-
     pub const fn compiled(text: &'static str, render: fn() -> AnyElement) -> Self {
-        Self {
-            text,
-            render: Some(render),
-        }
+        Self { text, render }
     }
 }
 

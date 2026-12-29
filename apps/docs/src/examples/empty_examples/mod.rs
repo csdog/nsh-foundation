@@ -1,5 +1,8 @@
 use nsh_base::{input, theme};
-use nsh_core::{SvgPaint, prelude::*};
+use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
+use nsh_icon_tabler::Tabler;
 
 use components::{
     avatar::{Avatar, AvatarFallback, AvatarGroup, AvatarImage, AvatarSize},
@@ -48,30 +51,12 @@ const HEBREW: ProjectCopy = ProjectCopy {
     response: "נבחר",
 };
 
-fn icon(symbol: &'static str) -> Text {
-    text(symbol)
-        .text_lg()
-        .text_center()
-        .accessibility_elements_hidden(true)
-}
-
-const FOLDER: &str = "M2 6h5l2 2h9v9H2z M8 10l-2 2 2 2 M12 10l2 2-2 2";
-const CLOUD: &str = "M5 15a3 3 0 1 1 0-6 4.5 4.5 0 0 1 8.7-1A3.5 3.5 0 1 1 15 15z";
-const BELL: &str = "M3 14h14l-2-2V8a5 5 0 0 0-10 0v4z M8 16a2 2 0 0 0 4 0";
-
-fn icon_header(title: &'static str, detail: &'static str, drawing: &'static str) -> EmptyHeader {
+fn icon_header(title: &'static str, detail: &'static str, drawing: nsh_icon::Icon) -> EmptyHeader {
     EmptyHeader::new()
         .child(
-            EmptyMedia::new().variant(EmptyMediaVariant::Icon).child(
-                canvas(
-                    Painter::new()
-                        .stroke_style_from_view(SvgPaint::CurrentColor)
-                        .line_width(px(1.5))
-                        .stroke_svg(drawing),
-                )
-                .size(px(20.0))
-                .accessibility_elements_hidden(true),
-            ),
+            EmptyMedia::new()
+                .variant(EmptyMediaVariant::Icon)
+                .child(icon(drawing).size(px(20.0))),
         )
         .child(EmptyTitle::new(title))
         .child(EmptyDescription::new(detail))
@@ -88,7 +73,11 @@ fn projects(copy: &'static ProjectCopy, rtl: bool) -> impl IntoElement {
     let status = signal(String::new());
     let select = move |action| status.set(format!("{} · {action}", copy.response));
     Empty::new()
-        .child(icon_header(copy.title, copy.description, FOLDER))
+        .child(icon_header(
+            copy.title,
+            copy.description,
+            Tabler::FolderCode,
+        ))
         .child(
             EmptyContent::new()
                 .flex_row()
@@ -106,7 +95,11 @@ fn projects(copy: &'static ProjectCopy, rtl: bool) -> impl IntoElement {
             Button::new(copy.learn)
                 .variant(ButtonVariant::Link)
                 .size(ButtonSize::Small)
-                .icon_end(icon(if rtl { "↖" } else { "↗" }))
+                .icon_end(icon(if rtl {
+                    Lucide::ArrowUpLeft
+                } else {
+                    Lucide::ArrowUpRight
+                }))
                 .href("https://ui.shadcn.com/docs/components/base/empty"),
         )
         .child(feedback(status))
@@ -125,7 +118,7 @@ pub fn outline() -> impl IntoElement {
         .child(icon_header(
             "Cloud Storage Empty",
             "Upload files to your cloud storage to access them anywhere.",
-            CLOUD,
+            Tabler::Cloud,
         ))
         .child(
             EmptyContent::new().child(
@@ -145,13 +138,13 @@ pub fn background() -> impl IntoElement {
         .child(icon_header(
             "No Notifications",
             "You're all caught up. New notifications will appear here.",
-            BELL,
+            Tabler::Bell,
         ))
         .child(
             EmptyContent::new().child(
                 Button::new("Refresh")
                     .variant(ButtonVariant::Outline)
-                    .icon_start(icon("⟳"))
+                    .icon_start(icon(Lucide::RefreshCcw))
                     .on_press(move || status.set("Still no notifications".into())),
             ),
         )
@@ -217,7 +210,7 @@ pub fn avatar_group() -> impl IntoElement {
             EmptyContent::new().child(
                 Button::new("Invite Members")
                     .size(ButtonSize::Small)
-                    .icon_start(icon("+"))
+                    .icon_start(icon(Lucide::Plus))
                     .on_press(move || status.set("Invite Members selected".into())),
             ),
         )
@@ -247,7 +240,7 @@ pub fn input_group() -> impl IntoElement {
                         .rounded(px(12.0))
                         .border(px(1.0))
                         .border_color(move || theme().border)
-                        .child(icon("⌕"))
+                        .child(icon(Lucide::Search))
                         .child(
                             input()
                                 .label("Search pages")

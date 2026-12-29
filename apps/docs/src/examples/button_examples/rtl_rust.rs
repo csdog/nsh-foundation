@@ -1,5 +1,7 @@
 use components::button::{Button, ButtonSize, ButtonVariant};
 use nsh_core::{element::LayoutDirection, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let status = signal("");
@@ -25,14 +27,14 @@ pub fn preview() -> impl IntoElement {
                 .child(
                     Button::new("إرسال")
                         .variant(ButtonVariant::Outline)
-                        .icon_end(text("←"))
+                        .icon_end(icon(Lucide::ArrowLeft))
                         .on_press(move || status.set("تم الإرسال")),
                 )
                 .child(
                     Button::new("إضافة")
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Icon)
-                        .icon_start(text("+"))
+                        .icon_start(icon(Lucide::Plus))
                         .on_press(move || status.set("تمت الإضافة")),
                 )
                 .child(

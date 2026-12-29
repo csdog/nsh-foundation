@@ -1,6 +1,6 @@
 use nsh_core::{AccessibilityState, prelude::*};
-
-use super::toggle_examples::{BOLD, ITALIC, icon};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -12,17 +12,11 @@ use components::{
 
 fn format_items(last_id: &'static str, last_label: &'static str) -> [ToggleGroupItem; 3] {
     [
-        ("bold", "Toggle bold", BOLD),
-        ("italic", "Toggle italic", ITALIC),
-        (last_id, last_label, "M4 3.2v4a4 4 0 0 0 8 0v-4M3 13h10"),
+        ("bold", "Toggle bold", Lucide::Bold),
+        ("italic", "Toggle italic", Lucide::Italic),
+        (last_id, last_label, Lucide::Underline),
     ]
-    .map(|(id, label, path)| {
-        ToggleGroupItem::new(id, label).content(
-            view()
-                .accessibility_elements_hidden(true)
-                .child(icon(path, false)),
-        )
-    })
+    .map(|(id, label, symbol)| ToggleGroupItem::new(id, label).content(icon(symbol)))
 }
 
 pub fn demo() -> ToggleGroup {

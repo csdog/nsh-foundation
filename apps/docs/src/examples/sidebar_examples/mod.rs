@@ -9,16 +9,27 @@ use components::{
         Sidebar, SidebarCollapsible, SidebarMenuButton, SidebarMenuSize, SidebarParts,
         SidebarProvider, SidebarSide, SidebarState, SidebarTrigger, sidebar_content,
         sidebar_footer, sidebar_group, sidebar_group_content, sidebar_group_label, sidebar_header,
-        sidebar_inset, sidebar_menu, sidebar_menu_action, sidebar_menu_item, sidebar_menu_sub,
-        sidebar_menu_sub_button, sidebar_menu_sub_item,
+        sidebar_inset, sidebar_menu, sidebar_menu_action_with_icon, sidebar_menu_item,
+        sidebar_menu_sub, sidebar_menu_sub_button, sidebar_menu_sub_item,
     },
 };
 use nsh_base::theme;
 use nsh_core::{element::LayoutDirection, prelude::*};
+use nsh_icon::{Icon, icon};
+use nsh_icon_lucide::Lucide;
 
-const ICONS: [&str; 4] = ["⌘", "◈", "▤", "⚙"];
-const PROJECT_ICONS: [&str; 3] = ["▣", "◕", "◇"];
-const TEAM_ICONS: [&str; 3] = ["▣", "≈", "⌘"];
+const ICONS: [Icon; 4] = [
+    Lucide::SquareTerminal,
+    Lucide::Bot,
+    Lucide::BookOpen,
+    Lucide::Settings2,
+];
+const PROJECT_ICONS: [Icon; 3] = [Lucide::Frame, Lucide::ChartPie, Lucide::Map];
+const TEAM_ICONS: [Icon; 3] = [
+    Lucide::GalleryVerticalEnd,
+    Lucide::AudioWaveform,
+    Lucide::Command,
+];
 
 struct Labels {
     sidebar: &'static str,
@@ -149,10 +160,6 @@ impl Workspace {
     }
 }
 
-fn symbol(value: impl IntoReactive<SharedString>) -> Text {
-    text(value).text_base().accessibility_elements_hidden(true)
-}
-
 fn menu_content(state: SidebarState, direction: LayoutDirection) -> DropdownMenuContent {
     let side = if state.is_mobile() {
         Placement::Bottom
@@ -182,12 +189,12 @@ fn team_menu(
         .justify_center()
         .bg(|| theme().sidebar_primary)
         .text_color(|| theme().sidebar_primary_foreground)
-        .child(symbol(move || TEAM_ICONS[team.get()]));
+        .child(icon(move || TEAM_ICONS[team.get()].src()));
     let trigger = SidebarMenuButton::new(parts, move || labels.teams[team.get()].0)
         .size(SidebarMenuSize::Large)
         .icon(brand)
         .detail(move || labels.teams[team.get()].1)
-        .suffix(symbol("⇅"))
+        .suffix(icon(Lucide::ChevronsUpDown))
         .surface()
         .test_id("sidebar-team-switcher");
     DropdownMenu::new(
@@ -201,14 +208,14 @@ fn team_menu(
                     .enumerate()
                     .map(move |(index, (name, _))| {
                         DropdownMenuItem::new(name)
-                            .icon(TEAM_ICONS[index])
+                            .icon_element(icon(TEAM_ICONS[index]))
                             .on_select(move || team.set(index))
                     }),
             )
             .child(dropdown_menu_separator())
             .child(
                 DropdownMenuItem::new(labels.add_team)
-                    .icon("+")
+                    .icon_element(icon(Lucide::Plus))
                     .on_select(move || model.feedback.set(labels.add_team.to_owned())),
             ),
     )
@@ -228,7 +235,7 @@ fn platform(
                 move |(index, (title, entries))| {
                     let expanded = move || model.sections.with(|sections| sections[index]);
                     let heading = SidebarMenuButton::new(parts, title)
-                        .icon(symbol(ICONS[index]))
+                        .icon(icon(ICONS[index]))
                         .suffix(components::ui::chevron_down(16.0).rotate(move || {
                             deg(if expanded() {
                                 0.0
@@ -285,7 +292,7 @@ fn projects(
         .into_iter()
         .enumerate()
         .map(move |(index, project)| {
-            let actions = ["▣", "↗", "×"];
+            let actions = [Lucide::Folder, Lucide::Forward, Lucide::Trash];
             let choices =
                 labels
                     .project_actions
@@ -293,7 +300,7 @@ fn projects(
                     .enumerate()
                     .map(move |(action, name)| {
                         DropdownMenuItem::new(name)
-                            .icon(actions[action])
+                            .icon_element(icon(actions[action]))
                             .on_select(move || {
                                 if action == 0 {
                                     model.select(state, project);
@@ -307,14 +314,18 @@ fn projects(
                 .items_center()
                 .child(
                     SidebarMenuButton::new(parts, project)
-                        .icon(symbol(PROJECT_ICONS[index]))
+                        .icon(icon(PROJECT_ICONS[index]))
                         .active(move || model.selected.get() == project)
                         .surface()
                         .flex_1()
                         .on_press(move || model.select(state, project)),
                 )
                 .child(DropdownMenu::new(
-                    DropdownMenuTrigger::render(sidebar_menu_action(labels.more, "⋯", true)),
+                    DropdownMenuTrigger::render(sidebar_menu_action_with_icon(
+                        labels.more,
+                        icon(Lucide::Ellipsis),
+                        true,
+                    )),
                     menu_content(state, direction).children(choices),
                 ))
         });
@@ -324,7 +335,7 @@ fn projects(
             .child(
                 sidebar_menu().children(rows).child(
                     SidebarMenuButton::new(parts, labels.more)
-                        .icon(symbol("⋯"))
+                        .icon(icon(Lucide::Ellipsis))
                         .surface()
                         .on_press(move || model.feedback.set(labels.more.to_owned())),
                 ),
@@ -346,12 +357,12 @@ fn account(
         .icon(avatar)
         .detail("m@example.com")
         .size(SidebarMenuSize::Large)
-        .suffix(symbol("⇅"))
+        .suffix(icon(Lucide::ChevronsUpDown))
         .surface();
     let options = labels.account_actions;
-    let item = move |index: usize, icon| {
+    let item = move |index: usize, symbol| {
         DropdownMenuItem::new(options[index])
-            .icon(icon)
+            .icon_element(icon(symbol))
             .on_select(move || model.feedback.set(options[index].to_owned()))
     };
     DropdownMenu::new(
@@ -360,13 +371,13 @@ fn account(
             .align(Align::End)
             .child(dropdown_menu_label("shadcn · m@example.com", direction))
             .child(dropdown_menu_separator())
-            .child(item(0, "✧"))
+            .child(item(0, Lucide::Sparkles))
             .child(dropdown_menu_separator())
-            .child(item(1, "◉"))
-            .child(item(2, "▤"))
-            .child(item(3, "♧"))
+            .child(item(1, Lucide::BadgeCheck))
+            .child(item(2, Lucide::CreditCard))
+            .child(item(3, Lucide::Bell))
             .child(dropdown_menu_separator())
-            .child(item(4, "↗")),
+            .child(item(4, Lucide::LogOut)),
     )
 }
 
@@ -468,6 +479,13 @@ pub fn controlled() -> impl IntoElement {
                             })
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::Small)
+                            .icon_start(icon(move || {
+                                if open.get() {
+                                    Lucide::PanelLeftClose.src()
+                                } else {
+                                    Lucide::PanelLeftOpen.src()
+                                }
+                            }))
                             .on_press(move || open.update(|open| *open = !*open))
                         },
                     )),
@@ -495,12 +513,18 @@ pub fn controlled() -> impl IntoElement {
                                         "Feedback",
                                     ]
                                     .into_iter()
-                                    .zip(["▣", "◕", "◇", "◉", "↗"])
+                                    .zip([
+                                        Lucide::Frame,
+                                        Lucide::ChartPie,
+                                        Lucide::Map,
+                                        Lucide::LifeBuoy,
+                                        Lucide::Send,
+                                    ])
                                     .map(
-                                        move |(name, icon)| {
+                                        move |(name, symbol)| {
                                             sidebar_menu_item().child(
                                                 SidebarMenuButton::new(parts, name)
-                                                    .icon(symbol(icon))
+                                                    .icon(icon(symbol))
                                                     .active(move || selected.get() == name)
                                                     .surface()
                                                     .on_press(move || {

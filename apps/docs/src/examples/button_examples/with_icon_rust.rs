@@ -1,5 +1,7 @@
 use components::button::{Button, ButtonVariant};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_tabler::Tabler;
 
 pub fn preview() -> impl IntoElement {
     let status = signal("");
@@ -14,13 +16,13 @@ pub fn preview() -> impl IntoElement {
                 .child(
                     Button::new("New Branch")
                         .variant(ButtonVariant::Outline)
-                        .icon_start(text("⑂"))
+                        .icon_start(icon(Tabler::GitBranch))
                         .on_press(move || status.set("New branch selected")),
                 )
                 .child(
                     Button::new("Fork")
                         .variant(ButtonVariant::Outline)
-                        .icon_end(text("⑂"))
+                        .icon_end(icon(Tabler::GitFork))
                         .on_press(move || status.set("Fork selected")),
                 ),
         )

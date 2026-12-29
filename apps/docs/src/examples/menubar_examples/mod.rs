@@ -1,4 +1,6 @@
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -215,21 +217,31 @@ pub fn icons() -> View {
                 "File",
                 Content::new()
                     .children([
-                        command(status, "New File").icon("▤").shortcut("⌘N"),
-                        command(status, "Open Folder").icon("▱"),
+                        command(status, "New File")
+                            .icon_element(icon(Lucide::File))
+                            .shortcut("⌘N"),
+                        command(status, "Open Folder").icon_element(icon(Lucide::Folder)),
                     ])
                     .child(separator())
-                    .child(command(status, "Save").icon("▣").shortcut("⌘S")),
+                    .child(
+                        command(status, "Save")
+                            .icon_element(icon(Lucide::Save))
+                            .shortcut("⌘S"),
+                    ),
             ))
             .menu(menu(
                 "More",
                 Content::new()
                     .children([
-                        command(status, "Settings").icon("⚙"),
-                        command(status, "Help").icon("ⓘ"),
+                        command(status, "Settings").icon_element(icon(Lucide::Settings)),
+                        command(status, "Help").icon_element(icon(Lucide::CircleQuestionMark)),
                     ])
                     .child(separator())
-                    .child(command(status, "Delete").icon("×").destructive()),
+                    .child(
+                        command(status, "Delete")
+                            .icon_element(icon(Lucide::Trash))
+                            .destructive(),
+                    ),
             )),
         status,
     )

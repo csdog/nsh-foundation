@@ -4,6 +4,8 @@ use nsh_core::{
     prelude::*,
 };
 
+use nsh_icon_lucide::{Icon, Lucide, icon};
+
 use components::{
     aspect_ratio::AspectRatio,
     avatar::{Avatar, AvatarFallback, AvatarGroup, AvatarImage, AvatarSize},
@@ -30,11 +32,7 @@ fn content(title: &'static str, description: &'static str) -> ItemContent {
         .description(ItemDescription::new(description))
 }
 
-fn icon(symbol: &'static str) -> Text {
-    text(symbol).text_sm().accessibility_elements_hidden(true)
-}
-
-fn icon_media(symbol: &'static str) -> ItemMedia {
+fn icon_media(symbol: Icon) -> ItemMedia {
     ItemMedia::new(icon(symbol)).variant(ItemMediaVariant::Icon)
 }
 
@@ -42,19 +40,6 @@ fn action(label: &'static str, on_press: impl Fn() + 'static) -> View {
     Button::new(label)
         .size(ButtonSize::Small)
         .variant(ButtonVariant::Outline)
-        .on_press(on_press)
-}
-
-fn icon_action(
-    label: impl IntoReactive<SharedString>,
-    symbol: &'static str,
-    on_press: impl Fn() + 'static,
-) -> View {
-    Button::new(label)
-        .variant(ButtonVariant::Outline)
-        .size(ButtonSize::IconSmall)
-        .radius(99.0)
-        .icon_start(icon(symbol))
         .on_press(on_press)
 }
 
@@ -104,7 +89,7 @@ const LOCALES: [Locale; 3] = [
 fn overview(locale: &'static Locale, rtl: bool) -> impl IntoElement {
     let status = signal(String::new());
     view()
-        .gap_4()
+        .gap_6()
         .child(
             Item::new()
                 .variant(ItemVariant::Outline)
@@ -117,9 +102,13 @@ fn overview(locale: &'static Locale, rtl: bool) -> impl IntoElement {
             Item::new()
                 .variant(ItemVariant::Outline)
                 .size(ItemSize::Small)
-                .media(ItemMedia::new(icon("✓")))
+                .media(ItemMedia::new(icon(Lucide::BadgeCheck).size(px(20.0))))
                 .content(ItemContent::new().title(ItemTitle::new(locale.verified)))
-                .actions(ItemActions::new().child(icon(if rtl { "‹" } else { "›" })))
+                .actions(ItemActions::new().child(icon(if rtl {
+                    Lucide::ChevronLeft
+                } else {
+                    Lucide::ChevronRight
+                })))
                 .href(locale.verified, DOCUMENTATION),
         )
         .child(feedback(status))
@@ -131,7 +120,7 @@ pub fn demo() -> impl IntoElement {
 
 pub fn variant() -> impl IntoElement {
     stage(
-        ItemGroup::new().children(
+        ItemGroup::new().gap_6().children(
             [
                 (
                     ItemVariant::Default,
@@ -152,7 +141,7 @@ pub fn variant() -> impl IntoElement {
             .map(|(variant, title, description)| {
                 Item::new()
                     .variant(variant)
-                    .media(icon_media("▣"))
+                    .media(icon_media(Lucide::Inbox))
                     .content(content(title, description))
             }),
         ),
@@ -161,7 +150,7 @@ pub fn variant() -> impl IntoElement {
 
 pub fn size() -> impl IntoElement {
     stage(
-        ItemGroup::new().children(
+        ItemGroup::new().gap_6().children(
             [
                 (
                     ItemSize::Default,
@@ -183,7 +172,7 @@ pub fn size() -> impl IntoElement {
                 Item::new()
                     .variant(ItemVariant::Outline)
                     .size(size)
-                    .media(icon_media("▣"))
+                    .media(icon_media(Lucide::Inbox))
                     .content(content(title, description))
             }),
         ),
@@ -198,7 +187,7 @@ pub fn icon_example() -> impl IntoElement {
             .child(
                 Item::new()
                     .variant(ItemVariant::Outline)
-                    .media(icon_media("⚠︎"))
+                    .media(icon_media(Lucide::ShieldAlert))
                     .content(content(
                         "Security Alert",
                         "New login detected from unknown device.",
@@ -261,11 +250,18 @@ pub fn avatar() -> impl IntoElement {
                         false,
                     )))
                     .content(content("Evil Rabbit", "Last seen 5 months ago"))
-                    .actions(ItemActions::new().child(icon_action(
-                        "Invite Evil Rabbit",
-                        "+",
-                        move || status.set("Invite selected · Evil Rabbit".into()),
-                    ))),
+                    .actions(
+                        ItemActions::new().child(
+                            Button::new("Invite Evil Rabbit")
+                                .variant(ButtonVariant::Outline)
+                                .size(ButtonSize::IconSmall)
+                                .radius(99.0)
+                                .icon_start(icon(Lucide::Plus))
+                                .on_press(move || {
+                                    status.set("Invite selected · Evil Rabbit".into())
+                                }),
+                        ),
+                    ),
             )
             .child(
                 Item::new()
@@ -358,11 +354,18 @@ pub fn group() -> impl IntoElement {
                     .variant(ItemVariant::Outline)
                     .media(ItemMedia::new(portrait(person, AvatarSize::Default, true)))
                     .content(content(person.name, person.email))
-                    .actions(ItemActions::new().child(icon_action(
-                        format!("Invite {}", person.name),
-                        "+",
-                        move || status.set(format!("Invite selected · {}", person.name)),
-                    )))
+                    .actions(
+                        ItemActions::new().child(
+                            Button::new(format!("Invite {}", person.name))
+                                .variant(ButtonVariant::Ghost)
+                                .size(ButtonSize::Icon)
+                                .radius(99.0)
+                                .icon_start(icon(Lucide::Plus))
+                                .on_press(move || {
+                                    status.set(format!("Invite selected · {}", person.name))
+                                }),
+                        ),
+                    )
             })))
             .child(feedback(status)),
     )
@@ -414,7 +417,7 @@ pub fn link_example() -> impl IntoElement {
                         "Visit our documentation",
                         "Learn how to get started with our components.",
                     ))
-                    .actions(ItemActions::new().child(icon("›")))
+                    .actions(ItemActions::new().child(icon(Lucide::ChevronRight)))
                     .href("Visit our documentation", DOCUMENTATION),
             )
             .child(
@@ -424,7 +427,7 @@ pub fn link_example() -> impl IntoElement {
                         "External resource",
                         "Open the shadcn/ui source repository.",
                     ))
-                    .actions(ItemActions::new().child(icon("↗")))
+                    .actions(ItemActions::new().child(icon(Lucide::ExternalLink)))
                     .href("External resource", SOURCE),
             ),
     )
@@ -459,7 +462,7 @@ pub fn dropdown() -> impl IntoElement {
             DropdownMenuTrigger::render(
                 Button::new("Select")
                     .variant(ButtonVariant::Outline)
-                    .icon_end(icon("⌄"))
+                    .icon_end(icon(Lucide::ChevronDown))
                     .surface(),
             ),
             DropdownMenuContent::new()

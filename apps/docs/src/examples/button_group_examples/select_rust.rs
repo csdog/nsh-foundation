@@ -4,6 +4,8 @@ use components::{
 };
 use nsh_base::{SelectEntry, SelectItem, select, theme};
 use nsh_core::{element::input, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let currency = signal(Some(SharedString::from("$")));
@@ -18,7 +20,7 @@ pub fn preview() -> impl IntoElement {
                         .value(move || currency.get())
                         .on_change(move |value: &Option<SharedString>| currency.set(value.clone()))
                         .trigger(join.apply(Button::new(move || currency.get().unwrap_or_default())
-                            .variant(ButtonVariant::Outline).icon_end(text("⌄")).surface()))
+                            .variant(ButtonVariant::Outline).icon_end(icon(Lucide::ChevronDown)).surface()))
                         .popup_class("w-36 p-1 bg-popover text-popover-foreground rounded-xl border shadow-md")
                         .item_class("px-2 py-1 rounded-md focus:bg-muted text-sm")
                         .render_item(|entry: &SelectEntry| text(entry.title.clone()).text_sm())
@@ -30,7 +32,7 @@ pub fn preview() -> impl IntoElement {
                     .focus_visible(|s| s.ring(px(2.0)).ring_color(theme().ring))
                     .on_change(move |value: &str| amount.set(value.to_owned()))))
             .separate(Button::new("Send amount").variant(ButtonVariant::Outline)
-                .size(ButtonSize::Icon).icon_start(text("↑")).on_press(move || {
+                .size(ButtonSize::Icon).icon_start(icon(Lucide::ArrowRight)).on_press(move || {
                     let amount = amount.get();
                     if let Ok(value) = amount.trim().parse::<f64>() {
                         if value.is_finite() && value >= 0.0 {

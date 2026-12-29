@@ -1,6 +1,8 @@
 use components::bubble::*;
 use nsh_base::{TooltipEvent, theme, tooltip};
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let open = signal(false);
@@ -16,7 +18,7 @@ pub fn preview() -> impl IntoElement {
         .rounded_full()
         .focus_visible(|s| s.ring(px(2.0)).ring_color(theme().ring))
         .on_press(move || open.set(true))
-        .child(text("✓").text_xs())
+        .child(icon(Lucide::Check).size(px(12.0)))
         .tooltip(
             tooltip()
                 .open(move || Some(open.get()))

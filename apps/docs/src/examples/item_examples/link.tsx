@@ -1,15 +1,29 @@
-import { View, Text } from "nsh";
+import { View } from "nsh";
 import { Link } from "nsh/base";
+import { Icon } from "nsh-icon";
+import { Item } from "nsh-foundation/native";
 
 export function Example() {
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 border border-border">
-        <Text class="font-medium">Project settings</Text>
-        <Link href="https://nsh.dev/">
-          <Text>Documentation</Text>
-        </Link>
-      </View>
+    <View class="w-full max-w-md gap-4">
+      <Link
+        href="https://ui.shadcn.com/docs/components/base/item"
+        class="w-full"
+      >
+        <Item
+          title="Visit our documentation"
+          description="Learn how to get started with our components."
+          actions={<Icon icon="asset:/@docs/lucide/chevron-right.svg" />}
+        />
+      </Link>
+      <Link href="https://github.com/shadcn-ui/ui" class="w-full">
+        <Item
+          variant="outline"
+          title="External resource"
+          description="Open the shadcn/ui source repository."
+          actions={<Icon icon="asset:/@docs/lucide/external-link.svg" />}
+        />
+      </Link>
     </View>
   );
 }

@@ -247,14 +247,10 @@ fn style_control<S: Styled + FluentBuilder>(
 fn chevron(step: Step) -> View {
     let direction = use_direction();
     view().size(px(16.0)).items_center().justify_center().child(
-        text(move || {
-            if (step == Step::Previous) != (direction.get() == Direction::Rtl) {
-                "‹"
-            } else {
-                "›"
-            }
-        })
-        .text_size(px(18.0)),
+        crate::ui::line_icon("M9 18l6-6-6-6", 16.0).style_when(
+            move || (step == Step::Previous) != (direction.get() == Direction::Rtl),
+            |icon| icon.rotate(deg(180.0)),
+        ),
     )
 }
 
@@ -308,7 +304,7 @@ impl IntoElement for PaginationEllipsis {
             .items_center()
             .justify_center()
             .accessibility_elements_hidden(true)
-            .child(text("…").text_sm())
+            .child(crate::ui::line_icon("M5 12h.01M12 12h.01M19 12h.01", 16.0))
             .into_element()
     }
 }

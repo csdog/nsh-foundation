@@ -10,6 +10,8 @@ use components::{
 };
 use nsh_base::theme;
 use nsh_core::{element::LayoutDirection, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 fn trigger(id: &'static str, instruction: &'static str) -> View {
     view()
@@ -145,7 +147,7 @@ pub fn basic() -> impl IntoElement {
 }
 
 #[path = "submenu_rust.rs"]
-mod submenu;
+pub(crate) mod submenu;
 pub use submenu::example as submenu;
 
 pub fn shortcuts() -> impl IntoElement {
@@ -193,11 +195,19 @@ pub fn icons() -> impl IntoElement {
     feedback(
         area("context-menu-icons")
             .children(
-                [("Copy", "▣"), ("Cut", "✂"), ("Paste", "▤")]
-                    .map(|(label, icon)| action(status, label).icon(icon)),
+                [
+                    ("Copy", Lucide::Copy),
+                    ("Cut", Lucide::Scissors),
+                    ("Paste", Lucide::ClipboardPaste),
+                ]
+                .map(|(label, symbol)| action(status, label).icon_element(icon(symbol))),
             )
             .child(context_menu_separator())
-            .child(action(status, "Delete").icon("×").destructive()),
+            .child(
+                action(status, "Delete")
+                    .icon_element(icon(Lucide::Trash))
+                    .destructive(),
+            ),
         status,
     )
 }
@@ -236,10 +246,14 @@ pub fn destructive() -> impl IntoElement {
     let status = signal("");
     feedback(
         area("context-menu-destructive")
-            .child(action(status, "Edit").icon("✎"))
-            .child(action(status, "Share").icon("↗"))
+            .child(action(status, "Edit").icon_element(icon(Lucide::Pencil)))
+            .child(action(status, "Share").icon_element(icon(Lucide::Share)))
             .child(context_menu_separator())
-            .child(action(status, "Delete").icon("×").destructive()),
+            .child(
+                action(status, "Delete")
+                    .icon_element(icon(Lucide::Trash))
+                    .destructive(),
+            ),
         status,
     )
 }
@@ -388,16 +402,16 @@ fn rtl_menu(
         dir,
         [
             action(status, t.history[0])
-                .icon("→")
+                .icon_element(icon(Lucide::ArrowRight))
                 .shortcut("⌘[")
                 .direction(dir),
             action(status, t.history[1])
-                .icon("←")
+                .icon_element(icon(Lucide::ArrowLeft))
                 .shortcut("⌘]")
                 .direction(dir)
                 .disabled(true),
             action(status, t.history[2])
-                .icon("↻")
+                .icon_element(icon(Lucide::RotateCw))
                 .shortcut("⌘R")
                 .direction(dir),
         ],

@@ -222,15 +222,29 @@ impl AlertDialogDescription {
 }
 
 #[derive(Clone, Copy)]
+enum MediaContent {
+    Symbol(&'static str),
+    Element(fn() -> AnyElement),
+}
+
+#[derive(Clone, Copy)]
 pub struct AlertDialogMedia {
-    symbol: &'static str,
+    content: MediaContent,
     destructive: bool,
 }
 
 impl AlertDialogMedia {
     pub fn new(symbol: &'static str) -> Self {
         Self {
-            symbol,
+            content: MediaContent::Symbol(symbol),
+            destructive: false,
+        }
+    }
+
+    /// Build fresh media each time the dialog opens.
+    pub fn render(content: fn() -> AnyElement) -> Self {
+        Self {
+            content: MediaContent::Element(content),
             destructive: false,
         }
     }
@@ -258,13 +272,17 @@ impl IntoElement for AlertDialogMedia {
             .items_center()
             .justify_center()
             .accessibility_elements_hidden(true)
-            .child(text(self.symbol).text_size(px(28.0)).text_color(move || {
+            .text_color(move || {
                 if self.destructive {
                     theme().destructive
                 } else {
                     theme().foreground
                 }
-            }))
+            })
+            .child(match self.content {
+                MediaContent::Symbol(symbol) => text(symbol).text_size(px(28.0)).into_element(),
+                MediaContent::Element(render) => render(),
+            })
             .into_element()
     }
 }

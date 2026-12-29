@@ -7,13 +7,13 @@ use crate::examples::*;
 use crate::tsx_examples::TsxExample;
 
 pub(crate) struct ExampleSource {
-    pub render_rust: fn() -> AnyElement,
+    pub rust: DemoSource,
     pub rsx: DemoSource,
     pub tsx: TsxExample,
 }
 
 macro_rules! gallery_examples {
-    ($($page:ident $component:ident $factory:ident $label:literal => $render:path, $rsx:literal;)*) => {
+    ($($page:ident $component:ident $factory:ident $label:literal => $render:path, $rust:literal, $rsx:literal;)*) => {
         $(
             documented_example!($factory, $rsx);
 
@@ -49,7 +49,10 @@ macro_rules! gallery_examples {
             match label {
                 $(
                     name if crate::demo_source::same_label(name, $label) => Some(ExampleSource {
-                        render_rust: || $factory().into_element(),
+                        rust: DemoSource::compiled(
+                            include_str!(concat!(env!("OUT_DIR"), "/snippets/", stringify!($component), "_rust.rs")),
+                            || $factory().into_element(),
+                        ),
                         rsx: $factory::CODE,
                         tsx: crate::tsx_examples::$component::EXAMPLE,
                     }),

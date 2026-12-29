@@ -297,6 +297,15 @@ impl AttachmentAction {
         icon: &'static str,
         press: impl Fn() + 'static,
     ) -> Self {
+        Self::with_icon(label, text(icon).text_sm(), press)
+    }
+
+    /// Use an icon element while keeping a separate accessible action label.
+    pub fn with_icon(
+        label: impl IntoReactive<SharedString>,
+        icon: impl IntoElement,
+        press: impl Fn() + 'static,
+    ) -> Self {
         Self(
             view()
                 .role(AccessibilityRole::Button)
@@ -311,7 +320,7 @@ impl AttachmentAction {
                 .hover(|style| style.bg(theme().muted))
                 .focus_visible(|style| style.ring(px(2.0)).ring_color(theme().ring))
                 .on_press(press)
-                .child(text(icon).text_sm()),
+                .child(icon),
         )
     }
 }

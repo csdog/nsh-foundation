@@ -4,6 +4,8 @@ use components::{
 };
 use nsh_base::theme;
 use nsh_core::{element::input, prelude::*};
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let query = signal(String::new());
@@ -42,7 +44,7 @@ pub fn preview() -> impl IntoElement {
                     Button::new("Search")
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Icon)
-                        .icon_start(text("⌕"))
+                        .icon_start(icon(Lucide::Search))
                         .on_press(search),
                 ),
         )

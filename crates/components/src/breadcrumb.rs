@@ -168,14 +168,16 @@ impl BreadcrumbSeparator {
 
     fn render(self, direction: LayoutDirection) -> View {
         let icon = self.0.unwrap_or_else(|| {
-            text(move || match direction {
-                LayoutDirection::Rtl => "‹",
-                LayoutDirection::Ltr => "›",
-                _ if layout_rtl() => "‹",
-                _ => "›",
-            })
-            .text_sm()
-            .into_element()
+            crate::ui::chevron_down(14.0)
+                .rotate(move || {
+                    deg(match direction {
+                        LayoutDirection::Rtl => 90.0,
+                        LayoutDirection::Ltr => -90.0,
+                        _ if layout_rtl() => 90.0,
+                        _ => -90.0,
+                    })
+                })
+                .into_element()
         });
         view()
             .accessibility_elements_hidden(true)
@@ -201,7 +203,7 @@ impl BreadcrumbEllipsis {
             .h(px(20.0))
             .items_center()
             .justify_center()
-            .child(text("…").text_sm())
+            .child(crate::ui::line_icon("M4 12h.01M12 12h.01M20 12h.01", 16.0))
     }
 }
 

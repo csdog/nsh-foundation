@@ -4,6 +4,9 @@ use nsh_core::{
     element::{Input, Selection, set_clipboard_text},
     prelude::*,
 };
+use nsh_icon::{Icon, icon};
+use nsh_icon_lucide::Lucide;
+use nsh_icon_tabler::Tabler;
 
 use components::{
     button::{Button, ButtonSize, ButtonVariant},
@@ -42,11 +45,7 @@ fn bound(control: Input, value: Signal<String>) -> Input {
         .on_change(move |text: &str| value.set(text.to_owned()))
 }
 
-fn icon(symbol: &'static str) -> Text {
-    copy_text(symbol).accessibility_elements_hidden(true)
-}
-
-fn icon_button(label: &'static str, symbol: &'static str) -> Button {
+fn icon_button(label: &'static str, symbol: Icon) -> Button {
     action(label)
         .size(ButtonSize::IconExtraSmall)
         .icon_start(icon(symbol))
@@ -67,7 +66,7 @@ fn search_group(
 ) -> InputGroup {
     InputGroup::new(entry(label, placeholder))
         .label("Search group")
-        .addon(Addon::new(InlineStart).child(icon("⌕")))
+        .addon(Addon::new(InlineStart).child(icon(Lucide::Search)))
         .addon(Addon::new(InlineEnd).child(copy_text(results)))
 }
 
@@ -79,7 +78,7 @@ pub fn inline_start() -> impl IntoElement {
     stage(labeled(
         "Input",
         InputGroup::new(entry("Input", "Search..."))
-            .addon(Addon::new(InlineStart).child(icon("⌕"))),
+            .addon(Addon::new(InlineStart).child(icon(Lucide::Search))),
         "Icon positioned at the start.",
     ))
 }
@@ -88,7 +87,7 @@ pub fn inline_end() -> impl IntoElement {
     stage(labeled(
         "Input",
         InputGroup::new(entry("Input", "Enter password").masked(true))
-            .addon(Addon::new(InlineEnd).child(icon("◉"))),
+            .addon(Addon::new(InlineEnd).child(icon(Lucide::EyeOff))),
         "Icon positioned at the end.",
     ))
 }
@@ -113,8 +112,9 @@ pub fn block_start() -> impl IntoElement {
                 .addon(
                     Addon::new(BlockStart)
                         .separator()
+                        .child(icon(Lucide::FileCode))
                         .child(copy_text("script.js").font_family("monospace").flex_1())
-                        .action(icon_button("Copy code", "▣").on_press(move || {
+                        .action(icon_button("Copy code", Lucide::Copy).on_press(move || {
                             let _ = set_clipboard_text(code.get());
                         })),
                 ),
@@ -201,26 +201,30 @@ pub fn icons() -> impl IntoElement {
             .gap_3()
             .child(
                 InputGroup::new(entry("Search", "Search..."))
-                    .addon(Addon::new(InlineStart).child(icon("⌕"))),
+                    .addon(Addon::new(InlineStart).child(icon(Lucide::Search))),
             )
             .child(
                 InputGroup::new(
                     entry("Email", "Enter your email").keyboard_type(KeyboardType::Email),
                 )
-                .addon(Addon::new(InlineStart).child(icon("✉"))),
+                .addon(Addon::new(InlineStart).child(icon(Lucide::Mail))),
             )
             .child(
                 InputGroup::new(
                     entry("Card with icons", "Card number").keyboard_type(KeyboardType::Number),
                 )
-                .addon(Addon::new(InlineStart).child(icon("▤")))
-                .addon(Addon::new(InlineEnd).child(icon("ⓘ"))),
+                .addon(Addon::new(InlineStart).child(icon(Lucide::CreditCard)))
+                .addon(Addon::new(InlineEnd).child(icon(Lucide::Check))),
             )
             .child(
                 InputGroup::new(
                     entry("Card with end icon", "Card number").keyboard_type(KeyboardType::Number),
                 )
-                .addon(Addon::new(InlineEnd).child(icon("▤"))),
+                .addon(
+                    Addon::new(InlineEnd)
+                        .child(icon(Lucide::Star))
+                        .child(icon(Lucide::Info)),
+                ),
             ),
     )
 }
@@ -277,7 +281,7 @@ pub fn buttons() -> impl IntoElement {
         .margin(px(8.0))
         .popup_class("w-56 p-3 bg-popover text-popover-foreground rounded-xl border shadow-md")
         .trigger(
-            icon_button("Connection information", "ⓘ")
+            icon_button("Connection information", Tabler::InfoCircle)
                 .variant(ButtonVariant::Secondary)
                 .surface(),
         )
@@ -296,12 +300,21 @@ pub fn buttons() -> impl IntoElement {
             .gap_3()
             .child(
                 InputGroup::new(entry("Profile URL", url).readonly(true)).addon(
-                    Addon::new(InlineEnd).action(icon_button("Copy profile URL", "▣").on_press(
-                        move || {
-                            let _ = set_clipboard_text(url);
-                            copied.set(true);
-                        },
-                    )),
+                    Addon::new(InlineEnd).action(
+                        action("Copy profile URL")
+                            .size(ButtonSize::IconExtraSmall)
+                            .icon_start(icon(move || {
+                                if copied.get() {
+                                    Tabler::Check.src()
+                                } else {
+                                    Tabler::Copy.src()
+                                }
+                            }))
+                            .on_press(move || {
+                                let _ = set_clipboard_text(url);
+                                copied.set(true);
+                            }),
+                    ),
                 ),
             )
             .child(when(copied, || muted("Profile URL copied.")))
@@ -322,7 +335,13 @@ pub fn buttons() -> impl IntoElement {
                                 }
                             })
                             .size(ButtonSize::IconExtraSmall)
-                            .icon_start(copy_text(move || if favorite.get() { "★" } else { "☆" }))
+                            .icon_start(icon(move || {
+                                if favorite.get() {
+                                    Tabler::StarFilled.src()
+                                } else {
+                                    Tabler::Star.src()
+                                }
+                            }))
                             .on_press(move || favorite.update(|value| *value = !*value)),
                         ),
                     ),
@@ -350,7 +369,7 @@ pub fn kbd() -> impl IntoElement {
     stage(
         InputGroup::new(entry("Shortcut search", "Search..."))
             .control_ref(target)
-            .addon(Addon::new(InlineStart).child(icon("⌕")))
+            .addon(Addon::new(InlineStart).child(icon(Lucide::Search)))
             .addon(Addon::new(InlineEnd).child(search_shortcut())),
     )
 }
@@ -378,7 +397,9 @@ pub fn dropdown() -> impl IntoElement {
             .child(
                 InputGroup::new(bound(entry("File name", "Enter file name"), file)).addon(
                     Addon::new(InlineEnd).action(DropdownMenu::new(
-                        DropdownMenuTrigger::render(icon_button("More", "⋯").surface()),
+                        DropdownMenuTrigger::render(
+                            icon_button("More", Lucide::Ellipsis).surface(),
+                        ),
                         menu,
                     )),
                 ),
@@ -387,7 +408,9 @@ pub fn dropdown() -> impl IntoElement {
                 InputGroup::new(entry("Search query", "Enter search query")).addon(
                     Addon::new(InlineEnd).action(DropdownMenu::new(
                         DropdownMenuTrigger::render(
-                            action(move || scope.get()).icon_end(icon("⌄")).surface(),
+                            action(move || scope.get())
+                                .icon_end(icon(Lucide::ChevronDown))
+                                .surface(),
                         ),
                         scopes,
                     )),
@@ -466,6 +489,7 @@ pub fn textarea() -> impl IntoElement {
                         .child(copy_text(position).text_xs().flex_1())
                         .action(
                             action("Run")
+                                .icon_end(icon(Tabler::CornerDownLeft))
                                 .size(ButtonSize::Small)
                                 .variant(ButtonVariant::Default)
                                 .on_press(move || status.set("Run selected in preview.")),
@@ -474,17 +498,16 @@ pub fn textarea() -> impl IntoElement {
                 .addon(
                     Addon::new(BlockStart)
                         .separator()
-                        .child(
-                            copy_text("JS · script.js")
-                                .font_family("monospace")
-                                .flex_1(),
+                        .child(icon(Tabler::BrandJavascript))
+                        .child(copy_text("script.js").font_family("monospace").flex_1())
+                        .action(
+                            icon_button("Reset script", Tabler::Refresh).on_press(move || {
+                                code.set(String::new());
+                                cursor.set(0);
+                                status.set("");
+                            }),
                         )
-                        .action(icon_button("Reset script", "⟳").on_press(move || {
-                            code.set(String::new());
-                            cursor.set(0);
-                            status.set("");
-                        }))
-                        .action(icon_button("Copy script", "▣").on_press(move || {
+                        .action(icon_button("Copy script", Tabler::Copy).on_press(move || {
                             let _ = set_clipboard_text(code.get());
                             status.set("Script copied.");
                         })),

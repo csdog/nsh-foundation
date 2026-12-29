@@ -177,7 +177,7 @@ gallery_variants! {
     Command variant_command_rtl "RTL" => command_examples, "examples/command_examples/mod.rs", sample::rtl();
 
     ContextMenu variant_context_menu_basic "Basic" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::basic();
-    ContextMenu variant_context_menu_submenu "Submenu" => context_menu_examples, "examples/context_menu_examples/submenu_rust.rs", sample::submenu(), rsx "examples/context_menu_examples/submenu_rsx.rs";
+    ContextMenu variant_context_menu_submenu "Submenu" => context_menu_examples::submenu, "examples/context_menu_examples/submenu_rust.rs", sample::example(), rsx "examples/context_menu_examples/submenu_rsx.rs";
     ContextMenu variant_context_menu_shortcuts "Shortcuts" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::shortcuts();
     ContextMenu variant_context_menu_groups "Groups" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::groups();
     ContextMenu variant_context_menu_icons "Icons" => context_menu_examples, "examples/context_menu_examples/mod.rs", sample::icons();
@@ -280,14 +280,14 @@ gallery_variants! {
     InputOtp variant_input_otp_form "Form" => input_otp_examples, "examples/input_otp_examples/mod.rs", sample::form();
     InputOtp variant_input_otp_rtl "RTL" => input_otp_examples, "examples/input_otp_examples/mod.rs", sample::rtl();
 
-    Item variant_item_variant "Variant" => item_examples, "examples/item_examples/mod.rs", sample::variant();
-    Item variant_item_size "Size" => item_examples, "examples/item_examples/mod.rs", sample::size();
-    Item variant_item_icon "Icon" => item_examples, "examples/item_examples/mod.rs", sample::icon_example();
+    Item variant_item_variant "Variant" => item_examples, "examples/item_examples/mod.rs", sample::variant(), rsx "examples/item_examples/variant_rsx.rs";
+    Item variant_item_size "Size" => item_examples, "examples/item_examples/mod.rs", sample::size(), rsx "examples/item_examples/size_rsx.rs";
+    Item variant_item_icon "Icon" => item_examples, "examples/item_examples/mod.rs", sample::icon_example(), rsx "examples/item_examples/icon_rsx.rs";
     Item variant_item_avatar "Avatar" => item_examples, "examples/item_examples/mod.rs", sample::avatar();
-    Item variant_item_image "Image" => item_examples, "examples/item_examples/mod.rs", sample::image_example();
-    Item variant_item_group "Group" => item_examples, "examples/item_examples/mod.rs", sample::group();
+    Item variant_item_image "Image" => item_examples, "examples/item_examples/mod.rs", sample::image_example(), rsx "examples/item_examples/image_rsx.rs";
+    Item variant_item_group "Group" => item_examples, "examples/item_examples/mod.rs", sample::group(), rsx "examples/item_examples/group_rsx.rs";
     Item variant_item_header "Header" => item_examples, "examples/item_examples/mod.rs", sample::header();
-    Item variant_item_link "Link" => item_examples, "examples/item_examples/mod.rs", sample::link_example();
+    Item variant_item_link "Link" => item_examples, "examples/item_examples/mod.rs", sample::link_example(), rsx "examples/item_examples/link_rsx.rs";
     Item variant_item_dropdown "Dropdown" => item_examples, "examples/item_examples/mod.rs", sample::dropdown();
     Item variant_item_rtl "RTL" => item_examples, "examples/item_examples/mod.rs", sample::rtl();
 

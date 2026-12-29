@@ -9,9 +9,15 @@ pub fn example() -> impl IntoElement {
                     BreadcrumbList::new()
                         .child(BreadcrumbItem::new(BreadcrumbLink::new(
                             "Home",
-                            "https://nsh.dev/",
+                            "https://ui.shadcn.com/",
                         )))
-                        .child(BreadcrumbItem::new(BreadcrumbPage::new("Settings"))),
+                        .separator(BreadcrumbSeparator::new())
+                        .child(BreadcrumbItem::new(BreadcrumbLink::new(
+                            "Components",
+                            "https://ui.shadcn.com/docs/components",
+                        )))
+                        .separator(BreadcrumbSeparator::new())
+                        .child(BreadcrumbItem::new(BreadcrumbPage::new("Breadcrumb"))),
                 )
             }
         </Div>

@@ -3,6 +3,8 @@ use components::{
     button_group::ButtonGroup,
 };
 use nsh_core::prelude::*;
+use nsh_icon::icon;
+use nsh_icon_lucide::Lucide;
 
 pub fn preview() -> impl IntoElement {
     let mut examples = view().items_center().gap_3();
@@ -23,10 +25,10 @@ pub fn preview() -> impl IntoElement {
                 .child(button("Button"))
                 .child(button("Group"))
                 .child(
-                    Button::new("More")
+                    Button::new("Add")
                         .variant(ButtonVariant::Outline)
                         .size(icon_size)
-                        .icon_start(text("…"))
+                        .icon_start(icon(Lucide::Plus))
                         .surface(),
                 ),
         );
