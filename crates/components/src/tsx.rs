@@ -657,10 +657,11 @@ pub fn Sidebar(props: SidebarProps, cx: Scope<SidebarEvent>) -> impl IntoElement
     use nsh_core::element::LayoutDirection;
     let initial = props.open.get();
     SidebarProvider::new(move |state: SidebarState| {
-        // Initialize before building the sheet so a controlled value never
-        // produces a frame (or event) with the provider's default state.
-        if state.is_mobile() {
-            state.open_mobile.set(initial.unwrap_or(false));
+        // Register the opener before even an initially open mobile sheet,
+        // so controlled and trigger-driven closes restore the same focus.
+        let trigger = SidebarTrigger::new(state);
+        if state.is_mobile() && initial == Some(true) {
+            state.toggle();
         }
         let previous = stored(None::<(bool, bool)>);
         effect(move || {
@@ -681,12 +682,10 @@ pub fn Sidebar(props: SidebarProps, cx: Scope<SidebarEvent>) -> impl IntoElement
                 cx.emit(SidebarEvent::OpenChange(actual));
             }
             if actual != desired {
-                active.set(desired);
+                state.toggle();
             }
         });
-        let main = sidebar_inset()
-            .child(SidebarTrigger::new(state))
-            .child(props.children);
+        let main = sidebar_inset().child(trigger).child(props.children);
         let rtl = props.rtl.get();
         let sidebar = Sidebar::new(state, move |parts| {
             view().size_full().child(sidebar_content(dynamic(move || {
