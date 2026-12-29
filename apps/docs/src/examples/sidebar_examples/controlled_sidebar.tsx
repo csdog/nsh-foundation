@@ -1,9 +1,9 @@
-import { View, Text, signal } from "nsh";
+import { View, Text, signal, windowSize } from "nsh";
 import { Sidebar, Button } from "nsh-foundation/native";
 export function Example() {
   const items = ["Inbox", "Projects", "Team", "Settings"];
   const current = signal(0);
-  const open = signal(true);
+  const open = signal(windowSize().width >= 768);
   return (
     <View class="w-full gap-2">
       <Button onPress={() => open.set(!open())}>

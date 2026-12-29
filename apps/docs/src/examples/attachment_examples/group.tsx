@@ -1,17 +1,28 @@
-import { View, Text } from "nsh";
-
+import { View, Scroll, signal } from "nsh";
+import { Attachment } from "nsh-foundation/native";
 export function Example() {
+  const files = signal([
+    ["briefing-notes.pdf", "PDF · 1.4 MB"],
+    ["workspace.png", "PNG · 820 KB"],
+    ["customers.csv", "CSV · 18 KB"],
+    ["renderer.tsx", "TSX · 12 KB"],
+  ]);
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 border border-border">
-        <View class="flex-row items-center gap-2">
-          <Text>PDF</Text>
-          <Text class="font-medium">brief.pdf</Text>
-        </View>
+    <Scroll horizontal class="w-full">
+      <View class="flex-row gap-2">
+        {files().map(([title, detail]) => (
+          <View class="w-64">
+            <Attachment
+              title={title}
+              description={detail}
+              removable
+              onRemove={() =>
+                files.set(files().filter(([name]) => name !== title))
+              }
+            />
+          </View>
+        ))}
       </View>
-      <View class="p-2 rounded-lg bg-secondary self-end">
-        <Text>notes.txt</Text>
-      </View>
-    </View>
+    </Scroll>
   );
 }

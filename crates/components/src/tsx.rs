@@ -9,6 +9,7 @@ pub fn register(registry: &mut Registry) {
         .register::<Questionnaire>()
         .register::<MessageScroller>()
         .register::<Sidebar>()
+        .register::<Attachment>()
         .register::<Trace>()
         .register::<TraceLine>()
         .register::<NativeSelect>()
@@ -159,6 +160,10 @@ pub struct CodeBlockProps {
 /// Selectable code with optional line numbers, header, and copy action.
 #[component]
 pub fn CodeBlock(props: CodeBlockProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    dynamic(move || render_code_block(props.clone()))
+}
+
+fn render_code_block(props: CodeBlockProps) -> impl IntoElement {
     let mut body = code::CodeBlockContent::new(props.source)
         .wrap(props.wrap)
         .limit(move || props.limit.get().map(|n| n as usize));
@@ -634,6 +639,9 @@ pub struct SidebarProps {
     pub open: Prop<Option<bool>>,
     #[prop(default)]
     pub rtl: Prop<bool>,
+    /// Enable Mod+B only for a single app-level sidebar.
+    #[prop(default)]
+    pub shortcut: Prop<bool>,
     pub children: Prop<Children>,
 }
 
@@ -653,16 +661,23 @@ pub fn Sidebar(props: SidebarProps, cx: Scope<SidebarEvent>) -> impl IntoElement
         sidebar_content, sidebar_inset,
     };
     use nsh_core::element::LayoutDirection;
-    let expanded = signal(props.open.get().unwrap_or(true));
-    effect(move || {
-        if let Some(open) = props.open.get() {
-            if expanded.get_untracked() != open {
-                expanded.set(open);
-            }
-        }
-    });
-    effect(move || cx.emit(SidebarEvent::OpenChange(expanded.get())));
     SidebarProvider::new(move |state: SidebarState| {
+        let visible = move || {
+            if state.is_mobile() {
+                state.open_mobile
+            } else {
+                state.open
+            }
+        };
+        effect(move || {
+            let active = visible();
+            if let Some(open) = props.open.get() {
+                if active.get_untracked() != open {
+                    state.toggle();
+                }
+            }
+        });
+        effect(move || cx.emit(SidebarEvent::OpenChange(visible().get())));
         let main = sidebar_inset()
             .child(SidebarTrigger::new(state))
             .child(props.children);
@@ -680,6 +695,10 @@ pub fn Sidebar(props: SidebarProps, cx: Scope<SidebarEvent>) -> impl IntoElement
                                 .gap_2()
                                 .p_2()
                                 .role(AccessibilityRole::Button)
+                                .focusable(true)
+                                .focus_visible(|style| {
+                                    style.ring(px(2.)).ring_color(nsh_base::theme().ring)
+                                })
                                 .label(label.clone())
                                 .child(text(icon).text_sm())
                                 .child(parts.expanded_only(text(label).text_sm()))
@@ -712,7 +731,7 @@ pub fn Sidebar(props: SidebarProps, cx: Scope<SidebarEvent>) -> impl IntoElement
             .overflow_hidden()
             .child(sidebar.layout(main))
     })
-    .open(expanded)
+    .shortcut(props.shortcut.get())
 }
 
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -766,4 +785,87 @@ pub fn TraceLine(props: TraceLineProps, _cx: Scope<NoEvent>) -> impl IntoElement
     } else {
         line.into_element()
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct AttachmentProps {
+    pub title: Prop<SharedString>,
+    pub description: Prop<SharedString>,
+    pub src: Prop<Option<nsh_core::element::ImageSrc>>,
+    pub state: Prop<Option<SharedString>>,
+    pub size: Prop<Option<SharedString>>,
+    #[prop(default)]
+    pub preview: Prop<bool>,
+    #[prop(default)]
+    pub copy: Prop<bool>,
+    #[prop(default)]
+    pub removable: Prop<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum AttachmentEvent {
+    Preview,
+    Copy,
+    Remove,
+}
+
+/// A file card with independent preview, copy and remove actions.
+#[component]
+pub fn Attachment(props: AttachmentProps, cx: Scope<AttachmentEvent>) -> impl IntoElement {
+    use crate::attachment::*;
+    dynamic(move || {
+        let mut card = Attachment::new()
+            .content(
+                AttachmentContent::new(AttachmentTitle::new(props.title))
+                    .description(AttachmentDescription::new(props.description)),
+            )
+            .size(match props.size.get().as_deref() {
+                Some("sm") => AttachmentSize::Small,
+                Some("xs") => AttachmentSize::ExtraSmall,
+                _ => AttachmentSize::Default,
+            })
+            .state(move || match props.state.get().as_deref() {
+                Some("uploading") => AttachmentState::Uploading,
+                Some("processing") => AttachmentState::Processing,
+                Some("error") => AttachmentState::Error,
+                Some("idle") => AttachmentState::Idle,
+                _ => AttachmentState::Done,
+            });
+        card = match props.src.get() {
+            Some(src) => {
+                card.orientation(AttachmentOrientation::Vertical)
+                    .media(AttachmentMedia::image(
+                        image(src)
+                            .label(props.title)
+                            .w_full()
+                            .h_full()
+                            .object_fit(ResizeMode::Cover),
+                    ))
+            }
+            None => card.media(AttachmentMedia::icon(text("▤"))),
+        };
+        if props.preview.get() {
+            card = card.trigger(AttachmentTrigger::new(
+                move || format!("Preview {}", props.title.get()),
+                move || cx.emit(AttachmentEvent::Preview),
+            ));
+        }
+        let mut actions = AttachmentActions::new();
+        if props.copy.get() {
+            actions = actions.child(AttachmentAction::new("Copy link", "⧉", move || {
+                cx.emit(AttachmentEvent::Copy)
+            }));
+        }
+        if props.removable.get() {
+            actions = actions.child(AttachmentAction::new(
+                move || format!("Remove {}", props.title.get()),
+                "×",
+                move || cx.emit(AttachmentEvent::Remove),
+            ));
+        }
+        if props.copy.get() || props.removable.get() {
+            card = card.actions(actions);
+        }
+        card
+    })
 }

@@ -1,14 +1,19 @@
-import { View, Text } from "nsh";
-
+import { View, Scroll } from "nsh";
+import { Attachment } from "nsh-foundation/native";
 export function Example() {
   return (
-    <View class="gap-3 w-full max-w-96">
-      <View class="rounded-xl p-3 gap-2 border border-border">
-        <View class="flex-row items-center gap-2">
-          <Text>PDF</Text>
-          <Text class="font-medium">brief.pdf</Text>
-        </View>
+    <Scroll horizontal class="w-full">
+      <View class="flex-row gap-2">
+        {["workspace", "desk", "office"].map((name) => (
+          <View class="w-32">
+            <Attachment
+              title={name + ".png"}
+              description="PNG"
+              src={"asset:/@docs/attachment-" + name + ".jpg"}
+            />
+          </View>
+        ))}
       </View>
-    </View>
+    </Scroll>
   );
 }
