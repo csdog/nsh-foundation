@@ -1,0 +1,16 @@
+{
+  "name": "nsh-foundation",
+  "id": "com.example.nshfoundation",
+  "rust": "..",
+  "entry": "Web.tsx",
+  "capabilities": {
+    "host": ["reloadPage", "previewFont"],
+    "openUrl": { "schemes": ["https", "http"] },
+    "clipboard": true,
+    "picker": true,
+    "application": true
+  },
+  "web": { "host": "./host.js", "base": "/" },
+  "icon": "../assets/favicon.png",
+  "appearance": "light"
+}

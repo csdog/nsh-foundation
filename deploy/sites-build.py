@@ -9,9 +9,10 @@ site = root / "dist/nsh-foundation"
 manifest = root / ".openai/hosting.json"
 if "static" in json.loads(manifest.read_text()):
     raise ValueError("Sites Worker builds require a non-static manifest")
-for app in (site, site / "examples"):
-    if not (app / "index.html").is_file() or len(list(app.glob("nsh.*.wasm"))) != 1:
-        raise ValueError(f"Missing or ambiguous web build at {app}")
+if not (site / "index.html").is_file() or len(list(site.glob("nsh.*.wasm"))) != 1:
+    raise ValueError(f"Missing or ambiguous web build at {site}")
+if (site / "examples/index.html").exists():
+    raise ValueError("Stale standalone TSX player. Rebuild with scripts/docs-web.sh --release.")
 client = root / "dist/client"
 server = root / "dist/server"
 server.mkdir(exist_ok=True)

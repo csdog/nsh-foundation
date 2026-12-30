@@ -54,15 +54,15 @@ async def check(browser, origin):
     await page.wait_for_function("""() => performance.getEntriesByType('resource')
         .some(r => r.name.includes('/nsh-syntaxes.'))""")
     assert entries("CodeBlockHighlighter") == 1, requests
-    runner = page.frame_locator("iframe")
+    runner = page.locator('[data-testid^="tsx-example-"]')
     heading = runner.get_by_text("What are your shipping options?", exact=True).first
-    await expect(page.locator("iframe")).to_have_count(0)
+    await expect(runner).to_have_count(0)
     sizes = []
     def record(response):
         sizes.append((urlsplit(response.url).path, int(response.headers["content-length"])))
     page.on("response", record)
     theme = page.get_by_role("button", name="Theme", exact=True)
-    dark_runner = runner.locator(".nsh-root.nsh-dark")
+    dark_runner = page.locator(".nsh-root.nsh-dark")
     await theme.click()
     await page.get_by_text("Run example", exact=True).first.click()
     await expect(heading).to_be_visible(timeout=30000)
@@ -74,7 +74,7 @@ async def check(browser, origin):
     assert count("examples.generated.") == 1, requests
     # NSH derives chunk filenames from the source basenames (demo, basic, …).
     # Match against the runner manifest so collisions and hashes need no special cases.
-    chunks = await runner.locator("#nsh-app").evaluate("el => JSON.parse(el.textContent).chunks")
+    chunks = await page.locator("#nsh-app").evaluate("el => JSON.parse(el.textContent).chunks")
     example_paths = {urlsplit(path).path for key, path in chunks.items() if key != "examples.generated.js"}
 
     def downloaded():
@@ -83,33 +83,25 @@ async def check(browser, origin):
     first = downloaded()
     assert len(first) == 1 and not count("variants.generated."), requests
     assert not count("--GalleryVariant"), requests
-    frame = page.locator("iframe")
-    reuse = await page.evaluate("typeof Element.prototype.moveBefore === 'function'")
-    await frame.evaluate("f => { f.contentWindow.__runnerMarker = 1; }")
     await page.get_by_text("Hide example", exact=True).first.click()
-    await expect(frame).to_be_hidden()
-    await expect(frame).to_have_count(1 if reuse else 0)
-    if reuse:
-        await expect(heading).to_have_count(0)
+    await expect(runner).to_have_count(0)
     await theme.click()
     await page.get_by_text("Run example", exact=True).first.click()
     await expect(heading).to_be_visible(timeout=30000)
     await expect(dark_runner).to_have_count(1)
     await theme.click()
     await expect(dark_runner).to_have_count(0)
-    if reuse:
-        assert await frame.evaluate("f => f.contentWindow.__runnerMarker === 1")
-        assert sum(bool(re.fullmatch(r"/examples/nsh\.[^.]+\.wasm", path)) for path in requests) == 1, requests
     assert downloaded() == first, requests
-    await page.get_by_text("Hide example", exact=True).first.click()
+    # Starting another example transfers the shared slot without a manual hide.
     basic = page.get_by_role("region", name="Basic", exact=True)
     await basic.get_by_text("TSX", exact=True).click()
     await basic.get_by_text("Run example", exact=True).click()
+    await expect(runner).to_have_count(1)
+    await expect(page.get_by_test_id("tsx-example-AccordionExample")).to_have_count(0)
     await expect(runner.get_by_text("How do I reset my password?", exact=True)).to_be_visible(timeout=15000)
     assert len(downloaded() - first) == 1 and not count("variants.generated."), requests
-    if reuse:
-        assert await frame.evaluate("f => f.contentWindow.__runnerMarker === 1")
-        assert count("/examples/index.html") == 1, requests
+    assert sum(bool(re.fullmatch(r"/nsh\.[^.]+\.wasm", p)) for p in requests) == 1
+    assert not count("/examples/"), requests
     await page.get_by_text("Typeset", exact=True).first.click()
     await ready("typeset")
     assert entries("WebTypeset") == 1 and not entries("WebDesigner"), requests
@@ -261,24 +253,20 @@ async def check_articles(browser, origin):
     await page.close()
 
 
-async def check_player_lifecycle(browser, origin, legacy):
+async def check_player_lifecycle(browser, origin):
     page = await browser.new_page(viewport=PROFILES["phone"], service_workers="block")
-    if legacy:
-        await page.add_init_script("Element.prototype.moveBefore = undefined")
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     await page.goto(origin + "/docs/components/accordion")
     await page.get_by_text("TSX", exact=True).first.click(timeout=45000)
-    frame = page.locator("iframe")
-    heading = page.frame_locator("iframe").get_by_text("What are your shipping options?", exact=True).first
+    slot = page.get_by_test_id("tsx-example-AccordionExample")
+    heading = slot.get_by_text("What are your shipping options?", exact=True).first
     for wait in (True, False, True):
         await page.get_by_text("Run example", exact=True).first.click()
         if wait:
             await expect(heading).to_be_visible(timeout=30000)
         await page.get_by_text("Hide example", exact=True).first.click()
-        await expect(frame).to_be_hidden()
-        if legacy:
-            await expect(frame).to_have_count(0)
+        await expect(slot).to_have_count(0)
     assert not errors, errors
     await page.close()
 
@@ -334,8 +322,7 @@ async def main(args):
                 await check(browser, origin)
                 for case in ("home", "blocks"):
                     await check_search(browser, origin, case)
-                for legacy in (False, True):
-                    await check_player_lifecycle(browser, origin, legacy)
+                await check_player_lifecycle(browser, origin)
                 await check_fonts(browser, origin)
                 await check_highlighting(browser, origin)
                 await check_highlighting(browser, origin, resize=True)

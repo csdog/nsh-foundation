@@ -35,6 +35,7 @@ macro_rules! register_gallery {
         #[native_module("nsh-foundation/native")]
         fn native(registry: &mut Registry) {
             registry.register::<App>();
+            registry.register::<WebGallery>();
             registry.register::<docs::WebSearch>();
             registry.register::<components::code_block::CodeBlockHighlighter>();
             $(registry.register::<docs::$component>();)*
@@ -91,5 +92,36 @@ fn register_assets(registry: &mut Registry) {
 /// The gallery's Rust entry point.
 #[component]
 pub fn App() -> impl IntoElement {
+    docs::page()
+}
+
+#[derive(Clone, PartialEq, Props)]
+pub struct WebGalleryProps {
+    /// Inline example supplied on demand by the Web entry.
+    pub example: Prop<Option<Slot>>,
+}
+
+#[derive(Clone, PartialEq, Event)]
+pub enum WebGalleryEvent {
+    /// The selected example ID, or an empty ID to unmount the player.
+    #[args(id)]
+    RunTsx(SharedString),
+}
+
+#[derive(Clone)]
+pub(crate) struct TsxRunner {
+    selected: Signal<Option<&'static str>>,
+    slot: Prop<Option<Slot>>,
+    scope: Scope<WebGalleryEvent>,
+}
+
+/// Web entry for the Rust router and the currently active TSX example.
+#[component]
+pub fn WebGallery(props: WebGalleryProps, cx: Scope<WebGalleryEvent>) -> impl IntoElement {
+    provide_context(TsxRunner {
+        selected: signal(None),
+        slot: props.example,
+        scope: cx,
+    });
     docs::page()
 }

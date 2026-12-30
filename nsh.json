@@ -6,7 +6,7 @@
   "rust": "apps/docs",
   "root": "App",
   "capabilities": {
-    "host": ["reloadPage", "previewFont", "runExample", "releaseExample"],
+    "host": ["reloadPage", "previewFont"],
     "openUrl": { "schemes": ["https", "http"] },
     "clipboard": true,
     "picker": true,

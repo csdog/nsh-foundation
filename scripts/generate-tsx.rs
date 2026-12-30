@@ -61,10 +61,6 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
     let license = "HeroArches.LICENSE.txt";
     fs::copy(Path::new("apps/docs/web").join(license), site.join(license))?;
     write_web_document(&index, &html, normalized)?;
-    // TSX previews run in an iframe and cannot inherit styles from the docs.
-    let examples = site.join("examples/index.html");
-    let example_html = fs::read_to_string(&examples)?;
-    write_web_document(&examples, &example_html, example_html.clone())?;
     for route in routes {
         let page = site.join(&route[1..]).with_extension("html");
         if let Some(parent) = page.parent() {

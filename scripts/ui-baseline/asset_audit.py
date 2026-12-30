@@ -38,7 +38,7 @@ async def visit(browser, origin, name):
         if response.url.startswith(origin + "/") and response.status == 200:
             pending.append([urlsplit(response.url).path, int(response.headers["content-length"])])
 
-    page.on("response", capture)  # Includes the TSX iframe and its subresources.
+    page.on("response", capture)
 
     async def record(step):
         await page.evaluate("document.fonts.ready")
@@ -64,7 +64,7 @@ async def visit(browser, origin, name):
             await page.get_by_text("TSX", exact=True).first.click()
             await record("TSX tab")
             await page.get_by_text("Run example", exact=True).first.click()
-            heading = page.frame_locator("iframe").get_by_text("What are your shipping options?", exact=True)
+            heading = page.locator('[data-testid^="tsx-example-"]').get_by_text("What are your shipping options?", exact=True)
             await expect(heading.first).to_be_visible(timeout=30000)
             await record("Run example")
         return steps
@@ -76,14 +76,7 @@ async def main():
     groups = inventory()
     print("Package (excluding .br/.gz):", sum(count for count, _ in groups.values()),
           "files,", sum(size for _, size in groups.values()), "bytes")
-    assets = SITE / "assets"
-    shared = []
-    for path in assets.rglob("*"):
-        copy = SITE / "examples/assets" / path.relative_to(assets)
-        if (path.is_file() and path.suffix not in (".br", ".gz") and copy.is_file()
-                and path.read_bytes() == copy.read_bytes()):
-            shared.append(path.stat().st_size)
-    print("Identical assets:", len(shared), "pairs,", sum(shared), "bytes per set")
+    assert not (SITE / "examples/index.html").exists(), "Unexpected second Web application"
     print(json.dumps(groups))
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(args=["--enable-unsafe-swiftshader"])

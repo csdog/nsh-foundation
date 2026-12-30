@@ -26,6 +26,12 @@ async def check_wave(browser, origin, output, site):
             <div id="status" style="position:fixed;inset:0;pointer-events:none"></div>
             <script>
               let now = 0;
+              window.draws = 0;
+              const draw = WebGLRenderingContext.prototype.drawArrays;
+              WebGLRenderingContext.prototype.drawArrays = function(...args) {
+                window.draws++;
+                return draw.apply(this, args);
+              };
               performance.now = () => now;
               window.requestAnimationFrame = fn => { window.next = fn; return 1 };
               window.pointerStrength = () => {
@@ -45,8 +51,10 @@ async def check_wave(browser, origin, output, site):
         await page.goto(origin + "/")
         canvas = page.locator("#foundation-splash")
         assert await canvas.bounding_box() == dict(x=0, y=0, width=width, height=844)
-        # Let the automatic intro finish, then tap the outermost arch.
-        await page.evaluate("advance(3000)")
+        # The idle animation should not compete with startup. Input must
+        # still launch the wave immediately, even during this first frame.
+        await page.evaluate("advance(80); advance(80); advance(80)")
+        assert await page.evaluate("draws") == 1
         radius = min(width * .34, 844 * .40, 330)
         press = page.touchscreen.tap if width == 390 else page.mouse.click
         await press(width / 2, 422 - radius * .63)
@@ -118,7 +126,7 @@ async def check(browser, origin, output):
         await page.route(chunks, lambda route: route.abort())
         await page.get_by_text("TSX", exact=True).first.click()
         await page.get_by_text("Run example", exact=True).first.click()
-        runner = page.frame_locator("iframe")
+        runner = page.locator('[data-testid^="tsx-example-"]')
         await expect(runner.get_by_text("Could not load this example")).to_be_visible(timeout=30000)
         await page.unroute(chunks)
         await runner.get_by_role("button", name="Try again").click()
