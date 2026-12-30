@@ -2,6 +2,19 @@
 
 更新于 2026-12-01。覆盖 Linux、Windows、Android、iOS，以及 Web 的桌面和手机视口。对照 Compose Foundation 的用例定义、采集证据和验收流程。各平台使用自己的已审核基准，跨平台核对逻辑尺寸、布局、状态、输入行为和动画过程。 [Compose Foundation 验收 SOP](https://github.com/csdog/compose-foundation/blob/main/docs/shadcn-component-sop.md)
 
+## NSH 0.11.1 原生静态复核
+
+固定基准 `11cd3d4`。按平台、场景和主题逐项对照 0.10.0 与 0.11.1，包含补验。784 项中，升级时有 442 项匹配，329 项两版均失败，13 项新增失败。新增的 11 项 Android 和 2 项 Windows 交互均通过，视觉变化包括边框像素取整和 Dialog 恢复焦点后的按钮底色。不同版本之间的变化与相对历史基准的差异分开计算。
+
+| 平台 | 原失败项 | 修复与复验证据 |
+| --- | ---: | --- |
+| Linux | 96 | [96 对复拍一致](https://github.com/csdog/nsh-foundation/actions/runs/52612486280)。另有两张 [Dialog 键盘图](https://github.com/csdog/nsh-foundation/actions/runs/52610233546)因不再悬停需复审。 |
+| Windows | 128 | [8 项专项](https://github.com/csdog/nsh-foundation/actions/runs/52611320371)交互全过，Input 恢复匹配。导航弹层和独立菜单完整可见。[批量](https://github.com/csdog/nsh-foundation/actions/runs/52612518269)与[同提交专项](https://github.com/csdog/nsh-foundation/actions/runs/52622618110)中 Chart 和 Collapsible 浅色字形分别相差 6 和 3 个像素，同阶段独立采集字节一致。 |
+| Android | 76 | [全量交互 186/186](https://github.com/csdog/nsh-foundation/actions/runs/52609783537)，114 张匹配。[Trace 和 Combobox](https://github.com/csdog/nsh-foundation/actions/runs/52618429693)恢复匹配。模拟器掉线后[分批复验](https://github.com/csdog/nsh-foundation/actions/runs/52670154219)出现焦点环差异，Questionnaire 和 Alert Dialog [四张独立复拍](https://github.com/csdog/nsh-foundation/actions/runs/52674828466)一致。 |
+| iOS | 42 | [40 对复拍一致](https://github.com/csdog/nsh-foundation/actions/runs/52612609110)。[Search、Combobox 和 OTP](https://github.com/csdog/nsh-foundation/actions/runs/52670291253)两轮匹配，键盘高 346 pt，列表留出 8 pt。 |
+
+以上为分批证据。未变更视觉阈值或已发布基准。旧文档整页、窗口尺寸及独立组件图仍须分开审图后发布。
+
 ## 当前进度
 
 下表统计基准仓库提交 `7f10de3` 中已发布的 PNG。截图张数记录证据规模。组件覆盖以实际列出的用例和状态为准。 [静态索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/Index.md) · [动画索引](https://github.com/csdog/nsh-foundation-baselines/blob/main/animations/Index.md)
