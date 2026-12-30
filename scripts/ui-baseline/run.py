@@ -548,6 +548,21 @@ def steady_windows_caret():
         set_blink(previous)
 
 
+def native_batches(platform, passes):
+    # iOS remembers synthetic hardware input even across a host restart.
+    # Finish *both* soft keyboard passes before sending OTP Backspace.
+    if platform == "ios":
+        soft = {"input-group-search-submitted", "combobox-filtered"}
+        for keyboard in (True, False):
+            for phase, items in passes:
+                batch = [item for item in items if (item[0].state in soft) == keyboard]
+                if batch:
+                    yield phase, batch, "keyboard" if keyboard else None
+    else:
+        for phase, items in passes:
+            yield phase, items, None
+
+
 def capture_native(platform, captures, device, *, motion=False, diagnostics=None, junit=None,
                    window_size=None, command_runner=None, trace_android_combobox=False, android_trace_mode=None,
                    resizable_probe=None):
@@ -565,12 +580,6 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         }
         for case, _, theme, path in captures
     ]
-    if platform == "ios" and not motion:
-        # Synthesized hardware keys (including OTP Backspace) can suppress
-        # UIKit's keyboard for later inputs in the same simulator session.
-        # Exercise the real soft keyboard first. Keep report order unchanged.
-        keyboard_cases = {"input-group-search-submitted", "combobox-filtered"}
-        fixtures.sort(key=lambda fixture: fixture["state"] not in keyboard_cases)
     trace_android_mount_states = []
     if platform == "android" and not motion:
         selected_fixture_states = {fixture["state"] for fixture in fixtures}
@@ -1413,7 +1422,7 @@ def main():
                                   for case, profile, theme, path in captures]))
     native_interaction_passes = {}
     trace_owner = None
-    for phase, capture_pass in passes:
+    for phase, capture_pass, group in native_batches(args.platform, passes):
         # Windows Basic Input runs in a separate host. A regular test failure
         # must neither suppress its capture nor supply its interaction receipt.
         focused = [item for item in capture_pass if args.platform == "windows" and item[0].state == "input-focused"]
@@ -1424,7 +1433,7 @@ def main():
             focus_receipt.unlink(missing_ok=True)
         interaction_states = {case.state for case, _, _, _ in regular} & (standalone_states(args.platform) | {"select-invalid"})
         if args.platform != "web" and interaction_states and not args.android_slider_probe:
-            scope = "select" if interaction_states == {"select-invalid"} else "interactions"
+            scope = group or ("select" if interaction_states == {"select-invalid"} else "interactions")
             interaction_receipt = output / f"native-{scope}-{phase}.xml"
             interaction_receipt.unlink(missing_ok=True)
         junit = interaction_receipt.as_posix() if interaction_receipt is not None else None

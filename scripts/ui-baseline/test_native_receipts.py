@@ -1,7 +1,6 @@
 """Native interaction order and the receipts produced by each host."""
 
 from contextlib import nullcontext
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -21,18 +20,16 @@ def junit_entry(suite, name):
 class NativeReceipts(unittest.TestCase):
     def test_software_keyboard_precedes_hardware_keys_only_on_ios(self):
         search, otp, combo = "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered"
-        captures = [
-            (SimpleNamespace(component=name, label=name, ready=name, state=name, preview=name),
-             "phone", theme, Path(f"{name}-{theme}.png"))
-            for name in (search, otp, combo) for theme in ("light", "dark")
-        ]
-        with TemporaryDirectory() as tmp, patch.object(run, "ROOT", Path(tmp)), patch.object(run.shutil, "copyfile"):
-            for platform, states in (("ios", (search, combo, otp)), ("android", (search, otp, combo))):
-                run.capture_native(platform, captures, None, command_runner=lambda *args, **kwargs: None)
-                config = (Path(tmp) / ".nsh/ui-baseline-cases.ts").read_text()
-                fixtures = json.loads(config.splitlines()[0].removeprefix("export const cases = ").removesuffix(";"))
-                self.assertEqual([f["name"] for f in fixtures],
-                                 [f"{state}-{theme}" for state in states for theme in ("light", "dark")])
+        items = [(SimpleNamespace(state=state),) for state in (search, otp, combo)]
+        passes = [("actual", items), ("repeat", items)]
+        batches = list(run.native_batches("ios", passes))
+        for phase, batch, group in batches[:2]:
+            self.assertEqual(group, "keyboard")
+            self.assertEqual(batch, [items[0], items[2]])
+        self.assertEqual([phase for phase, _, _ in batches], ["actual", "repeat"] * 2)
+        self.assertEqual(batches[2:], [(phase, [items[1]], None) for phase, _ in passes])
+        self.assertEqual(list(run.native_batches("android", passes)),
+                         [(phase, items, None) for phase, items in passes])
 
     def test_status_text_and_duplicates_do_not_count_as_passing(self):
         with TemporaryDirectory() as tmp:

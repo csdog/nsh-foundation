@@ -312,7 +312,7 @@ off. Any change outside the solid 5 × 43 px Android caret, or any movement
 of the caret itself, fails the burst. Compare the two selected originals
 pixel for pixel in review. The baseline never participates in frame selection.
 
-In static iOS captures, run Search and Combobox before synthetic hardware
+In static iOS captures, finish both Search and Combobox passes before synthetic hardware
 key events. OTP Backspace can suppress the software keyboard in the same
 simulator session. Keep the OTP edit and require a positive UIKit keyboard
 height and at least 8 pt below the filtered list. Verify this ordering with
