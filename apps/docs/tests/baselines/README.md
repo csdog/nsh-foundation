@@ -249,7 +249,7 @@ display scale, and system settings consistent between record and verify.
 | Target | Capture host |
 | --- | --- |
 | Linux | Linux with GTK 4.14+ and GStreamer development packages, a 1× display, and a 1280 × 900 app window |
-| Windows | Windows desktop session with the Native Shell Windows host and Git Bash at 100% scaling. The runner requests 1280 × 900. The Windows Server 2025 reference captures are 1028 × 749. |
+| Windows | Windows desktop session with the Native Shell Windows host and Git Bash at 100% scaling. Static page tests request a 1022 × 688 client, which fits the hosted 1024 × 720 work area. Legacy 1028 × 749 references require separate review. Motion captures keep their existing viewport. |
 | Android | Native Shell Android toolchain and a booted emulator selected by ADB serial |
 | iOS | macOS with Xcode and a booted iPhone simulator selected by name or UDID |
 
@@ -280,16 +280,43 @@ A longer settling interval on Android accommodates delayed emulator frames.
 A matching headless Linux command is
 `xvfb-run -a -s '-noreset -screen 0 1440x1000x24 -dpi 96' python scripts/ui-baseline/run.py verify --platform linux "${baseline_args[@]}"`.
 
+The Windows default Dropdown Menu runs in the 384 × 480 standalone
+fixture. Its popup and first and last menu items must fit the client.
+The API item must stay disabled and choosing Invite users → Email after
+capture must update the example. A clipped diagnostic frame is ineligible
+for approval. For the standalone Dialog keyboard case, use Tab and Enter to
+open, Escape to close, and Enter again after capture to verify focus
+restoration without pointer hover.
+
 For Windows Popover open screenshots, the runner moves keyboard focus from the
 first editing field to the trigger while the form stays open. After the capture,
 Enter must close the form to verify the trigger's focus.
 
 Use `input-focused` to review Basic Input keyboard focus. Linux captures
 the visible insertion caret inside the empty field. Windows saves the
-original Tab selection, then presses Home and captures the empty field
-with a visible focus outline. A separate native digit entry verifies the
-painted insertion caret in the populated state. Both platforms keep the
-original focused and delayed frames and compare independent captures.
+original Tab frame, which may show a selection or just the insertion caret.
+After Home, it captures five original frames and repeats after a 1.2 second
+hold. Each burst must include a frame with the focus outline and no caret.
+Only a blinking one-pixel insertion line may differ within a burst. Its position,
+height and color must stay fixed across both bursts. The focus host writes a
+separate JUnit receipt even when another case in the batch fails. The first
+caret-off original from each burst must match pixel for pixel. The runner
+keeps all originals and records the selected filenames in `focus_evidence`.
+A separate native digit entry verifies the painted insertion caret in the
+populated state. Review still compares independent captures on both platforms.
+
+For Android `combobox-filtered`, keep five full emulator PNGs after filtering
+to Nuxt.js. Each sample must match the digest recorded between the measured
+mount and the tap. Retain the earliest original with the insertion caret
+off. Any change outside the solid 5 × 43 px Android caret, or any movement
+of the caret itself, fails the burst. Compare the two selected originals
+pixel for pixel in review. The baseline never participates in frame selection.
+
+In static iOS captures, finish both Search and Combobox passes before synthetic hardware
+key events. OTP Backspace can suppress the software keyboard in the same
+simulator session. Keep the OTP edit and require a positive UIKit keyboard
+height and at least 8 pt below the filtered list. Verify this ordering with
+`--case input-group-search-submitted --case input-otp-controlled-edited --case combobox-filtered`.
 
 ## Review and update
 

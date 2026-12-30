@@ -63,6 +63,54 @@ fn create_follows_typeset_in_the_header_and_mobile_menu() {
 }
 
 #[test]
+fn phone_gallery_keeps_navigation_and_create_controls_in_the_safe_area() {
+    for (os, width, height, top, bottom) in [
+        (Os::Ios, 440., 956., 62., 34.),
+        (Os::Android, 412., 914., 48., 24.),
+    ] {
+        let mut config = EngineConfig::new(Root::of::<App>());
+        config.viewport = Size::new(px(width), px(height));
+        config.environment.os = os;
+        config.environment.idiom = Idiom::Phone;
+        config.environment.safe_area.top = px(top);
+        config.environment.safe_area.bottom = px(bottom);
+        config.environment.reduce_motion = true;
+        let mut app = Headless::start(config).unwrap();
+        app.first_render().unwrap();
+        app.wait_for("id:docs-header").unwrap();
+        let header = app
+            .screen()
+            .layout("id:docs-header")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        assert_eq!(header.origin.y, px(top), "{os:?}");
+        app.press("id:docs-menu-trigger").unwrap();
+        app.wait_for("id:docs-menu-panel").unwrap();
+        let menu = app
+            .screen()
+            .layout("id:docs-menu-panel")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        assert!(
+            menu.origin.y >= header.bottom() && menu.bottom() <= px(height - bottom),
+            "{os:?} menu {menu:?}, header {header:?}"
+        );
+        app.press("role:dialog[Menu] >> role:button[Create]")
+            .unwrap();
+        app.wait_for("id:create-dock").unwrap();
+        let dock = app
+            .screen()
+            .layout("id:create-dock")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        assert!(dock.bottom() <= px(height - bottom), "{os:?} dock {dock:?}");
+    }
+}
+
+#[test]
 fn narrow_header_keeps_search_and_external_actions_available() {
     let mut app = docs(320.0);
     app.press("role:link[GitHub]").unwrap();

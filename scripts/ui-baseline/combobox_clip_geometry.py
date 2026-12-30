@@ -28,6 +28,21 @@ def ordered_f32(key):
 
 MIN_FLOAT_KEY = 0x00800000
 MAX_FLOAT_KEY = 0xFF7FFFFF
+ANDROID_DENSITY = 2.625
+
+
+def android_pixel(points):
+    """Invert the pinned emulator's px -> f32 points exactly, without tolerance."""
+    px = round(points * ANDROID_DENSITY)
+    need(f32(px / ANDROID_DENSITY) == points, "Android coordinate is not on the native pixel grid")
+    return px
+
+
+def native_origins(witnesses):
+    origins = {observed - sum(offsets) for offsets, observed in witnesses}
+    need(len(origins) == 1, "no one native scroll-content origin matches the live witnesses")
+    origin = origins.pop()
+    return origin, origin
 
 
 def add_origins(origin, offsets):
@@ -83,7 +98,7 @@ def exact_inside(inner, outer):
                and f32(inner[a] + inner[a + 2]) <= f32(outer[a] + outer[a + 2]) for a in (0, 1))
 
 
-def prove(nodes, anchors, live):
+def prove(nodes, anchors, live, *, native_scroll=False):
     """Require every feasible f32 layout to contain the painted Option and Text."""
     expected = {"viewport", "input", "list", "option", "text"}
     need(set(anchors) == set(live) == expected and len(set(anchors.values())) == len(expected),
@@ -119,7 +134,7 @@ def prove(nodes, anchors, live):
         return tuple(nodes[nid].frame[axis] for nid in ids)
 
     box = {key: live_bounds(val) for key, val in live.items()}
-    need(box["viewport"] == (0, 0, f32(1080 / 2.625), f32(2400 / 2.625))
+    need(box["viewport"] == (0, 0, f32(1080 / ANDROID_DENSITY), f32(2400 / ANDROID_DENSITY))
          and not live["viewport"]["clipped"], "unexpected full Android viewport")
     need(all(box[key][2:] == nodes[nid].frame[2:] for key, nid in anchors.items()),
          "a measured native box has a different size than the mount checkpoint")
@@ -134,10 +149,18 @@ def prove(nodes, anchors, live):
     }
     need(any(nodes[nid].kind == "View" and nodes[nid].clips for nid in below_scroll["option"][:-1]),
          "anonymous clipping view was not witnessed")
-    origins = [
-        possible_origins([(moves(below_scroll[key], a), box[key][a]) for key in leaves])
-        for a in (0, 1)
-    ]
+    # NSH 0.10/0.11 Agent::layout reads scroll descendants from Android
+    # TestAgent.bounds (getLocationInWindow in integer pixels). Non-scrolled
+    # anchors above still use scene f32 addition, as did the entire 0.7 trace.
+    def units(value):
+        return android_pixel(value) if native_scroll else value
+
+    def offset(origin, offsets):
+        return origin + sum(map(android_pixel, offsets)) if native_scroll else add_origins(origin, offsets)
+
+    infer = native_origins if native_scroll else possible_origins
+    origins = [infer([(tuple(map(units, moves(below_scroll[key], a))), units(box[key][a]))
+                      for key in leaves]) for a in (0, 1)]
 
     checked = set()
     for key in leaves:
@@ -151,16 +174,19 @@ def prove(nodes, anchors, live):
             for axis in (0, 1):
                 if scroller in path and nid != scroller:
                     offsets = moves(path[path.index(scroller) + 1:], axis)
-                    start, end = (add_origins(x, offsets) for x in origins[axis])
+                    start, end = (offset(x, offsets) for x in origins[axis])
                 else:
-                    start = end = add_origins(0., moves(path, axis))
-                right = f32(inside[axis] + inside[axis + 2])
-                outer_end = f32(start + nodes[nid].frame[axis + 2])
+                    start = end = offset(0, moves(path, axis))
+                left = units(inside[axis])
+                right = offset(left, (inside[axis + 2],))
+                outer_end = offset(start, (nodes[nid].frame[axis + 2],))
                 # The inner origin is known. Prove containment at both
                 # extremes of the ancestor origin, not just one inferred offset.
-                need(end <= inside[axis] and right <= outer_end,
+                need(end <= left and right <= outer_end,
                      f"{key} genuinely exceeds clipping ancestor {nid} on axis {axis}")
         rounding = any(f32(f32(inside[a] + inside[a + 2]) - inside[a]) != inside[a + 2] for a in (0, 1))
         need(live[key]["clipped"] == (bool(clipping_ancestors) and rounding),
              f"{key} live clipping flag disagrees with exact f32 reconstruction")
+    if native_scroll:
+        origins = [tuple(f32(px / ANDROID_DENSITY) for px in pair) for pair in origins]
     return {"checked_ancestors": sorted(checked), "possible_scroll_content_origin": origins}

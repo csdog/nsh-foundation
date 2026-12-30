@@ -12,9 +12,6 @@ from PIL import Image
 from collapsible_clip_trace import DETAIL, PHASE, Scene, contains, f32, json_marker, require, step_trace
 
 
-START = "Android Trace verify start "
-BEFORE = "Android Trace verify before frame "
-SAVED = "Android Trace verify saved frame "
 LINES = ("$ node --version", "v24.18.0")
 CORNER_DEFAULTS = "corner_radius: Corners { top_left: None, top_right: None, bottom_right: None, bottom_left: None }"
 SCROLL_CONFIG = re.compile(
@@ -80,23 +77,29 @@ class TraceScene(Scene):
         return {"x": x, "y": y, "width": width, "height": height, "hidden": False, "clipped": clipped}
 
 
-def find_frame(log, frame, theme):
+def find_frame(log, frame, theme, *, mode="verify"):
+    # Review receipts cannot certify a later verification run, even when
+    # the first review pass and verification share an actual/ output path.
+    require(mode in ("verify", "review"), "unsupported Android Trace capture mode")
+    prefix = f"Android Trace {mode} "
+    start_tag = prefix + "start "
     phase = frame.parent.name
     case = f"trace-disclosure-open-phone-{theme}"
-    members = ("android", "actual", f"{case}.png")
-    require(phase == "actual" and theme in ("light", "dark") and frame.parts[-3:] == members,
+    members = ("android", phase, f"{case}.png")
+    require((phase == "actual" or (mode == "review" and phase == "repeat"))
+            and theme in ("light", "dark") and frame.parts[-3:] == members,
             "expected a full Android Trace verification frame path")
     active_phase = None
     starts = []
     for i, line in enumerate(log):
         if match := PHASE.fullmatch(line):
             active_phase = match[1]
-        if marker := json_marker(line, START):
+        if marker := json_marker(line, start_tag):
             starts.append((i, active_phase, marker))
     indices = [i for i, section, marker in starts if section == phase and marker.get("case") == case]
-    require(len(indices) == 1, "missing or duplicate Android Trace verify case")
+    require(len(indices) == 1, f"missing or duplicate Android Trace {mode} case")
     start = indices[0]
-    header = json_marker(log[start], START)
+    header = json_marker(log[start], start_tag)
     identity = {"case": case, "phase": phase, "theme": theme, "output": header["output"]}
     output = PurePosixPath(identity["output"])
     require(header == identity and output.is_absolute() and output.parts[-3:] == members,
@@ -104,10 +107,10 @@ def find_frame(log, frame, theme):
     require(output == PurePosixPath(frame.resolve()),
             "Trace verification did not capture the original frame at its claimed path")
     end = next((i for i in range(start + 1, len(log))
-                if PHASE.fullmatch(log[i]) or log[i].startswith(START)), len(log))
+                if PHASE.fullmatch(log[i]) or log[i].startswith(start_tag)), len(log))
     span = log[start + 1:end]
-    before = [(i, record) for i, line in enumerate(span) if (record := json_marker(line, BEFORE))]
-    saved = [(i, record) for i, line in enumerate(span) if (record := json_marker(line, SAVED))]
+    before = [(i, record) for i, line in enumerate(span) if (record := json_marker(line, prefix + "before frame "))]
+    saved = [(i, record) for i, line in enumerate(span) if (record := json_marker(line, prefix + "saved frame "))]
     require(len(before) == len(saved) == 1 and before[0][0] < saved[0][0], "missing or duplicate native frame receipt")
     start_frame, measured = before[0]
     saved_frame = dict(saved[0][1])
@@ -219,10 +222,10 @@ def require_frame_foreground(frame, theme, viewport, text_bounds):
                 and len({x for _, x in ink}) >= math.ceil(16 * sx), "Trace line lacks visible glyphs in the original frame")
 
 
-def require_original_frame(log, frame, theme):
+def require_original_frame(log, frame, theme, *, mode="verify"):
     """Return verified mounted rectangles and check the full source frame without writing it."""
     try:
-        lines, receipt, digest = find_frame(log, frame, theme)
+        lines, receipt, digest = find_frame(log, frame, theme, mode=mode)
         viewport, reveal, scroll, text = mounted_trace_regions(lines, receipt, theme)
         original = frame.read_bytes()
         require(sha256(original).hexdigest() == digest, "original Trace frame digest differs")
