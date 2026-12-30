@@ -10,10 +10,11 @@ from time import monotonic
 from playwright.sync_api import sync_playwright
 
 from project_perf import PROFILES, serve
+from route_lifecycle import WATCH
 
 
-def sample(browser, origin):
-    page = browser.new_page(viewport=PROFILES["desktop"], service_workers="block")
+def sample(browser, origin, legacy, profile):
+    page = browser.new_page(viewport=PROFILES[profile], service_workers="block")
     try:
         page.set_default_timeout(45000)
         errors = []
@@ -31,11 +32,26 @@ def sample(browser, origin):
                 row[1] = event["encodedDataLength"]
 
         session.on("Network.loadingFinished", finished)
-        page.goto(origin + "/docs/components/accordion")
+        def snapshot(ms):
+            rows = [(url, size) for url, size in transfers.values() if url.startswith(origin + "/")]
+            return dict(ms=round(ms, 1), bytes=sum(size for _, size in rows),
+                        wasm=[url.split("/")[-1] for url, size in rows if url.endswith(".wasm") and size])
+
+        watch = WATCH.replace("drawer-docs-scroll", "accordion-docs-scroll")
+        page.add_init_script(f"({watch})();")
+        page.goto(origin + "/docs/components/accordion", wait_until="domcontentloaded")
+        cold = page.evaluate("homeReady")
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(500)
+        results = {"cold": snapshot(cold)}
+        transfers.clear()
+        start = monotonic()
         page.get_by_text("TSX", exact=True).first.click()
         page.wait_for_function("""() => performance.getEntriesByType('resource')
             .some(r => r.name.includes('/nsh-syntaxes.'))""")
-        results = {}
+        elapsed = (monotonic() - start) * 1000
+        page.wait_for_timeout(200)
+        results["tab"] = snapshot(elapsed)
         for action in ("first", "reopen", "variant"):
             variant = action == "variant"
             panel = page.get_by_role("region", name="Basic", exact=True) if variant else page
@@ -47,15 +63,15 @@ def sample(browser, origin):
             transfers.clear()
             start = monotonic()
             button.click()
-            page.frame_locator("iframe").get_by_text(title, exact=True).first.wait_for()
+            slot = panel.locator('[data-testid^="tsx-example-"]').first
+            slot.wait_for()
+            runner = slot.frame_locator("iframe") if legacy else slot
+            runner.get_by_text(title, exact=True).first.wait_for()
             elapsed = round((monotonic() - start) * 1000)
             page.wait_for_timeout(200)
-            rows = [(url, size) for url, size in transfers.values() if "/examples/" in url]
-            results[action] = dict(ms=elapsed, bytes=sum(size for _, size in rows),
-                                   wasm=[url.split("/")[-1] for url, size in rows
-                                         if url.endswith(".wasm") and size])
+            results[action] = snapshot(elapsed)
             panel.get_by_text("Hide example", exact=True).first.click()
-            page.locator("iframe").wait_for(state="hidden")
+            slot.wait_for(state="detached")
         assert not errors, errors
         return results
     finally:
@@ -71,14 +87,16 @@ def run(args):
         data = {name: [] for name in sites}
         for index in range(args.trials):
             for name in (sites if index % 2 == 0 else reversed(sites)):
-                row = sample(browser, sites[name])
+                legacy = (getattr(args, name) / "examples/index.html").exists()
+                row = sample(browser, sites[name], legacy, args.profile)
                 data[name].append(row)
                 print(name, row, flush=True)
         for name in sites:
             data[name + "_median"] = {
                 action: {key: median(row[action][key] for row in data[name]) for key in ("ms", "bytes")}
-                for action in ("first", "reopen", "variant")
+                for action in data[name][0]
             }
+        data["profile"] = args.profile
         data["chromium"] = browser.version
         args.out.write_text(json.dumps(data, indent=2) + "\n")
         browser.close()
@@ -88,6 +106,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", type=Path, required=True)
     parser.add_argument("--after", type=Path, required=True)
+    parser.add_argument("--profile", choices=PROFILES, default="desktop")
     parser.add_argument("--trials", type=int, default=5)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--chromium", default="/usr/bin/chromium")

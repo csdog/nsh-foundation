@@ -312,12 +312,23 @@ fn route_mounted() {
 #[derive(Clone)]
 struct ArticleViewport(ElementRef);
 
+// An NSH slot belongs to the component that receives the prop. The
+// article is a separate component, even though its renderer is in Rust.
+#[derive(Clone, PartialEq, Props)]
+pub struct ArticleProps {
+    /// The inline TSX example forwarded by the gallery.
+    pub example: Prop<Option<Slot>>,
+}
+
 macro_rules! web_screens {
     ($($special:ident => $pattern:pat,)* @ $($component:ident => $page:ident, $article:ident, $scroll:literal;)*) => {
         $(
             #[doc = concat!("Loads the ", stringify!($article), " article on demand.")]
             #[component]
-            pub fn $component() -> impl IntoElement {
+            pub fn $component(props: ArticleProps) -> impl IntoElement {
+                if let Some(runner) = use_context::<crate::TsxRunner>() {
+                    provide_context(crate::TsxRunner { slot: props.example, ..runner });
+                }
                 route_mounted();
                 article_scroll($scroll, $article)
             }
@@ -327,7 +338,15 @@ macro_rules! web_screens {
         // component on first mount on Web and constructs it directly elsewhere.
         fn screen(page: DocsPage) -> Option<AnyElement> {
             match page {
-                $(DocsPage::$page => Some(ComponentElement::<$component>::by_name(()).into_element()),)*
+                $(DocsPage::$page => {
+                    let article = ComponentElement::<$component>::by_name(ArticleProps::default());
+                    let article = if let Some(runner) = use_context::<crate::TsxRunner>() {
+                        article.fill("example", runner.slot.place(|slot| slot))
+                    } else {
+                        article
+                    };
+                    Some(article.into_element())
+                },)*
                 $($pattern => Some(ComponentElement::<$special>::by_name(()).into_element()),)*
                 _ => None,
             }
@@ -5088,41 +5107,46 @@ fn tsx_code_panel(example: TsxExample) -> View {
         .gap_2()
         .child(view().px_3().py_2().child(muted(example.byline)))
         .child(code_panel(example.source, "tsx", true));
-    if !cfg!(target_arch = "wasm32") {
+    let Some(runner) = use_context::<crate::TsxRunner>() else {
         return panel;
-    }
-    let running = signal(false);
+    };
+    let selected = runner.selected;
+    let running = move || selected.get() == Some(example.id);
+    let close = runner.scope.clone();
+    cleanup(move || {
+        if selected.get_untracked() == Some(example.id) {
+            selected.set(None);
+            close.emit(crate::WebGalleryEvent::RunTsx("".into()));
+        }
+    });
     panel
         .child(
             view().items_start().child(
                 Button::new(move || {
-                    if running.get() {
+                    if running() {
                         "Hide example"
                     } else {
                         "Run example"
                     }
                 })
                 .variant(ButtonVariant::Outline)
-                .on_press(move || running.update(|v| *v = !*v)),
+                .on_press(move || {
+                    let next = (selected.get_untracked() != Some(example.id)).then_some(example.id);
+                    selected.set(next);
+                    runner
+                        .scope
+                        .emit(crate::WebGalleryEvent::RunTsx(next.unwrap_or("").into()));
+                }),
             ),
         )
-        .child(when(
-            move || running.get(),
-            move || {
-                // Release the inline player before its slot is removed. The
-                // host keeps at most one idle player for the next example.
-                cleanup(move || {
-                    nsh_core::element::host_post("releaseExample", example.id.into());
-                });
-                view()
-                    .test_id(&format!("tsx-example-{}", example.id))
-                    .w_full()
-                    .h(px(360.))
-                    .on_layout(move |_: &Bounds<Points>| {
-                        nsh_core::element::host_post("runExample", example.id.into());
-                    })
-            },
-        ))
+        .child(when(running, move || {
+            scroll()
+                .test_id(&format!("tsx-example-{}", example.id))
+                .w_full()
+                .min_h(px(360.))
+                .max_h(px(560.))
+                .child(runner.slot.place(|slot| slot))
+        }))
 }
 
 fn runnable_code_panel(source: DemoSource) -> View {

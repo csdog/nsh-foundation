@@ -2,13 +2,13 @@
 
 ## [longbridge/nsh#6538](https://github.com/longbridge/nsh/issues/6538) — Rust routes missing from TSX Web builds
 
-**Closed upstream · Last checked 2026-12-21**
+**Closed upstream · Integrated with NSH 0.11.1**
 
 [PR #6560](https://github.com/longbridge/nsh/pull/6560) closed the issue on
 2026-12-17. [NSH 0.10.1](https://github.com/longbridge/nsh/releases/tag/v0.10.1)
 contains both the [TSX part discovery](https://github.com/longbridge/nsh/blob/v0.10.1/crates/nsh-cli/src/web.rs)
 and the [Web runtime loader](https://github.com/longbridge/nsh/blob/v0.10.1/crates/nsh-platform-web/src/lib.rs).
-The gallery still uses NSH 0.10.0. The integration checks below remain open.
+
 
 ### Impact on the gallery
 
@@ -25,18 +25,19 @@ confirms that the packager omits the page and the TSX runtime lacks the
 loader for it. The upstream fix extends Rust reachability analysis to
 components reached through JS imports and includes the loader when needed.
 
-### Current workaround
+### Gallery integration
 
-Keep the Rust entry and run TSX examples in a separate, reusable iframe.
-In the [TSX entry experiment](docs/tsx-player-benchmark.md), explicitly
-preloading page modules enabled navigation to Accordion and Carousel.
-The inline Accordion example still failed its visibility check. Track that
-separately when evaluating the upstream fix.
+The [0.10 experiment](docs/tsx-player-benchmark.md) used a separate player.
+With NSH 0.11.1 the [Web entry](apps/docs/web/Web.tsx) imports the Rust
+gallery. Rust still creates each article by name. It passes the TSX slot
+through the article with `fill`, so the inline example mounts in the same
+runtime. Only the active example owns the slot.
 
-### Verification after the fix
+Run `scripts/docs-web.sh --release`, then verify the resulting application.
 
-- [x] Record the upstream PR and the first NSH version containing the fix.
-- [ ] Build with a TSX entry and the existing Rust router, without a duplicate JS route table.
-- [ ] Confirm Accordion and Carousel load on first navigation and reopen without another download.
-- [ ] Run the full route checks and compare initial Wasm transfer with the Rust entry.
-- [ ] Verify that Accordion and Drawer TSX examples render and respond to input in the gallery runtime before removing the iframe.
+```sh
+python scripts/ui-baseline/web_chunks.py --site dist/nsh-foundation --encoding br --all-articles
+python scripts/ui-baseline/tsx_examples.py
+python scripts/ui-baseline/tsx_examples.py --width 390
+python scripts/ui-baseline/web_recovery.py --output target/web-recovery
+```

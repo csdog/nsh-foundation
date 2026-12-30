@@ -1,4 +1,4 @@
-"""Mount every documented TSX entry using the packaged, reusable example player."""
+"""Mount every documented TSX entry from its real gallery card."""
 
 import argparse
 import asyncio
@@ -19,26 +19,26 @@ def entries():
         source = (docs / path).read_text()
         assert f"export function {export}(" in source, name
         assert not re.search(r"<(?:GalleryVariant|\w+Example)\b", source), name
-    return ids
+    return {name: (path, export) for name, path, export in rows}
 
 
 async def interact(page, name):
-    player = page.frame_locator("iframe")
+    player = page.get_by_test_id("tsx-example-" + name)
 
     def label(text):
         return player.get_by_text(text, exact=True)
 
     if name == "ContextMenuPreviewExample":
         await label("Meeting notes").click(button="right")
-        await expect(label("Design review")).to_be_visible()
-        await label("Pin note").click()
+        await expect(page.get_by_text("Design review", exact=True).last).to_be_visible()
+        await page.get_by_text("Pin note", exact=True).last.click()
         await expect(label("Pinned note")).to_be_visible()
     elif name == "variant_context_menu_submenu":
         await label("Right click or long press here").click(button="right")
-        await label("More Tools").click()
-        await label("Save Page...").click()
-        await expect(label("More Tools")).to_be_hidden()
-        await expect(label("Save Page...")).to_be_visible()
+        await page.get_by_text("More Tools", exact=True).last.click()
+        await page.get_by_text("Save Page...", exact=True).last.click()
+        await expect(page.get_by_text("More Tools", exact=True).last).to_be_hidden()
+        await expect(page.get_by_text("Save Page...", exact=True).last).to_be_visible()
     elif name == "variant_questionnaire_custom_validation":
         await label("Concise summary").first.click()
         await label("Next").first.click()
@@ -51,7 +51,7 @@ async def interact(page, name):
         await expect(player.get_by_text("Submitted:", exact=False).first).to_contain_text("detail: complete")
     elif name == "NavigationMenuExample":
         await label("Getting started").first.click()
-        await expect(label("Installation").first).to_be_visible()
+        await expect(page.get_by_text("Installation", exact=True).last).to_be_visible()
         await page.keyboard.press("Escape")
     elif name == "QuestionnaireExample":
         await label("Tool call timeline").first.click()
@@ -61,7 +61,7 @@ async def interact(page, name):
         await label("Next").first.click()
         await label("Start now").first.click()
         await label("Save plan").first.click()
-        await expect(player.locator("body")).to_contain_text(
+        await expect(player).to_contain_text(
             "signals: progress, risks"
         )
     elif name == "variant_message_scroller_jumping_to_messages":
@@ -73,17 +73,17 @@ async def interact(page, name):
         await expect(player.get_by_text("What's the risk", exact=False).first).to_be_in_viewport()
     elif name == "SelectExample":
         await label("Select a fruit").click()
-        await label("Pear").click()
+        await page.get_by_text("Pear", exact=True).last.click()
         await expect(label("Select a fruit")).to_be_hidden()
         await expect(label("Pear")).to_be_visible()
     elif name == "DatePickerExample":
         await label("Pick a date").click()
-        await expect(label("15").first).to_be_visible()
-        await label("15").first.click()
+        await expect(page.get_by_text("15", exact=True).last).to_be_visible()
+        await page.get_by_text("15", exact=True).last.click()
         await expect(label("Pick a date")).to_be_hidden()
     elif name == "drawer":
         await label("Open Drawer").click()
-        done = player.get_by_role("button", name="Done", exact=True)
+        done = page.get_by_role("button", name="Done", exact=True)
         await done.click()
         await expect(done).to_be_hidden()
     elif name == "CheckboxExample":
@@ -110,53 +110,60 @@ async def interact(page, name):
 
 
 async def exercise(browser, origin, names, width):
-    page = await browser.new_page(viewport={"width": width, "height": 760})
-    page.set_default_timeout(5000)
+    page = await browser.new_page(viewport={"width": width, "height": 844}, reduced_motion="reduce")
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    await page.route("**/tsx-test", lambda route: route.fulfill(
-        content_type="text/html", body='<iframe style="width:100%;height:680px"></iframe>'
-    ))
-    await page.goto(origin + "/tsx-test")
-    failures = []
-    for i, name in enumerate(names):
-        errors.clear()
-        await page.evaluate("""name => {
-            const frame = document.querySelector("iframe");
-            const player = frame.contentWindow;
-            if (frame.dataset.ready) player.dispatchEvent(new Event("example-stop"));
-            frame.dataset.example = name;
-            if (frame.dataset.ready) {
-                delete frame.dataset.ready;
-                player.dispatchEvent(new Event("example-run"));
-            } else frame.src = "/examples/index.html";
-        }""", name)
-        try:
-            await page.wait_for_function("""() => {
-                const frame = document.querySelector("iframe");
-                const doc = frame.contentDocument;
-                if (!frame.dataset.ready || !doc || doc.body.innerText.includes("Loading example…")) return false;
-                return Array.from(doc.querySelectorAll(".nsh-root *")).some(el =>
-                    el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().width > 0 &&
-                    (el.matches("input, textarea, canvas, svg, img, [role], button") ||
-                     el.childElementCount === 0 && (el.textContent || getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)")));
-            }""", timeout=12000 if i == 0 else 3000)
-            body = await page.frames[-1].locator("body").inner_text(timeout=2000)
-            assert "Could not load this example" not in body, body
-            await interact(page, name)
-            assert not errors, errors
-        except Exception as exc:
-            failures.append(name)
-            print(name, str(exc)[:180], errors[:1], flush=True)
-        if (i + 1) % 50 == 0:
-            print(f"{i + 1}/{len(names)} mounted, {len(failures)} failures", flush=True)
+    rows = entries()
+    # Multiple registry IDs may identify the same source export.
+    wanted = {rows[name] for name in names}
+    routes = sorted({Path(path).parent.name.removesuffix("_examples").replace("_", "-")
+                     for path, _ in wanted})
+    mounted = set()
+    for slug in routes:
+        path = "/docs/components/" + slug
+        if page.url == "about:blank":
+            await page.goto(origin + path)
+        else:
+            old = await page.locator('[role=tablist][aria-label$=" views"]').first.element_handle()
+            await page.evaluate("""path => {
+                history.pushState(history.state, "", path);
+                dispatchEvent(new PopStateEvent("popstate", {state: history.state}));
+            }""", path)
+            await page.wait_for_function("old => !old.isConnected", arg=old)
+            await old.dispose()
+        tabs = page.locator('[role=tablist][aria-label$=" views"]')
+        await tabs.first.wait_for()
+        for tab in await tabs.all():
+            card = tab.locator("xpath=ancestor::*[@role='region'][1]")
+            async def click(name):
+                await card.locator('[aria-label="' + name + '"]').first.evaluate("el => el.click()")
+            await click("TSX")
+            await click("Run example")
+            slot = card.locator('[data-testid^="tsx-example-"]')
+            name = (await slot.get_attribute("data-testid")).removeprefix("tsx-example-")
+            await slot.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+            await page.wait_for_function("""el => {
+                if (el.innerText.includes("Loading example…")) return false;
+                if (el.innerText.includes("Could not load this example")) throw Error(el.dataset.testid);
+                return [...el.querySelectorAll("*")].some(c => c.offsetWidth && c.offsetHeight &&
+                    (c.matches("input,textarea,canvas,svg,img,[role],button") ||
+                     !c.childElementCount && (c.textContent || getComputedStyle(c).backgroundColor !== "rgba(0, 0, 0, 0)")));
+            }""", arg=await slot.element_handle(), timeout=10000)
+            if rows[name] in wanted:
+                await interact(page, name)
+                mounted.add(rows[name])
+            await click("Hide example")
+            await slot.wait_for(state="detached")
+            await click("Preview")
+            assert not errors, (name, errors)
+        print(slug, len(mounted), flush=True)
     await page.close()
-    assert not failures, failures
-    print(f"{len(names)} entries passed at {width}px")
+    assert mounted == wanted, wanted - mounted
+    print(f"{len(mounted)} distinct examples passed at {width}px")
 
 
 async def run(args):
-    names = entries()
+    names = list(entries())
     if args.only:
         assert set(args.only) <= set(names)
         names = args.only

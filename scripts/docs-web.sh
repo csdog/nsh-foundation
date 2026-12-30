@@ -30,15 +30,13 @@ seed_runner .
 rustc --edition=2024 scripts/generate-tsx.rs -o .nsh/generate-tsx
 .nsh/generate-tsx
 if [ "$#" -eq 0 ]; then
-    # Only a Rust root lets NSH split components constructed by name.
-    nsh package --target web --out dist
-    # Keep a separate JS runtime for actually executing the TSX samples.
-    # Nothing in the gallery imports the runner until Run example.
-    seed_runner apps/docs/web/examples
-    nsh package apps/docs/web/examples --target web --out "$PWD/dist/nsh-foundation"
+    # NSH discovers Rust by_name routes from the TSX entry. The examples
+    # are dynamic imports in this app, sharing its WebAssembly runtime.
+    seed_runner apps/docs/web
+    nsh package apps/docs/web --target web --out dist
     if [[ ${NSH_WEB_BROTLI_11:-$quality11} == 1 ]]; then
         cargo run --release --locked --manifest-path scripts/wasm-audit/Cargo.toml -- \
-            precompress dist/nsh-foundation/{,examples/}nsh.*.wasm
+            precompress dist/nsh-foundation/nsh.*.wasm
     fi
     .nsh/generate-tsx dist/nsh-foundation
     cp apps/docs/assets/create-icons/LICENSES.txt dist/nsh-foundation/create-icon-licenses.txt
@@ -47,6 +45,10 @@ if [ "$#" -eq 0 ]; then
         python3 deploy/sites-build.py
     fi
     exit 0
+fi
+if [[ "$1" == check && "$#" == 1 ]]; then
+    seed_runner apps/docs/web
+    nsh check apps/docs/web
 fi
 # nsh package builds native binaries with the generated Cargo runner
 # profile. Leave dev, test and the separate Web profile untouched.

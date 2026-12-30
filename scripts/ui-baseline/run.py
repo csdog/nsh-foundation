@@ -449,7 +449,7 @@ async def web_case(page, origin, case, theme, destination, *, touch=False):
             for language in ("Rust", "TSX"):
                 await card.get_by_role("tab", name=language, exact=True).click()
                 await card.get_by_role("button", name="Run example", exact=True).click()
-                runner = page.frame_locator("iframe") if language == "TSX" else card
+                runner = card.locator('[data-testid^="tsx-example-"]') if language == "TSX" else card
                 example = runner.get_by_role("button", name="Save", exact=True)
                 saved = example.locator("xpath=..").get_by_text("Saved.", exact=True)
                 await check_button_press(page, example, saved, touch=False)

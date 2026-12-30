@@ -177,7 +177,10 @@ Show the actual component composition, including props, state and callbacks.
 Keep reusable Rust bindings in the library. Do not import a Rust demo or
 `GalleryVariant` as a substitute for the TSX source. After packaging, run
 `python scripts/ui-baseline/tsx_examples.py` to mount every TSX entry.
-Also exercise the changed interactions at desktop and mobile widths.
+Repeat with `--width 390`. Registry aliases for the same file and export
+share one card. Scope assertions to the active `tsx-example-<id>` slot
+and use the page for portaled content. Run `python scripts/ui-baseline/web_chunks.py
+--site dist/nsh-foundation --encoding br --all-articles` to verify the single main Wasm and Rust route loading.
 
 The first demo on every component page must offer Preview, Rust, RSX,
 and Native Shell TSX. Link to upstream React examples through Base UI

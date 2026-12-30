@@ -28,67 +28,13 @@ async function loadFont(id, family) {
   document.fonts.add(face);
 }
 
-// Keep the iframe inline so scrolling, clipping and overlays remain native.
-// moveBefore preserves its browsing context. Ordinary append would reload it.
-function examplePlayer() {
-  let idle;
-  const frames = new Map();
-  const appearance = new MutationObserver(() => {
-    for (const frame of frames.values()) {
-      frame.contentWindow?.dispatchEvent(new Event("example-theme"));
-    }
-  });
-
-  function release(id) {
-    const frame = frames.get(id);
-    frames.delete(id);
-    if (!frames.size) appearance.disconnect();
-    if (!frame?.isConnected) return;
-    if (!frame.dataset.ready || !document.body.moveBefore || !frame.contentWindow) {
-      frame.remove();
-      return;
-    }
-    idle?.remove();
-    frame.hidden = true;
-    frame.contentWindow.dispatchEvent(new Event("example-stop"));
-    document.body.moveBefore(frame, null);
-    idle = frame;
-  }
-
-  function run(id) {
-    if (typeof id !== "string" || !/^[A-Za-z0-9_]+$/.test(id)) return;
-    const slot = document.querySelector(`[data-testid="tsx-example-${id}"]`);
-    if (!slot || slot.querySelector("iframe")) return;
-    const frame = idle ?? document.createElement("iframe");
-    const root = slot.closest(".nsh-root");
-    if (root && !frames.size) appearance.observe(root, { attributes: true, attributeFilter: ["class"] });
-    frames.set(id, frame);
-    frame.title = "Native Shell example " + id;
-    frame.dataset.example = id;
-    if (idle) {
-      idle = undefined;
-      slot.moveBefore(frame, null);
-      frame.hidden = false;
-      frame.contentWindow.dispatchEvent(new Event("example-run"));
-    } else {
-      frame.src = "/examples/index.html?id=" + id;
-      frame.style.cssText = "width:100%;height:100%;border:none";
-      slot.append(frame);
-    }
-  }
-  return { run, release };
-}
-
 export function createHost() {
   const fonts = new Map();
-  const examples = examplePlayer();
   return {
     call() {
       throw new Error("No request handlers");
     },
     post(name, data) {
-      if (name === "runExample") return requestAnimationFrame(() => examples.run(data));
-      if (name === "releaseExample") return examples.release(data);
       if (name === "reloadPage") window.location.reload();
       if (name !== "previewFont" || !/^\d+:[a-z0-9-]+$/.test(data)) return;
       const [index, id] = data.split(":");
@@ -339,7 +285,9 @@ void main(){
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const lit = new Float32Array(8);
-  const start = performance.now();
+  // Paint immediately, then give the entry modules a head start. This only
+  // delays the idle sweep, never input or the handoff to the first screen.
+  const idleStart = performance.now() + 600;
   let pulseAt = -Infinity, pulseRing = 0, floorY;
   let pointerInside = false, pointerStrength = 0;
   let frame, last = -Infinity, hover = -1, x = 0, y = 0, radius, center, baseline;
@@ -349,10 +297,12 @@ void main(){
   function draw(now) {
     if (document.hidden) return;
     if (!reduced.matches) frame = requestAnimationFrame(draw);
+    const interacting = pointerInside || pointerStrength > .01 || Number.isFinite(pulseAt);
+    if (last !== -Infinity && !interacting && (now < idleStart || status.hidden)) return;
     if (now - last < 1000 / 30 - 1) return;
     const lastDraw = last;
     last = now;
-    const elapsed = reduced.matches ? 0 : now - start;
+    const elapsed = reduced.matches ? 0 : Math.max(0, now - idleStart);
     // A tap takes priority over hover and restarts the idle sweep timer.
     const sinceTap = now - pulseAt;
     const pulse = sinceTap / 110;
@@ -377,7 +327,7 @@ void main(){
     cancelAnimationFrame(frame);
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(devicePixelRatio, 2, Math.sqrt(1800000 / (w * h)));
+    const dpr = Math.min(devicePixelRatio, 2, Math.sqrt(360000 / (w * h)));
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     center = w / 2;
