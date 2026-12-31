@@ -297,6 +297,33 @@ the Rust demo as a whole.
 
 ## UI baselines and reports
 
+### Component screenshot acceptance
+
+- On Web, Android, iOS, Linux and Windows, every component baseline
+  (including the default example, variants, interaction states and animation
+  frames) must come from a standalone fixture. This applies to NSH regression
+  checks and shadcn comparisons, including replacements for old baselines.
+- Mount only the real example for the requested state. Capture the component
+  directly with the minimum stable padding needed for shadows, focus rings
+  and complete overlays. Size the fixture before rendering. On phones the
+  raw app window may contain only that fixture and its neutral background.
+  Never crop, mask or resize a docs screenshot to create a component baseline.
+- Before capture, assert the fixture root, expected controls, state and visible
+  bounds. Reject any image containing unrelated UI such as docs navigation,
+  article titles or descriptions, Preview/Rust/RSX/TSX tabs, code, installation
+  instructions or adjacent examples. Inspect both themes before publication.
+  Two identical captures prove repeatability only. They cannot validate scope.
+- If a fixture is missing, report the case as blocked and add the fixture
+  before recording. Never fall back to the docs route. Re-capture legacy
+  whole-page images in isolation and review them before replacing the baseline.
+  Keep the existing thresholds. For example, `accordion-phone-dark.png` must
+  show only the default Accordion with its first panel expanded.
+- Reserve full-page captures for explicit page, routing or viewport tests.
+  Give them separate case IDs, reports and storage. They do not count toward
+  component coverage or qualify for component publication.
+
+### Verification and publication
+
 - Track cross-platform coverage, upcoming cases, and verification status in the
   [UI and animation baseline plan](docs/ui-animation-baseline-plan.md).
 - Use `scripts/ui-baseline/plan.json` and `run.py list --platform <platform>`

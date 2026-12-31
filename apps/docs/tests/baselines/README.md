@@ -345,7 +345,7 @@ for failures, captures, candidate reviews, and motion checks.
 ## Component fixture capture SOP
 
 Use a standalone component fixture on Web, Linux, Windows, Android, and iOS
-for shadcn visual review. Mount the existing component example with only
+for both NSH regression baselines and shadcn visual review. Mount the existing component example with only
 the content needed for that case. Reuse the fixture definition across
 platforms where possible. Pin the shadcn source and match the variant,
 theme, interaction state, logical canvas size, and relevant content.
@@ -371,7 +371,9 @@ missing or the fixture or overlay is cut off.
 
 Use the real page for viewport behavior, including edge flipping, nested
 scrolling, focus recovery, and touch gestures. Preserve full-window
-screenshots and recordings for those assertions. For example, exercise a
+screenshots and recordings separately as page evidence. Never publish them
+as component baselines, even when the old baseline includes the docs shell.
+For example, exercise a
 Dropdown Menu near the bottom of the real viewport to verify that it
 flips upward. The component fixture covers the below-trigger appearance.
 

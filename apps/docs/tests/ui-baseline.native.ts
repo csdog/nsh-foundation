@@ -262,7 +262,8 @@ for (const [index, fixture] of cases.entries()) {
     const androidResizable = fixture.platform === "android" && resizable;
     const iosResizable = fixture.platform === "ios" && resizable;
     const desktopCanvas = sidebarRail ? sidebarRailCanvas : formCanvas;
-    const accordionFixture = fixture.state === "accordion-standalone-expanded"
+    const defaultAccordion = fixture.state === "accordion";
+    const accordionFixture = defaultAccordion || fixture.state === "accordion-standalone-expanded"
       || fixture.state === "accordion-standalone-collapsed" || fixture.state === "accordion-standalone-disabled";
     const inputValidation = fixture.state === "input-value" || fixture.state === "input-error";
     const linuxInput = fixture.platform === "linux" && inputValidation;
@@ -334,7 +335,7 @@ for (const [index, fixture] of cases.entries()) {
         || mobileSheetMotion || carouselLastEdge || nestedCarouselMotion || drawerCancel))
         ? {} : { clock: { time: clockTime } }),
       ...(staticFixture ? {
-        host: { params: { theme: fixture.theme, ...(formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
+        host: { params: { theme: fixture.theme, ...(accordionFixture || formState || detailTargets || responsiveDetails ? { state: fixture.state } : {}),
           ...(linuxBasicInput || linuxTextarea ? { linuxInput: "true" } : {}),
           ...(iosSearch ? { iosSearch: "true" } : {}),
           ...(androidMessageScroller ? { androidMessageScroller: "true" } : {}),
@@ -720,7 +721,9 @@ for (const [index, fixture] of cases.entries()) {
     if (accordionFixture) {
       const root = `id:accordion-fixture-viewport-${fixture.theme}`;
       const subject = `${root} >> id:accordion-fixture`;
-      const labels = ["Can I access my account history?", "Premium feature information", "How do I update my email address?"];
+      const labels = defaultAccordion
+        ? ["What are your shipping options?", "What is your return policy?", "How can I contact customer support?"]
+        : ["Can I access my account history?", "Premium feature information", "How do I update my email address?"];
       const triggers = labels.map((label) => `${subject} >> role:button[${label}]`);
       const panels = labels.map((label) => `${subject} >> role:region[${label}]`);
       const [first, disabled, last] = triggers;
@@ -730,23 +733,26 @@ for (const [index, fixture] of cases.entries()) {
         for (const [index, trigger] of triggers.entries()) {
           const expanded = index === openIndex;
           await app.waitUntil(() => app.accessibility(trigger)?.expanded === expanded);
-          expect(app.enabled(trigger)).toBe(index !== 1);
-          expect(app.accessibility(trigger)?.disabled === true).toBe(index === 1);
+          const isDisabled = !defaultAccordion && index === 1;
+          expect(app.enabled(trigger)).toBe(!isDisabled);
+          expect(app.accessibility(trigger)?.disabled === true).toBe(isDisabled);
           if (expanded) await app.waitFor(panels[index]);
           else await app.waitFor(panels[index], { state: "gone" });
         }
       };
 
-      await assertState(null);
-      if (fixture.mobile) await app.press(first);
-      else {
-        await app.keyboard.press("tab");
-        await app.keyboard.press("enter");
+      if (!defaultAccordion) {
+        await assertState(null);
+        if (fixture.mobile) await app.press(first);
+        else {
+          await app.keyboard.press("tab");
+          await app.keyboard.press("enter");
+        }
       }
       await assertState(0);
 
       let openIndex: number | null = 0;
-      if (fixture.state !== "accordion-standalone-expanded") {
+      if (!defaultAccordion && fixture.state !== "accordion-standalone-expanded") {
         if (fixture.mobile) await app.press(last);
         else {
           // Enter opens the last row only if ArrowDown skipped the disabled middle row.
@@ -802,7 +808,9 @@ for (const [index, fixture] of cases.entries()) {
       const panel = openIndex === null ? null : inside(panels[openIndex], containers, true);
       let answer = null;
       if (openIndex !== null && panel) {
-        const answerText = openIndex === 0
+        const answerText = defaultAccordion
+          ? "We offer standard (5-7 days), express (2-3 days), and overnight shipping. Free shipping on international orders."
+          : openIndex === 0
           ? "Yes, you can view your complete account history including all transactions, plan changes, and support tickets "
             + "in the Account History section of your dashboard."
           : "You can update your email address in your account settings. You'll receive a verification email "
@@ -811,11 +819,12 @@ for (const [index, fixture] of cases.entries()) {
         await app.waitFor(answerSelector);
         answer = inside(answerSelector, accordion ? [panel, ...containers] : [panel], true);
       }
+      expect(app.shows("id:accordion-docs-scroll")).toBe(false);
       await app.screenshot(fixture.output);
       await assertState(openIndex);
       console.log(`Standalone Accordion geometry ${JSON.stringify({
         theme: fixture.theme, state: fixture.state, viewport, group, controls, panel, answer, ...(accordion ? { accordion } : {}),
-        input: fixture.mobile ? "touch" : fixture.state === "accordion-standalone-disabled" ? "keyboard,pointer" : "keyboard",
+        input: defaultAccordion ? "initial" : fixture.mobile ? "touch" : fixture.state === "accordion-standalone-disabled" ? "keyboard,pointer" : "keyboard",
       })}`);
       return;
     }

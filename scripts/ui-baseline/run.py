@@ -1014,7 +1014,7 @@ NATIVE_STANDALONE_STATES = {
     "tooltip-standalone-hover-open", "tooltip-standalone-keyboard-open",
     "alert-dialog-standalone-open", "context-menu-standalone-open", "hover-card-standalone-open",
     "dialog-standalone-open", "dialog-standalone-focus-restored", "dropdown-menu-standalone-submenu",
-    "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
+    "accordion", "accordion-standalone-expanded", "accordion-standalone-collapsed", "accordion-standalone-disabled",
     "collapsible-open", "toggle-group-bold", "progress-label",
     "input-group-search-submitted", "input-otp-controlled-edited", "combobox-filtered", "command-filtered",
     "command-touch-filtered",
@@ -1295,6 +1295,9 @@ def main():
     alignment = set(PLAN["alignment_components"])
     if native:
         all_cases = [replace(case, required=False) if case.name in alignment else case for case in all_cases]
+        # Keep the default reference and filename while selecting the standalone native entry.
+        all_cases = [replace(case, state="accordion", reference_state="initial")
+                     if case.name == "accordion" else case for case in all_cases]
     if mobile:
         for component, state in (("drawer", "swipe-dismissed"), ("carousel", "swipe-next")):
             route = next(case for case in all_cases if case.name == component)

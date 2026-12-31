@@ -1,5 +1,9 @@
 import contextlib
 import io
+import json
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 from impact import affected, matrix_for
@@ -21,10 +25,21 @@ class Impact(unittest.TestCase):
             self.assertIsNone(affected(["crates/components/src/avatar.rs", path], {"avatar"}))
         self.assertEqual(affected(["README.md"], set()), set())
 
+    def test_default_accordion_is_isolated_on_every_platform(self):
+        for platform in PLATFORMS:
+            with self.subTest(platform=platform):
+                cases = json.loads(subprocess.check_output([
+                    sys.executable, Path(__file__).with_name("run.py"), "list",
+                    "--platform", platform, "--case", "accordion",
+                ]))
+                self.assertEqual(len(cases), 1)
+                self.assertEqual(cases[0]["scope"], "fixtures")
+                self.assertEqual(cases[0]["state"], "initial")
+
     def test_separate_read_only_suites(self):
         inventory = {p: [
             dict(name="accordion-standalone-expanded", component="accordion", scope="fixtures"),
-            dict(name="accordion", component="accordion", scope="pages"),
+            dict(name="accordion-page", component="accordion", scope="pages"),
             dict(name="button", component="button", scope="fixtures"),
         ] for p in PLATFORMS}
         jobs = matrix_for(inventory, {"accordion"})
