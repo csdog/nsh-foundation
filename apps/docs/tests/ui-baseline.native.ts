@@ -224,6 +224,8 @@ for (const [index, fixture] of cases.entries()) {
       throw new Error("Previous Android Drawer evidence was not archived");
     }
     const nestedCarouselMotion = fixture.state === "carousel-nested";
+    // Windows positions its separate popup against the display work area. Keep the
+    // desktop window height so the bottom anchor actually exercises the flip.
     const popoverEdge = fixture.state === "popover-edge";
     const buttonDisabled = fixture.state === "button-disabled";
     const dropdownMenuEdge = fixture.state === "dropdown-menu-edge";
@@ -324,7 +326,7 @@ for (const [index, fixture] of cases.entries()) {
       } : undefined;
     if (traceFrame) console.log(`Android Trace ${androidTraceMode} start ${JSON.stringify(traceFrame)}`);
     const app = await open(entry, {
-      ...((formState || popoverEdge || overlayScenario || accordionFixture || detailTargets || responsiveDetails || windowsDropdown)
+      ...((formState || (popoverEdge && fixture.platform !== "windows") || overlayScenario || accordionFixture || detailTargets || responsiveDetails || windowsDropdown)
         && !fixture.mobile && !isolatedSheetMotion ? desktopCanvas : windowSize),
       reducedMotion: !fixture.motion || fixture.state === "switch-mobile-reduced-motion",
       locale: "en-US",
