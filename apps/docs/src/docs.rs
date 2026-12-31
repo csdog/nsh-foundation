@@ -658,9 +658,17 @@ pub(crate) fn page() -> View {
         block_preview,
     };
     provide_context(navigation);
-    provide_context(CreateExport {
+    let export = CreateExport {
         open: signal(false),
         ready: signal(false),
+    };
+    provide_context(export);
+    // Standalone routes unmount docs_layout but retain the shared header state.
+    effect(move || {
+        if page.get() != Some(DocsPage::Create) {
+            export.open.set(false);
+            export.ready.set(false);
+        }
     });
     let navigate = move |target| navigation.navigate(target);
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -732,14 +740,6 @@ fn docs_layout(
     let non_modal = Drawer::new(signal(false));
     let search_open = signal(false);
     let is_drawer = move || page.get() == Some(DocsPage::Drawer);
-    let is_create = move || page.get() == Some(DocsPage::Create);
-    let CreateExport { open, ready } = use_context().expect("gallery export control");
-    effect(move || {
-        if !is_create() {
-            open.set(false);
-            ready.set(false);
-        }
-    });
     let is_editorial = move || {
         matches!(
             page.get(),
