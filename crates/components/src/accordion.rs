@@ -92,7 +92,9 @@ impl IntoElement for Accordion {
             .direction(self.direction)
             .w_full()
             .rounded(px(if divided { 0. } else { self.radius }))
-            .overflow_hidden()
+            // Only a rounded card needs to clip its rows. The animated panel
+            // owns its reveal clip, including in the borderless variant.
+            .when(!divided, |root| root.overflow_hidden())
             .border(px(if divided { 0. } else { 1. }))
             .border_color(move || theme().border)
             .value(value)

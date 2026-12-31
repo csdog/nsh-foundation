@@ -179,6 +179,14 @@ def plan():
         revision = refs.split()[0]
     if matrix and not (SHA.fullmatch(source) and SHA.fullmatch(revision)):
         raise SystemExit("Full source and approved baseline commit SHAs are required")
+    event = os.environ["GITHUB_EVENT_NAME"]
+    if event in ("pull_request", "schedule"):
+        from impact import automated_matrix
+
+        if mode != "verify":
+            raise SystemExit("Automated checks must be read-only")
+        matrix = automated_matrix(PLATFORMS, os.environ["APPROVED_TREE"], revision,
+                                  os.environ.get("PR_BASE"), source, event == "schedule")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print(f"matrix={json.dumps({'include': matrix})}", file=output)
         print(f"count={len(matrix)}", file=output)

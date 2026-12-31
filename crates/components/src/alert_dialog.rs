@@ -88,10 +88,13 @@ impl AlertDialogContent {
     }
 }
 
+const PANEL_RADIUS: f32 = 14.0;
+
 fn footer_style(style: StyleRefinement) -> StyleRefinement {
     style
         .gap_2()
         .p_4()
+        .rounded_b(px(PANEL_RADIUS))
         .border_t(px(1.))
         .border_color(theme().border.opacity(0.5))
         .bg(theme().muted.opacity(0.5))
@@ -139,8 +142,9 @@ impl IntoElement for AlertDialogContent {
                                         .clamp(0.0, if desktop() { 448.0 } else { 320.0 }))
                                 })
                                 .max_h(move || px((window().height.0 - 32.0).max(0.0)))
-                                .rounded(px(14.0))
-                                .overflow_hidden()
+                                // The header scrolls independently. Round the footer fill
+                                // itself so the action buttons need no ancestor clip.
+                                .rounded(px(PANEL_RADIUS))
                                 .outline(px(1.0))
                                 .outline_color(|| theme().foreground.opacity(0.10))
                                 .bg(move || theme().popover)

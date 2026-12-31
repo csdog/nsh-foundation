@@ -45,7 +45,7 @@ jobs:
     # A full native verification builds a fresh host and runs ~200 UI cases.
     # Batched reviews run both capture passes on that host.
     timeout-minutes: >-
-      ${{ (inputs.platform != 'web' && inputs.mode == 'verify' && !inputs.case && !inputs.component) && 90 ||
+      ${{ (inputs.platform != 'web' && inputs.mode == 'verify' && (!inputs.case || contains(inputs.case, ',')) && !inputs.component) && 90 ||
           (inputs.platform != 'web' && inputs.mode == 'review' &&
            (!inputs.case || contains(inputs.case, ',') || contains(inputs.case, '*'))) && 90 ||
           inputs.platform == 'windows' && 75 ||
@@ -332,11 +332,11 @@ jobs:
             "${command[@]}"
           fi
       - name: Verify Create scrollbars in the designer
-        if: inputs.platform == 'web' && inputs.mode == 'verify' && inputs.case == ''
+        if: inputs.platform == 'web' && inputs.mode == 'verify' && (inputs.case == '' || contains(format(',{0},', inputs.case), ',create,'))
         working-directory: source
         run: python scripts/ui-baseline/create_scrollbars.py --source nsh --verify --output target/create-scrollbars
       - uses: actions/upload-artifact@v6
-        if: inputs.platform == 'web' && inputs.mode == 'verify' && inputs.case == '' && !cancelled()
+        if: inputs.platform == 'web' && inputs.mode == 'verify' && (inputs.case == '' || contains(format(',{0},', inputs.case), ',create,')) && !cancelled()
         with:
           name: create-scrollbars${{ inputs.artifact_suffix }}
           path: source/target/create-scrollbars/

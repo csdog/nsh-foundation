@@ -331,8 +331,11 @@ the Rust demo as a whole.
   `failures.md`, and `overview.png`. Preserve the full report bundle so the
   links to original captures, expected images, differences, and upstream
   provenance still resolve. Mark missing or unavailable platform coverage
-  explicitly. Source PRs run Web verification against the public
-  baseline repository and upload diagnostic reports from the source workflow. Native evidence
+  explicitly. Component PRs verify affected fixtures and page captures separately on all
+  covered platforms. Shared layout, fonts, themes, NSH and tooling changes
+  trigger the full five-platform static suite. Run the same suite daily.
+  Treat any failed capture or missing interaction receipt as unresolved.
+  Never promote a failed verification. Use publish labels only after review. Native evidence
   comes from the corresponding host or simulator. [Compose Foundation report](https://github.com/csdog/compose-foundation/blob/main/shadcn/validation/report.py)
 - Use `review` to capture twice in the fixed environment. It produces a
   candidate when both images are pixel-identical. If capture order affects

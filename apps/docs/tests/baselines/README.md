@@ -624,6 +624,22 @@ After approving both grouped `android/slider/slider-touch-dragged-phone-{light,d
 
 The collector and contact proof come from source `fb25dcbb545b6288468d840db88e45c4fccf1ce2`, baseline pin `cd91dc6afc8837f79c4b0e278f8abf8019f00905`, and [the diagnostic artifact](https://github.com/csdog/nsh-foundation/actions/runs/47091068815/artifacts/15711502336), SHA-256 `dce6ce3d21428197b05bf294f1169c9fd9fd8a7fe48ff3d2d69709bdcf93bdda`. Its two independent passes each observed tick 90 while the same native contact was down and confirmed tick 90 after release. The artifact provides provenance for the collector and leaves baseline approval to the normal review process.
 
+### Automated static checks
+
+PR and daily jobs pin one approved tree for the entire matrix. Component
+sources and examples select their owning component on every covered platform.
+Shared and unclassified runtime changes select the full matrix. The daily
+run starts at 18:23 UTC. Inspect the fixtures and pages jobs separately.
+Use the dedicated Android Slider dispatch for its managed contact proof.
+Page review against upstream and animation verification retain their own
+workflows. Automatic checks have no baseline write permission.
+
+Keep the previous PNG for every missing proof, inconsistent repeat, unexpected
+crop or unresolved color change. Review both appearances against the matching
+upstream state. Use a scoped publish label only for the approved component
+after checking the reviewed revision. Never treat verification failure as a
+request to publish. Verify the approved commit on every updated platform.
+
 ### Full Web baseline migrations
 
 Run a Web review with case `*` on the PR and inspect every candidate before

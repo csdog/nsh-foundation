@@ -1,6 +1,8 @@
 name: NSH UI baseline
 
 on:
+  schedule:
+    - cron: '23 18 * * *'
   pull_request:
     branches: [main]
   push:
@@ -172,6 +174,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -182,8 +185,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" > "$RUNNER_TEMP/merged.json"
+      - name: Read the approved inventory without downloading images
+        if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+        uses: actions/checkout@v5
+        with:
+          repository: csdog/nsh-foundation-baselines
+          ref: main
+          path: approved-tree
+          persist-credentials: false
+          sparse-checkout: Index.md
+          sparse-checkout-cone-mode: false
+      - name: Pin all jobs to the inventory commit
+        if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+        run: echo "BASELINE_REVISION=$(git -C approved-tree rev-parse HEAD)" >> "$GITHUB_ENV"
       - id: plan
         env:
+          APPROVED_TREE: approved-tree
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
           MERGED_PULLS: ${{ runner.temp }}/merged.json
         run: python scripts/ui-baseline/publish.py plan
 
@@ -207,7 +225,7 @@ jobs:
 
   publish:
     needs: [plan, capture]
-    if: needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.plan.outputs.mode == 'publish' && needs.plan.outputs.count != '0' && github.ref == 'refs/heads/main'
     permissions:
       actions: read
       contents: read
