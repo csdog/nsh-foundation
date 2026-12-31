@@ -26,7 +26,7 @@ pub fn preview() -> impl IntoElement {
                             }
                         });
                     }))
-                    .child(AttachmentAction::with_icon("Remove research-summary.pdf", icon(Lucide::X).size(px(14.0)), move || {
+                    .child(AttachmentAction::with_icon("Remove research-summary.pdf", icon(Lucide::X).size(px(12.0)), move || {
                         visible.set(false);
                         copied.set(false);
                     })))

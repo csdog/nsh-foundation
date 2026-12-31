@@ -1,8 +1,11 @@
 //! Composable confirmation dialogs with Native Shell modal semantics.
 
-use nsh_base::{dialog, theme};
+use crate::theme::{dark, theme};
+use nsh_base::dialog;
+use nsh_core::element::palette;
 use nsh_core::{
-    element::{LayoutDirection, palette},
+    element::{LayoutDirection, StyleRefinement},
+    platform::InputModality,
     prelude::*,
 };
 
@@ -53,6 +56,7 @@ pub struct AlertDialogContent {
     footer: AlertDialogFooter,
     size: AlertDialogSize,
     direction: LayoutDirection,
+    font_family: Option<SharedString>,
 }
 
 impl AlertDialogContent {
@@ -63,7 +67,14 @@ impl AlertDialogContent {
             footer,
             size: AlertDialogSize::Default,
             direction: LayoutDirection::Inherit,
+            font_family: None,
         }
+    }
+
+    /// Set the typography of the modal subtree independently of the trigger.
+    pub fn font_family(mut self, family: impl Into<SharedString>) -> Self {
+        self.font_family = Some(family.into());
+        self
     }
 
     pub fn size(mut self, size: AlertDialogSize) -> Self {
@@ -75,6 +86,15 @@ impl AlertDialogContent {
         self.direction = direction;
         self
     }
+}
+
+fn footer_style(style: StyleRefinement) -> StyleRefinement {
+    style
+        .gap_2()
+        .p_4()
+        .border_t(px(1.))
+        .border_color(theme().border.opacity(0.5))
+        .bg(theme().muted.opacity(0.5))
 }
 
 impl IntoElement for AlertDialogContent {
@@ -97,8 +117,8 @@ impl IntoElement for AlertDialogContent {
                     view()
                         .absolute()
                         .inset_0()
-                        .bg(palette::BLACK.opacity(0.30))
-                        .backdrop_blur(px(8.0))
+                        .bg(palette::BLACK.opacity(0.10))
+                        .backdrop_blur(px(4.0))
                         .test_id("alert-dialog-backdrop"),
                 )
                 .child(
@@ -111,30 +131,32 @@ impl IntoElement for AlertDialogContent {
                         .child(
                             view()
                                 .direction(direction)
+                                .when_some(self.font_family.clone(), |panel, family| {
+                                    panel.font_family(family)
+                                })
                                 .w(move || {
                                     px((window().width.0 - 32.0)
                                         .clamp(0.0, if desktop() { 448.0 } else { 320.0 }))
                                 })
                                 .max_h(move || px((window().height.0 - 32.0).max(0.0)))
-                                .gap_6()
-                                .rounded(px(24.0))
-                                .p_6()
-                                .border(px(1.0))
-                                .border_color(move || theme().border)
+                                .rounded(px(14.0))
+                                .overflow_hidden()
+                                .outline(px(1.0))
+                                .outline_color(|| theme().foreground.opacity(0.10))
                                 .bg(move || theme().popover)
                                 .text_color(move || theme().popover_foreground)
-                                .shadow_lg()
                                 .test_id("alert-dialog-panel")
                                 .child(
                                     scroll()
                                         .test_id("alert-dialog-header-scroll")
                                         .min_h(px(0.0))
                                         .flex_shrink(1.0)
-                                        .child(self.header.render(desktop, direction)),
+                                        .child(self.header.render(desktop, direction).p_4()),
                                 )
                                 .child(
                                     view()
-                                        .gap_2()
+                                        .style_with(footer_style)
+                                        .test_id("alert-dialog-footer")
                                         .flex_shrink_0()
                                         .style_when(
                                             move || size == AlertDialogSize::Small,
@@ -190,18 +212,29 @@ impl AlertDialogHeader {
         }
         layout.child(
             view()
-                .gap(px(6.0))
+                .gap_2()
                 .min_w(px(0.0))
                 .child(
                     text(self.title.0)
-                        .text_lg()
+                        .text_base()
+                        .line_height(px(24.))
                         .font_weight(FontWeight::MEDIUM)
                         .style_when(move || !desktop(), |s| s.text_center())
                         .style_when(move || desktop() && rtl, |s| s.text_right()),
                 )
                 .child(
                     muted(self.description.0)
-                        .style_when(move || !desktop(), |s| s.text_center())
+                        .line_height(px(20.))
+                        .text_pretty()
+                        // Limit centered copy to 15 em, shrinking with narrow screens.
+                        .style_when(
+                            move || !desktop(),
+                            |s| {
+                                s.text_center()
+                                    .max_w(px((window().width.0 - 64.).clamp(0., 210.)))
+                                    .self_center()
+                            },
+                        )
                         .style_when(move || desktop() && rtl, |s| s.text_right()),
                 ),
         )
@@ -313,9 +346,21 @@ impl AlertDialogCancel {
         let cancel = element_ref();
         let focused = stored(false);
         button(self.0, Variant::Outline, move || open.set(false))
+            .h(px(32.))
+            .rounded(px(10.))
+            .bg(|| {
+                if dark() {
+                    theme().input.opacity(0.3)
+                } else {
+                    theme().background
+                }
+            })
             .element_ref(&cancel)
             .on_layout(move |_: &Bounds<Points>| {
-                if !focused.replace(true) {
+                // Touch activation must not synthesize keyboard focus on layout.
+                if !focused.replace(true)
+                    && (is_desktop() || untracked(input_modality) == Some(InputModality::Keyboard))
+                {
                     cancel.focus();
                 }
             })
@@ -358,6 +403,8 @@ impl AlertDialogAction {
                 confirm();
             }
         })
+        .h(px(32.))
+        .rounded(px(10.))
         .when(size == AlertDialogSize::Small, |button| {
             button.flex_1().min_w(px(0.0))
         })

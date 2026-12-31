@@ -58,8 +58,9 @@ fn write_route_pages(site: &Path) -> io::Result<()> {
         "/assets/@docs/nsh-shell-favicon.",
         "/assets/%40docs/nsh-shell-favicon.",
     );
-    let license = "HeroArches.LICENSE.txt";
-    fs::copy(Path::new("apps/docs/web").join(license), site.join(license))?;
+    for asset in ["HeroArches.LICENSE.txt", "bead-light.webp"] {
+        fs::copy(Path::new("apps/docs/web").join(asset), site.join(asset))?;
+    }
     write_web_document(&index, &html, normalized)?;
     for route in routes {
         let page = site.join(&route[1..]).with_extension("html");

@@ -12,9 +12,9 @@ use nsh_core::{
     prelude::*,
 };
 
-fn panel_body_style(style: StyleRefinement) -> StyleRefinement {
+fn panel_body_style(style: StyleRefinement, divided: bool) -> StyleRefinement {
     style
-        .px_4()
+        .px(px(if divided { 0. } else { 16. }))
         .pb_4()
         .dark(|style| style.text_color(theme().foreground))
 }
@@ -24,6 +24,7 @@ pub struct Accordion {
     items: Vec<AccordionItem>,
     multiple: bool,
     radius: f32,
+    divided: bool,
     direction: LayoutDirection,
     change: Option<Box<dyn Fn(Vec<SharedString>)>>,
 }
@@ -44,6 +45,7 @@ impl Accordion {
             items: vec![],
             multiple: false,
             radius: 16.0,
+            divided: false,
             direction: LayoutDirection::Inherit,
             change: None,
         }
@@ -64,6 +66,12 @@ impl Accordion {
         self
     }
 
+    /// Show only separators between rows, without a card or an expanded fill.
+    pub fn divided(mut self) -> Self {
+        self.divided = true;
+        self
+    }
+
     pub fn radius(mut self, points: f32) -> Self {
         self.radius = points;
         self
@@ -77,14 +85,15 @@ impl Accordion {
 
 impl IntoElement for Accordion {
     fn into_element(self) -> AnyElement {
+        let divided = self.divided;
         let value = self.value;
         let change = self.change;
         let mut root = accordion()
             .direction(self.direction)
             .w_full()
-            .rounded(px(self.radius))
+            .rounded(px(if divided { 0. } else { self.radius }))
             .overflow_hidden()
-            .border(px(1.0))
+            .border(px(if divided { 0. } else { 1. }))
             .border_color(move || theme().border)
             .value(value)
             .multiple(self.multiple)
@@ -120,7 +129,7 @@ impl IntoElement for Accordion {
                     .px(px(item.inset))
                     .border_b(px(if index == last { 0.0 } else { 1.0 }))
                     .border_color(move || theme().border)
-                    .style_when(open, |style| style.bg(theme().muted))
+                    .style_when(move || !divided && open(), |style| style.bg(theme().muted))
                     .child(
                         accordion_header().child(
                             view()
@@ -153,7 +162,8 @@ impl IntoElement for Accordion {
                                     accordion_trigger()
                                         .element_ref(&stop)
                                         .accessibility_label(item.trigger.label)
-                                        .p_4()
+                                        .py(px(if divided { 11. } else { 16. }))
+                                        .px(px(if divided { 0. } else { 16. }))
                                         .cursor_pointer()
                                         .focus_visible(|style| {
                                             style
@@ -192,7 +202,11 @@ impl IntoElement for Accordion {
                         accordion_panel()
                             .reveal(true)
                             .accessibility_label(item.trigger.label)
-                            .child(view().style_with(panel_body_style).child(item.content.0)),
+                            .child(
+                                view()
+                                    .style_with(move |style| panel_body_style(style, divided))
+                                    .child(item.content.0),
+                            ),
                     ),
             );
         }

@@ -634,7 +634,7 @@ def capture_native(platform, captures, device, *, motion=False, diagnostics=None
         command_runner(command, **options)
 
 
-def compare(reference, actual, destination, *, exact=False):
+def compare(reference, actual, destination, *, exact=False, reference_label=None):
     with Image.open(reference) as before, Image.open(actual) as after:
         before, after = before.convert("RGB"), after.convert("RGB")
     # Compare only real pixels. Padding in the report never contributes to the gate.
@@ -663,7 +663,7 @@ def compare(reference, actual, destination, *, exact=False):
     font = ImageFont.load_default(size=14)
     dx, dy = after.width - before.width, after.height - before.height
     for i, (title, image) in enumerate((
-        ("Repeat" if exact else "Baseline", before), ("Actual", after), ("Diff", delta)
+        (reference_label or ("Repeat" if exact else "Baseline"), before), ("Actual", after), ("Diff", delta)
     )):
         x = gap + i * (column + gap)
         size = f"{image.width} x {image.height} px" if i < 2 else f"W {dx:+d}  H {dy:+d} px"

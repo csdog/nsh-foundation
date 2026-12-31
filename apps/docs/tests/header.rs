@@ -370,6 +370,9 @@ fn every_component_has_an_outline_with_installation_and_reference() {
         app.first_render().unwrap();
         for name in ["Installation", "Reference"] {
             let link = format!("id:article-toc >> role:link[{name}]");
+            // A lazy article can mount after the first frame under load.
+            app.wait_for(&link)
+                .unwrap_or_else(|err| panic!("{path} {name}: {err:?}"));
             assert_eq!(app.screen().count(&link), Ok(1), "{path} {name}");
         }
     }
@@ -429,5 +432,25 @@ fn drawer_fixtures_support_each_named_preview() {
             Ok(1),
             "{url}"
         );
+    }
+}
+
+#[test]
+fn shared_navigation_links_home_and_keeps_the_sidebar_near_the_header() {
+    for width in [390., 1440.] {
+        let mut app = docs(width);
+        let nav = if width < 940. {
+            app.press("id:docs-menu-trigger").unwrap();
+            "id:docs-menu-panel"
+        } else {
+            let layout = |selector| app.screen().layout(selector).unwrap().unwrap().bounds;
+            let header = layout("id:docs-header");
+            let title = layout("role:navigation[Getting Started] >> text:Getting Started");
+            assert!(title.origin.y - header.bottom() <= px(24.));
+            "id:docs-header"
+        };
+        app.press(&format!("{nav} >> role:button[Home]")).unwrap();
+        app.wait_for("id:drawer-docs-scroll").unwrap();
+        assert_eq!(app.browser().url(), Some("https://foundation.test/"));
     }
 }

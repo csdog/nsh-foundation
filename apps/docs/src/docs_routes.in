@@ -5,6 +5,7 @@ docs_routes! {
     BLOCKS_SIDEBAR_PATH = "/blocks/sidebar";
     BLOCKS_LOGIN_PATH = "/blocks/login";
     BLOCKS_SIGNUP_PATH = "/blocks/signup";
+    BLOCKS_CHATGPT_PATH = "/blocks/chatgpt";
     BLOCKS_RELAY_PATH = "/blocks/relay";
     CHARTS_ROOT_PATH = "/charts";
     CHARTS_AREA_PATH = "/charts/area";

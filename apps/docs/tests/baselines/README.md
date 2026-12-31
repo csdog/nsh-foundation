@@ -464,6 +464,25 @@ the original rounded frame interiors. The report records the inputs, hashes
 and pixel rectangles. NSH captures are used only for comparison. The page
 summary lists both errors and uses the original for strict acceptance.
 
+### Relay new chat on Web
+
+Freeze the signed-out English ChatGPT home before editing Relay. Use a clean
+Chromium context in light mode at 1×. Save the full 1440×900 viewport as
+`chatgpt-desktop.png`, then resize to 390×844 and save `chatgpt-mobile.png`.
+Keep the original PNGs for the review because the welcome copy can rotate.
+Compare the same pair to each build with the same browser.
+
+```sh
+python -B scripts/ui-baseline/relay.py --site dist/nsh-foundation \
+  --reference /tmp/relay-reference --output /tmp/relay-review
+```
+
+The report includes the reference hashes, prompt geometry, exact RGB
+difference and the standard UI gate. The command exits nonzero for any
+pixel mismatch. Keep Relay branding, chat history and local actions in
+the full comparison. Record their differences separately from layout
+regressions. Keep this review separate from NSH regression baselines.
+
 ## Standalone Web overlay interactions
 
 Run this optional review from a disposable checkout. Package the overlay
@@ -617,3 +636,30 @@ source revision, baseline revision and repeat capture before staging any image.
 After publishing, the workflow runs Web verification against the published SHA.
 For manual recovery use publish on main with platform web and component
 `all-components` only after reviewing the complete commit.
+
+### Sliding Drawer in Blocks
+
+Open `/blocks/chatgpt` in a clean browser. The only retained input from the
+phone reference is layout geometry. Use the synthetic conversation titles,
+messages and profile in `apps/docs/src/blocks/chatgpt.rs`. Never check in the
+source screenshot, personal identifiers, keyboard predictions or live chats.
+System bars and the keyboard belong to the OS and are excluded from this
+app-only fixture.
+
+```sh
+python -B scripts/ui-baseline/chatgpt.py --site dist/nsh-foundation \
+  --output /tmp/chatgpt-review
+```
+
+The viewport is 392 × 853 CSS pixels at 1.5×. The page should keep its
+full width as it moves 302 points to the right. Check both left corners,
+the shadow, the pinned group, the active conversation and the floating
+new-chat action. Enter via Blocks and use the header Theme button for dark mode.
+Browser color scheme emulation alone can leave NSH in light mode. Verify
+brightness in both drawer states before checking repeat captures.
+The script checks repeat captures from independent browser
+launches and exercises search, selection and new chat. For a subsequent
+comparison, add `--reference <approved-directory>` containing the reviewed
+`drawer-{light,dark}.png` and `closed-{light,dark}.png` files. Keep the
+output separate from the reference. Only promote reviewed images through
+the baseline workflow.

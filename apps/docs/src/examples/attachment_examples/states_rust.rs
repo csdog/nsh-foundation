@@ -54,7 +54,7 @@ fn state_card(
             )
             .actions(AttachmentActions::new().child(AttachmentAction::with_icon(
                 label,
-                icon(Lucide::X).size(px(14.0)),
+                icon(Lucide::X).size(px(12.0)),
                 move || visible.set(false),
             )))
     })
@@ -79,7 +79,7 @@ fn retry_card() -> impl IntoElement {
             )
             .child(AttachmentAction::with_icon(
                 "Remove financial-model.xlsx",
-                icon(Lucide::X).size(px(14.0)),
+                icon(Lucide::X).size(px(12.0)),
                 move || visible.set(false),
             ));
         Attachment::new()
@@ -90,7 +90,7 @@ fn retry_card() -> impl IntoElement {
             .content(
                 AttachmentContent::new(AttachmentTitle::new("financial-model.xlsx")).description(
                     AttachmentDescription::new(move || match state.get() {
-                        Error => "Upload failed · File exceeds 25 MB",
+                        Error => "Upload failed. Try again.",
                         Uploading => "Retrying sample upload…",
                         _ => "Uploaded · Sample file",
                     }),

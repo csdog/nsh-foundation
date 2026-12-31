@@ -21,7 +21,8 @@ pub fn preview() -> impl IntoElement {
         .gap_2()
         .items_center()
         .child(AlertDialogTrigger::new(dialog, "Show Dialog"))
-        .child(AlertDialogContent::new(dialog, header, footer))
+        // Use the Geist family registered by this app, including in the modal.
+        .child(AlertDialogContent::new(dialog, header, footer).font_family("Foundation Preview 11"))
         .child(when(confirmed, || {
             text("Confirmed in this preview.")
                 .role(AccessibilityRole::Alert)

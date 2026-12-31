@@ -9,7 +9,7 @@ pub fn example() -> impl IntoElement {
     let dismiss = |label: &'static str, visible: Signal<bool>| {
         AttachmentActions::new().child(AttachmentAction::with_icon(
             label,
-            icon(Lucide::X).size(px(14.0)),
+            icon(Lucide::X).size(px(12.0)),
             move || visible.set(false),
         ))
     };

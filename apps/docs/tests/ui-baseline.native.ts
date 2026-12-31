@@ -56,7 +56,7 @@ const componentDetails: Readonly<Record<string, readonly string[]>> = {
   "skeleton-person-static": [0, 1, 2].map((index) => `id:skeleton-placeholder >> nth=${index}`),
   ...interactiveComponentDetails,
   "attachment-upload-cancelled": ["text:selected-file.pdf", "text:Ready to upload", "text:market-research.pdf",
-    "text:Processing document", "text:financial-model.xlsx", "text:Upload failed · File exceeds 25 MB",
+    "text:Processing document", "text:financial-model.xlsx", "text:Upload failed. Try again.",
     "role:button[Retry upload]", "text:uploaded-report.pdf", "text:Uploaded · 1.8 MB"],
   "bubble-opposite-alignment": [
     "text:This bubble is aligned to the start. This is the default alignment.",
@@ -2746,10 +2746,7 @@ for (const [index, fixture] of cases.entries()) {
         // The Blocks baseline captures /blocks/relay, one step past the gallery.
         const gallery = "id:blocks-gallery";
         await app.waitFor(gallery);
-        const menu = `${gallery} >> role:button[Menu]`;
-        const compact = app.shows(menu);
-        if (compact) await app.press(menu);
-        const relay = `${gallery} >> role:button[${compact ? "Relay chat demo" : "Relay"}]`;
+        const relay = `${gallery} >> id:blocks-categories >> role:button[Relay]`;
         await app.waitFor(relay);
         await app.press(relay);
       } else if (fixture.page === "installation") {

@@ -200,3 +200,37 @@ fn rsx_tab_runs_the_same_file_that_is_copied() {
     )
     .unwrap();
 }
+
+#[test]
+fn android_disabled_example_has_flush_rows_and_keeps_the_last_answer_open() {
+    let mut config = EngineConfig::new(Root::of::<App>());
+    config.viewport = Size::new(px(411.), px(914.));
+    config.environment.os = Os::Android;
+    config.environment.idiom = nsh_core::platform::Idiom::Phone;
+    config.environment.reduce_motion = true;
+    let mut app = Headless::start_at_page(
+        config,
+        "https://foundation.test/docs/components/accordion?fixture=disabled&theme=dark",
+    )
+    .unwrap();
+    app.first_render().unwrap();
+    let first = "role:button[Can I access my account history?]";
+    let middle = "role:button[Premium feature information]";
+    let last = "role:button[How do I update my email address?]";
+    app.wait_for(first).unwrap();
+    app.press(first).unwrap();
+    app.press(last).unwrap();
+    assert!(app.press(middle).is_err());
+    assert_eq!(
+        app.screen().accessibility_state(last).unwrap().expanded,
+        Some(true)
+    );
+    let bounds = |selector| app.screen().layout(selector).unwrap().unwrap().bounds;
+    assert_eq!(bounds(first).origin.x, px(16.));
+    assert_eq!(bounds(first).size.width, px(379.));
+    assert_eq!(bounds(first).origin.x, bounds("role:group").origin.x);
+    let answer = "text:You can update your email address in your account settings. You'll receive a verification email at your new address to confirm the change.";
+    assert_eq!(bounds(last).origin.x, bounds(answer).origin.x);
+    assert!(bounds(first).size.height.0 <= 44.);
+    assert_eq!(bounds(first).size, bounds(middle).size);
+}

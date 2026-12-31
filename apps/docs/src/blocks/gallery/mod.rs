@@ -5,7 +5,7 @@ mod dashboard;
 use sidebar::settings_dialog;
 mod sidebar;
 
-use crate::docs::{DocsPage, charts, project_credits, search_dialog};
+use crate::docs::{DocsPage, project_credits, search_dialog, site_header};
 use components::button::{Button, ButtonSize, ButtonVariant, button as empty_button};
 
 use nsh_core::{
@@ -295,7 +295,12 @@ fn gallery(
         .min_h(px(0.0))
         .bg(background())
         .text_color(foreground())
-        .child(header(navigate, toggle_theme, search_open))
+        .child(site_header(
+            DocsPage::Blocks(Category::Featured),
+            navigate,
+            toggle_theme,
+            search_open,
+        ))
         .child(
             scroll()
                 .element_ref(&gallery_scroll)
@@ -316,7 +321,7 @@ fn gallery(
                                         DESKTOP_GALLERY_GUTTER
                                     })
                                 })
-                                .child(category_bar(category, select, categories))
+                                .child(category_bar(category, select, categories, navigate))
                                 .child(dynamic(move || {
                                     let examples = category().examples();
                                     let mut cards = view()
@@ -395,203 +400,6 @@ fn gallery(
                 ),
         )
         .child(search_dialog(search_open, navigate))
-}
-
-fn header(
-    navigate: impl Fn(DocsPage) + Copy + 'static,
-    toggle_theme: impl Fn() + Copy + 'static,
-    search_open: Signal<bool>,
-) -> View {
-    let menu = signal(false);
-    let compact_nav = || window().width.0 < 1024.0;
-    let open_docs = move || navigate(DocsPage::Drawer);
-    let open_relay = move || navigate(DocsPage::Relay);
-    let open_create = move || navigate(DocsPage::Create);
-    let open_blocks = move || navigate(DocsPage::Blocks(Category::Featured));
-    let open_charts = move || navigate(DocsPage::Charts(charts::Category::Area));
-    let open_typeset = move || navigate(DocsPage::Typeset);
-
-    view()
-        .flex_shrink_0()
-        .child(
-            view()
-                .h(move || px(if compact_nav() { 56.0 } else { 64.0 }))
-                .px(|| px(if window().width.0 < 360.0 { 16.0 } else { 24.0 }))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(when(compact_nav, move || {
-                    empty_button()
-                        .accessibility_label("Menu")
-                        .variant(ButtonVariant::Ghost)
-                        .icon_start(toolbar_icon("M1 8h22M1 16h22"))
-                        .child(
-                            text("Menu")
-                                .font_family(GEIST)
-                                .text_size(px(18.0))
-                                .font_weight(FontWeight::MEDIUM),
-                        )
-                        .style_with(|style| {
-                            style.h(px(32.0)).px(px(0.0)).border(px(0.0)).gap(px(10.0))
-                        })
-                        .on_press(move || menu.update(|open| *open = !*open))
-                        .accessibility_state(move || AccessibilityState {
-                            expanded: Some(menu.get()),
-                            ..Default::default()
-                        })
-                }))
-                .child(when(
-                    move || !compact_nav(),
-                    move || {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .child(button("Home", ButtonVariant::Ghost).on_press(open_docs))
-                            .child(button("Docs", ButtonVariant::Ghost).on_press(open_docs))
-                            .child(button("Components", ButtonVariant::Ghost).on_press(open_docs))
-                            .child(button("Blocks", ButtonVariant::Ghost).on_press(open_blocks))
-                            .child(button("Charts", ButtonVariant::Ghost).on_press(open_charts))
-                            .child(button("Relay", ButtonVariant::Ghost).on_press(open_relay))
-                            .child(button("Typeset", ButtonVariant::Ghost).on_press(open_typeset))
-                            .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
-                    },
-                ))
-                .child(header_actions(toggle_theme, open_create, search_open)),
-        )
-        .child(when(
-            move || compact_nav() && menu.get(),
-            move || {
-                view()
-                    .role(AccessibilityRole::Navigation)
-                    .label("Documentation")
-                    .px_4()
-                    .pb_3()
-                    .child(button("Components", ButtonVariant::Ghost).on_press(open_docs))
-                    .child(button("Blocks", ButtonVariant::Ghost).on_press(move || {
-                        menu.set(false);
-                        open_blocks();
-                    }))
-                    .child(
-                        button("Search components", ButtonVariant::Ghost).on_press(move || {
-                            menu.set(false);
-                            search_open.set(true);
-                        }),
-                    )
-                    .child(button("Charts", ButtonVariant::Ghost).on_press(open_charts))
-                    .child(button("Relay chat demo", ButtonVariant::Ghost).on_press(open_relay))
-                    .child(button("Typeset", ButtonVariant::Ghost).on_press(open_typeset))
-                    .child(button("Create", ButtonVariant::Ghost).on_press(open_create))
-            },
-        ))
-}
-
-fn header_actions(
-    toggle_theme: impl Fn() + 'static,
-    open_create: impl Fn() + 'static,
-    search_open: Signal<bool>,
-) -> View {
-    let divider = || view().w(px(1.0)).h(px(16.0)).bg(border());
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .child(when(
-            || !narrow(),
-            move || {
-                button("Search components…", ButtonVariant::Secondary)
-                    .accessibility_label("Search components")
-                    .radius(10.0)
-                    .style_with(|style| {
-                        style
-                            .w(|| {
-                                px(match window().width.0 {
-                                    width if width < 1024.0 => 192.0,
-                                    width if width < 1280.0 => 160.0,
-                                    _ => 256.0,
-                                })
-                            })
-                            .h(px(32.0))
-                            .px(px(12.0))
-                            .justify_start()
-                            .font_family(GEIST)
-                            .bg(AdaptiveColor::rgb(0xf5f5f5, 0x171717))
-                            .text_color(AdaptiveColor::rgb(0x000000, 0xfafafa))
-                    })
-                    .on_press(move || search_open.set(true))
-            },
-        ))
-        .child(when(
-            || window().width.0 >= 1024.0,
-            move || divider().ml(px(8.0)),
-        ))
-        .child(
-            empty_button()
-                .accessibility_label("GitHub")
-                .variant(ButtonVariant::Ghost)
-                .icon_start(
-                    canvas(
-                        Painter::new()
-                            .fill_style_from_view(SvgPaint::CurrentColor)
-                            .fill_svg(crate::docs::GITHUB_ICON),
-                    )
-                    .size(px(16.0)),
-                )
-                .style_with(|style| {
-                    style
-                        .w(|| {
-                            px(if window().width.0 < 360.0 {
-                                56.0
-                            } else {
-                                71.34
-                            })
-                        })
-                        .h(px(32.0))
-                        .border(px(0.0))
-                        .px(px(10.0))
-                        .text_color(AdaptiveColor::rgb(0x000000, 0xffffff))
-                        .justify_start()
-                })
-                .href("https://github.com/csdog/nsh-foundation"),
-        )
-        .child(divider())
-        .child(
-            empty_button()
-                .accessibility_label("Theme")
-                .variant(ButtonVariant::Ghost)
-                .radius(8.0)
-                .icon_start(theme_icon())
-                .style_with(|style| {
-                    style
-                        .w(px(32.0))
-                        .h(px(32.0))
-                        .px(px(0.0))
-                        .text_color(AdaptiveColor::rgb(0x000000, 0xffffff))
-                })
-                .on_press(toggle_theme),
-        )
-        .child(divider())
-        .child(
-            empty_button()
-                .accessibility_label("New")
-                .icon_start(block_icon("M12 4v16M20 12H4", 14.0))
-                .child(
-                    text("New")
-                        .font_family(GEIST)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_size(px(12.8)),
-                )
-                .radius(10.0)
-                .style_with(|style| {
-                    style
-                        .w(px(67.06))
-                        .h(px(31.0))
-                        .gap(px(4.0))
-                        .px(px(8.0))
-                        .bg(AdaptiveColor::rgb(0x000000, 0xe5e5e5))
-                        .text_color(AdaptiveColor::rgb(0xfafafa, 0x171717))
-                })
-                .on_press(open_create),
-        )
 }
 
 fn hero(
@@ -713,6 +521,7 @@ fn category_bar(
     category: impl Fn() -> Category + Copy + 'static,
     select: impl Fn(Category) + Copy + 'static,
     categories: ElementRef,
+    navigate: impl Fn(DocsPage) + Copy + 'static,
 ) -> View {
     let mut options = view().flex_row();
     // Web rounds each measured text box up. Give back the fraction after
@@ -751,7 +560,7 @@ fn category_bar(
                 .style_with(move |style| {
                     style
                         .h(px(28.0))
-                        .px(px(16.0))
+                        .px(move || px(if narrow() { 9. } else { 16. }))
                         .border(px(0.0))
                         .mr(move || px(-rounding.get()))
                 })
@@ -768,6 +577,7 @@ fn category_bar(
         .role(AccessibilityRole::Navigation)
         .label("Block categories")
         .flex_row()
+        .style_when(narrow, |s| s.flex_col().items_start())
         .justify_between()
         .items_center()
         .mt(px(12.0))
@@ -784,11 +594,31 @@ fn category_bar(
                 .test_id("blocks-category-scroll")
                 .horizontal()
                 .scrollbar(false)
-                .flex_1()
+                .style_when(move || !narrow(), |s| s.flex_1())
+                .style_when(narrow, |s| s.w_full().flex_shrink_0())
                 .min_w(px(0.0))
                 .h(px(28.0))
                 .style_when(thumbnail_gallery, |style| style.translate_y(px(-3.0)))
                 .child(options),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .child(
+                    button("ChatGPT App", ButtonVariant::Ghost)
+                        .radius(999.)
+                        .style_with(|style| style.h(px(36.)).px_2().font_family(GEIST))
+                        .on_press(move || navigate(DocsPage::ChatApp))
+                        .test_id("blocks-chatgpt"),
+                )
+                .child(
+                    button("Relay", ButtonVariant::Ghost)
+                        .radius(999.)
+                        .style_with(|style| style.h(px(36.)).px_4().font_family(GEIST))
+                        .on_press(move || navigate(DocsPage::Relay))
+                        .test_id("blocks-relay"),
+                ),
         )
         .child(when(
             || !thumbnail_gallery(),
