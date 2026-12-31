@@ -8,7 +8,7 @@ import unittest
 from PIL import Image
 
 from report import attach_hosted_states
-from run import reference_image
+from run import native_fixture_size, reference_image
 
 
 class HostedStates(unittest.TestCase):
@@ -44,3 +44,8 @@ class HostedStates(unittest.TestCase):
     def test_tabs_uses_content_demo(self):
         case = SimpleNamespace(name="tabs", component="tabs", variant="default", screenshot_state="initial")
         self.assertEqual(reference_image(case, "light", "android"), "tabs/tabs-demo-initial-light.png")
+
+    def test_native_popover_canvas(self):
+        self.assertEqual(native_fixture_size("windows", "popover-edge"), (1022, 688))
+        self.assertEqual(native_fixture_size("linux", "popover-edge"), (384, 480))
+        self.assertEqual(native_fixture_size("windows", "switch-on"), (384, 480))

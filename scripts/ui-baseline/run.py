@@ -1076,6 +1076,14 @@ def standalone_states(platform):
     return NATIVE_STANDALONE_STATES
 
 
+def native_fixture_size(platform, state):
+    if platform == "windows" and state == "popover-edge":
+        return WINDOWS_CLIENT
+    if state == "sidebar-icon-rail-collapsed" and platform in ("linux", "windows"):
+        return SIDEBAR_RAIL_DESKTOP_SIZE
+    return NATIVE_STANDALONE_PNG_SIZES[platform]
+
+
 def passing_native_interaction_cases(receipt, captures):
     expected = {path.stem for _, _, _, path in captures}
     if not expected:
@@ -1223,8 +1231,7 @@ def evaluate(output, captures, references, mode, platform, *, native_interaction
                 if path and path.is_file():
                     with Image.open(path) as image:
                         if kind in ("actual", "repeat") and platform != "web" and case.state in standalone:
-                            size = (SIDEBAR_RAIL_DESKTOP_SIZE if case.state == "sidebar-icon-rail-collapsed"
-                                    and platform in ("linux", "windows") else NATIVE_STANDALONE_PNG_SIZES[platform])
+                            size = native_fixture_size(platform, case.state)
                             if image.format != "PNG" or image.size != size:
                                 raise ValueError(f"Expected an original {platform} {case.label} fixture PNG for {kind}")
                         image.verify()
