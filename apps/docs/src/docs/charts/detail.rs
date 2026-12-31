@@ -495,7 +495,7 @@ fn detail_heading(title: &'static str, description: &'static str) -> View {
                     .text_base()
                     .line_height(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(nsh_base::theme().foreground)
+                    .text_color(crate::gallery_colors::ink())
                     .translate_y(px(-1.0)),
             )
             .child(

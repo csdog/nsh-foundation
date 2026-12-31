@@ -338,7 +338,7 @@ fn hero(categories: ElementRef, docs: impl Fn() + 'static, trace: impl Fn() + 's
     view()
         .test_id("charts-hero")
         .items_center()
-        .text_color(theme().foreground)
+        .text_color(crate::gallery_colors::ink())
         .pt(move || {
             px(if compact() {
                 30.0
@@ -484,7 +484,7 @@ fn category_link(
                 .border(px(0.0))
                 .font_family(CHART_FONT)
                 .text_color(if category() == option {
-                    theme().foreground
+                    crate::gallery_colors::ink()
                 } else {
                     theme().muted_foreground
                 })
@@ -921,7 +921,9 @@ fn detailed_chart_rows(
         .when(
             !interactive_range && (!shape.horizontal || shape.bar == Some(BarSpec::CustomLabel)),
             |plot| {
-                let lines = grid().stroke_width(px(1.0)).stroke_color(theme().muted);
+                let lines = grid()
+                    .stroke_width(px(1.0))
+                    .stroke_color(crate::gallery_colors::chart_grid());
                 plot.child(if let Some(example) = shape.bar {
                     if example == BarSpec::CustomLabel {
                         lines.x(vec![0.0, 80.0, 160.0, 240.0, 320.0])
@@ -1145,7 +1147,7 @@ fn centered_trend_caption() -> Text {
         .text_center()
         .text_sm()
         .line_height(px(16.0))
-        .text_color(theme().foreground)
+        .text_color(crate::gallery_colors::ink())
         .font_weight(FontWeight::MEDIUM)
         .child(
             view()
@@ -1167,7 +1169,7 @@ fn trend_caption() -> View {
         .flex_row()
         .items_center()
         .gap(px(6.0))
-        .text_color(theme().foreground)
+        .text_color(crate::gallery_colors::ink())
         .child(
             text(TREND_LABEL)
                 .text_sm()
@@ -1350,7 +1352,7 @@ fn area_legend(icons: bool) -> View {
         .flex_wrap()
         .justify_center()
         .gap_4()
-        .text_color(theme().foreground)
+        .text_color(crate::gallery_colors::ink())
         .children(
             AREA_SERIES_LABELS
                 .into_iter()
@@ -2001,7 +2003,7 @@ fn cartesian_card(
                                 .role(AccessibilityRole::Header)
                                 .text_base()
                                 .line_height(px(16.0))
-                                .text_color(theme().foreground)
+                                .text_color(crate::gallery_colors::ink())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .translate_y(px(-1.0)),
                         )
@@ -2178,7 +2180,7 @@ fn interactive_area() -> View {
         ChartSeries::new("mobile", AREA_SERIES_LABELS[1], || series_color(1)),
     ];
     let desktop = || window().width.0 >= 640.0;
-    let foreground = theme().foreground;
+    let foreground = crate::gallery_colors::ink();
     Card::new()
         .spacing(0.0)
         .content(CardContent::new(
@@ -2706,7 +2708,7 @@ fn daily_interactive(title: &'static str, plot_name: &'static str, kind: ChartKi
         }),
     ]);
     let desktop = || window().width.0 >= 640.0;
-    let foreground = theme().foreground;
+    let foreground = crate::gallery_colors::ink();
     let controls = view().style_with(|style| style.flex_row()).children(
         ["Desktop", "Mobile"]
             .into_iter()
@@ -2953,7 +2955,7 @@ fn daily_plot_options(bar_chart: bool) -> ChartPlotOptions {
         value_domain: Some([0.0, 600.0]),
         axis_values: None,
         grid_values: Some(vec![0.0, 150.0, 300.0, 450.0, 600.0]),
-        grid_color: Some(theme().muted),
+        grid_color: Some(crate::gallery_colors::chart_grid()),
         bar_radius: Some(px(0.0)),
     }
 }
@@ -3079,7 +3081,7 @@ fn pie_labels(example: PieSpec, names: [&'static str; 5], values: [f64; 5]) -> C
         if inside {
             theme().background
         } else {
-            theme().foreground
+            crate::gallery_colors::ink()
         }
     })
     .pointer_events(PointerEvents::None)

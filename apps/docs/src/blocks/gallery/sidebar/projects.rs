@@ -694,7 +694,7 @@ fn project_content(
                     tile.w_full()
                         .max_w(px(768.0))
                         .rounded(px(14.0))
-                        .bg(nsh_base::theme().muted)
+                        .bg(crate::gallery_colors::placeholder())
                 }),
             ))
             .into_element()

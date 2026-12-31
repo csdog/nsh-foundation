@@ -87,7 +87,7 @@ const TREND_UP: &str = "M3 17l6-6 4 4 8-8M14 7h7v7";
 const TREND_DOWN: &str = "M3 7l6 6 4-4 8 8M14 17h7v-7";
 
 fn sidebar_tint() -> AdaptiveColor {
-    nsh_base::theme().muted
+    crate::gallery_colors::sidebar()
 }
 
 fn paper() -> AdaptiveColor {

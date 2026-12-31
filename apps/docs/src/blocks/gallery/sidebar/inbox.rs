@@ -329,7 +329,7 @@ pub(in crate::blocks::gallery) fn preview(
                                 .w_full()
                                 .h(px(48.0))
                                 .rounded(px(8.0))
-                                .bg(nsh_base::theme().muted)
+                                .bg(crate::gallery_colors::placeholder())
                         }))),
                 ),
         )

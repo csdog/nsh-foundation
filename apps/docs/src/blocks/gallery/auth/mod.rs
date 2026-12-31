@@ -52,7 +52,7 @@ impl AuthExample {
                 .p(padding)
                 .bg(nsh_base::theme().secondary)
                 .font_family(GEIST)
-                .text_color(nsh_base::theme().foreground)
+                .text_color(crate::gallery_colors::ink())
                 .child(
                     view()
                         .w_full()
@@ -92,7 +92,7 @@ impl AuthExample {
                     background()
                 })
                 .font_family(GEIST)
-                .text_color(nsh_base::theme().foreground)
+                .text_color(crate::gallery_colors::ink())
                 .child(
                     view()
                         .w_full()
@@ -110,7 +110,7 @@ impl AuthExample {
                 .justify_center()
                 .px(padding)
                 .bg(background())
-                .text_color(nsh_base::theme().foreground)
+                .text_color(crate::gallery_colors::ink())
                 .child(form);
         }
 
@@ -119,7 +119,7 @@ impl AuthExample {
             .flex_row()
             .bg(background())
             .font_family(GEIST)
-            .text_color(nsh_base::theme().foreground)
+            .text_color(crate::gallery_colors::ink())
             .child(
                 view()
                     .flex_1()
@@ -168,7 +168,7 @@ fn terms(status: Signal<&'static str>) -> View {
             .role(AccessibilityRole::Button)
             .label(label)
             .focusable(true)
-            .focus_visible(|style| style.text_color(nsh_base::theme().foreground))
+            .focus_visible(|style| style.text_color(crate::gallery_colors::ink()))
             .on_press(move || status.set(message))
     };
     // Geist's 14px text sits one pixel low in NSH's odd 21px line box.
@@ -201,7 +201,7 @@ fn brand() -> View {
                 .rounded(px(6.0))
                 .items_center()
                 .justify_center()
-                .bg(nsh_base::theme().primary)
+                .bg(crate::gallery_colors::action())
                 .text_color(nsh_base::theme().primary_foreground)
                 .child(toolbar_icon(BRAND_MARK)),
         )
@@ -251,7 +251,7 @@ fn card_surface(style: StyleRefinement) -> StyleRefinement {
         .bg(nsh_base::theme().card)
         .shadow_sm()
         .font_family(GEIST)
-        .text_color(nsh_base::theme().foreground)
+        .text_color(crate::gallery_colors::ink())
 }
 
 fn control_style(style: StyleRefinement) -> StyleRefinement {
@@ -402,7 +402,7 @@ fn form(
                             .font_family(GEIST)
                             .text_size(move || px(if mobile() { 16.0 } else { 14.0 }))
                             .placeholder_color(muted())
-                            .text_color(nsh_base::theme().foreground)
+                            .text_color(crate::gallery_colors::ink())
                     }),
             )
     };
@@ -432,7 +432,7 @@ fn form(
         .style_with(|style| {
             style
                 .h(px(36.0))
-                .bg(nsh_base::theme().primary)
+                .bg(crate::gallery_colors::action())
                 .text_color(nsh_base::theme().primary_foreground)
         })
         .on_press(submit);
@@ -445,7 +445,7 @@ fn form(
     .variant(ButtonVariant::Outline)
     .radius(8.0)
     .style_with(control_style)
-    .style_with(|style| style.text_color(nsh_base::theme().foreground));
+    .style_with(|style| style.text_color(crate::gallery_colors::ink()));
     let provider_button = if split {
         provider_button.icon_start(github_mark())
     } else {
@@ -493,7 +493,7 @@ fn form(
                     .style_with(|style| {
                         control_style(style)
                             .flex_1()
-                            .text_color(nsh_base::theme().foreground)
+                            .text_color(crate::gallery_colors::ink())
                     })
                     .on_press(move || {
                         status.set(match provider {
@@ -644,7 +644,7 @@ fn form(
                         )
                         .style_with(move |style| {
                             let style =
-                                control_style(style).text_color(nsh_base::theme().foreground);
+                                control_style(style).text_color(crate::gallery_colors::ink());
                             if row { style.flex_1() } else { style }
                         })
                         .on_press(move || status.set(message))

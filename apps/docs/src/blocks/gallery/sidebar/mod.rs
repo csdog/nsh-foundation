@@ -115,7 +115,7 @@ const TEAMS: [(&str, &str, &str); 3] = [
 ];
 
 fn sidebar_fill() -> AdaptiveColor {
-    nsh_base::theme().muted
+    crate::gallery_colors::sidebar()
 }
 
 fn highlight() -> AdaptiveColor {
@@ -609,7 +609,9 @@ fn navigation(
 }
 
 fn placeholder_style(style: StyleRefinement) -> StyleRefinement {
-    style.rounded(px(12.0)).bg(nsh_base::theme().muted)
+    style
+        .rounded(px(12.0))
+        .bg(crate::gallery_colors::placeholder())
 }
 
 #[derive(Clone, Copy, PartialEq)]
