@@ -1,3 +1,5 @@
+import contextlib
+import io
 import unittest
 
 from impact import affected, matrix_for
@@ -31,3 +33,14 @@ class Impact(unittest.TestCase):
         self.assertTrue(all(r["mode"] == "verify" and "button" not in r["case"] for r in jobs))
         self.assertEqual(sum(len(r["case"].split(",")) for r in matrix_for(inventory, None)), 15)
         self.assertEqual(matrix_for(inventory, set()), [])
+
+    def test_unavailable_mobile_coverage_is_explicit(self):
+        inventory = {"web": [dict(name="tooltip", component="tooltip", scope="fixtures")],
+                     "android": [], "ios": []}
+        for owners in (None, {"tooltip"}):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                jobs = matrix_for(inventory, owners)
+            self.assertEqual([job["platform"] for job in jobs], ["web"])
+            for platform in ("android", "ios"):
+                self.assertIn(f"No static coverage on {platform} for tooltip", output.getvalue())

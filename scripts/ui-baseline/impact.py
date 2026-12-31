@@ -28,7 +28,11 @@ def affected(paths, components):
 def matrix_for(inventory, owners):
     # Fixtures and page captures have independent results and artifact names.
     jobs = []
+    requested = owners if owners is not None else {case["component"] for case in inventory["web"]}
     for platform, cases in inventory.items():
+        missing = requested - {case["component"] for case in cases}
+        if missing:
+            print(f"::warning::No static coverage on {platform} for {', '.join(sorted(missing))}")
         groups = {"fixtures": [], "pages": []}
         for case in cases:
             if owners is not None and case["component"] not in owners:
